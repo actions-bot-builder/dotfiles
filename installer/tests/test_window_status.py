@@ -26,6 +26,23 @@ class InstallerWindowStatusTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.application = QApplication.instance() or QApplication([])
 
+    def test_release_refresh_controls_have_outer_margins(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=Path(temporary) / "data",
+                install_dir=Path(temporary) / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                controls = window.centralWidget().layout().itemAt(0).layout()
+                margins = controls.contentsMargins()
+                self.assertEqual((margins.left(), margins.top(), margins.right(), margins.bottom()), (8, 4, 8, 4))
+                self.assertEqual(controls.spacing(), 8)
+            finally:
+                window.close()
+
     def test_empty_paths_show_global_warning_and_unverified_releases(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
             os.environ,

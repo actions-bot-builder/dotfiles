@@ -132,6 +132,8 @@ class InstallerWindow(QMainWindow):
         outer = QVBoxLayout(central)
 
         controls = QHBoxLayout()
+        controls.setContentsMargins(8, 4, 8, 4)
+        controls.setSpacing(8)
         controls.addWidget(QLabel("GitHub repository:"))
         self.repo_label = QLabel(self.repo)
         controls.addWidget(self.repo_label)
