@@ -285,7 +285,7 @@ jobs:
               -o -path '*/slint-reference-*/*' \
               -o -path '*/slint-item-diff-*/*' \
               -o -path '*/commonui-wails-*-diff-*/*' \) \
-            \( -name actual.png -o -name '*.actual.png' \) -print -quit 2>/dev/null | grep -q .; then
+            -print -quit 2>/dev/null | grep -q .; then
             echo 'found=true' >> "$GITHUB_OUTPUT"
           else
             echo 'found=false' >> "$GITHUB_OUTPUT"

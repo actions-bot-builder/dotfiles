@@ -34,6 +34,9 @@ RENDER_SCRIPT = APP_ROOT / "libs" / "common-qt-qml" / "tests" / "snapshots" / "r
 MODULE_DIR = APP_ROOT / "libs" / "common-qt-qml"
 CPP_REFERENCES = APP_ROOT / "tests" / "snapshots" / "style-debugger"
 
+sys.path.insert(0, str(MODULE_DIR / "tests"))
+from snapshot_support import snapshot_environment, snapshot_renderer
+
 CANVAS = (1200, 1000)
 
 # A cross-language render cannot be pixel-exact: text rasterizes differently and
@@ -77,46 +80,43 @@ TABS = tuple(Tab(name) for name in CEILINGS) + (
 
 def render(tab: Tab) -> QImage:
     handle, target = tempfile.mkstemp(suffix=".png", prefix=f"debugger-{tab.name}-")
+    os.close(handle)
     Path(target).unlink(missing_ok=True)
-    environment = dict(os.environ)
-    environment.update(
-        {
-            "QT_QPA_PLATFORM": "offscreen",
-            "QT_QUICK_BACKEND": "software",
-            "QT_FORCE_STDERR_LOGGING": "1",
-        }
-    )
+    environment = snapshot_environment()
+    renderer, native_import_path, font_dir = snapshot_renderer()
     with tempfile.TemporaryDirectory(prefix="debugger-scene-") as scene:
         # The render script lives inside the module, where versionless imports
         # are rejected; copy it out and pass the fixture by absolute path so the
         # fixture's own relative import still resolves.
         shutil.copy2(RENDER_SCRIPT, Path(scene) / RENDER_SCRIPT.name)
         command = [
-            "qml",
-            "-I",
-            str(MODULE_DIR),
-        ]
-        native_import_path = os.environ.get("COMMON_UI_NATIVE_IMPORT_PATH")
-        if native_import_path:
-            command.extend(["-I", native_import_path])
-        command.extend([
-            "-I",
-            str(STUB_DIR),
+            str(renderer),
             str(Path(scene) / RENDER_SCRIPT.name),
-            "--",
             str(SNAPSHOT_DIR / f"{tab.name}.qml"),
             str(tab.size[0]),
             str(tab.size[1]),
             target,
-        ])
+            "",
+            str(MODULE_DIR),
+            str(native_import_path),
+            str(font_dir),
+            str(STUB_DIR),
+        ]
         result = subprocess.run(
             command, env=environment, cwd=scene, capture_output=True, text=True, check=False
         )
     image = QImage(target)
-    Path(target).unlink(missing_ok=True)
+    if result.returncode != 0:
+        artifacts = save_failure_artifacts(tab, image, result.stdout + result.stderr)
+        Path(target).unlink(missing_ok=True)
+        raise SystemExit(
+            f"{tab.name}: QML renderer exited with status {result.returncode}; artifacts in {artifacts}"
+        )
     if image.isNull():
+        artifacts = save_failure_artifacts(tab, None, result.stdout + result.stderr)
+        Path(target).unlink(missing_ok=True)
         sys.stderr.write(result.stdout + result.stderr)
-        raise SystemExit(f"{tab.name}: the QML fixture did not render")
+        raise SystemExit(f"{tab.name}: the QML fixture did not render; artifacts in {artifacts}")
     # A page that fails to load still leaves a grab: a black frame. Surface the
     # runtime's complaint instead of committing a blank baseline.
     errors = [line for line in (result.stdout + result.stderr).splitlines()
@@ -124,10 +124,18 @@ def render(tab: Tab) -> QImage:
               or "failed to load" in line or "Cannot assign" in line
               or "is not defined" in line]
     if errors:
-        raise SystemExit(f"{tab.name}: the QML page reported errors:\n" + "\n".join(errors))
+        artifacts = save_failure_artifacts(tab, image, result.stdout + result.stderr)
+        Path(target).unlink(missing_ok=True)
+        raise SystemExit(
+            f"{tab.name}: the QML page reported errors:\n" + "\n".join(errors)
+            + f"\nartifacts in {artifacts}"
+        )
     if len(set(image.pixel(x, y) for y in range(0, image.height(), 37)
                for x in range(0, image.width(), 37))) <= 1:
-        raise SystemExit(f"{tab.name}: the render is a single colour")
+        artifacts = save_failure_artifacts(tab, image, result.stdout + result.stderr)
+        Path(target).unlink(missing_ok=True)
+        raise SystemExit(f"{tab.name}: the render is a single colour; artifacts in {artifacts}")
+    Path(target).unlink(missing_ok=True)
     return image.convertToFormat(QImage.Format.Format_RGB32)
 
 
@@ -137,11 +145,24 @@ def packed(image: QImage) -> array:
     return values
 
 
-def save_failure_artifacts(prefix: str, actual: QImage, expected: QImage | None = None) -> Path:
-    artifacts = Path(tempfile.mkdtemp(prefix=prefix))
-    actual.save(str(artifacts / "actual.png"), "PNG")
-    if expected is not None and not expected.isNull():
-        expected.save(str(artifacts / "expected.png"), "PNG")
+def save_failure_artifacts(
+    tab: Tab, actual: QImage | None, diagnostics: str = ""
+) -> Path:
+    artifacts = Path(tempfile.mkdtemp(prefix=f"debugger-snapshot-{tab.name}-"))
+    if actual is not None and not actual.isNull():
+        actual.save(str(artifacts / "actual.png"), "PNG")
+    for label, source in (
+        ("baseline.png", BASELINE_DIR / f"{tab.name}.png"),
+        ("cpp-reference.png", CPP_REFERENCES / f"{tab.name}.png"),
+    ):
+        if source.is_file():
+            shutil.copy2(source, artifacts / label)
+    fixture = SNAPSHOT_DIR / f"{tab.name}.qml"
+    if fixture.is_file():
+        shutil.copy2(fixture, artifacts / "fixture.qml")
+    shutil.copy2(RENDER_SCRIPT, artifacts / "render.qml")
+    if diagnostics:
+        (artifacts / "render.log").write_text(diagnostics, encoding="utf-8")
     return artifacts
 
 
@@ -181,15 +202,13 @@ def main() -> int:
             continue
 
         if not baseline.exists():
-            artifacts = save_failure_artifacts(f"debugger-snapshot-{tab.name}-", image)
+            artifacts = save_failure_artifacts(tab, image)
             print(f"FAIL {tab.name}: missing baseline {baseline}; artifacts in {artifacts}")
             failures += 1
         else:
             expected_image = QImage(str(baseline))
             if expected_image.size() != image.size():
-                artifacts = save_failure_artifacts(
-                    f"debugger-snapshot-{tab.name}-", image, expected_image
-                )
+                artifacts = save_failure_artifacts(tab, image)
                 print(
                     f"FAIL {tab.name}: baseline is {expected_image.width()}x{expected_image.height()}, "
                     f"render is {image.width()}x{image.height()}; artifacts in {artifacts}"
@@ -202,9 +221,7 @@ def main() -> int:
                     BASELINE_TOLERANCE)
                 budget = int(total * BASELINE_BUDGET_PERCENT / 100)
                 if changed > budget:
-                    artifacts = save_failure_artifacts(
-                        f"debugger-snapshot-{tab.name}-", image, expected_image
-                    )
+                    artifacts = save_failure_artifacts(tab, image)
                     print(
                         f"FAIL {tab.name} baseline: {changed}/{total} pixels differ "
                         f"(budget {budget}); artifacts in {artifacts}"
@@ -219,14 +236,12 @@ def main() -> int:
         reference_path = CPP_REFERENCES / f"{tab.name}.png"
         reference = QImage(str(reference_path))
         if reference.isNull():
-            artifacts = save_failure_artifacts(f"debugger-reference-{tab.name}-", image)
+            artifacts = save_failure_artifacts(tab, image)
             print(f"FAIL {tab.name}: no C++ reference at {reference_path}; artifacts in {artifacts}")
             failures += 1
             continue
         if reference.size() != image.size():
-            artifacts = save_failure_artifacts(
-                f"debugger-reference-{tab.name}-", image, reference
-            )
+            artifacts = save_failure_artifacts(tab, image)
             print(
                 f"FAIL {tab.name}: reference is {reference.width()}x{reference.height()}, "
                 f"render is {image.width()}x{image.height()}; artifacts in {artifacts}"
@@ -241,9 +256,7 @@ def main() -> int:
         status = "ok  " if percent <= limit else "FAIL"
         print(f"{status} {tab.name} vs C++: {percent:.1f}% of pixels differ (ceiling {limit:.1f}%)")
         if percent > limit:
-            artifacts = save_failure_artifacts(
-                f"debugger-reference-{tab.name}-", image, reference
-            )
+            artifacts = save_failure_artifacts(tab, image)
             print(f"     artifacts in {artifacts}")
             failures += 1
 

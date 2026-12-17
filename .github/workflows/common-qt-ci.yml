@@ -199,7 +199,7 @@ jobs:
         run: |
           if find build -type f \
             \( -path '*/commonui-snapshot-*/*' -o -path '*/commonui-item-snapshot-*/*' \) \
-            \( -name '*.actual.png' -o -name actual.png \) -print -quit | grep -q .; then
+            -print -quit | grep -q .; then
             echo 'found=true' >> "$GITHUB_OUTPUT"
           else
             echo 'found=false' >> "$GITHUB_OUTPUT"
@@ -281,7 +281,7 @@ jobs:
         run: |
           if find "$SNAPSHOT_TMPDIR" -type f \
             \( -path '*/commonui-snapshot-*/*' -o -path '*/commonui-item-diff-*/*' \) \
-            \( -name actual.png -o -name '*.actual.png' \) -print -quit | grep -q .; then
+            -print -quit | grep -q .; then
             echo 'found=true' >> "$GITHUB_OUTPUT"
           else
             echo 'found=false' >> "$GITHUB_OUTPUT"
@@ -460,7 +460,7 @@ jobs:
         run: |
           if find gallery-build gallery-artifacts -type f \
             -path '*/style-gallery-snapshot-*/*' \
-            \( -name '*.actual.png' -o -name actual.png \) -print -quit 2>/dev/null | grep -q .; then
+            -print -quit 2>/dev/null | grep -q .; then
             echo 'found=true' >> "$GITHUB_OUTPUT"
           else
             echo 'found=false' >> "$GITHUB_OUTPUT"

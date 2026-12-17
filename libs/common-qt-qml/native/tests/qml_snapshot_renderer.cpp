@@ -25,9 +25,9 @@ bool registerSnapshotFont(const QString &fontPath) {
 int main(int argc, char **argv) {
   QGuiApplication application(argc, argv);
   const QStringList arguments = QCoreApplication::arguments();
-  if (arguments.size() != 10) {
+  if (arguments.size() < 10) {
     qCritical().noquote() << "Usage: commonui_qml_snapshot_renderer render.qml fixture.qml width height "
-                             "target.png item-id module-dir native-import-dir font-dir";
+                             "target.png item-id module-dir native-import-dir font-dir [extra-import-dir ...]";
     return 2;
   }
 
@@ -51,6 +51,9 @@ int main(int argc, char **argv) {
   QQmlApplicationEngine engine;
   engine.addImportPath(arguments.at(7));
   engine.addImportPath(arguments.at(8));
+  for (qsizetype index = 10; index < arguments.size(); ++index) {
+    engine.addImportPath(arguments.at(index));
+  }
   QQmlContext *context = engine.rootContext();
   context->setContextProperty(QStringLiteral("snapshotFixturePath"), arguments.at(2));
   context->setContextProperty(QStringLiteral("snapshotFixtureWidth"), width);

@@ -17,6 +17,7 @@ canvas removes layout from the comparison, so what is left is the painter.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -166,6 +167,7 @@ def read_manifest() -> dict[str, tuple[int, int]]:
 
 def render(item: str, size: tuple[int, int], verbose: bool) -> QImage:
     handle, target = tempfile.mkstemp(suffix=".png", prefix="commonui-item-")
+    os.close(handle)
     Path(target).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="commonui-item-scene-") as scene:
         environment = snapshot_environment()
@@ -186,14 +188,19 @@ def render(item: str, size: tuple[int, int], verbose: bool) -> QImage:
         result = subprocess.run(
             command, env=environment, cwd=scene, capture_output=True, text=True, check=False
         )
-    if result.returncode != 0:
-        sys.stderr.write(result.stdout + result.stderr)
-        raise SystemExit(f"{item}: QML renderer exited with status {result.returncode}")
     image = QImage(target)
-    Path(target).unlink(missing_ok=True)
-    if image.isNull():
+    if result.returncode != 0:
+        artifacts = save_render_failure_artifacts(item, image, result.stdout + result.stderr)
+        Path(target).unlink(missing_ok=True)
         sys.stderr.write(result.stdout + result.stderr)
-        raise SystemExit(f"{item}: the QML fixture did not render")
+        raise SystemExit(
+            f"{item}: QML renderer exited with status {result.returncode}; artifacts in {artifacts}"
+        )
+    if image.isNull():
+        artifacts = save_render_failure_artifacts(item, image, result.stdout + result.stderr)
+        Path(target).unlink(missing_ok=True)
+        sys.stderr.write(result.stdout + result.stderr)
+        raise SystemExit(f"{item}: the QML fixture did not render; artifacts in {artifacts}")
     errors = [
         line
         for line in (result.stdout + result.stderr).splitlines()
@@ -204,7 +211,9 @@ def render(item: str, size: tuple[int, int], verbose: bool) -> QImage:
         or "is not defined" in line
     ]
     if errors:
-        raise SystemExit(f"{item}: {errors[0]}")
+        artifacts = save_render_failure_artifacts(item, image, result.stdout + result.stderr)
+        Path(target).unlink(missing_ok=True)
+        raise SystemExit(f"{item}: {errors[0]}; artifacts in {artifacts}")
     if len(
         {
             image.pixel(x, y)
@@ -212,7 +221,10 @@ def render(item: str, size: tuple[int, int], verbose: bool) -> QImage:
             for x in range(0, image.width(), 7)
         }
     ) <= 1:
-        raise SystemExit(f"{item}: the render is a single colour")
+        artifacts = save_render_failure_artifacts(item, image, result.stdout + result.stderr)
+        Path(target).unlink(missing_ok=True)
+        raise SystemExit(f"{item}: the render is a single colour; artifacts in {artifacts}")
+    Path(target).unlink(missing_ok=True)
     if verbose:
         print(f"rendered {item} at {size[0]}x{size[1]}")
     return image.convertToFormat(QImage.Format.Format_RGB32)
@@ -229,6 +241,23 @@ def save_failure_artifacts(actual: QImage, expected: QImage | None = None) -> Pa
     actual.save(str(artifacts / "actual.png"), "PNG")
     if expected is not None and not expected.isNull():
         expected.save(str(artifacts / "expected.png"), "PNG")
+    return artifacts
+
+
+def save_render_failure_artifacts(
+    item: str, actual: QImage, diagnostics: str
+) -> Path:
+    artifacts = Path(tempfile.mkdtemp(prefix=f"commonui-item-diff-{item}-"))
+    if not actual.isNull():
+        actual.save(str(artifacts / "actual.png"), "PNG")
+    reference = ITEMS_DIR / f"{item}.png"
+    if reference.is_file():
+        shutil.copy2(reference, artifacts / "expected.png")
+    if FIXTURE.is_file():
+        shutil.copy2(FIXTURE, artifacts / FIXTURE.name)
+    shutil.copy2(RENDER_SCRIPT, artifacts / RENDER_SCRIPT.name)
+    if diagnostics:
+        (artifacts / "render.log").write_text(diagnostics, encoding="utf-8")
     return artifacts
 
 

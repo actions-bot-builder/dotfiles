@@ -16,6 +16,7 @@ the colours this module paints. That is what ties the QML render to the
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -118,6 +119,7 @@ def theme_colors() -> dict[str, str]:
 
 def render(fixture: Fixture) -> QImage:
     handle, name = tempfile.mkstemp(suffix=".png", prefix=f"commonui-{fixture.name}-")
+    os.close(handle)
     Path(name).unlink(missing_ok=True)
     # A QML file that lives under the module's own directory is treated as part
     # of the module, where versionless library imports are rejected. Run the
@@ -154,19 +156,30 @@ def render(fixture: Fixture) -> QImage:
             text=True,
             check=False,
         )
-    if result.returncode != 0:
-        sys.stderr.write(result.stdout + result.stderr)
-        raise SystemExit(f"{fixture.name}: QML renderer exited with status {result.returncode}")
     image = QImage(name)
-    Path(name).unlink(missing_ok=True)
-    if image.isNull():
+    if result.returncode != 0:
+        artifacts = save_render_failure_artifacts(fixture, image, result.stdout + result.stderr)
+        Path(name).unlink(missing_ok=True)
         sys.stderr.write(result.stdout + result.stderr)
-        raise SystemExit(f"{fixture.name}: the QML fixture did not render")
+        raise SystemExit(
+            f"{fixture.name}: QML renderer exited with status {result.returncode}; artifacts in {artifacts}"
+        )
+    if image.isNull():
+        artifacts = save_render_failure_artifacts(fixture, image, result.stdout + result.stderr)
+        Path(name).unlink(missing_ok=True)
+        sys.stderr.write(result.stdout + result.stderr)
+        raise SystemExit(f"{fixture.name}: the QML fixture did not render; artifacts in {artifacts}")
     errors = [line for line in (result.stdout + result.stderr).splitlines()
               if "is not a type" in line or "unavailable" in line
               or "failed to load" in line or "Cannot assign" in line]
     if errors:
-        raise SystemExit(f"{fixture.name}: the fixture reported errors:\n" + "\n".join(errors))
+        artifacts = save_render_failure_artifacts(fixture, image, result.stdout + result.stderr)
+        Path(name).unlink(missing_ok=True)
+        raise SystemExit(
+            f"{fixture.name}: the fixture reported errors:\n" + "\n".join(errors)
+            + f"\nartifacts in {artifacts}"
+        )
+    Path(name).unlink(missing_ok=True)
     image.convertToFormat(QImage.Format.Format_RGB32)
     return image
 
@@ -184,6 +197,31 @@ def save_failure_artifacts(prefix: str, actual: QImage, expected: QImage | None 
     actual.save(str(artifacts / "actual.png"), "PNG")
     if expected is not None and not expected.isNull():
         expected.save(str(artifacts / "expected.png"), "PNG")
+    return artifacts
+
+
+def save_render_failure_artifacts(
+    fixture: Fixture, actual: QImage, diagnostics: str
+) -> Path:
+    artifacts = Path(tempfile.mkdtemp(prefix=f"commonui-snapshot-{fixture.name}-"))
+    if not actual.isNull():
+        actual.save(str(artifacts / "actual.png"), "PNG")
+    expected_paths = [SNAPSHOT_DIR / f"commonui-{fixture.name}.png"]
+    if fixture.reference is not None:
+        expected_paths.append(fixture.reference)
+    for index, expected in enumerate(expected_paths, start=1):
+        if expected.is_file():
+            shutil.copy2(expected, artifacts / f"expected-{index}.png")
+    fixture_path = SNAPSHOT_DIR / fixture.file
+    if fixture_path.is_file():
+        shutil.copy2(fixture_path, artifacts / fixture_path.name)
+    for asset in fixture.assets:
+        asset_path = SNAPSHOT_DIR / asset
+        if asset_path.is_file():
+            shutil.copy2(asset_path, artifacts / asset_path.name)
+    shutil.copy2(RENDER_SCRIPT, artifacts / RENDER_SCRIPT.name)
+    if diagnostics:
+        (artifacts / "render.log").write_text(diagnostics, encoding="utf-8")
     return artifacts
 
 

@@ -126,6 +126,27 @@ def test_ci_stages_uploadable_artifacts_outside_hidden_build_directories():
     assert "${{ runner.temp }}/dotfiles-app-artifacts/${{ matrix.cpu }}" == upload_step["with"]["path"]
 
 
+def test_snapshot_render_failures_upload_diagnostics_without_requiring_a_png():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    test_steps = workflow["jobs"]["test"]["steps"]
+    detect = next(step for step in test_steps if step.get("name") == "Detect snapshot failures")
+    upload = next(step for step in test_steps if step.get("name") == "Upload failed snapshot comparisons")
+
+    assert "debugger-snapshot-*" in detect["run"]
+    assert "debugger-snapshot-*" in upload["with"]["path"]
+    assert "-name actual.png" not in detect["run"]
+
+    extended = yaml.safe_load((WORKFLOW.parent / "common-qt-ci.yml").read_text(encoding="utf-8"))
+    qml_steps = extended["jobs"]["qml-snapshots"]["steps"]
+    qml_detect = next(step for step in qml_steps if step.get("name") == "Detect QML snapshot failures")
+    qml_upload = next(step for step in qml_steps if step.get("name") == "Upload QML snapshot differences")
+    assert "commonui-snapshot-*" in qml_detect["run"]
+    assert "commonui-item-diff-*" in qml_detect["run"]
+    assert "-name actual.png" not in qml_detect["run"]
+    assert "commonui-snapshot-*" in qml_upload["with"]["path"]
+    assert "commonui-item-diff-*" in qml_upload["with"]["path"]
+
+
 def test_published_release_reruns_verify_the_complete_asset_inventory():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     publish_script = next(
