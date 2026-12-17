@@ -114,7 +114,7 @@ def test_commonui_sdk_package_is_versioned_without_a_binary_release():
 
     assert sdk["release"] is False
     assert sdk["bump_on_dependency_change"] is True
-    assert app_build._current_version_file(sdk) == "0.0.1"
+    assert app_build._current_version_file(sdk) == sdk["version"].removeprefix("v")
     assert "tag=${pkgname}-v${pkgver}" in (APP_ROOT / "commonui-sdk/PKGBUILD").read_text()
 
 
