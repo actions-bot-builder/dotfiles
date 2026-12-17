@@ -312,6 +312,7 @@ jobs:
           path: .snapshot-failures/
           if-no-files-found: error
           retention-days: 7
+          include-hidden-files: true
 
   publish:
     needs: [plan, build, checks]

@@ -164,6 +164,7 @@ def test_snapshot_render_failures_collect_and_upload_all_comparison_files():
     assert "scripts/collect_snapshot_artifacts.py" in collect["run"]
     assert upload["with"]["path"] == ".snapshot-failures/"
     assert upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["include-hidden-files"] is True
 
     extended = yaml.safe_load((WORKFLOW.parent / "common-qt-ci.yml").read_text(encoding="utf-8"))
     qml_steps = extended["jobs"]["qml-snapshots"]["steps"]
