@@ -1,0 +1,11 @@
+[Unit]
+# Check memory availability frequently. Idle-only reclamation remains opt-in.
+Description=Reclaim inactive RAM build trees and caches under memory pressure
+
+[Timer]
+OnBootSec=2s
+OnUnitInactiveSec=2s
+AccuracySec=250ms
+
+[Install]
+WantedBy=timers.target

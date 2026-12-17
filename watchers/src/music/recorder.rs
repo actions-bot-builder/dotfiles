@@ -284,7 +284,7 @@ fn now_ms() -> i64 {
 }
 
 /// Local calendar day as days since the epoch, matching `localDay` in
-/// `apps/userscripts/libs/watchers-music.js`.
+/// `userscripts/libs/watchers-music.js`.
 fn local_day(now: SystemTime) -> i64 {
     let seconds = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as libc::time_t;
     let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Tests for the build tuning wired up by apps/make/ram-build.mk.
+# Tests for the build tuning wired up by make/ram-build.mk.
 #
 # The contract these tests pin:
 #   * the budget every concurrent build shares is half of physical RAM or

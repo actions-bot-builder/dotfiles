@@ -349,6 +349,114 @@ class InstallerWindowStatusTests(unittest.TestCase):
             finally:
                 window.close()
 
+    def test_latest_release_prefers_current_manifest_version_over_older_release(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest_path = root / "release-components.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "tag_format": "{component}-v0.0.{sequence}",
+                        "cpu_targets": {"native": {}, "intel13": {}},
+                        "components": [
+                            {
+                                "id": "sample-app",
+                                "name": "Sample App",
+                                "version": "v0.0.3",
+                                "release": True,
+                                "install": "binary",
+                                "artifact": "{app}/sample-app",
+                                "depends_on": [],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            data_home = root / "data"
+            state_path = model.installed_state_path(data_home)
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "sample-app": {
+                            "version": "v0.0.1",
+                            "cpu": "intel13",
+                            "repo": "actions-bot-builder/dotfiles",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=data_home,
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                manifest_path=manifest_path,
+                check_remote=False,
+            )
+            try:
+                row = 0
+                asset = {"name": "sample-app-intel13-sample-app", "state": "uploaded"}
+                releases = [
+                    {"tag_name": "sample-app-v0.0.2", "draft": False, "assets": [asset]},
+                    {"tag_name": "sample-app-v0.0.3", "draft": False, "assets": [asset]},
+                ]
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_cpus = model.decode_github_releases_response(
+                    json.dumps(releases).encode(), window.manifest
+                )
+                window.refresh_rows()
+                self.assertEqual(window.table.item(row, 1).text(), "v0.0.3")
+                self.assertEqual(window.table.item(row, 2).text(), "v0.0.1")
+                self.assertEqual(window.table.item(row, 4).text(), "Update available")
+
+                releases[1]["assets"] = []
+                window.available_release_cpus = model.decode_github_releases_response(
+                    json.dumps(releases).encode(), window.manifest
+                )
+                window.refresh_rows()
+                self.assertEqual(window.table.item(row, 1).text(), "Unavailable")
+                self.assertEqual(window.table.item(row, 4).text(), "Release unavailable")
+            finally:
+                window.close()
+
+    def test_selected_cpu_without_published_releases_shows_callout(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=Path(temporary) / "data",
+                install_dir=Path(temporary) / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                callout = window.findChild(QLabel, "cpuTargetCallout")
+                self.assertIsNotNone(callout)
+                selected_cpu = window.cpu_combo.currentText()
+                app_ids = [component["id"] for component in window.applications]
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_cpus = {
+                    app_id: {"different-cpu"} for app_id in app_ids
+                }
+                window.refresh_rows()
+                self.assertIn(selected_cpu, callout.text())
+                self.assertIn("not available", callout.text())
+                self.assertFalse(callout.isHidden())
+
+                window.available_release_cpus = {
+                    app_id: {selected_cpu} for app_id in app_ids
+                }
+                window.refresh_rows()
+                self.assertEqual(callout.text(), "")
+                self.assertTrue(callout.isHidden())
+            finally:
+                window.close()
+
     def test_release_test_status_links_to_the_workflow_run(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             window = InstallerWindow(

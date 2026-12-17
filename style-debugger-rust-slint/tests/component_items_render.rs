@@ -1,7 +1,7 @@
 //! Headless renders of one library control at a time.
 //!
-//! The sizes come from `apps/tests/snapshots/style-debugger/items/items.txt`,
-//! which `apps/style-debugger/tests/component_items_snapshot_test.cpp` writes
+//! The sizes come from `tests/snapshots/style-debugger/items/items.txt`,
+//! which `style-debugger/tests/component_items_snapshot_test.cpp` writes
 //! from the C++ widgets themselves. Rendering at the reference's exact size is
 //! what lets `component_items_test.py` compare the two painters per item
 //! instead of comparing two page layouts.

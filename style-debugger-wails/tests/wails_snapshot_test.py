@@ -4,15 +4,15 @@
 The C++ reference tree only knows the controls and tabs both Qt galleries draw.
 The Wails gallery adds a window shell, a Component Matrix tab, its own dialog
 windows, toasts and a popup layer, so those screens are committed here instead:
-`apps/tests/snapshots/style-debugger-wails`.
+`tests/snapshots/style-debugger-wails`.
 
 Unlike the cross-engine suites, both sides of this comparison are Chrome, so the
 budget is tight (1%). Rewrite the baselines only after reviewing the image diff:
 
-    WAILS_UPDATE_SNAPSHOTS=1 python3 apps/style-debugger-wails/tests/wails_snapshot_test.py
+    WAILS_UPDATE_SNAPSHOTS=1 python3 style-debugger-wails/tests/wails_snapshot_test.py
 
-    python3 apps/style-debugger-wails/tests/wails_snapshot_test.py
-    python3 apps/style-debugger-wails/tests/wails_snapshot_test.py --verbose
+    python3 style-debugger-wails/tests/wails_snapshot_test.py
+    python3 style-debugger-wails/tests/wails_snapshot_test.py --verbose
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ def main() -> int:
             artifacts = save_artifacts(name, actual)
             print(
                 f"FAIL {name}: missing {reference_path.relative_to(APP_ROOT)} "
-                f"(run make update-snapshots in apps/style-debugger-wails); artifacts in {artifacts}"
+                f"(run make update-snapshots in style-debugger-wails); artifacts in {artifacts}"
             )
             failures += 1
             continue

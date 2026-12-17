@@ -1,6 +1,6 @@
 // Captures the Svelte fixtures at the canvases the C++ style publishes.
 //
-// `apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one
+// `style-debugger/tests/component_items_snapshot_test.cpp` photographs one
 // control at a time and writes each item's size to `items.txt`;
 // `gallery_snapshot_test.cpp` photographs each gallery tab at 1200x1000. This
 // script renders the matching Svelte fixture at the same canvas with Playwright

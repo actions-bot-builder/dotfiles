@@ -15,10 +15,10 @@ include(Testing)
 # builds the KWin plugins separately against the installed KWin.
 #
 # The editor database is this same project configured into its own tree by
-# .vscode/tasks.json: -DCMAKE_BUILD_TYPE=Debug -DDOTFILES_BASIC_CHECKS=ON, on
-# tmpfs or (where RAM builds are disabled, e.g. host-a) under
-# dotfiles-apps/apps-ide. The apps/compile_commands.json symlink points
-# at it. clangd parses only
+# the developer's VS Code tasks: -DCMAKE_BUILD_TYPE=Debug
+# -DDOTFILES_BASIC_CHECKS=ON, on tmpfs or (where RAM builds are disabled, e.g.
+# host-a) under dotfiles-apps/apps-ide. The compile_commands.json symlink in
+# this checkout's root points at it. clangd parses only
 # what that file tells it, so the cheapest useful shape is the one the IDE tree
 # is configured with -- no optimisation passes, no LTO, -Wall only. Building
 # anything still goes through the app Makefiles and the superbuild tree, which

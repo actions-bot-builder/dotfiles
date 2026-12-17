@@ -1,7 +1,7 @@
 <script lang="ts">
   import { GroupBox, MediaCard, MeterBar, ScoreBadge } from "commonui-svelte";
 
-  // Mirrors apps/style-debugger/src/tabs/ratings_meters_tab.cpp: four stacked,
+  // Mirrors style-debugger/src/tabs/ratings_meters_tab.cpp: four stacked,
   // full-width sections — score badges, formatted badges, meters, media cards.
   const badgeScores = [
     { score: 2.4, label: "2.4" },

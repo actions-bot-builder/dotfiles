@@ -3,7 +3,7 @@ import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import CommonUi
 
-// The third tab of `apps/style-debugger`: CommonUi::ScoreBadge, MeterBar and
+// The third tab of `style-debugger`: CommonUi::ScoreBadge, MeterBar and
 // MediaCard, rebuilt from the shared module. The score bands come from the
 // same theme stops the C++ badge uses (see `ScoreBadge.qml`).
 QQC.ScrollView {

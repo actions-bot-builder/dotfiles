@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import zipfile
 
@@ -795,6 +796,16 @@ def test_staged_artifacts_are_unique_across_cpu_targets():
 
     assert app_build.staged_artifact_name("myapp", "intel13", source) == "myapp-intel13-myapp"
     assert app_build.staged_artifact_name("myapp", "amd5700u", source) == "myapp-amd5700u-myapp"
+
+
+def test_local_build_root_matches_the_ram_build_root(monkeypatch):
+    for key in ("APPS_BUILD_ROOT", "RAM_BUILD_ROOT", "RAM_BUILD", "CI"):
+        monkeypatch.delenv(key, raising=False)
+    user = app_build.pwd.getpwuid(os.getuid()).pw_name
+    assert app_build._build_root("native") == Path("/tmp/ram-build") / f"{user}-dotfiles" / "native"
+
+    monkeypatch.setenv("RAM_BUILD", "0")
+    assert app_build._build_root("native") == app_build.REPO_ROOT / "dotfiles-apps" / "app-builds" / "native"
 
 
 def test_cpu_profiles_apply_the_requested_architecture_to_each_compiler(monkeypatch):

@@ -6,10 +6,10 @@
 # available right now.
 #
 # One implementation, two callers, so their numbers cannot disagree:
-#   * apps/make/ram-build.mk asks for --budget-mb and --jobs and uses them for
+#   * make/ram-build.mk asks for --budget-mb and --jobs and uses them for
 #     BUILD_JOBS, the Ninja job count, the machine-wide compiler-slot count and
 #     the build slice's MemoryMax.
-#   * apps/scripts/cxx-compile-guard.sh asks for --jobs when no slot count was
+#   * scripts/cxx-compile-guard.sh asks for --jobs when no slot count was
 #     exported, so a direct `cmake --build` (an IDE, a bare cmake, a second
 #     checkout) is bounded the same way as `make`.
 #

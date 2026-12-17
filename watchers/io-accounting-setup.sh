@@ -13,7 +13,7 @@
 # reloaded after a change, and slices are only switched over while accounting is off.
 set -e
 
-# Runnable from anywhere, including after the apps/ directory is relocated.
+# Runnable from anywhere, including after the checkout is relocated.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DOTFILES_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 cd "$DOTFILES_ROOT"

@@ -17,7 +17,7 @@ class UpdateNotice : public CommonUi::SmallButton {
 public:
   explicit UpdateNotice(QString appName, QWidget *parent = nullptr);
 
-  /// The apps/<dir> whose `install` target updates this app; defaults to the
+  /// The app directory whose `install` target updates this app; defaults to the
   /// app name, which differs only where the directory is named differently.
   void setUpdateTarget(const QString &appDir);
 

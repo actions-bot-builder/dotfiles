@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The same build API help must work from the private nested apps/ tree and from
-# a flattened standalone checkout.
+# The build API help must work from both a legacy nested apps/ layout and a
+# standalone checkout.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Window
 
-// QML port of `apps/libs/common-qt/src/ui/style/client_window_chrome.cpp`.
+// QML port of `libs/common-qt/src/ui/style/client_window_chrome.cpp`.
 //
 // A frameless host puts this at its root: a rounded window frame on
 // @window-background, a 24px @elevated-surface titlebar with the 16px icon, a

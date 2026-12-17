@@ -1072,7 +1072,7 @@ void MediaMenuWindow::paintEvent(QPaintEvent *) {
             !sharedClient().isDaemonConnected()
                 ? QStringLiteral("watchers daemon is not running.\nStart with: systemctl --user start watchers.service")
                 : (!sharedClient().isBridgeConnected()
-                       ? QStringLiteral("Chrome extension not connected.\nLoad apps/watchers/chrome-media-extension and run:\nwatchers media install-host <extension-id>")
+                       ? QStringLiteral("Chrome extension not connected.\nLoad watchers/chrome-media-extension and run:\nwatchers media install-host <extension-id>")
                        : QStringLiteral("No active media players.\nStart a browser video or audio player to control it here."));
         painter.drawText(layout.listClipRect, Qt::AlignCenter | Qt::TextWordWrap, msg);
         return;

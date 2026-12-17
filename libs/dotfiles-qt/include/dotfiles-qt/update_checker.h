@@ -19,7 +19,7 @@ class RestClient;
 namespace DotfilesQt {
 
 struct VersionScope {
-  /// Repository-relative to this checkout; private nested paths such as
+  /// Repository-relative to this checkout; legacy nested paths such as
   /// "apps/musicplayer" are translated to the public root's "musicplayer".
   QString path;
   /// Git tree id of that path in the work tree the build read (a content hash,

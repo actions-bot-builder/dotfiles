@@ -10,8 +10,8 @@ reference image, and the palette probe below requires the widgets' colours to be
 the colours this module paints. That is what ties the QML render to the
 `QProxyStyle` original instead of only to its own previous output.
 
-    python3 apps/libs/common-qt-qml/tests/snapshot_test.py
-    python3 apps/libs/common-qt-qml/tests/snapshot_test.py --update [fixture-name ...]
+    python3 libs/common-qt-qml/tests/snapshot_test.py
+    python3 libs/common-qt-qml/tests/snapshot_test.py --update [fixture-name ...]
 """
 
 from __future__ import annotations

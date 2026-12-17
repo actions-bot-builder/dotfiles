@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# Tests for the RAM build trees wired up by apps/make/ram-build.mk.
+# Tests for the RAM build trees wired up by make/ram-build.mk.
 #
 # The contract these tests pin:
 #   * every native app builds in the one shared superbuild tree,
 #     <root>/dotfiles-apps/apps-build, through its <app>/all directory target, so
-#     apps/libs/common-qt is compiled once instead of once per app
+#     libs/common-qt is compiled once instead of once per app
 #   * Cargo keeps <root>/<app>/target
 #   * the built-in root is the per-user tmpfs tree /tmp/ram-build/<user>-dotfiles
 #     (never the root filesystem, never a dedicated zram block device), and

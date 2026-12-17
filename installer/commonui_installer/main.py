@@ -192,6 +192,12 @@ class InstallerWindow(QMainWindow):
         )
         outer.addWidget(self.environment_status)
 
+        self.cpu_status = QLabel()
+        self.cpu_status.setObjectName("cpuTargetCallout")
+        self.cpu_status.setWordWrap(True)
+        self.cpu_status.setVisible(False)
+        outer.addWidget(self.cpu_status)
+
         bulk_actions = QHBoxLayout()
         self.install_all_button = QPushButton("Install all")
         self.install_all_button.setObjectName("installAllButton")
@@ -492,6 +498,8 @@ class InstallerWindow(QMainWindow):
                     "No complete published release for the selected CPU target was verified"
                 )
 
+        self._refresh_cpu_callout(selected_cpu)
+
         self.table.resizeRowsToContents()
         if selected_app_id:
             for row in range(self.table.rowCount()):
@@ -526,6 +534,27 @@ class InstallerWindow(QMainWindow):
             not self.release_checking and self.install_process is None and not self.install_queue
         )
         self._refresh_bulk_action_buttons()
+
+    def _refresh_cpu_callout(self, selected_cpu: str) -> None:
+        callout = ""
+        if not self.cpus:
+            callout = "No optimized CPU target is available in the release manifest."
+        elif self.release_verified and self.release_assets_verified:
+            available_cpus = set().union(*self.available_release_cpus.values()) if self.available_release_cpus else set()
+            if selected_cpu not in available_cpus:
+                callout = (
+                    f"CPU target '{selected_cpu}' is not available in the published releases. "
+                    "Choose another CPU target."
+                )
+        self.cpu_status.setText(callout)
+        self.cpu_status.setVisible(bool(callout))
+        if callout:
+            palette = self.cpu_status.palette()
+            palette.setColor(QPalette.ColorRole.WindowText, QColor(self.warning_color))
+            self.cpu_status.setPalette(palette)
+            font = self.cpu_status.font()
+            font.setBold(True)
+            self.cpu_status.setFont(font)
 
     def _release_actions_ready(self) -> bool:
         return (

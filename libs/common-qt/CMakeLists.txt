@@ -31,7 +31,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/CppCompileGuard.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/CppCompileGuard.cmake")
 endif()
 
-# Standalone CommonQt builds do not load apps/cmake/ProjectDefaults.cmake, so
+# Standalone CommonQt builds do not load cmake/ProjectDefaults.cmake, so
 # they include the shared job pool themselves. When the superbuild adds this
 # directory, that module is already loaded and this include is a no-op: the
 # parent's budget-sized pool must not be replaced by a subproject default.

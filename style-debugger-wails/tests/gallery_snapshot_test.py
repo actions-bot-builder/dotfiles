@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Whole-tab parity between the Wails/Svelte gallery and the C++ gallery.
 
-`apps/style-debugger/tests/gallery_snapshot_test.cpp` photographs every gallery
+`style-debugger/tests/gallery_snapshot_test.cpp` photographs every gallery
 tab page at 1200x1000, and the PySide6 gallery answers to the same references.
 This script renders the Svelte page components on the same canvas with the
 Playwright harness and compares each tab against those committed images.
@@ -10,8 +10,8 @@ The Tabs budget is not the item suite's 1%: a whole page is laid out by two
 different engines, so the useful gate is a measured ceiling per tab. A tab that
 drifts beyond what the page already differs by fails.
 
-    python3 apps/style-debugger-wails/tests/gallery_snapshot_test.py
-    python3 apps/style-debugger-wails/tests/gallery_snapshot_test.py --verbose
+    python3 style-debugger-wails/tests/gallery_snapshot_test.py
+    python3 style-debugger-wails/tests/gallery_snapshot_test.py --verbose
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests apps/scripts/app-update.sh, the detached updater every app's update
+# Tests scripts/app-update.sh, the detached updater every app's update
 # chip starts: a failed pull must stop before the build, a good one must build
 # and install, and the relaunch must happen either way.
 set -euo pipefail

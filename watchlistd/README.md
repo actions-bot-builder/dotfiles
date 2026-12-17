@@ -28,9 +28,9 @@ dotfiles_watcher:
 ```
 
 `dotfiles_watcher.repo_path` is the selected checkout. Contract verification
-checks its `watchlistd/contract.revision` marker (or `watchlistd/contract.revision`
-in the private nested layout) and, for a clean `main` build, the published
-revision at `contract_repo_url`. If
+checks its `watchlistd/contract.revision` marker (or the legacy
+`apps/watchlistd/contract.revision` marker in a nested checkout) and, for a
+clean `main` build, the published revision at `contract_repo_url`. If
 `contract_repo_url` is empty and the checkout has no GitHub origin remote, the
 origin comparison is skipped with a warning; the checkout marker check still
 runs. A missing or unreachable marker or origin response fails open.

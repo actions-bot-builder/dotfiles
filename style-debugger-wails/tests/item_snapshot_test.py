@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Per-item parity between the Wails/Svelte gallery and the C++ style.
 
-`apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one
+`style-debugger/tests/component_items_snapshot_test.cpp` photographs one
 control at a time and publishes each item's size in
-`apps/tests/snapshots/style-debugger/items/items.txt`. The Playwright harness in
+`tests/snapshots/style-debugger/items/items.txt`. The Playwright harness in
 `frontend/snapshots/capture-snapshots.mjs` renders the same control from the
 Svelte library at the same size, and this script compares the two images item by
 item, at the sampler's 1% budget.
@@ -12,8 +12,8 @@ A page cannot be held to 1%: two implementations that lay the same buttons out
 40px apart differ in more pixels than they share. One control per canvas removes
 the layout, so what is left is the painter.
 
-    python3 apps/style-debugger-wails/tests/item_snapshot_test.py
-    python3 apps/style-debugger-wails/tests/item_snapshot_test.py --verbose
+    python3 style-debugger-wails/tests/item_snapshot_test.py
+    python3 style-debugger-wails/tests/item_snapshot_test.py --verbose
 """
 
 from __future__ import annotations

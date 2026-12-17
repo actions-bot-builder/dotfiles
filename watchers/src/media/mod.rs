@@ -1164,7 +1164,7 @@ fn install_host(ext_id: Option<&str>) -> i32 {
 
 Steps:
   1. Open chrome://extensions in Chrome and enable Developer mode.
-  2. Click 'Load unpacked' and select: apps/watchers/chrome-media-extension
+  2. Click 'Load unpacked' and select: watchers/chrome-media-extension
   3. Copy the generated 32-character Extension ID and run:
        watchers media install-host <extension-id>"
         );

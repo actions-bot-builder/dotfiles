@@ -3,7 +3,7 @@
 //! Slint's testing backend embeds the software rasterizer, so
 //! `Window::take_snapshot()` draws the real frame without a display. The pages
 //! are rendered on the C++ gallery's 1200x1000 canvas (no chrome, header or tab
-//! bar), exactly the surface `apps/tests/snapshots/style-debugger` holds.
+//! bar), exactly the surface `tests/snapshots/style-debugger` holds.
 //!
 //! `snapshot_test.py` sets `SLINT_SNAPSHOT_OUT` and converts the PPM files to
 //! PNG; running the test directly writes to `target/snapshot-render/`.

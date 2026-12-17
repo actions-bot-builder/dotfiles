@@ -169,7 +169,7 @@ if(BUILD_TESTING AND TARGET Qt6::Test)
 
     if(STYLE_DEBUGGER_SNAPSHOTS)
         # Every tab at one full-size canvas, compared with the references the
-        # PySide6 gallery is tested against (apps/tests/snapshots/style-debugger).
+        # PySide6 gallery is tested against (tests/snapshots/style-debugger).
         style_debugger_add_qt_test(style-debugger-gallery-snapshot-test
             SOURCES
                 tests/gallery_snapshot_test.cpp

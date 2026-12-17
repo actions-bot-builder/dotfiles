@@ -21,6 +21,11 @@ include ../../make/ram-build.mk
 all: build-native
 
 build-native:
+	@if [ -f "$(NATIVE_BUILD_DIR)/CMakeCache.txt" ] && \
+		! grep -Fqx 'CMAKE_HOME_DIRECTORY:INTERNAL=$(NATIVE_DIR)' "$(NATIVE_BUILD_DIR)/CMakeCache.txt"; then \
+		echo "Removing stale CMake cache in $(NATIVE_BUILD_DIR) for another checkout"; \
+		rm -rf "$(NATIVE_BUILD_DIR)"; \
+	fi
 	$(CMAKE_BIN) -S "$(NATIVE_DIR)" -B "$(NATIVE_BUILD_DIR)" \
 		-DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=$(NATIVE_BUILD_TESTING)
 	$(CMAKE_BIN) --build "$(NATIVE_BUILD_DIR)" --parallel $(BUILD_JOBS)

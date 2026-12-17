@@ -2,7 +2,7 @@ import QtQuick
 import CommonUi
 
 // One shared control per canvas, at the size the C++ reference suite published
-// in `apps/tests/snapshots/style-debugger/items/items.txt`.
+// in `tests/snapshots/style-debugger/items/items.txt`.
 //
 // `item_snapshot_test.py` renders this fixture once per item id and compares it
 // with the matching C++ reference image, so a painter that drifts shows up as a

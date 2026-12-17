@@ -5,11 +5,11 @@
 namespace DotfilesQt {
 
 /// One "update this app from its checkout" run: a detached
-/// `apps/scripts/app-update.sh` that pulls dotfiles, runs `make install` for
-/// the app, and relaunches it.
+/// `scripts/app-update.sh` that pulls the app checkout, runs `make install`
+/// for the app, and relaunches it.
 struct AppUpdateRequest {
   QString appName; ///< Cache directory and name shown in the dialog.
-  QString appDir;  ///< Directory under apps/ with an `install` target; defaults
+  QString appDir;  ///< Directory under the checkout root with an `install` target; defaults
                    ///< to appName.
   QString repoRoot;       ///< The dotfiles checkout to pull and build from.
   QString relaunchBinary; ///< Started again once the run is over.

@@ -644,7 +644,7 @@ def build_rows() -> list[tuple[str, int, str]]:
 
 def render(rows: list[tuple[str, int, str]]) -> str:
     lines = ["# path\tloc\tpurpose"]
-    lines.extend(f"{path}\t{loc}\t{purpose}" for path, loc, purpose in rows)
+    lines.extend(f"{path}\t{loc}\t{purpose}".rstrip() for path, loc, purpose in rows)
     return "\n".join(lines) + "\n"
 
 

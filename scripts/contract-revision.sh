@@ -96,7 +96,7 @@ while IFS= read -r -d '' entry; do
 	sha="${meta#* }"
 	sha="${sha%% *}"
 	# Hash app-relative names so the revision is the same when this tree is
-	# nested under apps/ in dotfiles and copied to the standalone app repository.
+	# kept under a legacy nested apps/ layout or in the standalone app repository.
 	relative_file="${file#"$prefix"}"
 	blobs["$relative_file"]="$sha"
 done < <(GIT_INDEX_FILE="$temp_dir/index" git -C "$repo_root" ls-files -s -z -- "${specs[@]}")

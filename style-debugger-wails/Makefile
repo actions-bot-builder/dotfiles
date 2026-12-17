@@ -75,7 +75,7 @@ test-e2e:
 	$(PNPM) --filter style-debugger-wails-frontend run test:e2e
 
 # Parity with the C++ style: one control per canvas against the sizes in
-# apps/tests/snapshots/style-debugger/items/items.txt, and each gallery tab page
+# tests/snapshots/style-debugger/items/items.txt, and each gallery tab page
 # against the same 1200x1000 references the PySide6 gallery uses. There is
 # deliberately no update target: those references belong to the C++ suite, and
 # rewriting them from this port would erase the baseline it is measured against.

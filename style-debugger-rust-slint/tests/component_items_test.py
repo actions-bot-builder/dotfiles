@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Per-item parity between the Slint gallery and the C++ style.
 
-`apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one
+`style-debugger/tests/component_items_snapshot_test.cpp` photographs one
 control at a time and publishes each item's size in
-`apps/tests/snapshots/style-debugger/items/items.txt`. `component_items_render`
+`tests/snapshots/style-debugger/items/items.txt`. `component_items_render`
 draws the same control at the same size with the Slint components, and this
 script compares the two images item by item.
 
@@ -11,8 +11,8 @@ A page cannot be held to 1%: two implementations that lay the same buttons out
 40px apart differ in more pixels than they share. One control per canvas removes
 the layout, so what is left is the painter.
 
-    python3 apps/style-debugger-rust-slint/tests/component_items_test.py
-    python3 apps/style-debugger-rust-slint/tests/component_items_test.py --verbose
+    python3 style-debugger-rust-slint/tests/component_items_test.py
+    python3 style-debugger-rust-slint/tests/component_items_test.py --verbose
 """
 
 from __future__ import annotations

@@ -13,7 +13,7 @@
     type TreeNode,
   } from "commonui-svelte";
 
-  // Mirrors apps/style-debugger/src/tabs/views_delegates_tab.cpp: a search row,
+  // Mirrors style-debugger/src/tabs/views_delegates_tab.cpp: a search row,
   // then three fixed columns of list items, interactive/base card delegates,
   // and a folders tree above an editable table.
   let search = $state("");

@@ -2,7 +2,7 @@ import QtQuick
 import CommonUi
 
 // Mirrors StyleSnapshotTest::tabs() in
-// `apps/libs/common-qt/tests/style_snapshot_test.cpp`: a three-tab bar with the
+// `libs/common-qt/tests/style_snapshot_test.cpp`: a three-tab bar with the
 // middle tab selected over its page, then a closable pane-skin bar. Same 480px
 // width as the C++ gallery, so the render can be put beside tabs.png.
 Rectangle {

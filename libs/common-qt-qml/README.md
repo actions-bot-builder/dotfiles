@@ -72,8 +72,7 @@ Control heights come from the theme font's line height plus the stylesheet's
 The header-by-header mapping, including the C++-only headers and why, is in the
 app-root `docs/common-qt-qml-parity-matrix.md`. From the app root, regenerate it
 with `make -C libs/common-qt-qml generate-parity-matrix` and verify it with
-`make -C libs/common-qt-qml check-parity-matrix`. When calling from the
-enclosing development checkout root, prefix the paths with `apps/`.
+`make -C libs/common-qt-qml check-parity-matrix`.
 
 | `DateUtils`, `PathUtils`, `TagNames`, `TextUtils`, `TreeUtils` | date formatting, path expansion, tag normalization, text algorithms, ASCII trees and ignore-pattern helpers |
 | `Label` | `TextStyles` (`body`, `muted`, `caption`, `section`, `title`, `mono`) |

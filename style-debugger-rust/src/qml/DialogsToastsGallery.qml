@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import CommonUi
 import style_debugger_rust
 
-// The sixth tab of `apps/style-debugger`: the C++ dialogs, popovers, menus,
+// The sixth tab of `style-debugger`: the C++ dialogs, popovers, menus,
 // footer panels and in-app toasts, rebuilt from the shared module.
 //
 // Qt Quick has no window-modal QDialog here, so a "dialog" is a QQC.Dialog

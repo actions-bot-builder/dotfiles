@@ -8,7 +8,7 @@ expected values from the C++ reference and asserts the Wails `table-combo`
 baseline uses the same colours and geometry, so a style regression cannot pass
 just because both sides of the Wails baseline changed together.
 
-    python3 apps/style-debugger-wails/tests/delegate_parity_test.py
+    python3 style-debugger-wails/tests/delegate_parity_test.py
 """
 
 from __future__ import annotations

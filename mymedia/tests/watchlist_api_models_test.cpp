@@ -20,7 +20,7 @@
 #include <QtTest>
 #include <common-qt/json_store.h>
 
-/// The wire payloads here follow what apps/watchlistd actually sends: its
+/// The wire payloads here follow what watchlistd actually sends: its
 /// generated Go models carry `omitempty` on every optional field, so an absent
 /// key has to land on the struct's default rather than on a stale value.
 class WatchlistApiModelsTest : public QObject, public TestEnvironment {

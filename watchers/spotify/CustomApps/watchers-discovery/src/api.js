@@ -111,7 +111,7 @@ var WatchersDiscoveryApi = (() => {
   }
 
   // WatchersMusic is vendored from userscripts/libs/watchers-music.js by
-  // `make -C apps/watchers spotify-libs` and shared with the extension.
+  // `make -C watchers spotify-libs` and shared with the extension.
   let watchersClient = null;
 
   function watchersRequest(action, payload = {}) {

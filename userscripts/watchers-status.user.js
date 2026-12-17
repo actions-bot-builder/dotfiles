@@ -15,7 +15,7 @@
 // by the Spotify extension, the Watchers Discovery custom app and the
 // userscripts in this folder. Keep it dependency-free and free of top-level
 // side effects: it is concatenated into single-file userscripts and vendored
-// into the Spicetify bundles (`make -C apps/watchers spotify-libs`).
+// into the Spicetify bundles (`make -C watchers spotify-libs`).
 var WatchersMusic = (() => {
   "use strict";
 

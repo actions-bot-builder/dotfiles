@@ -7,6 +7,7 @@ import argparse
 import copy
 import json
 import os
+import pwd
 import re
 import shutil
 import stat
@@ -46,9 +47,9 @@ def _git_root(path: Path) -> Path:
     return path.resolve()
 
 
-# In the private checkout this resolves to its parent, where `apps/` lives.
-# In a flattened checkout it resolves to APPS_ROOT itself, independent of the
-# directory name used when cloning the public repository.
+# REPO_ROOT is the Git top-level containing APPS_ROOT: a standalone checkout
+# resolves to APPS_ROOT itself, independent of the directory name used when
+# cloning the repository. Legacy nested apps/ checkouts resolve to the parent.
 REPO_ROOT = _git_root(APPS_ROOT)
 MANIFEST_PATH = APPS_ROOT / "release-components.json"
 VERSION_RE = re.compile(r"^v0\.0\.(0|[1-9][0-9]*)$")
@@ -598,15 +599,37 @@ def _cpu_environment(cpu: str, component: dict[str, Any], manifest: dict[str, An
     return env
 
 
-def _build_root(cpu: str) -> Path:
+def _ram_build_disabled() -> bool:
+    return os.environ.get("RAM_BUILD", "1").strip().lower() in {"0", "false", "no"}
+
+
+def _ram_build_root() -> Path:
     configured = os.environ.get("APPS_BUILD_ROOT") or os.environ.get("RAM_BUILD_ROOT")
     if configured:
-        base = Path(configured).expanduser()
-    elif os.environ.get("CI"):
-        base = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "dotfiles-apps-build"
-    else:
-        base = Path(tempfile.gettempdir()) / f"ram-build-{os.getuid()}-dotfiles"
-    return base / cpu
+        return Path(configured).expanduser()
+    if os.environ.get("CI"):
+        return Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "dotfiles-apps-build"
+    if _ram_build_disabled():
+        return REPO_ROOT / "dotfiles-apps" / "app-builds"
+    user = pwd.getpwuid(os.getuid()).pw_name
+    return Path("/tmp") / "ram-build" / f"{user}-dotfiles"
+
+
+def _build_root(cpu: str) -> Path:
+    return _ram_build_root() / cpu
+
+
+def _ensure_ram_build_marker() -> None:
+    if os.environ.get("CI") or _ram_build_disabled():
+        return
+    root = _ram_build_root()
+    root.mkdir(parents=True, exist_ok=True)
+    (root / ".dotfiles-build-root").write_text(
+        f"Repository: {REPO_ROOT}\n"
+        f"Build root: {root}\n"
+        "Purpose: project-owned CMake build tree\n",
+        encoding="utf-8",
+    )
 
 
 def _artifacts_root() -> Path:
@@ -985,6 +1008,9 @@ def build_component(
         artifact_root = app_dir / "dist"
         subprocess.run(command, cwd=REPO_ROOT, env=env, check=True)
     else:
+        if not os.environ.get("CI") and not _ram_build_disabled():
+            env["RAM_BUILD_ROOT"] = str(_ram_build_root())
+            _ensure_ram_build_marker()
         command = ["make", "-C", str(app_dir), target]
         subprocess.run(
             command + _make_arguments(component, cpu, build_root),

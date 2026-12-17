@@ -2,14 +2,14 @@
 """Pixel snapshots of the Rust/QML style debugger tabs.
 
 Each tab is rendered at the C++ gallery's own canvas (1200x1000) and compared
-with `apps/tests/snapshots/style-debugger/<tab>.png`, the reference the C++ and
+with `tests/snapshots/style-debugger/<tab>.png`, the reference the C++ and
 PySide6 debuggers are held to. On top of that, the render is compared with its
 committed QML baseline, so a change in the module shows up even where the
 cross-language budget still passes.
 
-    python3 apps/style-debugger-rust/tests/snapshot_test.py
-    python3 apps/style-debugger-rust/tests/snapshot_test.py --update
-    python3 apps/style-debugger-rust/tests/snapshot_test.py --update --only standard-widgets
+    python3 style-debugger-rust/tests/snapshot_test.py
+    python3 style-debugger-rust/tests/snapshot_test.py --update
+    python3 style-debugger-rust/tests/snapshot_test.py --update --only standard-widgets
 """
 
 from __future__ import annotations

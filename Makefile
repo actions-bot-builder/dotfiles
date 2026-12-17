@@ -14,13 +14,15 @@ RELEASE_DOWNLOADS_DIR ?= .build/downloads
 INSTALL_DIR ?= $(HOME)/.local/bin
 DATA_DIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)
 
+include make/ram-build.mk
 include make/native-cpp-apps.mk
 
 .DEFAULT_GOAL := help
 .PHONY: help list build run test version release-plan release-build release-test install-release download-release generate-tokens generate-repo-map check-repo-map \
 	run-commonui-installer install-commonui-installer \
-	install-plasmoids install-symlinks \
-	test-ram-build-dirs test-ram-build-budget test-ctest-selection test-clean-ram \
+	install-plasmoids install-symlinks setup-ram-build-mounts clean-ram \
+	test-ram-build-dirs test-ram-build-budget test-ram-build-reaper test-ram-build-units \
+	test-ctest-selection test-clean-ram \
 	test-contract-revision test-git-tree-id test-desktop-contracts test-version-stamp-prefix \
 	test-install-binary test-install-idempotency test-desktop-database test-app-update \
 	test-build-api test-python-contracts test-app-integration test-api-sanity
@@ -40,6 +42,8 @@ help:
 		'$(APP_MAKE) install-commonui-installer' \
 		'$(APP_MAKE) install-plasmoids' \
 		'$(APP_MAKE) install-symlinks' \
+		'$(APP_MAKE) setup-ram-build-mounts' \
+		'$(APP_MAKE) clean-ram' \
 		'$(APP_MAKE) generate-tokens'
 
 run-commonui-installer:
@@ -125,8 +129,26 @@ test-ram-build-budget:
 test-ctest-selection:
 	@bash tests/shell/test-ctest-selection.sh
 
+test-ram-build-reaper:
+	@bash tests/shell/test-ram-build-reaper.sh
+
+test-ram-build-units:
+	@bash tests/shell/test-ram-build-units.sh
+
 test-clean-ram:
 	@bash tests/shell/test-clean-ram.sh
+
+setup-ram-build-mounts:
+	@sudo bash "$(APP_ROOT)/scripts/setup-ram-build-mounts.sh"
+
+clean-ram:
+	@if [ "$(RAM_BUILD)" = "0" ]; then \
+		echo "RAM_BUILD=0: build trees live on disk, nothing to remove here"; \
+	else \
+		echo "=== Removing RAM build trees under $(RAM_BUILD_ROOT) ==="; \
+		RAM_BUILD_ROOT="$(RAM_BUILD_ROOT)" REPO_ROOT="$(REPO_ROOT)" \
+			bash "$(APP_ROOT)/scripts/clean-ram.sh"; \
+	fi
 
 test-contract-revision:
 	@bash tests/shell/test-contract-revision.sh
@@ -172,7 +194,8 @@ test-python-contracts:
 		tests/python/test_setup_symlinks.py \
 		tests/python/test_watchlist_api_contract.py
 
-test-app-integration: test-ram-build-dirs test-ram-build-budget test-ctest-selection \
-	test-clean-ram test-contract-revision test-git-tree-id test-desktop-contracts \
+test-app-integration: test-ram-build-dirs test-ram-build-budget test-ram-build-reaper \
+	test-ram-build-units test-ctest-selection test-clean-ram test-contract-revision \
+	test-git-tree-id test-desktop-contracts \
 	test-install-binary test-install-idempotency test-desktop-database test-app-update \
 	test-build-api test-version-stamp-prefix test-python-contracts

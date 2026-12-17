@@ -8,7 +8,7 @@
 # pool its parent configured.
 #
 # The Makefiles export the memory-budgeted slot count as
-# DOTFILES_CXX_MAX_COMPILE_JOBS (apps/scripts/build-memory-budget.sh), so the
+# DOTFILES_CXX_MAX_COMPILE_JOBS (scripts/build-memory-budget.sh), so the
 # pool follows the budget the compilers and the build slice already share.
 # Without that export it follows the core count, and the compiler launcher
 # (CppCompileGuard.cmake) still bounds the machine-wide total.

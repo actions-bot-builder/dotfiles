@@ -4,10 +4,10 @@
 # artifacts. The tree lives in tmpfs at /tmp/ram-build/$(USER)-dotfiles.
 #
 # These paths have dedicated tmpfs mounts provisioned by
-# install-scripts/system-setup.sh. They use noswap so build and compiler-cache
-# pages cannot spill to the SSD-backed swap file; those pages also bypass zswap.
-# The reaper removes inactive trees and caches under memory pressure. zswap stays
-# enabled system-wide for memory outside these two mounts.
+# scripts/setup-ram-build-mounts.sh. They use noswap so build and
+# compiler-cache pages cannot spill to the SSD-backed swap file; those pages
+# also bypass zswap. The reaper removes inactive trees and caches under memory
+# pressure. zswap stays enabled system-wide for memory outside these two mounts.
 #
 # Override knobs:
 #   RAM_BUILD=0            forces an on-disk ./build or ./target directory
@@ -15,8 +15,9 @@
 #   RAM_BUILD_JOBS=<N>     overrides the parallel compiler job limit
 #
 # The job count and the memory ceiling are documented at BUILD_JOBS below.
-# Every `cmake --build` can use apps/scripts/run-build-in-slice.sh when the
-# caller configures an optional local systemd slice.
+# Every `cmake --build` runs through scripts/run-build-in-slice.sh in the
+# memory-capped slice when its user unit is installed; it falls back directly
+# when systemd or the slice unit is unavailable.
 #   RAM_GO_CACHE_DIR=<dir> Go build cache (default /tmp/ram-cache/<user>-dotfiles/go-build)
 #   RAM_CCACHE_DIR=<dir>   where the ccache lives (default /tmp/ram-cache/<user>-dotfiles/ccache)
 #   RAM_SCCACHE_DIR=<dir>  where sccache lives (default /tmp/ram-cache/<user>-dotfiles/sccache)
@@ -25,8 +26,8 @@
 # starts resolving them back onto the SSD; tests/shell/test-ram-build-budget.sh
 # pins the job count, the fast linker and the ownership marker written by
 # cmake_configure (make clean-ram deletes a tree only when that marker is there).
-# bin/ram-build-reaper.sh + its timer prune idle trees, so keep its default root
-# in step with RAM_BUILD_ROOT below.
+# scripts/ram-build-reaper.sh + its timer prune idle trees, so keep its default
+# root in step with RAM_BUILD_ROOT below.
 
 ifeq ($(origin REPO_ROOT),undefined)
   REPO_ROOT := $(shell git rev-parse --show-toplevel 2>/dev/null || pwd)
@@ -184,6 +185,12 @@ endef
 
 RAM_BUILD ?= 1
 RAM_BUILD_PROJECT ?= dotfiles
+
+# Native builds share one memory-capped slice by default. The wrapper falls back
+# to direct execution when systemd or the unit is unavailable (CI/containers).
+APPS_BUILD_SLICE ?= 1
+APPS_BUILD_SLICE_NAME ?= dotfiles-build.slice
+export APPS_BUILD_SLICE APPS_BUILD_SLICE_NAME
 ifeq ($(origin RAM_BUILD_USER),undefined)
   RAM_BUILD_USER := $(shell id -un)
 endif
@@ -210,8 +217,8 @@ ifneq ($(filter-out 0 false no,$(CI)),)
   endif
 endif
 
-# One root, always tmpfs. bin/ram-build-reaper.sh resolves the same path so
-# the reaper never watches a directory nothing writes to.
+# One root, always tmpfs. scripts/ram-build-reaper.sh resolves the same path
+# so the reaper never watches a directory nothing writes to.
 RAM_BUILD_DEFAULT_ROOT := /tmp/ram-build/$(RAM_BUILD_USER)-dotfiles
 RAM_BUILD_ROOT ?= $(RAM_BUILD_DEFAULT_ROOT)
 
@@ -237,13 +244,13 @@ endif
 #   * BUILD_JOBS -- the job count that fits in the budget, passed to every
 #     `cmake --build --parallel` and every ctest run;
 #   * DOTFILES_CXX_MAX_COMPILE_JOBS -- the same count as a machine-wide flock
-#     semaphore in apps/scripts/cxx-compile-guard.sh, so a second build in
+#     semaphore in scripts/cxx-compile-guard.sh, so a second build in
 #     another tmux window waits for a slot instead of multiplying the peak;
 #   * the optional build slice caps the summed
 #     memory of all builds at the same number and marks them as the first
 #     thing the kernel and systemd-oomd kill, so a runaway build dies alone.
 #
-# The arithmetic lives in apps/scripts/build-memory-budget.sh, which the
+# The arithmetic lives in scripts/build-memory-budget.sh, which the
 # compiler launcher also calls, so the two can never disagree.
 #
 #   BUILD_RAM_BUDGET_MB       pinned budget; skips the calculation
@@ -323,7 +330,7 @@ ifeq ($(origin DOTFILES_CXX_MAX_COMPILE_JOBS),undefined)
 endif
 export DOTFILES_CXX_MAX_COMPILE_JOBS
 
-# The build slice (apps/scripts/run-build-in-slice.sh) tightens its MemoryMax to
+# The build slice (scripts/run-build-in-slice.sh) tightens its MemoryMax to
 # the same budget; exporting it keeps the slice and the job count in step even
 # when a caller pinned one of them.
 export DOTFILES_BUILD_MEMORY_MAX_MB := $(BUILD_RAM_BUDGET_MB)

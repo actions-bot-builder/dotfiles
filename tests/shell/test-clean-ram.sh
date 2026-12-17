@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Tests for apps/scripts/clean-ram.sh (`make clean-ram`).
+# Tests for scripts/clean-ram.sh (`make clean-ram`).
 #
 # The contract: a recursive delete of a user-overridable path happens only for
 # a directory this repository created, marked as its own build root, and named

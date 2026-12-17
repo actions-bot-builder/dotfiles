@@ -1050,6 +1050,10 @@ def setup_plasmoids(
     """Link Plasma widgets from installed release bundles or the checkout fallback."""
     module = _load_setup_symlinks_module(Path(apps_root))
     source_roots = _plasmoid_source_roots(Path(apps_root), Path(data_home))
+    for root in replace_foreign_roots:
+        repo_root = Path(root)
+        if (repo_root / "plasmoids").is_dir() and repo_root not in source_roots:
+            source_roots.append(repo_root)
     report = module.setup_symlinks_for_roots(
         source_roots,
         data_home=Path(data_home),

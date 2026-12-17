@@ -20,7 +20,7 @@ test("the custom app vendors the shared Watchers library verbatim", () => {
     join(watchersDir, "spotify", "CustomApps", "watchers-discovery", "src", "watchers-music.js"),
     "utf8"
   );
-  assert.equal(copy, library, "vendored copy is stale; run: make -C apps/watchers spotify-libs");
+  assert.equal(copy, library, "vendored copy is stale; run: make -C watchers spotify-libs");
 });
 
 test("the extension bundle embeds the shared Watchers library", () => {
@@ -32,7 +32,7 @@ test("the extension bundle embeds the shared Watchers library", () => {
   assert.equal(
     extension.slice(start + START.length + 1, end),
     library,
-    "bundled library is stale; run: make -C apps/watchers spotify-libs"
+    "bundled library is stale; run: make -C watchers spotify-libs"
   );
 });
 

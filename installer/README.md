@@ -12,7 +12,7 @@ installed version and CPU state.
 From the dotfiles checkout:
 
 ```sh
-PYTHONPATH=apps/installer python3 -m commonui_installer.main
+PYTHONPATH=installer python3 -m commonui_installer.main
 ```
 
 The installer needs PySide6 and GitHub CLI (`gh`). Its default install
@@ -69,7 +69,7 @@ public release entry coexist with any existing development entry.
 The tests are hermetic and do not call GitHub or `gh`:
 
 ```sh
-PYTHONPATH=apps/installer python3 -m unittest discover -s apps/installer/tests -v
+PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
 ```
 
 They cover XDG/config handling, dotenv presence parsing, dependency warnings,
@@ -77,7 +77,7 @@ installed state, fake release-runner command construction, desktop wrapper
 generation, and guarded Plasma widget linking. For a GUI construction smoke check without network access:
 
 ```sh
-QT_QPA_PLATFORM=offscreen PYTHONPATH=apps/installer python3 - <<'PY'
+QT_QPA_PLATFORM=offscreen PYTHONPATH=installer python3 - <<'PY'
 import tempfile
 from pathlib import Path
 from PySide6.QtWidgets import QApplication
@@ -87,7 +87,7 @@ app = QApplication([])
 with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)
     window = InstallerWindow(
-        apps_root=Path("apps").resolve(), data_home=root / "data",
+        apps_root=Path(".").resolve(), data_home=root / "data",
         install_dir=root / "bin", repo="actions-bot-builder/dotfiles",
         check_remote=False,
     )
@@ -101,7 +101,7 @@ PY
 You can build and install the launcher locally without an AUR account:
 
 ```sh
-cd apps/installer
+cd installer
 makepkg -si
 ```
 
@@ -119,7 +119,9 @@ restart affected services once after the queue finishes. **Set up Plasma
 widgets** links installed app release plasmoid bundles from
 `${XDG_DATA_HOME:-~/.local/share}/commonui-apps-launcher/plasmoid-sources/`
 into `${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids`; when no installed
-bundle is available it falls back to the checkout's packages. It uses the same
+bundle is available it falls back to the checkout's packages. When the private
+repository is configured, its own `plasmoids/` packages are linked alongside
+the app widgets and their `common-ui` link is repaired. It uses the same
 guarded `scripts/setup_symlinks.py` API as `make install-plasmoids` and replaces
 existing symlinks for managed widget IDs while refusing to overwrite regular
 files or directories. Install `commonui-sdk` first: these widgets also use its

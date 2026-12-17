@@ -5,11 +5,12 @@ This is the public app-tree replacement for the app-owned parts of the private
 ``setup-symlinks.sh``:
 
 * link app launchers, locally shipped icons, and systemd user units from this
-  checkout into the user's XDG directories;
+  checkout into the user's XDG directories (including the RAM-build slice and
+  its drop-ins, plus a link to the RAM-build reaper helper);
 * link metadata-only Plasma widgets into
   ``$XDG_DATA_HOME/plasma/plasmoids/<package>`` and repair each
   ``*/plasmoids/common-ui`` link to ``libs/common-qt-qml/CommonUi``;
-* migrate the old personal Musicplayer widget IDs in Plasma's applet config;
+* migrate legacy Musicplayer widget IDs in Plasma's applet config;
 * remove dead symlinks in the managed runtime directories that pointed into
   this checkout.
 
@@ -55,9 +56,8 @@ APPS_ROOT = next(
 )
 ALL_KINDS = ("plasmoids", "launchers", "services")
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-OLD_MUSICPLAYER_IDS = (
-    (b"com.example.musicplayer-control", b"org.commonui.musicplayer-control"),
-    (b"com.example.musicplayer-taskbar", b"org.commonui.musicplayer-taskbar"),
+LEGACY_MUSICPLAYER_PLUGIN_RE = re.compile(
+    rb"^plugin=[^\r\n]*\.musicplayer-(control|taskbar)[ \t]*$", re.MULTILINE
 )
 IGNORED_TREES = {"build", "target", ".git", ".cache", "__pycache__"}
 
@@ -137,11 +137,15 @@ def _validate_name(name: str, *, kind: str) -> None:
 
 def plasmoid_roots(apps_root: Path) -> list[Path]:
     root = Path(apps_root)
-    return sorted(
+    candidates = [
         path
         for path in root.glob("*/plasmoids")
         if path.is_dir() and not path.is_symlink()
-    )
+    ]
+    direct = root / "plasmoids"
+    if direct.is_dir() and not direct.is_symlink():
+        candidates.append(direct)
+    return sorted(set(candidates))
 
 
 def discover_plasmoid_packages(apps_root: Path) -> list[PlasmoidPackage]:
@@ -153,27 +157,35 @@ def discover_plasmoid_packages(apps_root: Path) -> list[PlasmoidPackage]:
             if package_dir.is_symlink() or not package_dir.is_dir():
                 continue
             metadata_path = package_dir / "metadata.json"
-            if not metadata_path.is_file() or metadata_path.is_symlink():
+            installer_path = package_dir / "install.sh"
+            has_metadata = metadata_path.is_file() and not metadata_path.is_symlink()
+            has_installer = installer_path.is_file() and not installer_path.is_symlink()
+            if not has_metadata and not has_installer:
                 continue
             _validate_name(package_dir.name, kind="plasmoid")
-            try:
-                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as error:
-                raise SetupSymlinkError(f"invalid Plasma widget metadata: {metadata_path}") from error
-            if not isinstance(metadata, dict):
-                raise SetupSymlinkError(f"Plasma widget metadata must be an object: {metadata_path}")
-            plugin = metadata.get("KPlugin")
-            plugin_id = plugin.get("Id") if isinstance(plugin, dict) else None
-            if isinstance(plugin_id, str) and plugin_id and plugin_id != package_dir.name:
-                raise SetupSymlinkError(
-                    f"Plasma widget directory {package_dir.name!r} does not match "
-                    f"metadata KPlugin.Id {plugin_id!r}"
-                )
+            if has_metadata:
+                try:
+                    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as error:
+                    raise SetupSymlinkError(
+                        f"invalid Plasma widget metadata: {metadata_path}"
+                    ) from error
+                if not isinstance(metadata, dict):
+                    raise SetupSymlinkError(
+                        f"Plasma widget metadata must be an object: {metadata_path}"
+                    )
+                plugin = metadata.get("KPlugin")
+                plugin_id = plugin.get("Id") if isinstance(plugin, dict) else None
+                if isinstance(plugin_id, str) and plugin_id and plugin_id != package_dir.name:
+                    raise SetupSymlinkError(
+                        f"Plasma widget directory {package_dir.name!r} does not match "
+                        f"metadata KPlugin.Id {plugin_id!r}"
+                    )
             packages.append(
                 PlasmoidPackage(
                     name=package_dir.name,
                     source=package_dir,
-                    has_installer=(package_dir / "install.sh").is_file(),
+                    has_installer=has_installer,
                 )
             )
     return packages
@@ -236,7 +248,15 @@ def _local_icon(apps_root: Path, component: Path, icon_name: str) -> Path | None
 def discover_systemd_units(apps_root: Path) -> list[Path]:
     root = Path(apps_root)
     units: set[Path] = set()
-    for pattern in ("*/*.service", "*/*.timer", "*/*/*.service", "*/*/*.timer"):
+    patterns = (
+        "*/*.service",
+        "*/*.timer",
+        "*/*/*.service",
+        "*/*/*.timer",
+        "*/*/*.slice",
+        "*/*/*.slice.d/*.conf",
+    )
+    for pattern in patterns:
         for path in root.glob(pattern):
             relative = path.relative_to(root)
             if any(part in IGNORED_TREES or part.startswith(".") for part in relative.parts):
@@ -266,6 +286,7 @@ def build_link_specs(
     data_home: Path,
     config_home: Path,
     kinds: Sequence[str],
+    common_ui_module: Path | None = None,
 ) -> list[LinkSpec]:
     apps_root = Path(apps_root)
     data_home = Path(data_home)
@@ -274,6 +295,8 @@ def build_link_specs(
 
     if "plasmoids" in kinds:
         module_dir = apps_root / "libs" / "common-qt-qml" / "CommonUi"
+        if not module_dir.is_dir() and common_ui_module is not None:
+            module_dir = Path(common_ui_module)
         if module_dir.is_dir():
             for plasmoid_root in plasmoid_roots(apps_root):
                 _add_spec(
@@ -324,12 +347,17 @@ def build_link_specs(
 
     if "services" in kinds:
         for unit in discover_systemd_units(apps_root):
+            relative = unit.relative_to(apps_root)
+            if relative.parts[:2] == ("systemd", "user"):
+                destination = config_home / "systemd" / "user" / Path(*relative.parts[2:])
+            else:
+                destination = config_home / "systemd" / "user" / unit.name
             _add_spec(
                 specs,
                 LinkSpec(
                     kind="unit",
                     source=unit,
-                    destination=config_home / "systemd" / "user" / unit.name,
+                    destination=destination,
                 ),
             )
 
@@ -474,9 +502,10 @@ def migrate_musicplayer_plasmoid_ids(
         original = target.read_bytes()
     except OSError:
         return None
-    updated = original
-    for old_id, new_id in OLD_MUSICPLAYER_IDS:
-        updated = updated.replace(old_id, new_id)
+    updated = LEGACY_MUSICPLAYER_PLUGIN_RE.sub(
+        lambda match: b"plugin=org.commonui.musicplayer-" + match.group(1),
+        original,
+    )
     if updated == original:
         return None
     if dry_run:
@@ -559,6 +588,7 @@ def setup_symlinks_for_roots(
     replace_foreign: bool = False,
     replace_foreign_roots: Sequence[Path | str] = (),
     run_package_installers: bool = False,
+    bin_home: Path | str | None = None,
 ) -> SetupReport:
     """Plan links from several app roots together, then apply them once."""
     roots = tuple(dict.fromkeys(Path(root) for root in apps_roots))
@@ -573,7 +603,12 @@ def setup_symlinks_for_roots(
         raise SetupSymlinkError(f"unknown link kind(s): {', '.join(unknown)}")
     data_home = default_data_home() if data_home is None else Path(data_home)
     config_home = default_config_home() if config_home is None else Path(config_home)
-    for label, path in (("data_home", data_home), ("config_home", config_home)):
+    bin_home = Path.home() / ".local" / "bin" if bin_home is None else Path(bin_home)
+    for label, path in (
+        ("data_home", data_home),
+        ("config_home", config_home),
+        ("bin_home", bin_home),
+    ):
         if not path.is_absolute():
             raise SetupSymlinkError(f"{label} must be an absolute path")
 
@@ -590,6 +625,14 @@ def setup_symlinks_for_roots(
                 f"{package.name}: package installer skipped "
                 "(pass --run-package-installers to run it)"
             )
+    common_ui_module = next(
+        (
+            root / "libs" / "common-qt-qml" / "CommonUi"
+            for root in roots
+            if (root / "libs" / "common-qt-qml" / "CommonUi").is_dir()
+        ),
+        None,
+    )
     specs_by_destination: dict[Path, LinkSpec] = {}
     for apps_root in roots:
         for spec in build_link_specs(
@@ -597,8 +640,20 @@ def setup_symlinks_for_roots(
             data_home=data_home,
             config_home=config_home,
             kinds=selected,
+            common_ui_module=common_ui_module,
         ):
             _add_spec(specs_by_destination, spec)
+        if "services" in selected:
+            reaper = apps_root / "scripts" / "ram-build-reaper.sh"
+            if reaper.is_file() and not reaper.is_symlink():
+                _add_spec(
+                    specs_by_destination,
+                    LinkSpec(
+                        kind="script",
+                        source=reaper,
+                        destination=bin_home / "ram-build-reaper.sh",
+                    ),
+                )
     report.outcomes.extend(
         apply_link_specs(
             list(specs_by_destination.values()),
@@ -658,12 +713,14 @@ def setup_symlinks(
     replace_foreign: bool = False,
     replace_foreign_roots: Sequence[Path | str] = (),
     run_package_installers: bool = False,
+    bin_home: Path | str | None = None,
 ) -> SetupReport:
     """Plan and install the app-owned runtime links. Raises SetupSymlinkError."""
     return setup_symlinks_for_roots(
         (apps_root,),
         data_home=data_home,
         config_home=config_home,
+        bin_home=bin_home,
         kinds=kinds,
         dry_run=dry_run,
         replace_foreign=replace_foreign,
@@ -694,9 +751,16 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Install app-owned launcher, service and Plasma widget symlinks"
     )
-    parser.add_argument("--apps-root", type=Path, default=APPS_ROOT)
+    parser.add_argument(
+        "--apps-root",
+        type=Path,
+        action="append",
+        dest="apps_roots",
+        help="app checkout root; may be repeated to link several roots together",
+    )
     parser.add_argument("--data-home", type=Path)
     parser.add_argument("--config-home", type=Path)
+    parser.add_argument("--bin-home", type=Path)
     parser.add_argument(
         "--plasmoids",
         action="store_true",
@@ -742,10 +806,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         kinds.append("services")
     dry_run = bool(args.dry_run or args.check)
     try:
-        report = setup_symlinks(
-            args.apps_root,
+        report = setup_symlinks_for_roots(
+            args.apps_roots or [APPS_ROOT],
             data_home=args.data_home,
             config_home=args.config_home,
+            bin_home=args.bin_home,
             kinds=kinds or None,
             dry_run=dry_run,
             replace_foreign=args.replace_foreign_links,

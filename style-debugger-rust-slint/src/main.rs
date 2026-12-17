@@ -1,4 +1,4 @@
-//! Slint counterpart of `apps/style-debugger`.
+//! Slint counterpart of `style-debugger`.
 //!
 //! The window, its client-drawn chrome and all six gallery pages are `.slint`
 //! files under `ui/`. Every colour, length and type step comes from the

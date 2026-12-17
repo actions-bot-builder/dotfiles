@@ -14,7 +14,7 @@ import (
 
 const mymediaConfigFilename = "config.json"
 
-// Nonsecret on-disk keys mirror the subset of apps/mymedia/src/core/config.h
+// Nonsecret on-disk keys mirror the subset of mymedia/src/core/config.h
 // consumed by the daemon. API keys are intentionally omitted.
 type mymediaConfig struct {
 	BooksDirectory          string   `json:"books_directory"`

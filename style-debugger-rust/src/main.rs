@@ -1,4 +1,4 @@
-//! A Rust/QML counterpart of `apps/style-debugger`'s first tab.
+//! A Rust/QML counterpart of `style-debugger`'s first tab.
 //!
 //! The gallery itself is QML (`src/qml/`); this crate starts Qt Quick through
 //! `qtbridge` and exposes [`backend::Backend`] so the QML side can report status

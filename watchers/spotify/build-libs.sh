@@ -4,7 +4,7 @@
 # The canonical source is userscripts/libs/watchers-music.js. The custom app
 # loads it as a manifest subfile; the extension is a single file, so the library
 # is spliced between the markers below along with the Discovery app sources.
-# apps/watchers/tests/spotify_libs_test.cjs checks the generated copies.
+# watchers/tests/spotify_libs_test.cjs checks the generated copies.
 set -euo pipefail
 
 spotify_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

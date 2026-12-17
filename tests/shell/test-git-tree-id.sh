@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests apps/scripts/git-tree-id.sh, the content revision every app stamps at
+# Tests scripts/git-tree-id.sh, the content revision every app stamps at
 # build time and its update chip compares against origin's tree.
 #
 # The id must describe what the next commit would record. A file .gitignore

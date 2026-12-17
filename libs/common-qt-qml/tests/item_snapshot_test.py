@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Per-item parity between the CommonUi QML module and the C++ style.
 
-`apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one
+`style-debugger/tests/component_items_snapshot_test.cpp` photographs one
 control at a time and publishes each item's size in
-`apps/tests/snapshots/style-debugger/items/items.txt`. This script renders the
+`tests/snapshots/style-debugger/items/items.txt`. This script renders the
 same control from the QML module at the same size and compares the two images
 per item, at the sampler's 1% budget.
 
@@ -11,8 +11,8 @@ A whole page cannot be held to 1%: two implementations that lay the same
 buttons out 40px apart differ in more pixels than they share. One control per
 canvas removes layout from the comparison, so what is left is the painter.
 
-    python3 apps/libs/common-qt-qml/tests/item_snapshot_test.py
-    python3 apps/libs/common-qt-qml/tests/item_snapshot_test.py --verbose
+    python3 libs/common-qt-qml/tests/item_snapshot_test.py
+    python3 libs/common-qt-qml/tests/item_snapshot_test.py --verbose
 """
 
 from __future__ import annotations

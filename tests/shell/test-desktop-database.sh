@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests apps/make/refresh-desktop-database.sh: stale launcher links that point
+# Tests make/refresh-desktop-database.sh: stale launcher links that point
 # into the checkout are removed before the desktop database refresh, while
 # user-owned links and live entries are left alone.
 set -euo pipefail

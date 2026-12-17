@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Removes this repository's RAM build root after proving that it is really the
-# project-owned tree (see apps/make/ram-build.mk).
+# project-owned tree (see make/ram-build.mk).
 #
 # The target is a recursive delete of a user-overridable path, so every check
 # below exists to make that delete impossible unless the directory was created

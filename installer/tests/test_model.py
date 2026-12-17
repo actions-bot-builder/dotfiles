@@ -968,6 +968,35 @@ class PlasmoidSetupTests(unittest.TestCase):
             self.assertIn("would update", message)
             self.assertEqual(destination.resolve(), old_target.resolve())
 
+    def test_setup_plasmoids_links_configured_private_checkout_widgets(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            private = root / "private"
+            package = private / "plasmoids" / "com.example.private"
+            package.mkdir(parents=True)
+            (package / "metadata.json").write_text(
+                json.dumps({"KPlugin": {"Id": "com.example.private"}}),
+                encoding="utf-8",
+            )
+
+            message = model.setup_plasmoids(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                config_home=root / "config",
+                replace_foreign_roots=(private,),
+            )
+
+            self.assertIn("Plasma widgets:", message)
+            link = root / "data" / "plasma" / "plasmoids" / "com.example.private"
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(link.resolve(), package.resolve())
+            common_ui = private / "plasmoids" / "common-ui"
+            self.assertTrue(common_ui.is_symlink())
+            self.assertEqual(
+                common_ui.resolve(),
+                (APPS_ROOT / "libs/common-qt-qml/CommonUi").resolve(),
+            )
+
     def test_private_checkout_roots_are_limited_to_the_configured_repository(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "private"

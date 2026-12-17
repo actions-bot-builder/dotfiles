@@ -4,7 +4,7 @@ import CommonUi
 import style_debugger_rust
 import org.kde.kirigami as Kirigami
 
-// The second tab of `apps/style-debugger`: the C++ tab's splitter rebuilt from
+// The second tab of `style-debugger`: the C++ tab's splitter rebuilt from
 // the shared module, with delegate-accurate list rows, card rows, base cards,
 // tree chrome and editable table cells.
 Item {

@@ -3,7 +3,7 @@ pragma Singleton
 import QtQuick
 
 // The QML face of the shared theme. Backed by the generated Tokens singleton
-// from `apps/libs/design-tokens`, keeping the semantic Theme.* API stable.
+// from `libs/design-tokens`, keeping the semantic Theme.* API stable.
 QtObject {
     // Surfaces: reach for a role name, not a hex value, from page code.
     readonly property color window: Tokens.colorSurfaceWindow

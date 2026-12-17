@@ -5,7 +5,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
-description = "Slint counterpart of apps/style-debugger, rendered from generated DTCG design tokens"
+description = "Slint counterpart of style-debugger, rendered from generated DTCG design tokens"
 
 [[bin]]
 name = "style-debugger-slint"

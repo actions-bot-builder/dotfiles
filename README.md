@@ -32,11 +32,10 @@ make test APP=mymedia CPU=native
 make install-release APP=mymedia CPU=intel13
 ```
 
-In the nested development checkout, prefix those root API commands with
-`make -C apps`. Each build targets one component and stages its binary assets
-under `.build/artifacts/<cpu>/<component>/`; in the private checkout that
-directory is `apps/.build/`. Staged names include both the component and CPU
-target so artifacts from different matrix jobs cannot overwrite one another.
+Each build targets one component and stages its binary assets under
+`.build/artifacts/<cpu>/<component>/`. Staged names include both the component
+and CPU target so artifacts from different matrix jobs cannot overwrite one
+another.
 Set `APP_ARTIFACTS_ROOT` to place staged files elsewhere; the release workflow
 uses the runner's temporary directory so artifact upload does not rely on
 hidden paths.
@@ -60,6 +59,30 @@ release repository is `actions-bot-builder/dotfiles`; override it with
 and `DATA_DIR` to change the binary and runtime-data destinations. This needs
 Make, Python 3, GitHub CLI (`gh`), and the app's runtime system libraries; it
 does not need C++, Go, or Rust toolchains.
+
+## Local RAM builds
+
+Native builds default to the tmpfs build tree
+`/tmp/ram-build/<user>-dotfiles` (override with `RAM_BUILD_ROOT`, or use
+`RAM_BUILD=0` for an on-disk tree). The same root holds Go and compiler caches
+under `/tmp/ram-cache/<user>-dotfiles`. CI always builds on disk.
+
+On a developer machine, run these once from the public checkout:
+
+```sh
+make setup-ram-build-mounts
+make install-symlinks
+systemctl --user daemon-reload
+systemctl --user enable --now ram-build-reaper.timer
+```
+
+`setup-ram-build-mounts` installs the no-swap `/tmp/ram-build` and
+`/tmp/ram-cache` tmpfs mount units. `make install-symlinks` links the user
+units (`dotfiles-build.slice`, its drop-in, and the reaper service/timer) and
+`~/.local/bin/ram-build-reaper.sh`. Native `make` builds run through the shared
+memory-capped `dotfiles-build.slice` by default and fall back to direct
+execution when systemd or the unit is unavailable. Use `make clean-ram` to
+remove the owned build tree.
 
 ## Runtime links
 
@@ -178,6 +201,6 @@ built binaries. Each GitHub release records the final test result and links to
 the workflow run, which the CommonUI Apps Installer shows for that exact app
 version. A failed test still leaves the Actions workflow red for investigation.
 
-In the nested development checkout, the root Makefile remains the convenient
-local entrypoint (`make app-build APP=mymedia CPU=native`) and delegates to this
-API.
+In a private checkout, run this root API directly from the app checkout (or
+`make -C <apps-checkout> ...`); the private dotfiles Makefile no longer
+re-exports these commands.

@@ -1,0 +1,25 @@
+[Unit]
+Description=Native build slice (memory-capped, killed before the desktop)
+
+# Every `cmake --build` started by the apps' Makefiles runs inside this slice
+# (scripts/run-build-in-slice.sh), so all concurrent builds -- several tmux
+# windows, two agents, an extra shell -- share one kernel-enforced memory cap
+# instead of each getting its own.
+#
+# MemoryMax is what makes the build the first thing to die: the kernel's OOM
+# killer runs against this cgroup and kills the compiler inside it, not the
+# terminal or the desktop that started it. run-build-in-slice.sh tightens both
+# limits to min(half of RAM, 14 GiB) at build time; these are the defaults for
+# a machine that never runs it.
+#
+# ManagedOOMMemoryPressureLimit is below the 80% every other user slice gets
+# (cachyos-oomd-generator), so systemd-oomd, rather than waiting for the whole
+# session to thrash, sacrifices the build first. That generator writes its
+# limit as a drop-in, which beats a unit's own settings, so
+# dotfiles-build.slice.d/20-oom-priority.conf repeats the value after it.
+[Slice]
+MemoryAccounting=yes
+MemoryHigh=14336M
+MemoryMax=14336M
+ManagedOOMMemoryPressure=kill
+ManagedOOMMemoryPressureLimit=60%

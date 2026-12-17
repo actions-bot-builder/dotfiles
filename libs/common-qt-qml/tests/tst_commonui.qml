@@ -6,7 +6,7 @@ import CommonUi
 // way a Plasma widget does (`-import` on the module parent), so registration,
 // theme tokens and the control contracts are covered without a C++ build:
 //
-//   make -C apps/libs/common-qt-qml test
+//   make -C libs/common-qt-qml test
 TestCase {
     id: testCase
     name: "CommonUi"

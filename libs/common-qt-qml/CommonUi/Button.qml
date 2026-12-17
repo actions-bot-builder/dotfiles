@@ -6,7 +6,7 @@ import org.kde.kirigami as Kirigami
 // The QProxyStyle button: a borderless rounded fill, a 2px light/dark relief at
 // the top and bottom edges, 12px side padding (8 when compact) and the
 // selection fill while checked. The values come from
-// `apps/libs/common-qt/src/ui/style/style_controls.cpp` (drawButtonPanel) and
+// `libs/common-qt/src/ui/style/style_controls.cpp` (drawButtonPanel) and
 // `style_paint.cpp` (resolveVariant, drawRaisedRelief).
 T.Button {
     id: control

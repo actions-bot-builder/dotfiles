@@ -1,8 +1,7 @@
 # Contributor guidance
 
-This tree is a standalone application repository. In the private development
-checkout it lives under `apps/`; after migration it will be the repository root.
-Paths in this file and in app documentation are relative to this tree.
+This tree is the standalone application repository. Paths in this file and in
+app documentation are relative to this tree.
 
 ## Build and test
 
@@ -16,9 +15,8 @@ make version APP=common-qt VERSION=v0.0.1
 make release-plan BASE=<git-ref>
 ```
 
-When this tree is nested in the development checkout, prefix root API commands
-with `make -C apps`. Component-local Make targets are available for
-development; use `make -C <component> help` to list them. Existing app READMEs
+Component-local Make targets are available for development; use
+`make -C <component> help` to list them. Existing app READMEs
 and Makefiles document component-specific dependencies, configuration, and
 installation notes. The complete per-app dependency matrix remains a release
 readiness task; the release workflow's Arch package list is the known-good

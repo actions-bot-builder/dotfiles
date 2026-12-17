@@ -119,6 +119,45 @@ def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
     assert before == after
 
 
+def test_setup_links_ram_build_units_dropins_and_reaper_script(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    units = apps / "systemd" / "user"
+    dropin = units / "dotfiles-build.slice.d" / "20-oom-priority.conf"
+    dropin.parent.mkdir(parents=True)
+    (units / "dotfiles-build.slice").write_text("[Slice]\n", encoding="utf-8")
+    dropin.write_text("[Slice]\n", encoding="utf-8")
+    (units / "ram-build-reaper.service").write_text(
+        "[Service]\nExecStart=/bin/true\n", encoding="utf-8"
+    )
+    scripts = apps / "scripts"
+    scripts.mkdir()
+    reaper = scripts / "ram-build-reaper.sh"
+    reaper.write_text("#!/bin/sh\n", encoding="utf-8")
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    bin_home = tmp_path / "bin"
+
+    setup.setup_symlinks(
+        apps,
+        data_home=data,
+        config_home=config,
+        bin_home=bin_home,
+        kinds=("services",),
+    )
+
+    for source, destination in (
+        (units / "dotfiles-build.slice", config / "systemd/user/dotfiles-build.slice"),
+        (dropin, config / "systemd/user/dotfiles-build.slice.d/20-oom-priority.conf"),
+        (
+            units / "ram-build-reaper.service",
+            config / "systemd/user/ram-build-reaper.service",
+        ),
+        (reaper, bin_home / "ram-build-reaper.sh"),
+    ):
+        assert destination.is_symlink()
+        assert destination.resolve() == source.resolve()
+
+
 def test_preflight_conflict_leaves_every_destination_untouched(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     data = tmp_path / "data"
@@ -211,6 +250,34 @@ def test_multiple_roots_preflight_together_and_only_replace_approved_legacy_link
     assert (first_root / "musicplayer/plasmoids/common-ui").resolve() == (
         first_root / "libs/common-qt-qml/CommonUi"
     ).resolve()
+
+
+def test_private_checkout_plasmoids_link_against_shared_common_ui(tmp_path: Path) -> None:
+    public = create_checkout(tmp_path)
+    private = tmp_path / "private"
+    package = private / "plasmoids" / "com.example.private"
+    package.mkdir(parents=True)
+    (package / "metadata.json").write_text(
+        json.dumps({"KPlugin": {"Id": "com.example.private"}}), encoding="utf-8"
+    )
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+
+    setup.setup_symlinks_for_roots(
+        (public, private), data_home=data, config_home=config, kinds=("plasmoids",)
+    )
+
+    link = data / "plasma" / "plasmoids" / "com.example.private"
+    assert link.is_symlink()
+    assert link.resolve() == package.resolve()
+    common_ui = private / "plasmoids" / "common-ui"
+    assert common_ui.is_symlink()
+    assert common_ui.resolve() == (
+        public / "libs" / "common-qt-qml" / "CommonUi"
+    ).resolve()
+    assert os.readlink(common_ui) == os.path.relpath(
+        public / "libs" / "common-qt-qml" / "CommonUi", common_ui.parent
+    )
 
 
 def test_stale_checkout_links_are_removed_but_user_links_survive(tmp_path: Path) -> None:

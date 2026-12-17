@@ -226,7 +226,7 @@ def main() -> int:
     parser.add_argument(
         "--include-root-plasmoids",
         action="store_true",
-        help="also inspect the private checkout's top-level plasmoids directory",
+        help="also inspect the legacy nested checkout's top-level plasmoids directory",
     )
     args = parser.parse_args()
 

@@ -2,7 +2,7 @@
 # Run one build command inside the shared, memory-capped build slice.
 #
 # `cmake --build` is the only thing that spawns compilers and linkers, and every
-# app Makefile reaches it through apps/make/superbuild.mk's superbuild_build.
+# app Makefile reaches it through make/superbuild.mk's superbuild_build.
 # Routing it here can group concurrent builds in one user-managed cgroup
 # whose MemoryMax is min(half of RAM, 14 GiB). Two consequences the compiler
 # guards cannot give on their own:
@@ -14,14 +14,15 @@
 #     (and systemd-oomd, which this slice also marks as the preferred victim)
 #     takes the build down instead of the user's session.
 #
-# The wrapper is disabled by default. When enabled, it also falls back to
-# direct execution if systemd or the configured slice is unavailable.
+# Make builds enable it through make/ram-build.mk; the script itself stays
+# opt-in for direct callers. When enabled, it falls back to direct execution if
+# systemd or the configured slice is unavailable.
 #
 # Usage: run-build-in-slice.sh <command> [args...]
 #
 # Knobs (environment, all optional):
-#   APPS_BUILD_SLICE=1            use the optional local systemd slice
-#   APPS_BUILD_SLICE_NAME         slice unit (default apps-build.slice)
+#   APPS_BUILD_SLICE=1            use the local systemd slice
+#   APPS_BUILD_SLICE_NAME         slice unit (default dotfiles-build.slice)
 #   DOTFILES_BUILD_MEMORY_MAX_MB  budget for the slice (default: the computed
 #                                 budget from build-memory-budget.sh)
 set -euo pipefail
@@ -39,15 +40,16 @@ case "${APPS_BUILD_SLICE:-0}" in
 	;;
 esac
 
-slice="${APPS_BUILD_SLICE_NAME:-apps-build.slice}"
+slice="${APPS_BUILD_SLICE_NAME:-dotfiles-build.slice}"
 
 if ! command -v systemd-run >/dev/null 2>&1 || ! command -v systemctl >/dev/null 2>&1; then
 	exec "$@"
 fi
 
-# The slice is a tracked user unit installed by setup-symlinks.sh. Without it
-# there is nothing to cap, and creating a transient one per build would give
-# every build its own limit instead of one shared one.
+# The slice is a tracked user unit linked by scripts/setup_symlinks.py (or the
+# private host setup). Without it there is nothing to cap, and creating a
+# transient one per build would give every build its own limit instead of one
+# shared one.
 if ! systemctl --user cat "$slice" >/dev/null 2>&1; then
 	exec "$@"
 fi

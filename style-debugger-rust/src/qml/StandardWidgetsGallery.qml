@@ -6,7 +6,7 @@ import QtQuick.Layouts
 import CommonUi
 import style_debugger_rust as App
 
-// The first tab of `apps/style-debugger`, rebuilt from the shared QML module.
+// The first tab of `style-debugger`, rebuilt from the shared QML module.
 // Controls without a stock Qt Quick equivalent use CommonUi composites.
 QQC.ScrollView {
     id: scroll

@@ -11,8 +11,8 @@ set -euo pipefail
 
 apps_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo_root="$apps_root"
-# In the private checkout this script lives under apps/make/, so launcher
-# symlinks point into the repository parent. In a flattened public checkout,
+# A legacy nested layout has this script under apps/make/, so launcher
+# symlinks point into the repository parent. In the standalone checkout,
 # apps_root is the repository root itself.
 if [[ ! -e "$apps_root/.git" && ( -e "$apps_root/../.git" ) ]]; then
 	repo_root="$(cd "$apps_root/.." && pwd)"

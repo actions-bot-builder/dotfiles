@@ -63,7 +63,7 @@ install: test build
 	@echo "Installed $(BIN) to $(INSTALL_DIR)/$(BIN)"
 
 # Vendor the shared userscripts library into the custom app and the extension.
-# apps/watchers/tests/spotify_libs_test.cjs fails when the copies drift.
+# watchers/tests/spotify_libs_test.cjs fails when the copies drift.
 spotify-libs:
 	@bash $(SPOTIFY_LIBS)
 

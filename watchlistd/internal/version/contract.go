@@ -18,7 +18,7 @@ import (
 )
 
 // ContractRevisionPath is the published contract path in the standalone app
-// repository. Private nested checkouts retain an apps/ prefix on disk.
+// repository. Legacy nested checkouts retain an apps/ prefix on disk.
 const ContractRevisionPath = "watchlistd/contract.revision"
 
 const (
