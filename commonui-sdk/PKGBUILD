@@ -1,0 +1,117 @@
+# Maintainer: actions-bot-builder <358771438+actions-bot-builder@users.noreply.github.com>
+pkgname=commonui-sdk
+pkgver="$(<VERSION)"
+pkgrel=1
+pkgdesc='CommonUI Python widgets, Qt style, reusable QML module, and Python gallery'
+arch=('x86_64')
+url='https://github.com/actions-bot-builder/dotfiles'
+license=('GPL-3.0-or-later')
+depends=(
+  'kirigami'
+  'kwindowsystem'
+  'luajit'
+  'mpv'
+  'pyside6'
+  'python'
+  'shiboken6'
+  'syntax-highlighting'
+  'taglib'
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-svg'
+  'qt6-wayland'
+  'wayland'
+)
+optdepends=(
+  'qt6-webengine: QtQuick.Pdf support for CommonUi.FilePreviewPane'
+)
+makedepends=(
+  'cmake'
+  'extra-cmake-modules'
+  'git'
+  'ninja'
+  'pkgconf'
+  'qt6-tools'
+  'shiboken6-generator'
+  'wayland-protocols'
+)
+source=("dotfiles::git+https://github.com/actions-bot-builder/dotfiles.git#tag=${pkgname}-v${pkgver}")
+sha256sums=('SKIP')
+
+build() {
+  local source_root="${srcdir}/dotfiles"
+  local build_jobs="${COMMONUI_SDK_BUILD_JOBS:-2}"
+  [[ "${pkgver}" =~ ^0\.0\.[1-9][0-9]*$ ]] || {
+    printf 'commonui-sdk: invalid version: %s\n' "${pkgver}" >&2
+    return 1
+  }
+  [[ "${build_jobs}" =~ ^[1-9][0-9]*$ ]] || {
+    printf 'commonui-sdk: COMMONUI_SDK_BUILD_JOBS must be a positive integer\n' >&2
+    return 1
+  }
+
+  cmake -S "${source_root}/libs/common-qt" -B "${srcdir}/build-common-qt" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DPython_EXECUTABLE=/usr/bin/python \
+    -DCOMMON_QT_BUILD_PYTHON_BINDINGS=ON \
+    -DCOMMON_QT_BUILD_STYLE_PLUGIN=ON \
+    -DCOMMON_QT_BUILD_TESTS=OFF \
+    -DBUILD_TESTING=OFF \
+    -DCOMMON_QT_BUILD_GALLERY=OFF \
+    -DCOMMON_QT_BUILD_API_DOCS=OFF \
+    -DCOMMON_QT_INSTALL_DEVELOPMENT=OFF
+  cmake --build "${srcdir}/build-common-qt" --parallel "${build_jobs}" \
+    --target commonui_widgets commonui_widgets_stub commonui-style-plugin
+
+  cmake -S "${source_root}/libs/common-qt-qml/native" -B "${srcdir}/build-common-qt-qml" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_TESTING=OFF
+  cmake --build "${srcdir}/build-common-qt-qml" --parallel "${build_jobs}" \
+    --target watchersnativeplugin
+}
+
+package() {
+  local source_root="${srcdir}/dotfiles"
+  local debugger_dir="${pkgdir}/usr/lib/commonui-sdk/style-debugger-py"
+
+  DESTDIR="${pkgdir}" cmake --install "${srcdir}/build-common-qt" --prefix /usr
+  DESTDIR="${pkgdir}" cmake --install "${srcdir}/build-common-qt-qml" --prefix /usr
+
+  install -d "${pkgdir}/usr/lib/qt6/qml/CommonUi"
+  cp -a "${source_root}/libs/common-qt-qml/CommonUi/." \
+    "${pkgdir}/usr/lib/qt6/qml/CommonUi/"
+
+  install -d "${debugger_dir}/tabs"
+  install -m644 "${source_root}/style-debugger-py/main.py" \
+    "${source_root}/style-debugger-py/theme_editor.py" \
+    "${source_root}/style-debugger-py/widget_inspector.py" \
+    "${debugger_dir}/"
+  install -m644 "${source_root}"/style-debugger-py/tabs/*.py \
+    "${debugger_dir}/tabs/"
+  install -Dm755 /dev/stdin "${pkgdir}/usr/bin/style-debugger-py" <<'SH'
+#!/bin/sh
+export PYTHONPATH="/usr/lib/commonui-sdk/style-debugger-py${PYTHONPATH:+:${PYTHONPATH}}"
+exec /usr/bin/python /usr/lib/commonui-sdk/style-debugger-py/main.py "$@"
+SH
+  install -Dm644 "${source_root}/style-debugger-py/style-debugger-py.desktop" \
+    "${pkgdir}/usr/share/applications/style-debugger-py.desktop"
+  install -Dm644 "${source_root}/style-debugger/style-debugger.svg" \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/style-debugger.svg"
+
+  install -Dm644 "${source_root}/LICENSES/GPL-3.0-or-later.txt" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "${source_root}/libs/common-qt/THIRD_PARTY_NOTICES.md" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
+  install -Dm644 "${source_root}/commonui-sdk/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 "${source_root}/libs/common-qt-qml/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/QML.md"
+  install -Dm644 "${source_root}/libs/common-qt/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/Python.md"
+  install -Dm644 "${source_root}/style-debugger-py/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/Style-Debugger.md"
+}

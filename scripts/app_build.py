@@ -87,6 +87,9 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
             raise ValueError(f"{identifier} must declare whether it produces a release artifact")
         if not isinstance(component.get("depends_on"), list):
             raise ValueError(f"{identifier} depends_on must be a list")
+        bump_on_dependency_change = component.get("bump_on_dependency_change", False)
+        if not isinstance(bump_on_dependency_change, bool):
+            raise ValueError(f"{identifier} bump_on_dependency_change must be a boolean")
         version_file_format = component.get("version_file_format")
         if version_file_format not in (None, "semver-patch"):
             raise ValueError(f"{identifier} has unsupported version_file_format {version_file_format!r}")
@@ -361,6 +364,17 @@ def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str,
             "release dependents need a version bump: " + ", ".join(missing_bumps)
             + "; use make version APP=<component> to apply the cascade"
         )
+    missing_package_bumps = sorted(
+        identifier
+        for identifier in affected - roots
+        if after[identifier].get("bump_on_dependency_change", False)
+    )
+    if missing_package_bumps:
+        raise ValueError(
+            "versioned source packages need a version bump: "
+            + ", ".join(missing_package_bumps)
+            + "; use make version APP=<component> to apply the cascade"
+        )
 
     ordered: list[str] = []
     visited: set[str] = set()
@@ -428,7 +442,7 @@ def cascade_version_bump(
     components[identifier]["version"] = new_version
     for dependent in sorted(affected - {identifier}):
         component = components[dependent]
-        if not component["release"]:
+        if not component["release"] and not component.get("bump_on_dependency_change", False):
             continue
         next_number = version_sequence(component["version"]) + 1
         component["version"] = f"v0.0.{next_number}"

@@ -69,6 +69,71 @@ def test_shared_component_version_builds_only_its_transitive_release_dependents(
     }
 
 
+def test_source_package_versions_cascade_without_becoming_release_artifacts():
+    base = manifest(
+        component("common-qt", release=False),
+        component("common-qt-qml", release=False, depends_on=("common-qt",)),
+        component("style-debugger-py", release=False, depends_on=("common-qt",)),
+        {
+            **component(
+                "commonui-sdk",
+                release=False,
+                depends_on=("common-qt", "common-qt-qml", "style-debugger-py"),
+            ),
+            "bump_on_dependency_change": True,
+            "version_file": "commonui-sdk/VERSION",
+            "version_file_format": "semver-patch",
+        },
+        component("python-app", release=True, depends_on=("common-qt",)),
+    )
+
+    updated, changed = app_build.cascade_version_bump(base, "common-qt")
+
+    assert set(changed) == {"common-qt", "commonui-sdk", "python-app"}
+    assert app_build._index(updated)["commonui-sdk"]["version"] == "v0.0.1"
+    plan = app_build.release_plan(base, updated)
+    assert plan["build_components"] == ["python-app"]
+    assert "commonui-sdk" not in plan["build_components"]
+
+
+def test_dependency_cascade_flag_must_be_boolean():
+    state = manifest(
+        {
+            **component("sdk", release=False),
+            "bump_on_dependency_change": "yes",
+        }
+    )
+
+    with pytest.raises(ValueError, match="bump_on_dependency_change must be a boolean"):
+        app_build.validate_manifest(state)
+
+
+def test_commonui_sdk_package_is_versioned_without_a_binary_release():
+    state = app_build.load_manifest()
+    sdk = app_build._index(state)["commonui-sdk"]
+
+    assert sdk["release"] is False
+    assert sdk["bump_on_dependency_change"] is True
+    assert app_build._current_version_file(sdk) == "0.0.1"
+    assert "tag=${pkgname}-v${pkgver}" in (APP_ROOT / "commonui-sdk/PKGBUILD").read_text()
+
+
+def test_planner_rejects_a_stale_versioned_source_package():
+    base = manifest(
+        component("common-qt", release=False),
+        {
+            **component("commonui-sdk", release=False, depends_on=("common-qt",)),
+            "bump_on_dependency_change": True,
+        },
+    )
+    head = json.loads(json.dumps(base))
+    head["components"][0]["version"] = "v0.0.1"
+
+    message = "versioned source packages need a version bump: commonui-sdk"
+    with pytest.raises(ValueError, match=message):
+        app_build.release_plan(base, head)
+
+
 def test_an_app_version_builds_that_app_and_its_dependents_only():
     base = manifest(
         component("app-a", release=True),
@@ -106,10 +171,19 @@ def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_pa
         target.write_bytes((APP_ROOT / "libs/common-qt" / relative).read_bytes())
     version_file = "libs/common-qt/VERSION"
     initial_version = (common_qt / "VERSION").read_text().strip()
+    sdk_version_file = tmp_path / "commonui-sdk/VERSION"
+    sdk_version_file.parent.mkdir(parents=True)
+    sdk_version_file.write_text("0.0.1\n", encoding="utf-8")
     state = manifest(
         {**component("common-qt", "v" + initial_version, release=False), "version_file": version_file},
         {**component("app-a", release=True, depends_on=("common-qt",)), "version_file": "VERSION"},
         component("unrelated", release=True),
+        {
+            **component("commonui-sdk", "v0.0.1", release=False, depends_on=("common-qt",)),
+            "bump_on_dependency_change": True,
+            "version_file": "commonui-sdk/VERSION",
+            "version_file_format": "semver-patch",
+        },
     )
     manifest_file = tmp_path / "release-components.json"
     manifest_file.write_text(json.dumps(state), encoding="utf-8")
@@ -125,6 +199,8 @@ def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_pa
     assert f'version = "{next_version}"' in (common_qt / "pyproject.toml").read_text()
     assert f'__version__ = "{next_version}"' in (common_qt / "bindings/python_commonui.py").read_text()
     assert (tmp_path / "VERSION").read_text().strip() == "0.0.1"
+    assert sdk_version_file.read_text().strip() == "0.0.2"
+    assert app_build._index(updated)["commonui-sdk"]["version"] == "v0.0.2"
     assert app_build.release_plan(state, updated)["versions"] == {"app-a": "v0.0.1"}
     assert updated["components"][2]["version"] == "v0.0.0"
 

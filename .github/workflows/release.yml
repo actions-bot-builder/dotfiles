@@ -8,6 +8,7 @@ on:
       - "Makefile"
       - "release-components.json"
       - "**/VERSION"
+      - "commonui-sdk/**"
       - "installer/**"
       - "everything-search/**"
       - "libs/**"
@@ -26,6 +27,7 @@ on:
       - "Makefile"
       - "release-components.json"
       - "**/VERSION"
+      - "commonui-sdk/**"
       - "installer/**"
       - "everything-search/**"
       - "libs/**"
@@ -61,6 +63,7 @@ jobs:
       - name: Test installer and release contracts
         run: |
           python3 libs/common-qt/scripts/check_version.py
+          bash -n commonui-sdk/PKGBUILD
           QT_QPA_PLATFORM=offscreen PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
           PYTHONPATH=installer python3 -m pytest -q \
             tests/python/test_app_release_install_api.py \
