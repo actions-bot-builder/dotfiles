@@ -137,6 +137,14 @@ def test_full_release_commit_marker_runs_all_components_and_publishes():
     assert "[full-release]" not in publish
 
 
+def test_style_debugger_qml_snapshots_trigger_app_release_tests():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    events = workflow.get("on", workflow.get(True, {}))
+
+    for event in ("push", "pull_request"):
+        assert "style-debugger-rust/**" in events[event]["paths"]
+
+
 def test_ci_stages_uploadable_artifacts_outside_hidden_build_directories():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     build = workflow["jobs"]["build"]
