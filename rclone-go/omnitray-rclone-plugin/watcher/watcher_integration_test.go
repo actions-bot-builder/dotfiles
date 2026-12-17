@@ -11,6 +11,7 @@ import (
 
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/config"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/history"
+	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/internal/testenv"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -129,7 +130,7 @@ esac
 
 func installFakeRclone(t *testing.T) {
 	t.Helper()
-	binDir := t.TempDir()
+	binDir := testenv.ExecutableTempDir(t)
 	scriptPath := filepath.Join(binDir, "rclone")
 	testutil.MustWriteFile(t, scriptPath, []byte(fakeRcloneScript))
 	require.NoError(t, os.Chmod(scriptPath, 0o755))

@@ -10,7 +10,9 @@ package testenv
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"testing"
 )
 
 // Sandbox creates the isolated environment and returns the cleanup function.
@@ -50,4 +52,45 @@ func RAMRoot() string {
 		}
 	}
 	return os.TempDir()
+}
+
+// ExecutableTempDir returns a temporary directory on a filesystem that allows
+// executing files. Some container runtimes mount /dev/shm with noexec, while
+// RAMRoot is still the right place for bulk test data. Tests that put command
+// shims on PATH need a separate location because exec.LookPath rejects files
+// on noexec mounts as if they were absent.
+func ExecutableTempDir(t testing.TB) string {
+	t.Helper()
+
+	candidates := []string{os.Getenv("DOTFILES_TEST_EXEC_TMPDIR"), "/tmp"}
+	if executable, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Dir(executable))
+	}
+
+	seen := make(map[string]struct{}, len(candidates))
+	for _, parent := range candidates {
+		if parent == "" {
+			continue
+		}
+		if _, ok := seen[parent]; ok {
+			continue
+		}
+		seen[parent] = struct{}{}
+
+		dir, err := os.MkdirTemp(parent, "omnitray-rclone-exec-test-")
+		if err != nil {
+			continue
+		}
+		probe := filepath.Join(dir, "exec-probe")
+		if err := os.WriteFile(probe, []byte("#!/bin/sh\nexit 0\n"), 0o700); err == nil {
+			if err := exec.Command(probe).Run(); err == nil {
+				t.Cleanup(func() { _ = os.RemoveAll(dir) })
+				return dir
+			}
+		}
+		_ = os.RemoveAll(dir)
+	}
+
+	t.Fatalf("could not find a writable temporary directory that permits execution; set DOTFILES_TEST_EXEC_TMPDIR")
+	return ""
 }

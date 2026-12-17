@@ -11,6 +11,7 @@ import (
 
 	pluginapi "github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-plugin-api"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/config"
+	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/internal/testenv"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/internal/testutil"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/links"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/types"
@@ -488,8 +489,7 @@ func TestConnectAccountCreatesLocalDirAndQueuesInitialResync(t *testing.T) {
 
 	// The remote marker is created with `rclone touch`. Use a slow fake so the
 	// test can prove the resync is not queued until that command completes.
-	binDir := filepath.Join(tmp, "bin")
-	testutil.MustMkdirAll(t, binDir)
+	binDir := testenv.ExecutableTempDir(t)
 	touchDone := filepath.Join(tmp, "touch-done")
 	script := "#!/bin/sh\nsleep 1\nprintf done > \"$TOUCH_DONE\"\nexit 0\n"
 	testutil.MustWriteFile(t, filepath.Join(binDir, "rclone"), []byte(script))
