@@ -423,33 +423,6 @@ jobs:
             echo "CPU variants: Intel 13th gen, Intel 11th gen, AMD Ryzen 7 5700U."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  strip_license_assets:
-    if: >-
-      ${{ github.event_name == 'push' &&
-          contains(github.event.head_commit.message, '[strip-license-assets]') }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Remove license and notice documents from published app releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          release_tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 \
-            --json tagName,isDraft --jq '.[] | select(.isDraft == false) | .tagName')
-          while IFS= read -r tag; do
-            [[ -n "$tag" ]] || continue
-            asset_names=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
-              --json assets --jq '.assets[].name')
-            while IFS= read -r asset; do
-              [[ "$asset" == *-license-* ]] || continue
-              echo "Removing $asset from $tag"
-              gh release delete-asset "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --yes
-            done <<< "$asset_names"
-          done <<< "$release_tags"
-
   record_test_status:
     needs: [plan, publish, test]
     if: >-
