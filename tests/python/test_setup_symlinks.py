@@ -1,0 +1,362 @@
+import json
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+APP_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = APP_ROOT / "scripts" / "setup_symlinks.py"
+sys.path.insert(0, str(APP_ROOT / "scripts"))
+
+import setup_symlinks as setup
+
+
+def create_checkout(tmp_path: Path) -> Path:
+    apps = tmp_path / "apps"
+    apps.mkdir()
+    (apps / "release-components.json").write_text("{}", encoding="utf-8")
+
+    module = apps / "libs" / "common-qt-qml" / "CommonUi"
+    module.mkdir(parents=True)
+    (module / "Theme.qml").write_text("// theme\n", encoding="utf-8")
+
+    demo = apps / "demo"
+    plasmoid = demo / "plasmoids" / "com.example.widget"
+    (plasmoid / "contents" / "ui").mkdir(parents=True)
+    (plasmoid / "metadata.json").write_text(
+        json.dumps({"KPlugin": {"Id": "com.example.widget", "Name": "Example"}}),
+        encoding="utf-8",
+    )
+    (plasmoid / "contents" / "ui" / "main.qml").write_text(
+        "import QtQuick\n", encoding="utf-8"
+    )
+    (demo / "demo.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Demo\nExec=demo\nIcon=demo\n",
+        encoding="utf-8",
+    )
+    (demo / "demo.svg").write_text("<svg/>\n", encoding="utf-8")
+    (demo / "demo.service").write_text(
+        "[Service]\nExecStart=/bin/true\n", encoding="utf-8"
+    )
+
+    tool = apps / "rclone-go" / "tool"
+    tool.mkdir(parents=True)
+    (tool / "tool.service").write_text(
+        "[Service]\nExecStart=/bin/true\n", encoding="utf-8"
+    )
+    other = apps / "rclone-go" / "plasmoids" / "com.example.other"
+    (other / "contents" / "ui").mkdir(parents=True)
+    (other / "metadata.json").write_text(
+        json.dumps({"KPlugin": {"Id": "com.example.other", "Name": "Other"}}),
+        encoding="utf-8",
+    )
+    (other / "contents" / "ui" / "main.qml").write_text(
+        "import QtQuick\n", encoding="utf-8"
+    )
+    return apps
+
+
+def create_bundle_root(tmp_path: Path, component: str, package_id: str) -> Path:
+    root = tmp_path / component
+    package = root / component / "plasmoids" / package_id
+    package.mkdir(parents=True)
+    (package / "metadata.json").write_text(
+        json.dumps({"KPlugin": {"Id": package_id}}), encoding="utf-8"
+    )
+    common_ui = root / "libs" / "common-qt-qml" / "CommonUi"
+    common_ui.mkdir(parents=True)
+    (common_ui / "qmldir").write_text("module CommonUi\n", encoding="utf-8")
+    return root
+
+
+def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+
+    report = setup.setup_symlinks(apps, data_home=data, config_home=config)
+    assert report.warnings == []
+    assert all(outcome.status == "linked" for outcome in report.outcomes)
+
+    plasmoid = data / "plasma" / "plasmoids" / "com.example.widget"
+    assert plasmoid.is_symlink()
+    assert os.readlink(plasmoid) == str(apps / "demo" / "plasmoids" / "com.example.widget")
+    other = data / "plasma" / "plasmoids" / "com.example.other"
+    assert other.is_symlink()
+
+    common_ui = apps / "demo" / "plasmoids" / "common-ui"
+    assert common_ui.is_symlink()
+    assert os.readlink(common_ui) == "../../libs/common-qt-qml/CommonUi"
+    assert common_ui.resolve() == (apps / "libs" / "common-qt-qml" / "CommonUi").resolve()
+
+    desktop = data / "applications" / "demo.desktop"
+    assert desktop.is_symlink()
+    assert os.readlink(desktop) == str(apps / "demo" / "demo.desktop")
+    icon = data / "icons" / "hicolor" / "scalable" / "apps" / "demo.svg"
+    assert icon.is_symlink()
+    assert os.readlink(icon) == str(apps / "demo" / "demo.svg")
+    service = config / "systemd" / "user" / "demo.service"
+    nested_service = config / "systemd" / "user" / "tool.service"
+    assert service.is_symlink()
+    assert nested_service.is_symlink()
+    assert os.readlink(nested_service) == str(apps / "rclone-go" / "tool" / "tool.service")
+
+    managed = [plasmoid, other, common_ui, desktop, icon, service, nested_service]
+    before = [
+        (path.lstat().st_ino, path.lstat().st_mtime_ns, os.readlink(path))
+        for path in managed
+    ]
+    second = setup.setup_symlinks(apps, data_home=data, config_home=config)
+    assert all(outcome.status == "unchanged" for outcome in second.outcomes)
+    after = [
+        (path.lstat().st_ino, path.lstat().st_mtime_ns, os.readlink(path))
+        for path in managed
+    ]
+    assert before == after
+
+
+def test_preflight_conflict_leaves_every_destination_untouched(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    destination = data / "applications" / "demo.desktop"
+    destination.parent.mkdir(parents=True)
+    destination.write_text("user launcher\n", encoding="utf-8")
+
+    with pytest.raises(setup.SetupSymlinkError, match="existing regular file"):
+        setup.setup_symlinks(apps, data_home=data, config_home=config)
+
+    assert destination.read_text(encoding="utf-8") == "user launcher\n"
+    assert not (data / "plasma" / "plasmoids" / "com.example.widget").exists()
+    assert not (data / "plasma" / "plasmoids" / "com.example.widget").is_symlink()
+    assert not (config / "systemd" / "user" / "demo.service").exists()
+
+
+def test_foreign_symlink_is_guarded_until_explicitly_replaced(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    outside = tmp_path / "outside.desktop"
+    outside.write_text("outside\n", encoding="utf-8")
+    destination = data / "applications" / "demo.desktop"
+    destination.parent.mkdir(parents=True)
+    destination.symlink_to(outside)
+
+    with pytest.raises(setup.SetupSymlinkError, match="foreign symlink"):
+        setup.setup_symlinks(apps, data_home=data, config_home=config)
+    assert destination.is_symlink()
+    assert destination.resolve() == outside.resolve()
+
+    report = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, replace_foreign=True
+    )
+    assert any(
+        outcome.destination == destination and outcome.status == "relinked"
+        for outcome in report.outcomes
+    )
+    assert os.readlink(destination) == str(apps / "demo" / "demo.desktop")
+    assert outside.read_text(encoding="utf-8") == "outside\n"
+
+
+def test_multiple_roots_preflight_together_and_only_replace_approved_legacy_links(
+    tmp_path: Path,
+) -> None:
+    first_root = create_bundle_root(tmp_path, "musicplayer", "org.example.music")
+    second_root = create_bundle_root(tmp_path, "mytoolbox", "com.example.toolbox")
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    legacy = tmp_path / "legacy-checkout"
+    legacy.mkdir()
+    destinations = data / "plasma" / "plasmoids"
+    destinations.mkdir(parents=True)
+    first = destinations / "org.example.music"
+    first.symlink_to(legacy / "apps/musicplayer/plasmoids/org.example.music")
+    second = destinations / "com.example.toolbox"
+    outside = tmp_path / "custom-widget"
+    outside.mkdir()
+    second.symlink_to(outside)
+
+    with pytest.raises(setup.SetupSymlinkError, match="foreign symlink"):
+        setup.setup_symlinks_for_roots(
+            (first_root, second_root),
+            data_home=data,
+            config_home=config,
+            kinds=("plasmoids",),
+            replace_foreign_roots=(legacy,),
+        )
+
+    assert first.resolve() == (legacy / "apps/musicplayer/plasmoids/org.example.music").resolve()
+    assert not (first_root / "musicplayer/plasmoids/common-ui").exists()
+    assert second.resolve() == outside.resolve()
+
+    second.unlink()
+    setup.setup_symlinks_for_roots(
+        (first_root, second_root),
+        data_home=data,
+        config_home=config,
+        kinds=("plasmoids",),
+        replace_foreign_roots=(legacy,),
+    )
+
+    assert first.resolve() == (
+        first_root / "musicplayer/plasmoids/org.example.music"
+    ).resolve()
+    assert second.resolve() == (
+        second_root / "mytoolbox/plasmoids/com.example.toolbox"
+    ).resolve()
+    assert (first_root / "musicplayer/plasmoids/common-ui").resolve() == (
+        first_root / "libs/common-qt-qml/CommonUi"
+    ).resolve()
+
+
+def test_stale_checkout_links_are_removed_but_user_links_survive(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    applications = data / "applications"
+    applications.mkdir(parents=True)
+    stale = applications / "stale.desktop"
+    stale.symlink_to(apps / "removed" / "stale.desktop")
+    nested = applications / "old" / "old.desktop"
+    nested.parent.mkdir()
+    nested.symlink_to(apps / "removed" / "old.desktop")
+    user_owned = applications / "user-owned.desktop"
+    user_owned.symlink_to(tmp_path / "elsewhere" / "missing.desktop")
+    regular = applications / "regular.desktop"
+    regular.write_text("regular\n", encoding="utf-8")
+
+    report = setup.setup_symlinks(apps, data_home=data, config_home=config)
+
+    assert not os.path.lexists(stale)
+    assert not os.path.lexists(nested)
+    assert not nested.parent.exists()
+    assert user_owned.is_symlink()
+    assert regular.read_text(encoding="utf-8") == "regular\n"
+    removed = {outcome.destination for outcome in report.outcomes if outcome.status == "removed"}
+    assert {stale, nested} <= removed
+
+
+def test_musicplayer_plasmoid_ids_are_migrated_with_a_backup(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    config.mkdir()
+    applets = config / "plasma-org.kde.plasma.desktop-appletsrc"
+    original = (
+        b"[Containments][1][Applets][2][Configuration]\n"
+        b"plugin=com.example.musicplayer-control\n"
+        b"plugin=com.example.musicplayer-taskbar\n"
+    )
+    applets.write_bytes(original)
+    applets.chmod(0o640)
+
+    report = setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("plasmoids",))
+    assert any(outcome.status == "migrated" for outcome in report.outcomes)
+    updated = applets.read_bytes()
+    assert b"org.commonui.musicplayer-control" in updated
+    assert b"org.commonui.musicplayer-taskbar" in updated
+    assert b"com.example" not in updated
+    assert stat.S_IMODE(applets.stat().st_mode) == 0o640
+    backups = list(config.glob("plasma-org.kde.plasma.desktop-appletsrc.bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+
+    second = setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("plasmoids",))
+    assert all(outcome.status == "unchanged" for outcome in second.outcomes)
+    assert len(list(config.glob("plasma-org.kde.plasma.desktop-appletsrc.bak-*"))) == 1
+
+
+def test_plasmoid_install_script_is_skipped_unless_requested(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    package = apps / "demo" / "plasmoids" / "com.example.packaged"
+    package.mkdir()
+    (package / "metadata.json").write_text(
+        json.dumps({"KPlugin": {"Id": "com.example.packaged"}}), encoding="utf-8"
+    )
+    (package / "install.sh").write_text("exit 1\n", encoding="utf-8")
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+
+    report = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, kinds=("plasmoids",)
+    )
+    assert any("package installer skipped" in warning for warning in report.warnings)
+    assert not (data / "plasma" / "plasmoids" / "com.example.packaged").exists()
+
+
+def test_cli_check_reports_missing_links_without_mutating(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    command = [
+        sys.executable,
+        str(SCRIPT),
+        "--apps-root",
+        str(apps),
+        "--data-home",
+        str(data),
+        "--config-home",
+        str(config),
+        "--plasmoids",
+    ]
+
+    check = subprocess.run(
+        command + ["--check"], capture_output=True, text=True, check=False
+    )
+    assert check.returncode == 1
+    assert "would link" in check.stdout
+    assert not data.exists()
+
+    applied = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert applied.returncode == 0, applied.stderr
+    assert (data / "plasma" / "plasmoids" / "com.example.widget").is_symlink()
+    assert (apps / "demo" / "plasmoids" / "common-ui").is_symlink()
+
+    clean = subprocess.run(
+        command + ["--check"], capture_output=True, text=True, check=False
+    )
+    assert clean.returncode == 0, clean.stderr
+
+
+def test_make_install_plasmoids_target_uses_guarded_setup(tmp_path: Path) -> None:
+    make = os.environ.get("MAKE") or "make"
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "HOME": str(home),
+            "XDG_DATA_HOME": str(data),
+            "XDG_CONFIG_HOME": str(config),
+        }
+    )
+
+    result = subprocess.run(
+        [
+            make,
+            "--no-print-directory",
+            "-C",
+            str(APP_ROOT),
+            "install-plasmoids",
+            f"PYTHON={sys.executable}",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    for name, relative in (
+        ("org.commonui.musicplayer-control", "musicplayer/plasmoids/org.commonui.musicplayer-control"),
+        ("org.commonui.musicplayer-taskbar", "musicplayer/plasmoids/org.commonui.musicplayer-taskbar"),
+        ("com.user.mytoolbox-widget", "rclone-go/plasmoids/com.user.mytoolbox-widget"),
+    ):
+        link = data / "plasma" / "plasmoids" / name
+        assert link.is_symlink(), result.stdout
+        assert os.readlink(link) == str(APP_ROOT / relative)

@@ -50,8 +50,12 @@ keep in sync.
   is the same shared panel.
 
 Use the release binary for the selected CPU target, then install the packages
-from this app's `plasmoids/` directory with KDE's Plasma package tools. A
-development checkout may also provide a system-specific convenience target.
+from this app's `plasmoids/` directory with KDE's Plasma package tools. In this
+checkout, `make install-plasmoids` (or **Set up Plasma widgets** in the CommonUI
+Apps Installer) links them into the user's Plasma widget directory and repairs
+the shared `common-ui` link. The `musicplayer` component release also carries
+these packages as a versioned plasmoid bundle, which the installer extracts and
+prefers when linking installed apps.
 
 ## Online integrations
 

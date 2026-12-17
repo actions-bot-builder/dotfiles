@@ -13,6 +13,9 @@ from types import SimpleNamespace
 from commonui_installer import model
 
 
+APPS_ROOT = Path(__file__).resolve().parents[2]
+
+
 def manifest_fixture() -> dict:
     return {
         "cpu_targets": {"native": {}, "intel13": {}, "intel11": {}, "amd5700u": {}},
@@ -837,6 +840,134 @@ class SystemdDropinTests(unittest.TestCase):
         self.assertEqual(
             [call[-1] for call in calls if "restart" in call], ["watchlistd.service"]
         )
+
+
+class PlasmoidSetupTests(unittest.TestCase):
+    def test_setup_plasmoids_links_checkout_widgets_and_is_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first = model.setup_plasmoids(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                config_home=root / "config",
+            )
+            self.assertIn("Plasma widgets:", first)
+            for name, relative in (
+                (
+                    "org.commonui.musicplayer-control",
+                    "musicplayer/plasmoids/org.commonui.musicplayer-control",
+                ),
+                (
+                    "org.commonui.musicplayer-taskbar",
+                    "musicplayer/plasmoids/org.commonui.musicplayer-taskbar",
+                ),
+                ("com.user.mytoolbox-widget", "rclone-go/plasmoids/com.user.mytoolbox-widget"),
+            ):
+                link = root / "data" / "plasma" / "plasmoids" / name
+                self.assertTrue(link.is_symlink(), name)
+                self.assertEqual(link.resolve(), (APPS_ROOT / relative).resolve())
+
+            second = model.setup_plasmoids(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                config_home=root / "config",
+            )
+            self.assertIn("up to date", second)
+
+    def test_setup_plasmoids_prefers_installed_release_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data_home = root / "data"
+            source_root = (
+                data_home / "commonui-apps-launcher" / "plasmoid-sources" / "musicplayer"
+            )
+            package = source_root / "musicplayer" / "plasmoids" / "org.commonui.musicplayer-control"
+            (package / "contents" / "ui").mkdir(parents=True)
+            (package / "metadata.json").write_text(
+                json.dumps({"KPlugin": {"Id": "org.commonui.musicplayer-control"}}),
+                encoding="utf-8",
+            )
+            common_ui = source_root / "libs" / "common-qt-qml" / "CommonUi"
+            common_ui.mkdir(parents=True)
+            (common_ui / "qmldir").write_text("module CommonUi\n", encoding="utf-8")
+            state_file = model.installed_state_path(data_home)
+            state_file.parent.mkdir(parents=True, exist_ok=True)
+            state_file.write_text(
+                json.dumps(
+                    {
+                        "musicplayer": {
+                            "version": "v0.0.3",
+                            "cpu": "intel13",
+                            "repo": "actions-bot-builder/dotfiles",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            destination = data_home / "plasma" / "plasmoids" / "org.commonui.musicplayer-control"
+            destination.parent.mkdir(parents=True)
+            legacy = root / "private-checkout"
+            legacy.mkdir()
+            destination.symlink_to(legacy / "apps/musicplayer/plasmoids/old-widget")
+
+            message = model.setup_plasmoids(
+                apps_root=APPS_ROOT,
+                data_home=data_home,
+                config_home=root / "config",
+                replace_foreign_roots=(legacy,),
+            )
+
+            self.assertIn("Plasma widgets:", message)
+            self.assertTrue(destination.is_symlink())
+            self.assertEqual(destination.resolve(), package.resolve())
+            self.assertFalse(
+                (data_home / "plasma" / "plasmoids" / "com.user.mytoolbox-widget").exists()
+            )
+            self.assertEqual(
+                (source_root / "musicplayer" / "plasmoids" / "common-ui").resolve(),
+                common_ui.resolve(),
+            )
+
+    def test_setup_plasmoids_dry_run_reports_pending_relinks_without_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data_home = root / "data"
+            destination = data_home / "plasma" / "plasmoids" / "org.commonui.musicplayer-control"
+            destination.parent.mkdir(parents=True)
+            legacy = root / "private-checkout"
+            legacy.mkdir()
+            old_target = legacy / "apps/musicplayer/plasmoids/old-widget"
+            destination.symlink_to(old_target)
+
+            message = model.setup_plasmoids(
+                apps_root=APPS_ROOT,
+                data_home=data_home,
+                config_home=root / "config",
+                dry_run=True,
+                replace_foreign_roots=(legacy,),
+            )
+
+            self.assertIn("would update", message)
+            self.assertEqual(destination.resolve(), old_target.resolve())
+
+    def test_private_checkout_roots_are_limited_to_the_configured_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "private"
+            (root / "apps").mkdir(parents=True)
+
+            self.assertEqual(
+                model.private_checkout_roots(str(root)),
+                (root.resolve(), (root / "apps").resolve()),
+            )
+
+    def test_setup_plasmoids_reports_a_missing_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, "setup-symlinks helper"):
+                model.setup_plasmoids(
+                    apps_root=Path(temporary),
+                    data_home=Path(temporary) / "data",
+                    config_home=Path(temporary) / "config",
+                )
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QProcess, Qt
 from PySide6.QtNetwork import QNetworkReply
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from commonui_installer import model
 from commonui_installer.main import InstallerWindow, parse_args
@@ -401,6 +401,42 @@ class InstallerWindowStatusTests(unittest.TestCase):
                 self.assertEqual(
                     window.table.item(window.table.currentRow(), 0).data(Qt.ItemDataRole.UserRole),
                     "mymedia",
+                )
+            finally:
+                window.close()
+
+    def test_setup_plasmoids_button_links_widgets_into_data_home(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(
+            os.environ,
+            {"XDG_CONFIG_HOME": str(Path(temporary) / "config")},
+        ):
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                button = window.findChild(QPushButton, "setupPlasmoidsButton")
+                self.assertIsNotNone(button)
+                button.click()
+                self.assertIn("Plasma widgets", window.statusBar().currentMessage())
+                link = (
+                    root
+                    / "data"
+                    / "plasma"
+                    / "plasmoids"
+                    / "org.commonui.musicplayer-control"
+                )
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(
+                    link.resolve(),
+                    (
+                        APPS_ROOT
+                        / "musicplayer/plasmoids/org.commonui.musicplayer-control"
+                    ).resolve(),
                 )
             finally:
                 window.close()

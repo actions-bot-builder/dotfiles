@@ -141,6 +141,12 @@ Shared settings (`extra_roots`, exclusions, …) live in `config.json`. Machine-
   ],
   "exclude_patterns": [
     ".cache",
+    "*cache*",
+    "*Cache*",
+    "build",
+    "*build*",
+    "target",
+    "*target*",
     "**/drive_c/windows",
     "**/dosdevices"
   ],

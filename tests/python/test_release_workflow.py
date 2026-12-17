@@ -17,11 +17,38 @@ def test_release_workflow_only_runs_for_release_version_or_manifest_changes():
     assert "**/VERSION" in paths
     assert "installer/**" in paths
     assert "everything-search/**" in paths
+    assert "cliphist-gui/**" in paths
     checks = workflow["jobs"]["checks"]
     assert "checks" in workflow["jobs"]["publish"]["needs"]
     assert any(
         "unittest discover -s installer/tests" in step.get("run", "")
         for step in checks["steps"]
+    )
+
+
+def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    events = workflow.get("on", workflow.get(True, {}))
+
+    for event_name in ("push", "pull_request"):
+        paths = events[event_name]["paths"]
+        assert "scripts/setup_symlinks.py" in paths
+        assert "tests/python/test_setup_symlinks.py" in paths
+        assert "scripts/collect_snapshot_artifacts.py" in paths
+        assert "tests/python/test_snapshot_artifacts.py" in paths
+        assert "cliphist-gui/**" in paths
+        assert "musicplayer/plasmoids/**" in paths
+        assert "rclone-go/plasmoids/**" in paths
+    checks = workflow["jobs"]["checks"]
+    run_step = next(
+        step["run"]
+        for step in checks["steps"]
+        if "tests/python/test_setup_symlinks.py" in step.get("run", "")
+    )
+    assert "tests/python/test_apps_plasma_metadata.py" in run_step
+    assert "tests/python/test_mytoolbox_plasmoid_contract.py" in run_step
+    assert "installer/tests" in next(
+        step["run"] for step in checks["steps"] if "unittest discover" in step.get("run", "")
     )
 
 
@@ -126,15 +153,17 @@ def test_ci_stages_uploadable_artifacts_outside_hidden_build_directories():
     assert "${{ runner.temp }}/dotfiles-app-artifacts/${{ matrix.cpu }}" == upload_step["with"]["path"]
 
 
-def test_snapshot_render_failures_upload_diagnostics_without_requiring_a_png():
+def test_snapshot_render_failures_collect_and_upload_all_comparison_files():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     test_steps = workflow["jobs"]["test"]["steps"]
-    detect = next(step for step in test_steps if step.get("name") == "Detect snapshot failures")
+    collect = next(step for step in test_steps if step.get("name") == "Collect snapshot failures")
     upload = next(step for step in test_steps if step.get("name") == "Upload failed snapshot comparisons")
 
-    assert "debugger-snapshot-*" in detect["run"]
-    assert "debugger-snapshot-*" in upload["with"]["path"]
-    assert "-name actual.png" not in detect["run"]
+    assert '"$RUNNER_TEMP/dotfiles-snapshot-tmp"' in collect["run"]
+    assert '"$RUNNER_TEMP/dotfiles-apps-build"' in collect["run"]
+    assert "scripts/collect_snapshot_artifacts.py" in collect["run"]
+    assert upload["with"]["path"] == ".snapshot-failures/"
+    assert upload["with"]["if-no-files-found"] == "error"
 
     extended = yaml.safe_load((WORKFLOW.parent / "common-qt-ci.yml").read_text(encoding="utf-8"))
     qml_steps = extended["jobs"]["qml-snapshots"]["steps"]

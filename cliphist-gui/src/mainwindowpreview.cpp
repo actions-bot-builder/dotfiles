@@ -194,6 +194,7 @@ void ClipHistBrowser::onTextDecoded(const QString &entryId, const QString &text)
 
 void ClipHistBrowser::onCurrentRowChanged(const QModelIndex &current, const QModelIndex &) {
     m_pendingFullscreenEntryId.clear();
+    m_previewEdited = false;
     updatePinButtonState();
     updatePreviewStats();
     // A pending confirmation belongs to the row that was current; a new row
@@ -325,7 +326,10 @@ void ClipHistBrowser::showText(const QString &text) {
     } else {
         m_previewTitle->setText("Preview");
     }
+    m_settingPreviewText = true;
+    m_previewEdited = false;
     m_previewPane->showText(QString::fromStdU16String(truncated.text));
+    m_settingPreviewText = false;
     if (!path.isEmpty() && pathInfo.isDir()) {
         m_fileContentsPreviewPane->showDirectory(path);
         m_fileContentsPreviewPane->show();

@@ -452,25 +452,26 @@ PlasmoidItem {
                             }
 
                             Text {
-                                text: root.dotfilesStatus
+                                visible: root.dotfilesLastSync.length > 0
+                                text: root.dotfilesLastSync.length > 0
+                                    ? "Last sync " + Utils.relativeTimestamp(Utils.parseTimestampMs(root.dotfilesLastSync), root.nowMs)
+                                    : ""
                                 textFormat: Text.PlainText
-                                color: root.dotfilesStatusColor()
+                                color: UI.Theme.muted
                                 font.family: UI.Theme.fontFamily
-                                font.pixelSize: UI.Theme.xsFontSize
-                                font.weight: Font.DemiBold
+                                font.pixelSize: UI.Theme.xxsFontSize
                             }
                         }
 
                         Text {
                             Layout.fillWidth: true
-                            visible: text.length > 0
-                            text: root.dotfilesLastSync.length > 0
-                                ? "Last sync " + Utils.relativeTimestamp(Utils.parseTimestampMs(root.dotfilesLastSync), root.nowMs)
-                                : ""
+                            visible: root.dotfilesStatus.length > 0
+                            text: root.dotfilesStatus
                             textFormat: Text.PlainText
-                            color: UI.Theme.dimText
+                            color: root.dotfilesStatusColor()
                             font.family: UI.Theme.fontFamily
-                            font.pixelSize: UI.Theme.xxsFontSize
+                            font.pixelSize: UI.Theme.xsFontSize
+                            font.weight: Font.DemiBold
                         }
                     }
                 }

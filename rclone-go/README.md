@@ -11,8 +11,10 @@ Go 1.27 workspace for the Linux OmniTray runtime and plugins.
 The MyToolbox Plasma widget that renders this workspace's status lives in
 `plasmoids/com.user.mytoolbox-widget`. The Dolphin integration (overlay icons
 and share-link actions) lives in `dolphin-omnitray-rclone-plugin`.
-`setup-symlinks.sh` installs both into the session and links
-`plasmoids/common-ui` to the shared QML module.
+`make install-plasmoids` (via `scripts/setup_symlinks.py`) installs the widget
+into the session and links `plasmoids/common-ui` to the shared QML module; the
+`mytoolbox` component release also bundles this widget for the installer. The
+Dolphin plugin has its own `make -C dolphin-omnitray-rclone-plugin install`.
 
 ## Requirements
 - Go 1.27+

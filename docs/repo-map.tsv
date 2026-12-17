@@ -1,9 +1,9 @@
 # path	loc	purpose
 .clang-tidy	17	
-.github/workflows/common-qt-ci.yml	269	
-.github/workflows/common-qt-image.yml	63	
-.github/workflows/release.yml	253	
-.gitignore	17	Build outputs are kept beside the app tree so a standalone clone needs no private root ignore file.
+.github/workflows/common-qt-ci.yml	478	
+.github/workflows/common-qt-image.yml	68	
+.github/workflows/release.yml	491	
+.gitignore	37	Build outputs are kept beside the app tree so a standalone clone needs no private root ignore file.
 AGENTS.md	65	Contributor guidance
 CMakeLists.txt	50	CMake configuration
 CMakePresets.json	207	
@@ -12,8 +12,8 @@ LICENSES/GPL-3.0-only.txt	232
 LICENSES/GPL-3.0-or-later.txt	232	
 LICENSES/README.md	18	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
-Makefile	160	Make configuration
-README.md	143	Apps
+Makefile	173	Make configuration
+README.md	183	Apps
 audio-editor/CMakeLists.txt	122	CMake configuration
 audio-editor/Makefile	46	Make configuration
 audio-editor/audioeditor-mue.xml	9	
@@ -90,11 +90,11 @@ cliphist-gui/src/clipentry.h	60	types: ClipEntry
 cliphist-gui/src/cliplistmodel.cpp	494	types: ClipListModel, Roles, SearchTerm, ParsedFilter
 cliphist-gui/src/cliplistmodel.h	103	types: ClipListModel, Roles, SearchTerm, ParsedFilter
 cliphist-gui/src/main.cpp	19	
-cliphist-gui/src/mainwindow.cpp	1459	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
-cliphist-gui/src/mainwindow.h	234	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
-cliphist-gui/src/mainwindowpreview.cpp	387	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
-cliphist-gui/src/mainwindowsetup.cpp	426	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
-cliphist-gui/tests/actions_test.cpp	749	
+cliphist-gui/src/mainwindow.cpp	1488	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
+cliphist-gui/src/mainwindow.h	236	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
+cliphist-gui/src/mainwindowpreview.cpp	391	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
+cliphist-gui/src/mainwindowsetup.cpp	433	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
+cliphist-gui/tests/actions_test.cpp	797	
 cliphist-gui/tests/clip_text_utils_test.cpp	126	types: ParsedEntry, TruncatedPreview
 cliphist-gui/tests/cliplistmodel_test.cpp	500	types: ClipListModel, Roles, SearchTerm, ParsedFilter
 cliphist-gui/tests/mock-bin/cliphist	66	Deterministic cliphist stand-in for UI tests. CLIPHIST_MOCK_DELETE_MARKER optionally names a file that acts both as the deletion log and as persistent mock …
@@ -107,18 +107,19 @@ cliphist-gui/tests/shortcuts_test.cpp	389
 cmake/CompileJobPool.cmake	57	Bound C++ compile concurrency for one build tree. Every entry point that compiles C++ includes this: the apps superbuild and each standalone app through …
 cmake/CompilerOptions.cmake	143	Target-scoped warning and optimisation policy. Nothing in this repository calls the directory-scoped add_compile_options() any more. Options added at directory …
 cmake/CppCompileGuard.cmake	23	Limit C++ compiler processes across every build tree for this checkout/user. Ninja job pools and Make job counts are local to one build, so parallel builds …
-cmake/ProjectDefaults.cmake	78	Shared project conventions for every native C++ app in this repository. Included first by the root CMakeLists and by each app, so a standalone app build and …
+cmake/ProjectDefaults.cmake	79	Shared project conventions for every native C++ app in this repository. Included first by the root CMakeLists and by each app, so a standalone app build and …
 cmake/PySideBindings.cmake	86	CMake configuration
 cmake/QtApp.cmake	106	Shared Qt application conventions. Everything here is a function: nothing is applied at directory scope, so an app that includes this module never changes how …
 cmake/Testing.cmake	219	Test-target conventions: Qt Test linkage, CTest registration, the headless platform for widget tests, and the optional sanitizer build. Qt6::Test is linked to …
-cmake/VersionStamp.cmake	165	Stamps one content revision per source scope plus the branch into a target, for DotfilesQt::buildScopes()/buildBranch() in dotfiles-qt/update_checker.h. A …
-cmake/WriteVersionStamp.cmake	105	Writes <target>_version_stamp.cpp for dotfiles_version_stamp(). Runs as a build step so the stamped revisions follow source edits without a reconfigure. cmake …
+cmake/VersionStamp.cmake	227	Stamps one content revision per source scope plus the branch into a target, for DotfilesQt::buildScopes()/buildBranch() in dotfiles-qt/update_checker.h. A …
+cmake/WriteVersionStamp.cmake	107	Writes <target>_version_stamp.cpp for dotfiles_version_stamp(). Runs as a build step so the stamped revisions follow source edits without a reconfigure. cmake …
 cmake/safecxx-checked-files.txt	8	
 cmake/safecxx-unsafes.txt	7	
 cmake/tsan_clockjoin.c	62	Qt 6.10+ uses pthread_clockjoin_np, which compiler-rt does not intercept (llvm/llvm-project#239326). Route the join through intercepted APIs so TSan observes …
+commonui-sdk/README.md	76	CommonUI SDK for Arch Linux
 docs/build-dependencies.md	85	Build and runtime dependencies
 docs/common-qt-qml-parity-matrix.md	217	CommonQt → CommonUi parity matrix
-everything-search-gui/CMakeLists.txt	166	CMake configuration
+everything-search-gui/CMakeLists.txt	167	CMake configuration
 everything-search-gui/Makefile	61	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 everything-search-gui/everything-search.desktop	10	
 everything-search-gui/resources.qrc	6	
@@ -143,7 +144,7 @@ everything-search-gui/tests/snapshots/results-table.tsv	5
 everything-search/.gitignore	16	
 everything-search/Cargo.toml	39	
 everything-search/Makefile	152	Make configuration
-everything-search/README.md	438	Everything Search
+everything-search/README.md	444	Everything Search
 everything-search/crates/everything-search-core/Cargo.toml	51	
 everything-search/crates/everything-search-core/benches/ctime_walker.rs	206	! Benchmark: ctime-based recent-file search strategies. ! ! Compares three implementations that find files whose inode-change time ! (ctime) falls within a …
 everything-search/crates/everything-search-core/benches/hdd_index.rs	333	types: Fixture
@@ -151,8 +152,8 @@ everything-search/crates/everything-search-core/benches/matching.rs	169
 everything-search/crates/everything-search-core/examples/index_cost.rs	55	! Temporary: time refresh ticks and the arena load on the real index.
 everything-search/crates/everything-search-core/proptest-regressions/matching.txt	7	
 everything-search/crates/everything-search-core/src/dolphin_status.rs	464	types: DolphinStatus, StatusCache, SyncRoot, ExcludePattern, SnapshotEntry (+4 more)
-everything-search/crates/everything-search-core/src/ffi.rs	1368	types: EsResultItem, EsSearchResultPayload, EsSearchRequest, EsSearchCallback, EsSearchSession (+4 more)
-everything-search/crates/everything-search-core/src/hdd_index.rs	5547	! Warm metadata index backed by SQLite and an in-memory SIMD flat buffer. ! ! This module provides: ! - Schema creation and reset when its revision changes. ! …
+everything-search/crates/everything-search-core/src/ffi.rs	1429	types: EsResultItem, EsSearchResultPayload, EsSearchRequest, EsSearchCallback, EsSearchSession (+5 more)
+everything-search/crates/everything-search-core/src/hdd_index.rs	5608	! Warm metadata index backed by SQLite and an in-memory SIMD flat buffer. ! ! This module provides: ! - Schema creation and reset when its revision changes. ! …
 everything-search/crates/everything-search-core/src/hdd_index/crawler.rs	357	types: CrawlEntry
 everything-search/crates/everything-search-core/src/hdd_index/in_mem_index.rs	1960	! In-memory contiguous tree index for instant SIMD searches. ! ! This is a compact arena, not a `Vec<String>` of paths: ! ! * One flat `Vec<Node>` of …
 everything-search/crates/everything-search-core/src/hdd_index/pdf_text.rs	393	! PDF text for `content:` queries. ! ! A PDF's text layer costs little to keep, a whole-disk PDF collection does ! not: only the directories listed in …
@@ -163,7 +164,7 @@ everything-search/crates/everything-search-core/src/memory.rs	16	! Best-effort r
 everything-search/crates/everything-search-core/src/path_identity.rs	162	! Lossless string representation for Linux paths kept in Rust/SQLite strings. ! ! Valid UTF-8 paths are unchanged. Invalid bytes are written as `~xHH`; ! …
 everything-search/crates/everything-search-core/src/pipeline.rs	1565	types: SearchSpec, EntryKind, PipelineResult, StatResult, CollectedLiveCandidates
 everything-search/crates/everything-search-core/src/process.rs	258	! Child-process lifecycle helpers. ! ! Helpers (e.g. `rga` and its per-file `rga-preproc` children) must not outlive ! the search: each leads its own process …
-everything-search/crates/everything-search-core/src/search.rs	3565	types: Backend, Config, HostConfig, TimedStringList, TimedString (+7 more)
+everything-search/crates/everything-search-core/src/search.rs	3591	types: Backend, Config, HostConfig, TimedStringList, TimedString (+7 more)
 everything-search/crates/everything-search-core/tests/result_completeness.rs	664	! End-to-end completeness: a path the filesystem holds and the query selects ! must reach the caller. ! ! These tests drive the same two stages the FFI layer …
 everything-search/crates/everything-search-core/tests/support/mod.rs	326	! Fixture sandbox shared by the end-to-end completeness tests. ! ! Every fixture lives under `/dev/shm` (tmpfs) and `HOME`, `XDG_*` point ! there too, so the …
 everything-search/everything-search-hdd-indexer.service	13	
@@ -199,7 +200,7 @@ gitgui/src/fileeditorpane.h	197	Editor for one working-tree file. This is a mode
 gitgui/src/fileeditorpane_externaldiff.cpp	81	External changes: the side-by-side diff shown over the editor.
 gitgui/src/fileeditorpane_history.cpp	140	The saved-versions side panel.
 gitgui/src/fileeditorpane_internal.h	162	types: DiffLine, DiffHighlighter
-gitgui/src/fileeditorpane_io.cpp	697	Reading, saving, reverting and watching the file on disk.
+gitgui/src/fileeditorpane_io.cpp	707	Editor for one working-tree file. This is a mode of its own rather than the read-only content view: it always edits the file on disk, while the content/diff …
 gitgui/src/gitguiwindow.cpp	530	One window with fixed aggregate changes/history views followed by a tab per repository. Each repository tab is a MainWindow with its own search, list and …
 gitgui/src/gitguiwindow.h	90	One window with fixed aggregate changes/history views followed by a tab per repository. Each repository tab is a MainWindow with its own search, list and …
 gitgui/src/gitoperations.cpp	580	One file's outcome for an operation that can partially succeed (discard).
@@ -242,13 +243,13 @@ gitgui/tests/gitgui_test.cpp	7199	Exercises history searches, repository tabs an
 gitgui/tests/gitquery_test.cpp	724	Tests Git query parsing, matching, history searches, and diff construction without widgets.
 gitgui/tests/snapshot_test.cpp	483	Covers Git snapshot lifecycle, restore behavior, and dialog interactions.
 include/dotfiles/safe_cxx_compat.hpp	7	
-installer/README.md	104	CommonUI Apps Installer
+installer/README.md	126	CommonUI Apps Installer
 installer/commonui_installer/__init__.py	1	CommonUI app release installer and launcher.
 installer/commonui_installer/launch_app.py	139	Small stdlib-only launcher copied beside generated desktop wrappers.
-installer/commonui_installer/main.py	778	PySide6 installer and launcher for published app binaries.
-installer/commonui_installer/model.py	1080	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
-installer/tests/test_model.py	771	defines: manifest_fixture, ConfigTests, test_config_persists_only_repository_paths_with_private_mode, test_config_rejects_symlinks_and_unknown_fields …
-installer/tests/test_window_status.py	133	defines: InstallerWindowStatusTests, setUpClass, test_empty_paths_show_global_warning_and_unverified_releases …
+installer/commonui_installer/main.py	1016	PySide6 installer and launcher for published app binaries.
+installer/commonui_installer/model.py	1272	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
+installer/tests/test_model.py	974	defines: manifest_fixture, ConfigTests, test_config_persists_only_repository_paths_with_private_mode, test_config_rejects_symlinks_and_unknown_fields …
+installer/tests/test_window_status.py	449	defines: InstallerWindowStatusTests, setUpClass, test_release_refresh_controls_have_outer_margins …
 kanata-viewer/CMakeLists.txt	99	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 kanata-viewer/kanata-viewer.desktop	11	
@@ -404,7 +405,7 @@ libs/common-qt-qml/CommonUi/ResizableTextArea.qml	119
 libs/common-qt-qml/CommonUi/RestClient.qml	4	
 libs/common-qt-qml/CommonUi/ScoreBadge.qml	100	
 libs/common-qt-qml/CommonUi/ScrollBar.qml	29	
-libs/common-qt-qml/CommonUi/SearchField.qml	132	
+libs/common-qt-qml/CommonUi/SearchField.qml	133	
 libs/common-qt-qml/CommonUi/SearchFilterHeader.qml	147	
 libs/common-qt-qml/CommonUi/SearchHelpPopover.qml	226	
 libs/common-qt-qml/CommonUi/SearchHighlighter.qml	177	
@@ -461,9 +462,9 @@ libs/common-qt-qml/CommonUi/icons/disk.svg	6
 libs/common-qt-qml/CommonUi/icons/memory.svg	6	
 libs/common-qt-qml/CommonUi/icons/refresh.svg	4	
 libs/common-qt-qml/CommonUi/icons/weather.svg	7	
-libs/common-qt-qml/Makefile	62	The suite boots this directory the same way a Plasma widget imports it, builds the native file and D-Bus bridge, and runs its Qt tests. A broken qmldir entry …
+libs/common-qt-qml/Makefile	63	The suite boots this directory the same way a Plasma widget imports it, builds the native file and D-Bus bridge, and runs its Qt tests. A broken qmldir entry …
 libs/common-qt-qml/README.md	513	CommonQt QML (`CommonUi`)
-libs/common-qt-qml/native/CMakeLists.txt	649	This project has its own CMake tree; share the per-user C++ compile lock with the apps superbuild and standalone CommonQt builds.
+libs/common-qt-qml/native/CMakeLists.txt	663	CMake configuration
 libs/common-qt-qml/native/NativeAssetCache.cpp	1363	QML-facing bounded image cache backed by asynchronous Qt network requests. The object keeps decoded QImages in LRU caches and exposes completed assets to QML …
 libs/common-qt-qml/native/NativeAssetCache.h	225	QML-facing bounded image cache backed by asynchronous Qt network requests. The object keeps decoded QImages in LRU caches and exposes completed assets to QML …
 libs/common-qt-qml/native/NativeAudioMetadata.cpp	551	types: NativeAudioMetadata
@@ -515,6 +516,7 @@ libs/common-qt-qml/native/NativeWaveform.h	40	types: NativeWaveform
 libs/common-qt-qml/native/WatcherData.cpp	366	types: WatcherData
 libs/common-qt-qml/native/WatcherData.h	79	types: WatcherData
 libs/common-qt-qml/native/plugin.cpp	73	Registers the compiled service and model backends consumed by CommonUi QML.
+libs/common-qt-qml/native/tests/qml_snapshot_renderer.cpp	71	
 libs/common-qt-qml/native/tests/tst_audio_peaks.cpp	153	
 libs/common-qt-qml/native/tests/tst_native_asset_cache.cpp	702	Covers bounded image caching, asynchronous requests, cancellation, and thumbnails.
 libs/common-qt-qml/native/tests/tst_native_audio_metadata.cpp	391	
@@ -540,17 +542,18 @@ libs/common-qt-qml/native/tests/tst_watcherdata.cpp	259
 libs/common-qt-qml/native/watchersnativeplugin.qmltypes	1111	
 libs/common-qt-qml/scripts/gen_parity_matrix.py	257	Generate docs/common-qt-qml-parity-matrix.md from CommonQt's API index. The per-header mapping below is curated judgement: the name-based default only covers …
 libs/common-qt-qml/tests/fixtures/chromium-bookmarks.json	22	
-libs/common-qt-qml/tests/item_snapshot_test.py	288	Per-item parity between the CommonUi QML module and the C++ style. `apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one control at a …
-libs/common-qt-qml/tests/native_install_smoke.qml	278	
+libs/common-qt-qml/tests/item_snapshot_test.py	326	Per-item parity between the CommonUi QML module and the C++ style. `apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one control at a …
+libs/common-qt-qml/tests/native_install_smoke.qml	279	
 libs/common-qt-qml/tests/native_install_smoke.sh	25	
-libs/common-qt-qml/tests/snapshot_test.py	331	Snapshot regression test for the CommonUi QML module. Each fixture in `tests/snapshots/` is rendered offscreen and compared with its committed baseline. The …
+libs/common-qt-qml/tests/snapshot_support.py	44	Shared deterministic Qt environment for the QML snapshot harnesses.
+libs/common-qt-qml/tests/snapshot_test.py	385	Snapshot regression test for the CommonUi QML module. Each fixture in `tests/snapshots/` is rendered offscreen and compared with its committed baseline. The …
 libs/common-qt-qml/tests/snapshots/CircularAvatarFixture.qml	26	
 libs/common-qt-qml/tests/snapshots/ComponentsFixture.qml	176	
-libs/common-qt-qml/tests/snapshots/ItemFixture.qml	395	
-libs/common-qt-qml/tests/snapshots/SearchHighlightFixture.qml	84	
+libs/common-qt-qml/tests/snapshots/ItemFixture.qml	392	
+libs/common-qt-qml/tests/snapshots/SearchHighlightFixture.qml	92	
 libs/common-qt-qml/tests/snapshots/TabsFixture.qml	48	
 libs/common-qt-qml/tests/snapshots/circular-avatar.svg	9	
-libs/common-qt-qml/tests/snapshots/render.qml	48	
+libs/common-qt-qml/tests/snapshots/render.qml	64	
 libs/common-qt-qml/tests/tst_additionalcomponents.qml	206	
 libs/common-qt-qml/tests/tst_async_asset_cache.qml	192	
 libs/common-qt-qml/tests/tst_asyncsearchpicker.qml	315	
@@ -563,7 +566,7 @@ libs/common-qt-qml/tests/tst_clickable_affordances.qml	190
 libs/common-qt-qml/tests/tst_code_view_dialog.qml	83	
 libs/common-qt-qml/tests/tst_colorpickerpopup.qml	184	
 libs/common-qt-qml/tests/tst_comboboxdelegate.qml	108	
-libs/common-qt-qml/tests/tst_commonui.qml	1040	
+libs/common-qt-qml/tests/tst_commonui.qml	1049	
 libs/common-qt-qml/tests/tst_contextmenus.qml	119	
 libs/common-qt-qml/tests/tst_core_helpers.qml	141	
 libs/common-qt-qml/tests/tst_deletable_item_controller.qml	167	
@@ -726,7 +729,7 @@ libs/common-qt/.gitignore	34	Build trees. `build*` also covers the sanitizer and
 libs/common-qt/API.md	178	CommonQt API Reference
 libs/common-qt/BUILDING.md	107	Building CommonUI
 libs/common-qt/CHANGELOG.md	39	Changelog
-libs/common-qt/CMakeLists.txt	722	CMake reads VERSION directly. The Python package metadata keeps a copy verified by scripts/check_version.py.
+libs/common-qt/CMakeLists.txt	728	CMake reads VERSION directly. The Python package metadata keeps a copy verified by scripts/check_version.py.
 libs/common-qt/CODE_OF_CONDUCT.md	52	Code of conduct
 libs/common-qt/CONTRIBUTING.md	125	Contributing to CommonUI
 libs/common-qt/Makefile	200	Make configuration
@@ -1132,7 +1135,7 @@ libs/common-qt/tests/audio_format_test.cpp	225
 libs/common-qt/tests/audio_metadata_io_test.cpp	249	
 libs/common-qt/tests/audio_peaks_test.cpp	95	RMS and peak columns for one audio file, each value in [0, 1].
 libs/common-qt/tests/button_states_test.cpp	98	
-libs/common-qt/tests/code_text_edit_test.cpp	218	Read-only or editable code text view with a left line-number gutter rendered in small, grayed-out theme text. The editor owns its find popup: Ctrl+F while it …
+libs/common-qt/tests/code_text_edit_test.cpp	221	Read-only or editable code text view with a left line-number gutter rendered in small, grayed-out theme text. The editor owns its find popup: Ctrl+F while it …
 libs/common-qt/tests/color_picker_test.cpp	294	types: Options
 libs/common-qt/tests/color_widgets_test.cpp	172	Covers color swatch and field values, signals, and picking behavior.
 libs/common-qt/tests/common_qt_store_test.cpp	569	JSON persistence, shared config updates, XDG paths and saved window state.
@@ -1149,16 +1152,16 @@ libs/common-qt/tests/filter_pill_bar_test.cpp	68	types: FilterPillBar
 libs/common-qt/tests/foundation_test.cpp	747	
 libs/common-qt/tests/history_completer_test.cpp	152	Suggests values the user has entered before (a search history, for example). The caller owns the entries and replaces them through setEntries() when the stored …
 libs/common-qt/tests/in_app_toast_test.cpp	131	A non-modal notification rendered inside a host window and dismissed after a short delay. Repeated neutral posts update the existing neutral toast; stacked …
-libs/common-qt/tests/inline_completer_test.cpp	303	Inline ghost-text autocompletion for any QLineEdit (regular or compact). Attach to a QLineEdit and supply a custom Provider callback (or a static prefix …
+libs/common-qt/tests/inline_completer_test.cpp	308	Inline ghost-text autocompletion for any QLineEdit (regular or compact). Attach to a QLineEdit and supply a custom Provider callback (or a static prefix …
 libs/common-qt/tests/inset_panel_test.cpp	50	A compact inset surface for related toolbar controls. The panel supplies the shared horizontal insets, vertical alignment and spacing used by short groups such …
 libs/common-qt/tests/interactive_card_delegate_test.cpp	133	Left half of every row is one action; the right half is plain card area.
 libs/common-qt/tests/job_queue_test.cpp	202	types: DeliveryDispatcher, State
 libs/common-qt/tests/master_detail_view_test.cpp	181	"Filter + list + preview" layout with debounced search, list view, splitter, detail pane. Splitter proportions persisted per machine.
 libs/common-qt/tests/media_filename_fuzz_test.cpp	709	Umbrella header for common-qt-media (for .cpp files; keep public .h files self-contained).
 libs/common-qt/tests/media_header_panel_test.cpp	181	Media header panel.
-libs/common-qt/tests/meter_bar_test.cpp	181	A thin meter for a bounded quantity: a recessed track, a rounded chunk, and an optional caption above it. QProgressBar cannot be brought in line with the suite …
+libs/common-qt/tests/meter_bar_test.cpp	198	A thin meter for a bounded quantity: a recessed track, a rounded chunk, and an optional caption above it. QProgressBar cannot be brought in line with the suite …
 libs/common-qt/tests/network_image_cache_test.cpp	470	types: NetworkImageCache
-libs/common-qt/tests/new_components_test.cpp	1026	
+libs/common-qt/tests/new_components_test.cpp	1034	
 libs/common-qt/tests/notification_test.cpp	147	Neither delivery path is allowed to reach the person running the suite: the CMake environment points D-Bus at a dead socket, and the fallback runs a recording …
 libs/common-qt/tests/path_completer_test.cpp	95	Path completer that reads the filesystem synchronously.
 libs/common-qt/tests/path_input_row_test.cpp	44	A path line edit with a Browse... button. The dialog is a folder picker by default; give it a name filter (for example `"JSON files (*.json)"`) to pick a file …
@@ -1168,7 +1171,7 @@ libs/common-qt/tests/persisted_splitter_test.cpp	149	GripSplitter that remembers
 libs/common-qt/tests/persistent_menu_test.cpp	137	A QMenu whose checkable entries toggle in place without closing the menu. Qt hides a menu as soon as one of its actions is activated. For a generated list of …
 libs/common-qt/tests/popover_card_test.cpp	221	The standard frameless popover card: translucent rounded surface with inset shading and screen-bound positioning. Subclasses add their own layout and content …
 libs/common-qt/tests/process_runner_test.cpp	213	Runs an external program with a bounded lifetime, collecting both output channels.
-libs/common-qt/tests/proxy_style_test.cpp	2396	The shared application style. Everything the suite looks like lives here instead of in a stylesheet, so the same code renders C++ apps (linked through …
+libs/common-qt/tests/proxy_style_test.cpp	2383	The shared application style. Everything the suite looks like lives here instead of in a stylesheet, so the same code renders C++ apps (linked through …
 libs/common-qt/tests/python/test_api_docs.py	26	defines: test_keeps_braced_default_arguments_and_member_initializers
 libs/common-qt/tests/python/test_commonui_style.py	137	The shared Qt style, from a PySide6 process. The style is a C++ plugin, so these tests exercise the path a Python app takes: resolve `qcommonuistyle.so`, let …
 libs/common-qt/tests/python/test_commonui_widgets.py	268	Drive the native widgets through PySide6.
@@ -1181,7 +1184,7 @@ libs/common-qt/tests/shortcut_help_dialog_test.cpp	53	Modal-style cheat sheet li
 libs/common-qt/tests/single_instance_test.cpp	207	types: SingleInstance
 libs/common-qt/tests/snapshots/fonts/Atkinson-OFL.txt	93	
 libs/common-qt/tests/snapshots/fonts/README.md	12	Snapshot fonts
-libs/common-qt/tests/style_snapshot_test.cpp	2234	Offscreen captures of shared controls and application widgets at the default scale.
+libs/common-qt/tests/style_snapshot_test.cpp	2238	Offscreen captures of shared controls and application widgets at the default scale.
 libs/common-qt/tests/syntax_highlighter_test.cpp	134	Wrapper over KSyntaxHighlighting that owns its Repository and picks a definition.
 libs/common-qt/tests/tab_widget_test.cpp	480	types: TabBar, TabWidget
 libs/common-qt/tests/table_action_column_test.cpp	203	One button in a table's action column.
@@ -1250,19 +1253,19 @@ libs/design-tokens/tokens/semantic/geometry.tokens.json	26
 libs/design-tokens/tokens/semantic/typography.tokens.json	85	
 libs/dotfiles-qt/CMakeLists.txt	41	CMake configuration
 libs/dotfiles-qt/Makefile	23	Make configuration
-libs/dotfiles-qt/include/dotfiles-qt/app_updater.h	41	types: AppUpdateRequest, AppUpdateStart
+libs/dotfiles-qt/include/dotfiles-qt/app_updater.h	45	types: AppUpdateRequest, AppUpdateStart
 libs/dotfiles-qt/include/dotfiles-qt/contract_revision.h	50	types: PublishedContractRevision, CommitOrder
-libs/dotfiles-qt/include/dotfiles-qt/update_checker.h	132	types: VersionScope, VersionCheckResult, VersionChecker
+libs/dotfiles-qt/include/dotfiles-qt/update_checker.h	161	types: VersionScope, VersionCheckResult, VersionChecker
 libs/dotfiles-qt/include/dotfiles-qt/update_log_dialog.h	49	Shows what an app update printed: followed live while the updater runs, and replayed from the log when the app is the relaunched instance. The install step …
-libs/dotfiles-qt/include/dotfiles-qt/update_notice.h	59	Bottom-right "update available" chip. It runs the background check itself and stays hidden unless origin has content this build lacks. A click updates the app …
-libs/dotfiles-qt/src/core/app_updater.cpp	99	types: AppUpdateRequest, AppUpdateStart
+libs/dotfiles-qt/include/dotfiles-qt/update_notice.h	62	Bottom-right "update available" chip. It runs the background check itself and stays hidden unless the checkout or published app release is newer. A source …
+libs/dotfiles-qt/src/core/app_updater.cpp	111	types: AppUpdateRequest, AppUpdateStart
 libs/dotfiles-qt/src/core/contract_revision.cpp	215	types: PublishedContractRevision, CommitOrder
-libs/dotfiles-qt/src/core/update_checker.cpp	463	types: VersionScope, VersionCheckResult, VersionChecker
+libs/dotfiles-qt/src/core/update_checker.cpp	739	types: VersionScope, VersionCheckResult, VersionChecker
 libs/dotfiles-qt/src/ui/update_log_dialog.cpp	142	Shows what an app update printed: followed live while the updater runs, and replayed from the log when the app is the relaunched instance. The install step …
-libs/dotfiles-qt/src/ui/update_notice.cpp	151	Bottom-right "update available" chip. It runs the background check itself and stays hidden unless origin has content this build lacks. A click updates the app …
-libs/dotfiles-qt/tests/app_updater_test.cpp	170	The update chip hands the build to a process the app neither owns nor waits for: the install target stops the app, so the run has to outlive it and its output …
+libs/dotfiles-qt/src/ui/update_notice.cpp	200	Bottom-right "update available" chip. It runs the background check itself and stays hidden unless the checkout or published app release is newer. A source …
+libs/dotfiles-qt/tests/app_updater_test.cpp	191	The update chip hands the build to a process the app neither owns nor waits for: the install target stops the app, so the run has to outlive it and its output …
 libs/dotfiles-qt/tests/contract_revision_test.cpp	191	A value, or an explicit "unavailable": the startup gate must never see an empty revision and treat it as a match.
-libs/dotfiles-qt/tests/update_checker_test.cpp	321	The update chip must only appear when origin holds something the build does not. A build carrying uncommitted edits differs from origin without being behind …
+libs/dotfiles-qt/tests/update_checker_test.cpp	438	The update chip must only appear when origin holds something the build does not. A build carrying uncommitted edits differs from origin without being behind …
 libs/go-common/desktopnotify/notify.go	35	Package desktopnotify sends non-blocking, normal-urgency desktop notices.
 libs/go-common/desktopnotify/notify_test.go	49	funcs: TestSendNormalUsesNormalUrgencyAndPassesTextAsArguments, TestSendNormalRejectsIncompletePayload
 libs/go-common/election/election.go	92	Package election decides which node of a small cluster is the master. Every node publishes a claim: a priority, the moment it started claiming, and the last …
@@ -1287,7 +1290,7 @@ libs/schemas/design-tokens-resolver.schema.json	2181
 libs/schemas/zed-theme-v0.2.0.schema.json	378	
 make/common-qt.mk	41	The library and its suites build in the shared superbuild tree (see make/superbuild.mk): those are the same `common-qt-*` targets every app links and the same …
 make/ctest-selection.mk	74	Selective CTest targets shared by every native app Makefile. Include after make/superbuild.mk (it supplies SUPERBUILD_*, ctest_run and the case listing); the …
-make/musicplayer.mk	45	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
+make/musicplayer.mk	47	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 make/native-cpp-apps.mk	18	C++ applications that participate in the shared CMake superbuild. Keep this inventory with the app build support so an apps-only checkout can use it without …
 make/ram-build.mk	456	RAM-backed build configuration for dotfiles native apps. Builds land in memory instead of hammering the SSD with intermediate compiler artifacts. The tree …
 make/refresh-desktop-database.sh	46	
@@ -1295,10 +1298,10 @@ make/superbuild.mk	260	One CMake tree for every CMake-based native app in this r
 musicplayer/.editorconfig	25	
 musicplayer/.gitignore	18	
 musicplayer/CHANGELOG.md	20	Changelog
-musicplayer/CMakeLists.txt	159	CMake configuration
+musicplayer/CMakeLists.txt	160	CMake configuration
 musicplayer/CONTRIBUTING.md	28	Contributing
-musicplayer/Makefile	48	Make configuration
-musicplayer/README.md	93	Musicplayer
+musicplayer/Makefile	50	Make configuration
+musicplayer/README.md	97	Musicplayer
 musicplayer/SECURITY.md	11	Security policy
 musicplayer/THIRD_PARTY_NOTICES.md	10	Third-party notices
 musicplayer/musicplayer.desktop	11	
@@ -1807,7 +1810,7 @@ prompter/tests/prompter_test.cpp	543	Prompter JSON, context, patch-application, 
 rclone-go/.gitignore	2	
 rclone-go/.golangci.yml	41	
 rclone-go/Makefile	80	Make configuration
-rclone-go/README.md	132	OmniTray Go Workspace
+rclone-go/README.md	134	OmniTray Go Workspace
 rclone-go/docs/ARCHITECTURE.md	32	Architecture
 rclone-go/docs/PLUGIN_GUIDE.md	29	Plugin Guide
 rclone-go/dolphin-omnitray-rclone-plugin/CMakeLists.txt	163	CMake configuration
@@ -1819,7 +1822,7 @@ rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-media.sv
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-pending.svg	13	
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-shared.svg	9	
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-tracked.svg	7	
-rclone-go/dolphin-omnitray-rclone-plugin/overlayiconomnitrayrcloneplugin.cpp	477	@brief Dolphin overlay icon plugin for omnitray-rclone-plugin and mpv-browser / mymedia.
+rclone-go/dolphin-omnitray-rclone-plugin/overlayiconomnitrayrcloneplugin.cpp	484	@brief Dolphin overlay icon plugin for omnitray-rclone-plugin and mpv-browser / mymedia.
 rclone-go/dolphin-omnitray-rclone-plugin/overlayiconomnitrayrcloneplugin.h	62	@brief Dolphin overlay icon plugin for omnitray-rclone-plugin and mpv-browser / mymedia.
 rclone-go/dolphin-omnitray-rclone-plugin/overlayiconomnitrayrcloneplugin.json	6	
 rclone-go/dolphin-omnitray-rclone-plugin/overlaymatcher.cpp	430	SPDX-License-Identifier: GPL-3.0-or-later
@@ -1841,7 +1844,7 @@ rclone-go/dolphin-omnitray-rclone-plugin/rootsconfig.h	35	@brief The sync roots 
 rclone-go/dolphin-omnitray-rclone-plugin/sharelinkdialog.cpp	205	@brief Creates an rclone public link for one tracked file or folder. The dialog mirrors "rclone link": optional expiry, the resulting URL in a read-only field …
 rclone-go/dolphin-omnitray-rclone-plugin/sharelinkdialog.h	58	@brief Creates an rclone public link for one tracked file or folder. The dialog mirrors "rclone link": optional expiry, the resulting URL in a read-only field …
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlaymatcher.cpp	881	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlayplugin.cpp	484	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlayplugin.cpp	485	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_rclonelinks.cpp	738	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/go.work.sum	930	
 rclone-go/mytoolbox/.golangci.yml	27	
@@ -1952,8 +1955,8 @@ rclone-go/mytoolbox/utilities/service.go	35	types: serviceManager
 rclone-go/mytoolbox/utilities/terminal_script.go	11	funcs: quickActionTerminalScript
 rclone-go/mytoolbox/version/doc.go	3	Package version holds the build metadata the mytoolbox Makefile injects at link time with -ldflags.
 rclone-go/mytoolbox/version/version.go	7	
-rclone-go/mytoolbox/versioncheck/check.go	190	types: githubCompareStatus, githubCompareResponse, githubCommitItem, CommitOrder, Client
-rclone-go/mytoolbox/versioncheck/check_test.go	236	funcs: commitsServer, withoutGitHubAuth, newTestClient, TestWaitForMatch_Success, TestWaitForMatch_Mismatch (+7 more)
+rclone-go/mytoolbox/versioncheck/check.go	191	types: githubCompareStatus, githubCompareResponse, githubCommitItem, CommitOrder, Client
+rclone-go/mytoolbox/versioncheck/check_test.go	259	funcs: commitsServer, withoutGitHubAuth, newTestClient, TestWaitForMatch_Success, TestWaitForMatchQueriesMyToolboxSourcePath (+8 more)
 rclone-go/mytoolbox/versioncheck/doc.go	4	Package versioncheck compares the running mytoolbox build against the dotfiles repository it was built from and decides whether the remote checks should run at …
 rclone-go/mytoolbox/versioncheck/plugin.go	61	types: MismatchPlugin
 rclone-go/mytoolbox/versioncheck/startup.go	63	types: Build, StartupVerdict
@@ -1996,7 +1999,8 @@ rclone-go/omnitray-rclone-plugin/history/staging_test.go	65	funcs: TestPublishSt
 rclone-go/omnitray-rclone-plugin/history/store.go	271	types: Store
 rclone-go/omnitray-rclone-plugin/history/store_test.go	124	funcs: TestStoreDirectoryAndExclusionsTable, TestStoreCreatesCustomDirectoryAndUsesItForRecoveryAndPruning …
 rclone-go/omnitray-rclone-plugin/history/versions.go	95	types: Version
-rclone-go/omnitray-rclone-plugin/internal/testenv/testenv.go	53	Package testenv puts a package's tests inside one RAM-backed directory. The plugin resolves its config, cache, log and temporary paths from HOME and the XDG …
+rclone-go/omnitray-rclone-plugin/internal/testenv/testenv.go	96	Package testenv puts a package's tests inside one RAM-backed directory. The plugin resolves its config, cache, log and temporary paths from HOME and the XDG …
+rclone-go/omnitray-rclone-plugin/internal/testenv/testenv_test.go	24	funcs: TestExecutableTempDirRunsCommandShims
 rclone-go/omnitray-rclone-plugin/internal/testutil/testutil.go	50	Package testutil provides shared test helpers for the omnitray-rclone-plugin module.
 rclone-go/omnitray-rclone-plugin/links/record.go	105	Package links reads the public-link records written by the Dolphin plugin (one JSON file per rclone target under the dotfiles-sync checkout) and drops the …
 rclone-go/omnitray-rclone-plugin/links/record_test.go	35	funcs: TestRecordsKeepsValidRecordsSortedAndSkipsBrokenOnes, TestRecordsReturnsEmptySliceForMissingStore
@@ -2052,7 +2056,7 @@ rclone-go/omnitray-rclone-plugin/watcher/watcher_commands.go	185	funcs: mergeQue
 rclone-go/omnitray-rclone-plugin/watcher/watcher_config_path_test.go	29	funcs: TestRcloneConfigPathResolvesOncePerRemote
 rclone-go/omnitray-rclone-plugin/watcher/watcher_fsnotify.go	249	funcs: addRecursiveWatches, addRecursiveWatchesWithNotify, addWatchesInner
 rclone-go/omnitray-rclone-plugin/watcher/watcher_info.go	348	types: lsjsonEntry
-rclone-go/omnitray-rclone-plugin/watcher/watcher_integration_test.go	638	funcs: installFakeRclone, TestWatcherEndToEndPropagatesBothDirections, TestHistoryCapturesBoxVersionBeforeBisyncAndKeepsHistoryLocal …
+rclone-go/omnitray-rclone-plugin/watcher/watcher_integration_test.go	639	funcs: installFakeRclone, TestWatcherEndToEndPropagatesBothDirections, TestHistoryCapturesBoxVersionBeforeBisyncAndKeepsHistoryLocal …
 rclone-go/omnitray-rclone-plugin/watcher/watcher_resilience_test.go	775	types: argsCaptureCommander, releaseObserverLocker, syncBuffer
 rclone-go/omnitray-rclone-plugin/watcher/watcher_status.go	233	funcs: enabledRemotes, IsRemoteEnabled, ConfigForPath, configForPath, getRemoteStatus
 rclone-go/omnitray-rclone-plugin/watcher/watcher_sync.go	734	types: rcloneResourceProfile
@@ -2096,20 +2100,22 @@ rclone-go/omnitray/tray_setup.go	243	types: sniTrayIconController
 rclone-go/omnitray/tray_setup_test.go	80	funcs: TestIsWatcherNameChangeOnlyAcceptsWatcherSignal, TestDefaultSNIRulesSeedIconAndStatus, TestDefaultSNIRulesExposeMenuAsObjectPath
 rclone-go/plasmoids/com.user.mytoolbox-widget/contents/images/mytoolbox.svg	6	
 rclone-go/plasmoids/com.user.mytoolbox-widget/contents/ui/MytoolboxUtils.js	230	
-rclone-go/plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml	1153	
+rclone-go/plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml	1154	
 rclone-go/plasmoids/com.user.mytoolbox-widget/metadata.json	11	
 rclone-go/plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxicon.qml	26	
 rclone-go/plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml	189	
-release-components.json	50	
+release-components.json	51	
 scripts/app-update.sh	85	defines: finish
-scripts/app_build.py	1127	Build and version app artifacts and calculate selective release builds.
+scripts/app_build.py	1229	Build and version app artifacts and calculate selective release builds.
 scripts/app_layout.py	29	Resolve the repository root for scripts shipped inside the apps tree.
-scripts/app_release.py	364	Download and atomically install versioned app binaries.
+scripts/app_release.py	478	Download and atomically install versioned app binaries.
+scripts/app_release_status.py	110	Keep the CI test result and workflow link in a component release's notes.
 scripts/build-memory-budget.sh	168	defines: usage, die, require_positive_int, meminfo_mb, compute_budget_mb (+3 more)
 scripts/check-commonui-style.sh	136	defines: fail
 scripts/check-qml-click-cursors.py	255	Fail when a clickable QML element offers no pointing cursor. A ``TapHandler`` or a clickable ``MouseArea`` is a page declaring "this is clickable". Without a …
 scripts/check-safecxx-unsafes.py	295	Enforce a per-file ceiling on Safe C++ ``__unsafe`` source occurrences. Comments and string/character literals are ignored. When an intentional new escape …
 scripts/clean-ram.sh	82	defines: log, die
+scripts/collect_snapshot_artifacts.py	76	Collect complete snapshot failure directories for a CI artifact upload.
 scripts/contract-revision.sh	141	defines: fail, hash_stdin
 scripts/cxx-compile-guard.sh	127	
 scripts/gen-cmake-sources.py	336	Generate the source inventories of the native C++ apps. Most apps' CMakeLists.txt include a generated `cmake/sources.cmake` next to the app instead of spelling …
@@ -2121,7 +2127,7 @@ scripts/generate-openapi-client.sh	78	defines: hash_cmd
 scripts/git-tree-id.sh	51	
 scripts/install-commonqt-python-bindings.sh	55	defines: install_if_changed
 scripts/install-safecxx.sh	31	
-scripts/license-notices-go.py	448	Generate third-party license notices from the Go package build graph.
+scripts/license-notices-go.py	456	Generate third-party license notices from the Go package build graph.
 scripts/license-notices-node.py	386	Generate third-party license notices from a pnpm production dependency graph.
 scripts/license-notices-rust.py	282	Generate third-party license notices for a Rust release component.
 scripts/lint-qml.sh	103	
@@ -2130,8 +2136,9 @@ scripts/postprocess_openapi_client.py	242	Apply the small safety fixes needed by
 scripts/prepare-commonqt-bindings-python.sh	97	
 scripts/run-build-in-slice.sh	73	
 scripts/run-cpp-tests.sh	23	
-scripts/run-isolated-cpp-test.sh	75	defines: is_within, cleanup
+scripts/run-isolated-cpp-test.sh	84	defines: is_within, cleanup
 scripts/safecxx-check.py	380	Run Safe C++ syntax checks for the translation units in a manifest.
+scripts/setup_symlinks.py	770	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
 scripts/tidy-changed-files.sh	160	
 scripts/tidy_autogen_info.py	53	Remove unbuilt version-stamp sources from a Qt AUTOGEN input file.
 soundboard/CMakeLists.txt	66	CMake configuration
@@ -2182,10 +2189,10 @@ style-debugger-rust-slint/build.rs	19
 style-debugger-rust-slint/src/kit_theme.rs	169	! The repository's DTCG tokens projected into slint-kit's `KitTheme`. ! ! Kit components read `KitThemeContext.current`. The shipped kit themes are ! …
 style-debugger-rust-slint/src/main.rs	55	! Slint counterpart of `apps/style-debugger`. ! ! The window, its client-drawn chrome and all six gallery pages are `.slint` ! files under `ui/`. Every colour …
 style-debugger-rust-slint/tests/component_items_render.rs	132	! Headless renders of one library control at a time. ! ! The sizes come from `apps/tests/snapshots/style-debugger/items/items.txt`, ! which …
-style-debugger-rust-slint/tests/component_items_test.py	223	Per-item parity between the Slint gallery and the C++ style. `apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one control at a time …
+style-debugger-rust-slint/tests/component_items_test.py	233	Per-item parity between the Slint gallery and the C++ style. `apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one control at a time …
 style-debugger-rust-slint/tests/interaction_test.rs	873	! Interaction regressions for the gallery pages. ! ! The snapshot comparator only proves that a page *looks* right, which is how ! the dialogs tab shipped with …
 style-debugger-rust-slint/tests/snapshot_render.rs	120	! Headless page renders for the snapshot comparator. ! ! Slint's testing backend embeds the software rasterizer, so ! `Window::take_snapshot()` draws the real …
-style-debugger-rust-slint/tests/snapshot_test.py	194	Pixel snapshots of the Rust/Slint style debugger tabs. Each tab is rendered headlessly at the C++ gallery's own canvas (1200x1000) and compared with …
+style-debugger-rust-slint/tests/snapshot_test.py	211	Pixel snapshots of the Rust/Slint style debugger tabs. Each tab is rendered headlessly at the C++ gallery's own canvas (1200x1000) and compared with …
 style-debugger-rust-slint/tests/tokens.rs	30	! Guards the contract between the token generator and the Slint pages. The ! page bindings use these names directly, so a renamed token must fail here ! rather …
 style-debugger-rust-slint/ui/components.slint	2452	Shared controls ported from `apps/libs/common-qt-qml/CommonUi`. The shapes, paddings, radii, state fills and inks follow the QML controls, which in turn …
 style-debugger-rust-slint/ui/items.slint	263	One shared control per canvas, at the sizes the C++ reference suite publishes in `apps/tests/snapshots/style-debugger/items/items.txt` …
@@ -2216,7 +2223,7 @@ style-debugger-rust/src/qml/StandardWidgetsGallery.qml	654
 style-debugger-rust/src/qml/ThemeContrastGallery.qml	258	
 style-debugger-rust/src/qml/ViewsDelegatesGallery.qml	893	
 style-debugger-rust/style-debugger-rust.desktop	11	
-style-debugger-rust/tests/snapshot_test.py	233	Pixel snapshots of the Rust/QML style debugger tabs. Each tab is rendered at the C++ gallery's own canvas (1200x1000) and compared with …
+style-debugger-rust/tests/snapshot_test.py	267	Pixel snapshots of the Rust/QML style debugger tabs. Each tab is rendered at the C++ gallery's own canvas (1200x1000) and compared with …
 style-debugger-rust/tests/snapshots/common-components.qml	13	
 style-debugger-rust/tests/snapshots/component-matrix-full.qml	13	
 style-debugger-rust/tests/snapshots/component-matrix-search.qml	17	
@@ -2228,7 +2235,7 @@ style-debugger-rust/tests/snapshots/standard-widgets.qml	16
 style-debugger-rust/tests/snapshots/stub/style_debugger_rust/Backend.qml	21	
 style-debugger-rust/tests/snapshots/theme-contrast.qml	16	
 style-debugger-rust/tests/snapshots/views-delegates.qml	16	
-style-debugger-rust/tests/tst_galleries.qml	365	
+style-debugger-rust/tests/tst_galleries.qml	369	
 style-debugger-wails/Makefile	131	Make configuration
 style-debugger-wails/assets_dev.go	10	
 style-debugger-wails/assets_prod.go	16	
@@ -2280,10 +2287,10 @@ style-debugger-wails/pnpm-workspace.yaml	3
 style-debugger-wails/style-debugger-wails.desktop	11	
 style-debugger-wails/style-debugger-wails.svg	10	
 style-debugger-wails/tests/delegate_parity_test.py	151	Pin the Svelte table delegate to the pixels the C++ style paints. `views-delegates.png` draws the "Editable table cells" table through …
-style-debugger-wails/tests/gallery_snapshot_test.py	103	Whole-tab parity between the Wails/Svelte gallery and the C++ gallery. `apps/style-debugger/tests/gallery_snapshot_test.cpp` photographs every gallery tab page …
-style-debugger-wails/tests/item_snapshot_test.py	167	Per-item parity between the Wails/Svelte gallery and the C++ style. `apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one control at a …
-style-debugger-wails/tests/snapshot_support.py	83	Shared plumbing for the Wails gallery's snapshot comparisons. The item and tab suites both capture through Playwright and both compare the result against a …
-style-debugger-wails/tests/wails_snapshot_test.py	116	Wails-owned visual baselines for the gallery screens nothing else covers. The C++ reference tree only knows the controls and tabs both Qt galleries draw. The …
+style-debugger-wails/tests/gallery_snapshot_test.py	109	Whole-tab parity between the Wails/Svelte gallery and the C++ gallery. `apps/style-debugger/tests/gallery_snapshot_test.cpp` photographs every gallery tab page …
+style-debugger-wails/tests/item_snapshot_test.py	177	Per-item parity between the Wails/Svelte gallery and the C++ style. `apps/style-debugger/tests/component_items_snapshot_test.cpp` photographs one control at a …
+style-debugger-wails/tests/snapshot_support.py	84	Shared plumbing for the Wails gallery's snapshot comparisons. The item and tab suites both capture through Playwright and both compare the result against a …
+style-debugger-wails/tests/wails_snapshot_test.py	121	Wails-owned visual baselines for the gallery screens nothing else covers. The C++ reference tree only knows the controls and tabs both Qt galleries draw. The …
 style-debugger/CMakeLists.txt	246	A standalone checkout of this app has no ../cmake (the monorepo build helpers), so it defaults to the installed CommonQt package and configures with no extra …
 style-debugger/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 style-debugger/README.md	66	Style Debugger (C++)
@@ -2319,9 +2326,9 @@ style-debugger/src/widget_properties_dialog.cpp	439	A non-modal, periodically re
 style-debugger/src/widget_properties_dialog.h	58	A non-modal, periodically refreshed view of one widget's runtime properties.
 style-debugger/style-debugger.desktop	11	
 style-debugger/style-debugger.svg	10	
-style-debugger/tests/component_items_snapshot_test.cpp	584	Per-component references for the QML and Slint ports of the style. The gallery snapshots photograph whole pages, so a pixel budget there is dominated by …
+style-debugger/tests/component_items_snapshot_test.cpp	618	Per-component references for the QML and Slint ports of the style. The gallery snapshots photograph whole pages, so a pixel budget there is dominated by …
 style-debugger/tests/component_matrix_test.cpp	249	The gallery must build one instance of every row it advertises, and the rows must stay unique: a duplicated id silently overwrites snapshots and test lookups.
-style-debugger/tests/gallery_snapshot_test.cpp	316	Photographs every gallery tab at one full-size canvas and compares it with the shared reference the PySide6 gallery renders for the same tab. The two debuggers …
+style-debugger/tests/gallery_snapshot_test.cpp	321	Photographs every gallery tab at one full-size canvas and compares it with the shared reference the PySide6 gallery renders for the same tab. The two debuggers …
 style-debugger/tests/showcase_test.cpp	85	
 style-debugger/tests/theme_editor_window_test.cpp	225	The editor is the only place the shared theme file is edited, so these tests pin the two behaviours that used to be buttons: edits preview immediately, and …
 style-debugger/tests/widget_debug_dialog_test.cpp	257	Lists live widgets and outlines the selected widget with a mouse-transparent overlay, without changing the inspected layout or selection.
@@ -2329,18 +2336,21 @@ tests/cmake/test_version_stamp_prefix.cmake	11	CMake configuration
 tests/python/conftest.py	27	Isolation defaults for the apps-only Python test suite.
 tests/python/test_api_sanity_checks.py	41	defines: test_omdb_sanity_uses_the_environment_key_and_redacts_request_errors, fail_with_request_url
 tests/python/test_app_layout.py	32	defines: test_flattened_checkout_named_apps_stays_inside_checkout, test_nested_apps_tree_uses_private_checkout_marker
-tests/python/test_app_release_install_api.py	293	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
-tests/python/test_app_release_plan.py	847	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
-tests/python/test_apps_plasma_metadata.py	56	defines: tracked_metadata_files, test_plasma_metadata_is_valid_and_declared_entrypoints_exist
+tests/python/test_app_release_install_api.py	441	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
+tests/python/test_app_release_plan.py	1044	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
+tests/python/test_app_release_status.py	90	defines: test_release_notes_include_a_machine_readable_test_result_and_link, test_updating_the_result_replaces_old_status_without_growing_notes …
+tests/python/test_apps_plasma_metadata.py	60	defines: tracked_metadata_files, test_plasma_metadata_is_valid_and_declared_entrypoints_exist
 tests/python/test_gen_cpp_json_fields.py	271	defines: write_spec, widget_spec, test_member_names_are_the_camel_case_form, test_renders_a_field_per_property, test_renames_and_skips_are_applied (+13 more)
-tests/python/test_license_notices_go.py	253	defines: package_record, test_generation_command_matches_packages_tags_and_readonly_mode …
+tests/python/test_license_notices_go.py	290	defines: package_record, test_generation_command_matches_packages_tags_and_readonly_mode …
 tests/python/test_license_notices_node.py	224	defines: make_workspace, make_package, report_for, test_generation_command_is_production_only, test_collect_includes_full_text_and_exact_offline_fallbacks (+7 …
 tests/python/test_license_notices_rust.py	177	defines: sample_report, make_runner, run, test_about_config_selects_linux_release_dependencies_and_supported_licenses …
 tests/python/test_mytoolbox_plasmoid_contract.py	45	defines: test_mytoolbox_sections_and_actions_are_visible_in_order, test_mytoolbox_twitch_card_is_a_toggleable_accordion …
 tests/python/test_openapi_postprocessor.py	221	defines: write_client, test_postprocesses_generated_scalar_and_date_defaults, test_postprocessing_is_idempotent …
-tests/python/test_release_workflow.py	142	defines: test_release_workflow_only_runs_for_release_version_or_manifest_changes, test_source_only_version_changes_still_run_their_selected_tests …
+tests/python/test_release_workflow.py	326	defines: test_release_workflow_only_runs_for_release_version_or_manifest_changes, test_release_checks_cover_symlink_setup_and_plasmoid_contracts …
+tests/python/test_setup_symlinks.py	362	defines: create_checkout, create_bundle_root, test_setup_links_all_kinds_and_is_idempotent, test_preflight_conflict_leaves_every_destination_untouched …
+tests/python/test_snapshot_artifacts.py	74	defines: test_collects_all_comparison_files_and_logs_from_snapshot_failures, test_collection_removes_stale_output_when_no_failures_remain …
 tests/python/test_style_debugger.py	406	Exercise the PySide6 gallery and its bound CommonQt components.
-tests/python/test_style_debugger_snapshots.py	204	Pixel snapshots of every PySide6 gallery tab. Each tab is photographed at one full-size canvas and compared with the same reference files the C++ debugger uses …
+tests/python/test_style_debugger_snapshots.py	207	Pixel snapshots of every PySide6 gallery tab. Each tab is photographed at one full-size canvas and compared with the same reference files the C++ debugger uses …
 tests/python/test_tidy_autogen_info.py	48	defines: test_filters_only_missing_generated_version_stamp_sources, test_leaves_autogen_metadata_unchanged_when_stamp_exists
 tests/python/test_watchlist_api_contract.py	187	defines: load_spec, load_operation_ids, lower_camel, test_every_operation_has_a_generated_signal, test_published_contract_revision_is_current (+6 more)
 tests/shell/test-app-update.sh	130	defines: cleanup, fail, git_c
@@ -2355,7 +2365,7 @@ tests/shell/test-helpers.sh	93	defines: format_duration, assert_equals, assert_c
 tests/shell/test-install-binary.sh	294	defines: cleanup_test_env, setup, install_fake_commands, install, identity (+13 more)
 tests/shell/test-install-idempotency.sh	270	defines: cleanup_test_env, install_fake_systemctl, setup_unit_probe, run_unit_install, mutating_calls (+14 more)
 tests/shell/test-ram-build-budget.sh	693	defines: cleanup_test_env, check_equals, check_contains, check_not_contains, check_no_line_matches (+26 more)
-tests/shell/test-ram-build-dirs.sh	404	defines: cleanup_test_env, check_equals, check_contains, check_not_contains, probe_value (+21 more)
+tests/shell/test-ram-build-dirs.sh	406	defines: cleanup_test_env, check_equals, check_contains, check_not_contains, probe_value (+21 more)
 tests/snapshots/style-debugger/items/items.txt	51	
 userscripts/README.md	30	Browser userscripts
 userscripts/build.mjs	151	

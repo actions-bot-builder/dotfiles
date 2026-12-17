@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from contextlib import ExitStack
 from pathlib import Path
 from pathlib import PurePosixPath
@@ -227,6 +228,33 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                     raise ValueError(f"{identifier} has duplicate runtime asset environment variable {env_name!r}")
                 if env_name is not None:
                     runtime_env_names.add(env_name)
+        plasmoid_bundle = component.get("plasmoid_bundle")
+        if plasmoid_bundle is not None:
+            if not (component.get("release") and component.get("install") == "binary"):
+                raise ValueError(f"{identifier} plasmoid_bundle requires an installable binary release")
+            if not isinstance(plasmoid_bundle, dict):
+                raise ValueError(f"{identifier} plasmoid_bundle must be an object")
+            roots = plasmoid_bundle.get("roots")
+            if (
+                not isinstance(roots, list)
+                or not roots
+                or not all(
+                    isinstance(value, str)
+                    and value
+                    and not Path(value).is_absolute()
+                    and ".." not in Path(value).parts
+                    for value in roots
+                )
+            ):
+                raise ValueError(f"{identifier} plasmoid_bundle roots must be safe relative paths")
+            install = plasmoid_bundle.get("install")
+            if (
+                not isinstance(install, str)
+                or not install
+                or Path(install).is_absolute()
+                or ".." in Path(install).parts
+            ):
+                raise ValueError(f"{identifier} plasmoid_bundle install must be a safe relative path")
         if component.get("install") == "binary" and not (
             component.get("release") and (component.get("artifact") or component.get("artifacts"))
         ):
@@ -354,6 +382,10 @@ def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str,
             raise ValueError(f"{identifier} version must increase, not decrease")
         if new_number != old_number:
             roots.add(identifier)
+        elif old.get("plasmoid_bundle") != component.get("plasmoid_bundle"):
+            raise ValueError(
+                f"{identifier} plasmoid bundle changed without a version bump"
+            )
 
     affected = reverse_dependents(after, roots)
     missing_bumps = sorted(
@@ -619,29 +651,73 @@ def runtime_asset_name(identifier: str, cpu: str, asset: dict[str, str]) -> str:
     return f"{identifier}-{cpu}-runtime-{asset_path}"
 
 
+def plasmoid_bundle_asset_name(identifier: str, cpu: str) -> str:
+    return f"{identifier}-{cpu}-runtime-plasmoids.zip"
+
+
+def stage_plasmoid_bundle(
+    identifier: str,
+    cpu: str,
+    component: dict[str, Any],
+    staged_directory: Path,
+) -> list[Path]:
+    """Stage the component's Plasma widget tree and the shared CommonUi QML module."""
+    bundle = component.get("plasmoid_bundle")
+    if not isinstance(bundle, dict):
+        return []
+    apps_root = APPS_ROOT.resolve()
+    entries: dict[str, Path] = {}
+    for relative_root in [*bundle["roots"], "libs/common-qt-qml/CommonUi"]:
+        source_root = (APPS_ROOT / relative_root).resolve()
+        if not source_root.is_relative_to(apps_root) or not source_root.is_dir():
+            raise FileNotFoundError(
+                f"missing plasmoid bundle source for {identifier}: {APPS_ROOT / relative_root}"
+            )
+        for path in sorted(source_root.rglob("*")):
+            if path.is_symlink() or not path.is_file():
+                continue
+            relative = (Path(relative_root) / path.relative_to(source_root)).as_posix()
+            entries[relative] = path
+    if not entries:
+        raise FileNotFoundError(f"plasmoid bundle for {identifier} contains no files")
+    destination = staged_directory / plasmoid_bundle_asset_name(identifier, cpu)
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(entries):
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = (0o644 & 0xFFFF) << 16
+            archive.writestr(info, entries[name].read_bytes())
+    return [destination]
+
+
 def read_runtime_archive(source: Path) -> list[tuple[Path, bytes]]:
     """Read and validate a runtime zip without writing any files."""
     entries: list[tuple[Path, bytes]] = []
     seen: set[Path] = set()
-    with zipfile.ZipFile(source) as archive:
-        for info in archive.infolist():
-            if info.is_dir():
-                continue
-            raw_parts = info.filename.split("/")
-            mode = (info.external_attr >> 16) & 0xFFFF
-            if (
-                info.filename.startswith("/")
-                or "\\" in info.filename
-                or ":" in raw_parts[0]
-                or any(part in {"", ".", ".."} for part in raw_parts)
-                or stat.S_ISLNK(mode)
-            ):
-                raise ValueError(f"runtime archive contains an unsafe entry: {info.filename!r}")
-            relative = Path(*PurePosixPath(info.filename).parts)
-            if relative in seen:
-                raise ValueError(f"runtime archive repeats an entry: {info.filename!r}")
-            seen.add(relative)
-            entries.append((relative, archive.read(info)))
+    try:
+        with zipfile.ZipFile(source) as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                raw_parts = info.filename.split("/")
+                mode = (info.external_attr >> 16) & 0xFFFF
+                if (
+                    info.filename.startswith("/")
+                    or "\\" in info.filename
+                    or ":" in raw_parts[0]
+                    or any(part in {"", ".", ".."} for part in raw_parts)
+                    or stat.S_ISLNK(mode)
+                ):
+                    raise ValueError(
+                        f"runtime archive contains an unsafe entry: {info.filename!r}"
+                    )
+                relative = Path(*PurePosixPath(info.filename).parts)
+                if relative in seen:
+                    raise ValueError(f"runtime archive repeats an entry: {info.filename!r}")
+                seen.add(relative)
+                entries.append((relative, archive.read(info)))
+    except (OSError, zipfile.BadZipFile, zlib.error) as error:
+        raise ValueError(f"runtime archive is not a valid zip: {source}") from error
     if not entries:
         raise ValueError(f"runtime archive is empty: {source}")
     return entries
@@ -952,6 +1028,9 @@ def build_component(
             staged.extend(stage_go_license_notices(identifier, cpu, component, staged_directory))
             staged.extend(stage_node_license_notices(identifier, cpu, component, staged_directory))
         staged.extend(stage_runtime_assets(identifier, cpu, component, staged_directory, candidates))
+    if component.get("plasmoid_bundle"):
+        staged_directory.mkdir(parents=True, exist_ok=True)
+        staged.extend(stage_plasmoid_bundle(identifier, cpu, component, staged_directory))
 
     print(f"Built {identifier} {component['version']} for {cpu}:")
     for path in staged:

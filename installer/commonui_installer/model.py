@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import importlib.util
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import shlex
 import shutil
 import subprocess
 import stat
+import sys
 import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
@@ -100,6 +102,18 @@ def validate_private_repo_path(value: str) -> str:
     if path and Path(path).name == "dotfiles-sync":
         raise ValueError("DOTFILES_PRIVATE_REPO must not point to dotfiles-sync")
     return path
+
+
+def private_checkout_roots(value: str) -> tuple[Path, ...]:
+    """Return existing roots where legacy app-owned links may be sourced."""
+    if not value.strip():
+        return ()
+    repository = Path(validate_private_repo_path(value))
+    return tuple(
+        candidate.resolve()
+        for candidate in (repository, repository / "apps")
+        if candidate.is_dir()
+    )
 
 
 def validate_sync_repo_path(value: str) -> str:
@@ -975,6 +989,101 @@ def restart_services_for_installs(
     if restarted:
         return "Restarted active app service(s): " + ", ".join(restarted)
     return "Installed binaries; no affected app service was active."
+
+
+def _load_setup_symlinks_module(apps_root: Path):
+    script = Path(apps_root) / "scripts" / "setup_symlinks.py"
+    if not script.is_file():
+        raise ValueError("setup-symlinks helper is missing from the app checkout")
+    spec = importlib.util.spec_from_file_location(
+        "commonui_installer_setup_symlinks", script
+    )
+    if spec is None or spec.loader is None:
+        raise ValueError("setup-symlinks helper could not be loaded")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(spec.name, None)
+        raise
+    return module
+
+
+def _plasmoid_source_roots(apps_root: Path, data_home: Path) -> list[Path]:
+    roots: list[Path] = []
+    manifest_path = Path(apps_root) / "release-components.json"
+    if manifest_path.is_file():
+        try:
+            manifest = load_manifest(manifest_path)
+            installed = read_installed_state(installed_state_path(Path(data_home)))
+        except (OSError, ValueError):
+            manifest = None
+            installed = {}
+        if manifest is not None:
+            components = component_index(manifest)
+            for identifier in sorted(installed):
+                bundle = components.get(identifier, {}).get("plasmoid_bundle")
+                if not isinstance(bundle, dict):
+                    continue
+                install = bundle.get("install")
+                if not isinstance(install, str) or not install:
+                    continue
+                try:
+                    relative = _safe_relative_path(install, "plasmoid bundle")
+                except ValueError:
+                    continue
+                root = Path(data_home).joinpath(*relative.parts)
+                if root.is_dir() and not root.is_symlink() and root not in roots:
+                    roots.append(root)
+    return roots or [Path(apps_root)]
+
+
+def setup_plasmoids(
+    *,
+    apps_root: Path,
+    data_home: Path,
+    config_home: Path | None = None,
+    dry_run: bool = False,
+    replace_foreign_roots: Iterable[Path] = (),
+) -> str:
+    """Link Plasma widgets from installed release bundles or the checkout fallback."""
+    module = _load_setup_symlinks_module(Path(apps_root))
+    source_roots = _plasmoid_source_roots(Path(apps_root), Path(data_home))
+    report = module.setup_symlinks_for_roots(
+        source_roots,
+        data_home=Path(data_home),
+        config_home=xdg_config_home() if config_home is None else Path(config_home),
+        kinds=("plasmoids",),
+        dry_run=dry_run,
+        replace_foreign_roots=tuple(Path(root) for root in replace_foreign_roots),
+    )
+    reports = [report]
+    outcomes = [outcome for report in reports for outcome in report.outcomes]
+    warnings = [warning for report in reports for warning in report.warnings]
+    updated = sum(
+        outcome.status in {
+            "linked",
+            "relinked",
+            "migrated",
+            "installed",
+            "would-link",
+            "would-relink",
+            "would-migrate",
+            "would-install",
+        }
+        for outcome in outcomes
+    )
+    unchanged = sum(outcome.status == "unchanged" for outcome in outcomes)
+    if updated and dry_run:
+        message = f"Plasma widgets: {updated} would update, {unchanged} unchanged."
+    elif updated:
+        message = f"Plasma widgets: {updated} updated, {unchanged} unchanged."
+    else:
+        message = f"Plasma widgets are up to date ({unchanged} unchanged)."
+    if warnings:
+        message += " " + "; ".join(warnings)
+    return message
 
 
 def write_app_wrapper(

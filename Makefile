@@ -19,6 +19,7 @@ include make/native-cpp-apps.mk
 .DEFAULT_GOAL := help
 .PHONY: help list build run test version release-plan release-build release-test install-release download-release generate-tokens generate-repo-map check-repo-map \
 	run-commonui-installer install-commonui-installer \
+	install-plasmoids install-symlinks \
 	test-ram-build-dirs test-ram-build-budget test-ctest-selection test-clean-ram \
 	test-contract-revision test-git-tree-id test-desktop-contracts test-version-stamp-prefix \
 	test-install-binary test-install-idempotency test-desktop-database test-app-update \
@@ -37,10 +38,21 @@ help:
 		'$(APP_MAKE) install-release APP=<component> CPU=<matrix-target> [RELEASE_REPO=owner/repo]' \
 		'$(APP_MAKE) run-commonui-installer' \
 		'$(APP_MAKE) install-commonui-installer' \
+		'$(APP_MAKE) install-plasmoids' \
+		'$(APP_MAKE) install-symlinks' \
 		'$(APP_MAKE) generate-tokens'
 
 run-commonui-installer:
 	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.main
+
+# Install app-owned runtime links from this checkout. The setup script plans
+# every link before changing anything and refuses to overwrite non-symlinks;
+# --plasmoids limits it to Plasma widgets and their common-ui links.
+install-symlinks:
+	@$(PYTHON) scripts/setup_symlinks.py $(SETUP_SYMLINKS_ARGS)
+
+install-plasmoids:
+	@$(PYTHON) scripts/setup_symlinks.py --plasmoids $(SETUP_SYMLINKS_ARGS)
 
 install-commonui-installer:
 	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
@@ -152,6 +164,7 @@ test-python-contracts:
 		tests/python/test_mytoolbox_plasmoid_contract.py \
 		tests/python/test_openapi_postprocessor.py \
 		tests/python/test_apps_plasma_metadata.py \
+		tests/python/test_setup_symlinks.py \
 		tests/python/test_watchlist_api_contract.py
 
 test-app-integration: test-ram-build-dirs test-ram-build-budget test-ctest-selection \

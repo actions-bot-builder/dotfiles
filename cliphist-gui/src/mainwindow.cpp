@@ -11,6 +11,7 @@
 #include <common-qt/syntax_highlighter.h>
 #include <common-qt/widgets.h>
 #include <QJsonDocument>
+#include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <array>
 #include <optional>
@@ -766,6 +767,34 @@ void ClipHistBrowser::doCopy(const QModelIndex &index, bool pasteAndExit) {
         m_previewTitle->setText("Could not copy item");
         setPreviewTitleTone(true);
     };
+
+    // The preview is an editable scratch buffer: if the user added text to the
+    // current entry's preview, copy that text verbatim. The edit stays in the
+    // preview only; cliphist history and the model entry are never replaced.
+    if (m_previewEdited && targetIdx == m_listView->currentIndex() && !isBinary) {
+        const QString edited = m_previewPane->textView()->toPlainText();
+        QString copyError;
+        if (!CommonUi::Clipboard::copyBytes(
+                edited.toUtf8(), QString::fromLatin1(CommonUi::Clipboard::kTextPlainUtf8),
+                &copyError)) {
+            failPaste(copyError.isEmpty()
+                          ? QStringLiteral("wl-copy failed.")
+                          : QStringLiteral("wl-copy failed: %1").arg(copyError));
+            return;
+        }
+        if (pasteAndExit) {
+            hide();
+            m_pastePending = true;
+            m_pasteTimer->start(pasteDelayMs());
+        } else {
+            m_previewTitle->setText("Copied to clipboard");
+            CommonUi::setTextStyle(
+                m_previewTitle,
+                {CommonUi::ColorRole::SuccessText, CommonUi::FontScale::Base, true});
+            QTimer::singleShot(300, this, [this]() { reload(); });
+        }
+        return;
+    }
 
     // Decode by id: the row may have been deduplicated or deleted since the
     // list was loaded, and decode then fails instead of returning an empty copy.

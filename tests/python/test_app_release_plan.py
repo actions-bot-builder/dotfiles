@@ -69,6 +69,31 @@ def test_shared_component_version_builds_only_its_transitive_release_dependents(
     }
 
 
+def test_plasmoid_bundle_manifest_changes_require_a_release_version_bump():
+    app = component("app-a", version="v0.0.1", release=True, install="binary")
+    base = manifest(app)
+    head = manifest(
+        {
+            **app,
+            "plasmoid_bundle": {
+                "roots": ["app-a/plasmoids"],
+                "install": "commonui-apps-launcher/plasmoid-sources/app-a",
+            },
+        }
+    )
+
+    with pytest.raises(ValueError, match="plasmoid bundle changed without a version bump"):
+        app_build.release_plan(base, head)
+
+    bumped = manifest(
+        {
+            **head["components"][0],
+            "version": "v0.0.2",
+        }
+    )
+    assert app_build.release_plan(base, bumped)["build_components"] == ["app-a"]
+
+
 def test_source_package_versions_cascade_without_becoming_release_artifacts():
     base = manifest(
         component("common-qt", release=False),
@@ -866,6 +891,79 @@ def test_runtime_asset_archive_flag_must_be_boolean():
 
     with pytest.raises(ValueError, match="archive must be a boolean"):
         app_build.validate_manifest(manifest(app))
+
+
+def test_plasmoid_bundle_rejects_unsafe_paths():
+    app = component("app-a", release=True, install="binary")
+    app["plasmoid_bundle"] = {"roots": ["../escape"], "install": "data/app-a"}
+    with pytest.raises(ValueError, match="plasmoid_bundle roots"):
+        app_build.validate_manifest(manifest(app))
+
+    app["plasmoid_bundle"] = {"roots": ["app-a/plasmoids"], "install": "/absolute"}
+    with pytest.raises(ValueError, match="plasmoid_bundle install"):
+        app_build.validate_manifest(manifest(app))
+
+
+def test_plasmoid_bundle_archives_widgets_and_common_ui(tmp_path, monkeypatch):
+    apps = tmp_path / "apps"
+    package = apps / "demo" / "plasmoids" / "com.example.widget"
+    (package / "contents" / "ui").mkdir(parents=True)
+    (package / "metadata.json").write_text(
+        json.dumps({"KPlugin": {"Id": "com.example.widget"}}), encoding="utf-8"
+    )
+    (package / "contents" / "ui" / "main.qml").write_text("Item {}\n", encoding="utf-8")
+    common_ui = apps / "libs" / "common-qt-qml" / "CommonUi"
+    common_ui.mkdir(parents=True)
+    (common_ui / "qmldir").write_text("module CommonUi\n", encoding="utf-8")
+    (apps / "demo" / "plasmoids" / "common-ui").symlink_to(common_ui)
+    monkeypatch.setattr(app_build, "APPS_ROOT", apps)
+
+    app = component("demo", release=True, install="binary")
+    app["plasmoid_bundle"] = {
+        "roots": ["demo/plasmoids"],
+        "install": "data/plasmoid-sources/demo",
+    }
+    app_build.validate_manifest(manifest(app))
+    staged_directory = tmp_path / "staged"
+    staged_directory.mkdir()
+    staged = app_build.stage_plasmoid_bundle("demo", "native", app, staged_directory)
+
+    assert [path.name for path in staged] == ["demo-native-runtime-plasmoids.zip"]
+    entries = dict(app_build.read_runtime_archive(staged[0]))
+    names = {path.as_posix() for path in entries}
+    assert "demo/plasmoids/com.example.widget/metadata.json" in names
+    assert "demo/plasmoids/com.example.widget/contents/ui/main.qml" in names
+    assert "libs/common-qt-qml/CommonUi/qmldir" in names
+    assert not any("common-ui" in name for name in names)
+
+
+def test_app_owned_plasmoids_are_bundled_with_their_component_releases():
+    spec = app_build.load_manifest()
+    components = app_build._index(spec)
+
+    assert components["musicplayer"]["plasmoid_bundle"] == {
+        "roots": ["musicplayer/plasmoids"],
+        "install": "commonui-apps-launcher/plasmoid-sources/musicplayer",
+    }
+    assert components["mytoolbox"]["plasmoid_bundle"] == {
+        "roots": ["rclone-go/plasmoids"],
+        "install": "commonui-apps-launcher/plasmoid-sources/mytoolbox",
+    }
+    assert "common-qt-qml" in components["mytoolbox"]["depends_on"]
+    for root in ("musicplayer/plasmoids", "rclone-go/plasmoids"):
+        assert (app_build.APPS_ROOT / root).is_dir()
+
+
+def test_common_qt_qml_version_bump_cascades_to_mytoolbox_plasmoid_release():
+    base = app_build.load_manifest()
+
+    updated, changed = app_build.cascade_version_bump(base, "common-qt-qml")
+
+    assert "mytoolbox" in changed
+    components = app_build._index(updated)
+    assert app_build.version_sequence(components["mytoolbox"]["version"]) == (
+        app_build.version_sequence(app_build._index(base)["mytoolbox"]["version"]) + 1
+    )
 
 
 def test_release_components_must_declare_artifact_paths():

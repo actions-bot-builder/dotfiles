@@ -203,6 +203,13 @@ class InstallerWindow(QMainWindow):
         self.update_all_button.setToolTip("Update installed apps that differ from the selected release or CPU.")
         self.update_all_button.clicked.connect(self.update_all_apps)
         bulk_actions.addWidget(self.update_all_button)
+        self.setup_plasmoids_button = QPushButton("Set up Plasma widgets")
+        self.setup_plasmoids_button.setObjectName("setupPlasmoidsButton")
+        self.setup_plasmoids_button.setToolTip(
+            "Link installed app widgets and repair their common-ui links."
+        )
+        self.setup_plasmoids_button.clicked.connect(self.setup_plasmoids)
+        bulk_actions.addWidget(self.setup_plasmoids_button)
         bulk_actions.addStretch(1)
         outer.addLayout(bulk_actions)
 
@@ -786,6 +793,19 @@ class InstallerWindow(QMainWindow):
             message = f"All declared variables already exist in .env. {service_status}"
         self.refresh_rows()
         self.statusBar().showMessage(message, 10000)
+
+    def setup_plasmoids(self) -> None:
+        try:
+            summary = model.setup_plasmoids(
+                apps_root=self.apps_root,
+                data_home=self.data_home,
+                config_home=model.xdg_config_home(),
+                replace_foreign_roots=model.private_checkout_roots(self._private_repo()),
+            )
+        except (OSError, ValueError) as error:
+            self.statusBar().showMessage(f"Could not set up Plasma widgets: {error}", 10000)
+            return
+        self.statusBar().showMessage(summary, 10000)
 
     def install_app(self, app_id: str) -> None:
         self._start_install_queue([app_id], f"Installing {app_id}")

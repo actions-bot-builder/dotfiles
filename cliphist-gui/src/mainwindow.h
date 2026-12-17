@@ -219,6 +219,8 @@ private:
     int m_loadedHistoryCount = 0;
     bool m_moreEntriesRequested = false;
     bool m_loadingFinished = false;
+    bool m_previewEdited = false;
+    bool m_settingPreviewText = false;
     bool m_pastePending = false;
     QElapsedTimer m_pasteFocusClock;
     int m_pasteInjectorIndex = 0;

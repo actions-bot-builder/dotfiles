@@ -7,6 +7,7 @@
 #include <common-qt/syntax_highlighter.h>
 #include <common-qt/widgets.h>
 
+#include <QPlainTextEdit>
 #include <QTabBar>
 
 namespace {
@@ -394,7 +395,13 @@ void ClipHistBrowser::setupPreviewPane() {
     m_previewPane->setObjectName(QStringLiteral("clipboardEntryPreviewPane"));
     m_previewPane->setHeaderVisible(false);
     m_previewPane->setPlaceholderText(QString());
+    m_previewPane->textView()->setReadOnly(false);
     m_previewPane->textView()->installEventFilter(this);
+    connect(m_previewPane->textView(), &QPlainTextEdit::textChanged, this, [this]() {
+        if (!m_settingPreviewText) {
+            m_previewEdited = true;
+        }
+    });
 
     m_previewSplitter = new CommonUi::GripSplitter(Qt::Vertical, rightContainer);
     m_previewSplitter->setObjectName(QStringLiteral("entryPreviewSplitter"));

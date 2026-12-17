@@ -470,6 +470,9 @@ ON hdd_files(dir_id, name) WHERE deleted = 0;
 CREATE INDEX IF NOT EXISTS idx_hdd_files_sorttime_live
 ON hdd_files(sorttime DESC) WHERE deleted = 0;
 
+CREATE INDEX IF NOT EXISTS idx_hdd_files_deleted
+ON hdd_files(deleted) WHERE deleted = 1;
+
 CREATE TABLE IF NOT EXISTS index_runs (
     run_id INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at INTEGER NOT NULL,
@@ -838,6 +841,8 @@ fn crawl_root_with_excludes_opts(
         );
     }
 
+    purge_tombstones(conn);
+
     if analyze {
         if let Err(e) = conn.execute_batch("ANALYZE hdd_files;") {
             warn!("ANALYZE hdd_files failed (non-fatal): {}", e);
@@ -978,6 +983,38 @@ fn sweep_stale_entries(
     )?;
 
     Ok(deleted_files + deleted_images + deleted_dirs)
+}
+
+/// Deletes legacy tombstone rows (`deleted = 1`).
+///
+/// Removals used to be recorded by flipping `deleted` and never purging, so
+/// every rename or delete left a dead row behind forever. The index is derived
+/// from the filesystem, so dead rows carry no information worth keeping.
+pub fn purge_deleted_rows(conn: &Connection) -> Result<usize, rusqlite::Error> {
+    conn.execute("DELETE FROM hdd_files WHERE deleted = 1", [])
+}
+
+/// A large tombstone purge is followed by `VACUUM` once so the file shrinks
+/// back after rows are removed; smaller purges do not justify rewriting it.
+const PURGE_VACUUM_MIN_ROWS: usize = 4_096;
+
+fn purge_tombstones(conn: &Connection) -> usize {
+    match purge_deleted_rows(conn) {
+        Ok(0) => 0,
+        Ok(removed) => {
+            info!("Purged {} deleted index rows", removed);
+            if removed >= PURGE_VACUUM_MIN_ROWS {
+                if let Err(error) = conn.execute_batch("VACUUM;") {
+                    warn!("VACUUM after index purge failed (non-fatal): {}", error);
+                }
+            }
+            removed
+        }
+        Err(error) => {
+            warn!("Could not purge deleted index rows: {}", error);
+            0
+        }
+    }
 }
 
 pub fn compute_sorttime(mtime: i64, ctime: Option<i64>, btime: Option<i64>) -> i64 {
@@ -1444,6 +1481,7 @@ fn crawl_all_roots_inner(
         }
     }
 
+    purge_tombstones(&conn);
     conn.execute_batch("PRAGMA optimize;").ok();
     if reload_arena {
         reload_in_memory_index(db_path);
@@ -1613,6 +1651,7 @@ fn refresh_changed_directories_with_batch(
     });
 
     if directories.is_empty() {
+        purge_tombstones(conn);
         return Ok(RefreshReport {
             reached_end,
             ..Default::default()
@@ -1649,6 +1688,7 @@ fn refresh_changed_directories_with_batch(
     added.dedup();
     removed.sort_unstable();
     removed.dedup();
+    purge_tombstones(conn);
     Ok(RefreshReport {
         added,
         removed,
@@ -1922,7 +1962,11 @@ fn index_directory_entries(
 
         for (name, (_, _, _, kind)) in known {
             conn.execute(
-                "UPDATE hdd_files SET deleted = 1 WHERE dir_id = ?1 AND name = ?2 AND deleted = 0",
+                "DELETE FROM hdd_files WHERE dir_id = ?1 AND name = ?2",
+                params![dir_id, name],
+            )?;
+            conn.execute(
+                "DELETE FROM hdd_images WHERE dir_id = ?1 AND name = ?2",
                 params![dir_id, name],
             )?;
             let prefix = dir_str.trim_end_matches('/');
@@ -1933,9 +1977,8 @@ fn index_directory_entries(
             // ASCII case as pattern syntax and can delete sibling directories.
             if FileKind::from_i32(kind).is_dir_like() {
                 conn.execute(
-                    "UPDATE hdd_files SET deleted = 1
-                      WHERE deleted = 0
-                        AND dir_id IN (
+                    "DELETE FROM hdd_files
+                      WHERE dir_id IN (
                             SELECT id FROM hdd_dirs
                              WHERE path = ?1
                                 OR (?1 = '/' AND substr(path, 1, 1) = '/')
@@ -4707,7 +4750,18 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(live, 1, "the deleted row must be marked deleted");
+        assert_eq!(live, 1, "only the remaining file should stay indexed");
+        let tombstones: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM hdd_files WHERE deleted = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            tombstones, 0,
+            "deletions must not leave tombstone rows behind"
+        );
     }
 
     /// Deleting a folder must not leave its children behind in `hdd_files` or

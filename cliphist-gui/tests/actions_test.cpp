@@ -34,6 +34,7 @@ private slots:
   void deletionFailureKeepsEntry();
   void filePathEntriesPreviewContentsBelowClipboardText();
   void directoryEntryShowsNavigableTree();
+  void previewEditsAreTransientAndCopied();
 
 private:
   void replaceBrowserWithDecodedText(const QString &text);
@@ -743,6 +744,53 @@ void ActionsTest::directoryEntryShowsNavigableTree() {
   QVERIFY(names.contains(QStringLiteral("visible.txt")));
   QVERIFY(names.indexOf(QStringLiteral("subfolder")) <
           names.indexOf(QStringLiteral("visible.txt")));
+}
+
+void ActionsTest::previewEditsAreTransientAndCopied() {
+  QTemporaryDir markerDir;
+  QVERIFY(markerDir.isValid());
+  const QString copyMarker = markerDir.filePath("wl-copy");
+  qputenv("CLIPHIST_MOCK_WLCOPY_MARKER", copyMarker.toUtf8());
+
+  auto *clipboardPane = m_browser->findChild<CommonUi::FilePreviewPane *>(
+      QStringLiteral("clipboardEntryPreviewPane"));
+  QVERIFY(clipboardPane);
+  auto *preview = clipboardPane->textView();
+  QVERIFY(preview);
+  QVERIFY(!preview->isReadOnly());
+
+  auto *list = listView();
+  auto *model = listModel();
+  list->setCurrentIndex(model->index(0, 0));
+  QTRY_COMPARE_WITH_TIMEOUT(preview->toPlainText(), QStringLiteral("First clip entry"), 5000);
+
+  QTextCursor cursor = preview->textCursor();
+  cursor.movePosition(QTextCursor::End);
+  preview->setTextCursor(cursor);
+  preview->insertPlainText(QStringLiteral(" plus extra"));
+  QCOMPARE(preview->toPlainText(), QStringLiteral("First clip entry plus extra"));
+  QCOMPARE(model->entryAt(0)->displayText, QStringLiteral("First clip entry"));
+
+  // Switching rows must discard the scratch edit instead of saving it.
+  list->setCurrentIndex(model->index(1, 0));
+  QTRY_COMPARE_WITH_TIMEOUT(preview->toPlainText(), QStringLiteral("First clip entry"), 5000);
+  list->setCurrentIndex(model->index(0, 0));
+  QTRY_COMPARE_WITH_TIMEOUT(preview->toPlainText(), QStringLiteral("First clip entry"), 5000);
+
+  cursor = preview->textCursor();
+  cursor.movePosition(QTextCursor::End);
+  preview->setTextCursor(cursor);
+  preview->insertPlainText(QStringLiteral(" more"));
+  auto *copyButton = m_browser->findChild<QPushButton *>(QStringLiteral("copyButton"));
+  QVERIFY(copyButton);
+  QVERIFY(copyButton->isEnabled());
+  copyButton->click();
+
+  QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(copyMarker + ".content"), 5000);
+  QFile content(copyMarker + ".content");
+  QVERIFY(content.open(QIODevice::ReadOnly));
+  QCOMPARE(content.readAll(), QByteArray("First clip entry more"));
+  QCOMPARE(model->entryAt(0)->displayText, QStringLiteral("First clip entry"));
 }
 
 QTEST_MAIN(ActionsTest)

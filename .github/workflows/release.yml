@@ -11,6 +11,7 @@ on:
       - "commonui-sdk/**"
       - "installer/**"
       - "everything-search/**"
+      - "cliphist-gui/**"
       - "libs/**"
       - "rclone-go/omnitray-rclone-plugin/**"
       - "rclone-go/dolphin-omnitray-rclone-plugin/**"
@@ -18,7 +19,15 @@ on:
       - "scripts/app_build.py"
       - "scripts/app_release.py"
       - "scripts/app_release_status.py"
+      - "scripts/setup_symlinks.py"
+      - "scripts/collect_snapshot_artifacts.py"
+      - "musicplayer/plasmoids/**"
+      - "rclone-go/plasmoids/**"
       - "tests/python/test_app_release_*.py"
+      - "tests/python/test_setup_symlinks.py"
+      - "tests/python/test_snapshot_artifacts.py"
+      - "tests/python/test_apps_plasma_metadata.py"
+      - "tests/python/test_mytoolbox_plasmoid_contract.py"
       - "tests/python/test_release_workflow.py"
   pull_request:
     branches: [main]
@@ -30,6 +39,7 @@ on:
       - "commonui-sdk/**"
       - "installer/**"
       - "everything-search/**"
+      - "cliphist-gui/**"
       - "libs/**"
       - "rclone-go/omnitray-rclone-plugin/**"
       - "rclone-go/dolphin-omnitray-rclone-plugin/**"
@@ -37,7 +47,15 @@ on:
       - "scripts/app_build.py"
       - "scripts/app_release.py"
       - "scripts/app_release_status.py"
+      - "scripts/setup_symlinks.py"
+      - "scripts/collect_snapshot_artifacts.py"
+      - "musicplayer/plasmoids/**"
+      - "rclone-go/plasmoids/**"
       - "tests/python/test_app_release_*.py"
+      - "tests/python/test_setup_symlinks.py"
+      - "tests/python/test_snapshot_artifacts.py"
+      - "tests/python/test_apps_plasma_metadata.py"
+      - "tests/python/test_mytoolbox_plasmoid_contract.py"
       - "tests/python/test_release_workflow.py"
   workflow_dispatch:
     inputs:
@@ -66,6 +84,10 @@ jobs:
           bash -n commonui-sdk/PKGBUILD
           QT_QPA_PLATFORM=offscreen PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
           PYTHONPATH=installer python3 -m pytest -q \
+            tests/python/test_setup_symlinks.py \
+            tests/python/test_snapshot_artifacts.py \
+            tests/python/test_apps_plasma_metadata.py \
+            tests/python/test_mytoolbox_plasmoid_contract.py \
             tests/python/test_app_release_install_api.py \
             tests/python/test_app_release_plan.py \
             tests/python/test_app_release_status.py \
@@ -265,27 +287,18 @@ jobs:
           mkdir -p "$TMPDIR"
           make release-test BASE="$BASE" CPU=native
 
-      - name: Detect snapshot failures
+      - name: Collect snapshot failures
         if: always()
         id: snapshot_artifacts
-        env:
-          SNAPSHOT_TMPDIR: ${{ runner.temp }}/dotfiles-snapshot-tmp
-          SNAPSHOT_BUILD_ROOT: ${{ runner.temp }}/dotfiles-apps-build
         shell: bash
         run: |
-          if find "$SNAPSHOT_TMPDIR" "$SNAPSHOT_BUILD_ROOT" "$GITHUB_WORKSPACE" \
-            -type f \
-            \( -path '*/commonui-snapshot-*/*' \
-              -o -path '*/commonui-item-snapshot-*/*' \
-              -o -path '*/commonui-item-diff-*/*' \
-              -o -path '*/style-gallery-snapshot-*/*' \
-              -o -path '*/debugger-snapshot-*/*' \
-              -o -path '*/debugger-reference-*/*' \
-              -o -path '*/slint-snapshot-*/*' \
-              -o -path '*/slint-reference-*/*' \
-              -o -path '*/slint-item-diff-*/*' \
-              -o -path '*/commonui-wails-*-diff-*/*' \) \
-            -print -quit 2>/dev/null | grep -q .; then
+          artifact_dir="$GITHUB_WORKSPACE/.snapshot-failures"
+          python3 scripts/collect_snapshot_artifacts.py \
+            --output "$artifact_dir" \
+            --root "$RUNNER_TEMP/dotfiles-snapshot-tmp" \
+            --root "$RUNNER_TEMP/dotfiles-apps-build" \
+            --root "$GITHUB_WORKSPACE"
+          if [ -d "$artifact_dir" ] && find "$artifact_dir" -type f -print -quit | grep -q .; then
             echo 'found=true' >> "$GITHUB_OUTPUT"
           else
             echo 'found=false' >> "$GITHUB_OUTPUT"
@@ -296,21 +309,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: snapshot-failure-images-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/commonui-snapshot-*/
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/commonui-item-diff-*/
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/style-gallery-snapshot-*/
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/debugger-snapshot-*/
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/debugger-reference-*/
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/slint-snapshot-*/
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/slint-reference-*/
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/slint-item-diff-*/
-            ${{ runner.temp }}/dotfiles-snapshot-tmp/commonui-wails-*-diff-*/
-            ${{ runner.temp }}/dotfiles-apps-build/**/commonui-snapshot-*/
-            ${{ runner.temp }}/dotfiles-apps-build/**/commonui-item-snapshot-*/
-            ${{ runner.temp }}/dotfiles-apps-build/**/style-gallery-snapshot-*/
-            ${{ github.workspace }}/**/style-gallery-snapshot-*/
-          if-no-files-found: ignore
+          path: .snapshot-failures/
+          if-no-files-found: error
           retention-days: 7
 
   publish:

@@ -6,6 +6,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
@@ -18,7 +19,7 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(app_release)
 
 
-def install_fake_gh(tmp_path, monkeypatch, manifest, cpu):
+def install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="mymedia"):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     python = bin_dir / "python3"
@@ -46,7 +47,7 @@ def install_fake_gh(tmp_path, monkeypatch, manifest, cpu):
 
     assets_root = tmp_path / "assets"
     components = app_release.APP_BUILD._index(manifest)
-    for identifier in app_release.APP_BUILD.binary_install_order("mymedia", manifest):
+    for identifier in app_release.APP_BUILD.binary_install_order(target, manifest):
         component = components[identifier]
         tag = app_release.release_tag(component, manifest)
         release_dir = assets_root / tag
@@ -56,6 +57,19 @@ def install_fake_gh(tmp_path, monkeypatch, manifest, cpu):
         for asset in component.get("runtime_assets", []):
             name = app_release.APP_BUILD.runtime_asset_name(identifier, cpu, asset)
             (release_dir / name).write_bytes(f"runtime:{identifier}:{name}".encode())
+        bundle = component.get("plasmoid_bundle")
+        if isinstance(bundle, dict):
+            bundle_name = app_release.APP_BUILD.plasmoid_bundle_asset_name(identifier, cpu)
+            with zipfile.ZipFile(release_dir / bundle_name, "w") as archive:
+                for root in bundle["roots"]:
+                    archive.writestr(
+                        f"{root}/com.example.widget/metadata.json",
+                        json.dumps({"KPlugin": {"Id": "com.example.widget"}}),
+                    )
+                    archive.writestr(
+                        f"{root}/com.example.widget/contents/ui/main.qml", "Item {}\n"
+                    )
+                archive.writestr("libs/common-qt-qml/CommonUi/qmldir", "module CommonUi\n")
 
     gh_log = tmp_path / "gh-release.log"
     monkeypatch.setenv("PATH", str(bin_dir))
@@ -165,6 +179,140 @@ def test_make_install_release_installs_dependency_and_runtime_assets_without_too
     overridden_state = json.loads(state_file.read_text(encoding="utf-8"))
     for identifier in app_release.APP_BUILD.binary_install_order("mymedia", manifest):
         assert overridden_state[identifier]["repo"] == "example/apps"
+
+
+def test_install_release_installs_versioned_plasmoid_bundle(tmp_path, monkeypatch):
+    manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
+    cpu = "intel13"
+    install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="musicplayer")
+    downloads = tmp_path / "downloads"
+    install_dir = tmp_path / "install"
+    data_dir = tmp_path / "data"
+
+    app_release.install_app(
+        "musicplayer",
+        cpu,
+        manifest,
+        "actions-bot-builder/dotfiles",
+        downloads,
+        install_dir,
+        data_dir,
+    )
+
+    source_root = data_dir / "commonui-apps-launcher" / "plasmoid-sources" / "musicplayer"
+    metadata = source_root / "musicplayer/plasmoids/com.example.widget/metadata.json"
+    common_ui = source_root / "libs/common-qt-qml/CommonUi/qmldir"
+    assert metadata.is_file()
+    assert common_ui.is_file()
+    assert stat.S_IMODE(metadata.stat().st_mode) == 0o644
+    first_mtimes = [
+        path.stat().st_mtime_ns
+        for path in (
+            install_dir / "musicplayer",
+            metadata,
+            common_ui,
+        )
+    ]
+
+    app_release.install_app(
+        "musicplayer",
+        cpu,
+        manifest,
+        "actions-bot-builder/dotfiles",
+        downloads,
+        install_dir,
+        data_dir,
+    )
+    assert [
+        path.stat().st_mtime_ns
+        for path in (
+            install_dir / "musicplayer",
+            metadata,
+            common_ui,
+        )
+    ] == first_mtimes
+
+    obsolete_widget = (
+        source_root
+        / "musicplayer/plasmoids/com.obsolete.widget/metadata.json"
+    )
+    obsolete_widget.parent.mkdir(parents=True)
+    obsolete_widget.write_text(
+        json.dumps({"KPlugin": {"Id": "com.obsolete.widget"}}), encoding="utf-8"
+    )
+    app_release.install_app(
+        "musicplayer",
+        cpu,
+        manifest,
+        "actions-bot-builder/dotfiles",
+        downloads,
+        install_dir,
+        data_dir,
+    )
+    assert not obsolete_widget.exists()
+
+
+def test_invalid_plasmoid_bundle_is_rejected_before_install_mutates_files(
+    tmp_path, monkeypatch
+):
+    manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
+    cpu = "intel13"
+    install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="musicplayer")
+    component = app_release.APP_BUILD._index(manifest)["musicplayer"]
+    bundle_asset = (
+        Path(os.environ["GH_RELEASE_ASSETS"])
+        / app_release.release_tag(component, manifest)
+        / app_release.APP_BUILD.plasmoid_bundle_asset_name("musicplayer", cpu)
+    )
+    bundle_asset.write_bytes(b"not a zip archive")
+    downloads = tmp_path / "downloads"
+    install_dir = tmp_path / "install"
+    data_dir = tmp_path / "data"
+
+    with pytest.raises(ValueError, match="runtime archive is not a valid zip"):
+        app_release.install_app(
+            "musicplayer",
+            cpu,
+            manifest,
+            "actions-bot-builder/dotfiles",
+            downloads,
+            install_dir,
+            data_dir,
+        )
+
+    assert not (install_dir / "musicplayer").exists()
+    assert not app_release.install_state_path(data_dir).exists()
+
+
+def test_install_release_tolerates_missing_plasmoid_bundle_asset(tmp_path, monkeypatch):
+    manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
+    cpu = "intel13"
+    install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="musicplayer")
+    component = app_release.APP_BUILD._index(manifest)["musicplayer"]
+    bundle_asset = (
+        Path(os.environ["GH_RELEASE_ASSETS"])
+        / app_release.release_tag(component, manifest)
+        / app_release.APP_BUILD.plasmoid_bundle_asset_name("musicplayer", cpu)
+    )
+    bundle_asset.unlink()
+    downloads = tmp_path / "downloads"
+    install_dir = tmp_path / "install"
+    data_dir = tmp_path / "data"
+
+    app_release.install_app(
+        "musicplayer",
+        cpu,
+        manifest,
+        "actions-bot-builder/dotfiles",
+        downloads,
+        install_dir,
+        data_dir,
+    )
+
+    assert (install_dir / "musicplayer").read_bytes() == b"binary:musicplayer"
+    assert not (
+        data_dir / "commonui-apps-launcher" / "plasmoid-sources" / "musicplayer"
+    ).exists()
 
 
 def test_install_release_keeps_state_unchanged_when_asset_validation_fails(

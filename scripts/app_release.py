@@ -106,6 +106,14 @@ def download_release(
             asset = staging / asset_name
             if asset.is_symlink() or not asset.is_file():
                 raise ValueError(f"release asset is missing or not a regular file: {asset}")
+        if component.get("plasmoid_bundle"):
+            bundle_asset = staging / APP_BUILD.plasmoid_bundle_asset_name(identifier, cpu)
+            if os.path.lexists(bundle_asset) and (
+                bundle_asset.is_symlink() or not bundle_asset.is_file()
+            ):
+                raise ValueError(
+                    f"release asset is missing or not a regular file: {bundle_asset}"
+                )
 
         if backup.exists():
             shutil.rmtree(backup)
@@ -174,6 +182,97 @@ def install_bytes(contents: bytes, destination: Path, *, mode: int = 0o644) -> b
         temporary.unlink(missing_ok=True)
         raise
     return True
+
+
+def install_runtime_tree(
+    entries: list[tuple[Path, bytes]], destination: Path
+) -> bool:
+    """Replace an app-owned runtime tree atomically, removing obsolete files."""
+    destination = Path(destination)
+    if destination.is_symlink():
+        raise ValueError(f"runtime bundle destination must not be a symlink: {destination}")
+    if os.path.lexists(destination) and not destination.is_dir():
+        raise ValueError(f"runtime bundle destination is not a directory: {destination}")
+
+    expected = {relative: contents for relative, contents in entries}
+    if any(
+        relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts)
+        for relative in expected
+    ):
+        raise ValueError("runtime bundle contains an unsafe destination path")
+
+    if destination.is_dir():
+        actual_files: dict[Path, Path] = {}
+        actual_directories: set[Path] = set()
+        for path in destination.rglob("*"):
+            if path.is_symlink():
+                raise ValueError(
+                    f"runtime bundle destination contains a symlink: {path}"
+                )
+            relative = path.relative_to(destination)
+            if path.is_dir():
+                actual_directories.add(relative)
+            elif path.is_file():
+                actual_files[relative] = path
+            else:
+                raise ValueError(
+                    f"runtime bundle destination contains a special file: {path}"
+                )
+
+        expected_directories = {
+            parent
+            for relative in expected
+            for parent in relative.parents
+            if parent != Path(".")
+        }
+        if set(actual_files) == set(expected) and actual_directories == expected_directories:
+            if all(
+                path.stat().st_mode & 0o777 == 0o644
+                and path.read_bytes() == expected[relative]
+                for relative, path in actual_files.items()
+            ):
+                return False
+
+    return _install_runtime_tree(entries, destination)
+
+
+def _install_runtime_tree(entries: list[tuple[Path, bytes]], destination: Path) -> bool:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{destination.name}-", dir=destination.parent))
+    backup_container: Path | None = None
+    backup: Path | None = None
+    try:
+        for relative, contents in entries:
+            target = staging / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(contents)
+            target.chmod(0o644)
+
+        if os.path.lexists(destination):
+            if destination.is_symlink() or not destination.is_dir():
+                raise ValueError(f"runtime bundle destination changed during install: {destination}")
+            backup_container = Path(
+                tempfile.mkdtemp(prefix=f".{destination.name}-backup-", dir=destination.parent)
+            )
+            backup = backup_container / destination.name
+            os.replace(destination, backup)
+            try:
+                os.replace(staging, destination)
+            except BaseException:
+                os.replace(backup, destination)
+                raise
+            shutil.rmtree(backup_container, ignore_errors=True)
+            backup_container = None
+        else:
+            os.replace(staging, destination)
+        return True
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        if backup_container is not None:
+            if backup is not None and os.path.lexists(backup) and not os.path.lexists(destination):
+                os.replace(backup, destination)
+            shutil.rmtree(backup_container, ignore_errors=True)
 
 
 def install_state_path(data_home: Path) -> Path:
@@ -262,6 +361,7 @@ def install_app(
             Path,
             list[str],
             list[tuple[dict[str, Any], str, list[tuple[Path, bytes]] | None]],
+            list[tuple[Path, bytes]] | None,
         ]
     ] = []
     for component_id in order:
@@ -282,9 +382,18 @@ def install_app(
                 raise ValueError(f"release asset is missing or not a regular file: {source}")
             archive_entries = APP_BUILD.read_runtime_archive(source) if asset.get("archive") else None
             runtime_assets.append((asset, asset_name, archive_entries))
-        prepared.append((component, source_dir, asset_names, runtime_assets))
+        bundle_entries: list[tuple[Path, bytes]] | None = None
+        if component.get("plasmoid_bundle"):
+            candidate = source_dir / APP_BUILD.plasmoid_bundle_asset_name(component_id, cpu)
+            if os.path.lexists(candidate):
+                if candidate.is_symlink() or not candidate.is_file():
+                    raise ValueError(
+                        f"release asset is missing or not a regular file: {candidate}"
+                    )
+                bundle_entries = APP_BUILD.read_runtime_archive(candidate)
+        prepared.append((component, source_dir, asset_names, runtime_assets, bundle_entries))
 
-    for component, source_dir, asset_names, runtime_assets in prepared:
+    for component, source_dir, asset_names, runtime_assets, bundle_entries in prepared:
         component_id = component["id"]
         for asset_name in asset_names:
             source = source_dir / asset_name
@@ -309,6 +418,11 @@ def install_app(
                     print(f"{component_id}: installed runtime asset {target}")
                 else:
                     print(f"{component_id}: runtime asset {target.name} unchanged")
+        if bundle_entries is not None:
+            target_dir = data_dir / component["plasmoid_bundle"]["install"]
+            changed = install_runtime_tree(bundle_entries, target_dir)
+            message = "installed" if changed else "unchanged"
+            print(f"{component_id}: plasmoid bundle {message} under {target_dir}")
     record_installed_components(order, manifest, cpu, repo, data_dir)
 
 

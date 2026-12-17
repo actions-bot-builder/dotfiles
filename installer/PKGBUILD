@@ -31,6 +31,7 @@ package() {
   install -Dm644 "${app_root}/release-components.json" "${install_root}/release-components.json"
   install -Dm755 "${app_root}/scripts/app_release.py" "${install_root}/scripts/app_release.py"
   install -Dm644 "${app_root}/scripts/app_build.py" "${install_root}/scripts/app_build.py"
+  install -Dm755 "${app_root}/scripts/setup_symlinks.py" "${install_root}/scripts/setup_symlinks.py"
   install -Dm644 "${app_root}/installer/commonui_installer/__init__.py" "${install_root}/commonui_installer/__init__.py"
   install -Dm644 "${app_root}/installer/commonui_installer/main.py" "${install_root}/commonui_installer/main.py"
   install -Dm644 "${app_root}/installer/commonui_installer/model.py" "${install_root}/commonui_installer/model.py"
@@ -54,6 +55,17 @@ from pathlib import Path
 
 root, destination = map(Path, sys.argv[1:])
 manifest = json.loads((root / "release-components.json").read_text(encoding="utf-8"))
+for plasmoid_root in sorted(root.glob("*/plasmoids")):
+    if plasmoid_root.is_symlink() or not plasmoid_root.is_dir():
+        continue
+    target = destination / plasmoid_root.relative_to(root)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(plasmoid_root, target, symlinks=True, dirs_exist_ok=True)
+common_ui = root / "libs/common-qt-qml/CommonUi"
+if common_ui.is_dir():
+    target = destination / common_ui.relative_to(root)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(common_ui, target, dirs_exist_ok=True)
 for component in manifest["components"]:
     if not component.get("release") or component.get("install") != "binary":
         continue

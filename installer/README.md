@@ -73,8 +73,8 @@ PYTHONPATH=apps/installer python3 -m unittest discover -s apps/installer/tests -
 ```
 
 They cover XDG/config handling, dotenv presence parsing, dependency warnings,
-installed state, fake release-runner command construction, and desktop wrapper
-generation. For a GUI construction smoke check without network access:
+installed state, fake release-runner command construction, desktop wrapper
+generation, and guarded Plasma widget linking. For a GUI construction smoke check without network access:
 
 ```sh
 QT_QPA_PLATFORM=offscreen PYTHONPATH=apps/installer python3 - <<'PY'
@@ -115,4 +115,12 @@ enabling Install or Update.
 **Install all** installs apps that are not installed. **Update all** updates
 installed apps whose release version, repository, or CPU differs from the
 selection. Bulk operations run one app at a time, report failures by app, and
-restart affected services once after the queue finishes.
+restart affected services once after the queue finishes. **Set up Plasma
+widgets** links installed app release plasmoid bundles from
+`${XDG_DATA_HOME:-~/.local/share}/commonui-apps-launcher/plasmoid-sources/`
+into `${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids`; when no installed
+bundle is available it falls back to the checkout's packages. It uses the same
+guarded `scripts/setup_symlinks.py` API as `make install-plasmoids` and replaces
+existing symlinks for managed widget IDs while refusing to overwrite regular
+files or directories. Install `commonui-sdk` first: these widgets also use its
+`Watchers.Native` QML plugin, which is not part of an app's plasmoid bundle.

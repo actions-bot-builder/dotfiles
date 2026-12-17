@@ -107,6 +107,12 @@ impl Default for Config {
             extra_roots: vec![],
             exclude_patterns: vec![
                 ".cache".to_string(),
+                "*cache*".to_string(),
+                "*Cache*".to_string(),
+                "build".to_string(),
+                "*build*".to_string(),
+                "target".to_string(),
+                "*target*".to_string(),
                 "**/drive_c/windows".to_string(),
                 "**/dosdevices".to_string(),
             ],
@@ -3290,6 +3296,26 @@ mod tests {
         let patterns = vec!["*.log".to_string()];
         assert!(path_matches_excludes("/home/user/app.log", &patterns));
         assert!(!path_matches_excludes("/home/user/app.log.txt", &patterns));
+    }
+
+    #[test]
+    fn default_exclusions_skip_cache_build_and_target_trees() {
+        let patterns = Config::default().exclude_patterns;
+        for path in [
+            "/home/user/.cache/tool/index.db",
+            "/home/user/Repos/project/build/debug",
+            "/home/user/Repos/project/target/debug",
+            "/home/user/Repos/project/Cache/tool/index.db",
+        ] {
+            assert!(
+                path_matches_excludes(path, &patterns),
+                "{path} should be excluded"
+            );
+        }
+        assert!(!path_matches_excludes(
+            "/home/user/Repos/project/src/main.rs",
+            &patterns
+        ));
     }
 
     #[test]
