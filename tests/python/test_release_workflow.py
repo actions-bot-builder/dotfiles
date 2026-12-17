@@ -136,6 +136,9 @@ def test_published_release_reruns_verify_the_complete_asset_inventory():
 
     assert "verify_release_assets()" in publish_script
     assert publish_script.count("verify_release_assets") == 3
+    assert publish_script.index('if [[ "$draft" == false ]]; then') < publish_script.index(
+        '[[ "$(git rev-parse \'FETCH_HEAD^{commit}\')" == "$GITHUB_SHA" ]]'
+    )
 
 
 def test_release_assets_omit_license_docs_and_existing_releases_can_be_cleaned():

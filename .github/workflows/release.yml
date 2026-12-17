@@ -377,17 +377,16 @@ jobs:
               return 1
             fi
           }
-          # Bind the tag to the exact commit used by the build. Never move an
-          # existing tag, including when rerunning a partially completed release.
+          # A published release is immutable. Reuse it when its inventory is
+          # complete, even when a full-release build runs from a newer commit.
+          # Draft and new releases must still bind to this build's exact commit.
           tag_exists=false
           if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null; then
-            git fetch --no-tags origin "refs/tags/$tag"
-            [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$GITHUB_SHA" ]] ||
-              { echo "$tag already points to a different commit" >&2; exit 1; }
             tag_exists=true
           else
             [[ "$?" == 2 ]] || exit 1
           fi
+          draft=""
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
             [[ "$tag_exists" == true ]] ||
               { echo "$tag has a release but no matching git tag" >&2; exit 1; }
@@ -396,7 +395,13 @@ jobs:
               echo "$tag is already published with the complete asset inventory"
               exit 0
             fi
-          else
+          fi
+          if [[ "$tag_exists" == true ]]; then
+            git fetch --no-tags origin "refs/tags/$tag"
+            [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$GITHUB_SHA" ]] ||
+              { echo "$tag already points to a different commit" >&2; exit 1; }
+          fi
+          if [[ -z "$draft" ]]; then
             if [[ "$tag_exists" == true ]]; then
               gh release create "$tag" --verify-tag --draft \
                 --title "$COMPONENT $version" --notes-file "$RUNNER_TEMP/release-notes.md"
