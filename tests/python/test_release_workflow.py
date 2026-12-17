@@ -138,6 +138,23 @@ def test_published_release_reruns_verify_the_complete_asset_inventory():
     assert publish_script.count("verify_release_assets") == 3
 
 
+def test_release_assets_omit_license_docs_and_existing_releases_can_be_cleaned():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    publish_script = next(
+        step["run"]
+        for step in workflow["jobs"]["publish"]["steps"]
+        if step.get("name") == "Publish the component release"
+    )
+    cleanup = workflow["jobs"]["strip_license_assets"]
+    cleanup_script = cleanup["steps"][0]["run"]
+
+    assert "! -name '*-license-*'" in publish_script
+    assert "[strip-license-assets]" in cleanup["if"]
+    assert cleanup["permissions"]["contents"] == "write"
+    assert "gh release delete-asset" in cleanup_script
+    assert "*-license-*" in cleanup_script
+
+
 def test_release_api_creates_new_tag_at_the_built_commit():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     publish_script = next(

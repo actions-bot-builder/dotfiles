@@ -353,7 +353,8 @@ jobs:
           for cpu in intel13 intel11 amd5700u; do
             source="dist/$cpu/$COMPONENT"
             [[ -d "$source" ]] || { echo "Missing artifacts for $COMPONENT/$cpu" >&2; exit 1; }
-            find "$source" -maxdepth 1 -type f -exec cp -t release-assets -- {} +
+            find "$source" -maxdepth 1 -type f ! -name '*-license-*' \
+              -exec cp -t release-assets -- {} +
           done
           compgen -G 'release-assets/*' >/dev/null || { echo "No release assets for $COMPONENT" >&2; exit 1; }
           test_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -410,6 +411,33 @@ jobs:
             echo "Published tag: \`$tag\`"
             echo "CPU variants: Intel 13th gen, Intel 11th gen, AMD Ryzen 7 5700U."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  strip_license_assets:
+    if: >-
+      ${{ github.event_name == 'push' &&
+          contains(github.event.head_commit.message, '[strip-license-assets]') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Remove license and notice documents from published app releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 \
+            --json tagName,isDraft --jq '.[] | select(.isDraft == false) | .tagName')
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] || continue
+            asset_names=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name')
+            while IFS= read -r asset; do
+              [[ "$asset" == *-license-* ]] || continue
+              echo "Removing $asset from $tag"
+              gh release delete-asset "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+            done <<< "$asset_names"
+          done <<< "$release_tags"
 
   record_test_status:
     needs: [plan, publish, test]
