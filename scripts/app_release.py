@@ -194,12 +194,17 @@ def install_runtime_tree(
     if os.path.lexists(destination) and not destination.is_dir():
         raise ValueError(f"runtime bundle destination is not a directory: {destination}")
 
-    expected = {relative: contents for relative, contents in entries}
-    if any(
-        relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts)
-        for relative in expected
-    ):
-        raise ValueError("runtime bundle contains an unsafe destination path")
+    expected: dict[Path, bytes] = {}
+    for relative, contents in entries:
+        if (
+            not relative.parts
+            or relative.is_absolute()
+            or any(part in {"", ".", ".."} for part in relative.parts)
+        ):
+            raise ValueError("runtime bundle contains an unsafe destination path")
+        if relative in expected:
+            raise ValueError("runtime bundle contains a duplicate destination path")
+        expected[relative] = contents
 
     if destination.is_dir():
         actual_files: dict[Path, Path] = {}
@@ -302,7 +307,10 @@ def record_installed_components(
         components = APP_BUILD._index(manifest)
         updated = dict(current)
         for identifier in identifiers:
-            component = components[identifier]
+            try:
+                component = components[identifier]
+            except KeyError as error:
+                raise ValueError(f"unknown component {identifier!r}") from error
             updated[identifier] = {
                 "version": component["version"],
                 "cpu": cpu,
@@ -406,10 +414,7 @@ def install_app(
             source = source_dir / asset_name
             if archive_entries is not None:
                 target_dir = data_dir / asset["install"]
-                changed = False
-                for relative, contents in archive_entries:
-                    target = target_dir / relative
-                    changed = install_bytes(contents, target) or changed
+                changed = install_runtime_tree(archive_entries, target_dir)
                 message = "installed" if changed else "unchanged"
                 print(f"{component_id}: runtime archive {message} under {target_dir}")
             else:

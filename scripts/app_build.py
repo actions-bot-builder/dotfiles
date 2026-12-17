@@ -11,6 +11,7 @@ import pwd
 import re
 import shutil
 import stat
+from string import Formatter
 import subprocess
 import sys
 import tempfile
@@ -68,9 +69,27 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
     cpus = manifest.get("cpu_targets")
     if not isinstance(cpus, dict) or not cpus:
         raise ValueError("release manifest must define cpu_targets")
+    for cpu_name, cpu_profile in cpus.items():
+        if not isinstance(cpu_profile, dict):
+            raise ValueError(f"cpu target {cpu_name} must be an object")
+        for field in ("cxx", "rust", "goamd64"):
+            if not isinstance(cpu_profile.get(field), str) or not cpu_profile[field]:
+                raise ValueError(f"cpu target {cpu_name} must define {field}")
     tag_format = manifest.get("tag_format")
-    if not isinstance(tag_format, str) or "{component}" not in tag_format or "{sequence}" not in tag_format:
+    if not isinstance(tag_format, str):
         raise ValueError("release manifest tag_format must include {component} and {sequence}")
+    try:
+        tag_fields = {
+            field_name
+            for _, field_name, _, _ in Formatter().parse(tag_format)
+            if field_name is not None
+        }
+    except ValueError as error:
+        raise ValueError("release manifest tag_format has invalid braces") from error
+    if not {"component", "sequence"} <= tag_fields:
+        raise ValueError("release manifest tag_format must include {component} and {sequence}")
+    if tag_fields - {"component", "version", "sequence"}:
+        raise ValueError("release manifest tag_format has unsupported placeholders")
 
     components = manifest.get("components")
     if not isinstance(components, list) or not components:
@@ -89,6 +108,22 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
             raise ValueError(f"{identifier} must declare whether it produces a release artifact")
         if not isinstance(component.get("depends_on"), list):
             raise ValueError(f"{identifier} depends_on must be a list")
+        supported_languages = {"cpp", "rust", "go", "python", "javascript"}
+        language = component.get("language")
+        if not isinstance(language, str) or language not in supported_languages:
+            raise ValueError(f"{identifier} language must be a supported language")
+        compile_languages = component.get("compile_languages")
+        if compile_languages is not None and (
+            not isinstance(compile_languages, list)
+            or not compile_languages
+            or not all(
+                isinstance(value, str) and value in supported_languages
+                for value in compile_languages
+            )
+        ):
+            raise ValueError(
+                f"{identifier} compile_languages must be a list of supported languages"
+            )
         bump_on_dependency_change = component.get("bump_on_dependency_change", False)
         if not isinstance(bump_on_dependency_change, bool):
             raise ValueError(f"{identifier} bump_on_dependency_change must be a boolean")
@@ -97,6 +132,15 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
             raise ValueError(f"{identifier} has unsupported version_file_format {version_file_format!r}")
         if version_file_format and not component.get("version_file"):
             raise ValueError(f"{identifier} version_file_format needs version_file")
+        version_file = component.get("version_file")
+        if version_file is not None:
+            if not isinstance(version_file, str) or not version_file:
+                raise ValueError(f"{identifier} version_file must be a non-empty path")
+            version_path = Path(version_file)
+            if version_path.is_absolute() or ".." in version_path.parts or version_file.endswith("/"):
+                raise ValueError(
+                    f"{identifier} version_file must be a safe repository-relative path"
+                )
         if component.get("release") and (not component.get("path") or not component.get("target")):
             raise ValueError(f"release component {identifier} needs path and target")
         if component.get("release"):
@@ -112,6 +156,22 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                 raise ValueError(f"{identifier} artifacts must be a non-empty list of paths")
             if artifact is None and artifacts is None:
                 raise ValueError(f"release component {identifier} needs an artifact path")
+            for field_name, values in (
+                ("artifact", [artifact] if artifact is not None else []),
+                ("artifacts", artifacts or []),
+            ):
+                for value in values:
+                    path = Path(value)
+                    if (
+                        path.is_absolute()
+                        or ".." in path.parts
+                        or value.endswith("/")
+                        or not path.name
+                        or path.name in {".", ".."}
+                    ):
+                        raise ValueError(
+                            f"{identifier} {field_name} must be a safe artifact path"
+                        )
         if component.get("install") not in (None, "binary"):
             raise ValueError(f"{identifier} install must be 'binary' when present")
         license_expression = component.get("license")
@@ -270,6 +330,31 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                 raise ValueError(f"{identifier} run_artifact must match one of its artifact names")
             if component.get("install") != "binary":
                 raise ValueError(f"{identifier} run_artifact requires install='binary'")
+        staged_asset_sources: dict[str, str] = {}
+
+        def register_staged_asset(name: str, source: str) -> None:
+            if name in staged_asset_sources:
+                raise ValueError(
+                    f"{identifier} has duplicate staged release asset {name!r} "
+                    f"from {staged_asset_sources[name]} and {source}"
+                )
+            staged_asset_sources[name] = source
+
+        artifact_values = component.get("artifacts") or [component.get("artifact")]
+        for artifact_value in artifact_values:
+            if artifact_value:
+                register_staged_asset(
+                    staged_artifact_name(identifier, "cpu", Path(artifact_value)),
+                    "artifact",
+                )
+        for runtime_asset in runtime_assets or []:
+            register_staged_asset(
+                runtime_asset_name(identifier, "cpu", runtime_asset), "runtime asset"
+            )
+        if component.get("plasmoid_bundle"):
+            register_staged_asset(
+                plasmoid_bundle_asset_name(identifier, "cpu"), "plasmoid bundle"
+            )
         by_id[identifier] = component
 
     for identifier, component in by_id.items():

@@ -439,3 +439,553 @@ def test_release_helper_import_does_not_require_git_at_runtime(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert Path(result.stdout.strip()) == APPS_ROOT / "release-components.json"
+
+
+def release_manifest(*components, tag_format="{component}-v0.0.{sequence}"):
+    return {
+        "schema_version": 1,
+        "tag_format": tag_format,
+        "cpu_targets": {
+            "native": {"cxx": "native", "rust": "native", "goamd64": "v1"},
+            "intel13": {"cxx": "raptorlake", "rust": "raptorlake", "goamd64": "v3"},
+        },
+        "components": list(components),
+    }
+
+
+def release_component(identifier="sample-app", **overrides):
+    component = {
+        "id": identifier,
+        "version": "v0.0.1",
+        "release": True,
+        "install": "binary",
+        "language": "cpp",
+        "depends_on": [],
+        "path": identifier,
+        "target": "all",
+        "artifact": f"{{app}}/{identifier}",
+    }
+    component.update(overrides)
+    if component.get("artifact") is None:
+        component.pop("artifact", None)
+    return component
+
+
+@pytest.mark.parametrize(
+    ("manifest_value", "identifier", "cpu", "expected_id", "error"),
+    [
+        pytest.param(
+            release_manifest(release_component("sample-app")),
+            "sample-app",
+            "intel13",
+            "sample-app",
+            None,
+            id="valid-release-component",
+        ),
+        pytest.param(
+            release_manifest(release_component("sample-app")),
+            "missing",
+            "intel13",
+            None,
+            "unknown app 'missing'",
+            id="unknown-app",
+        ),
+        pytest.param(
+            release_manifest(
+                release_component("library", release=False, install=None, artifact=None)
+            ),
+            "library",
+            "intel13",
+            None,
+            "library has no published release",
+            id="non-release-component",
+        ),
+        pytest.param(
+            release_manifest(release_component("sample-app")),
+            "sample-app",
+            "native",
+            None,
+            "unknown release CPU 'native'",
+            id="native-cpu-is-not-published",
+        ),
+        pytest.param(
+            release_manifest(release_component("sample-app")),
+            "sample-app",
+            "mystery",
+            None,
+            "unknown release CPU 'mystery'",
+            id="unknown-cpu",
+        ),
+    ],
+)
+def test_require_release_target_table_driven(
+    manifest_value, identifier, cpu, expected_id, error
+):
+    if error is not None:
+        with pytest.raises(ValueError) as raised:
+            app_release.require_release_target(identifier, cpu, manifest_value)
+        assert error in str(raised.value)
+        return
+
+    assert app_release.require_release_target(identifier, cpu, manifest_value)["id"] == expected_id
+
+
+@pytest.mark.parametrize(
+    ("component", "cpu", "expected", "error"),
+    [
+        pytest.param(
+            {"id": "app", "artifact": "{app}/bin/app"},
+            "intel13",
+            ["app-intel13-app"],
+            None,
+            id="single-artifact",
+        ),
+        pytest.param(
+            {"id": "app", "artifacts": ["{app}/a/one", "{app}/b/two"]},
+            "amd5700u",
+            ["app-amd5700u-one", "app-amd5700u-two"],
+            None,
+            id="multiple-artifacts-order",
+        ),
+        pytest.param(
+            {"id": "app", "artifact": "{app}/bin/"},
+            "intel13",
+            None,
+            "has invalid binary artifact paths",
+            id="trailing-slash",
+        ),
+        pytest.param(
+            {"id": "app"},
+            "intel13",
+            None,
+            "has invalid binary artifact paths",
+            id="missing-artifact",
+        ),
+        pytest.param(
+            {"id": "app", "artifacts": []},
+            "intel13",
+            None,
+            "has invalid binary artifact paths",
+            id="empty-artifacts",
+        ),
+    ],
+)
+def test_binary_asset_names_table_driven(component, cpu, expected, error):
+    if error is not None:
+        with pytest.raises(ValueError) as raised:
+            app_release.binary_asset_names(component, cpu)
+        assert error in str(raised.value)
+        return
+
+    assert app_release.binary_asset_names(component, cpu) == expected
+
+
+@pytest.mark.parametrize(
+    ("component", "manifest_value", "expected"),
+    [
+        pytest.param(
+            {"id": "app", "version": "v0.0.1"},
+            {"tag_format": "{component}-v0.0.{sequence}"},
+            "app-v0.0.1",
+            id="default-format",
+        ),
+        pytest.param(
+            {"id": "app", "version": "v0.0.10"},
+            {"tag_format": "{component}-v0.0.{sequence}"},
+            "app-v0.0.10",
+            id="multi-digit-sequence",
+        ),
+        pytest.param(
+            {"id": "app", "version": "v0.0.9"},
+            {"tag_format": "{component}/{version}"},
+            "app/v0.0.9",
+            id="custom-version-format",
+        ),
+    ],
+)
+def test_release_tag_table_driven(component, manifest_value, expected):
+    assert app_release.release_tag(component, manifest_value) == expected
+
+
+@pytest.mark.parametrize(
+    ("existing_content", "existing_mode", "use_symlink", "expected_changed", "expected_mode"),
+    [
+        pytest.param(None, None, False, True, 0o755, id="new-destination"),
+        pytest.param(b"same", 0o755, False, False, 0o755, id="identical-destination"),
+        pytest.param(b"same", 0o600, False, True, 0o755, id="repair-mode"),
+        pytest.param(b"old", 0o755, False, True, 0o755, id="replace-content"),
+        pytest.param(b"old", 0o755, True, True, 0o755, id="replace-destination-symlink"),
+    ],
+)
+def test_install_file_table_driven(
+    tmp_path,
+    existing_content,
+    existing_mode,
+    use_symlink,
+    expected_changed,
+    expected_mode,
+):
+    source = tmp_path / "source"
+    source.write_bytes(b"same")
+    source.chmod(0o755)
+    destination = tmp_path / "bin" / "app"
+    if existing_content is not None:
+        destination.parent.mkdir(parents=True)
+        if use_symlink:
+            target = tmp_path / "old-target"
+            target.write_bytes(existing_content)
+            target.chmod(existing_mode)
+            destination.symlink_to(target)
+        else:
+            destination.write_bytes(existing_content)
+            destination.chmod(existing_mode)
+
+    changed = app_release.install_file(source, destination)
+
+    assert changed is expected_changed
+    assert not destination.is_symlink()
+    assert destination.read_bytes() == b"same"
+    assert stat.S_IMODE(destination.stat().st_mode) == expected_mode
+
+
+@pytest.mark.parametrize(
+    ("kind", "message"),
+    [
+        pytest.param("missing", "missing or not a regular file", id="missing"),
+        pytest.param("directory", "missing or not a regular file", id="directory"),
+        pytest.param("symlink", "missing or not a regular file", id="symlink"),
+    ],
+)
+def test_install_file_rejects_non_regular_sources(tmp_path, kind, message):
+    destination = tmp_path / "bin" / "app"
+    source = tmp_path / "source"
+    if kind == "directory":
+        source.mkdir()
+    elif kind == "symlink":
+        target = tmp_path / "real-source"
+        target.write_bytes(b"content")
+        source.symlink_to(target)
+
+    with pytest.raises(ValueError, match=message):
+        app_release.install_file(source, destination)
+
+
+@pytest.mark.parametrize(
+    ("existing_content", "existing_mode", "use_symlink", "expected_changed"),
+    [
+        pytest.param(None, None, False, True, id="new-destination"),
+        pytest.param(b"same", 0o644, False, False, id="identical-destination"),
+        pytest.param(b"same", 0o600, False, True, id="repair-mode"),
+        pytest.param(b"old", 0o644, False, True, id="replace-content"),
+        pytest.param(b"old", 0o644, True, True, id="replace-destination-symlink"),
+    ],
+)
+def test_install_bytes_table_driven(
+    tmp_path, existing_content, existing_mode, use_symlink, expected_changed
+):
+    destination = tmp_path / "data" / "asset.txt"
+    if existing_content is not None:
+        destination.parent.mkdir(parents=True)
+        if use_symlink:
+            target = tmp_path / "old-target"
+            target.write_bytes(existing_content)
+            target.chmod(existing_mode)
+            destination.symlink_to(target)
+        else:
+            destination.write_bytes(existing_content)
+            destination.chmod(existing_mode)
+
+    changed = app_release.install_bytes(b"same", destination)
+
+    assert changed is expected_changed
+    assert not destination.is_symlink()
+    assert destination.read_bytes() == b"same"
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o644
+
+
+@pytest.mark.parametrize(
+    ("entries", "message"),
+    [
+        pytest.param([(Path("/absolute"), b"x")], "unsafe destination path", id="absolute"),
+        pytest.param([(Path("../escape"), b"x")], "unsafe destination path", id="parent"),
+        pytest.param(
+            [(Path("a/../escape"), b"x")], "unsafe destination path", id="embedded-parent"
+        ),
+        pytest.param([(Path("."), b"x")], "unsafe destination path", id="dot"),
+        pytest.param([(Path(""), b"x")], "unsafe destination path", id="empty"),
+        pytest.param(
+            [(Path("a"), b"one"), (Path("a"), b"two")],
+            "duplicate destination path",
+            id="duplicate",
+        ),
+    ],
+)
+def test_install_runtime_tree_table_driven_path_validation(tmp_path, entries, message):
+    destination = tmp_path / "bundle"
+
+    with pytest.raises(ValueError, match=message):
+        app_release.install_runtime_tree(entries, destination)
+
+    assert not destination.exists()
+
+
+def test_install_runtime_tree_rejects_bad_destination_types(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    symlink_destination = tmp_path / "symlink-bundle"
+    symlink_destination.symlink_to(target, target_is_directory=True)
+    with pytest.raises(ValueError, match="must not be a symlink"):
+        app_release.install_runtime_tree([(Path("file.txt"), b"x")], symlink_destination)
+
+    file_destination = tmp_path / "bundle-file"
+    file_destination.write_bytes(b"not a directory")
+    with pytest.raises(ValueError, match="is not a directory"):
+        app_release.install_runtime_tree([(Path("file.txt"), b"x")], file_destination)
+
+
+def test_install_runtime_tree_is_idempotent_and_removes_obsolete_files(tmp_path):
+    destination = tmp_path / "bundle"
+    entries = [(Path("top.txt"), b"top"), (Path("nested/child.txt"), b"child")]
+
+    assert app_release.install_runtime_tree(entries, destination) is True
+    assert (destination / "top.txt").read_bytes() == b"top"
+    assert stat.S_IMODE((destination / "nested/child.txt").stat().st_mode) == 0o644
+    mtimes = [
+        (destination / relative).stat().st_mtime_ns for relative, _contents in entries
+    ]
+
+    assert app_release.install_runtime_tree(entries, destination) is False
+    assert [
+        (destination / relative).stat().st_mtime_ns for relative, _contents in entries
+    ] == mtimes
+
+    obsolete = destination / "obsolete.txt"
+    obsolete.write_bytes(b"old")
+    assert app_release.install_runtime_tree(entries, destination) is True
+    assert not obsolete.exists()
+
+    (destination / "top.txt").chmod(0o600)
+    assert app_release.install_runtime_tree(entries, destination) is True
+    assert stat.S_IMODE((destination / "top.txt").stat().st_mode) == 0o644
+
+    empty_directory = destination / "empty"
+    empty_directory.mkdir()
+    assert app_release.install_runtime_tree(entries, destination) is True
+    assert not empty_directory.exists()
+
+
+def test_install_runtime_tree_restores_existing_tree_when_replace_fails(tmp_path, monkeypatch):
+    destination = tmp_path / "bundle"
+    destination.mkdir()
+    (destination / "old.txt").write_bytes(b"old")
+    real_replace = app_release.os.replace
+    failed = False
+
+    def fail_second_replace(source, target):
+        nonlocal failed
+        if Path(target) == destination and Path(source) != destination and not failed:
+            failed = True
+            raise OSError("simulated replace failure")
+        return real_replace(source, target)
+
+    monkeypatch.setattr(app_release.os, "replace", fail_second_replace)
+    with pytest.raises(OSError, match="simulated replace failure"):
+        app_release.install_runtime_tree([(Path("new.txt"), b"new")], destination)
+
+    assert (destination / "old.txt").read_bytes() == b"old"
+    assert not (destination / "new.txt").exists()
+    assert not [
+        path.name for path in destination.parent.iterdir() if path.name.startswith(".bundle-")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("state_case", "message"),
+    [
+        pytest.param("invalid-json", "invalid install state JSON", id="invalid-json"),
+        pytest.param("non-object", "must contain an object", id="non-object"),
+        pytest.param("symlink", "must not be a symlink", id="symlink"),
+        pytest.param("unknown-app", "unknown component 'missing'", id="unknown-app"),
+    ],
+)
+def test_record_installed_components_table_driven_state_errors(
+    tmp_path, state_case, message
+):
+    manifest_value = release_manifest(release_component("app-a"))
+    data_home = tmp_path / "data"
+    state_path = app_release.install_state_path(data_home)
+    state_path.parent.mkdir(parents=True)
+    identifier = "app-a"
+    if state_case == "invalid-json":
+        state_path.write_text("{broken", encoding="utf-8")
+    elif state_case == "non-object":
+        state_path.write_text("[]", encoding="utf-8")
+    elif state_case == "symlink":
+        target = tmp_path / "state-target.json"
+        target.write_text("{}", encoding="utf-8")
+        state_path.symlink_to(target)
+    elif state_case == "unknown-app":
+        identifier = "missing"
+
+    with pytest.raises(ValueError, match=message):
+        app_release.record_installed_components(
+            [identifier], manifest_value, "intel13", "example/apps", data_home
+        )
+
+
+def test_record_installed_components_preserves_existing_entries_and_is_idempotent(tmp_path):
+    manifest_value = release_manifest(release_component("app-a"))
+    data_home = tmp_path / "data"
+    state_path = app_release.install_state_path(data_home)
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps({"other-app": {"version": "v0.0.9", "cpu": "intel11", "repo": "old/repo"}}),
+        encoding="utf-8",
+    )
+
+    app_release.record_installed_components(
+        ["app-a"], manifest_value, "intel13", "example/apps", data_home
+    )
+
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert state == {
+        "other-app": {"version": "v0.0.9", "cpu": "intel11", "repo": "old/repo"},
+        "app-a": {"version": "v0.0.1", "cpu": "intel13", "repo": "example/apps"},
+    }
+    first_mtime = state_path.stat().st_mtime_ns
+    first_bytes = state_path.read_bytes()
+
+    app_release.record_installed_components(
+        ["app-a"], manifest_value, "intel13", "example/apps", data_home
+    )
+    assert state_path.read_bytes() == first_bytes
+    assert state_path.stat().st_mtime_ns == first_mtime
+
+
+def test_install_app_removes_obsolete_runtime_archive_files(tmp_path, monkeypatch):
+    manifest_value = release_manifest(
+        release_component(
+            "app-a",
+            runtime_assets=[
+                {
+                    "source": "runtime.zip",
+                    "install": "app-a/runtime",
+                    "env": "APP_A_RUNTIME_DIR",
+                    "archive": True,
+                }
+            ],
+        )
+    )
+    downloads = tmp_path / "downloads"
+    source_dir = downloads / "intel13" / "app-a"
+    source_dir.mkdir(parents=True)
+    (source_dir / "app-a-intel13-app-a").write_bytes(b"binary:app-a")
+    archive_path = source_dir / "app-a-intel13-runtime-runtime.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("keep.txt", "keep\n")
+        archive.writestr("nested/new.txt", "new\n")
+    data_dir = tmp_path / "data"
+    obsolete = data_dir / "app-a" / "runtime" / "obsolete.txt"
+    obsolete.parent.mkdir(parents=True)
+    obsolete.write_text("stale\n", encoding="utf-8")
+    install_dir = tmp_path / "bin"
+    monkeypatch.setattr(
+        app_release,
+        "download_release",
+        lambda component, cpu, manifest, repo, downloads_root: source_dir,
+    )
+
+    app_release.install_app(
+        "app-a",
+        "intel13",
+        manifest_value,
+        "example/apps",
+        downloads,
+        install_dir,
+        data_dir,
+    )
+
+    assert not obsolete.exists()
+    assert (data_dir / "app-a" / "runtime" / "keep.txt").read_bytes() == b"keep\n"
+    assert (
+        data_dir / "app-a" / "runtime" / "nested" / "new.txt"
+    ).read_bytes() == b"new\n"
+    assert (install_dir / "app-a").read_bytes() == b"binary:app-a"
+    state = json.loads(app_release.install_state_path(data_dir).read_text(encoding="utf-8"))
+    assert state["app-a"] == {
+        "version": "v0.0.1",
+        "cpu": "intel13",
+        "repo": "example/apps",
+    }
+
+
+@pytest.mark.parametrize(
+    ("case_name", "message"),
+    [
+        pytest.param("missing-gh", "GitHub CLI (gh) is required", id="missing-gh"),
+        pytest.param(
+            "symlink-cache",
+            "download cache is not a regular directory",
+            id="symlink-cache",
+        ),
+        pytest.param(
+            "file-cache",
+            "download cache is not a regular directory",
+            id="file-cache",
+        ),
+    ],
+)
+def test_download_release_destination_and_cli_validation_table_driven(
+    tmp_path, monkeypatch, case_name, message
+):
+    component = release_component("sample-app")
+    manifest_value = release_manifest(component)
+    downloads = tmp_path / "downloads"
+    destination = downloads / "intel13" / "sample-app"
+    monkeypatch.setattr(
+        app_release.shutil,
+        "which",
+        lambda _name: None if case_name == "missing-gh" else "/usr/bin/gh",
+    )
+    if case_name == "symlink-cache":
+        destination.parent.mkdir(parents=True)
+        target = tmp_path / "cache-target"
+        target.mkdir()
+        destination.symlink_to(target, target_is_directory=True)
+    elif case_name == "file-cache":
+        destination.parent.mkdir(parents=True)
+        destination.write_bytes(b"not a directory")
+
+    with pytest.raises(ValueError) as raised:
+        app_release.download_release(
+            component, "intel13", manifest_value, "example/apps", downloads
+        )
+    assert message in str(raised.value)
+
+
+def test_download_release_rejects_symlinked_asset_and_cleans_staging(tmp_path, monkeypatch):
+    component = release_component("sample-app")
+    manifest_value = release_manifest(component)
+    downloads = tmp_path / "downloads"
+    destination = downloads / "intel13" / "sample-app"
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"escape")
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    gh.chmod(0o755)
+    monkeypatch.setattr(app_release.shutil, "which", lambda _name: str(gh))
+
+    def create_symlinked_asset(command, *, check):
+        assert check is True
+        stage = Path(command[command.index("--dir") + 1])
+        (stage / "sample-app-intel13-sample-app").symlink_to(outside)
+
+    monkeypatch.setattr(app_release.subprocess, "run", create_symlinked_asset)
+
+    with pytest.raises(ValueError, match="missing or not a regular file"):
+        app_release.download_release(
+            component, "intel13", manifest_value, "example/apps", downloads
+        )
+
+    assert not destination.exists()
+    assert sorted(path.name for path in destination.parent.iterdir()) == []

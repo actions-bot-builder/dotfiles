@@ -22,6 +22,11 @@ def validate_run_url(repo: str, url: str) -> None:
     if not REPO_RE.fullmatch(repo) or any(part in {".", ".."} for part in repo.split("/", 1)):
         raise ValueError("repository must use owner/name form")
     owner, name = repo.split("/", 1)
+    if any(
+        character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F
+        for character in url
+    ):
+        raise ValueError("test URL must point to a workflow run in the configured repository")
     parsed = urlsplit(url)
     prefix = f"/{owner}/{name}/actions/runs/"
     if (
@@ -31,7 +36,9 @@ def validate_run_url(repo: str, url: str) -> None:
         or parsed.password is not None
         or parsed.port is not None
         or not parsed.path.startswith(prefix)
-        or not parsed.path[len(prefix) :].isdigit()
+        or not re.fullmatch(r"[0-9]+", parsed.path[len(prefix) :])
+        or "?" in url
+        or "#" in url
         or parsed.query
         or parsed.fragment
     ):
