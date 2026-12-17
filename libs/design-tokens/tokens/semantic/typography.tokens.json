@@ -1,0 +1,85 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "semantic": {
+    "font": {
+      "size": {
+        "$type": "dimension",
+        "2xs": { "$value": { "value": 10, "unit": "px" } },
+        "xs": { "$value": { "value": 11, "unit": "px" } },
+        "sm": { "$value": { "value": 12, "unit": "px" } },
+        "base": { "$value": "{primitive.font.size.base}" },
+        "md": { "$value": { "value": 14, "unit": "px" } },
+        "title": { "$value": { "value": 15, "unit": "px" } },
+        "lg": { "$value": { "value": 16, "unit": "px" } },
+        "xl": { "$value": { "value": 20, "unit": "px" } },
+        "2xl": { "$value": { "value": 24, "unit": "px" } }
+      }
+    },
+    "typography": {
+      "$type": "typography",
+      "body": {
+        "$value": {
+          "fontFamily": "{primitive.font.family.sans}",
+          "fontSize": "{semantic.font.size.base}",
+          "fontWeight": "{primitive.font.weight.normal}",
+          "letterSpacing": { "value": 0, "unit": "px" },
+          "lineHeight": 1.25
+        }
+      },
+      "muted": {
+        "$value": {
+          "fontFamily": "{primitive.font.family.sans}",
+          "fontSize": "{semantic.font.size.base}",
+          "fontWeight": "{primitive.font.weight.normal}",
+          "letterSpacing": { "value": 0, "unit": "px" },
+          "lineHeight": 1.25
+        }
+      },
+      "caption": {
+        "$value": {
+          "fontFamily": "{primitive.font.family.sans}",
+          "fontSize": "{semantic.font.size.xs}",
+          "fontWeight": "{primitive.font.weight.normal}",
+          "letterSpacing": { "value": 0, "unit": "px" },
+          "lineHeight": 1.25
+        }
+      },
+      "section": {
+        "$value": {
+          "fontFamily": "{primitive.font.family.sans}",
+          "fontSize": "{semantic.font.size.xs}",
+          "fontWeight": "{primitive.font.weight.bold}",
+          "letterSpacing": { "value": 0, "unit": "px" },
+          "lineHeight": 1.25
+        }
+      },
+      "section-wide": {
+        "$value": {
+          "fontFamily": "{primitive.font.family.sans}",
+          "fontSize": "{semantic.font.size.base}",
+          "fontWeight": "{primitive.font.weight.bold}",
+          "letterSpacing": { "value": 0, "unit": "px" },
+          "lineHeight": 1.25
+        }
+      },
+      "title": {
+        "$value": {
+          "fontFamily": "{primitive.font.family.sans}",
+          "fontSize": "{semantic.font.size.base}",
+          "fontWeight": "{primitive.font.weight.bold}",
+          "letterSpacing": { "value": 0, "unit": "px" },
+          "lineHeight": 1.25
+        }
+      },
+      "mono": {
+        "$value": {
+          "fontFamily": "{primitive.font.family.mono}",
+          "fontSize": "{semantic.font.size.xs}",
+          "fontWeight": "{primitive.font.weight.normal}",
+          "letterSpacing": { "value": 0, "unit": "px" },
+          "lineHeight": 1.25
+        }
+      }
+    }
+  }
+}

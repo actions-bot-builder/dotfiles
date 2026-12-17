@@ -1,0 +1,17 @@
+{
+  "KPlugin": {
+    "Id": "org.commonui.musicplayer-control",
+    "Name": "Music Player Desktop Control",
+    "Version": "1.2",
+    "Category": "Multimedia",
+    "Icon": "musicplayer",
+    "Description": "Desktop music control: transport, native waveform, album art, playlists and a compact track table",
+    "Authors": [
+      {
+        "Name": "CommonUI contributors"
+      }
+    ]
+  },
+  "KPackageStructure": "Plasma/Applet",
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

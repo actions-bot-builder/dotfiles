@@ -1,0 +1,77 @@
+{
+  "data": {
+    "Media": {
+      "id": 154692,
+      "idMal": 53040,
+      "siteUrl": "https://example.invalid/catalog/154692",
+      "title": {
+        "romaji": "Example Series D Season 2",
+        "english": "Example Series D Season 2"
+      },
+      "format": "TV",
+      "episodes": 12,
+      "status": "FINISHED",
+      "startDate": {
+        "year": 2023,
+        "month": 10,
+        "day": 7
+      },
+      "coverImage": {
+        "large": null,
+        "medium": null
+      },
+      "relations": {
+        "edges": [
+          {
+            "relationType": "SOURCE",
+            "node": {
+              "id": 116266,
+              "idMal": 124940,
+              "siteUrl": "https://example.invalid/catalog/116266",
+              "title": {
+                "romaji": "Example Catalog Item",
+                "english": "Example Catalog Item"
+              },
+              "format": "MANGA",
+              "episodes": null,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2020,
+                "month": 3,
+                "day": 4
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          },
+          {
+            "relationType": "PREQUEL",
+            "node": {
+              "id": 126192,
+              "idMal": 43969,
+              "siteUrl": "https://example.invalid/catalog/126192",
+              "title": {
+                "romaji": "Example Series D",
+                "english": "Example Series D"
+              },
+              "format": "TV",
+              "episodes": 12,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2021,
+                "month": 7,
+                "day": 3
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

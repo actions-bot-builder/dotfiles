@@ -1,0 +1,1136 @@
+#!/usr/bin/env python3
+"""Build and version app artifacts and calculate selective release builds."""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import zipfile
+from contextlib import ExitStack
+from pathlib import Path
+from pathlib import PurePosixPath
+from typing import Any
+
+
+SCRIPT_ROOT = Path(__file__).resolve().parent
+APP_ROOT_CANDIDATES = (SCRIPT_ROOT.parent, SCRIPT_ROOT.parent.parent)
+APPS_ROOT = next((path for path in APP_ROOT_CANDIDATES if (path / "release-components.json").is_file()), None)
+if APPS_ROOT is None:
+    raise RuntimeError("could not find release-components.json beside the app build scripts")
+
+
+def _git_root(path: Path) -> Path:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=path,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        # The release installer imports this module on machines that only have
+        # Python and gh. Build and version commands still report their missing
+        # git dependency at the point where they actually need it.
+        return path.resolve()
+    if result.returncode == 0:
+        return Path(result.stdout.strip()).resolve()
+    return path.resolve()
+
+
+# In the private checkout this resolves to its parent, where `apps/` lives.
+# In a flattened checkout it resolves to APPS_ROOT itself, independent of the
+# directory name used when cloning the public repository.
+REPO_ROOT = _git_root(APPS_ROOT)
+MANIFEST_PATH = APPS_ROOT / "release-components.json"
+VERSION_RE = re.compile(r"^v0\.0\.(0|[1-9][0-9]*)$")
+CARGO_TARGET_TRIPLE = "x86_64-unknown-linux-gnu"
+
+
+def load_manifest(path: Path = MANIFEST_PATH) -> dict[str, Any]:
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    validate_manifest(manifest)
+    return manifest
+
+
+def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: bool = True) -> None:
+    if manifest.get("schema_version") != 1:
+        raise ValueError("unsupported release manifest schema_version")
+    cpus = manifest.get("cpu_targets")
+    if not isinstance(cpus, dict) or not cpus:
+        raise ValueError("release manifest must define cpu_targets")
+    tag_format = manifest.get("tag_format")
+    if not isinstance(tag_format, str) or "{component}" not in tag_format or "{sequence}" not in tag_format:
+        raise ValueError("release manifest tag_format must include {component} and {sequence}")
+
+    components = manifest.get("components")
+    if not isinstance(components, list) or not components:
+        raise ValueError("release manifest must define components")
+    by_id: dict[str, dict[str, Any]] = {}
+    for component in components:
+        identifier = component.get("id")
+        if not isinstance(identifier, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", identifier):
+            raise ValueError(f"invalid component id: {identifier!r}")
+        if identifier in by_id:
+            raise ValueError(f"duplicate component id: {identifier}")
+        version = component.get("version")
+        if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
+            raise ValueError(f"{identifier} version must be a v0.0.N semver release")
+        if not isinstance(component.get("release"), bool):
+            raise ValueError(f"{identifier} must declare whether it produces a release artifact")
+        if not isinstance(component.get("depends_on"), list):
+            raise ValueError(f"{identifier} depends_on must be a list")
+        version_file_format = component.get("version_file_format")
+        if version_file_format not in (None, "semver-patch"):
+            raise ValueError(f"{identifier} has unsupported version_file_format {version_file_format!r}")
+        if version_file_format and not component.get("version_file"):
+            raise ValueError(f"{identifier} version_file_format needs version_file")
+        if component.get("release") and (not component.get("path") or not component.get("target")):
+            raise ValueError(f"release component {identifier} needs path and target")
+        if component.get("release"):
+            artifact = component.get("artifact")
+            artifacts = component.get("artifacts")
+            if artifact is not None and (not isinstance(artifact, str) or not artifact):
+                raise ValueError(f"{identifier} artifact must be a non-empty path")
+            if artifacts is not None and (
+                not isinstance(artifacts, list)
+                or not artifacts
+                or not all(isinstance(value, str) and value for value in artifacts)
+            ):
+                raise ValueError(f"{identifier} artifacts must be a non-empty list of paths")
+            if artifact is None and artifacts is None:
+                raise ValueError(f"release component {identifier} needs an artifact path")
+        if component.get("install") not in (None, "binary"):
+            raise ValueError(f"{identifier} install must be 'binary' when present")
+        license_expression = component.get("license")
+        if license_expression is not None and (
+            not isinstance(license_expression, str) or not license_expression.strip()
+        ):
+            raise ValueError(f"{identifier} license must be a non-empty SPDX expression")
+        license_files = component.get("license_files")
+        if license_files is not None and (
+            not isinstance(license_files, list)
+            or not license_files
+            or not all(
+                isinstance(value, str)
+                and value
+                and not Path(value).is_absolute()
+                and ".." not in Path(value).parts
+                for value in license_files
+            )
+        ):
+            raise ValueError(f"{identifier} license_files must be safe repository-relative paths")
+        rust_license_manifests = component.get("rust_license_manifests")
+        if rust_license_manifests is not None and (
+            not isinstance(rust_license_manifests, list)
+            or not rust_license_manifests
+            or not all(
+                isinstance(value, str)
+                and value.endswith("Cargo.toml")
+                and not Path(value).is_absolute()
+                and ".." not in Path(value).parts
+                for value in rust_license_manifests
+            )
+        ):
+            raise ValueError(f"{identifier} rust_license_manifests must be safe Cargo.toml paths")
+        if (
+            require_complete_notices
+            and component.get("release")
+            and component.get("install") == "binary"
+            and (
+                component.get("language") == "rust"
+                or "rust" in component.get("compile_languages", [])
+            )
+            and not rust_license_manifests
+        ):
+            raise ValueError(f"{identifier} must declare rust_license_manifests for bundled Rust code")
+        go_license_packages = component.get("go_license_packages")
+        if go_license_packages is not None and (
+            not isinstance(go_license_packages, list)
+            or not go_license_packages
+            or not all(isinstance(value, str) and value.strip() for value in go_license_packages)
+        ):
+            raise ValueError(f"{identifier} go_license_packages must be a non-empty list of package patterns")
+        go_license_tags = component.get("go_license_tags", [])
+        if not isinstance(go_license_tags, list) or not all(
+            isinstance(value, str) and value.strip() for value in go_license_tags
+        ):
+            raise ValueError(f"{identifier} go_license_tags must be a list of non-empty build tags")
+        go_license_cgo = component.get("go_license_cgo")
+        if go_license_cgo is not None and not isinstance(go_license_cgo, bool):
+            raise ValueError(f"{identifier} go_license_cgo must be a boolean")
+        if (
+            require_complete_notices
+            and component.get("release")
+            and component.get("install") == "binary"
+            and (
+                component.get("language") == "go"
+                or "go" in component.get("compile_languages", [])
+            )
+            and not go_license_packages
+        ):
+            raise ValueError(f"{identifier} must declare go_license_packages for bundled Go code")
+        node_license_package_dir = component.get("node_license_package_dir")
+        if node_license_package_dir is not None and (
+            not isinstance(node_license_package_dir, str)
+            or not node_license_package_dir
+            or Path(node_license_package_dir).is_absolute()
+            or ".." in Path(node_license_package_dir).parts
+        ):
+            raise ValueError(f"{identifier} node_license_package_dir must be a safe relative path")
+        runtime_assets = component.get("runtime_assets")
+        if runtime_assets is not None:
+            if not isinstance(runtime_assets, list) or not all(isinstance(item, dict) for item in runtime_assets):
+                raise ValueError(f"{identifier} runtime_assets must be a list of asset mappings")
+            if runtime_assets and not (component.get("release") and component.get("install") == "binary"):
+                raise ValueError(f"{identifier} runtime_assets require an installable binary release")
+            runtime_install_paths: set[str] = set()
+            runtime_env_names: set[str] = set()
+            for asset in runtime_assets:
+                for key in ("source", "install"):
+                    value = asset.get(key)
+                    if (
+                        not isinstance(value, str)
+                        or not value
+                        or Path(value).is_absolute()
+                        or ".." in Path(value).parts
+                    ):
+                        raise ValueError(f"{identifier} runtime asset {key} must be a safe relative path")
+                source_placeholders = re.findall(r"\{([^{}]+)\}", asset["source"])
+                if any(name not in {"app", "superbuild", "cargo", "build"} for name in source_placeholders):
+                    raise ValueError(f"{identifier} runtime asset source has an unknown build path")
+                if "archive" in asset and not isinstance(asset["archive"], bool):
+                    raise ValueError(f"{identifier} runtime asset archive must be a boolean")
+                if asset.get("archive") and not asset.get("env"):
+                    raise ValueError(f"{identifier} runtime archive needs an environment variable")
+                install_path = Path(asset["install"]).as_posix()
+                if install_path in runtime_install_paths:
+                    raise ValueError(f"{identifier} has duplicate runtime asset install path {install_path!r}")
+                runtime_install_paths.add(install_path)
+                env_name = asset.get("env")
+                if env_name is not None and (
+                    not isinstance(env_name, str)
+                    or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", env_name)
+                ):
+                    raise ValueError(f"{identifier} runtime asset env must be an environment variable name")
+                if env_name is not None and env_name in runtime_env_names:
+                    raise ValueError(f"{identifier} has duplicate runtime asset environment variable {env_name!r}")
+                if env_name is not None:
+                    runtime_env_names.add(env_name)
+        if component.get("install") == "binary" and not (
+            component.get("release") and (component.get("artifact") or component.get("artifacts"))
+        ):
+            raise ValueError(f"{identifier} binary installer needs release artifacts")
+        run_artifact = component.get("run_artifact")
+        if run_artifact is not None:
+            if not isinstance(run_artifact, str) or not run_artifact:
+                raise ValueError(f"{identifier} run_artifact must be a non-empty artifact name")
+            artifact_values = component.get("artifacts") or [component.get("artifact")]
+            artifact_names = {Path(value).name for value in artifact_values if value}
+            if run_artifact not in artifact_names:
+                raise ValueError(f"{identifier} run_artifact must match one of its artifact names")
+            if component.get("install") != "binary":
+                raise ValueError(f"{identifier} run_artifact requires install='binary'")
+        by_id[identifier] = component
+
+    for identifier, component in by_id.items():
+        install_requires = component.get("install_requires", [])
+        if not isinstance(install_requires, list) or not all(
+            isinstance(dependency, str) for dependency in install_requires
+        ):
+            raise ValueError(f"{identifier} install_requires must be a list of component ids")
+        for dependency in component["depends_on"]:
+            if dependency not in by_id:
+                raise ValueError(f"{identifier} depends on unknown component {dependency}")
+        for dependency in install_requires:
+            if dependency not in by_id:
+                raise ValueError(f"{identifier} installs unknown component {dependency}")
+            required = by_id[dependency]
+            if not required.get("release") or required.get("install") != "binary":
+                raise ValueError(f"{identifier} install dependency {dependency} is not an installable binary")
+
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def visit(identifier: str) -> None:
+        if identifier in visiting:
+            raise ValueError(f"dependency cycle includes {identifier}")
+        if identifier in visited:
+            return
+        visiting.add(identifier)
+        for dependency in by_id[identifier]["depends_on"]:
+            visit(dependency)
+        visiting.remove(identifier)
+        visited.add(identifier)
+
+    for identifier in by_id:
+        visit(identifier)
+
+    visiting.clear()
+    visited.clear()
+
+    def visit_install(identifier: str) -> None:
+        if identifier in visiting:
+            raise ValueError(f"install dependency cycle includes {identifier}")
+        if identifier in visited:
+            return
+        visiting.add(identifier)
+        for dependency in by_id[identifier].get("install_requires", []):
+            visit_install(dependency)
+        visiting.remove(identifier)
+        visited.add(identifier)
+
+    for identifier in by_id:
+        visit_install(identifier)
+
+
+def binary_install_order(identifier: str, manifest: dict[str, Any]) -> list[str]:
+    """Return the explicitly required executable components in install order."""
+    validate_manifest(manifest)
+    components = _index(manifest)
+    try:
+        component = components[identifier]
+    except KeyError as error:
+        raise ValueError(f"unknown component {identifier!r}") from error
+    if not component.get("release") or component.get("install") != "binary":
+        raise ValueError(f"{identifier} has no binary installer; use its app-specific installation steps")
+
+    order: list[str] = []
+    visited: set[str] = set()
+
+    def add_dependencies_first(current: str) -> None:
+        if current in visited:
+            return
+        visited.add(current)
+        for dependency in components[current].get("install_requires", []):
+            add_dependencies_first(dependency)
+        order.append(current)
+
+    add_dependencies_first(identifier)
+    return order
+
+
+def version_sequence(version: str) -> int:
+    match = VERSION_RE.fullmatch(version)
+    if not match:
+        raise ValueError(f"invalid app version {version!r}; expected v0.0.N")
+    return int(match.group(1))
+
+
+def _index(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {component["id"]: component for component in manifest["components"]}
+
+
+def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str, Any]:
+    """Select version-changed components and all their reverse dependents."""
+    validate_manifest(head)
+    if base is not None:
+        # Older commits predate dependency-license graph fields. Those fields
+        # affect artifact staging for the head, not version comparisons against
+        # a historical base manifest.
+        validate_manifest(base, require_complete_notices=False)
+    before = _index(base) if base is not None else {}
+    after = _index(head)
+    roots: set[str] = set()
+
+    for identifier, component in after.items():
+        old = before.get(identifier)
+        if old is None:
+            roots.add(identifier)
+            continue
+        old_number = version_sequence(old["version"])
+        new_number = version_sequence(component["version"])
+        if new_number < old_number:
+            raise ValueError(f"{identifier} version must increase, not decrease")
+        if new_number != old_number:
+            roots.add(identifier)
+
+    affected = reverse_dependents(after, roots)
+    missing_bumps = sorted(
+        identifier for identifier in affected - roots if after[identifier]["release"]
+    )
+    if missing_bumps:
+        raise ValueError(
+            "release dependents need a version bump: " + ", ".join(missing_bumps)
+            + "; use make version APP=<component> to apply the cascade"
+        )
+
+    ordered: list[str] = []
+    visited: set[str] = set()
+
+    def add_dependencies_first(identifier: str) -> None:
+        if identifier in visited:
+            return
+        visited.add(identifier)
+        for dependency in after[identifier]["depends_on"]:
+            if dependency in affected:
+                add_dependencies_first(dependency)
+        ordered.append(identifier)
+
+    for identifier in sorted(affected):
+        add_dependencies_first(identifier)
+
+    build_components = [identifier for identifier in ordered if after[identifier]["release"]]
+    test_components = [identifier for identifier in ordered if after[identifier].get("test_target")]
+    return {
+        "changed_components": sorted(roots),
+        "affected_components": ordered,
+        "build_components": build_components,
+        "test_components": test_components,
+        "versions": {identifier: after[identifier]["version"] for identifier in build_components},
+        "tags": {
+            identifier: head["tag_format"].format(
+                component=identifier,
+                version=after[identifier]["version"],
+                sequence=after[identifier]["version"].removeprefix("v0.0."),
+            )
+            for identifier in build_components
+        },
+    }
+
+
+def reverse_dependents(components: dict[str, dict[str, Any]], roots: set[str]) -> set[str]:
+    affected = set(roots)
+    while True:
+        dependents = {
+            name for name, component in components.items()
+            if name not in affected and affected.intersection(component["depends_on"])
+        }
+        if not dependents:
+            return affected
+        affected.update(dependents)
+
+
+def cascade_version_bump(
+    manifest: dict[str, Any], identifier: str, new_version: str | None = None
+) -> tuple[dict[str, Any], list[str]]:
+    """Bump the changed component and release versions of its dependents."""
+    validate_manifest(manifest)
+    components = copy.deepcopy(_index(manifest))
+    if identifier not in components:
+        raise ValueError(f"unknown component {identifier!r}")
+    old_number = version_sequence(components[identifier]["version"])
+    if new_version is None:
+        new_version = f"v0.0.{old_number + 1}"
+    if version_sequence(new_version) <= old_number:
+        raise ValueError(f"{identifier} version must increase beyond {components[identifier]['version']}")
+
+    changed = {identifier}
+    affected = reverse_dependents(components, changed)
+
+    components[identifier]["version"] = new_version
+    for dependent in sorted(affected - {identifier}):
+        component = components[dependent]
+        if not component["release"]:
+            continue
+        next_number = version_sequence(component["version"]) + 1
+        component["version"] = f"v0.0.{next_number}"
+        changed.add(dependent)
+
+    result = copy.deepcopy(manifest)
+    for component in result["components"]:
+        component["version"] = components[component["id"]]["version"]
+    return result, sorted(changed)
+
+
+def _read_manifest_at(revision: str) -> dict[str, Any]:
+    relative = MANIFEST_PATH.relative_to(REPO_ROOT).as_posix()
+    result = subprocess.run(
+        ["git", "show", f"{revision}:{relative}"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    manifest = json.loads(result.stdout)
+    validate_manifest(manifest, require_complete_notices=False)
+    return manifest
+
+
+def _current_version_file(component: dict[str, Any]) -> str | None:
+    version_file = component.get("version_file")
+    if not version_file:
+        return None
+    path = APPS_ROOT / version_file
+    value = path.read_text(encoding="utf-8").strip()
+    expected = version_file_value(component)
+    if value != expected:
+        raise ValueError(
+            f"{version_file} has {value!r}, but the release manifest expects {expected!r} "
+            f"for {component['version']!r}"
+        )
+    return value
+
+
+def version_file_value(component: dict[str, Any]) -> str:
+    """Map the release version to the owning project's version format."""
+    if component.get("version_file_format") == "semver-patch":
+        return f"0.0.{version_sequence(component['version'])}"
+    return component["version"].removeprefix("v")
+
+
+def _load_revision_manifest(revision: str) -> dict[str, Any] | None:
+    if revision == "INITIAL":
+        return None
+    if revision in {"WORKTREE", "worktree"}:
+        manifest = load_manifest()
+        for component in manifest["components"]:
+            _current_version_file(component)
+        return manifest
+    commit = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{revision}^{{commit}}"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    relative_manifest = MANIFEST_PATH.relative_to(REPO_ROOT).as_posix()
+    has_manifest = subprocess.run(
+        ["git", "cat-file", "-e", f"{commit}:{relative_manifest}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if has_manifest.returncode != 0:
+        # A first migration push can target a repository with existing history
+        # but no app manifest. Treat that base like INITIAL so the first release
+        # builds the complete inventory once.
+        return None
+
+    manifest = _read_manifest_at(commit)
+    for component in manifest["components"]:
+        version_file = component.get("version_file")
+        if not version_file:
+            continue
+        relative = (APPS_ROOT / version_file).relative_to(REPO_ROOT).as_posix()
+        result = subprocess.run(
+            ["git", "show", f"{revision}:{relative}"],
+            cwd=REPO_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        value = result.stdout.strip()
+        expected = version_file_value(component)
+        if value != expected:
+            raise ValueError(f"{revision}:{relative} disagrees with the manifest version")
+    return manifest
+
+
+def _cpu_environment(cpu: str, component: dict[str, Any], manifest: dict[str, Any]) -> dict[str, str]:
+    try:
+        target = manifest["cpu_targets"][cpu]
+    except KeyError as error:
+        raise ValueError(f"unknown CPU target {cpu!r}; choose from {', '.join(manifest['cpu_targets'])}") from error
+
+    env = os.environ.copy()
+    languages = component.get("compile_languages", [component["language"]])
+    if "cpp" in languages:
+        arch = target["cxx"]
+        flag = "-march=native" if arch == "native" else f"-march={arch}"
+        env["CFLAGS"] = " ".join(filter(None, [env.get("CFLAGS", ""), flag]))
+        env["CXXFLAGS"] = " ".join(filter(None, [env.get("CXXFLAGS", ""), flag]))
+    if "rust" in languages:
+        arch = target["rust"]
+        flag = f"-C target-cpu={arch}"
+        env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS", ""), flag]))
+        # RUSTFLAGS otherwise applies to host build scripts and proc macros,
+        # too. Those binaries execute on the generic CI runner, so compiling
+        # them for a release CPU can make Cargo itself crash with SIGILL.
+        # Selecting the host triple keeps the optimization on target crates.
+        env["CARGO_BUILD_TARGET"] = CARGO_TARGET_TRIPLE
+    if "go" in languages:
+        env["GOAMD64"] = target["goamd64"]
+    env["CMAKE_BUILD_TYPE"] = "Release"
+    return env
+
+
+def _build_root(cpu: str) -> Path:
+    configured = os.environ.get("APPS_BUILD_ROOT") or os.environ.get("RAM_BUILD_ROOT")
+    if configured:
+        base = Path(configured).expanduser()
+    elif os.environ.get("CI"):
+        base = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "dotfiles-apps-build"
+    else:
+        base = Path(tempfile.gettempdir()) / f"ram-build-{os.getuid()}-dotfiles"
+    return base / cpu
+
+
+def _artifacts_root() -> Path:
+    configured = os.environ.get("APP_ARTIFACTS_ROOT")
+    if configured:
+        return Path(configured).expanduser()
+    return APPS_ROOT / ".build" / "artifacts"
+
+
+def _make_arguments(
+    component: dict[str, Any], cpu: str, build_root: Path, *, testing: bool = False
+) -> list[str]:
+    arguments = ["CMAKE_BUILD_TYPE=Release"]
+    language = component["language"]
+    if language == "cpp" or "cpp" in component.get("compile_languages", []):
+        arguments.append(f"SUPERBUILD_DIR={build_root / 'cmake'}")
+    if language == "rust" or "rust" in component.get("compile_languages", []):
+        arguments.append(f"CARGO_TARGET_DIR={build_root / 'cargo' / component['id']}")
+    if language == "rust":
+        if component["id"] == "style-debugger-rust":
+            arguments.append(f"COMMON_UI_NATIVE_BUILD={build_root / 'common-ui-native'}")
+    if component["id"] == "common-qt-qml":
+        arguments.append(f"NATIVE_BUILD_DIR={build_root / 'common-qt-qml'}")
+    if component["id"] in {"common-qt-qml", "style-debugger-rust"}:
+        arguments.append(f"NATIVE_BUILD_TESTING={'ON' if testing else 'OFF'}")
+    if testing and component["id"] == "musicplayer":
+        arguments.append(f"QML_NATIVE_IMPORT_DIR={build_root / 'common-qt-qml'}")
+    if component.get("build_dir"):
+        arguments.append(f"BUILD_DIR={build_root / component['build_dir']}")
+    return arguments
+
+
+def staged_artifact_name(identifier: str, cpu: str, source: Path) -> str:
+    return f"{identifier}-{cpu}-{source.name}"
+
+
+def runtime_asset_name(identifier: str, cpu: str, asset: dict[str, str]) -> str:
+    if asset.get("archive"):
+        asset_path = Path(asset["source"]).name
+    else:
+        asset_path = Path(asset["install"]).as_posix().replace("/", "-")
+    return f"{identifier}-{cpu}-runtime-{asset_path}"
+
+
+def read_runtime_archive(source: Path) -> list[tuple[Path, bytes]]:
+    """Read and validate a runtime zip without writing any files."""
+    entries: list[tuple[Path, bytes]] = []
+    seen: set[Path] = set()
+    with zipfile.ZipFile(source) as archive:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            raw_parts = info.filename.split("/")
+            mode = (info.external_attr >> 16) & 0xFFFF
+            if (
+                info.filename.startswith("/")
+                or "\\" in info.filename
+                or ":" in raw_parts[0]
+                or any(part in {"", ".", ".."} for part in raw_parts)
+                or stat.S_ISLNK(mode)
+            ):
+                raise ValueError(f"runtime archive contains an unsafe entry: {info.filename!r}")
+            relative = Path(*PurePosixPath(info.filename).parts)
+            if relative in seen:
+                raise ValueError(f"runtime archive repeats an entry: {info.filename!r}")
+            seen.add(relative)
+            entries.append((relative, archive.read(info)))
+    if not entries:
+        raise ValueError(f"runtime archive is empty: {source}")
+    return entries
+
+
+def extract_runtime_archive(source: Path, destination: Path) -> None:
+    """Extract validated runtime files into an app-owned directory."""
+    for relative, content in read_runtime_archive(source):
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        target.chmod(0o644)
+
+
+def runtime_run_plan(identifier: str, manifest: dict[str, Any]) -> tuple[list[str], str]:
+    """Return the build order and executable name for a runnable binary app."""
+    order = binary_install_order(identifier, manifest)
+    component = _index(manifest)[identifier]
+    artifacts = component.get("artifacts") or [component.get("artifact")]
+    artifact_names = [Path(value).name for value in artifacts if value]
+    selected = component.get("run_artifact")
+    if selected is None:
+        if len(artifact_names) != 1:
+            raise ValueError(
+                f"{identifier} has {len(artifact_names)} executable artifacts; "
+                "set run_artifact in the release manifest"
+            )
+        selected = artifact_names[0]
+    return order, selected
+
+
+def component_license_inputs(identifier: str, manifest: dict[str, Any]) -> list[tuple[str, str]]:
+    """List the declared license texts for an app and its transitive dependencies."""
+    validate_manifest(manifest)
+    components = _index(manifest)
+    if identifier not in components:
+        raise ValueError(f"unknown component {identifier!r}")
+    order: list[str] = []
+    visited: set[str] = set()
+
+    def add_dependencies_first(current: str) -> None:
+        if current in visited:
+            return
+        visited.add(current)
+        for dependency in components[current]["depends_on"]:
+            add_dependencies_first(dependency)
+        order.append(current)
+
+    add_dependencies_first(identifier)
+    inputs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for component_id in order:
+        for license_file in components[component_id].get("license_files", []):
+            if license_file not in seen:
+                seen.add(license_file)
+                inputs.append((component_id, license_file))
+    return inputs
+
+
+def stage_component_licenses(
+    identifier: str, cpu: str, manifest: dict[str, Any], staged_directory: Path
+) -> list[Path]:
+    """Copy component and dependency license texts beside staged release assets."""
+    staged: list[Path] = []
+    for owner, relative in component_license_inputs(identifier, manifest):
+        source = APPS_ROOT / relative
+        if not source.is_file():
+            raise FileNotFoundError(f"missing declared license text for {owner}: {source}")
+        relative_slug = Path(relative).as_posix().replace("/", "-")
+        destination = staged_directory / f"{identifier}-{cpu}-license-{owner}-{relative_slug}"
+        shutil.copy2(source, destination)
+        staged.append(destination)
+    return staged
+
+
+def stage_rust_license_notices(
+    identifier: str,
+    cpu: str,
+    component: dict[str, Any],
+    staged_directory: Path,
+) -> list[Path]:
+    """Generate and stage full dependency notices for bundled Rust crates."""
+    staged: list[Path] = []
+    generator = APPS_ROOT / "scripts" / "license-notices-rust.py"
+    for relative_manifest in component.get("rust_license_manifests", []):
+        manifest_path = APPS_ROOT / relative_manifest
+        if not manifest_path.is_file():
+            raise FileNotFoundError(f"missing Rust license manifest for {identifier}: {manifest_path}")
+        crate_name = manifest_path.parent.name
+        destination = staged_directory / (
+            f"{identifier}-{cpu}-license-third-party-rust-{crate_name}.html"
+        )
+        subprocess.run(
+            [
+                sys.executable,
+                str(generator),
+                "--component",
+                identifier,
+                "--manifest-path",
+                str(manifest_path),
+                "--output",
+                str(destination),
+            ],
+            cwd=APPS_ROOT,
+            check=True,
+        )
+        if not destination.is_file():
+            raise FileNotFoundError(f"Rust license generator produced no notice for {identifier}: {destination}")
+        staged.append(destination)
+    return staged
+
+
+def stage_go_license_notices(
+    identifier: str,
+    cpu: str,
+    component: dict[str, Any],
+    staged_directory: Path,
+) -> list[Path]:
+    """Generate and stage the selected binary's Go dependency license notice."""
+    packages = component.get("go_license_packages", [])
+    if not packages:
+        return []
+    module_dir = (APPS_ROOT / component["path"]).resolve()
+    if not module_dir.is_relative_to(APPS_ROOT.resolve()):
+        raise ValueError(f"Go license module for {identifier} escapes the apps root")
+    destination = staged_directory / f"{identifier}-{cpu}-license-third-party-go.html"
+    command = [
+        sys.executable,
+        str(APPS_ROOT / "scripts" / "license-notices-go.py"),
+        "--component",
+        identifier,
+        "--module-dir",
+        str(module_dir),
+        "--output",
+        str(destination),
+        "--goos",
+        "linux",
+        "--goarch",
+        "amd64",
+        "--first-party-license",
+        str(APPS_ROOT / "LICENSES" / "Apache-2.0.txt"),
+    ]
+    for package in packages:
+        command.extend(("--package", package))
+    for tag in component.get("go_license_tags", []):
+        command.extend(("--tag", tag))
+    cgo = component.get("go_license_cgo")
+    if cgo is not None:
+        command.extend(("--cgo", "enabled" if cgo else "disabled"))
+    subprocess.run(command, cwd=APPS_ROOT, check=True)
+    if not destination.is_file():
+        raise FileNotFoundError(f"Go license generator produced no notice for {identifier}: {destination}")
+    return [destination]
+
+
+def stage_node_license_notices(
+    identifier: str,
+    cpu: str,
+    component: dict[str, Any],
+    staged_directory: Path,
+) -> list[Path]:
+    """Generate and stage the pnpm production dependency license notice."""
+    package_dir_relative = component.get("node_license_package_dir")
+    if package_dir_relative is None:
+        return []
+    package_dir = (APPS_ROOT / component["path"] / package_dir_relative).resolve()
+    if not package_dir.is_relative_to(APPS_ROOT.resolve()):
+        raise ValueError(f"Node license package for {identifier} escapes the apps root")
+    destination = staged_directory / f"{identifier}-{cpu}-license-third-party-node.html"
+    subprocess.run(
+        [
+            sys.executable,
+            str(APPS_ROOT / "scripts" / "license-notices-node.py"),
+            "--component",
+            identifier,
+            "--package-dir",
+            str(package_dir),
+            "--output",
+            str(destination),
+        ],
+        cwd=APPS_ROOT,
+        check=True,
+    )
+    if not destination.is_file():
+        raise FileNotFoundError(f"Node license generator produced no notice for {identifier}: {destination}")
+    return [destination]
+
+
+def stage_runtime_assets(
+    identifier: str,
+    cpu: str,
+    component: dict[str, Any],
+    staged_directory: Path,
+    source_roots: dict[str, Path],
+) -> list[Path]:
+    """Stage non-executable runtime files named in a component's manifest."""
+    staged: list[Path] = []
+    apps_root = APPS_ROOT.resolve()
+    for asset in component.get("runtime_assets", []):
+        expanded = asset["source"]
+        for name, root in source_roots.items():
+            expanded = expanded.replace(f"{{{name}}}", str(root))
+        source = Path(expanded)
+        if not source.is_absolute():
+            source = APPS_ROOT / component["path"] / source
+        if (
+            not source.is_file()
+            or not (
+                source.resolve().is_relative_to(apps_root)
+                or any(source.resolve().is_relative_to(root.resolve()) for root in source_roots.values())
+            )
+        ):
+            raise FileNotFoundError(f"missing runtime asset for {identifier}: {source}")
+        destination = staged_directory / runtime_asset_name(identifier, cpu, asset)
+        shutil.copy2(source, destination)
+        staged.append(destination)
+    return staged
+
+
+def build_component(
+    identifier: str,
+    cpu: str,
+    manifest: dict[str, Any],
+    *,
+    include_dependency_notices: bool = False,
+) -> list[Path]:
+    components = _index(manifest)
+    try:
+        component = components[identifier]
+    except KeyError as error:
+        raise ValueError(f"unknown component {identifier!r}") from error
+    if not component.get("target"):
+        raise ValueError(f"{identifier} is a shared contract with no standalone build target")
+    _current_version_file(component)
+    if cpu not in manifest["cpu_targets"]:
+        raise ValueError(f"unknown CPU target {cpu!r}; choose from {', '.join(manifest['cpu_targets'])}")
+
+    app_dir = APPS_ROOT / component["path"]
+    language = component["language"]
+    env = _cpu_environment(cpu, component, manifest)
+    build_root = _build_root(cpu)
+    superbuild = build_root / "cmake"
+    cargo = build_root / "cargo" / identifier
+    cargo_artifacts = cargo / env["CARGO_BUILD_TARGET"] if env.get("CARGO_BUILD_TARGET") else cargo
+    target = component["target"]
+
+    if language == "javascript":
+        if identifier != "userscripts":
+            raise ValueError(f"no standalone build adapter for {identifier}")
+        subprocess.run(
+            [
+                "make",
+                "-C",
+                str(APPS_ROOT / "watchlistd"),
+                "generate-watchlist-userscript-api",
+                f"USERSCRIPT_API_OUTPUT={APPS_ROOT / 'userscripts/libs/watchlist-api.js'}",
+            ],
+            cwd=REPO_ROOT,
+            env=env,
+            check=True,
+        )
+        command = ["node", str(app_dir / "build.mjs")]
+        env["WATCHLIST_OPENAPI_SPEC"] = str(APPS_ROOT / "watchlistd/openapi.yaml")
+        artifact_values = component.get("artifacts", [])
+        artifact_root = app_dir / "dist"
+        subprocess.run(command, cwd=REPO_ROOT, env=env, check=True)
+    else:
+        command = ["make", "-C", str(app_dir), target]
+        subprocess.run(
+            command + _make_arguments(component, cpu, build_root),
+            cwd=REPO_ROOT,
+            env=env,
+            check=True,
+        )
+        artifact_values = component.get("artifacts") or [component.get("artifact")]
+        artifact_root = None
+    artifact_values = [value for value in artifact_values if value]
+
+    staged_directory = _artifacts_root() / cpu / identifier
+    staged: list[Path] = []
+    if artifact_values:
+        staged_directory.mkdir(parents=True, exist_ok=True)
+    for artifact in artifact_values:
+        if not artifact:
+            continue
+        candidates = {
+            "app": app_dir,
+            "superbuild": superbuild,
+            "cargo": cargo_artifacts,
+            "build": build_root / component.get("build_dir", identifier),
+        }
+        expanded = artifact
+        for key, value in candidates.items():
+            expanded = expanded.replace(f"{{{key}}}", str(value))
+        source = Path(expanded)
+        if not source.is_absolute():
+            source = (artifact_root or REPO_ROOT) / source
+        if not source.is_file():
+            raise FileNotFoundError(f"expected build artifact for {identifier}: {source}")
+        destination = staged_directory / staged_artifact_name(identifier, cpu, source)
+        shutil.copy2(source, destination)
+        staged.append(destination)
+
+    if artifact_values:
+        staged.extend(stage_component_licenses(identifier, cpu, manifest, staged_directory))
+        if include_dependency_notices:
+            staged.extend(stage_rust_license_notices(identifier, cpu, component, staged_directory))
+            staged.extend(stage_go_license_notices(identifier, cpu, component, staged_directory))
+            staged.extend(stage_node_license_notices(identifier, cpu, component, staged_directory))
+        staged.extend(stage_runtime_assets(identifier, cpu, component, staged_directory, candidates))
+
+    print(f"Built {identifier} {component['version']} for {cpu}:")
+    for path in staged:
+        print(f"  {path}")
+    if not staged:
+        print("  no standalone binary artifact")
+    return staged
+
+
+def run_component(
+    identifier: str,
+    cpu: str,
+    manifest: dict[str, Any],
+    app_args: list[str],
+    app_cwd: Path | None = None,
+) -> int:
+    """Build a runnable binary app and its declared runtime binaries, then launch it."""
+    order, executable_name = runtime_run_plan(identifier, manifest)
+    built: dict[str, list[Path]] = {}
+    for component_id in order:
+        built[component_id] = build_component(component_id, cpu, manifest)
+
+    component = _index(manifest)[identifier]
+    executable = next(
+        (path for path in built[identifier] if path.name.endswith(f"-{executable_name}")),
+        None,
+    )
+    if executable is None:
+        raise FileNotFoundError(
+            f"{identifier} build did not stage its selected executable {executable_name!r}"
+        )
+
+    env = _cpu_environment(cpu, component, manifest)
+    runtime_bins = [str(path.parent) for component_id in order for path in built[component_id]]
+    env["PATH"] = os.pathsep.join(dict.fromkeys([*runtime_bins, env.get("PATH", os.defpath)]))
+    arguments = [str(executable), *app_args]
+    print(f"Running {identifier} ({cpu}) from {executable}")
+    with ExitStack() as stack:
+        for asset in component.get("runtime_assets", []):
+            env_name = asset.get("env")
+            if not env_name or env_name in env:
+                continue
+            asset_name = runtime_asset_name(identifier, cpu, asset)
+            staged_asset = next((path for path in built[identifier] if path.name == asset_name), None)
+            if staged_asset is None:
+                raise FileNotFoundError(f"{identifier} build did not stage runtime asset {asset_name!r}")
+            if asset.get("archive"):
+                runtime_directory = Path(
+                    stack.enter_context(tempfile.TemporaryDirectory(prefix=f"{identifier}-runtime-"))
+                )
+                extract_runtime_archive(staged_asset, runtime_directory)
+                env[env_name] = str(runtime_directory)
+            else:
+                env[env_name] = str(staged_asset)
+        return subprocess.run(
+            arguments, cwd=app_cwd or Path.cwd(), env=env, check=False
+        ).returncode
+
+
+def test_component(identifier: str, cpu: str, manifest: dict[str, Any]) -> None:
+    components = _index(manifest)
+    try:
+        component = components[identifier]
+    except KeyError as error:
+        raise ValueError(f"unknown component {identifier!r}") from error
+    if not component.get("test_target"):
+        raise ValueError(f"{identifier} has no test target in the release manifest")
+    app_dir = APPS_ROOT / component["path"]
+    env = _cpu_environment(cpu, component, manifest)
+    build_root = _build_root(cpu)
+    if component["language"] == "javascript":
+        tests = sorted(str(path) for path in (app_dir / "tests").glob("*.test.mjs"))
+        if not tests:
+            raise ValueError(f"{identifier} has no Node test files")
+        env["WATCHLIST_OPENAPI_SPEC"] = str(APPS_ROOT / "watchlistd/openapi.yaml")
+        subprocess.run(["node", "--test", *tests], cwd=REPO_ROOT, env=env, check=True)
+        return
+    command = ["make", "-C", str(app_dir), component["test_target"]]
+    subprocess.run(
+        command + _make_arguments(component, cpu, build_root, testing=True),
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+    )
+
+
+def _write_version(identifier: str, new_version: str | None) -> None:
+    manifest = load_manifest()
+    updated, changed = cascade_version_bump(manifest, identifier, new_version)
+    updated_components = _index(updated)
+    if "common-qt" in changed:
+        subprocess.run(
+            [sys.executable, str(APPS_ROOT / "libs/common-qt/scripts/check_version.py"),
+             "--set", version_file_value(updated_components["common-qt"])],
+            check=True,
+        )
+    for name in changed:
+        version_file = updated_components[name].get("version_file")
+        if version_file and name != "common-qt":
+            (APPS_ROOT / version_file).write_text(
+                version_file_value(updated_components[name]) + "\n",
+                encoding="utf-8",
+            )
+    MANIFEST_PATH.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+    print("Updated release versions: " + ", ".join(
+        f"{name}={updated_components[name]['version']}" for name in changed
+    ))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("list", help="list buildable release components")
+
+    plan_parser = subparsers.add_parser("plan", help="select version-changed components and dependents")
+    plan_parser.add_argument("--base", required=True, help="base Git ref")
+    plan_parser.add_argument("--head", default="WORKTREE", help="head Git ref or WORKTREE (default)")
+    plan_parser.add_argument("--format", choices=("text", "json"), default="text")
+
+    build_parser = subparsers.add_parser("build", help="build one component")
+    build_parser.add_argument("--app", required=True)
+    build_parser.add_argument("--cpu", default="native")
+
+    run_parser = subparsers.add_parser("run", help="build and run one executable app")
+    run_parser.add_argument("--app", required=True)
+    run_parser.add_argument("--cpu", default="native")
+    run_parser.add_argument("--cwd", type=Path, default=None)
+    run_parser.add_argument("app_args", nargs=argparse.REMAINDER)
+
+    selected_parser = subparsers.add_parser("build-selected", help="build components selected by a version diff")
+    selected_parser.add_argument("--base", required=True)
+    selected_parser.add_argument("--head", default="WORKTREE")
+    selected_parser.add_argument("--cpu", required=True)
+
+    test_parser = subparsers.add_parser("test", help="run one component's tests")
+    test_parser.add_argument("--app", required=True)
+    test_parser.add_argument("--cpu", default="native")
+
+    test_selected_parser = subparsers.add_parser("test-selected", help="test components selected by a version diff")
+    test_selected_parser.add_argument("--base", required=True)
+    test_selected_parser.add_argument("--head", default="WORKTREE")
+    test_selected_parser.add_argument("--cpu", required=True)
+
+    version_parser = subparsers.add_parser("set-version", help="advance an app release version")
+    version_parser.add_argument("--app", required=True)
+    version_parser.add_argument("--version", help="explicit v0.0.N (defaults to the next patch)")
+
+    args = parser.parse_args(argv)
+    try:
+        manifest = load_manifest()
+        if args.command == "list":
+            for component in manifest["components"]:
+                if component.get("target"):
+                    category = "release" if component["release"] else "build-only"
+                    print(f"{component['id']}\t{category}\t{component['version']}\t{component['language']}")
+            return 0
+        if args.command == "plan":
+            result = release_plan(_load_revision_manifest(args.base), _load_revision_manifest(args.head))
+            if args.format == "json":
+                print(json.dumps(result, indent=2))
+            else:
+                print("Version changes: " + (", ".join(result["changed_components"]) or "none"))
+                print("Build in dependency order: " + (", ".join(result["build_components"]) or "none"))
+                for identifier, tag in result["tags"].items():
+                    print(f"{identifier}: {tag}")
+            return 0
+        if args.command == "build":
+            build_component(args.app, args.cpu, manifest)
+            return 0
+        if args.command == "run":
+            app_args = args.app_args[1:] if args.app_args[:1] == ["--"] else args.app_args
+            return run_component(args.app, args.cpu, manifest, app_args, args.cwd)
+        if args.command == "build-selected":
+            result = release_plan(_load_revision_manifest(args.base), _load_revision_manifest(args.head))
+            for identifier in result["build_components"]:
+                build_component(identifier, args.cpu, manifest, include_dependency_notices=True)
+            return 0
+        if args.command == "test":
+            test_component(args.app, args.cpu, manifest)
+            return 0
+        if args.command == "test-selected":
+            result = release_plan(_load_revision_manifest(args.base), _load_revision_manifest(args.head))
+            for identifier in result["test_components"]:
+                test_component(identifier, args.cpu, manifest)
+            return 0
+        if args.command == "set-version":
+            _write_version(args.app, args.version)
+            return 0
+    except (OSError, ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+        print(f"app-build: {error}", file=sys.stderr)
+        return 2
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

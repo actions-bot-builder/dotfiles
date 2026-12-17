@@ -1,0 +1,51 @@
+[package]
+description = "Core search library for everything-search"
+edition.workspace = true
+license.workspace = true
+name = "everything-search-core"
+repository.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+name = "everything_search_core"
+
+[dependencies]
+ahash.workspace = true
+base64.workspace = true
+dirs.workspace = true
+glob.workspace = true
+libc.workspace = true
+memchr = "2"
+once_cell.workspace = true
+rayon.workspace = true
+regex.workspace = true
+rusqlite = {workspace = true, features = ["functions"]}
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+smol_str.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+filetime.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+tokio = {workspace = true, features = ["test-util"]}
+
+[[bench]]
+harness = false
+name = "ctime_walker"
+
+[[bench]]
+harness = false
+name = "matching"
+
+[[bench]]
+harness = false
+name = "hdd_index"

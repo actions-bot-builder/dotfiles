@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg height="48" viewBox="0 0 48 48" width="48" xmlns="http://www.w3.org/2000/svg">
+    <g stroke="#fcfcfc" stroke-width="4.5625">
+        <path d="m3.3527535 12.59375v-4.5625h29.6562495v4.5625" fill="none"/>
+        <path d="m19.321504 8.03125v31.9375"/>
+        <path d="m23.884003 39.96875h-9.124999"/>
+        <path d="m30.727753 26.28125v-2.28125h13.6875v2.28125"/>
+        <path d="m37.571502 24v15.96875"/>
+        <path d="m35.290253 39.96875h4.5625"/>
+    </g>
+</svg>

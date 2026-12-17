@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Everything Search
+Comment=Fast file search using a warm index and fd
+Exec=everything-search
+Type=Application
+Icon=everything-search
+Terminal=false
+Categories=Utility;FileTools;
+Keywords=search;find;files;everything;
+StartupWMClass=everything-search

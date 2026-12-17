@@ -1,0 +1,24 @@
+#!/bin/sh
+# Deterministic `gio` for tests: never touches the real trash. Paths listed in
+# ES_MOCK_GIO_FAIL are rejected with a message on stderr.
+[ "$1" = "trash" ] || {
+  echo "mock gio: unsupported command" >&2
+  exit 2
+}
+
+target="$2"
+
+case " ${ES_MOCK_GIO_FAIL:-} " in
+  *" $target "*)
+    echo "mock gio: cannot trash $target" >&2
+    exit 1
+    ;;
+esac
+
+if [ -n "${ES_MOCK_GIO_LOG:-}" ]; then
+  printf '%s\n' "$target" >>"$ES_MOCK_GIO_LOG"
+fi
+
+# Actually remove the file so the test can assert it is gone.
+rm -f -- "$target"
+exit 0

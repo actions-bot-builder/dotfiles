@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Media Server</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 12px;
+  font-family: -apple-system, Helvetica Neue, Arial, sans-serif;
+  background: #16161d;
+  color: #dcd7ba;
+  -webkit-text-size-adjust: 100%;
+}
+h1, h2 { margin: 0 0 10px 0; font-weight: 600; }
+h1 { font-size: 20px; }
+h2 { font-size: 16px; color: #c8c093; }
+.card {
+  background: #1f1f28;
+  border: 1px solid #363646;
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+.row { overflow: hidden; margin-bottom: 8px; }
+.btn {
+  display: inline-block;
+  background: #2a2a37;
+  color: #dcd7ba;
+  border: 1px solid #54546d;
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin: 0 6px 6px 0;
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-appearance: none;
+}
+.btn:active { background: #363646; }
+.btn-primary { background: #2d4f67; border-color: #7e9cd8; color: #ffffff; }
+.btn-active { background: #76946a; border-color: #98bb6c; color: #16161d; font-weight: 600; }
+.btn-danger { background: #43242b; border-color: #e82424; color: #ff9e9e; }
+.btn-small { padding: 7px 10px; font-size: 13px; }
+.btn[disabled] { opacity: 0.7; cursor: progress; }
+.spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.list-loading { padding: 10px 2px; }
+select, input[type="text"], input[type="range"] {
+  background: #16161d;
+  color: #dcd7ba;
+  border: 1px solid #54546d;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 15px;
+}
+input[type="text"] { width: 100%; margin-bottom: 8px; }
+select { max-width: 100%; margin: 0 6px 6px 0; }
+.list-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #252532;
+  color: #dcd7ba;
+  border: 1px solid #363646;
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 6px;
+  font-size: 15px;
+  word-wrap: break-word;
+  -webkit-appearance: none;
+}
+.list-item:active { background: #363646; }
+.list-item-seen {
+  background: #1a1a22;
+  color: #727169;
+  border-color: #282834;
+}
+.list-item-current {
+  background: #1b334b;
+  color: #7fb4ca;
+  border-color: #7e9cd8;
+  font-weight: 700;
+}
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #363646;
+  color: #c8c093;
+  margin-left: 6px;
+}
+.tag-seen {
+  background: #282834;
+  color: #727169;
+}
+.tag-current {
+  background: #2d4f67;
+  color: #a3d4f7;
+  font-weight: 700;
+}
+.recent-item {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  background: #252532;
+  color: #dcd7ba;
+  border: 1px solid #363646;
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  -webkit-appearance: none;
+}
+.recent-item:active { background: #363646; }
+.recent-item-disabled { opacity: 0.6; }
+.recent-thumb-cell {
+  display: table-cell;
+  width: 112px;
+  vertical-align: middle;
+}
+.recent-thumb-box {
+  width: 112px;
+  height: 63px;
+  background: #111118;
+  border: 1px solid #363646;
+  border-radius: 4px;
+  overflow: hidden;
+  text-align: center;
+  line-height: 63px;
+  color: #727169;
+  font-size: 12px;
+}
+.recent-thumb-img {
+  width: 112px;
+  height: 63px;
+  display: block;
+  object-fit: cover;
+}
+.recent-meta-cell {
+  display: table-cell;
+  vertical-align: middle;
+  padding-left: 10px;
+}
+.recent-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #dcd7ba;
+  margin-bottom: 4px;
+  word-wrap: break-word;
+}
+.recent-sub {
+  font-size: 13px;
+  color: #7fb4ca;
+  font-weight: 600;
+}
+.recent-date {
+  font-size: 12px;
+  color: #9cabca;
+  margin-top: 3px;
+}
+.muted { color: #9cabca; font-size: 13px; }
+.status-ok { color: #98bb6c; font-size: 14px; font-weight: 600; }
+.status-wait { color: #e6c384; font-size: 14px; font-weight: 600; }
+#playerWrap { display: none; }
+video {
+  width: 100%;
+  max-height: 62vh;
+  background: #000000;
+  border-radius: 6px;
+  display: block;
+  margin-bottom: 8px;
+}
+.seek-wrap { margin: 8px 0; }
+#seekBar { width: 100%; padding: 0; border: 0; }
+.ab-box {
+  background: #181820;
+  border: 1px solid #363646;
+  border-radius: 6px;
+  padding: 8px;
+  margin-top: 8px;
+}
+.ab-label {
+  display: inline-block;
+  min-width: 84px;
+  font-size: 14px;
+  color: #e6c384;
+  margin-right: 6px;
+}
+.error { color: #ff7a7a; font-size: 14px; margin: 6px 0; }
+</style>
+</head>
+<body>
+  <div class="row">
+    <h1 style="float:left;">Media Server</h1>
+    <div style="float:right;">
+      <button class="btn btn-small btn-primary" onclick="showRecent(this)">Last Seen</button>
+      <button class="btn btn-small" onclick="loadRoots(this)">Roots</button>
+    </div>
+  </div>
+
+  <div id="playerWrap" class="card">
+    <h2 id="nowPlaying">Loading...</h2>
+    <video id="player" controls="controls" playsinline="playsinline" webkit-playsinline="webkit-playsinline" preload="auto"></video>
+    <div id="statusLine" class="status-wait"></div>
+    <div id="errorLine" class="error"></div>
+
+    <div class="seek-wrap">
+      <div class="row">
+        <span id="timeReadout" class="muted">0:00 / 0:00</span>
+      </div>
+      <input id="seekBar" type="range" min="0" max="100" step="1" value="0">
+      <div style="margin-top:6px;">
+        <button class="btn btn-small" onclick="seekDelta(-5, this)">-5s</button>
+        <button class="btn btn-small" onclick="seekDelta(5, this)">+5s</button>
+        <button class="btn btn-small" onclick="seekZero(this)">0:00</button>
+        <button class="btn btn-small btn-danger" onclick="stopPlayback()">Close Video</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <select id="audioSelect" onchange="restartTracks()"></select>
+      <select id="subSelect" onchange="restartTracks()"></select>
+      <select id="qualitySelect" onchange="restartTracks()">
+        <option value="720" selected="selected">720p</option>
+        <option value="1080">1080p</option>
+      </select>
+    </div>
+
+    <div class="ab-box">
+      <div class="row">
+        <span class="ab-label" id="aLabel">A: --:--</span>
+        <button class="btn btn-small btn-primary" onclick="setPointA()">Set A</button>
+        <button class="btn btn-small" onclick="nudgeA(-0.5)">-0.5s</button>
+        <button class="btn btn-small" onclick="nudgeA(0.5)">+0.5s</button>
+      </div>
+      <div class="row">
+        <span class="ab-label" id="bLabel">B: --:--</span>
+        <button class="btn btn-small btn-primary" onclick="setPointB()">Set B</button>
+        <button class="btn btn-small" onclick="nudgeB(-0.5)">-0.5s</button>
+        <button class="btn btn-small" onclick="nudgeB(0.5)">+0.5s</button>
+      </div>
+      <div>
+        <button class="btn btn-small" id="loopBtn" onclick="toggleLoop()">A-B Loop: OFF</button>
+        <button class="btn btn-small" onclick="jumpToA(this)">Jump A</button>
+        <button class="btn btn-small btn-danger" onclick="clearAB()">Clear A-B</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="recentWrap" class="card" style="display:none;">
+    <div class="row">
+      <h2 style="float:left;margin:0;">Last Seen</h2>
+      <button class="btn btn-small" style="float:right;margin:0;" onclick="refreshRecent(this)">Refresh</button>
+    </div>
+    <div id="recentError" class="error"></div>
+    <div id="recentList"></div>
+  </div>
+
+  <div id="browserWrap" class="card">
+    <div id="breadcrumbs" class="row"></div>
+    <input id="filterInput" type="text" placeholder="Filter..." oninput="renderEntries()">
+    <div id="browserError" class="error"></div>
+    <div id="entriesList"></div>
+  </div>
+
+<script src="/player.js"></script>
+<script>
+(function() {
+  var currentRoot = null;
+  var currentPath = '';
+  var currentEntries = [];
+  var activeFile = null;
+  var activeProbe = null;
+  var currentSession = '';
+  var streamGeneration = 0;
+  var streamOffset = 0;
+  var totalDuration = 0;
+  var isDirect = false;
+  var modeLabel = '';
+  var seekingFromBar = false;
+  var loopA = null;
+  var loopB = null;
+  var loopOn = false;
+  var loopJumping = false;
+
+  var player = document.getElementById('player');
+  var hlsPlayer = null;
+  var lastHlsFatal = '';
+  var lastStreamRestartMs = 0;
+  var seekBar = document.getElementById('seekBar');
+  var statusLine = document.getElementById('statusLine');
+
+  function setStatus(msg, ok) {
+    statusLine.className = ok ? 'status-ok' : 'status-wait';
+    statusLine.innerText = msg || '';
+  }
+
+  function encodeRelPath(rel) {
+    if (!rel) {
+      return '';
+    }
+    var parts = rel.split('/');
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i]) {
+        out.push(encodeURIComponent(parts[i]));
+      }
+    }
+    return out.join('/');
+  }
+
+  function dirURL(rootIdx, rel) {
+    var encoded = encodeRelPath(rel);
+    return '/dir/' + encodeURIComponent(rootIdx) + (encoded ? ('/' + encoded) : '');
+  }
+
+  function watchURL(rootIdx, rel) {
+    return '/watch/' + encodeURIComponent(rootIdx) + '/' + encodeRelPath(rel);
+  }
+
+  function pushRoute(url, replace) {
+    if (!window.history || !window.history.pushState) {
+      return;
+    }
+    if (window.location.pathname === url) {
+      return;
+    }
+    if (replace && window.history.replaceState) {
+      window.history.replaceState(null, '', url);
+    } else {
+      window.history.pushState(null, '', url);
+    }
+  }
+
+  function parentRelPath(rel) {
+    if (!rel) {
+      return '';
+    }
+    var idx = rel.lastIndexOf('/');
+    if (idx <= 0) {
+      return '';
+    }
+    return rel.slice(0, idx);
+  }
+
+  function xhrJSON(method, url, cb, timeoutMs) {
+    var xhr = new XMLHttpRequest();
+    var settled = false;
+    function finish(err, data) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cb(err, data);
+    }
+    xhr.open(method, url, true);
+    // A stalled request used to leave the button spinning forever.
+    xhr.timeout = timeoutMs || 30000;
+    xhr.onreadystatechange = function() {
+      if (xhr.readyState !== 4) {
+        return;
+      }
+      var data = null;
+      if (xhr.responseText) {
+        try {
+          data = JSON.parse(xhr.responseText);
+        } catch (e) {}
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        finish(null, data);
+      } else {
+        var msg = (data && data.error) ? data.error : ('HTTP ' + xhr.status);
+        finish(msg, data);
+      }
+    };
+    xhr.ontimeout = function() {
+      finish('Request timed out', null);
+    };
+    xhr.onerror = function() {
+      finish('Network error', null);
+    };
+    xhr.send();
+  }
+
+  function formatTime(sec) {
+    if (sec === null || isNaN(sec) || sec < 0) {
+      return '--:--';
+    }
+    var whole = Math.floor(sec);
+    var h = Math.floor(whole / 3600);
+    var m = Math.floor((whole % 3600) / 60);
+    var s = whole % 60;
+    var mm = (h > 0 && m < 10) ? ('0' + m) : String(m);
+    var ss = (s < 10) ? ('0' + s) : String(s);
+    if (h > 0) {
+      return h + ':' + mm + ':' + ss;
+    }
+    return mm + ':' + ss;
+  }
+
+  function formatTimeTenth(sec) {
+    if (sec === null || isNaN(sec) || sec < 0) {
+      return '--:--';
+    }
+    var tenth = Math.floor((sec % 1) * 10);
+    return formatTime(sec) + '.' + tenth;
+  }
+
+  function currentAbsoluteTime() {
+    return streamOffset + (player.currentTime || 0);
+  }
+
+  function setError(id, msg) {
+    document.getElementById(id).innerText = msg || '';
+  }
+
+  // A click belongs to a <button>, a DOM event, or nothing at all (an internal
+  // navigation with no button behind it).
+  function btnFrom(arg) {
+    if (!arg) {
+      return null;
+    }
+    if (arg.nodeType === 1) {
+      return arg;
+    }
+    if (arg.currentTarget) {
+      return arg.currentTarget;
+    }
+    return null;
+  }
+
+  function isBusy(btn) {
+    return !!(btn && btn.dataset && btn.dataset.busy === '1');
+  }
+
+  // Swap a button's label for a spinner + label while its request runs. The
+  // original markup comes back in endBusy, so a list row keeps its tags.
+  function beginBusy(btn, label) {
+    if (!btn || isBusy(btn)) {
+      return null;
+    }
+    var state = { btn: btn, html: btn.innerHTML, disabled: btn.disabled };
+    btn.dataset.busy = '1';
+    btn.disabled = true;
+    while (btn.firstChild) {
+      btn.removeChild(btn.firstChild);
+    }
+    var icon = document.createElement('span');
+    icon.className = 'spinner';
+    btn.appendChild(icon);
+    btn.appendChild(document.createTextNode(label || 'Loading...'));
+    return state;
+  }
+
+  function endBusy(state) {
+    if (!state || !state.btn) {
+      return;
+    }
+    var btn = state.btn;
+    btn.disabled = !!state.disabled;
+    delete btn.dataset.busy;
+    btn.innerHTML = state.html;
+  }
+
+  // Page loads with no button behind them (deep link, back button) still need
+  // to say that something is happening.
+  function showListLoading(id, label) {
+    var list = document.getElementById(id);
+    if (!list) {
+      return;
+    }
+    list.innerHTML = '';
+    var box = document.createElement('div');
+    box.className = 'muted list-loading';
+    var icon = document.createElement('span');
+    icon.className = 'spinner';
+    box.appendChild(icon);
+    box.appendChild(document.createTextNode(label || 'Loading...'));
+    list.appendChild(box);
+  }
+
+  function tryPlay() {
+    try {
+      var p = player.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(function() {
+          if (player.paused && activeFile) {
+            setStatus('Ready — tap Play on video (' + modeLabel + ')', true);
+          }
+        });
+      }
+    } catch (e) {}
+  }
+
+  function formatShortDate(isoStr) {
+    if (!isoStr) {
+      return '';
+    }
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) {
+      return isoStr;
+    }
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var hh = d.getHours();
+    var mm = d.getMinutes();
+    return months[d.getMonth()] + ' ' + d.getDate() + ', ' +
+      (hh < 10 ? '0' + hh : String(hh)) + ':' + (mm < 10 ? '0' + mm : String(mm));
+  }
+
+  function fetchRecent(dedicated, btn) {
+    setError('recentError', '');
+    var busy = beginBusy(btn, 'Loading...');
+    if (dedicated) {
+      showListLoading('recentList', 'Loading last seen...');
+    }
+    xhrJSON('GET', '/api/watchlist/recent', function(err, data) {
+      endBusy(busy);
+      var wrap = document.getElementById('recentWrap');
+      var list = document.getElementById('recentList');
+      if (err) {
+        if (dedicated) {
+          wrap.style.display = 'block';
+          setError('recentError', err);
+          list.innerHTML = '';
+        } else {
+          wrap.style.display = 'none';
+        }
+        return;
+      }
+      var items = (data && data.items) ? data.items : [];
+      if (!dedicated && !items.length) {
+        wrap.style.display = 'none';
+        return;
+      }
+      wrap.style.display = 'block';
+      renderRecent(items, !!(data && data.available));
+    });
+  }
+
+  function renderRecent(items, available) {
+    var list = document.getElementById('recentList');
+    list.innerHTML = '';
+    if (!available) {
+      list.innerHTML = '<div class="muted">Watchlist service unavailable.</div>';
+      return;
+    }
+    if (!items.length) {
+      list.innerHTML = '<div class="muted">No recently watched shows yet.</div>';
+      return;
+    }
+    for (var i = 0; i < items.length; i++) {
+      (function(item) {
+        var btn = document.createElement('button');
+        btn.className = 'recent-item' + (item.playable ? '' : ' recent-item-disabled');
+
+        var thumbCell = document.createElement('span');
+        thumbCell.className = 'recent-thumb-cell';
+        var thumbBox = document.createElement('span');
+        thumbBox.className = 'recent-thumb-box';
+        if (item.playable && item.frame_url) {
+          var img = document.createElement('img');
+          img.className = 'recent-thumb-img';
+          img.alt = '';
+          img.src = item.frame_url;
+          img.onerror = function() {
+            thumbBox.innerHTML = 'No frame';
+          };
+          thumbBox.appendChild(img);
+        } else {
+          thumbBox.innerText = 'No frame';
+        }
+        thumbCell.appendChild(thumbBox);
+        btn.appendChild(thumbCell);
+
+        var metaCell = document.createElement('span');
+        metaCell.className = 'recent-meta-cell';
+
+        var titleDiv = document.createElement('div');
+        titleDiv.className = 'recent-title';
+        titleDiv.innerText = item.title || item.file_name || 'Unknown';
+        metaCell.appendChild(titleDiv);
+
+        var subParts = [];
+        if (item.episode_text) {
+          subParts.push(item.episode_text);
+        }
+        if (item.position && item.position > 0) {
+          subParts.push(formatTime(item.position));
+        }
+        if (!item.playable) {
+          subParts.push('Not in media roots');
+        }
+        var subDiv = document.createElement('div');
+        subDiv.className = 'recent-sub';
+        subDiv.innerText = subParts.join(' • ');
+        metaCell.appendChild(subDiv);
+
+        var dateParts = [];
+        var formattedDate = formatShortDate(item.watched_at);
+        if (formattedDate) {
+          dateParts.push(formattedDate);
+        }
+        if (item.file_name && item.file_name !== item.episode_text) {
+          dateParts.push(item.file_name);
+        }
+        if (dateParts.length) {
+          var dateDiv = document.createElement('div');
+          dateDiv.className = 'recent-date';
+          dateDiv.innerText = dateParts.join(' • ');
+          metaCell.appendChild(dateDiv);
+        }
+
+        btn.appendChild(metaCell);
+        btn.onclick = function() {
+          if (!item.playable) {
+            setError('recentError', 'File is not in any configured media folder.');
+            return;
+          }
+          setError('recentError', '');
+          document.getElementById('browserWrap').style.display = 'block';
+          document.getElementById('recentWrap').style.display = 'none';
+          // Only openFile owns the row's spinner: browse would have marked the
+          // same button busy and openFile would then refuse the click.
+          browse(item.root_index, parentRelPath(item.rel_path), true);
+          openFile(item.root_index, item.rel_path, item.file_name || item.title, false, item.position || 0, btn);
+        };
+        list.appendChild(btn);
+      })(items[i]);
+    }
+  }
+
+  window.showRecent = function(arg) {
+    var skipPush = arg === true;
+    if (!skipPush) {
+      pushRoute('/recent', false);
+    }
+    document.getElementById('browserWrap').style.display = 'none';
+    document.getElementById('recentWrap').style.display = 'block';
+    fetchRecent(true, btnFrom(arg));
+  };
+
+  window.refreshRecent = function(arg) {
+    fetchRecent(true, btnFrom(arg));
+  };
+
+  window.loadRoots = function(arg) {
+    var skipPush = arg === true;
+    var btn = btnFrom(arg);
+    if (isBusy(btn)) {
+      return;
+    }
+    var busy = beginBusy(btn, 'Loading...');
+    currentRoot = null;
+    currentPath = '';
+    setError('browserError', '');
+    document.getElementById('recentWrap').style.display = 'none';
+    document.getElementById('browserWrap').style.display = 'block';
+    showListLoading('entriesList', 'Loading folders...');
+    if (!skipPush) {
+      pushRoute('/', false);
+    }
+    xhrJSON('GET', '/api/roots', function(err, data) {
+      endBusy(busy);
+      if (err) {
+        setError('browserError', err);
+        document.getElementById('entriesList').innerHTML = '';
+        return;
+      }
+      renderRoots((data && data.roots) ? data.roots : []);
+    });
+  };
+
+  function renderRoots(roots) {
+    var crumbs = document.getElementById('breadcrumbs');
+    crumbs.innerHTML = '<strong>Folders</strong>';
+    var list = document.getElementById('entriesList');
+    list.innerHTML = '';
+    if (!roots.length) {
+      list.innerHTML = '<div class="muted">No folders available. Add folders from the tray menu.</div>';
+      return;
+    }
+    for (var i = 0; i < roots.length; i++) {
+      (function(root) {
+        var btn = document.createElement('button');
+        btn.className = 'list-item';
+        btn.appendChild(document.createTextNode(root.name + '  '));
+        var pathSpan = document.createElement('span');
+        pathSpan.className = 'muted';
+        pathSpan.innerText = root.path;
+        btn.appendChild(pathSpan);
+        if (root.extra) {
+          var tag = document.createElement('span');
+          tag.className = 'tag';
+          tag.innerText = 'extra';
+          btn.appendChild(tag);
+        }
+        btn.onclick = function() {
+          browse(root.index, '', false, btn);
+        };
+        list.appendChild(btn);
+      })(roots[i]);
+    }
+  }
+
+  function browse(rootIdx, relPath, skipPush, btnArg) {
+    var btn = btnFrom(btnArg);
+    if (isBusy(btn)) {
+      return;
+    }
+    var busy = beginBusy(btn, 'Loading...');
+    setError('browserError', '');
+    document.getElementById('browserWrap').style.display = 'block';
+    document.getElementById('recentWrap').style.display = 'none';
+    showListLoading('entriesList', 'Loading folder...');
+    if (!skipPush) {
+      pushRoute(dirURL(rootIdx, relPath), false);
+    }
+    var url = '/api/browse?root=' + encodeURIComponent(rootIdx) + '&path=' + encodeURIComponent(relPath || '');
+    xhrJSON('GET', url, function(err, data) {
+      endBusy(busy);
+      if (err) {
+        if (skipPush) {
+          window.loadRoots(false);
+          return;
+        }
+        setError('browserError', err);
+        document.getElementById('entriesList').innerHTML = '';
+        return;
+      }
+      currentRoot = data.root;
+      currentPath = data.path || '';
+      currentEntries = data.entries || [];
+      document.getElementById('filterInput').value = '';
+      renderBreadcrumbs();
+      window.renderEntries();
+    });
+  }
+
+  function renderBreadcrumbs() {
+    var crumbs = document.getElementById('breadcrumbs');
+    crumbs.innerHTML = '';
+    var rootBtn = document.createElement('button');
+    rootBtn.className = 'btn btn-small';
+    rootBtn.innerText = currentRoot.name;
+    rootBtn.onclick = function() { browse(currentRoot.index, '', false, rootBtn); };
+    crumbs.appendChild(rootBtn);
+
+    if (!currentPath) {
+      return;
+    }
+    var parts = currentPath.split('/');
+    var accum = '';
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) {
+        continue;
+      }
+      accum = accum ? (accum + '/' + parts[i]) : parts[i];
+      (function(segPath, label) {
+        var b = document.createElement('button');
+        b.className = 'btn btn-small';
+        b.innerText = label;
+        b.onclick = function() { browse(currentRoot.index, segPath, false, b); };
+        crumbs.appendChild(b);
+      })(accum, parts[i]);
+    }
+  }
+
+  window.renderEntries = function() {
+    if (!currentRoot) {
+      return;
+    }
+    var q = (document.getElementById('filterInput').value || '').toLowerCase();
+    var list = document.getElementById('entriesList');
+    list.innerHTML = '';
+    var count = 0;
+    for (var i = 0; i < currentEntries.length; i++) {
+      var entry = currentEntries[i];
+      if (q && entry.name.toLowerCase().indexOf(q) === -1) {
+        continue;
+      }
+      count++;
+      (function(item) {
+        var btn = document.createElement('button');
+        var cls = 'list-item';
+        var watchState = item.watch_state;
+        if (!item.is_dir && activeFile && activeFile.root === currentRoot.index && parentRelPath(activeFile.path) === currentPath) {
+          if (item.path === activeFile.path) {
+            watchState = 'current';
+          } else if (watchState === 'current') {
+            watchState = '';
+          }
+        }
+        if (watchState === 'seen') {
+          cls += ' list-item-seen';
+        } else if (watchState === 'current') {
+          cls += ' list-item-current';
+        }
+        btn.className = cls;
+        btn.appendChild(document.createTextNode((item.is_dir ? '[DIR] ' : '') + item.name));
+        if (watchState === 'current') {
+          var curTag = document.createElement('span');
+          curTag.className = 'tag tag-current';
+          curTag.innerText = 'CURRENT';
+          btn.appendChild(curTag);
+        } else if (watchState === 'seen') {
+          var seenTag = document.createElement('span');
+          seenTag.className = 'tag tag-seen';
+          seenTag.innerText = 'SEEN';
+          btn.appendChild(seenTag);
+        }
+        if (item.episode_tag && item.is_dir) {
+          var epTag = document.createElement('span');
+          epTag.className = 'tag';
+          epTag.innerText = item.episode_tag;
+          btn.appendChild(epTag);
+        }
+        if (!item.is_dir && item.resume_position && item.resume_position > 0) {
+          var resTag = document.createElement('span');
+          resTag.className = 'tag' + (watchState === 'current' ? ' tag-current' : '');
+          resTag.innerText = formatTime(item.resume_position);
+          btn.appendChild(resTag);
+        }
+        btn.onclick = function() {
+          if (item.is_dir) {
+            browse(currentRoot.index, item.path, false, btn);
+          } else {
+            openFile(currentRoot.index, item.path, item.name, false, item.resume_position || 0, btn);
+          }
+        };
+        list.appendChild(btn);
+      })(entry);
+    }
+    if (!count) {
+      list.innerHTML = '<div class="muted">No matching folders or videos.</div>';
+    }
+  };
+
+  function stopSessionByID(id) {
+    if (!id) {
+      return;
+    }
+    var stopUrl = '/api/stream/stop?session=' + encodeURIComponent(id);
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon(stopUrl)) {
+        return;
+      }
+    } catch (e) {
+      // Fall back to XHR when the WebView rejects the beacon.
+    }
+    xhrJSON('POST', stopUrl, function() {});
+  }
+
+  function stopRemoteSession() {
+    streamGeneration++;
+    var id = currentSession;
+    currentSession = '';
+    stopSessionByID(id);
+  }
+
+  window.stopPlayback = function(skipPush) {
+    player.pause();
+    resetPlayer();
+    stopRemoteSession();
+    var closingFile = activeFile;
+    activeFile = null;
+    activeProbe = null;
+    window.renderEntries();
+    modeLabel = '';
+    setStatus('', false);
+    document.getElementById('playerWrap').style.display = 'none';
+    if (!skipPush) {
+      if (closingFile) {
+        pushRoute(dirURL(closingFile.root, parentRelPath(closingFile.path)), false);
+      } else if (currentRoot) {
+        pushRoute(dirURL(currentRoot.index, currentPath), false);
+      } else {
+        pushRoute('/', false);
+      }
+    }
+  };
+
+  function openFile(rootIdx, relPath, displayName, skipPush, resumeSec, btnArg) {
+    var btn = btnFrom(btnArg);
+    if (isBusy(btn)) {
+      return;
+    }
+    var busy = beginBusy(btn, 'Loading...');
+    stopRemoteSession();
+    player.pause();
+    resetPlayer();
+    activeFile = { root: rootIdx, path: relPath, name: displayName };
+    activeProbe = null;
+    var openingFile = activeFile;
+    var openingGeneration = streamGeneration;
+    window.renderEntries();
+    if (!skipPush) {
+      pushRoute(watchURL(rootIdx, relPath), false);
+    }
+    window.clearAB();
+    document.getElementById('playerWrap').style.display = 'block';
+    document.getElementById('nowPlaying').innerText = displayName;
+    setStatus('Inspecting video tracks...', false);
+    setError('errorLine', '');
+
+    var probeUrl = '/api/probe?root=' + encodeURIComponent(rootIdx) + '&path=' + encodeURIComponent(relPath);
+    xhrJSON('GET', probeUrl, function(err, probe) {
+      if (activeFile !== openingFile || streamGeneration !== openingGeneration) {
+        endBusy(busy);
+        return;
+      }
+      if (err) {
+        endBusy(busy);
+        setError('errorLine', err);
+        setStatus('', false);
+        return;
+      }
+      activeProbe = probe;
+      populateTracks(probe);
+      var startAt = (typeof resumeSec === 'number' && resumeSec > 0) ? resumeSec : (probe.resume_position || 0);
+      if (probe.duration > 0 && startAt >= probe.duration - 2) {
+        startAt = 0;
+      }
+      startStreamAt(startAt, true, function() { endBusy(busy); });
+    });
+  }
+
+  function populateTracks(probe) {
+    var audioSel = document.getElementById('audioSelect');
+    audioSel.innerHTML = '';
+    var audioTracks = probe.audio_tracks || [];
+    if (!audioTracks.length) {
+      var noAudio = document.createElement('option');
+      noAudio.value = '-1';
+      noAudio.innerText = 'Audio: None';
+      audioSel.appendChild(noAudio);
+    } else {
+      for (var i = 0; i < audioTracks.length; i++) {
+        var t = audioTracks[i];
+        var opt = document.createElement('option');
+        opt.value = String(t.stream_index);
+        opt.innerText = 'Audio: ' + (t.language || 'und') + ' (' + t.codec + (t.title ? (', ' + t.title) : '') + ')';
+        audioSel.appendChild(opt);
+      }
+    }
+
+    var subSel = document.getElementById('subSelect');
+    subSel.innerHTML = '';
+    var offOpt = document.createElement('option');
+    offOpt.value = '-1';
+    offOpt.innerText = 'Subtitles: Off';
+    subSel.appendChild(offOpt);
+    var subs = probe.subtitle_tracks || [];
+    for (var j = 0; j < subs.length; j++) {
+      var s = subs[j];
+      var sOpt = document.createElement('option');
+      sOpt.value = String(s.sub_index);
+      sOpt.innerText = 'Sub: ' + (s.language || 'und') + ' (' + s.codec + (s.title ? (', ' + s.title) : '') + ')';
+      if (j === 0) {
+        sOpt.selected = true;
+      }
+      subSel.appendChild(sOpt);
+    }
+  }
+
+  function nativeHlsSupported() {
+    return player.canPlayType('application/vnd.apple.mpegurl') !== '';
+  }
+
+  function detachHls() {
+    if (hlsPlayer) {
+      hlsPlayer.destroy();
+      hlsPlayer = null;
+    }
+  }
+
+  function resetPlayer() {
+    detachHls();
+    player.removeAttribute('src');
+    player.load();
+  }
+
+  // Chrome now advertises HLS support and then drops the stream a few seconds
+  // in, so native playback is only the fallback for engines without Media Source
+  // Extensions (an old iPad's Safari). Everything else gets hls.js, which drives
+  // MSE from the same playlist.
+  function attachStream(url, direct) {
+    detachHls();
+    lastHlsFatal = '';
+    if (direct || !window.Hls || !Hls.isSupported()) {
+      player.src = url;
+      player.load();
+      return;
+    }
+    hlsPlayer = new Hls({
+      enableWorker: true,
+      // The playlist is a window that slides as the transcoder works. Starting at
+      // its first fragment keeps playback at the position that was asked for
+      // instead of jumping to the newest edge.
+      startPosition: 0
+    });
+    hlsPlayer.on(Hls.Events.ERROR, function(_event, data) {
+      if (!data || !data.fatal) {
+        return;
+      }
+      lastHlsFatal = data.details || data.type;
+      const now = Date.now();
+      if (now - lastStreamRestartMs > 10000) {
+        lastStreamRestartMs = now;
+        startStreamAt(currentAbsoluteTime(), true);
+        return;
+      }
+      detachHls();
+      setStatus('Playback failed', false);
+      setError('errorLine', 'HLS playback error: ' + lastHlsFatal);
+    });
+    hlsPlayer.loadSource(url);
+    hlsPlayer.attachMedia(player);
+  }
+
+  function startStreamAt(startSec, autoPlay, done) {
+    function finish() {
+      if (done) {
+        done();
+        done = null;
+      }
+    }
+    if (!activeFile || !activeProbe) {
+      finish();
+      return;
+    }
+    stopRemoteSession();
+    var generation = streamGeneration;
+    var streamingFile = activeFile;
+    setError('errorLine', '');
+    setStatus('Transcoding initial segments in RAM...', false);
+    var audioVal = document.getElementById('audioSelect').value;
+    var subVal = document.getElementById('subSelect').value;
+    var qualityVal = document.getElementById('qualitySelect').value;
+    var url = '/api/stream/start?root=' + encodeURIComponent(activeFile.root) +
+      '&path=' + encodeURIComponent(activeFile.path) +
+      '&start=' + encodeURIComponent(Math.max(0, startSec).toFixed(2)) +
+      '&audio=' + encodeURIComponent(audioVal) +
+      '&sub=' + encodeURIComponent(subVal) +
+      '&quality=' + encodeURIComponent(qualityVal);
+
+    xhrJSON('GET', url, function(err, info) {
+      if (generation !== streamGeneration || activeFile !== streamingFile) {
+        if (info && info.session && info.session !== currentSession) {
+          stopSessionByID(info.session);
+        }
+        finish();
+        return;
+      }
+      if (err) {
+        setError('errorLine', err);
+        setStatus('Failed to start stream', false);
+        finish();
+        return;
+      }
+      isDirect = !!info.direct;
+      currentSession = info.session || '';
+      streamOffset = info.offset || 0;
+      totalDuration = info.duration || (activeProbe ? activeProbe.duration : 0) || 0;
+      seekBar.max = totalDuration > 0 ? Math.floor(totalDuration) : 100;
+      seekBar.value = Math.floor(streamOffset);
+      modeLabel = isDirect ? 'Direct MP4' : ('RAM HLS ' + qualityVal + 'p');
+      setStatus('Loading ' + modeLabel + '...', false);
+      attachStream(info.url, isDirect);
+      if (autoPlay) {
+        tryPlay();
+      }
+      loopJumping = false;
+      finish();
+    }, 60000);
+  }
+
+  window.restartTracks = function() {
+    if (!activeFile) {
+      return;
+    }
+    startStreamAt(currentAbsoluteTime(), !player.paused);
+  };
+
+  window.seekDelta = function(delta, btnArg) {
+    if (!activeFile) {
+      return;
+    }
+    var target = Math.max(0, currentAbsoluteTime() + delta);
+    if (totalDuration > 0 && target > totalDuration - 1) {
+      target = Math.max(0, totalDuration - 2);
+    }
+    jumpToAbsolute(target, btnFrom(btnArg));
+  };
+
+  window.seekZero = function(btnArg) {
+    if (!activeFile) {
+      return;
+    }
+    jumpToAbsolute(0, btnFrom(btnArg));
+  };
+
+  function rangeCovers(ranges, t) {
+    if (!ranges || !ranges.length) {
+      return false;
+    }
+    for (var i = 0; i < ranges.length; i++) {
+      if (t >= ranges.start(i) && t <= ranges.end(i)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function canSeekLocally(absTime) {
+    var local = absTime - streamOffset;
+    if (local < 0) {
+      return false;
+    }
+    if (isDirect) {
+      return true;
+    }
+    try {
+      if (rangeCovers(player.seekable, local) || rangeCovers(player.buffered, local)) {
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function jumpToAbsolute(absTime, btn) {
+    if (canSeekLocally(absTime)) {
+      player.currentTime = absTime - streamOffset;
+      return;
+    }
+    if (isBusy(btn)) {
+      return;
+    }
+    // A seek outside the buffered window restarts the transcoder, which waits
+    // for the first HLS segments: that is the slow path worth a spinner.
+    var busy = beginBusy(btn, 'Seeking...');
+    startStreamAt(absTime, true, function() { endBusy(busy); });
+  }
+
+  seekBar.addEventListener('touchstart', function() { seekingFromBar = true; });
+  seekBar.addEventListener('mousedown', function() { seekingFromBar = true; });
+  seekBar.addEventListener('change', function() {
+    seekingFromBar = false;
+    var target = parseFloat(seekBar.value || '0');
+    jumpToAbsolute(target);
+  });
+
+  function updateABUI() {
+    document.getElementById('aLabel').innerText = 'A: ' + formatTimeTenth(loopA);
+    document.getElementById('bLabel').innerText = 'B: ' + formatTimeTenth(loopB);
+    var btn = document.getElementById('loopBtn');
+    if (loopOn) {
+      btn.className = 'btn btn-small btn-active';
+      btn.innerText = 'A-B Loop: ON';
+    } else {
+      btn.className = 'btn btn-small';
+      btn.innerText = 'A-B Loop: OFF';
+    }
+  }
+
+  window.setPointA = function() {
+    loopA = currentAbsoluteTime();
+    if (loopB !== null && loopB <= loopA) {
+      loopB = null;
+      loopOn = false;
+    }
+    updateABUI();
+  };
+
+  window.setPointB = function() {
+    var now = currentAbsoluteTime();
+    if (loopA === null) {
+      loopA = 0;
+    }
+    if (now <= loopA + 0.1) {
+      setError('errorLine', 'Point B must be after Point A.');
+      return;
+    }
+    setError('errorLine', '');
+    loopB = now;
+    loopOn = true;
+    updateABUI();
+  };
+
+  window.nudgeA = function(delta) {
+    if (loopA === null) {
+      return;
+    }
+    loopA = Math.max(0, loopA + delta);
+    if (loopB !== null && loopA >= loopB - 0.1) {
+      loopA = Math.max(0, loopB - 0.2);
+    }
+    updateABUI();
+  };
+
+  window.nudgeB = function(delta) {
+    if (loopB === null) {
+      return;
+    }
+    var minB = (loopA !== null) ? (loopA + 0.2) : 0.2;
+    loopB = Math.max(minB, loopB + delta);
+    updateABUI();
+  };
+
+  window.toggleLoop = function() {
+    if (loopA === null || loopB === null || loopB <= loopA) {
+      setError('errorLine', 'Set both A and B points first.');
+      return;
+    }
+    setError('errorLine', '');
+    loopOn = !loopOn;
+    updateABUI();
+  };
+
+  window.jumpToA = function(btnArg) {
+    if (loopA === null) {
+      return;
+    }
+    jumpToAbsolute(loopA, btnFrom(btnArg));
+  };
+
+  window.clearAB = function() {
+    loopA = null;
+    loopB = null;
+    loopOn = false;
+    loopJumping = false;
+    updateABUI();
+  };
+
+  function checkLoopAndClock() {
+    if (!activeFile) {
+      return;
+    }
+    var abs = currentAbsoluteTime();
+    var dur = totalDuration || player.duration || 0;
+    document.getElementById('timeReadout').innerText = formatTime(abs) + ' / ' + formatTime(dur);
+    if (!seekingFromBar && dur > 0) {
+      seekBar.value = Math.floor(abs);
+    }
+    if (loopOn && loopA !== null && loopB !== null && loopB > loopA && !loopJumping) {
+      if (abs >= loopB) {
+        if (canSeekLocally(loopA)) {
+          player.currentTime = loopA - streamOffset;
+          if (player.paused) {
+            tryPlay();
+          }
+        } else {
+          loopJumping = true;
+          startStreamAt(loopA, true);
+        }
+      }
+    }
+  }
+
+  player.addEventListener('loadstart', function() {
+    if (activeFile) {
+      setStatus('Loading ' + modeLabel + '...', false);
+    }
+  });
+  player.addEventListener('loadedmetadata', function() {
+    if (activeFile) {
+      setStatus('Loaded ' + modeLabel + (player.paused ? ' — tap Play' : ''), true);
+    }
+  });
+  player.addEventListener('canplay', function() {
+    if (activeFile && player.paused) {
+      setStatus('Ready — tap Play (' + modeLabel + ')', true);
+    }
+  });
+  player.addEventListener('playing', function() {
+    if (activeFile) {
+      setError('errorLine', '');
+      setStatus('Playing (' + modeLabel + ')', true);
+    }
+  });
+  player.addEventListener('pause', function() {
+    if (activeFile) {
+      setStatus('Paused (' + modeLabel + ')', true);
+    }
+  });
+  player.addEventListener('ended', function() {
+    if (activeFile && !loopOn) {
+      stopRemoteSession();
+      setStatus('Playback finished', true);
+    }
+  });
+  player.addEventListener('waiting', function() {
+    if (activeFile) {
+      setStatus('Buffering (' + modeLabel + ')...', false);
+    }
+  });
+  player.addEventListener('stalled', function() {
+    if (activeFile) {
+      setStatus('Buffering / waiting on stream (' + modeLabel + ')...', false);
+    }
+  });
+  player.addEventListener('error', function() {
+    if (!activeFile) {
+      return;
+    }
+    var code = player.error ? player.error.code : 0;
+    var desc = 'Unknown playback error';
+    if (code === 1) { desc = 'Playback aborted'; }
+    else if (code === 2) { desc = 'Network error loading stream'; }
+    else if (code === 3) { desc = 'Video decode error'; }
+    else if (code === 4) {
+      // A detached MediaSource shows up here as code 4 whatever the real cause
+      // was; the player's own error is the useful one.
+      desc = lastHlsFatal
+        ? 'HLS playback error: ' + lastHlsFatal
+        : nativeHlsSupported()
+          ? 'Stream format not supported by this browser'
+          : 'This browser cannot play HLS streams';
+      lastHlsFatal = '';
+    }
+    setStatus('Playback failed', false);
+    setError('errorLine', desc + ' (code ' + code + ')');
+  });
+
+  player.addEventListener('timeupdate', checkLoopAndClock);
+  setInterval(checkLoopAndClock, 200);
+
+  function decodePathParts(parts) {
+    var decoded = [];
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) {
+        continue;
+      }
+      try {
+        decoded.push(decodeURIComponent(parts[i]));
+      } catch (e) {
+        decoded.push(parts[i]);
+      }
+    }
+    return decoded.join('/');
+  }
+
+  function restoreFromLocation() {
+    var raw = window.location.pathname || '/';
+    var parts = raw.split('/');
+    var segs = [];
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i]) {
+        segs.push(parts[i]);
+      }
+    }
+    if (segs.length === 1 && segs[0] === 'recent') {
+      if (activeFile) {
+        window.stopPlayback(true);
+      }
+      window.showRecent(true);
+      return;
+    }
+    if (segs.length >= 2 && segs[0] === 'dir') {
+      var dirRoot = parseInt(segs[1], 10);
+      if (!isNaN(dirRoot)) {
+        if (activeFile) {
+          window.stopPlayback(true);
+        }
+        browse(dirRoot, decodePathParts(segs.slice(2)), true);
+        return;
+      }
+    }
+    if (segs.length >= 3 && segs[0] === 'watch') {
+      var watchRoot = parseInt(segs[1], 10);
+      var rel = decodePathParts(segs.slice(2));
+      if (!isNaN(watchRoot) && rel) {
+        var baseName = rel.indexOf('/') >= 0 ? rel.slice(rel.lastIndexOf('/') + 1) : rel;
+        browse(watchRoot, parentRelPath(rel), true);
+        openFile(watchRoot, rel, baseName, true);
+        return;
+      }
+    }
+    if (activeFile) {
+      window.stopPlayback(true);
+    }
+    window.loadRoots(true);
+  }
+
+  window.addEventListener('popstate', restoreFromLocation);
+  window.addEventListener('pagehide', stopRemoteSession);
+  window.addEventListener('beforeunload', stopRemoteSession);
+
+  updateABUI();
+  restoreFromLocation();
+})();
+</script>
+</body>
+</html>

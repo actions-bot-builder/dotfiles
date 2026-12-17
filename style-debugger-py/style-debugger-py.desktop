@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Style Debugger (PySide6)
+GenericName=Qt Style Gallery for Python
+Comment=Check the shared common-qt style from a PySide6 process
+Exec=style-debugger-py
+Icon=style-debugger
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=style-debugger-py

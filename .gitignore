@@ -1,0 +1,37 @@
+# Build outputs are kept beside the app tree so a standalone clone needs no
+# private root ignore file.
+.build/
+**/build/
+**/build-*/
+**/cmake-build-*/
+**/apps-build/
+**/target/
+**/.cache/
+**/.pytest_cache/
+**/__pycache__/
+**/node_modules/
+**/.venv/
+**/dist/
+Testing/
+**/bin/style-debugger-wails
+libs/design-tokens/generated/design-tokens.bundle.json
+libs/common-qt/api/
+compile_commands.json
+
+# CMake/Ninja outputs when a build is configured in the source tree.
+**/CMakeCache.txt
+**/CMakeFiles/
+**/cmake_install.cmake
+**/CTestTestfile.cmake
+**/DartConfiguration.tcl
+**/*.ninja
+**/.ninja_deps
+**/.ninja_log
+**/*.o
+**/*.obj
+**/*.a
+**/*.so
+**/*.so.*
+**/*.dylib
+**/*.dll
+**/*.exe

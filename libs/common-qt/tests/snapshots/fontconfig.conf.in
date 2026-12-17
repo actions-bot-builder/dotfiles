@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<!-- The find bar asks fontconfig for the system sans font, so the distro's
+     default decides its glyph metrics. Pointing sans-serif at the Atkinson
+     files this suite already ships makes the widget render from the same TTFs
+     on a workstation and in the CI image,
+     which is what the committed baselines are compared against. -->
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <dir>@COMMON_QT_SNAPSHOT_FONT_DIR@</dir>
+  <match target="pattern">
+    <test qual="any" name="family"><string>sans-serif</string></test>
+    <edit name="family" mode="assign" binding="strong"><string>Atkinson Hyperlegible Next</string></edit>
+  </match>
+</fontconfig>

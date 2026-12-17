@@ -1,0 +1,32 @@
+{
+  "id": 900038052,
+  "status": "Running",
+  "ended": null,
+  "genres": [
+    "Example"
+  ],
+  "_embedded": {
+    "seasons": [
+      {
+        "number": 1,
+        "premiereDate": "2023-05-05",
+        "endDate": "2023-06-30"
+      },
+      {
+        "number": 2,
+        "premiereDate": "2024-11-15",
+        "endDate": "2025-01-17"
+      },
+      {
+        "number": 3,
+        "premiereDate": "2026-07-03",
+        "endDate": "2026-09-04"
+      },
+      {
+        "number": 4,
+        "premiereDate": "2027-07-09",
+        "endDate": "2027-07-09"
+      }
+    ]
+  }
+}

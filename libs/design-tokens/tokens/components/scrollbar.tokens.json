@@ -1,0 +1,35 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "scrollbar": {
+      "extent": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.8}"
+      },
+      "handle-inset": {
+        "$type": "dimension",
+        "$value": { "value": 1, "unit": "px" }
+      },
+      "handle-min-length": {
+        "$type": "dimension",
+        "$value": { "value": 25, "unit": "px" }
+      },
+      "handle-radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-xs}"
+      },
+      "track-color": {
+        "$type": "color",
+        "$value": "{semantic.color.surface.scrollbar-track}"
+      },
+      "handle-color": {
+        "$type": "color",
+        "$value": "{semantic.color.border.default}"
+      },
+      "handle-hover-color": {
+        "$type": "color",
+        "$value": "{semantic.color.accent.hover}"
+      }
+    }
+  }
+}

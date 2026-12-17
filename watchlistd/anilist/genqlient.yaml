@@ -1,0 +1,12 @@
+schema: schema.graphql
+operations:
+  - operations.graphql
+generated: generated.go
+package: anilist
+bindings:
+  Json:
+    type: encoding/json.RawMessage
+  CountryCode:
+    type: string
+  FuzzyDateInt:
+    type: int

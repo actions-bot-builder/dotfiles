@@ -1,0 +1,28 @@
+{
+  "id": 900010772,
+  "status": "Running",
+  "summary": "<p>Example series preview.</p>",
+  "genres": [
+    "Example"
+  ],
+  "_embedded": {
+    "seasons": [
+      {
+        "number": 1,
+        "premiereDate": "2016-01-13"
+      },
+      {
+        "number": 2,
+        "premiereDate": "2017-01-11"
+      },
+      {
+        "number": 3,
+        "premiereDate": "2024-04-10"
+      },
+      {
+        "number": 4,
+        "premiereDate": null
+      }
+    ]
+  }
+}

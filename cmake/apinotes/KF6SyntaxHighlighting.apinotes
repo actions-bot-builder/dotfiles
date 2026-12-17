@@ -1,0 +1,16 @@
+# Safe C++ API notes for KDE's syntax-highlighting value types.
+Name: KSyntaxHighlighting
+Namespaces:
+  - Name: KSyntaxHighlighting
+    Tags:
+      # Repository owns its private index; Definition, Theme, and Format are
+      # copyable handles backed by shared data, so each value keeps its data
+      # alive independently of the object returned from Repository.
+      - Name: Repository
+        SafeCXXKind: owner
+      - Name: Definition
+        SafeCXXKind: owner
+      - Name: Theme
+        SafeCXXKind: owner
+      - Name: Format
+        SafeCXXKind: owner

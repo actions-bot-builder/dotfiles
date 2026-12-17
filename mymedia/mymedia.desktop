@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=MyMedia
+GenericName=Personal Media & Bookmarks Hub
+Comment=Watchlist tracker, MPV history navigator, and Chrome bookmarks browser
+Exec=mymedia %u
+Icon=television
+Terminal=false
+Categories=AudioVideo;Video;Network;Utility;
+MimeType=x-scheme-handler/mymedia;
+StartupWMClass=mymedia

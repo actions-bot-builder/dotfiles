@@ -1,0 +1,660 @@
+import { DesignTokens } from "../DesignTokens.slint";
+import {
+    Button,
+    ChromeDialog,
+    HoverPopover,
+    MenuPanel,
+    SelectionPanel,
+    ToastCard,
+} from "../components.slint";
+
+// The sixth tab: the C++ dialogs, popovers, menus, footer strips and in-app
+// toasts. Every trigger on this page does what its widget does - a dialog opens
+// on its own chrome, a picker is placed under the button that opened it, a
+// right click opens the file menu at the pointer, and the toast buttons post
+// into the bottom-right stack - so the page is the interaction reference for
+// the components, not a painting of one.
+
+// One stacked toast. `key` gives the renderer a stable identity, `duration` is
+// the poster's timeout in milliseconds.
+export struct GalleryToast {
+    key: int,
+    heading: string,
+    body: string,
+    severity: string,
+    duration: int,
+}
+
+component SectionLabel inherits Text {
+    height: 20px;
+    color: DesignTokens.colorTextSecondary;
+    font-size: DesignTokens.fontSizeXs;
+    vertical-alignment: center;
+}
+
+// The trigger grid's cell: the shared button stretched to the column width, as
+// the widget gallery lays its dialog buttons out.
+component ShowcaseButton inherits Button {
+    height: 26px;
+    horizontal-stretch: 1;
+}
+
+// A footer strip row: a left label, an optional flat action on the right and a
+// trailing status glyph, the arrangement the C++ footer panels use.
+component FooterRow inherits Rectangle {
+    in property <string> label: "";
+    in property <string> action-text: "";
+    in property <string> icon: "";
+    in property <color> icon-tone: DesignTokens.colorAccentWarning;
+    callback action();
+    callback glyph-clicked();
+
+    height: 26px;
+    border-radius: DesignTokens.radiusSm;
+    background: DesignTokens.colorSurfaceDefault;
+
+    HorizontalLayout {
+        padding-left: DesignTokens.space8;
+        padding-right: DesignTokens.space8;
+        spacing: DesignTokens.space8;
+
+        Text {
+            text: root.label;
+            color: DesignTokens.colorTextSecondary;
+            font-size: DesignTokens.fontSizeXs;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        if root.action-text != "" : Button {
+            width: 56px;
+            height: 22px;
+            text: root.action-text;
+            compact: true;
+            variant: "flat";
+            clicked => { root.action(); }
+        }
+
+        Text {
+            width: 18px;
+            text: root.icon;
+            color: root.icon-tone;
+            font-size: DesignTokens.fontSizeSm;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.glyph-clicked(); }
+            }
+        }
+    }
+}
+
+export component DialogsToastsPage inherits Rectangle {
+    background: transparent;
+
+    // --- Observable state (also the interaction test's handholds) -----------
+    /// 0 none, 1 issues, 2 error details, 3 preview, 4 themes.
+    out property <int> open-dialog: 0;
+    out property <string> dialog-heading: root.heading-for(root.open-dialog);
+    out property <bool> tag-popup-open: false;
+    out property <length> tag-popup-x: 0px;
+    out property <length> tag-popup-y: 0px;
+    out property <bool> size-popup-open: false;
+    out property <bool> menu-open: false;
+    out property <length> menu-x: 0px;
+    out property <length> menu-y: 0px;
+    out property <bool> hover-popover-open: false;
+    out property <length> hover-popover-x: 0px;
+    out property <length> hover-popover-y: 0px;
+    out property <int> toast-count: root.toasts.length;
+    out property <string> last-action: "";
+
+    // --- Pickers' own state -------------------------------------------------
+    in-out property <bool> tag-favorites: true;
+    in-out property <bool> tag-watch-later: true;
+    in-out property <bool> tag-animation: false;
+    in-out property <bool> tag-drama: false;
+    in-out property <bool> tag-classic: false;
+    in-out property <bool> tag-family: false;
+    in-out property <int> size-choice: 1;
+
+    // The toast stack starts with the three toasts the gallery reference
+    // paints, so the rest state of this tab is the exported image.
+    in-out property <[GalleryToast]> toasts: [
+        { key: 1, heading: "Changes saved", body: "Your changes were saved.", severity: "success", duration: 9000 },
+        { key: 2, heading: "[Warning] Network error addIgnored", body: "Connection refused", severity: "warning", duration: 8000 },
+        { key: 3, heading: "[Error] Network error refreshItemMetadata", body: "Metadata refresh failed", severity: "error", duration: 8000 },
+    ];
+    in-out property <int> next-toast-key: 4;
+
+    function heading-for(kind: int) -> string {
+        if kind == 1 { return "Issues"; }
+        if kind == 2 { return "Error details"; }
+        if kind == 3 { return "Preview"; }
+        if kind == 4 { return "Themes"; }
+        return "";
+    }
+    function dialog-width-for(kind: int) -> length {
+        if kind == 2 { return 520px; }
+        if kind == 3 { return 640px; }
+        if kind == 4 { return 360px; }
+        return 480px;
+    }
+    function dialog-height-for(kind: int) -> length {
+        if kind == 2 { return 340px; }
+        if kind == 3 { return 480px; }
+        if kind == 4 { return 180px; }
+        return 320px;
+    }
+
+    function post-toast(heading: string, body: string, severity: string, duration: int) {
+        root.toasts.push({ key: root.next-toast-key, heading: heading, body: body, severity: severity, duration: duration });
+        root.next-toast-key += 1;
+    }
+    function dismiss-toast(index: int) {
+        if index >= 0 && index < root.toasts.length {
+            root.toasts.remove(index);
+        }
+    }
+    function stack-three() {
+        root.toasts = [
+            { key: 1, heading: "Changes saved", body: "Your changes were saved.", severity: "success", duration: 9000 },
+            { key: 2, heading: "[Warning] Network error addIgnored", body: "Connection refused", severity: "warning", duration: 8000 },
+            { key: 3, heading: "[Error] Network error refreshItemMetadata", body: "Metadata refresh failed", severity: "error", duration: 8000 },
+        ];
+        root.next-toast-key = 4;
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: DesignTokens.space12;
+        spacing: DesignTokens.space8;
+        alignment: start;
+
+        Text {
+            text: "Dialogs and toasts";
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.fontSizeBase;
+            font-weight: DesignTokens.fontWeightSemibold;
+        }
+
+        // --- Dialog and popover triggers ------------------------------------
+        GridLayout {
+            width: parent.width;
+            spacing: DesignTokens.space8;
+
+            issues-button := ShowcaseButton {
+                row: 0;
+                col: 0;
+                text: "Issues";
+                clicked => { root.open-dialog = 1; root.last-action = "Opened Issues"; }
+            }
+            error-button := ShowcaseButton {
+                row: 0;
+                col: 1;
+                text: "Error details";
+                clicked => { root.open-dialog = 2; root.last-action = "Opened Error details"; }
+            }
+            preview-button := ShowcaseButton {
+                row: 0;
+                col: 2;
+                text: "Preview";
+                clicked => { root.open-dialog = 3; root.last-action = "Opened Preview"; }
+            }
+            hover-button := ShowcaseButton {
+                row: 1;
+                col: 0;
+                text: "Hover popover";
+                clicked => {
+                    // HoverPopover: a card anchored below its trigger.
+                    root.hover-popover-x = min(max(0px, hover-button.absolute-position.x - root.absolute-position.x),
+                                               root.width - 240px);
+                    root.hover-popover-y = hover-button.absolute-position.y - root.absolute-position.y
+                        + hover-button.height;
+                    root.hover-popover-open = true;
+                    root.last-action = "Showed the hover popover";
+                }
+            }
+            tag-button := ShowcaseButton {
+                row: 1;
+                col: 1;
+                text: "Tag picker";
+                clicked => {
+                    // SelectionPopupBox: placed at the widget that opened it,
+                    // not centred in the window.
+                    root.tag-popup-x = min(max(0px, tag-button.absolute-position.x - root.absolute-position.x),
+                                           root.width - 260px);
+                    root.tag-popup-y = min(max(0px, tag-button.absolute-position.y - root.absolute-position.y + tag-button.height),
+                                           max(0px, root.height - 320px));
+                    root.tag-popup-open = true;
+                    root.last-action = "Opened the tag picker";
+                }
+            }
+            selection-button := ShowcaseButton {
+                row: 1;
+                col: 2;
+                text: "Selection picker";
+                clicked => {
+                    root.tag-popup-x = min(max(0px, selection-button.absolute-position.x - root.absolute-position.x
+                                              + selection-button.width - 200px), root.width - 200px);
+                    root.tag-popup-y = min(max(0px, selection-button.absolute-position.y - root.absolute-position.y + selection-button.height),
+                                           max(0px, root.height - 200px));
+                    root.size-popup-open = true;
+                    root.last-action = "Opened the size picker";
+                }
+            }
+            notification-button := ShowcaseButton {
+                row: 2;
+                col: 0;
+                text: "Notification";
+                clicked => {
+                    root.post-toast("Notification sent", "", "info", 5000);
+                    root.last-action = "Posted a notification";
+                }
+            }
+            themes-button := ShowcaseButton {
+                row: 2;
+                col: 1;
+                text: "Themes";
+                clicked => { root.open-dialog = 4; root.last-action = "Opened Themes"; }
+            }
+        }
+
+        // --- Context menu area ----------------------------------------------
+        context-area := Rectangle {
+            height: 32px;
+            border-radius: DesignTokens.radiusSm;
+            border-width: 1px;
+            border-color: DesignTokens.colorBorderSubtle;
+            background: DesignTokens.colorSurfaceDefault;
+
+            Text {
+                x: DesignTokens.space8;
+                height: parent.height;
+                text: "Right-click for file actions";
+                color: DesignTokens.colorTextSecondary;
+                font-size: DesignTokens.fontSizeXs;
+                vertical-alignment: center;
+            }
+
+            context-touch := TouchArea {
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                                // QQC.Menu pops at the pointer: the menu's
+                        // top-left is the click point, clamped inside the page.
+                        root.menu-x = min(max(0px, context-area.absolute-position.x - root.absolute-position.x
+                                              + self.mouse-x), root.width - 200px);
+                        root.menu-y = min(max(0px, context-area.absolute-position.y - root.absolute-position.y
+                                              + self.mouse-y), root.height - 100px);
+                        root.hover-popover-open = false;
+                        root.menu-open = true;
+                        root.last-action = "Opened the file menu";
+                    }
+                }
+            }
+        }
+
+        SectionLabel { text: "Footer"; }
+
+        // --- Footer panels ---------------------------------------------------
+        // "2 media items untracked" reads at the right edge of the strip.
+        Rectangle {
+            height: 26px;
+            border-radius: DesignTokens.radiusSm;
+            background: DesignTokens.colorSurfaceDefault;
+
+            HorizontalLayout {
+                padding-left: DesignTokens.space8;
+                padding-right: DesignTokens.space8;
+                spacing: DesignTokens.space8;
+
+                Text {
+                    text: "2 media items untracked";
+                    color: DesignTokens.colorTextSecondary;
+                    font-size: DesignTokens.fontSizeXs;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    horizontal-alignment: right;
+                }
+
+                Button {
+                    width: 22px;
+                    height: 22px;
+                    text: "⚠";
+                    compact: true;
+                    variant: "flat";
+                    clicked => { root.open-dialog = 1; root.last-action = "Opened Issues"; }
+                }
+            }
+        }
+
+        FooterRow {
+            label: "Connection refused";
+            action-text: "Review";
+            icon: "⚠";
+            action => { root.open-dialog = 1; root.last-action = "Reviewed the warning"; }
+            glyph-clicked => { root.open-dialog = 1; }
+        }
+
+        FooterRow {
+            label: "Metadata refresh failed";
+            action-text: "Review";
+            icon: "✕";
+            icon-tone: DesignTokens.colorAccentDanger;
+            action => { root.open-dialog = 2; root.last-action = "Reviewed the error"; }
+            glyph-clicked => { root.open-dialog = 2; }
+        }
+
+        // Media | Library ... Issues | Themes
+        Rectangle {
+            height: 26px;
+            border-radius: DesignTokens.radiusSm;
+            background: DesignTokens.colorSurfaceDefault;
+
+            HorizontalLayout {
+                padding-left: DesignTokens.space8;
+                padding-right: DesignTokens.space8;
+                spacing: DesignTokens.space8;
+
+                Text { text: "Media"; color: DesignTokens.colorTextSecondary; font-size: DesignTokens.fontSizeXs; vertical-alignment: center; }
+                Text { text: "|"; color: DesignTokens.colorBorderDefault; font-size: DesignTokens.fontSizeXs; vertical-alignment: center; }
+                Text { text: "Library"; color: DesignTokens.colorTextPrimary; font-size: DesignTokens.fontSizeXs; vertical-alignment: center; horizontal-stretch: 1; }
+                Button {
+                    width: 52px;
+                    height: 22px;
+                    text: "Issues";
+                    compact: true;
+                    variant: "flat";
+                    clicked => { root.open-dialog = 1; root.last-action = "Opened Issues"; }
+                }
+                Text { text: "|"; color: DesignTokens.colorBorderDefault; font-size: DesignTokens.fontSizeXs; vertical-alignment: center; }
+                Button {
+                    width: 56px;
+                    height: 22px;
+                    text: "Themes";
+                    compact: true;
+                    variant: "flat";
+                    clicked => { root.open-dialog = 4; root.last-action = "Opened Themes"; }
+                }
+            }
+        }
+
+        SectionLabel { text: "In-app toasts"; }
+
+        // --- In-app toasts ---------------------------------------------------
+        HorizontalLayout {
+            spacing: DesignTokens.space8;
+            alignment: start;
+
+            Button {
+                text: "Warning";
+                compact: true;
+                clicked => {
+                    root.post-toast("[Warning] Network error addIgnored", "Connection refused", "warning", 8000);
+                    root.last-action = "Posted a warning toast";
+                }
+            }
+            Button {
+                text: "Error";
+                compact: true;
+                clicked => {
+                    root.post-toast("[Error] Network error refreshItemMetadata", "Metadata refresh failed", "error", 8000);
+                    root.last-action = "Posted an error toast";
+                }
+            }
+            Button {
+                text: "Stack three";
+                compact: true;
+                clicked => {
+                    root.stack-three();
+                    root.last-action = "Stacked three toasts";
+                }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; background: transparent; }
+    }
+
+    // --- The toast stack -----------------------------------------------------
+    // InAppToast::repositionForHost(): 16px from the right and bottom edges,
+    // oldest at the top, 8px between cards, each sized to its own text.
+    if root.toasts.length > 0 : VerticalLayout {
+        x: root.width - 240px - DesignTokens.popoverToastMargin;
+        y: root.height - self.preferred-height - DesignTokens.popoverToastMargin;
+        width: 240px;
+        height: self.preferred-height;
+        spacing: DesignTokens.popoverToastStackSpacing;
+        alignment: start;
+
+        for toast[index] in root.toasts : ToastCard {
+            width: 100%;
+            heading: toast.heading;
+            body: toast.body;
+            severity: toast.severity;
+            dismissed => { root.dismiss-toast(index); }
+            clicked => { root.dismiss-toast(index); }
+
+            Timer {
+                interval: toast.duration * 1ms;
+                running: true;
+                triggered => { root.dismiss-toast(index); }
+            }
+        }
+    }
+
+    // --- Popups --------------------------------------------------------------
+    // Every popup sits on a click-catching scrim, so clicking away closes it the
+    // way a `Qt::Popup` closes.
+
+    if root.tag-popup-open || root.size-popup-open || root.menu-open || root.hover-popover-open : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+
+        TouchArea {
+            clicked => {
+                root.tag-popup-open = false;
+                root.size-popup-open = false;
+                root.menu-open = false;
+                root.hover-popover-open = false;
+            }
+        }
+    }
+
+    if root.tag-popup-open : SelectionPanel {
+        x: root.tag-popup-x;
+        y: root.tag-popup-y;
+        width: 260px;
+        heading: "Tags";
+        search-placeholder: "Filter tags";
+        show-clear-option: true;
+        items: ["Favorites", "Watch later", "Animation", "Drama", "Classic", "Family"];
+        selected-items: [
+            root.tag-favorites, root.tag-watch-later, root.tag-animation,
+            root.tag-drama, root.tag-classic, root.tag-family,
+        ];
+        item-toggled(index, selected) => {
+            if index == 0 { root.tag-favorites = selected; }
+            if index == 1 { root.tag-watch-later = selected; }
+            if index == 2 { root.tag-animation = selected; }
+            if index == 3 { root.tag-drama = selected; }
+            if index == 4 { root.tag-classic = selected; }
+            if index == 5 { root.tag-family = selected; }
+            root.last-action = selected ? "Selected a tag" : "Cleared a tag";
+        }
+        clear-requested => {
+            root.tag-favorites = false;
+            root.tag-watch-later = false;
+            root.tag-animation = false;
+            root.tag-drama = false;
+            root.tag-classic = false;
+            root.tag-family = false;
+            root.tag-popup-open = false;
+            root.last-action = "Cleared the tags";
+        }
+    }
+
+    if root.size-popup-open : SelectionPanel {
+        x: root.tag-popup-x;
+        y: root.tag-popup-y;
+        width: 200px;
+        heading: "Size";
+        items: ["Small", "Medium", "Large"];
+        selected-items: [root.size-choice == 0, root.size-choice == 1, root.size-choice == 2];
+        item-toggled(index, selected) => {
+            root.size-choice = index;
+            root.size-popup-open = false;
+            root.last-action = "Chose a size";
+        }
+    }
+
+    if root.menu-open : MenuPanel {
+        x: root.menu-x;
+        y: root.menu-y;
+        items: ["Open", "Open containing folder", "Copy path"];
+        divider-before: 2;
+        activated(index) => {
+            root.menu-open = false;
+            root.last-action = "Chose a file action";
+        }
+    }
+
+    if root.hover-popover-open : HoverPopover {
+        x: root.hover-popover-x;
+        y: root.hover-popover-y;
+        heading: "Details";
+        body: "More information appears here.";
+
+        // HoverPopover::showPopup() dismisses itself after two seconds; the
+        // card must not linger over the page once the pointer has moved on.
+        Timer {
+            interval: 2000ms;
+            running: true;
+            triggered => { root.hover-popover-open = false; }
+        }
+    }
+
+    // --- Dialogs -------------------------------------------------------------
+    if root.open-dialog != 0 : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            clicked => { root.open-dialog = 0; }
+        }
+    }
+
+    if root.open-dialog != 0 : dialog := ChromeDialog {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.dialog-width-for(root.open-dialog);
+        height: root.dialog-height-for(root.open-dialog);
+        heading: root.dialog-heading;
+        closed => { root.open-dialog = 0; root.last-action = "Closed the dialog"; }
+
+        VerticalLayout {
+            x: dialog.content-inset;
+            y: dialog.content-top + dialog.content-inset;
+            width: parent.width - 2 * dialog.content-inset;
+            height: parent.height - dialog.content-top - 2 * dialog.content-inset;
+            spacing: DesignTokens.space8;
+            alignment: start;
+
+            if root.open-dialog == 1 : Text {
+                text: "No issues recorded";
+                color: DesignTokens.colorTextSecondary;
+                font-size: DesignTokens.fontSizeBase;
+            }
+            if root.open-dialog == 1 : Text {
+                width: 100%;
+                text: "Issues the pages report land here, the same log the C++ IssuesDialog shows.";
+                color: DesignTokens.colorTextDim;
+                font-size: DesignTokens.fontSizeSm;
+                wrap: word-wrap;
+            }
+
+            if root.open-dialog == 2 : Text {
+                text: "HTTP 422 · POST /api/items";
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeBase;
+            }
+            if root.open-dialog == 2 : Text {
+                text: "VALIDATION_ERROR";
+                color: DesignTokens.colorTextError;
+                font-size: DesignTokens.fontSizeSm;
+            }
+            if root.open-dialog == 2 : Text {
+                width: 100%;
+                text: "Field 'title' must be non-empty UTF-8 string";
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeSm;
+                wrap: word-wrap;
+            }
+            if root.open-dialog == 2 : Rectangle {
+                width: 100%;
+                height: 90px;
+                border-radius: DesignTokens.radiusSm;
+                border-width: 1px;
+                border-color: DesignTokens.colorBorderSubtle;
+                background: DesignTokens.colorSurfaceInput;
+
+                Text {
+                    x: DesignTokens.space8;
+                    y: DesignTokens.space6;
+                    width: parent.width - 2 * DesignTokens.space8;
+                    text: "{\"error\":\"Unprocessable Entity\",\"field\":\"title\"}";
+                    color: DesignTokens.colorTextPrimary;
+                    font-family: DesignTokens.fontFamilyMono;
+                    font-size: DesignTokens.fontSizeSm;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+
+            if root.open-dialog == 3 : Text {
+                width: 100%;
+                text: "Preview";
+                color: DesignTokens.colorAccentPrimary;
+                font-size: DesignTokens.fontSizeLg;
+                font-weight: DesignTokens.fontWeightSemibold;
+                horizontal-alignment: center;
+            }
+            if root.open-dialog == 3 : Text {
+                width: 100%;
+                text: "Click or press Esc to close";
+                color: DesignTokens.colorTextDim;
+                font-size: DesignTokens.fontSizeSm;
+                horizontal-alignment: center;
+            }
+
+            if root.open-dialog == 4 : Text {
+                width: 100%;
+                text: "Use Theme Editor to adjust colors, text size, and spacing.";
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeBase;
+                wrap: word-wrap;
+            }
+
+            Rectangle { vertical-stretch: 1; background: transparent; }
+
+            HorizontalLayout {
+                width: 100%;
+                alignment: end;
+
+                Button {
+                    width: 80px;
+                    text: "Close";
+                    clicked => { root.open-dialog = 0; root.last-action = "Closed the dialog"; }
+                }
+            }
+        }
+    }
+}

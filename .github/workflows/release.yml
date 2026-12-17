@@ -1,0 +1,453 @@
+name: App releases
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - "Makefile"
+      - "release-components.json"
+      - "**/VERSION"
+      - "installer/**"
+      - "everything-search/**"
+      - "libs/**"
+      - "rclone-go/dolphin-omnitray-rclone-plugin/**"
+      - "scripts/run-isolated-cpp-test.sh"
+      - "scripts/app_build.py"
+      - "scripts/app_release.py"
+      - "scripts/app_release_status.py"
+      - "tests/python/test_app_release_*.py"
+      - "tests/python/test_release_workflow.py"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - "Makefile"
+      - "release-components.json"
+      - "**/VERSION"
+      - "installer/**"
+      - "everything-search/**"
+      - "libs/**"
+      - "rclone-go/dolphin-omnitray-rclone-plugin/**"
+      - "scripts/run-isolated-cpp-test.sh"
+      - "scripts/app_build.py"
+      - "scripts/app_release.py"
+      - "scripts/app_release_status.py"
+      - "tests/python/test_app_release_*.py"
+      - "tests/python/test_release_workflow.py"
+  workflow_dispatch:
+    inputs:
+      full_validation:
+        description: Build every release component for all CPU targets and test every selected component
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install installer test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libegl1
+          python3 -m pip install --disable-pip-version-check PySide6 pytest pyyaml
+      - name: Test installer and release contracts
+        run: |
+          python3 libs/common-qt/scripts/check_version.py
+          QT_QPA_PLATFORM=offscreen PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
+          PYTHONPATH=installer python3 -m pytest -q \
+            tests/python/test_app_release_install_api.py \
+            tests/python/test_app_release_plan.py \
+            tests/python/test_app_release_status.py \
+            tests/python/test_release_workflow.py
+
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      components: ${{ steps.plan.outputs.components }}
+      test_components: ${{ steps.plan.outputs.test_components }}
+      versions: ${{ steps.plan.outputs.versions }}
+      tags: ${{ steps.plan.outputs.tags }}
+      cpus: ${{ steps.plan.outputs.cpus }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        shell: bash
+        env:
+          BEFORE: ${{ (inputs.full_validation || contains(github.event.head_commit.message, '[full-validation]') || contains(github.event.head_commit.message, '[full-release]')) && 'INITIAL' || github.event.pull_request.base.sha || github.event.before || 'INITIAL' }}
+        run: |
+          set -euo pipefail
+          base="$BEFORE"
+          if [[ "$base" == "0000000000000000000000000000000000000000" ]]; then
+            base=INITIAL
+          fi
+          python3 scripts/app_build.py plan --base "$base" --format json > "$RUNNER_TEMP/app-release-plan.json"
+          base_ref="$base" plan_file="$RUNNER_TEMP/app-release-plan.json" python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          from pathlib import Path
+
+          plan = json.loads(Path(os.environ["plan_file"]).read_text())
+          manifest = json.loads(Path("release-components.json").read_text())
+          print(f"base={os.environ['base_ref']}")
+          print("components=" + json.dumps(plan["build_components"], separators=(",", ":")))
+          print("test_components=" + json.dumps(plan["test_components"], separators=(",", ":")))
+          print("versions=" + json.dumps(plan["versions"], separators=(",", ":")))
+          print("tags=" + json.dumps(plan["tags"], separators=(",", ":")))
+          cpus = [name for name in manifest["cpu_targets"] if name != "native"]
+          print("cpus=" + json.dumps(cpus, separators=(",", ":")))
+          PY
+
+  build:
+    needs: plan
+    if: >-
+      ${{ (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' && inputs.full_validation)) &&
+          needs.plan.outputs.components != '[]' }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/archlinux/archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: ${{ fromJSON(needs.plan.outputs.cpus) }}
+    steps:
+      - name: Install app build toolchains and system libraries
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            ca-certificates git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers \
+            mold ccache sqlite luajit rubberband libzip taglib \
+            mpv qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami libplasma \
+            syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin \
+            alsa-lib libpulse gtk4 webkitgtk-6.0 libxkbcommon dbus glib2 xorg-server-xvfb chromium \
+            rust go python python-pytest python-yaml pyside6 shiboken6-generator \
+            desktop-file-utils systemd shellcheck ripgrep fd yq jre-openjdk-headless nodejs npm pnpm \
+            wl-clipboard
+      - name: Prefer Qt 6 tools
+        run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Ensure the release base commit is available
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "$BASE" != INITIAL ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+              git fetch --no-tags --unshallow origin main
+            else
+              git fetch --no-tags origin main
+            fi
+          fi
+          if [ "$BASE" != INITIAL ]; then
+            git cat-file -e "$BASE^{commit}"
+          fi
+      - name: Restore native compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/ccache
+          key: ccache-release-${{ matrix.cpu }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-release-${{ matrix.cpu }}-${{ runner.os }}-
+      - name: Install cargo-about for Rust dependency notices
+        if: contains(needs.plan.outputs.components, 'everything-search-gui') || contains(needs.plan.outputs.components, 'style-debugger-rust') || contains(needs.plan.outputs.components, 'style-debugger-rust-slint') || contains(needs.plan.outputs.components, 'watchers')
+        run: |
+          cargo install cargo-about --version 0.9.3 --locked --features cli --root "$RUNNER_TEMP/cargo-about"
+          echo "$RUNNER_TEMP/cargo-about/bin" >> "$GITHUB_PATH"
+      - name: Build selected apps for ${{ matrix.cpu }}
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          CPU: ${{ matrix.cpu }}
+          CI: "true"
+          RAM_BUILD: "0"
+          BUILD_JOBS: "2"
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+          CCACHE_MAXSIZE: 2G
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
+          APP_ARTIFACTS_ROOT: ${{ runner.temp }}/dotfiles-app-artifacts
+        run: make release-build BASE="$BASE" CPU="$CPU"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-binaries-${{ matrix.cpu }}
+          path: ${{ runner.temp }}/dotfiles-app-artifacts/${{ matrix.cpu }}
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    needs: plan
+    if: >-
+      ${{ (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' && inputs.full_validation)) &&
+          needs.plan.outputs.test_components != '[]' }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/archlinux/archlinux:base-devel
+    env:
+      # Some job containers mount /dev/shm with noexec; tests launch mock
+      # helpers from their temporary directories, so keep those files on /tmp.
+      COMMON_QT_TEST_TMPDIR: /tmp
+    steps:
+      - name: Install app test toolchains and system libraries
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          # QtQuick.Pdf is supplied by qt6-webengine for FilePreviewPane.qml.
+          pacman -Syu --noconfirm --needed \
+            ca-certificates git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers \
+            mold ccache sqlite luajit rubberband libzip taglib \
+            mpv qt6-base qt6-tools qt6-declarative qt6-multimedia qt6-webengine kirigami libplasma \
+            plasma-workspace plasma5support syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin \
+            alsa-lib libpulse gtk4 webkitgtk-6.0 libxkbcommon dbus glib2 xorg-server-xvfb chromium \
+            rust go python python-pytest python-yaml pyside6 shiboken6-generator \
+            desktop-file-utils noto-fonts ttf-dejavu ttf-liberation systemd shellcheck ripgrep fd yq \
+            jre-openjdk-headless nodejs npm pnpm \
+            wl-clipboard
+      - name: Prefer Qt 6 tools
+        run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Ensure the release base commit is available
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "$BASE" != INITIAL ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+              git fetch --no-tags --unshallow origin main
+            else
+              git fetch --no-tags origin main
+            fi
+          fi
+          if [ "$BASE" != INITIAL ]; then
+            git cat-file -e "$BASE^{commit}"
+          fi
+      - name: Restore native compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/ccache
+          key: ccache-release-native-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-release-native-${{ runner.os }}-
+      - name: Test selected apps on the runner CPU
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          TMPDIR: ${{ runner.temp }}/dotfiles-snapshot-tmp
+          CI: "true"
+          RAM_BUILD: "0"
+          BUILD_JOBS: "2"
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+          CCACHE_MAXSIZE: 2G
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
+        run: |
+          mkdir -p "$TMPDIR"
+          make release-test BASE="$BASE" CPU=native
+
+      - name: Detect snapshot failures
+        if: always()
+        id: snapshot_artifacts
+        env:
+          SNAPSHOT_TMPDIR: ${{ runner.temp }}/dotfiles-snapshot-tmp
+          SNAPSHOT_BUILD_ROOT: ${{ runner.temp }}/dotfiles-apps-build
+        shell: bash
+        run: |
+          if find "$SNAPSHOT_TMPDIR" "$SNAPSHOT_BUILD_ROOT" "$GITHUB_WORKSPACE" \
+            -type f \
+            \( -path '*/commonui-snapshot-*/*' \
+              -o -path '*/commonui-item-snapshot-*/*' \
+              -o -path '*/commonui-item-diff-*/*' \
+              -o -path '*/style-gallery-snapshot-*/*' \
+              -o -path '*/debugger-snapshot-*/*' \
+              -o -path '*/debugger-reference-*/*' \
+              -o -path '*/slint-snapshot-*/*' \
+              -o -path '*/slint-reference-*/*' \
+              -o -path '*/slint-item-diff-*/*' \
+              -o -path '*/commonui-wails-*-diff-*/*' \) \
+            \( -name actual.png -o -name '*.actual.png' \) -print -quit 2>/dev/null | grep -q .; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload failed snapshot comparisons
+        if: ${{ always() && steps.snapshot_artifacts.outputs.found == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshot-failure-images-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/commonui-snapshot-*/
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/commonui-item-diff-*/
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/style-gallery-snapshot-*/
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/debugger-snapshot-*/
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/debugger-reference-*/
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/slint-snapshot-*/
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/slint-reference-*/
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/slint-item-diff-*/
+            ${{ runner.temp }}/dotfiles-snapshot-tmp/commonui-wails-*-diff-*/
+            ${{ runner.temp }}/dotfiles-apps-build/**/commonui-snapshot-*/
+            ${{ runner.temp }}/dotfiles-apps-build/**/commonui-item-snapshot-*/
+            ${{ runner.temp }}/dotfiles-apps-build/**/style-gallery-snapshot-*/
+            ${{ github.workspace }}/**/style-gallery-snapshot-*/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    needs: [plan, build, checks]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          !contains(github.event.head_commit.message, '[full-validation]') &&
+          needs.plan.result == 'success' && needs.checks.result == 'success' &&
+          needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.plan.outputs.components) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-binaries-intel13
+          path: dist/intel13
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-binaries-intel11
+          path: dist/intel11
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-binaries-amd5700u
+          path: dist/amd5700u
+      - name: Publish the component release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ matrix.component }}
+          VERSIONS: ${{ needs.plan.outputs.versions }}
+          TAGS: ${{ needs.plan.outputs.tags }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json,os; print(json.loads(os.environ["VERSIONS"])[os.environ["COMPONENT"]])')
+          tag=$(python3 -c 'import json,os; print(json.loads(os.environ["TAGS"])[os.environ["COMPONENT"]])')
+          mkdir -p release-assets
+          for cpu in intel13 intel11 amd5700u; do
+            source="dist/$cpu/$COMPONENT"
+            [[ -d "$source" ]] || { echo "Missing artifacts for $COMPONENT/$cpu" >&2; exit 1; }
+            find "$source" -maxdepth 1 -type f -exec cp -t release-assets -- {} +
+          done
+          compgen -G 'release-assets/*' >/dev/null || { echo "No release assets for $COMPONENT" >&2; exit 1; }
+          test_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          printf 'Built from %s.\n' "$GITHUB_SHA" |
+            python3 scripts/app_release_status.py \
+              --repo "$GITHUB_REPOSITORY" --component "$COMPONENT" \
+              --version "$version" --result pending --url "$test_url" \
+              > "$RUNNER_TEMP/release-notes.md"
+          verify_release_assets() {
+            expected=$(find release-assets -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
+            actual=$(gh release view "$tag" --json assets --jq '.assets[].name' | LC_ALL=C sort)
+            if [[ "$actual" != "$expected" ]]; then
+              echo "Published asset inventory does not match the selected build for $tag" >&2
+              diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
+              return 1
+            fi
+          }
+          # Bind the tag to the exact commit used by the build. Never move an
+          # existing tag, including when rerunning a partially completed release.
+          tag_exists=false
+          if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null; then
+            git fetch --no-tags origin "refs/tags/$tag"
+            [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$GITHUB_SHA" ]] ||
+              { echo "$tag already points to a different commit" >&2; exit 1; }
+            tag_exists=true
+          else
+            [[ "$?" == 2 ]] || exit 1
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            [[ "$tag_exists" == true ]] ||
+              { echo "$tag has a release but no matching git tag" >&2; exit 1; }
+            if [[ "$draft" == false ]]; then
+              verify_release_assets
+              echo "$tag is already published with the complete asset inventory"
+              exit 0
+            fi
+          else
+            if [[ "$tag_exists" == true ]]; then
+              gh release create "$tag" --verify-tag --draft \
+                --title "$COMPONENT $version" --notes-file "$RUNNER_TEMP/release-notes.md"
+            else
+              # Let the Releases API create the tag at this exact commit. The
+              # Actions token can create releases, while a raw git tag push is
+              # rejected when this commit also changes workflow files.
+              gh release create "$tag" --draft --target "$GITHUB_SHA" \
+                --title "$COMPONENT $version" --notes-file "$RUNNER_TEMP/release-notes.md"
+            fi
+          fi
+          gh release upload "$tag" release-assets/* --clobber
+          verify_release_assets
+          gh release edit "$tag" --draft=false
+          {
+            echo "### $COMPONENT $version"
+            echo "Published tag: \`$tag\`"
+            echo "CPU variants: Intel 13th gen, Intel 11th gen, AMD Ryzen 7 5700U."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  record_test_status:
+    needs: [plan, publish, test]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          needs.plan.result == 'success' &&
+          needs.publish.result == 'success' &&
+          (needs.test.result == 'success' || needs.test.result == 'failure' ||
+           needs.test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.plan.outputs.components) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Record the test result for this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ matrix.component }}
+          VERSIONS: ${{ needs.plan.outputs.versions }}
+          TAGS: ${{ needs.plan.outputs.tags }}
+          TEST_RESULT: ${{ needs.test.result }}
+          TEST_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json,os; print(json.loads(os.environ["VERSIONS"])[os.environ["COMPONENT"]])')
+          tag=$(python3 -c 'import json,os; print(json.loads(os.environ["TAGS"])[os.environ["COMPONENT"]])')
+          gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
+          python3 scripts/app_release_status.py \
+            --repo "$GITHUB_REPOSITORY" --component "$COMPONENT" \
+            --version "$version" --result "$TEST_RESULT" --url "$TEST_URL" \
+            < "$RUNNER_TEMP/release-notes.md" \
+            > "$RUNNER_TEMP/release-notes-updated.md"
+          gh release edit "$tag" --notes-file "$RUNNER_TEMP/release-notes-updated.md"
+          echo "Recorded CI test result '$TEST_RESULT' for $tag." >> "$GITHUB_STEP_SUMMARY"

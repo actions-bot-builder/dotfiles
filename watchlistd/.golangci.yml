@@ -1,0 +1,106 @@
+version: "2"
+
+run:
+  timeout: 5m
+  relative-path-mode: cfg
+
+issues:
+  max-same-issues: 0
+  new: true
+
+linters:
+  exclusions:
+    generated: strict
+    rules:
+      # The store API deliberately has no context parameter. Keep propagation
+      # checks enabled everywhere else, especially handlers and daemon loops.
+      - path: '(^|/)(storage|patch)_.*\.go$'
+        linters:
+          - contextcheck
+      # These inventory walks treat unreadable entries as absent by design;
+      # they never suppress a failed persistent write.
+      - path: '(availability_match|media_inventory|preview|snapshot_guard)\.go$'
+        linters:
+          - nilerr
+      # These audited absence paths return (nil, nil) to represent a missing
+      # optional result; see docs/refactor-checklist.md for the call-site review.
+      - path: '(^|/)(api_contract|client_anilist|client_anilist_airing|client_anilist_rating|manual_metadata|media_inventory|patch_recovery|patch_transaction|storage_items_events|storage_items_load|storage_items_mutate)\.go$'
+        linters:
+          - nilnil
+      # Gosec's test findings are mostly fixture paths and deliberately local
+      # test servers. Production code remains in the security scan.
+      - path: '_test\.go$'
+        linters:
+          - gosec
+      # The one Sleep exception advances testing/synctest virtual time. A Make
+      # check separately rejects time.Sleep in every other test file.
+      - path: 'synctest_concurrency_test\.go$'
+        linters:
+          - forbidigo
+      - path: '_test\.go$'
+        linters:
+          - forbidigo
+  default: none
+  enable:
+    - bodyclose
+    - contextcheck
+    - copyloopvar
+    - errcheck
+    - errchkjson
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - forcetypeassert
+    - gocritic
+    - gosec
+    - govet
+    - ineffassign
+    - makezero
+    - modernize
+    - musttag
+    - noctx
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - prealloc
+    - recvcheck
+    - rowserrcheck
+    - sloglint
+    - sqlclosecheck
+    - staticcheck
+    - testifylint
+    - unconvert
+    - unparam
+    - unused
+    - wastedassign
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: true
+    errcheck:
+      check-type-assertions: true
+    govet:
+      enable-all: true
+      enable:
+        - shadow
+      disable:
+        - fieldalignment
+    gosec:
+      excludes:
+        - G304
+        - G204
+        - G115
+        - G702
+        - G703
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.WriteFile$
+          msg: Use the atomic sidecar writer for persistent files.
+        - pattern: ^os\.Create$
+          msg: Use the atomic sidecar writer for persistent files.
+        - pattern: ^time\.Sleep$
+          msg: Use a context-aware wait or virtual time.
+
+formatters:
+  enable:
+    - gofmt

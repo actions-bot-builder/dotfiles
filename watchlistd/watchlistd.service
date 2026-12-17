@@ -1,0 +1,12 @@
+[Unit]
+Description=MyMedia watchlist daemon
+After=network.target
+
+[Service]
+ExecStart=%h/.local/bin/watchlistd
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,12 @@
+{
+  "base_font_px": 15,
+  "colors": {
+    "window": "#10131a",
+    "surface": "#141921",
+    "selection": "#33405c",
+    "border": "#4a5a78",
+    "accent": "#7fa7e0",
+    "danger": "#d4707a",
+    "success": "#8fbf7a"
+  }
+}

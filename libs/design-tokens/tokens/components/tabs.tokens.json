@@ -1,0 +1,47 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "tabs": {
+      "gap": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "padding-left": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.12}"
+      },
+      "padding-right": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.16}"
+      },
+      "close-button-size": {
+        "$type": "dimension",
+        "$value": { "value": 22, "unit": "px" }
+      },
+      "close-button-margin": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "add-button-size": {
+        "$type": "dimension",
+        "$value": { "value": 18, "unit": "px" }
+      },
+      "add-button-icon-size": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.10}"
+      },
+      "add-button-gap": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.6}"
+      },
+      "pane-radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-sm}"
+      },
+      "pane-border": {
+        "$type": "color",
+        "$value": "{semantic.color.border.pane-tab}"
+      }
+    }
+  }
+}

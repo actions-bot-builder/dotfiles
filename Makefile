@@ -1,0 +1,160 @@
+PYTHON ?= python3
+APP ?=
+CPU ?= native
+BASE ?=
+HEAD ?= WORKTREE
+PLAN_FORMAT ?= text
+APP_TOOL := scripts/app_build.py
+APP_MAKE := make
+RUN_CWD ?= $(CURDIR)
+APP_RELEASE_TOOL := scripts/app_release.py
+RELEASE_REPO ?= actions-bot-builder/dotfiles
+RELEASE_MANIFEST ?= release-components.json
+RELEASE_DOWNLOADS_DIR ?= .build/downloads
+INSTALL_DIR ?= $(HOME)/.local/bin
+DATA_DIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)
+
+include make/native-cpp-apps.mk
+
+.DEFAULT_GOAL := help
+.PHONY: help list build run test version release-plan release-build release-test install-release download-release generate-tokens generate-repo-map check-repo-map \
+	run-commonui-installer install-commonui-installer \
+	test-ram-build-dirs test-ram-build-budget test-ctest-selection test-clean-ram \
+	test-contract-revision test-git-tree-id test-desktop-contracts test-version-stamp-prefix \
+	test-install-binary test-install-idempotency test-desktop-database test-app-update \
+	test-build-api test-python-contracts test-app-integration
+
+help:
+	@printf '%s\n' \
+		'$(APP_MAKE) list' \
+		'$(APP_MAKE) build APP=<component> [CPU=native|intel13|intel11|amd5700u]' \
+		'$(APP_MAKE) run APP=<executable-app> [CPU=...] [ARGS="--help"]' \
+		'$(APP_MAKE) test APP=<component> [CPU=...]' \
+		'$(APP_MAKE) version APP=<component> [VERSION=v0.0.N]' \
+		'$(APP_MAKE) release-plan BASE=<git-ref> [HEAD=<git-ref>] [PLAN_FORMAT=json]' \
+		'$(APP_MAKE) release-build BASE=<git-ref> CPU=<matrix-target>' \
+		'$(APP_MAKE) release-test BASE=<git-ref> CPU=<matrix-target>' \
+		'$(APP_MAKE) install-release APP=<component> CPU=<matrix-target> [RELEASE_REPO=owner/repo]' \
+		'$(APP_MAKE) run-commonui-installer' \
+		'$(APP_MAKE) install-commonui-installer' \
+		'$(APP_MAKE) generate-tokens'
+
+run-commonui-installer:
+	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.main
+
+install-commonui-installer:
+	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
+	@cd installer && makepkg -si --needed
+
+list:
+	@$(PYTHON) $(APP_TOOL) list
+
+build:
+	@test -n "$(APP)" || { echo 'Set APP=<component>; see $(APP_MAKE) list' >&2; exit 2; }
+	@$(PYTHON) $(APP_TOOL) build --app "$(APP)" --cpu "$(CPU)"
+
+run:
+	@test -n "$(APP)" || { echo 'Set APP=<component>; see $(APP_MAKE) list' >&2; exit 2; }
+	@$(PYTHON) $(APP_TOOL) run --app "$(APP)" --cpu "$(CPU)" --cwd "$(RUN_CWD)" -- $(ARGS)
+
+test:
+	@test -n "$(APP)" || { echo 'Set APP=<component>; see $(APP_MAKE) list' >&2; exit 2; }
+	@$(PYTHON) $(APP_TOOL) test --app "$(APP)" --cpu "$(CPU)"
+
+version:
+	@test -n "$(APP)" || { echo 'Set APP=<component>' >&2; exit 2; }
+	@$(PYTHON) $(APP_TOOL) set-version --app "$(APP)" $(if $(VERSION),--version "$(VERSION)")
+
+release-plan:
+	@test -n "$(BASE)" || { echo 'Set BASE=<git-ref>' >&2; exit 2; }
+	@$(PYTHON) $(APP_TOOL) plan --base "$(BASE)" --head "$(HEAD)" --format "$(PLAN_FORMAT)"
+
+release-build:
+	@test -n "$(BASE)" || { echo 'Set BASE=<git-ref>' >&2; exit 2; }
+	@$(PYTHON) $(APP_TOOL) build-selected --base "$(BASE)" --head "$(HEAD)" --cpu "$(CPU)"
+
+release-test:
+	@test -n "$(BASE)" || { echo 'Set BASE=<git-ref>' >&2; exit 2; }
+	@$(PYTHON) $(APP_TOOL) test-selected --base "$(BASE)" --head "$(HEAD)" --cpu "$(CPU)"
+
+# Install a published binary without invoking the component compiler. Runtime
+# dependencies and data assets are installed from the same manifest as CI.
+download-release:
+	@test -n "$(APP)" || { echo 'Set APP=<component>; see $(APP_MAKE) list' >&2; exit 2; }
+	@$(PYTHON) $(APP_RELEASE_TOOL) --manifest "$(RELEASE_MANIFEST)" --repo "$(RELEASE_REPO)" \
+		--downloads-root "$(RELEASE_DOWNLOADS_DIR)" download --app "$(APP)" --cpu "$(CPU)"
+
+install-release:
+	@test -n "$(APP)" || { echo 'Set APP=<component>; see $(APP_MAKE) list' >&2; exit 2; }
+	@$(PYTHON) $(APP_RELEASE_TOOL) --manifest "$(RELEASE_MANIFEST)" --repo "$(RELEASE_REPO)" \
+		--downloads-root "$(RELEASE_DOWNLOADS_DIR)" install --app "$(APP)" --cpu "$(CPU)" \
+		--install-dir "$(INSTALL_DIR)" --data-dir "$(DATA_DIR)"
+
+generate-tokens:
+	@$(MAKE) -C libs/design-tokens all
+
+generate-repo-map:
+	@$(PYTHON) scripts/gen-repo-map.py
+
+check-repo-map:
+	@$(PYTHON) scripts/gen-repo-map.py --check
+
+test-ram-build-dirs:
+	@bash tests/shell/test-ram-build-dirs.sh
+
+test-ram-build-budget:
+	@bash tests/shell/test-ram-build-budget.sh
+
+test-ctest-selection:
+	@bash tests/shell/test-ctest-selection.sh
+
+test-clean-ram:
+	@bash tests/shell/test-clean-ram.sh
+
+test-contract-revision:
+	@bash tests/shell/test-contract-revision.sh
+
+test-git-tree-id:
+	@bash tests/shell/test-git-tree-id.sh
+
+test-desktop-contracts:
+	@bash tests/shell/test-desktop-contracts.sh
+
+test-install-binary:
+	@bash tests/shell/test-install-binary.sh
+
+test-install-idempotency:
+	@bash tests/shell/test-install-idempotency.sh
+
+test-desktop-database:
+	@bash tests/shell/test-desktop-database.sh
+
+test-app-update:
+	@bash tests/shell/test-app-update.sh
+
+test-build-api:
+	@bash tests/shell/test-build-api.sh
+
+test-version-stamp-prefix:
+	@cmake -P tests/cmake/test_version_stamp_prefix.cmake
+
+test-python-contracts:
+	@$(PYTHON) -s -m pytest -q \
+		tests/python/test_app_layout.py \
+		tests/python/test_app_release_install_api.py \
+		tests/python/test_app_release_plan.py \
+		tests/python/test_api_sanity_checks.py \
+		tests/python/test_license_notices_go.py \
+		tests/python/test_license_notices_node.py \
+		tests/python/test_license_notices_rust.py \
+		tests/python/test_release_workflow.py \
+		tests/python/test_gen_cpp_json_fields.py \
+		tests/python/test_mytoolbox_plasmoid_contract.py \
+		tests/python/test_openapi_postprocessor.py \
+		tests/python/test_apps_plasma_metadata.py \
+		tests/python/test_watchlist_api_contract.py
+
+test-app-integration: test-ram-build-dirs test-ram-build-budget test-ctest-selection \
+	test-clean-ram test-contract-revision test-git-tree-id test-desktop-contracts \
+	test-install-binary test-install-idempotency test-desktop-database test-app-update \
+	test-build-api test-version-stamp-prefix test-python-contracts

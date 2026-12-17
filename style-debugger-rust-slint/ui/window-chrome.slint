@@ -1,0 +1,194 @@
+// Port of `apps/libs/common-qt/src/ui/style/client_window_chrome.cpp`.
+//
+// The C++ chrome draws a frameless window: a rounded frame on the window
+// background, a 24px elevated titlebar with a 16px icon, a centred demi-bold
+// 11px title and three 32x24 control cells that meet edge to edge. The cell is
+// the titlebar's height, so the hover fill reads as part of the frame; the
+// glyph keeps a 16px square inside the 8px side padding. Close is the only
+// control that re-inks on hover (danger ink).
+//
+// Moving the window is the titlebar's WindowMoveArea; resizing is the Window's
+// resize-border-width (set by main.slint), which the C++ version implements
+// with four border strips.
+//
+// The frame *is* the root here: Slint only accepts `@children` in the root
+// element, so the title bar and the application's content are siblings in the
+// frame. Previously the content was declared in a nested element, which moved
+// it back to the window and centred it over the bar - that is what clipped the
+// title to half its height.
+
+import { DesignTokens } from "DesignTokens.slint";
+
+component ChromeButton inherits Rectangle {
+    // 0 minimize, 1 maximize/restore, 2 close.
+    in property <int> kind: 0;
+    in property <bool> maximized: false;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+    property <color> ink: root.kind == 2 && root.hovered
+        ? DesignTokens.colorAccentDanger
+        : DesignTokens.colorTextPrimary;
+    // kButtonSize + 2 * kButtonSidePadding: the control's whole cell.
+    property <length> cell-width: DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset;
+
+    width: root.cell-width;
+    height: DesignTokens.windowTitlebarHeight;
+    background: touch.pressed ? DesignTokens.colorSurfaceSelectionHover
+        : hovered ? DesignTokens.colorSurfaceSelection
+        : transparent;
+
+    // Minimize: a 10px rule 3.5px *below* the glyph centre, which is where the
+    // C++ paintEvent puts it (center.y() + 3.5). It is a rectangle, not a
+    // `Path`: `Path` scales its commands to the element box, and a flat line
+    // has no height to scale from, so it landed on the centre line instead.
+    if root.kind == 0 : Rectangle {
+        x: (parent.width - 10px) / 2;
+        y: parent.height / 2 + 2.7px;
+        width: 10px;
+        height: 1.6px;
+        border-radius: 0.8px;
+        background: root.ink;
+    }
+
+    if root.kind == 1 && !root.maximized : Rectangle {
+        x: (parent.width - 10px) / 2;
+        y: (parent.height - 10px) / 2;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        border-width: 1.6px;
+        border-color: root.ink;
+        background: transparent;
+    }
+
+    // Restore: the front window plus the two edges that peek out behind it.
+    // The element box is the ink's own 10.5x10.5, so `Path` does not scale it.
+    if root.kind == 1 && root.maximized : Path {
+        x: (parent.width - 10.5px) / 2;
+        y: (parent.height - 10.5px) / 2;
+        width: 10.5px;
+        height: 10.5px;
+        commands: "M 0 2.5 L 0 10 L 7.5 10 L 7.5 2.5 Z M 2 2.5 L 2 0 L 8 0 L 8 6.5";
+        stroke: root.ink;
+        stroke-width: 1.4px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+
+    // Close: a 9x9 cross (C++ draws +-4.5 around the glyph centre). The element
+    // is the cross's own size; in a 16px box `Path` scaled the 9px ink up to the
+    // full 16px and the X read twice as big as the widget's.
+    if root.kind == 2 : Path {
+        x: (parent.width - 9px) / 2;
+        y: (parent.height - 9px) / 2;
+        width: 9px;
+        height: 9px;
+        commands: "M 0 0 L 9 9 M 9 0 L 0 9";
+        stroke: root.ink;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component WindowChrome inherits Rectangle {
+    in property <string> window-title: "Style Debugger";
+    in property <bool> maximized: false;
+    callback minimize-window();
+    callback toggle-maximize-window();
+    callback close-window();
+
+    /// Rows the title bar reserves at the top of the window. The application's
+    /// content starts below it.
+    out property <length> content-top: DesignTokens.windowTitlebarHeight;
+    /// The chrome's one titlebar cell; the three controls and the title's
+    /// reserve are all measured in these.
+    out property <length> control-cell-width: DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset;
+
+    background: DesignTokens.colorSurfaceWindow;
+    border-radius: root.maximized ? 0px : DesignTokens.windowCornerRadius;
+    clip: true;
+
+    // The bar itself, painted before the content.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: DesignTokens.windowTitlebarHeight;
+        background: DesignTokens.colorSurfaceElevated;
+
+        // Dragging anywhere on the bar moves the window; a plain click still
+        // reaches the TouchArea, so double-click only toggles.
+        WindowMoveArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width - 3 * (DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset);
+            height: parent.height;
+
+            TouchArea {
+                double-clicked => { root.toggle-maximize-window(); }
+            }
+        }
+
+        // C++ updateIcon(): the window icon sits at the titlebar side inset.
+        Text {
+            x: DesignTokens.windowTitlebarSideInset;
+            y: (parent.height - DesignTokens.windowIconSize) / 2;
+            width: DesignTokens.windowIconSize;
+            height: DesignTokens.windowIconSize;
+            text: "◈";
+            color: DesignTokens.colorAccentPrimary;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        // The title keeps a control-sized reserve on both sides so it stays
+        // centred in the frame rather than in the space left of the buttons.
+        Text {
+            x: 3 * (DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset);
+            width: parent.width - 6 * (DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset);
+            height: parent.height;
+            text: root.window-title;
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.windowTitlebarFontSize;
+            font-weight: DesignTokens.fontWeightSemibold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            x: parent.width - 3 * (DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset);
+            y: 0px;
+            width: 3 * (DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset);
+            height: parent.height;
+            spacing: 0px;
+
+            ChromeButton {
+                kind: 0;
+                clicked => { root.minimize-window(); }
+            }
+            ChromeButton {
+                kind: 1;
+                maximized: root.maximized;
+                clicked => { root.toggle-maximize-window(); }
+            }
+            ChromeButton {
+                kind: 2;
+                clicked => { root.close-window(); }
+            }
+        }
+    }
+
+    // The application's content. Slint only accepts `@children` in the root
+    // element, which is why the chrome is not wrapped in a frame child.
+    @children
+}

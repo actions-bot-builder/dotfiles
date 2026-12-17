@@ -1,0 +1,22 @@
+{
+  "roots": {
+    "bookmark_bar": {
+      "type": "folder",
+      "name": "Reading",
+      "children": [
+        {
+          "type": "folder",
+          "name": "Qt",
+          "children": [
+            {
+              "type": "url",
+              "name": "Qt Documentation",
+              "url": "https://doc.qt.io/",
+              "date_added": "17000000000000000"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

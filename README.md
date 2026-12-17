@@ -1,0 +1,165 @@
+# Apps
+
+This tree contains application sources, shared libraries, generated contracts,
+tests and their local build helpers. It builds from its own sources plus each
+app's documented system dependencies. Runtime configuration and service
+credentials come from each app's documented config or environment.
+
+## Component licenses
+
+`release-components.json` records an SPDX license expression and the applicable
+license texts for every shared component and app. Qt-based components use
+GPL-3.0-or-later where their dependencies permit it. The Rust Qt Bridge app
+uses GPL-3.0-only: Qt Bridge 0.4.1 offers a commercial license or an
+LGPL-3.0-only option, and the [OSADL compatibility matrix](https://www.osadl.org/fileadmin/checklists/matrixseqexpl.json)
+does not list that LGPL option as compatible with GPL-3.0-or-later. Apache-2.0
+is used where the component's dependencies permit it. `everything-search` remains
+dual-licensed under MIT or Apache-2.0. The Rust Qt and Slint debugger binaries
+are GPL-3.0-only because their selected linked dependencies are version 3 only. The license
+texts are in `LICENSES/`; upstream code and assets keep their own copyright
+notices and license texts. This is a component-license index, not an umbrella
+license for the repository.
+
+## Build API
+
+From a standalone checkout, use the build API at the repository root:
+
+```sh
+make list
+make build APP=mymedia CPU=native
+make run APP=mymedia CPU=native
+make test APP=mymedia CPU=native
+make install-release APP=mymedia CPU=intel13
+```
+
+In the nested development checkout, prefix those root API commands with
+`make -C apps`. Each build targets one component and stages its binary assets
+under `.build/artifacts/<cpu>/<component>/`; in the private checkout that
+directory is `apps/.build/`. Staged names include both the component and CPU
+target so artifacts from different matrix jobs cannot overwrite one another.
+Set `APP_ARTIFACTS_ROOT` to place staged files elsewhere; the release workflow
+uses the runner's temporary directory so artifact upload does not rely on
+hidden paths.
+
+`make run APP=mymedia CPU=native` builds the executable and any manifest-listed
+binary runtime dependencies, then launches the staged executable. Arguments can
+be passed with `ARGS='--help'`; the command preserves the caller's environment,
+working directory, and XDG config/data paths, so the app reads the same local
+configuration it would use after installation. You can also launch a staged
+binary directly, for example
+`.build/artifacts/native/mymedia/mymedia-native-mymedia`. `run` supports
+executable apps marked `install: binary`; plugins and userscript bundles need
+their app-specific installation and host application.
+
+On machines without the build toolchains, `make install-release` downloads the
+published binary for the selected CPU target with GitHub CLI and installs its
+declared binary dependencies and runtime assets. It does not compile source.
+For example, `mymedia` also installs its `watchlistd` dependency. The default
+release repository is `actions-bot-builder/dotfiles`; override it with
+`RELEASE_REPO=owner/repo` when testing another repository. Set `INSTALL_DIR`
+and `DATA_DIR` to change the binary and runtime-data destinations. This needs
+Make, Python 3, GitHub CLI (`gh`), and the app's runtime system libraries; it
+does not need C++, Go, or Rust toolchains.
+
+## CommonUI installer
+
+Run the PySide6 installer from a source checkout with:
+
+```sh
+make run-commonui-installer
+```
+
+On CachyOS/Arch, install its `commonui-installer` package with
+`make install-commonui-installer`. The installer checks published releases,
+tracks the selected CPU target, and writes per-user launchers. Its repository
+paths can be entered in the UI or passed through `DOTFILES_PRIVATE_REPO`,
+`DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR`.
+
+Project Makefiles accept their usual compiler and dependency overrides. The
+build helper passes the caller's environment through, so set `CC`, `CXX`,
+`CFLAGS`, `CXXFLAGS`, `RUSTFLAGS`, `CGO_CFLAGS`, `PKG_CONFIG_PATH`,
+`CMAKE_PREFIX_PATH`, and app-specific variables in the invoking shell as
+needed. See each app's Makefile and README for its system development libraries;
+runtime libraries are still supplied by the end user's Linux distribution.
+Neither the release manifest nor CI contains app credentials. The build helper
+passes the caller's environment through; expose build-time credentials only to
+an app that explicitly documents them. Runtime credentials belong in that
+app's documented environment variables or local configuration.
+
+`CPU=native` builds for the local C++ and Rust host; Go uses its portable
+`GOAMD64=v1` baseline. The release matrix names three x86-64 targets:
+`intel13` (`raptorlake`), `intel11` (`tigerlake`) and `amd5700u` (`znver2`). Go
+uses the compatible `GOAMD64=v3` level for those targets because Go does not
+expose per-microarchitecture tuning. Run a binary only on a CPU that supports
+its target ISA.
+
+App and shared-component release versions use `v0.0.N`. From the app root,
+run `make version APP=common-qt` to add one to its patch number and to every
+transitive dependent that publishes an artifact. Use `VERSION=v0.0.N` to
+specify the initiating version explicitly. Include the manifest and updated
+version files in the same commit as the change you want to release.
+
+The release planner rejects an incomplete cascade before starting any builds.
+On a push to main, it compares the manifest before and after the push. It
+runs tests for affected components and builds the three optimized variants
+for selected releases. Ordinary source changes or a manifest edit without
+any new versions produce no releases. The first push with the manifest
+selects the full inventory once. CI publishes component tags at the commit
+it built. A failed publication can be retried from that workflow run.
+
+```sh
+make release-plan BASE=<base-ref> PLAN_FORMAT=json
+make release-build BASE=<base-ref> CPU=intel13
+make release-test BASE=<base-ref> CPU=native
+```
+
+`release-components.json` is the reviewed dependency graph and build inventory.
+The build API requires Python 3, Make and each selected app's compiler/toolchain.
+Local `make build` and `make run` stage first-party license texts and runtime
+assets without release notice tools. `make release-build` generates notices
+from the selected Rust, Go, and Node production dependency graphs; local Rust
+release builds require cargo-about 0.9.3. Install it with:
+
+```sh
+cargo install cargo-about --version 0.9.3 --locked --features cli
+```
+
+The workflow installs notice-generation tools only for selected components
+and includes the resulting third-party notices with their binary assets.
+Go helper modules are consumed through the sibling paths declared in the full
+checkout; this API builds the app tree as a whole rather than publishing those
+modules as separate Go releases.
+[The build and runtime dependency matrix](docs/build-dependencies.md) maps each
+component to its Arch/CachyOS package groups and links the app-specific notes.
+The release workflow installs a common package superset, but builds only the
+selected components and their dependencies. Native staged ELF artifacts were
+checked for unresolved shared libraries on CachyOS; repeat the check for the
+release CPU matrix before publication. See
+[`.github/workflows/release.yml`](.github/workflows/release.yml) for the CI
+package installation and build steps.
+
+For a complete validation without creating releases, dispatch **App releases**
+with `full_validation` enabled. It builds every release component for all CPU
+targets and runs every selected native test. When workflow dispatch is
+unavailable, push a commit whose message contains `[full-validation]`; it uses
+the same complete plan and skips release publication.
+
+To run the same full matrix and publish its binaries, use `[full-release]` in
+the commit message. Publication still requires all checks and builds to pass;
+native tests run independently, and their result is recorded on each release.
+
+Changes to `.github/docker/common-qt/` rebuild the Common Qt toolchain image.
+After that image build succeeds, it automatically starts **Common Qt extended
+checks** for packaging, snapshots, sanitizers, Python bindings, and consumers.
+Changes to `libs/common-qt/` also run those checks against the latest available
+image.
+
+Release builds publish once the contract checks and all CPU builds succeed;
+the native test job runs independently so a failing test does not discard the
+built binaries. Each GitHub release records the final test result and links to
+the workflow run, which the CommonUI Apps Installer shows for that exact app
+version. A failed test still leaves the Actions workflow red for investigation.
+
+In the nested development checkout, the root Makefile remains the convenient
+local entrypoint (`make app-build APP=mymedia CPU=native`) and delegates to this
+API.

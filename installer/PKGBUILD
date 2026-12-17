@@ -1,0 +1,113 @@
+pkgname=commonui-installer
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Install and launch optimized CommonUI app releases'
+arch=('any')
+url='https://github.com/actions-bot-builder/dotfiles'
+license=('GPL-3.0-or-later' 'Apache-2.0')
+depends=('python' 'pyside6' 'github-cli')
+makedepends=('git')
+source=("${pkgname}::git+https://github.com/actions-bot-builder/dotfiles.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "${srcdir}/${pkgname}"
+  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=12 HEAD)"
+}
+
+package() {
+  local checkout="${srcdir}/${pkgname}"
+  local app_root
+  if [[ -f "${checkout}/apps/release-components.json" ]]; then
+    app_root="${checkout}/apps"
+  elif [[ -f "${checkout}/release-components.json" ]]; then
+    app_root="${checkout}"
+  else
+    error 'release-components.json was not found in the repository checkout'
+    return 1
+  fi
+
+  local install_root="${pkgdir}/usr/lib/commonui-installer"
+  install -Dm644 "${app_root}/release-components.json" "${install_root}/release-components.json"
+  install -Dm755 "${app_root}/scripts/app_release.py" "${install_root}/scripts/app_release.py"
+  install -Dm644 "${app_root}/scripts/app_build.py" "${install_root}/scripts/app_build.py"
+  install -Dm644 "${app_root}/installer/commonui_installer/__init__.py" "${install_root}/commonui_installer/__init__.py"
+  install -Dm644 "${app_root}/installer/commonui_installer/main.py" "${install_root}/commonui_installer/main.py"
+  install -Dm644 "${app_root}/installer/commonui_installer/model.py" "${install_root}/commonui_installer/model.py"
+  install -Dm755 "${app_root}/installer/commonui_installer/launch_app.py" "${install_root}/commonui_installer/launch_app.py"
+
+  for unit in watchlistd/watchlistd.service watchers/watchers.service rclone-go/mytoolbox/mytoolbox.service; do
+    install -Dm644 "${app_root}/${unit}" "${pkgdir}/usr/lib/systemd/user/${unit##*/}"
+  done
+
+  if [[ -f "${app_root}/libs/common-qt/bindings/commonui_tokens.py" ]]; then
+    install -Dm644 "${app_root}/libs/common-qt/bindings/commonui_tokens.py" \
+      "${pkgdir}/usr/share/commonui-installer/commonui_tokens.py"
+  fi
+
+  # Include only desktop templates and matching local icons, not app sources.
+  python - "${app_root}" "${install_root}" <<'PY'
+import json
+import shutil
+import sys
+from pathlib import Path
+
+root, destination = map(Path, sys.argv[1:])
+manifest = json.loads((root / "release-components.json").read_text(encoding="utf-8"))
+for component in manifest["components"]:
+    if not component.get("release") or component.get("install") != "binary":
+        continue
+    relative = Path(component["path"])
+    source_dir = root / relative
+    target_dir = destination / relative
+    for desktop in source_dir.glob("*.desktop"):
+        if desktop.is_symlink() or not desktop.is_file():
+            continue
+        target = target_dir / desktop.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(desktop, target)
+        current_group = ""
+        icon_name = None
+        for line in desktop.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                current_group = stripped
+            elif current_group == "[Desktop Entry]" and stripped.startswith("Icon="):
+                icon_name = stripped[len("Icon="):].strip()
+                break
+        if icon_name and not Path(icon_name).is_absolute():
+            for icon in source_dir.rglob(icon_name + ".*"):
+                if icon.suffix.lower() not in {".svg", ".png"} or icon.is_symlink() or not icon.is_file():
+                    continue
+                icon_target = target_dir / icon.relative_to(source_dir)
+                icon_target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(icon, icon_target)
+                break
+PY
+
+  install -Dm755 /dev/stdin "${pkgdir}/usr/bin/commonui-installer" <<'SH'
+#!/bin/sh
+export PYTHONPATH=/usr/lib/commonui-installer${PYTHONPATH:+:$PYTHONPATH}
+exec /usr/bin/python3 -m commonui_installer.main "$@"
+SH
+
+  install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/commonui-installer.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=CommonUI Apps Installer
+Comment=Install and update optimized app releases
+Exec=commonui-installer
+Icon=system-software-install
+Terminal=false
+Categories=System;Settings;
+DESKTOP
+
+  if [[ -f "${app_root}/LICENSES/GPL-3.0-or-later.txt" ]]; then
+    install -Dm644 "${app_root}/LICENSES/GPL-3.0-or-later.txt" \
+      "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  fi
+  if [[ -f "${app_root}/LICENSES/Apache-2.0.txt" ]]; then
+    install -Dm644 "${app_root}/LICENSES/Apache-2.0.txt" \
+      "${pkgdir}/usr/share/licenses/${pkgname}/licenses/Apache-2.0.txt"
+  fi
+}

@@ -1,0 +1,1111 @@
+import QtQuick.tooling 1.2
+
+// QML tooling description for the manually registered native plugin types.
+// Keep exports and signatures aligned with plugin.cpp and the invokable APIs.
+Module {
+    Component {
+        file: "WatcherData.h"
+        name: "WatcherData"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/WatcherData 1.0"]
+        Property { name: "source"; type: "QString"; read: "source"; write: "setSource"; notify: "sourceChanged" }
+        Property { name: "runtimeDirectory"; type: "QString"; read: "runtimeDirectory"; write: "setRuntimeDirectory"; notify: "runtimeDirectoryChanged" }
+        Property { name: "data"; type: "QVariantMap"; read: "data"; notify: "dataChanged"; isReadonly: true }
+        Property { name: "loaded"; type: "bool"; read: "loaded"; notify: "stateChanged"; isReadonly: true }
+        Property { name: "available"; type: "bool"; read: "available"; notify: "stateChanged"; isReadonly: true }
+        Property { name: "stale"; type: "bool"; read: "stale"; notify: "stateChanged"; isReadonly: true }
+        Property { name: "error"; type: "QString"; read: "error"; notify: "stateChanged"; isReadonly: true }
+        Property { name: "generation"; type: "qulonglong"; read: "generation"; notify: "stateChanged"; isReadonly: true }
+        Property { name: "updatedAt"; type: "qulonglong"; read: "updatedAt"; notify: "stateChanged"; isReadonly: true }
+        Signal { name: "sourceChanged" }
+        Signal { name: "runtimeDirectoryChanged" }
+        Signal { name: "dataChanged" }
+        Signal { name: "stateChanged" }
+        Signal {
+            name: "requestCompleted"
+            Parameter { name: "token"; type: "QString" }
+            Parameter { name: "success"; type: "bool" }
+            Parameter { name: "error"; type: "QString" }
+        }
+        Method {
+            name: "request"
+            Parameter { name: "method"; type: "QString" }
+            Parameter { name: "arguments"; type: "QVariantList" }
+            Parameter { name: "token"; type: "QString" }
+        }
+        Method { name: "refresh" }
+        Method {
+            name: "renewSubscription"
+            Parameter { name: "consumerId"; type: "QString" }
+        }
+        Method {
+            name: "unsubscribePss"
+            Parameter { name: "consumerId"; type: "QString" }
+        }
+        Method {
+            name: "copyText"
+            Parameter { name: "text"; type: "QString" }
+        }
+    }
+    Component {
+        file: "NativeClipboard.h"
+        name: "NativeClipboard"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeClipboard 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Method {
+            name: "copyText"
+            type: "bool"
+            Parameter { name: "text"; type: "QString" }
+            Parameter { name: "mimeType"; type: "QString" }
+        }
+        Method { name: "copyText"; type: "bool"; isCloned: true }
+        Method {
+            name: "copyBytes"
+            type: "bool"
+            Parameter { name: "payload"; type: "QByteArray" }
+            Parameter { name: "mimeType"; type: "QString" }
+        }
+        Method {
+            name: "sendNotification"
+            type: "bool"
+            Parameter { name: "title"; type: "QString" }
+            Parameter { name: "body"; type: "QString" }
+            Parameter { name: "icon"; type: "QString" }
+        }
+        Method { name: "sendNotification"; type: "bool"; isCloned: true }
+    }
+    Component {
+        file: "NativeShell.h"
+        name: "NativeShell"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeShell 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Method {
+            name: "environmentVariable"
+            type: "QString"
+            Parameter { name: "name"; type: "QString" }
+        }
+        Method {
+            name: "completePath"
+            type: "QStringList"
+            Parameter { name: "prefix"; type: "QString" }
+        }
+        Method {
+            name: "validatePath"
+            type: "QVariantMap"
+            Parameter { name: "path"; type: "QString" }
+            Parameter { name: "kind"; type: "QString" }
+        }
+        Method { name: "validatePath"; type: "QVariantMap"; isCloned: true }
+        Method {
+            name: "listDirectory"
+            type: "QVariantList"
+            Parameter { name: "path"; type: "QString" }
+        }
+        Method { name: "openFile"; type: "bool"; Parameter { name: "path"; type: "QString" } }
+        Method { name: "openWithDialog"; type: "bool"; Parameter { name: "path"; type: "QString" } }
+        Method {
+            name: "openWithApplications"
+            type: "QVariantList"
+            Parameter { name: "path"; type: "QString" }
+        }
+        Method {
+            name: "openWithApplication"
+            type: "bool"
+            Parameter { name: "path"; type: "QString" }
+            Parameter { name: "desktopId"; type: "QString" }
+        }
+        Method {
+            name: "openUrlInBrowser"
+            Parameter { name: "url"; type: "QString" }
+            Parameter { name: "preferredBrowser"; type: "QString" }
+        }
+        Method { name: "openUrlInBrowser"; isCloned: true }
+        Method {
+            name: "revealInFileManager"
+            Parameter { name: "path"; type: "QString" }
+        }
+        Method {
+            name: "openFolderInFileManager"
+            type: "bool"
+            Parameter { name: "path"; type: "QString" }
+        }
+        Method {
+            name: "openTerminal"
+            type: "bool"
+            Parameter { name: "workingDirectory"; type: "QString" }
+            Parameter { name: "command"; type: "QString" }
+        }
+        Method { name: "openTerminal"; type: "bool"; isCloned: true }
+        Method {
+            name: "openTerminal"
+            type: "bool"
+            isCloned: true
+            Parameter { name: "workingDirectory"; type: "QString" }
+        }
+        Method {
+            name: "runDetachedShellCommand"
+            type: "bool"
+            Parameter { name: "command"; type: "QString" }
+            Parameter { name: "workingDirectory"; type: "QString" }
+        }
+        Method { name: "runDetachedShellCommand"; type: "bool"; isCloned: true }
+        Method {
+            name: "copyShellQuoted"
+            type: "bool"
+            Parameter { name: "paths"; type: "QStringList" }
+        }
+        Method {
+            name: "copyFilePaths"
+            type: "bool"
+            Parameter { name: "paths"; type: "QStringList" }
+        }
+        Method {
+            name: "moveToTrash"
+            type: "QVariantMap"
+            Parameter { name: "paths"; type: "QStringList" }
+        }
+    }
+    Component {
+        file: "NativeSettings.h"
+        name: "NativeSettings"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeSettings 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Method {
+            name: "loadState"
+            type: "QVariantMap"
+            Parameter { name: "key"; type: "QString" }
+        }
+        Method {
+            name: "saveState"
+            type: "bool"
+            Parameter { name: "key"; type: "QString" }
+            Parameter { name: "state"; type: "QVariantMap" }
+        }
+        Method {
+            name: "clearState"
+            type: "bool"
+            Parameter { name: "key"; type: "QString" }
+        }
+        Method {
+            name: "loadUiScalePercent"
+            type: "int"
+            Parameter { name: "appName"; type: "QString" }
+        }
+        Method {
+            name: "saveUiScalePercent"
+            type: "bool"
+            Parameter { name: "appName"; type: "QString" }
+            Parameter { name: "percent"; type: "int" }
+        }
+        Method {
+            name: "uiScaleConfigPath"
+            type: "QString"
+            Parameter { name: "appName"; type: "QString" }
+        }
+    }
+    Component {
+        file: "NativeWaveform.h"
+        name: "NativeWaveform"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeWaveform 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Signal {
+            name: "peaksReady"
+            Parameter { name: "requestId"; type: "QString" }
+            Parameter { name: "filePath"; type: "QString" }
+            Parameter { name: "peaks"; type: "QVariantList" }
+            Parameter { name: "rms"; type: "QVariantList" }
+            Parameter { name: "error"; type: "QString" }
+        }
+        Method {
+            name: "requestPeaks"
+            type: "QString"
+            Parameter { name: "filePath"; type: "QString" }
+            Parameter { name: "peakCount"; type: "int" }
+        }
+        Method { name: "requestPeaks"; type: "QString"; isCloned: true }
+        Method {
+            name: "cancel"
+            Parameter { name: "requestId"; type: "QString" }
+        }
+        Method {
+            name: "clearCache"
+            Parameter { name: "filePath"; type: "QString" }
+        }
+    }
+    Component {
+        file: "NativePreviewReader.h"
+        name: "NativePreviewReader"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativePreviewReader 1.0"]
+        Signal {
+            name: "videoFrameReady"
+            Parameter { name: "requestId"; type: "QString" }
+            Parameter { name: "filePath"; type: "QString" }
+            Parameter { name: "positionSeconds"; type: "double" }
+            Parameter { name: "result"; type: "QVariantMap" }
+        }
+        Method {
+            name: "readTextFile"
+            type: "QVariantMap"
+            Parameter { name: "filePath"; type: "QString" }
+            Parameter { name: "maxBytes"; type: "int" }
+        }
+        Method {
+            name: "requestVideoFrame"
+            type: "QString"
+            Parameter { name: "filePath"; type: "QString" }
+            Parameter { name: "positionSeconds"; type: "double" }
+            Parameter { name: "maxDimension"; type: "int" }
+        }
+        Method {
+            name: "cancelVideoFrame"
+            Parameter { name: "requestId"; type: "QString" }
+        }
+    }
+    Component {
+        file: "NativeTextFileCodec.h"
+        name: "NativeTextFileCodec"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeTextFileCodec 1.0"]
+        Property {
+            name: "text"
+            type: "QString"
+            read: "text"
+            write: "setText"
+            notify: "textChanged"
+        }
+        Property { name: "lines"; type: "QStringList"; read: "lines"; notify: "textChanged"; isReadonly: true }
+        Property { name: "encodingName"; type: "QString"; read: "encodingName"; notify: "codecChanged"; isReadonly: true }
+        Property { name: "encodedEncodingName"; type: "QString"; read: "encodedEncodingName"; notify: "textChanged"; isReadonly: true }
+        Property { name: "changesEncoding"; type: "bool"; read: "changesEncoding"; notify: "textChanged"; isReadonly: true }
+        Property { name: "isUtf8"; type: "bool"; read: "isUtf8"; notify: "codecChanged"; isReadonly: true }
+        Property { name: "hasBom"; type: "bool"; read: "hasBom"; notify: "codecChanged"; isReadonly: true }
+        Property { name: "defaultLineEnding"; type: "QString"; read: "defaultLineEnding"; notify: "codecChanged"; isReadonly: true }
+        Property { name: "hasMixedLineEndings"; type: "bool"; read: "hasMixedLineEndings"; notify: "codecChanged"; isReadonly: true }
+        Property { name: "endingCount"; type: "int"; read: "endingCount"; notify: "codecChanged"; isReadonly: true }
+        Property { name: "valid"; type: "bool"; read: "isValid"; notify: "codecChanged"; isReadonly: true }
+        Property { name: "errorMessage"; type: "QString"; read: "errorMessage"; notify: "errorMessageChanged"; isReadonly: true }
+        Property { name: "filePath"; type: "QString"; read: "filePath"; notify: "filePathChanged"; isReadonly: true }
+        Signal { name: "textChanged" }
+        Signal { name: "codecChanged" }
+        Signal { name: "errorMessageChanged" }
+        Signal { name: "filePathChanged" }
+        Method {
+            name: "decode"
+            type: "bool"
+            Parameter { name: "bytes"; type: "QByteArray" }
+        }
+        Method {
+            name: "displayText"
+            type: "QString"
+            Parameter { name: "bytes"; type: "QByteArray" }
+        }
+        Method {
+            name: "isValidUtf8"
+            type: "bool"
+            Parameter { name: "bytes"; type: "QByteArray" }
+        }
+        Method {
+            name: "encode"
+            type: "QByteArray"
+            Parameter { name: "text"; type: "QString" }
+        }
+        Method {
+            name: "loadFile"
+            type: "bool"
+            Parameter { name: "path"; type: "QString" }
+        }
+        Method {
+            name: "saveFile"
+            type: "bool"
+            Parameter { name: "path"; type: "QString" }
+        }
+    }
+    Component {
+        file: "NativeChromiumBookmarks.h"
+        name: "NativeChromiumBookmarks"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeChromiumBookmarks 1.0"]
+        Property { name: "defaultBookmarksPath"; type: "QString"; read: "defaultBookmarksPath"; isReadonly: true; isConstant: true }
+        Method { name: "load"; type: "QVariantList"; Parameter { name: "pathOrUrl"; type: "QString" } }
+    }
+    Component {
+        file: "NativeGitRepository.h"
+        name: "NativeGitRepository"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeGitRepository 1.0"]
+        Property { name: "workingDirectory"; type: "QString"; read: "workingDirectory"; write: "setWorkingDirectory"; notify: "workingDirectoryChanged" }
+        Property { name: "lastError"; type: "QString"; read: "lastError"; notify: "lastErrorChanged"; isReadonly: true }
+        Property { name: "pendingRequests"; type: "int"; read: "pendingRequests"; notify: "pendingRequestsChanged"; isReadonly: true }
+        Signal { name: "workingDirectoryChanged" }
+        Signal { name: "lastErrorChanged" }
+        Signal { name: "pendingRequestsChanged" }
+        Signal {
+            name: "commandFinished"
+            Parameter { name: "requestId"; type: "int" }
+            Parameter { name: "result"; type: "QVariantMap" }
+        }
+        Method {
+            name: "run"
+            type: "QVariantMap"
+            Parameter { name: "arguments"; type: "QStringList" }
+            Parameter { name: "timeoutMs"; type: "int" }
+        }
+        Method { name: "isRepository"; type: "bool" }
+        Method { name: "hasRemote"; type: "bool"; Parameter { name: "remote"; type: "QString" } }
+        Method { name: "headRevision"; type: "QString" }
+        Method { name: "pullRebase"; type: "QVariantMap"; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "push"; type: "QVariantMap"; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "add"; type: "QVariantMap"; Parameter { name: "relativePaths"; type: "QStringList" } }
+        Method {
+            name: "commit"
+            type: "QVariantMap"
+            Parameter { name: "relativePaths"; type: "QStringList" }
+            Parameter { name: "message"; type: "QString" }
+        }
+        Method {
+            name: "runAsync"
+            type: "int"
+            Parameter { name: "arguments"; type: "QStringList" }
+            Parameter { name: "timeoutMs"; type: "int" }
+        }
+        Method { name: "pullRebaseAsync"; type: "int"; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "pushAsync"; type: "int"; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "addAsync"; type: "int"; Parameter { name: "relativePaths"; type: "QStringList" } }
+        Method {
+            name: "commitAsync"
+            type: "int"
+            Parameter { name: "relativePaths"; type: "QStringList" }
+            Parameter { name: "message"; type: "QString" }
+        }
+    }
+    Component {
+        file: "NativeTextUtils.h"
+        name: "NativeTextUtils"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeTextUtils 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Method { name: "caseFold"; type: "QString"; Parameter { name: "text"; type: "QString" } }
+        Method { name: "searchTokens"; type: "QStringList"; Parameter { name: "query"; type: "QString" } }
+        Method { name: "stripHtml"; type: "QString"; Parameter { name: "html"; type: "QString" } }
+    }
+    Component {
+        file: "NativeKeySequence.h"
+        name: "NativeKeySequence"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeKeySequence 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Method {
+            name: "portableChord"
+            type: "QString"
+            Parameter { name: "key"; type: "int" }
+            Parameter { name: "modifiers"; type: "int" }
+            Parameter { name: "fallbackText"; type: "QString" }
+        }
+    }
+    Component {
+        file: "NativeRecentValues.h"
+        name: "NativeRecentValues"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeRecentValues 1.0"]
+        Property { name: "storageFilePath"; type: "QString"; read: "storageFilePath"; write: "setStorageFilePath"; notify: "storageFilePathChanged" }
+        Property { name: "maxEntries"; type: "int"; read: "maxEntries"; write: "setMaxEntries"; notify: "maxEntriesChanged" }
+        Property { name: "caseSensitive"; type: "bool"; read: "caseSensitive"; write: "setCaseSensitive"; notify: "caseSensitiveChanged" }
+        Property { name: "values"; type: "QStringList"; read: "values"; notify: "valuesChanged"; isReadonly: true }
+        Signal { name: "storageFilePathChanged" }
+        Signal { name: "maxEntriesChanged" }
+        Signal { name: "caseSensitiveChanged" }
+        Signal { name: "valuesChanged" }
+        Method { name: "load"; type: "QStringList" }
+        Method { name: "remember"; type: "bool"; Parameter { name: "value"; type: "QString" } }
+        Method { name: "save"; type: "bool"; Parameter { name: "values"; type: "QStringList" } }
+    }
+    Component {
+        file: "NativeHighlighter.h"
+        name: "NativeHighlighter"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeHighlighter 1.0"]
+        Property {
+            name: "textDocument"
+            type: "QObject"
+            isPointer: true
+            read: "textDocument"
+            write: "setTextDocument"
+            notify: "textDocumentChanged"
+        }
+        Property {
+            name: "definition"
+            type: "QString"
+            read: "definitionName"
+            write: "setDefinitionName"
+            notify: "definitionChanged"
+        }
+        Property {
+            name: "filePath"
+            type: "QString"
+            read: "filePath"
+            write: "setFilePath"
+            notify: "filePathChanged"
+        }
+        Property { name: "activeDefinition"; type: "QString"; read: "activeDefinition"; notify: "activeDefinitionChanged"; isReadonly: true }
+        Property {
+            name: "palette"
+            type: "QVariantMap"
+            read: "palette"
+            write: "setPalette"
+            notify: "paletteChanged"
+        }
+        Property {
+            name: "searchText"
+            type: "QString"
+            read: "searchText"
+            write: "setSearchText"
+            notify: "searchTextChanged"
+        }
+        Property {
+            name: "searchMatches"
+            type: "QVariantList"
+            read: "searchMatches"
+            notify: "searchMatchesChanged"
+            isReadonly: true
+        }
+        Property {
+            name: "searchLimited"
+            type: "bool"
+            read: "searchLimited"
+            notify: "searchLimitedChanged"
+            isReadonly: true
+        }
+        Property {
+            name: "currentSearchMatch"
+            type: "int"
+            read: "currentSearchMatch"
+            write: "setCurrentSearchMatch"
+            notify: "currentSearchMatchChanged"
+        }
+        Signal { name: "textDocumentChanged" }
+        Signal { name: "definitionChanged" }
+        Signal { name: "filePathChanged" }
+        Signal { name: "activeDefinitionChanged" }
+        Signal { name: "paletteChanged" }
+        Signal { name: "searchTextChanged" }
+        Signal { name: "searchMatchesChanged" }
+        Signal { name: "searchLimitedChanged" }
+        Signal { name: "currentSearchMatchChanged" }
+        Method { name: "availableDefinitions"; type: "QStringList" }
+    }
+    Component {
+        file: "NativeEntityListModel.h"
+        name: "NativeEntityListModel"
+        accessSemantics: "reference"
+        prototype: "QAbstractListModel"
+        exports: ["Watchers.Native/NativeEntityListModel 1.0"]
+        Property {
+            name: "rows"
+            type: "QVariantList"
+            read: "rows"
+            write: "setRows"
+            notify: "rowsChanged"
+        }
+        Property { name: "count"; type: "int"; read: "count"; notify: "countChanged"; isReadonly: true }
+        Property { name: "matchedCount"; type: "int"; read: "count"; notify: "countChanged"; isReadonly: true }
+        Property { name: "totalCount"; type: "int"; read: "totalCount"; notify: "totalCountChanged"; isReadonly: true }
+        Property { name: "revision"; type: "int"; read: "revision"; notify: "revisionChanged"; isReadonly: true }
+        Property {
+            name: "searchableRoles"
+            type: "QStringList"
+            read: "searchableRoles"
+            write: "setSearchableRoles"
+            notify: "searchableRolesChanged"
+        }
+        Property {
+            name: "searchText"
+            type: "QString"
+            read: "searchText"
+            write: "setSearchText"
+            notify: "searchTextChanged"
+        }
+        Property {
+            name: "keyRole"
+            type: "QString"
+            read: "keyRole"
+            write: "setKeyRole"
+            notify: "keyRoleChanged"
+        }
+        Property {
+            name: "roleNamesList"
+            type: "QStringList"
+            read: "roleNamesList"
+            notify: "roleNamesChanged"
+            isReadonly: true
+        }
+        Signal { name: "rowsChanged" }
+        Signal { name: "countChanged" }
+        Signal { name: "totalCountChanged" }
+        Signal { name: "revisionChanged" }
+        Signal { name: "searchableRolesChanged" }
+        Signal { name: "searchTextChanged" }
+        Signal { name: "keyRoleChanged" }
+        Signal { name: "roleNamesChanged" }
+        Signal {
+            name: "entityAppended"
+            Parameter { name: "row"; type: "QVariantMap" }
+            Parameter { name: "sourceIndex"; type: "int" }
+        }
+        Signal {
+            name: "entityUpdated"
+            Parameter { name: "oldKey"; type: "QVariant" }
+            Parameter { name: "row"; type: "QVariantMap" }
+            Parameter { name: "sourceIndex"; type: "int" }
+        }
+        Signal {
+            name: "entityRemoved"
+            Parameter { name: "key"; type: "QVariant" }
+            Parameter { name: "sourceIndex"; type: "int" }
+        }
+        Signal { name: "entitiesCleared" }
+        Method { name: "rowAt"; type: "QVariantMap"; Parameter { name: "index"; type: "int" } }
+        Method { name: "get"; type: "QVariantMap"; Parameter { name: "index"; type: "int" } }
+        Method { name: "rowForKey"; type: "QVariantMap"; Parameter { name: "key"; type: "QVariant" } }
+        Method { name: "indexOfKey"; type: "int"; Parameter { name: "key"; type: "QVariant" } }
+        Method { name: "sourceIndexOfKey"; type: "int"; Parameter { name: "key"; type: "QVariant" } }
+        Method { name: "appendEntity"; type: "bool"; Parameter { name: "row"; type: "QVariantMap" } }
+        Method { name: "appendEntities"; type: "bool"; Parameter { name: "rows"; type: "QVariantList" } }
+        Method {
+            name: "updateAt"
+            type: "bool"
+            Parameter { name: "index"; type: "int" }
+            Parameter { name: "changes"; type: "QVariantMap" }
+        }
+        Method {
+            name: "updateEntity"
+            type: "bool"
+            Parameter { name: "key"; type: "QVariant" }
+            Parameter { name: "changes"; type: "QVariantMap" }
+        }
+        Method {
+            name: "setValue"
+            type: "bool"
+            Parameter { name: "index"; type: "int" }
+            Parameter { name: "role"; type: "QString" }
+            Parameter { name: "value"; type: "QVariant" }
+        }
+        Method { name: "removeEntityAt"; type: "bool"; Parameter { name: "index"; type: "int" } }
+        Method { name: "removeByKey"; type: "bool"; Parameter { name: "key"; type: "QVariant" } }
+        Method { name: "clearEntities" }
+    }
+    Component {
+        file: "NativeAssetCache.h"
+        name: "NativeAssetCache"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeAssetCache 1.0"]
+        Property { name: "cacheDirectory"; type: "QString"; read: "cacheDirectory"; write: "setCacheDirectory"; notify: "cacheDirectoryChanged" }
+        Property { name: "capacity"; type: "int"; read: "capacity"; write: "setCapacity"; notify: "capacityChanged" }
+        Property { name: "maxThreads"; type: "int"; read: "maxThreads"; write: "setMaxThreads"; notify: "maxThreadsChanged" }
+        Property { name: "pendingCount"; type: "int"; read: "pendingCount"; notify: "pendingCountChanged"; isReadonly: true }
+        Property { name: "memoryBudget"; type: "qlonglong"; read: "memoryBudget"; write: "setMemoryBudget"; notify: "memoryBudgetChanged" }
+        Property { name: "bytesUsed"; type: "qlonglong"; read: "bytesUsed"; notify: "bytesUsedChanged"; isReadonly: true }
+        Property { name: "maxDownloadBytes"; type: "qlonglong"; read: "maxDownloadBytes"; write: "setMaxDownloadBytes"; notify: "maxDownloadBytesChanged" }
+        Property { name: "maxImageWidth"; type: "int"; read: "maxImageWidth"; write: "setMaxImageWidth"; notify: "maxImageWidthChanged" }
+        Property { name: "thumbnailSize"; type: "QSize"; read: "thumbnailSize"; write: "setThumbnailSize"; notify: "thumbnailSizeChanged" }
+        Property { name: "thumbnailGeneration"; type: "bool"; read: "thumbnailGeneration"; write: "setThumbnailGeneration"; notify: "thumbnailGenerationChanged" }
+        Property { name: "diskPathResolver"; type: "QJSValue"; read: "diskPathResolver"; write: "setDiskPathResolver"; notify: "diskPathResolverChanged" }
+        Property { name: "cachePathResolver"; type: "QJSValue"; read: "cachePathResolver"; write: "setCachePathResolver"; notify: "cachePathResolverChanged" }
+        Signal { name: "cacheDirectoryChanged" }
+        Signal { name: "capacityChanged" }
+        Signal { name: "maxThreadsChanged" }
+        Signal { name: "pendingCountChanged" }
+        Signal { name: "memoryBudgetChanged" }
+        Signal { name: "bytesUsedChanged" }
+        Signal { name: "maxDownloadBytesChanged" }
+        Signal { name: "maxImageWidthChanged" }
+        Signal { name: "thumbnailSizeChanged" }
+        Signal { name: "thumbnailGenerationChanged" }
+        Signal { name: "diskPathResolverChanged" }
+        Signal { name: "cachePathResolverChanged" }
+        Signal {
+            name: "imageReady"
+            Parameter { name: "requestId"; type: "quint64" }
+            Parameter { name: "id"; type: "QString" }
+            Parameter { name: "source"; type: "QUrl" }
+        }
+        Signal {
+            name: "thumbnailReady"
+            Parameter { name: "requestId"; type: "quint64" }
+            Parameter { name: "id"; type: "QString" }
+            Parameter { name: "source"; type: "QUrl" }
+        }
+        Signal {
+            name: "loadFailed"
+            Parameter { name: "requestId"; type: "quint64" }
+            Parameter { name: "id"; type: "QString" }
+            Parameter { name: "message"; type: "QString" }
+        }
+        Signal {
+            name: "requestCancelled"
+            Parameter { name: "requestId"; type: "quint64" }
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method {
+            name: "request"
+            type: "quint64"
+            Parameter { name: "url"; type: "QUrl" }
+            Parameter { name: "id"; type: "QString" }
+            Parameter { name: "permanent"; type: "bool" }
+        }
+        Method {
+            name: "requestTransient"
+            type: "quint64"
+            Parameter { name: "url"; type: "QUrl" }
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method {
+            name: "requestThumbnail"
+            type: "quint64"
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method {
+            name: "requestLocalThumbnail"
+            type: "quint64"
+            Parameter { name: "filePath"; type: "QString" }
+        }
+        Method {
+            name: "cancel"
+            Parameter { name: "requestId"; type: "quint64" }
+        }
+        Method {
+            name: "invalidate"
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method { name: "clearMemory" }
+        Method {
+            name: "promoteToPermanent"
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method {
+            name: "pruneMemory"
+            Parameter { name: "keepIds"; type: "QStringList" }
+        }
+        Method {
+            name: "setPinnedThumbnails"
+            Parameter { name: "ids"; type: "QStringList" }
+        }
+        Method {
+            name: "saveImageDirect"
+            type: "bool"
+            Parameter { name: "id"; type: "QString" }
+            Parameter { name: "image"; type: "QImage" }
+            Parameter { name: "permanent"; type: "bool" }
+        }
+        Method {
+            name: "cachedUrl"
+            type: "QString"
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method {
+            name: "cachedThumbnailUrl"
+            type: "QString"
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method {
+            name: "diskPath"
+            type: "QString"
+            Parameter { name: "id"; type: "QString" }
+            Parameter { name: "thumbnail"; type: "bool" }
+        }
+        Method {
+            name: "isInMemory"
+            type: "bool"
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method {
+            name: "isOnDisk"
+            type: "bool"
+            Parameter { name: "id"; type: "QString" }
+        }
+        Method {
+            name: "isTransient"
+            type: "bool"
+            Parameter { name: "id"; type: "QString" }
+        }
+    }
+    Component {
+        file: "NativeMprisService.h"
+        name: "NativeMprisService"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeMprisService 1.0"]
+        Property { name: "appId"; type: "QString"; read: "appId"; notify: "identityChanged"; isReadonly: true }
+        Property { name: "identity"; type: "QString"; read: "identity"; notify: "identityChanged"; isReadonly: true }
+        Property { name: "serviceName"; type: "QString"; read: "serviceName"; notify: "registrationChanged"; isReadonly: true }
+        Property { name: "objectPath"; type: "QString"; read: "objectPath"; isReadonly: true }
+        Property { name: "window"; type: "QObject"; isPointer: true; read: "window"; write: "setWindow"; notify: "windowChanged" }
+        Property { name: "registered"; type: "bool"; read: "isRegistered"; notify: "registrationChanged"; isReadonly: true }
+        Property { name: "lastError"; type: "QString"; read: "lastError"; notify: "lastErrorChanged"; isReadonly: true }
+        Property { name: "playbackStatus"; type: "QString"; read: "playbackStatus"; write: "setPlaybackStatus"; notify: "playbackStatusChanged" }
+        Property { name: "loopStatus"; type: "QString"; read: "loopStatus"; write: "setLoopStatus"; notify: "loopStatusChanged" }
+        Property { name: "volume"; type: "double"; read: "volume"; write: "setVolume"; notify: "volumeChanged" }
+        Property { name: "positionUs"; type: "qlonglong"; read: "positionUs"; write: "setPositionUs"; notify: "positionChanged" }
+        Property { name: "metadata"; type: "QVariantMap"; read: "metadata"; notify: "metadataChanged"; isReadonly: true }
+        Signal { name: "identityChanged" }
+        Signal { name: "registrationChanged" }
+        Signal { name: "lastErrorChanged" }
+        Signal { name: "playbackStatusChanged" }
+        Signal { name: "loopStatusChanged" }
+        Signal { name: "volumeChanged" }
+        Signal { name: "positionChanged" }
+        Signal { name: "metadataChanged" }
+        Signal { name: "windowChanged" }
+        Signal { name: "playRequested" }
+        Signal { name: "pauseRequested" }
+        Signal { name: "playPauseRequested" }
+        Signal { name: "stopRequested" }
+        Signal { name: "nextRequested" }
+        Signal { name: "previousRequested" }
+        Signal { name: "seekRequested"; Parameter { name: "offsetUs"; type: "qlonglong" } }
+        Signal { name: "setPositionRequested"; Parameter { name: "positionUs"; type: "qlonglong" } }
+        Signal { name: "volumeChangeRequested"; Parameter { name: "volume"; type: "double" } }
+        Signal { name: "loopStatusChangeRequested"; Parameter { name: "loopStatus"; type: "QString" } }
+        Signal { name: "raiseRequested" }
+        Signal { name: "quitRequested" }
+        Method {
+            name: "registerService"
+            type: "bool"
+            Parameter { name: "appId"; type: "QString" }
+            Parameter { name: "identity"; type: "QString" }
+        }
+        Method { name: "unregisterService" }
+        Method { name: "setTrackMetadata"; Parameter { name: "track"; type: "QVariantMap" } }
+    }
+    Component {
+        file: "NativeFileTreeModel.h"
+        name: "NativeFileTreeModel"
+        accessSemantics: "reference"
+        prototype: "QAbstractItemModel"
+        exports: ["Watchers.Native/NativeFileTreeModel 1.0"]
+        Property { name: "rootPaths"; type: "QStringList"; read: "rootPaths"; write: "setRootPaths"; notify: "rootPathsChanged" }
+        Property { name: "filter"; type: "QString"; read: "filter"; write: "setFilter"; notify: "filterChanged" }
+        Property { name: "includeChildrenOfMatchingDirectory"; type: "bool"; read: "includeChildrenOfMatchingDirectory"; write: "setIncludeChildrenOfMatchingDirectory"; notify: "includeChildrenOfMatchingDirectoryChanged" }
+        Property { name: "checkable"; type: "bool"; read: "checkable"; write: "setCheckable"; notify: "checkableChanged" }
+        Property { name: "checkedPaths"; type: "QStringList"; read: "checkedPaths"; notify: "checkedPathsChanged"; isReadonly: true }
+        Property { name: "isTargetFile"; type: "QJSValue"; read: "isTargetFile"; write: "setIsTargetFile"; notify: "isTargetFileChanged" }
+        Property { name: "shouldVisitDirectory"; type: "QJSValue"; read: "shouldVisitDirectory"; write: "setShouldVisitDirectory"; notify: "shouldVisitDirectoryChanged" }
+        Property { name: "displayName"; type: "QJSValue"; read: "displayName"; write: "setDisplayName"; notify: "displayNameChanged" }
+        Property { name: "decorate"; type: "QJSValue"; read: "decorate"; write: "setDecorate"; notify: "decorateChanged" }
+        Signal { name: "rootPathsChanged" }
+        Signal { name: "filterChanged" }
+        Signal { name: "includeChildrenOfMatchingDirectoryChanged" }
+        Signal { name: "checkableChanged" }
+        Signal { name: "checkedPathsChanged" }
+        Signal { name: "isTargetFileChanged" }
+        Signal { name: "shouldVisitDirectoryChanged" }
+        Signal { name: "displayNameChanged" }
+        Signal { name: "decorateChanged" }
+        Method { name: "rebuild" }
+        Method { name: "indexForPath"; type: "QModelIndex"; Parameter { name: "path"; type: "QString" } }
+        Method { name: "pathForIndex"; type: "QString"; Parameter { name: "index"; type: "QModelIndex" } }
+        Method { name: "itemForPath"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" } }
+        Method {
+            name: "setPathChecked"
+            type: "bool"
+            Parameter { name: "path"; type: "QString" }
+            Parameter { name: "checked"; type: "bool" }
+        }
+        Method { name: "isPathChecked"; type: "bool"; Parameter { name: "path"; type: "QString" } }
+    }
+    Component {
+        file: "NativeColorHistory.h"
+        name: "NativeColorHistory"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeColorHistory 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Method { name: "customColors"; type: "QStringList" }
+        Method {
+            name: "rememberCustomColor"
+            type: "bool"
+            Parameter { name: "color"; type: "QColor" }
+        }
+        Method { name: "storePath"; type: "QString" }
+    }
+    Component {
+        file: "NativeFileUtilities.h"
+        name: "NativeFileUtilities"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeFileUtilities 1.0"]
+        Property { name: "lockHeld"; type: "bool"; read: "lockHeld"; notify: "lockChanged"; isReadonly: true }
+        Property { name: "lockedPath"; type: "QString"; read: "lockedPath"; notify: "lockChanged"; isReadonly: true }
+        Property { name: "lastBackupPath"; type: "QString"; read: "lastBackupPath"; notify: "lastBackupPathChanged"; isReadonly: true }
+        Property { name: "lastError"; type: "QString"; read: "lastError"; notify: "lastErrorChanged"; isReadonly: true }
+        Signal { name: "lockChanged" }
+        Signal { name: "lastBackupPathChanged" }
+        Signal { name: "lastErrorChanged" }
+        Method {
+            name: "countTextLines"
+            type: "QVariantMap"
+            Parameter { name: "pathOrUrl"; type: "QString" }
+            Parameter { name: "maxSizeBytes"; type: "qlonglong" }
+        }
+        Method {
+            name: "directoryTotals"
+            type: "QVariantMap"
+            Parameter { name: "pathOrUrl"; type: "QString" }
+            Parameter { name: "maxDirectories"; type: "int" }
+        }
+        Method { name: "defaultBackupDirectory"; type: "QString"; Parameter { name: "appName"; type: "QString" } }
+        Method {
+            name: "backupFile"
+            type: "bool"
+            Parameter { name: "pathOrUrl"; type: "QString" }
+            Parameter { name: "appName"; type: "QString" }
+            Parameter { name: "maxBackups"; type: "int" }
+            Parameter { name: "backupDirectoryOrUrl"; type: "QString" }
+        }
+        Method {
+            name: "acquireLock"
+            type: "bool"
+            Parameter { name: "pathOrUrl"; type: "QString" }
+            Parameter { name: "blocking"; type: "bool" }
+        }
+        Method { name: "releaseLock" }
+    }
+    Component {
+        file: "NativeRestClient.h"
+        name: "NativeRestClient"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeRestClient 1.0"]
+        Property { name: "baseUrl"; type: "QUrl"; read: "baseUrl"; write: "setBaseUrl"; notify: "baseUrlChanged" }
+        Property { name: "timeoutMs"; type: "int"; read: "timeoutMs"; write: "setTimeoutMs"; notify: "timeoutMsChanged" }
+        Property { name: "defaultHeaders"; type: "QVariantMap"; read: "defaultHeaders"; write: "setDefaultHeaders"; notify: "defaultHeadersChanged" }
+        Property { name: "networkLogSource"; type: "QString"; read: "networkLogSource"; write: "setNetworkLogSource"; notify: "networkLogSourceChanged" }
+        Property { name: "pendingRequestCount"; type: "int"; read: "pendingRequestCount"; notify: "pendingRequestCountChanged"; isReadonly: true }
+        Property { name: "hasPendingRequests"; type: "bool"; read: "hasPendingRequests"; notify: "pendingRequestCountChanged"; isReadonly: true }
+        Signal { name: "baseUrlChanged" }
+        Signal { name: "timeoutMsChanged" }
+        Signal { name: "defaultHeadersChanged" }
+        Signal { name: "networkLogSourceChanged" }
+        Signal { name: "pendingRequestCountChanged" }
+        Signal {
+            name: "requestFinished"
+            Parameter { name: "requestId"; type: "int" }
+            Parameter { name: "success"; type: "bool" }
+            Parameter { name: "response"; type: "QVariant" }
+            Parameter { name: "errorInfo"; type: "QVariantMap" }
+        }
+        Signal {
+            name: "trackedRequestsWaitFinished"
+            Parameter { name: "waitId"; type: "int" }
+            Parameter { name: "completed"; type: "bool" }
+        }
+        Method {
+            name: "getJson"
+            type: "int"
+            Parameter { name: "path"; type: "QString" }
+            Parameter { name: "query"; type: "QVariantMap" }
+        }
+        Method {
+            name: "postJson"
+            type: "int"
+            Parameter { name: "path"; type: "QString" }
+            Parameter { name: "body"; type: "QVariantMap" }
+        }
+        Method {
+            name: "postGraphql"
+            type: "int"
+            Parameter { name: "path"; type: "QString" }
+            Parameter { name: "query"; type: "QString" }
+            Parameter { name: "variables"; type: "QVariantMap" }
+        }
+        Method { name: "hasTrackedPendingRequests"; type: "bool" }
+        Method { name: "waitForTrackedRequests"; type: "int"; Parameter { name: "timeoutMs"; type: "int" } }
+    }
+    Component {
+        file: "NativeJsonStore.h"
+        name: "NativeJsonStore"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeJsonStore 1.0"]
+        Signal { name: "operationCompleted"; Parameter { name: "result"; type: "QVariantMap" } }
+        Signal { name: "errorOccurred"; Parameter { name: "path"; type: "QString" }; Parameter { name: "message"; type: "QString" } }
+        Signal { name: "revisionConflict"; Parameter { name: "path"; type: "QString" }; Parameter { name: "storedRevision"; type: "int" }; Parameter { name: "attemptedRevision"; type: "int" } }
+        Signal { name: "configSaved"; Parameter { name: "result"; type: "QVariantMap" } }
+        Method { name: "configDir"; type: "QString"; Parameter { name: "appName"; type: "QString" } }
+        Method { name: "dataDir"; type: "QString"; Parameter { name: "appName"; type: "QString" } }
+        Method { name: "cacheDir"; type: "QString"; Parameter { name: "appName"; type: "QString" } }
+        Method { name: "configPath"; type: "QString"; Parameter { name: "appName"; type: "QString" }; Parameter { name: "fileName"; type: "QString" } }
+        Method { name: "dataPath"; type: "QString"; Parameter { name: "appName"; type: "QString" }; Parameter { name: "fileName"; type: "QString" } }
+        Method { name: "cachePath"; type: "QString"; Parameter { name: "appName"; type: "QString" }; Parameter { name: "fileName"; type: "QString" } }
+        Method { name: "hostName"; type: "QString" }
+        Method { name: "hostConfigPath"; type: "QString"; Parameter { name: "appName"; type: "QString" }; Parameter { name: "fileName"; type: "QString" } }
+        Method { name: "readObjectResult"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" } }
+        Method { name: "readObject"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" } }
+        Method { name: "writeObjectResult"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" }; Parameter { name: "value"; type: "QVariantMap" } }
+        Method { name: "updateObjectResult"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" }; Parameter { name: "patch"; type: "QVariantMap" }; Parameter { name: "removeKeys"; type: "QStringList" } }
+        Method { name: "readArrayResult"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" } }
+        Method { name: "readArray"; type: "QVariantList"; Parameter { name: "path"; type: "QString" } }
+        Method { name: "writeArrayResult"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" }; Parameter { name: "value"; type: "QVariantList" } }
+        Method { name: "loadConfig"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" }; Parameter { name: "defaults"; type: "QVariantMap" } }
+        Method { name: "saveConfig"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" }; Parameter { name: "current"; type: "QVariantMap" }; Parameter { name: "baseline"; type: "QVariantMap" }; Parameter { name: "revision"; type: "int" } }
+    }
+    Component {
+        file: "NativeMediaUtilities.h"
+        name: "NativeMediaUtilities"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeMediaUtilities 1.0"]
+        Property { name: "pendingRequestCount"; type: "int"; read: "pendingRequestCount"; notify: "pendingRequestCountChanged"; isReadonly: true }
+        Signal { name: "pendingRequestCountChanged" }
+        Signal {
+            name: "operationFinished"
+            Parameter { name: "requestId"; type: "int" }
+            Parameter { name: "operation"; type: "QString" }
+            Parameter { name: "result"; type: "QVariant" }
+            Parameter { name: "error"; type: "QString" }
+            Parameter { name: "cancelled"; type: "bool" }
+        }
+        Method { name: "parseSeasonEpisode"; type: "QVariantMap"; Parameter { name: "fileNameOrPath"; type: "QString" } }
+        Method { name: "cleanTitle"; type: "QString"; Parameter { name: "rawName"; type: "QString" } }
+        Method { name: "showTitle"; type: "QString"; Parameter { name: "fileNameOrPath"; type: "QString" } }
+        Method { name: "isMediaFile"; type: "bool"; Parameter { name: "fileName"; type: "QString" } }
+        Method { name: "releaseEpisodeNumber"; type: "QVariantMap"; Parameter { name: "fileNameOrPath"; type: "QString" } }
+        Method { name: "findNextEpisodeFile"; type: "QString"; Parameter { name: "currentPath"; type: "QString" }; Parameter { name: "candidates"; type: "QStringList" } }
+        Method { name: "resolveIncompleteDownload"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" } }
+        Method { name: "parseChaptersJson"; type: "QVariantList"; Parameter { name: "json"; type: "QString" } }
+        Method { name: "isCreditsChapterTitle"; type: "bool"; Parameter { name: "title"; type: "QString" } }
+        Method { name: "isInsideCreditsChapter"; type: "bool"; Parameter { name: "chapters"; type: "QVariantList" }; Parameter { name: "positionSeconds"; type: "double" } }
+        Method { name: "isInsideShortFinalChapter"; type: "bool"; Parameter { name: "chapters"; type: "QVariantList" }; Parameter { name: "positionSeconds"; type: "double" } }
+        Method { name: "audioRangeFilter"; type: "QString"; Parameter { name: "operation"; type: "QString" }; Parameter { name: "startMs"; type: "qlonglong" }; Parameter { name: "endMs"; type: "qlonglong" } }
+        Method { name: "parseAudioFormatJson"; type: "QVariantMap"; Parameter { name: "json"; type: "QString" } }
+        Method { name: "ffmpegCodecArgs"; type: "QVariantList"; Parameter { name: "outputPath"; type: "QString" }; Parameter { name: "options"; type: "QVariantMap" } }
+        Method { name: "probeChaptersAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "probeFileAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "ffmpegSupportsSoxrAsync"; type: "int"; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "ffmpegResampleFilterAsync"; type: "int"; Parameter { name: "targetSampleRate"; type: "int" }; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "applyAudioEditAsync"; type: "int"; Parameter { name: "inputFile"; type: "QString" }; Parameter { name: "outputFile"; type: "QString" }; Parameter { name: "operation"; type: "QString" }; Parameter { name: "startMs"; type: "qlonglong" }; Parameter { name: "endMs"; type: "qlonglong" }; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "renderAudioAsync"; type: "int"; Parameter { name: "effects"; type: "QVariantMap" }; Parameter { name: "inputFile"; type: "QString" }; Parameter { name: "outputFile"; type: "QString" }; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "extractVideoThumbnailAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "seekSeconds"; type: "int" }; Parameter { name: "width"; type: "int" }; Parameter { name: "height"; type: "int" }; Parameter { name: "timeoutMs"; type: "int" } }
+        Method { name: "cancelRequest"; type: "bool"; Parameter { name: "requestId"; type: "int" } }
+    }
+    Component {
+        file: "NativeAudioMetadata.h"
+        name: "NativeAudioMetadata"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeAudioMetadata 1.0"]
+        Property { name: "metadata"; type: "QVariantMap"; read: "metadata"; write: "setMetadata"; notify: "metadataChanged" }
+        Property { name: "sourceContainer"; type: "QString"; read: "sourceContainer"; notify: "metadataChanged"; isReadonly: true }
+        Property { name: "empty"; type: "bool"; read: "isEmpty"; notify: "metadataChanged"; isReadonly: true }
+        Property { name: "pendingRequestCount"; type: "int"; read: "pendingRequestCount"; notify: "pendingRequestCountChanged"; isReadonly: true }
+        Signal { name: "metadataChanged" }
+        Signal { name: "pendingRequestCountChanged" }
+        Signal {
+            name: "operationFinished"
+            Parameter { name: "requestId"; type: "int" }
+            Parameter { name: "operation"; type: "QString" }
+            Parameter { name: "result"; type: "QVariantMap" }
+        }
+        Method { name: "values"; type: "QStringList"; Parameter { name: "key"; type: "QString" } }
+        Method { name: "value"; type: "QString"; Parameter { name: "key"; type: "QString" } }
+        Method { name: "setValues"; type: "void"; Parameter { name: "key"; type: "QString" }; Parameter { name: "values"; type: "QStringList" } }
+        Method { name: "setValue"; type: "void"; Parameter { name: "key"; type: "QString" }; Parameter { name: "value"; type: "QString" } }
+        Method { name: "removeKey"; type: "void"; Parameter { name: "key"; type: "QString" } }
+        Method { name: "title"; type: "QString" }
+        Method { name: "setTitle"; type: "void"; Parameter { name: "value"; type: "QString" } }
+        Method { name: "artists"; type: "QStringList" }
+        Method { name: "artist"; type: "QString" }
+        Method { name: "setArtist"; type: "void"; Parameter { name: "value"; type: "QString" } }
+        Method { name: "album"; type: "QString" }
+        Method { name: "setAlbum"; type: "void"; Parameter { name: "value"; type: "QString" } }
+        Method { name: "genre"; type: "QString" }
+        Method { name: "setGenre"; type: "void"; Parameter { name: "value"; type: "QString" } }
+        Method { name: "date"; type: "QString" }
+        Method { name: "setDate"; type: "void"; Parameter { name: "value"; type: "QString" } }
+        Method { name: "year"; type: "int" }
+        Method { name: "setYear"; type: "void"; Parameter { name: "value"; type: "int" } }
+        Method { name: "trackNumber"; type: "int" }
+        Method { name: "setTrackNumber"; type: "void"; Parameter { name: "value"; type: "int" } }
+        Method { name: "comment"; type: "QString" }
+        Method { name: "setComment"; type: "void"; Parameter { name: "value"; type: "QString" } }
+        Method { name: "frontCover"; type: "QVariantMap" }
+        Method { name: "replaceFrontCover"; type: "void"; Parameter { name: "picture"; type: "QVariantMap" } }
+        Method { name: "removeFrontCover"; type: "void" }
+        Method { name: "removeAllPictures"; type: "void" }
+        Method { name: "stripInvalidatedAudioTags"; type: "void"; Parameter { name: "keepAlbumReplayGain"; type: "bool" } }
+        Method { name: "detectImageMimeType"; type: "QString"; Parameter { name: "dataBase64"; type: "QString" } }
+        Method { name: "populateImageDimensions"; type: "QVariantMap"; Parameter { name: "picture"; type: "QVariantMap" } }
+        Method { name: "thumbnailFromBytes"; type: "QVariantMap"; Parameter { name: "dataBase64"; type: "QString" }; Parameter { name: "sidePx"; type: "int" } }
+        Method { name: "thumbnailFromPicture"; type: "QVariantMap"; Parameter { name: "picture"; type: "QVariantMap" }; Parameter { name: "sidePx"; type: "int" } }
+        Method { name: "silenceTagLibWarnings"; type: "void" }
+        Method { name: "readFileAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" } }
+        Method { name: "readPicturesAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" } }
+        Method { name: "writeFileAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "atomic"; type: "bool" }; Parameter { name: "preserveMtime"; type: "bool" } }
+        Method { name: "writeMetadataAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "metadata"; type: "QVariantMap" }; Parameter { name: "atomic"; type: "bool" }; Parameter { name: "preserveMtime"; type: "bool" } }
+        Method { name: "replaceFrontCoverFileAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "dataBase64"; type: "QString" }; Parameter { name: "mimeType"; type: "QString" }; Parameter { name: "description"; type: "QString" }; Parameter { name: "preserveMtime"; type: "bool" } }
+        Method { name: "removeFrontCoverFileAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "preserveMtime"; type: "bool" } }
+        Method { name: "removeAllPicturesFileAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "preserveMtime"; type: "bool" } }
+        Method { name: "replacePicturesFileAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "pictures"; type: "QVariantList" }; Parameter { name: "preserveMtime"; type: "bool" } }
+        Method { name: "verifyFileAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "expected"; type: "QVariantMap" }; Parameter { name: "ignoredUnsupportedFields"; type: "QStringList" } }
+        Method { name: "readAudioDurationAsync"; type: "int"; Parameter { name: "filePath"; type: "QString" } }
+        Method { name: "atomicRewriteFile"; type: "QVariantMap"; Parameter { name: "filePath"; type: "QString" }; Parameter { name: "mutate"; type: "QJSValue" }; Parameter { name: "preserveMtime"; type: "bool" } }
+    }
+    Component {
+        file: "NativeVideoFrameExtractor.h"
+        name: "NativeVideoFrameExtractor"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeVideoFrameExtractor 1.0"]
+        Signal {
+            name: "frameReady"
+            Parameter { name: "filePath"; type: "QString" }
+            Parameter { name: "positionSeconds"; type: "double" }
+            Parameter { name: "frame"; type: "QVariantMap" }
+        }
+        Method {
+            name: "extractFrame"
+            Parameter { name: "filePath"; type: "QString" }
+            Parameter { name: "positionSeconds"; type: "double" }
+            Parameter { name: "maxWidth"; type: "int" }
+        }
+        Method { name: "cancel" }
+    }
+    Component {
+        file: "NativeImageUtils.h"
+        name: "NativeImageUtils"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Watchers.Native/NativeImageUtils 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Method { name: "centerCropSquare"; type: "QVariantMap"; Parameter { name: "dataBase64"; type: "QString" }; Parameter { name: "sidePx"; type: "int" } }
+        Method { name: "fitToSize"; type: "QVariantMap"; Parameter { name: "dataBase64"; type: "QString" }; Parameter { name: "targetWidth"; type: "int" }; Parameter { name: "targetHeight"; type: "int" }; Parameter { name: "mode"; type: "int" }; Parameter { name: "dpr"; type: "double" } }
+        Method { name: "readScaledToFit"; type: "QVariantMap"; Parameter { name: "path"; type: "QString" }; Parameter { name: "targetWidth"; type: "int" }; Parameter { name: "targetHeight"; type: "int" }; Parameter { name: "dpr"; type: "double" } }
+        Method { name: "drawRoundedImage"; type: "QVariantMap"; Parameter { name: "dataBase64"; type: "QString" }; Parameter { name: "targetWidth"; type: "int" }; Parameter { name: "targetHeight"; type: "int" }; Parameter { name: "cornerRadius"; type: "double" }; Parameter { name: "grayscale"; type: "bool" }; Parameter { name: "fallbackFill"; type: "QString" }; Parameter { name: "borderColor"; type: "QString" }; Parameter { name: "borderWidth"; type: "double" } }
+    }
+}

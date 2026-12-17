@@ -1,0 +1,3 @@
+module Watchers.Native
+plugin watchersnativeplugin
+typeinfo watchersnativeplugin.qmltypes

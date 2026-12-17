@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Watchers site volume</title>
+    <style>
+      :root {
+        /* Grey palette — subtly blue-tinted so it doesn't feel dead */
+        --gray-50: hsl(220, 20%, 98%);
+        --gray-100: hsl(220, 20%, 96%);
+        --gray-200: hsl(220, 15%, 91%);
+        --gray-300: hsl(220, 12%, 84%);
+        --gray-400: hsl(220, 10%, 68%);
+        --gray-500: hsl(220, 10%, 45%);
+        --gray-600: hsl(220, 12%, 40%);
+        --gray-700: hsl(220, 15%, 30%);
+        --gray-800: hsl(220, 20%, 20%);
+
+        /* Primary — familiar, trustworthy blue */
+        --primary-50: hsl(210, 100%, 97%);
+        --primary-100: hsl(210, 100%, 93%);
+        --primary-500: hsl(210, 90%, 50%);
+        --primary-600: hsl(210, 90%, 42%);
+        --primary-700: hsl(210, 90%, 35%);
+
+        /* Danger — muted dark red for destructive actions */
+        --danger-500: hsl(0, 55%, 45%);
+        --danger-600: hsl(0, 55%, 38%);
+
+        /* Error */
+        --error-50: hsl(0, 80%, 97%);
+        --error-500: hsl(0, 75%, 50%);
+        --error-600: hsl(0, 75%, 42%);
+
+        /* Spacing scale (4px base, ~25% jumps) */
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+
+        /* Type scale */
+        --text-xs: 11px;
+        --text-sm: 12px;
+        --text-base: 14px;
+        --text-lg: 16px;
+
+        /* Two-part shadows */
+        --shadow-sm: 0 1px 2px hsla(220, 25%, 12%, 0.06), 0 1px 1px hsla(220, 25%, 12%, 0.04);
+        --shadow-md: 0 4px 8px hsla(220, 25%, 12%, 0.08), 0 1px 2px hsla(220, 25%, 12%, 0.06);
+
+        /* Radii */
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-full: 9999px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        width: 320px;
+        margin: 0;
+        color: var(--gray-800);
+        font:
+          var(--text-base)/1.5 system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+        background: var(--gray-50);
+      }
+
+      /* ── Header ─────────────────────────────────── */
+      .header {
+        position: relative;
+        padding: var(--space-4);
+        background: linear-gradient(135deg, var(--primary-700), var(--primary-600));
+        color: white;
+        overflow: hidden;
+      }
+
+      /* Subtle background decoration — "think outside the box" */
+      .header::after {
+        content: "";
+        position: absolute;
+        top: -48px;
+        right: -48px;
+        width: 140px;
+        height: 140px;
+        border-radius: 50%;
+        background: hsla(0, 0%, 100%, 0.08);
+        pointer-events: none;
+      }
+
+      .header h1 {
+        margin: 0;
+        font-size: var(--text-lg);
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        line-height: 1.3;
+      }
+
+      /* Hand-picked light blue instead of semi-transparent white */
+      .site-url {
+        display: block;
+        margin-top: var(--space-1);
+        font-size: var(--text-sm);
+        color: hsl(210, 100%, 92%);
+        overflow-wrap: anywhere;
+        line-height: 1.4;
+      }
+
+      /* ── Content ─────────────────────────────────── */
+      .content {
+        padding: var(--space-4);
+      }
+
+      /* ── Volume row ──────────────────────────────── */
+      .volume-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        margin-bottom: var(--space-4);
+      }
+
+      .volume-row input[type="range"] {
+        flex: 1;
+        min-width: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        height: 6px;
+        border-radius: var(--radius-full);
+        background: var(--gray-200);
+        /* Inset shadow makes the track feel recessed */
+        box-shadow: inset 0 1px 2px hsla(220, 25%, 12%, 0.08);
+        outline: none;
+        cursor: pointer;
+      }
+
+      .volume-row input[type="range"]:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+
+      .volume-row input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: white;
+        border: 2px solid var(--primary-500);
+        box-shadow: var(--shadow-sm);
+        cursor: pointer;
+        transition:
+          transform 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+
+      .volume-row input[type="range"]::-webkit-slider-thumb:hover {
+        transform: scale(1.1);
+        box-shadow: var(--shadow-md);
+      }
+
+      .volume-row input[type="range"]::-moz-range-thumb {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: white;
+        border: 2px solid var(--primary-500);
+        box-shadow: var(--shadow-sm);
+        cursor: pointer;
+      }
+
+      .volume-value {
+        min-width: 44px;
+        text-align: right;
+        font-size: var(--text-base);
+        font-weight: 600;
+        color: var(--primary-600);
+        font-variant-numeric: tabular-nums;
+        line-height: 1.2;
+      }
+
+      /* ── Buttons ─────────────────────────────────── */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        padding: var(--space-2) var(--space-3);
+        font-family: inherit;
+        font-size: var(--text-sm);
+        font-weight: 500;
+        line-height: 1.4;
+        border-radius: var(--radius-md);
+        border: none;
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          box-shadow 0.15s ease,
+          transform 0.1s ease;
+      }
+
+      /* `hidden` must beat .btn's display:inline-flex */
+      .btn[hidden] {
+        display: none;
+      }
+
+      .btn:active {
+        transform: translateY(1px);
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+        pointer-events: none;
+      }
+
+      .btn:focus-visible {
+        outline: 2px solid var(--primary-500);
+        outline-offset: 2px;
+      }
+
+      .btn-secondary {
+        background: var(--gray-100);
+        color: var(--gray-700);
+        box-shadow: var(--shadow-sm);
+      }
+
+      .btn-secondary:hover:not(:disabled) {
+        background: var(--gray-100);
+      }
+
+      .btn-primary {
+        background: var(--primary-500);
+        color: white;
+        box-shadow:
+          0 1px 2px hsla(210, 90%, 30%, 0.25),
+          0 2px 6px hsla(210, 90%, 30%, 0.12);
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--primary-600);
+      }
+
+      .btn-primary:active:not(:disabled) {
+        box-shadow: 0 1px 2px hsla(210, 90%, 30%, 0.25);
+      }
+
+      .btn-danger {
+        background: var(--danger-500);
+        color: white;
+        box-shadow:
+          0 1px 2px hsla(0, 55%, 20%, 0.25),
+          0 2px 6px hsla(0, 55%, 20%, 0.12);
+      }
+
+      .btn-danger:hover:not(:disabled) {
+        background: var(--danger-600);
+      }
+
+      .btn-danger:active:not(:disabled) {
+        box-shadow: 0 1px 2px hsla(0, 55%, 20%, 0.25);
+      }
+
+      /* ── Status ──────────────────────────────────── */
+      .status {
+        min-height: 1.4em;
+        margin: var(--space-3) 0 0;
+        font-size: var(--text-sm);
+        color: var(--gray-500);
+        line-height: 1.5;
+      }
+
+      .status[data-error="true"] {
+        color: var(--error-600);
+      }
+
+      /* ── Download section ────────────────────────── */
+      .download-section {
+        margin-top: var(--space-5);
+        padding-top: var(--space-4);
+        /* Single subtle border instead of several */
+        border-top: 1px solid var(--gray-200);
+      }
+
+      .keyjump-section {
+        margin-top: var(--space-5);
+        padding-top: var(--space-4);
+        border-top: 1px solid var(--gray-200);
+      }
+
+      .keyjump-section h2,
+      .download-section h2 {
+        margin: 0 0 var(--space-3);
+        font-size: var(--text-xs);
+        font-weight: 600;
+        color: var(--gray-500);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        line-height: 1.2;
+      }
+
+      .keyjump-help {
+        margin: 0 0 var(--space-3);
+        font-size: var(--text-sm);
+        color: var(--gray-500);
+      }
+
+      .keyjump-shortcuts {
+        display: grid;
+        gap: var(--space-2);
+      }
+
+      .keyjump-shortcut {
+        display: grid;
+        grid-template-columns: 1fr 132px;
+        align-items: center;
+        gap: var(--space-2);
+        font-size: var(--text-sm);
+      }
+
+      .keyjump-shortcut input {
+        width: 100%;
+        min-width: 0;
+        padding: 5px 7px;
+        border: 1px solid var(--gray-300);
+        border-radius: var(--radius-sm);
+        background: white;
+        color: var(--gray-800);
+        font: inherit;
+        text-align: center;
+      }
+
+      .keyjump-shortcut input:disabled {
+        color: var(--gray-500);
+        background: var(--gray-100);
+      }
+
+      .keyjump-behaviors {
+        display: grid;
+        gap: var(--space-2);
+        margin-top: var(--space-3);
+      }
+
+      .keyjump-behaviors label {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-2);
+        font-size: var(--text-sm);
+        line-height: 1.35;
+      }
+
+      .keyjump-behaviors input {
+        margin: 2px 0 0;
+      }
+
+      .keyjump-behaviors input:disabled {
+        opacity: 0.5;
+      }
+
+      #keyjump-config-status {
+        min-height: 1.4em;
+        margin: var(--space-2) 0 0;
+        font-size: var(--text-xs);
+        color: var(--gray-500);
+        line-height: 1.4;
+      }
+
+      #keyjump-config-status[data-error="true"] {
+        color: var(--error-600);
+      }
+
+      #spotify-download {
+        width: 100%;
+      }
+
+      #spotify-download img {
+        width: 18px;
+        height: 18px;
+      }
+
+      #spotify-download-status {
+        min-height: 1.4em;
+        margin: var(--space-2) 0 0;
+        font-size: var(--text-sm);
+        color: var(--gray-500);
+        line-height: 1.5;
+      }
+
+      #spotify-download-status[data-error="true"] {
+        color: var(--error-600);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="header">
+      <h1>Site volume</h1>
+      <span id="site" class="site-url">Loading current site…</span>
+    </header>
+
+    <main class="content">
+      <div class="volume-row">
+        <input
+          id="volume"
+          type="range"
+          min="0"
+          max="100"
+          value="100"
+          disabled
+          aria-label="Site volume"
+        />
+        <output id="volume-value" for="volume" class="volume-value">100%</output>
+      </div>
+
+      <button id="reset" type="button" class="btn btn-danger" hidden>Clear saved override</button>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+
+      <section class="keyjump-section" aria-labelledby="keyjump-heading">
+        <h2 id="keyjump-heading">Key Jump</h2>
+        <p class="keyjump-help">Show hints, type a label, then press Enter or Space. Escape resets.</p>
+        <div class="keyjump-shortcuts">
+          <label class="keyjump-shortcut" for="keyjump-activation-shortcut">
+            <span>Show hints</span>
+            <input id="keyjump-activation-shortcut" type="text" readonly disabled aria-label="Show hints shortcut" />
+          </label>
+          <label class="keyjump-shortcut" for="keyjump-new-tab-shortcut">
+            <span>Show hints for new tab</span>
+            <input id="keyjump-new-tab-shortcut" type="text" readonly disabled aria-label="Show hints for new tab shortcut" />
+          </label>
+        </div>
+        <div class="keyjump-behaviors">
+          <label><input id="keyjump-auto-trigger" type="checkbox" disabled /> <span>Automatically activate a unique hint</span></label>
+          <label><input id="keyjump-activate-new-tab" type="checkbox" disabled /> <span>Focus new tabs when opened</span></label>
+          <label><input id="keyjump-ignore-while-input-focused" type="checkbox" disabled /> <span>Ignore shortcuts while typing in fields</span></label>
+        </div>
+        <p id="keyjump-config-status" role="status" aria-live="polite">Loading Key Jump settings…</p>
+      </section>
+
+      <section class="download-section" aria-labelledby="spotify-download-heading">
+        <h2 id="spotify-download-heading">Spotify downloader</h2>
+        <button id="spotify-download" type="button" class="btn btn-primary">
+          <img src="spotify-downloader.svg" alt="" />
+          Download from clipboard
+        </button>
+        <p id="spotify-download-status" class="status" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

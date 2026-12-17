@@ -1,0 +1,9 @@
+go 1.27.5
+
+use (
+	../libs/go-common
+	./mytoolbox
+	./omnitray
+	./omnitray-plugin-api
+	./omnitray-rclone-plugin
+)

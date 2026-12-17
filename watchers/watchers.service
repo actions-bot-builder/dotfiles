@@ -1,0 +1,16 @@
+[Unit]
+Description=Desktop watchers (focus, audio, disk I/O, plasmoid data and system monitoring)
+After=graphical-session.target pipewire.service wireplumber.service easyeffects.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Environment=CHROME_CACHE_MIN_MB=100
+Environment=CHROME_CACHE_INTERVAL_MINUTES=10
+ExecStart=%h/.local/bin/watchers daemon
+Restart=always
+RestartSec=3s
+Slice=app.slice
+
+[Install]
+WantedBy=graphical-session.target

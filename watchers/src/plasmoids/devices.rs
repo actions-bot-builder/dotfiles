@@ -1,0 +1,936 @@
+//! System metrics and device alerts shared by the bottleneck plasmoid.
+
+use crate::plasmoids::config::Thresholds;
+use crate::plasmoids::diskusage::Snapshot as DiskSnapshot;
+use crate::plasmoids::smart::SmartData;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::ffi::{c_void, CString};
+use std::fs::{self, OpenOptions};
+use std::os::fd::AsRawFd;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use zbus::blocking::Connection;
+
+const UPOWER_DEST: &str = "org.freedesktop.UPower";
+const UPOWER_PATH: &str = "/org/freedesktop/UPower";
+const UPOWER_IFACE: &str = "org.freedesktop.UPower";
+const UPOWER_DEVICE_IFACE: &str = "org.freedesktop.UPower.Device";
+const BTRFS_IOCTL_MAGIC: u32 = 0x94;
+const BTRFS_SPACE_INFO_NR: u32 = 20;
+const BTRFS_GET_DEV_STATS_NR: u32 = 52;
+const BTRFS_METADATA_FLAG: u64 = 1 << 1;
+const SOLAAR_REFRESH: Duration = Duration::from_secs(300);
+
+#[derive(Clone, Debug, Default)]
+pub struct DeviceState {
+    cpu_sample: Option<CpuSample>,
+    last_mouse_notifications: HashMap<String, Value>,
+    last_solaar_refresh: Option<Instant>,
+    solaar_batteries: Vec<Battery>,
+    system_bus: Option<Connection>,
+    session_bus: Option<Connection>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct CpuSample {
+    total: u64,
+    io_wait: u64,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Battery {
+    pub model: String,
+    pub percentage: u32,
+    pub is_low: bool,
+    #[serde(rename = "type")]
+    pub battery_type: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MemoryUsage {
+    mem_total: u64,
+    mem_available: u64,
+    swap_total: u64,
+    swap_free: u64,
+}
+
+impl DeviceState {
+    pub fn restore(&mut self, data: &Value) {
+        if let Some(notifications) = data
+            .get("last_mouse_notifications")
+            .and_then(Value::as_object)
+        {
+            self.last_mouse_notifications = notifications
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+        }
+    }
+
+    pub fn collect(
+        &mut self,
+        disks: &DiskSnapshot,
+        thresholds: &Thresholds,
+        smart: &SmartData,
+    ) -> Result<Value, String> {
+        let mut alerts = Vec::new();
+        if let Some(temp) = cpu_temperature_c(Path::new("/sys/class/hwmon")) {
+            if temp > thresholds.cpu_temp_c {
+                alerts.push(format!("🔥 CPU: {temp:.1}°C"));
+            }
+        }
+        if let Some((temp, load)) = gpu_stats() {
+            if temp > thresholds.gpu_temp_c {
+                alerts.push(format!("📟 GPU Temp: {}°C", temp as u32));
+            }
+            if load > thresholds.gpu_load_pct {
+                alerts.push(format!("📈 GPU Load: {}%", load as u32));
+            }
+        }
+        if let Some(io_wait) = self.io_wait_percent(Path::new("/proc/stat")) {
+            if io_wait > thresholds.io_wait_pct {
+                alerts.push(format!("⏳ IO Wait: {io_wait:.1}%"));
+            }
+        }
+
+        let memory = memory_usage(Path::new("/proc/meminfo"))
+            .ok_or_else(|| "could not read memory statistics from /proc/meminfo".to_string())?;
+        let ram_pct = percent(
+            memory.mem_total.saturating_sub(memory.mem_available),
+            memory.mem_total,
+        );
+        if ram_pct > thresholds.ram_usage_pct {
+            alerts.push(format!("🧠 RAM Full: {}%", ram_pct as u32));
+        }
+        let swap_used = memory.swap_total.saturating_sub(memory.swap_free);
+        let swap_pct = percent(swap_used, memory.swap_total);
+        if swap_pct > thresholds.swap_usage_pct {
+            alerts.push(format!("🔄 Swapping: {}%", swap_pct as u32));
+        }
+
+        let mut seen_devices = HashMap::new();
+        for disk in &disks.disks {
+            if !matches!(
+                disk.fstype.as_str(),
+                "vfat" | "ext4" | "btrfs" | "xfs" | "f2fs"
+            ) || !disk.mounted
+                || seen_devices.contains_key(&disk.device)
+            {
+                continue;
+            }
+            seen_devices.insert(disk.device.clone(), ());
+            if disk.percent as f64 > thresholds.disk_usage_pct {
+                let mount = disk
+                    .mounts
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or(&disk.name);
+                alerts.push(format!("💾 {} ({mount}): {}%", disk.device, disk.percent));
+            }
+            if disk.fstype == "btrfs" {
+                for mount in &disk.mounts {
+                    if let Some((total, used)) = btrfs_space(Path::new(mount)) {
+                        if total > 0
+                            && used as f64 * 100.0 / total as f64 > thresholds.btrfs_meta_pct
+                        {
+                            alerts.push(format!("🗄️ Btrfs Meta Low: {}", disk.device));
+                            break;
+                        }
+                    }
+                    if btrfs_device_has_errors(Path::new(mount)) {
+                        alerts.push(format!("⚠️ {} HW ERRORS!", disk.device));
+                        break;
+                    }
+                }
+            }
+        }
+
+        alerts.extend(smart.health_alerts.iter().cloned());
+        let batteries = self.collect_batteries(thresholds.battery_low_pct);
+        self.notify_mouse_charge(&batteries, thresholds.mouse_charged_pct);
+        Ok(json!({
+            "alerts": alerts,
+            "batteries": batteries,
+            "last_mouse_notifications": self.last_mouse_notifications,
+            "last_disk_health_check": smart.last_health_check_ms.map(ms_to_iso),
+            "disk_health_alerts": smart.health_alerts,
+            "smart_error": smart.health_error,
+        }))
+    }
+
+    fn io_wait_percent(&mut self, path: &Path) -> Option<f64> {
+        let current = parse_cpu_sample(&fs::read_to_string(path).ok()?)?;
+        let previous = self.cpu_sample.replace(current)?;
+        let total = current.total.saturating_sub(previous.total);
+        let wait = current.io_wait.saturating_sub(previous.io_wait);
+        (total > 0).then_some(wait as f64 * 100.0 / total as f64)
+    }
+
+    fn notify_mouse_charge(&mut self, batteries: &[Battery], threshold: f64) {
+        for battery in batteries {
+            let key = battery.model.to_ascii_lowercase();
+            if battery.battery_type == "mouse" && (battery.percentage as f64) >= threshold {
+                if !self.last_mouse_notifications.contains_key(&key) {
+                    self.notify_mouse_charged(battery.percentage);
+                    self.last_mouse_notifications.insert(
+                        key,
+                        json!({
+                            "timestamp": iso_timestamp(now_seconds()),
+                            "percentage": battery.percentage,
+                        }),
+                    );
+                }
+            } else if battery.battery_type == "mouse"
+                && (battery.percentage as f64) < threshold - 3.0
+            {
+                self.last_mouse_notifications.remove(&key);
+            }
+        }
+    }
+}
+
+fn percent(used: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        used as f64 * 100.0 / total as f64
+    }
+}
+
+fn memory_usage(path: &Path) -> Option<MemoryUsage> {
+    let text = fs::read_to_string(path).ok()?;
+    let mut usage = MemoryUsage::default();
+    for line in text.lines() {
+        let (key, value) = line.split_once(':')?;
+        let value = value.split_whitespace().next()?.parse::<u64>().ok()?;
+        match key {
+            "MemTotal" => usage.mem_total = value,
+            "MemAvailable" => usage.mem_available = value,
+            "SwapTotal" => usage.swap_total = value,
+            "SwapFree" => usage.swap_free = value,
+            _ => {}
+        }
+    }
+    (usage.mem_total > 0).then_some(usage)
+}
+
+fn parse_cpu_sample(text: &str) -> Option<CpuSample> {
+    let line = text.lines().find(|line| line.starts_with("cpu "))?;
+    let values = line
+        .split_whitespace()
+        .skip(1)
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if values.len() < 8 {
+        return None;
+    }
+    Some(CpuSample {
+        // Guest and guest_nice are already included in user and nice respectively.
+        total: values.iter().take(8).copied().sum(),
+        io_wait: values[4],
+    })
+}
+
+fn cpu_temperature_c(root: &Path) -> Option<f64> {
+    let entries = fs::read_dir(root).ok()?;
+    let mut candidates = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let sensor = fs::read_to_string(path.join("name"))
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let Ok(files) = fs::read_dir(&path) else {
+            continue;
+        };
+        for file in files.filter_map(Result::ok) {
+            let name = file.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("temp") || !name.ends_with("_input") {
+                continue;
+            }
+            let Ok(value) = fs::read_to_string(file.path()) else {
+                continue;
+            };
+            let Ok(value) = value.trim().parse::<i64>() else {
+                continue;
+            };
+            let label = file.path().with_file_name(name.replace("_input", "_label"));
+            let label = fs::read_to_string(label)
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            let priority = if label.contains("package id 0") {
+                0
+            } else if label.contains("tctl")
+                || (sensor.contains("k10temp") && label.contains("cpu"))
+            {
+                1
+            } else if label.contains("core 0") || sensor.contains("zenpower") {
+                2
+            } else {
+                4
+            };
+            if priority < 4 {
+                candidates.push((priority, value as f64 / 1000.0));
+            }
+        }
+    }
+    candidates.sort_by_key(|(priority, _)| *priority);
+    candidates.first().map(|(_, temperature)| *temperature)
+}
+
+fn gpu_stats() -> Option<(f64, f64)> {
+    nvml_stats().or_else(|| sysfs_gpu_stats(Path::new("/sys/class/drm")))
+}
+
+#[repr(C)]
+struct NvmlUtilization {
+    gpu: u32,
+    memory: u32,
+}
+
+struct NvmlHandle {
+    _library: *mut c_void,
+    count: NvmlCount,
+    device_at: NvmlDeviceAt,
+    temperature: NvmlTemperature,
+    utilization: NvmlUtilizationRates,
+}
+
+type NvmlCount = unsafe extern "C" fn(*mut u32) -> i32;
+type NvmlDeviceAt = unsafe extern "C" fn(u32, *mut *mut c_void) -> i32;
+type NvmlTemperature = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+type NvmlUtilizationRates = unsafe extern "C" fn(*mut c_void, *mut NvmlUtilization) -> i32;
+
+// SAFETY: NVML is initialized once in OnceLock and its device query entry points are safe to
+// share across calls while the loaded library handle stays open for the daemon's lifetime.
+unsafe impl Send for NvmlHandle {}
+unsafe impl Sync for NvmlHandle {}
+
+fn nvml_instance() -> Option<&'static NvmlHandle> {
+    static NVML: OnceLock<Option<NvmlHandle>> = OnceLock::new();
+    NVML.get_or_init(|| {
+        type InitFn = unsafe extern "C" fn() -> i32;
+
+        let library = CString::new("libnvidia-ml.so.1").ok()?;
+        let handle = unsafe { libc::dlopen(library.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        if handle.is_null() {
+            return None;
+        }
+        let init = unsafe { libc::dlsym(handle, c"nvmlInit_v2".as_ptr()) };
+        let count = unsafe { libc::dlsym(handle, c"nvmlDeviceGetCount_v2".as_ptr()) };
+        let device_at = unsafe { libc::dlsym(handle, c"nvmlDeviceGetHandleByIndex_v2".as_ptr()) };
+        let temperature = unsafe { libc::dlsym(handle, c"nvmlDeviceGetTemperature".as_ptr()) };
+        let utilization = unsafe { libc::dlsym(handle, c"nvmlDeviceGetUtilizationRates".as_ptr()) };
+        if [init, count, device_at, temperature, utilization]
+            .iter()
+            .any(|symbol| symbol.is_null())
+        {
+            unsafe { libc::dlclose(handle) };
+            return None;
+        }
+        let init: InitFn = unsafe { std::mem::transmute(init) };
+        if unsafe { init() } != 0 {
+            unsafe { libc::dlclose(handle) };
+            return None;
+        }
+        Some(NvmlHandle {
+            _library: handle,
+            count: unsafe { std::mem::transmute::<*mut c_void, NvmlCount>(count) },
+            device_at: unsafe { std::mem::transmute::<*mut c_void, NvmlDeviceAt>(device_at) },
+            temperature: unsafe {
+                std::mem::transmute::<*mut c_void, NvmlTemperature>(temperature)
+            },
+            utilization: unsafe {
+                std::mem::transmute::<*mut c_void, NvmlUtilizationRates>(utilization)
+            },
+        })
+    })
+    .as_ref()
+}
+
+fn nvml_stats() -> Option<(f64, f64)> {
+    let nvml = nvml_instance()?;
+    let mut device_count = 0;
+    let mut maximum = None;
+    if unsafe { (nvml.count)(&mut device_count) } == 0 {
+        for index in 0..device_count {
+            let mut device = std::ptr::null_mut();
+            let mut temperature_c = 0;
+            let mut rates = NvmlUtilization { gpu: 0, memory: 0 };
+            if unsafe { (nvml.device_at)(index, &mut device) } == 0
+                && unsafe { (nvml.temperature)(device, 0, &mut temperature_c) } == 0
+                && unsafe { (nvml.utilization)(device, &mut rates) } == 0
+            {
+                let current = (temperature_c as f64, rates.gpu as f64);
+                maximum = Some(maximum.map_or(current, |previous: (f64, f64)| {
+                    (previous.0.max(current.0), previous.1.max(current.1))
+                }));
+            }
+        }
+    }
+    maximum
+}
+
+fn sysfs_gpu_stats(root: &Path) -> Option<(f64, f64)> {
+    let entries = fs::read_dir(root).ok()?;
+    let mut maximum: Option<(f64, f64)> = None;
+    for entry in entries.filter_map(Result::ok) {
+        let card = entry.file_name().to_string_lossy().to_string();
+        if !card.starts_with("card") || card[4..].contains('-') || card[4..].parse::<u32>().is_err()
+        {
+            continue;
+        }
+        let device = entry.path().join("device");
+        let load = fs::read_to_string(device.join("gpu_busy_percent"))
+            .ok()
+            .and_then(|value| value.trim().parse::<f64>().ok());
+        let temperature = fs::read_dir(device.join("hwmon"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter_map(|sensor| fs::read_to_string(sensor.path().join("temp1_input")).ok())
+            .filter_map(|value| value.trim().parse::<f64>().ok())
+            .map(|value| value / 1000.0)
+            .reduce(f64::max);
+        if let (Some(temperature), Some(load)) = (temperature, load) {
+            let current = (temperature, load);
+            maximum = Some(maximum.map_or(current, |previous| {
+                (previous.0.max(current.0), previous.1.max(current.1))
+            }));
+        }
+    }
+    maximum
+}
+
+impl DeviceState {
+    fn notify_mouse_charged(&mut self, percentage: u32) {
+        if self.session_bus.is_none() {
+            self.session_bus = Connection::session().ok();
+        }
+        let Some(connection) = self.session_bus.as_ref() else {
+            return;
+        };
+        let actions: Vec<String> = Vec::new();
+        let hints = HashMap::<String, zbus::zvariant::OwnedValue>::new();
+        let result = connection.call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &(
+                "Watchers",
+                0_u32,
+                "battery",
+                format!("Mouse charged at {percentage}%"),
+                "",
+                actions,
+                hints,
+                -1_i32,
+            ),
+        );
+        if result.is_err() {
+            self.session_bus = None;
+        }
+    }
+
+    fn collect_batteries(&mut self, low_threshold: f64) -> Vec<Battery> {
+        let (mut batteries, mouse_in_upower) = self.upower_batteries();
+        if mouse_in_upower {
+            self.solaar_batteries.clear();
+            self.last_solaar_refresh = Some(Instant::now());
+        } else if self
+            .last_solaar_refresh
+            .is_none_or(|last| last.elapsed() >= SOLAAR_REFRESH)
+        {
+            self.solaar_batteries = solaar_batteries();
+            self.last_solaar_refresh = Some(Instant::now());
+        }
+        batteries.extend(self.solaar_batteries.clone());
+        if batteries.is_empty() {
+            batteries = sysfs_batteries();
+        }
+        normalize_batteries(batteries, low_threshold)
+    }
+}
+
+fn normalize_batteries(batteries: Vec<Battery>, low_threshold: f64) -> Vec<Battery> {
+    let mut deduplicated: Vec<Battery> = Vec::new();
+    for mut battery in batteries {
+        battery.battery_type = device_type(&battery.model).to_string();
+        if let Some(existing) = deduplicated.iter_mut().find(|existing| {
+            let model = battery.model.to_ascii_lowercase();
+            let other = existing.model.to_ascii_lowercase();
+            model.contains(&other)
+                || other.contains(&model)
+                || (battery.battery_type != "battery"
+                    && battery.battery_type == existing.battery_type
+                    && (matches!(model.as_str(), "mouse" | "headset")
+                        || matches!(other.as_str(), "mouse" | "headset")))
+        }) {
+            if battery.model.len() > existing.model.len() {
+                *existing = battery;
+            }
+        } else {
+            deduplicated.push(battery);
+        }
+    }
+    deduplicated.retain(|battery| {
+        let model = battery.model.to_ascii_lowercase();
+        !model.contains("primary")
+            && !model.starts_with("unknown")
+            && !model.contains("unified battery")
+    });
+    for battery in &mut deduplicated {
+        battery.is_low = battery.percentage as f64 <= low_threshold;
+    }
+    deduplicated
+}
+
+impl DeviceState {
+    fn upower_batteries(&mut self) -> (Vec<Battery>, bool) {
+        if self.system_bus.is_none() {
+            self.system_bus = Connection::system().ok();
+        }
+        let Some(connection) = self.system_bus.as_ref() else {
+            return (Vec::new(), false);
+        };
+        let Ok(reply) = connection.call_method(
+            Some(UPOWER_DEST),
+            UPOWER_PATH,
+            Some(UPOWER_IFACE),
+            "EnumerateDevices",
+            &(),
+        ) else {
+            self.system_bus = None;
+            return (Vec::new(), false);
+        };
+        let Ok(paths) = reply
+            .body()
+            .deserialize::<Vec<zbus::zvariant::OwnedObjectPath>>()
+        else {
+            return (Vec::new(), false);
+        };
+        let mut mouse_present = false;
+        let batteries = paths
+            .into_iter()
+            .filter_map(|path| {
+                let path_text = path.as_str();
+                if ["BAT", "line_power", "macsmc", "DisplayDevice"]
+                    .iter()
+                    .any(|skip| path_text.contains(skip))
+                {
+                    return None;
+                }
+                let present = dbus_get_property::<bool>(
+                    connection,
+                    UPOWER_DEST,
+                    path_text,
+                    UPOWER_DEVICE_IFACE,
+                    "IsPresent",
+                )
+                .unwrap_or(true);
+                if !present {
+                    return None;
+                }
+                let native_path = dbus_get_property::<String>(
+                    connection,
+                    UPOWER_DEST,
+                    path_text,
+                    UPOWER_DEVICE_IFACE,
+                    "NativePath",
+                )
+                .unwrap_or_default();
+                let model = dbus_get_property::<String>(
+                    connection,
+                    UPOWER_DEST,
+                    path_text,
+                    UPOWER_DEVICE_IFACE,
+                    "Model",
+                )
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+                let device_type = dbus_get_property::<u32>(
+                    connection,
+                    UPOWER_DEST,
+                    path_text,
+                    UPOWER_DEVICE_IFACE,
+                    "Type",
+                )
+                .unwrap_or_default();
+                mouse_present |= device_type == 5
+                    || native_path.to_ascii_lowercase().contains("mouse")
+                    || model.to_ascii_lowercase().contains("mouse")
+                    || model.to_ascii_lowercase().contains("input-mouse");
+                let percentage = dbus_get_property::<f64>(
+                    connection,
+                    UPOWER_DEST,
+                    path_text,
+                    UPOWER_DEVICE_IFACE,
+                    "Percentage",
+                )
+                .ok()?;
+                if !percentage.is_finite() || !(0.0..=100.0).contains(&percentage) {
+                    return None;
+                }
+                let model = if model.is_empty() { native_path } else { model };
+                Some(Battery {
+                    model,
+                    percentage: percentage.round() as u32,
+                    is_low: false,
+                    battery_type: String::new(),
+                })
+            })
+            .collect();
+        (batteries, mouse_present)
+    }
+}
+
+fn dbus_get_property<T>(
+    connection: &Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+    property: &str,
+) -> zbus::Result<T>
+where
+    T: TryFrom<zbus::zvariant::OwnedValue>,
+    T::Error: Into<zbus::Error>,
+{
+    let reply = connection.call_method(
+        Some(dest),
+        path,
+        Some("org.freedesktop.DBus.Properties"),
+        "Get",
+        &(iface, property),
+    )?;
+    let value: zbus::zvariant::OwnedValue = reply.body().deserialize()?;
+    T::try_from(value).map_err(Into::into)
+}
+
+fn sysfs_batteries() -> Vec<Battery> {
+    let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            if fs::read_to_string(path.join("type")).ok()?.trim() != "Battery" {
+                return None;
+            }
+            let percentage = fs::read_to_string(path.join("capacity"))
+                .ok()?
+                .trim()
+                .parse::<u32>()
+                .ok()?;
+            let model = ["model_name", "manufacturer"]
+                .iter()
+                .filter_map(|name| {
+                    fs::read_to_string(path.join(name))
+                        .ok()
+                        .map(|value| value.trim().to_string())
+                })
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some(Battery {
+                model: if model.is_empty() {
+                    entry.file_name().to_string_lossy().into_owned()
+                } else {
+                    model
+                },
+                percentage,
+                is_low: false,
+                battery_type: String::new(),
+            })
+        })
+        .collect()
+}
+
+fn solaar_batteries() -> Vec<Battery> {
+    let Some(output) = run_command("solaar", &["show".into()], Duration::from_secs(2)) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut model = String::new();
+    let mut batteries = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if let Some((_, codename)) = line.split_once("Codename") {
+            model = codename.trim_start_matches(':').trim().to_string();
+        } else if line.contains("Battery") && line.contains('%') {
+            if let Some(percentage) = line
+                .split_whitespace()
+                .find_map(|part| part.trim_end_matches('%').parse::<u32>().ok())
+            {
+                if !model.is_empty() {
+                    batteries.push(Battery {
+                        model: std::mem::take(&mut model),
+                        percentage,
+                        is_low: false,
+                        battery_type: String::new(),
+                    });
+                }
+            }
+        }
+    }
+    batteries
+}
+
+fn device_type(model: &str) -> &'static str {
+    let value = model.to_ascii_lowercase();
+    if [
+        "headset",
+        "headphones",
+        "headphone",
+        "ear",
+        "arctis",
+        "hs",
+        "xm5",
+        "audio",
+    ]
+    .iter()
+    .any(|part| value.contains(part))
+    {
+        "headset"
+    } else if [
+        "mouse",
+        "mice",
+        "g502",
+        "superlight",
+        "mx ",
+        "mous",
+        "pointer",
+    ]
+    .iter()
+    .any(|part| value.contains(part))
+    {
+        "mouse"
+    } else {
+        "battery"
+    }
+}
+
+fn run_command(program: &str, args: &[String], timeout: Duration) -> Option<std::process::Output> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait().ok()? {
+            Some(_) => return child.wait_with_output().ok(),
+            None if start.elapsed() < timeout => thread::sleep(Duration::from_millis(25)),
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+fn btrfs_space(path: &Path) -> Option<(u64, u64)> {
+    let file = OpenOptions::new().read(true).open(path).ok()?;
+    const MAX_SPACES: usize = 128;
+    const HEADER_SIZE: usize = 16;
+    const SPACE_SIZE: usize = 24;
+    let mut bytes = vec![0_u8; HEADER_SIZE + MAX_SPACES * SPACE_SIZE];
+    unsafe { (bytes.as_mut_ptr() as *mut u64).write_unaligned(MAX_SPACES as u64) };
+    let request = ioctl_request(
+        3,
+        BTRFS_IOCTL_MAGIC,
+        BTRFS_SPACE_INFO_NR,
+        HEADER_SIZE as u32,
+    );
+    // SAFETY: `bytes` is writable, correctly sized for the kernel's header plus 128 space
+    // records, and `file` is an open descriptor for a mounted filesystem path.
+    let result = unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            request as libc::c_ulong,
+            bytes.as_mut_ptr(),
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    let count =
+        unsafe { (bytes.as_ptr() as *const u64).read_unaligned() }.min(MAX_SPACES as u64) as usize;
+    let mut total = 0_u64;
+    let mut used = 0_u64;
+    for index in 0..count {
+        let offset = HEADER_SIZE + index * SPACE_SIZE;
+        let flags = unsafe { bytes.as_ptr().add(offset).cast::<u64>().read_unaligned() };
+        if flags & BTRFS_METADATA_FLAG == 0 {
+            continue;
+        }
+        let bytes_total = unsafe {
+            bytes
+                .as_ptr()
+                .add(offset + 8)
+                .cast::<u64>()
+                .read_unaligned()
+        };
+        let bytes_used = unsafe {
+            bytes
+                .as_ptr()
+                .add(offset + 16)
+                .cast::<u64>()
+                .read_unaligned()
+        };
+        total = total.saturating_add(bytes_total);
+        used = used.saturating_add(bytes_used);
+    }
+    (total > 0).then_some((total, used))
+}
+
+fn btrfs_device_has_errors(path: &Path) -> bool {
+    let Some(uuid) = btrfs_uuid_for_mount(path) else {
+        return false;
+    };
+    let directory = Path::new("/sys/fs/btrfs").join(uuid).join("devinfo");
+    let Ok(entries) = fs::read_dir(directory) else {
+        return false;
+    };
+    let Ok(file) = OpenOptions::new().read(true).open(path) else {
+        return false;
+    };
+    let request = ioctl_request(3, BTRFS_IOCTL_MAGIC, BTRFS_GET_DEV_STATS_NR, 64);
+    entries.filter_map(Result::ok).any(|entry| {
+        let devid = fs::read_to_string(entry.path().join("devid"))
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok());
+        let Some(devid) = devid else {
+            return false;
+        };
+        let mut stats = [0_u64; 8];
+        stats[0] = devid;
+        stats[1] = 5;
+        // SAFETY: the eight-word buffer matches btrfs_ioctl_get_dev_stats' 64-byte layout;
+        // flags are zero, so the kernel reads the device id and writes the five counters.
+        if unsafe {
+            libc::ioctl(
+                file.as_raw_fd(),
+                request as libc::c_ulong,
+                stats.as_mut_ptr(),
+            )
+        } != 0
+        {
+            return false;
+        }
+        stats[3..8].iter().any(|value| *value > 0)
+    })
+}
+
+fn btrfs_uuid_for_mount(path: &Path) -> Option<String> {
+    let mount = fs::read_to_string("/proc/self/mountinfo").ok()?;
+    let target = path.to_string_lossy();
+    let line = mount.lines().find(|line| {
+        line.split_once(" - ").is_some_and(|(left, _)| {
+            let fields = left.split_whitespace().collect::<Vec<_>>();
+            fields
+                .get(4)
+                .is_some_and(|mountpoint| unescape_mount(mountpoint) == target)
+        })
+    })?;
+    let (_, right) = line.split_once(" - ")?;
+    let source = right.split_whitespace().nth(1)?;
+    let device = source.strip_prefix("/dev/")?;
+    fs::read_to_string(format!("/sys/class/block/{device}/uuid"))
+        .ok()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .or_else(|| {
+            let id = fs::read_to_string(format!("/sys/class/block/{device}/dev")).ok()?;
+            let udev = fs::read_to_string(format!("/run/udev/data/b{}", id.trim())).ok()?;
+            udev.lines().find_map(|line| {
+                line.strip_prefix("E:ID_FS_UUID=")
+                    .map(str::to_ascii_lowercase)
+            })
+        })
+}
+
+fn unescape_mount(value: &str) -> String {
+    value
+        .replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
+}
+
+const fn ioctl_request(direction: u32, kind: u32, number: u32, size: u32) -> u64 {
+    ((direction as u64) << 30) | ((size as u64) << 16) | ((kind as u64) << 8) | number as u64
+}
+
+fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn ms_to_iso(milliseconds: u64) -> String {
+    let seconds = (milliseconds / 1000) as libc::time_t;
+    let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
+    unsafe { libc::gmtime_r(&seconds, &mut tm) };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec
+    )
+}
+
+fn iso_timestamp(seconds: u64) -> String {
+    ms_to_iso(seconds.saturating_mul(1000))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{memory_usage, parse_cpu_sample, percent};
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn computes_io_wait_from_proc_cpu_counters() {
+        let before = parse_cpu_sample("cpu 100 0 30 500 20 0 0 0\n").unwrap();
+        let after = parse_cpu_sample("cpu 110 0 35 545 30 0 0 0\n").unwrap();
+        assert_eq!(
+            percent(after.io_wait - before.io_wait, after.total - before.total),
+            100.0 / 7.0
+        );
+    }
+
+    #[test]
+    fn parses_memory_available_and_swap_values() {
+        let path = std::env::temp_dir().join(format!(
+            "watchers-meminfo-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(
+            &path,
+            "MemTotal: 1000 kB\nMemAvailable: 100 kB\nSwapTotal: 500 kB\nSwapFree: 200 kB\n",
+        )
+        .unwrap();
+        let usage = memory_usage(&path).unwrap();
+        assert_eq!(usage.mem_total - usage.mem_available, 900);
+        assert_eq!(usage.swap_total - usage.swap_free, 300);
+        fs::remove_file(path).unwrap();
+    }
+}

@@ -1,0 +1,109 @@
+// Snapshot host: one gallery page at the C++ gallery's 1200x1000 canvas, with
+// no window chrome, header, tabs or status line. The Python comparator writes
+// these pages next to the C++ references in
+// `apps/tests/snapshots/style-debugger`.
+//
+// All six pages stay instantiated and are switched with `visible` rather than
+// `if` conditions, so the interaction test can drive a page's buttons and read
+// back the state it publishes. Hiding a page removes it from layout and
+// rendering, so the snapshots are unaffected.
+
+import { DesignTokens } from "DesignTokens.slint";
+import { StandardWidgetsPage } from "pages/StandardWidgetsPage.slint";
+import { ViewsDelegatesPage } from "pages/ViewsDelegatesPage.slint";
+import { RatingsMetersPage } from "pages/RatingsMetersPage.slint";
+import { ThemeContrastPage } from "pages/ThemeContrastPage.slint";
+import { EditorSyntaxPage } from "pages/EditorSyntaxPage.slint";
+import { DialogsToastsPage } from "pages/DialogsToastsPage.slint";
+import { KitBootstrap } from "kit-bootstrap.slint";
+
+export component SnapshotWindow inherits Window {
+    width: 1200px;
+    height: 1000px;
+    background: DesignTokens.colorSurfaceWindow;
+    default-font-family: DesignTokens.fontFamilySans;
+    default-font-size: DesignTokens.fontSizeBase;
+
+    in-out property <int> tab: 0;
+
+    // --- Test handholds ------------------------------------------------------
+    // The dialogs page publishes what its buttons did; these mirror it so the
+    // interaction test reads one component instead of reaching into a page.
+    out property <int> open-dialog: dialogs.open-dialog;
+    out property <string> dialog-heading: dialogs.dialog-heading;
+    out property <bool> tag-popup-open: dialogs.tag-popup-open;
+    out property <length> tag-popup-x: dialogs.tag-popup-x;
+    out property <length> tag-popup-y: dialogs.tag-popup-y;
+    out property <bool> menu-open: dialogs.menu-open;
+    out property <length> menu-x: dialogs.menu-x;
+    out property <length> menu-y: dialogs.menu-y;
+    out property <bool> hover-popover-open: dialogs.hover-popover-open;
+    out property <int> toast-count: dialogs.toast-count;
+    out property <string> dialogs-action: dialogs.last-action;
+    out property <bool> tag-favorites: dialogs.tag-favorites;
+    out property <int> table-editing-row: views.table-editing-row;
+    out property <int> table-editing-column: views.table-editing-column;
+    out property <string> table-action: views.table-action;
+    out property <string> table-second-title: views.table-second-title;
+    out property <string> table-second-rating: views.table-second-rating;
+    out property <string> table-fourth-status: views.table-fourth-status;
+    out property <bool> table-status-card-open: views.table-status-card-open;
+    out property <bool> tree-shows-visible: views.tree-shows-visible;
+    out property <bool> tree-show-leaf-visible: views.tree-show-leaf-visible;
+    out property <int> tree-current-row: views.tree-current-row;
+    out property <string> standard-combo-text: standard.combo-selected-text;
+    out property <bool> standard-combo-open: standard.combo-open;
+    out property <float> theme-score: theme.score;
+    out property <string> theme-score-label: theme.score-label;
+    out property <float> theme-ratio: theme.ratio;
+    out property <bool> theme-passes-aa: theme.passes-aa;
+    out property <bool> theme-passes-aaa: theme.passes-aaa;
+    out property <string> theme-tag-preview: theme.tag-preview;
+    out property <int> standard-selected-segment: standard.selected-segment;
+    out property <int> standard-radio-index: standard.radio-index;
+    out property <float> standard-spin-dollar: standard.dollar-spin;
+    out property <float> standard-spin-percent: standard.percent-spin;
+    out property <float> standard-spin-count: standard.count-spin;
+    out property <string> standard-clearable-text: standard.clearable-text;
+    out property <string> standard-preview-font: standard.preview-font;
+    out property <string> standard-action: standard.last-action;
+    out property <bool> standard-checkable-group-checked: standard.checkable-group-checked;
+    out property <int> standard-calendar-day: standard.calendar-selected-day;
+    out property <int> standard-calendar-month: standard.calendar-month;
+    out property <int> standard-calendar-year: standard.calendar-year;
+    out property <float> standard-slider-value: standard.slider-value;
+    out property <float> standard-vertical-slider-value: standard.vertical-slider-value;
+
+    KitBootstrap {}
+
+    standard := StandardWidgetsPage {
+        visible: root.tab == 0;
+        width: parent.width;
+        height: parent.height;
+    }
+    views := ViewsDelegatesPage {
+        visible: root.tab == 1;
+        width: parent.width;
+        height: parent.height;
+    }
+    ratings := RatingsMetersPage {
+        visible: root.tab == 2;
+        width: parent.width;
+        height: parent.height;
+    }
+    theme := ThemeContrastPage {
+        visible: root.tab == 3;
+        width: parent.width;
+        height: parent.height;
+    }
+    editor := EditorSyntaxPage {
+        visible: root.tab == 4;
+        width: parent.width;
+        height: parent.height;
+    }
+    dialogs := DialogsToastsPage {
+        visible: root.tab == 5;
+        width: parent.width;
+        height: parent.height;
+    }
+}

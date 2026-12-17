@@ -1,0 +1,21 @@
+#pragma once
+
+#include "process_sandbox.h"
+
+#include <QApplication>
+
+namespace FuzzSandbox {
+
+inline void ensureQtApp() {
+  static const bool initialized = []() {
+    CommonQtTest::isolateProcess();
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    static int argc = 1;
+    static char *argv[] = {const_cast<char *>("mymedia-fuzz"), nullptr};
+    static QApplication app(argc, argv);
+    return true;
+  }();
+  Q_UNUSED(initialized);
+}
+
+} // namespace FuzzSandbox

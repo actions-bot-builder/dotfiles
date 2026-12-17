@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/actions-bot-builder/dotfiles/blob/main/schemas/component-contract.schema.json",
+  "title": "CommonUI component contract",
+  "type": "object",
+  "required": ["component"],
+  "additionalProperties": false,
+  "properties": {
+    "component": { "type": "string", "minLength": 1 },
+    "variants": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "controls": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "severities": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "states": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "geometry": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "colors": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "motion": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "rendering": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    }
+  }
+}

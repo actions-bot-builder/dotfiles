@@ -1,0 +1,22 @@
+[Unit]
+Description=MyToolbox system tray
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sleep 5
+ExecStart=%h/.local/bin/mytoolbox
+Restart=on-failure
+RestartSec=10
+KillMode=mixed
+KillSignal=SIGTERM
+SendSIGKILL=yes
+TimeoutStopSec=330s
+Environment=GOMEMLIMIT=50MiB
+Environment=GOGC=50
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

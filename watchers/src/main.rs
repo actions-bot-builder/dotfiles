@@ -1,0 +1,110 @@
+//! The desktop watcher stack as a single binary.
+//!
+//! Focus, per-app audio, taskbar sync, hydration, diskio, browser media, OpenLinkHub
+//! profile guarding and userscript delivery run together in one binary. `watchers daemon`
+//! runs all watchers as threads of a single process: one address space, and the dependency
+//! code they
+//! have in common (zbus, inotify, serde) is only mapped once.
+//!
+//! The subcommands keep individual entry points for CLI checks and bindings:
+//!   watchers toggle, watchers vol+, watchers focus decide, watchers taskbar ...,
+//!   watchers media-menu
+
+mod app;
+mod chrome_cache;
+mod daemon;
+mod diskio;
+mod focus;
+mod hydration;
+mod media;
+mod music;
+mod openlinkhub;
+mod osd;
+mod plasmoids;
+mod taskbar;
+mod userscripts;
+
+fn version_string() -> &'static str {
+    concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"))
+}
+
+fn print_usage() {
+    eprintln!(
+        "Usage: watchers [command]
+
+Commands:
+  daemon                 run the desktop watchers and userscript server (systemd unit)
+  focus [daemon]         window focus watcher: publish FocusNotifier state, switch Kanata layers
+  focus notify <block>   process a single §-formatted FocusNotifier block
+  focus decide [opts]    print the layer for a window without touching the session
+                         --class <wclass> --pname <pname> --caption <wcaption>
+                         --name <wname> --pid <pid>
+  app [daemon]           focus-aware audio manager only
+  taskbar [command]      sync pinned launchers across KDE Plasma task managers
+                         subcommands: daemon|watch, once, status, doctor, self-test
+  hydration [command]    hydration reminder tray icon
+                         subcommands: daemon, status, trigger
+  diskio [command]       SSD write-churn watcher: per-app cgroup IO totals to ~/.cache/disk-churn.json
+                         subcommands: daemon, once
+  media [command]        browser media hub: Native Messaging bridge, daemon, CLI & pie menu
+  music import-v1 <file> one-time import of the supplied history backup
+  music import-v1 <file> import a legacy Apps Script history into music-db batches
+                         subcommands: daemon, bridge, menu, list, cmd, install-host
+  media-menu | --media   open/toggle the cursor-anchored media controller popup (pie_menu media)
+  chrome-cache [command] check /dev/shm/chrome_cache at the configured interval (subcommands: daemon, once; CHROME_CACHE_MIN_MB defaults to 100 MiB; CHROME_CACHE_INTERVAL_MINUTES defaults to 10)
+  openlinkhub [command]  keep only defaultnightsoword active for the Nightsword RGB
+                         subcommands: daemon, once
+  plasmoids             run the shared plasmoid data and action service
+  userscripts            serve userscript bundles and Spotify music API on 127.0.0.1:8788
+  toggle | vol+ | vol-   mute or change the volume of the focused window's streams
+  -V, --version          print version information and exit"
+    );
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // Chrome Native Messaging spawns the host directly without extra CLI flags,
+    // passing `chrome-extension://<extension-id>/` as argv[1].
+    if args
+        .first()
+        .is_some_and(|arg| arg.starts_with("chrome-extension://"))
+    {
+        std::process::exit(media::run_bridge());
+    }
+
+    let code = match args.first().map(String::as_str) {
+        Some("daemon") => daemon::run_all(),
+        Some("focus") => focus::run(&args[1..]),
+        Some("app") => app::run(&args[1..]),
+        Some("taskbar") => taskbar::run(&args[1..]),
+        Some("hydration") => hydration::run(&args[1..]),
+        Some("diskio") => diskio::run(&args[1..]),
+        Some("media") => media::run(&args[1..]),
+        Some("music") => music::run(&args[1..]),
+        Some("chrome-cache") => chrome_cache::run(&args[1..]),
+        Some("openlinkhub") => openlinkhub::run(&args[1..]),
+        Some("plasmoids") if args.len() == 1 => plasmoids::run_daemon(),
+        Some("userscripts") if args.len() == 1 => userscripts::run(),
+        Some("media-menu" | "--media") => media::open_menu(),
+        Some("toggle" | "vol+" | "vol-up" | "vol-" | "vol-down") => app::run(&args),
+        None => {
+            print_usage();
+            2
+        }
+        Some("-V" | "--version" | "version") => {
+            println!("{}", version_string());
+            0
+        }
+        Some("-h" | "--help" | "help") => {
+            print_usage();
+            0
+        }
+        Some(other) => {
+            eprintln!("watchers: unknown command '{other}'");
+            print_usage();
+            2
+        }
+    };
+    std::process::exit(code);
+}

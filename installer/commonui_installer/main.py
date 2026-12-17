@@ -1,0 +1,844 @@
+"""PySide6 installer and launcher for published app binaries."""
+
+from __future__ import annotations
+
+import argparse
+import html
+import importlib.util
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QProcess, QUrl, Qt
+from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QFileDialog,
+    QGridLayout,
+    QHeaderView,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import model
+
+
+def default_apps_root() -> Path:
+    for candidate in Path(__file__).resolve().parents:
+        if (candidate / "release-components.json").is_file():
+            return candidate
+    installed = Path("/usr/lib/commonui-installer")
+    if (installed / "release-components.json").is_file():
+        return installed
+    raise RuntimeError("could not find release-components.json beside the installer")
+
+
+def warning_accent(apps_root: Path) -> str:
+    candidates = (
+        Path(apps_root) / "libs" / "common-qt" / "bindings" / "commonui_tokens.py",
+        Path(__file__).with_name("commonui_tokens.py"),
+        Path("/usr/share/commonui-installer/commonui_tokens.py"),
+    )
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("commonui_installer_tokens", candidate)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            color = module.COLORS.get("accent.warning")
+            if isinstance(color, str) and color.startswith("#"):
+                return color
+        except (AttributeError, OSError, ImportError):
+            continue
+    return "#f0d8a0"
+
+
+def _data_home_from_args(raw: str | None) -> Path:
+    if raw:
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            raise ValueError("--data-home must be an absolute path")
+        return path
+    return model.xdg_data_home()
+
+
+class InstallerWindow(QMainWindow):
+    def __init__(
+        self,
+        *,
+        apps_root: Path,
+        data_home: Path,
+        install_dir: Path,
+        repo: str,
+        manifest_path: Path | None = None,
+        release_script: Path | None = None,
+        check_remote: bool = True,
+        initial_app_id: str | None = None,
+    ) -> None:
+        super().__init__()
+        self.apps_root = Path(apps_root)
+        self.data_home = Path(data_home)
+        self.install_dir = Path(install_dir)
+        self.repo = repo
+        self.manifest_path = Path(manifest_path) if manifest_path else self.apps_root / "release-components.json"
+        self.release_script = Path(release_script) if release_script else self.apps_root / "scripts" / "app_release.py"
+        self.manifest = model.load_manifest(self.manifest_path)
+        self.components = model.component_index(self.manifest)
+        self.applications = model.installable_components(self.manifest)
+        self.initial_app_id = initial_app_id
+        if initial_app_id and initial_app_id not in {item["id"] for item in self.applications}:
+            raise ValueError(f"unknown installable app: {initial_app_id}")
+        self.cpus = [cpu for cpu in self.manifest.get("cpu_targets", {}) if cpu != "native"]
+        self.warning_color = warning_accent(self.apps_root)
+        self.config_file = model.config_path(self.data_home)
+        self.install_process: QProcess | None = None
+        self.busy_app: str | None = None
+        self.state_error = ""
+        self.installed: dict[str, dict[str, str]] = {}
+        self.release_verified = False
+        self.release_assets_verified = False
+        self.available_release_cpus: dict[str, set[str]] = {}
+        self.release_test_statuses: dict[str, dict[str, str]] = {}
+        self.release_pages: list[dict[str, Any]] = []
+        self.release_checking = False
+        self.release_check_error = ""
+        self.network = QNetworkAccessManager(self)
+
+        self.setWindowTitle("CommonUI Apps Installer")
+        self.resize(1060, 620)
+        central = QWidget(self)
+        outer = QVBoxLayout(central)
+
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("GitHub repository:"))
+        self.repo_label = QLabel(self.repo)
+        controls.addWidget(self.repo_label)
+        controls.addSpacing(24)
+        controls.addWidget(QLabel("CPU target:"))
+        self.cpu_combo = QComboBox()
+        self.cpu_combo.addItems(self.cpus)
+        self.cpu_combo.currentIndexChanged.connect(self.refresh_rows)
+        controls.addWidget(self.cpu_combo)
+        self.refresh_button = QPushButton("Refresh releases")
+        self.refresh_button.clicked.connect(self.check_latest_manifest)
+        controls.addWidget(self.refresh_button)
+        controls.addStretch(1)
+        outer.addLayout(controls)
+
+        private_group = QGroupBox("Repository and app data paths")
+        private_grid = QGridLayout(private_group)
+        private_grid.addWidget(
+            QLabel("Configure private credentials, synced app data, and the Zettelkasten notes directory."), 0, 0, 1, 4
+        )
+        self.private_path = QLineEdit()
+        self.private_path.setPlaceholderText("/path/to/dotfiles")
+        self.sync_path = QLineEdit()
+        self.sync_path.setPlaceholderText("/path/to/dotfiles-sync")
+        self.zettelkasten_path = QLineEdit()
+        self.zettelkasten_path.setPlaceholderText("/path/to/notes-repository")
+        self.browse_button = QPushButton("Browse…")
+        self.browse_sync_button = QPushButton("Browse…")
+        self.browse_zettelkasten_button = QPushButton("Browse…")
+        self.save_path_button = QPushButton("Save paths")
+        self.add_env_button = QPushButton("Add missing variables")
+        self.browse_button.clicked.connect(self.browse_private_repo)
+        self.browse_sync_button.clicked.connect(self.browse_sync_repo)
+        self.browse_zettelkasten_button.clicked.connect(self.browse_zettelkasten_dir)
+        self.save_path_button.clicked.connect(self.save_private_repo)
+        self.add_env_button.clicked.connect(self.add_missing_env_variables)
+        private_grid.addWidget(QLabel("Private repo:"), 1, 0)
+        private_grid.addWidget(self.private_path, 1, 1)
+        private_grid.addWidget(self.browse_button, 1, 2)
+        private_grid.addWidget(QLabel("Sync repo:"), 2, 0)
+        private_grid.addWidget(self.sync_path, 2, 1)
+        private_grid.addWidget(self.browse_sync_button, 2, 2)
+        private_grid.addWidget(QLabel("Zettelkasten dir:"), 3, 0)
+        private_grid.addWidget(self.zettelkasten_path, 3, 1)
+        private_grid.addWidget(self.browse_zettelkasten_button, 3, 2)
+        private_grid.addWidget(self.save_path_button, 4, 1)
+        private_grid.addWidget(self.add_env_button, 4, 2)
+        private_grid.setColumnStretch(1, 1)
+        outer.addWidget(private_group)
+
+        self.environment_status = QLabel()
+        self.environment_status.setObjectName("environmentSetupStatus")
+        self.environment_status.setWordWrap(True)
+        self.environment_normal_color = self.environment_status.palette().color(
+            QPalette.ColorRole.WindowText
+        )
+        outer.addWidget(self.environment_status)
+        for path_edit in (self.private_path, self.sync_path, self.zettelkasten_path):
+            path_edit.textChanged.connect(self.refresh_path_status)
+            path_edit.textChanged.connect(self.refresh_rows)
+
+        self.table = QTableWidget(0, 8)
+        self.table.setHorizontalHeaderLabels(
+            [
+                "Application",
+                "Latest release",
+                "Installed",
+                "CPU",
+                "Status",
+                "Environment",
+                "Action",
+                "CI tests",
+            ]
+        )
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setStretchLastSection(False)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.ResizeToContents)
+        outer.addWidget(self.table, 1)
+
+        note = QLabel(
+            "Installed binaries go in the selected bin directory. The installer stores only the selected app data paths; secret values stay in the private repo's .env file."
+        )
+        note.setWordWrap(True)
+        outer.addWidget(note)
+        self.setCentralWidget(central)
+
+        self._load_private_path()
+        self.refresh_path_status()
+        self._load_installed_state()
+        if self.config_file.exists():
+            try:
+                configured_paths = model.load_config(self.config_file)
+                self.service_status = model.reconcile_user_services(
+                    model.xdg_config_home(),
+                    configured_paths[model.PRIVATE_REPO_VARIABLE],
+                    configured_paths[model.SYNC_REPO_VARIABLE],
+                    self.data_home / "watchers" / "userscripts",
+                )
+            except (OSError, ValueError):
+                self.service_status = ""
+        else:
+            self.service_status = ""
+        try:
+            self.sync_desktop_entries()
+        except (OSError, ValueError):
+            # A missing or partially removed binary must not prevent launch of
+            # the installer; the next successful install reconciles entries.
+            pass
+        self.refresh_rows()
+        if check_remote:
+            self.check_latest_manifest()
+
+    def _load_private_path(self) -> None:
+        try:
+            configured = model.load_config(self.config_file)
+            private_repo = configured[model.PRIVATE_REPO_VARIABLE] or os.environ.get(
+                model.PRIVATE_REPO_VARIABLE, ""
+            )
+            sync_repo = configured[model.SYNC_REPO_VARIABLE] or os.environ.get(
+                model.SYNC_REPO_VARIABLE, ""
+            )
+            zettelkasten_dir = configured[
+                model.ZETTELKASTEN_DIRECTORY_VARIABLE
+            ] or os.environ.get(model.ZETTELKASTEN_DIRECTORY_VARIABLE, "")
+            private_repo, sync_repo, zettelkasten_dir = model.validate_paths(
+                private_repo, sync_repo, zettelkasten_dir
+            )
+        except ValueError:
+            private_repo = ""
+            sync_repo = ""
+            zettelkasten_dir = ""
+        self.private_path.setText(private_repo)
+        self.sync_path.setText(sync_repo)
+        self.zettelkasten_path.setText(zettelkasten_dir)
+
+    def _load_installed_state(self) -> None:
+        try:
+            self.installed = model.read_installed_state(model.installed_state_path(self.data_home))
+            self.state_error = ""
+        except ValueError as error:
+            self.installed = {}
+            self.state_error = str(error)
+
+    def _private_repo(self) -> str:
+        try:
+            private_repo, _, _ = model.validate_paths(
+                self.private_path.text(),
+                self.sync_path.text(),
+                self.zettelkasten_path.text(),
+            )
+            return private_repo
+        except ValueError:
+            return ""
+
+    def _sync_repo(self) -> str:
+        try:
+            _, sync_repo, _ = model.validate_paths(
+                self.private_path.text(),
+                self.sync_path.text(),
+                self.zettelkasten_path.text(),
+            )
+            return sync_repo
+        except ValueError:
+            return ""
+
+    def _zettelkasten_dir(self) -> str:
+        try:
+            _, _, zettelkasten_dir = model.validate_paths(
+                self.private_path.text(),
+                self.sync_path.text(),
+                self.zettelkasten_path.text(),
+            )
+            return zettelkasten_dir
+        except ValueError:
+            return ""
+
+    @staticmethod
+    def _existing_directory(path: str) -> str:
+        return path if path and Path(path).is_dir() else ""
+
+    def refresh_path_status(self, *_args: Any) -> None:
+        path_names = (
+            (model.PRIVATE_REPO_VARIABLE, self._private_repo()),
+            (model.SYNC_REPO_VARIABLE, self._sync_repo()),
+            (model.ZETTELKASTEN_DIRECTORY_VARIABLE, self._zettelkasten_dir()),
+        )
+        missing = [name for name, path in path_names if not self._existing_directory(path)]
+        if missing:
+            self.environment_status.setText(
+                "Environment not ready: configure existing directories for "
+                + ", ".join(missing)
+            )
+            palette = self.environment_status.palette()
+            palette.setColor(QPalette.ColorRole.WindowText, QColor(self.warning_color))
+            self.environment_status.setPalette(palette)
+            font = self.environment_status.font()
+            font.setBold(True)
+            self.environment_status.setFont(font)
+            return
+
+        self.environment_status.setText("Environment ready: all configured paths exist.")
+        palette = self.environment_status.palette()
+        palette.setColor(QPalette.ColorRole.WindowText, self.environment_normal_color)
+        self.environment_status.setPalette(palette)
+        font = self.environment_status.font()
+        font.setBold(False)
+        self.environment_status.setFont(font)
+
+    def _dotenv_path(self) -> Path | None:
+        private_repo = self._private_repo()
+        return Path(private_repo) / ".env" if private_repo else None
+
+    def _requirements_text(self, app_id: str) -> tuple[str, bool]:
+        try:
+            missing = model.missing_requirements(
+                app_id,
+                self.manifest,
+                os.environ,
+                self._dotenv_path(),
+                {
+                    model.PRIVATE_REPO_VARIABLE: self._existing_directory(
+                        self._private_repo()
+                    ),
+                    model.SYNC_REPO_VARIABLE: self._existing_directory(
+                        self._sync_repo()
+                    ),
+                    model.ZETTELKASTEN_DIRECTORY_VARIABLE: self._existing_directory(
+                        self._zettelkasten_dir()
+                    ),
+                },
+            )
+        except ValueError as error:
+            return str(error), True
+        if not missing:
+            return "Ready", False
+        summaries = [f"{item['name']} — {item['feature']}" for item in missing]
+        return "WARNING: missing " + "; ".join(summaries), True
+
+    def refresh_rows(self, *_args: Any) -> None:
+        selected_cpu = self.cpu_combo.currentText()
+        selected_app_id: str | None = None
+        if self.table.selectionModel():
+            selected_rows = self.table.selectionModel().selectedRows()
+            if selected_rows:
+                selected_item = self.table.item(selected_rows[0].row(), 0)
+                if selected_item:
+                    selected_app_id = selected_item.data(Qt.ItemDataRole.UserRole)
+        if selected_app_id is None and self.initial_app_id:
+            selected_app_id = self.initial_app_id
+            self.initial_app_id = None
+        self._load_installed_state()
+        self.table.setRowCount(len(self.applications))
+        for row, component in enumerate(self.applications):
+            app_id = component["id"]
+            installed = self.installed.get(app_id)
+            component_available = selected_cpu in self.available_release_cpus.get(app_id, set())
+            if self.release_verified and self.release_assets_verified and component_available:
+                available_text = str(component.get("version", "unknown"))
+                status = model.app_status(component, installed, selected_cpu, self.repo)
+            elif self.release_verified and self.release_assets_verified:
+                available_text = "Unavailable"
+                status = "Release unavailable"
+            elif self.release_checking:
+                available_text = "Checking…"
+                status = "Checking published assets"
+            else:
+                available_text = "Unavailable"
+                status = "Unverified"
+            values = (
+                component.get("name", app_id),
+                available_text,
+                installed.get("version", "—") if installed else "—",
+                installed.get("cpu", "—") if installed else "—",
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                if column == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, app_id)
+                self.table.setItem(row, column, item)
+
+            status_item = QTableWidgetItem(status)
+            if status in {"Update available", "Release unavailable", "Unverified"}:
+                status_item.setForeground(QColor(self.warning_color))
+            self.table.setItem(row, 4, status_item)
+
+            requirements_text, has_warning = self._requirements_text(app_id)
+            requirements = QTableWidgetItem(requirements_text)
+            requirements.setToolTip(requirements_text)
+            if has_warning:
+                requirements.setForeground(QColor(self.warning_color))
+                requirements.setFont(QFont(requirements.font().family(), requirements.font().pointSize(), QFont.Weight.DemiBold))
+            self.table.setItem(row, 5, requirements)
+
+            action = QPushButton("Update" if installed else "Install")
+            action.setEnabled(
+                self.install_process is None
+                and bool(self.cpus)
+                and not self.state_error
+                and self.release_verified
+                and self.release_assets_verified
+                and component_available
+                and shutil.which("gh") is not None
+            )
+            action.clicked.connect(lambda _checked=False, app=app_id: self.install_app(app))
+            self.table.setCellWidget(row, 6, action)
+
+            test_status = self.release_test_statuses.get(app_id)
+            test_results = {
+                "pending": "Running",
+                "success": "Passed",
+                "failure": "Failed",
+                "skipped": "Skipped",
+            }
+            tests_label = QLabel()
+            if test_status:
+                result = test_status["result"]
+                display = test_results.get(result, "Unknown")
+                url = html.escape(test_status["url"], quote=True)
+                tests_label.setText(f'<a href="{url}">{display}</a>')
+                tests_label.setToolTip(f"CI test result: {display}. Open the workflow run.")
+                tests_label.setOpenExternalLinks(True)
+            else:
+                tests_label.setText("Unknown")
+                tests_label.setToolTip("No CI test result is published for this release.")
+            self.table.setCellWidget(row, 7, tests_label)
+
+            self.table.item(row, 2).setToolTip(status)
+            if status in {"Update available", "Unverified", "Release unavailable"}:
+                self.table.item(row, 1).setToolTip(
+                    "No complete published release for the selected CPU target was verified"
+                )
+
+        self.table.resizeRowsToContents()
+        if selected_app_id:
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, 0)
+                if item and item.data(Qt.ItemDataRole.UserRole) == selected_app_id:
+                    self.table.selectRow(row)
+                    self.table.scrollToItem(item)
+                    break
+        status_bar = self.statusBar()
+        status_bar.setToolTip("")
+        if self.state_error:
+            status_bar.showMessage(f"Install state: {self.state_error}")
+        elif self.release_check_error:
+            status_bar.setToolTip(self.release_check_error)
+            status_bar.showMessage(
+                "Could not verify the latest public manifest and release assets; install/update is disabled"
+            )
+        elif self.release_checking:
+            status_bar.showMessage("Checking the latest public manifest and release assets…")
+        elif not self.release_verified:
+            status_bar.showMessage("Latest public release manifest has not been checked")
+        elif not self.release_assets_verified:
+            status_bar.showMessage("Published release assets have not been verified")
+        elif not self.cpus:
+            status_bar.showMessage("The release manifest has no optimized CPU targets")
+        elif shutil.which("gh") is None:
+            status_bar.showMessage("Install GitHub CLI (gh) before installing releases")
+        else:
+            status_bar.showMessage("Latest manifest and published release assets verified")
+
+        self.refresh_button.setEnabled(not self.release_checking and self.install_process is None)
+
+    def check_latest_manifest(self, *_args: Any) -> None:
+        try:
+            url = model.github_manifest_url(self.repo)
+        except ValueError as error:
+            self.release_verified = False
+            self.release_assets_verified = False
+            self.available_release_cpus = {}
+            self.release_test_statuses = {}
+            self.release_checking = False
+            self.release_check_error = str(error)
+            self.refresh_rows()
+            return
+        request = QNetworkRequest(QUrl(url))
+        request.setRawHeader(b"Accept", b"application/vnd.github+json")
+        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
+        request.setTransferTimeout(12_000)
+        self.release_verified = False
+        self.release_assets_verified = False
+        self.available_release_cpus = {}
+        self.release_test_statuses = {}
+        self.release_checking = True
+        self.release_check_error = ""
+        self.refresh_rows()
+        reply = self.network.get(request)
+        reply.finished.connect(lambda current_reply=reply: self._latest_manifest_finished(current_reply))
+
+    def _latest_manifest_finished(self, reply: QNetworkReply) -> None:
+        try:
+            status_code = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+            if reply.error() != QNetworkReply.NetworkError.NoError or (
+                status_code is not None and int(status_code) >= 400
+            ):
+                raise ValueError("GitHub did not return the latest release manifest")
+            manifest = model.decode_github_manifest_response(bytes(reply.readAll()))
+            self.manifest = manifest
+            self.components = model.component_index(manifest)
+            self.applications = model.installable_components(manifest)
+            self.manifest_path = model.write_manifest_cache(self.data_home, manifest)
+            new_cpus = [cpu for cpu in manifest.get("cpu_targets", {}) if cpu != "native"]
+            selected_cpu = self.cpu_combo.currentText()
+            self.cpu_combo.blockSignals(True)
+            self.cpu_combo.clear()
+            self.cpu_combo.addItems(new_cpus)
+            if selected_cpu in new_cpus:
+                self.cpu_combo.setCurrentText(selected_cpu)
+            self.cpu_combo.blockSignals(False)
+            self.cpus = new_cpus
+            self.release_verified = True
+            self.release_check_error = ""
+            self._load_installed_state()
+            try:
+                self.sync_desktop_entries()
+            except (OSError, ValueError):
+                pass
+            reply.deleteLater()
+            self._check_latest_release_assets()
+            self.refresh_rows()
+            return
+        except (OSError, ValueError, TypeError) as error:
+            self.release_verified = False
+            self.release_assets_verified = False
+            self.available_release_cpus = {}
+            self.release_test_statuses = {}
+            self.release_check_error = str(error)
+        reply.deleteLater()
+        self.release_checking = False
+        self.refresh_rows()
+
+    def _check_latest_release_assets(self) -> None:
+        try:
+            url = model.github_releases_url(self.repo)
+        except ValueError as error:
+            self.release_assets_verified = False
+            self.release_check_error = str(error)
+            self.release_checking = False
+            self.refresh_rows()
+            return
+        request = QNetworkRequest(QUrl(url))
+        request.setRawHeader(b"Accept", b"application/vnd.github+json")
+        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
+        request.setTransferTimeout(12_000)
+        self.release_assets_verified = False
+        self.release_pages = []
+        reply = self.network.get(request)
+        reply.finished.connect(
+            lambda current_reply=reply: self._latest_release_assets_finished(current_reply)
+        )
+
+    def _latest_release_assets_finished(self, reply: QNetworkReply) -> None:
+        follow_up = False
+        try:
+            status_code = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+            if reply.error() != QNetworkReply.NetworkError.NoError or (
+                status_code is not None and int(status_code) >= 400
+            ):
+                raise ValueError("GitHub did not return the published release assets")
+            page = json.loads(bytes(reply.readAll()).decode("utf-8"))
+            if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
+                raise ValueError("GitHub returned an invalid published release page")
+            self.release_pages.extend(page)
+            next_page = model.github_next_page_url(
+                bytes(reply.rawHeader("Link")).decode("utf-8", errors="replace")
+            )
+            if next_page:
+                follow_up = True
+                reply.deleteLater()
+                self._request_release_page(next_page)
+                return
+            self.available_release_cpus = model.decode_github_releases_response(
+                json.dumps(self.release_pages).encode("utf-8"), self.manifest
+            )
+            self.release_test_statuses = model.decode_github_release_test_statuses(
+                json.dumps(self.release_pages).encode("utf-8"), self.manifest, self.repo
+            )
+            self.release_assets_verified = True
+            self.release_check_error = ""
+        except (OSError, ValueError, TypeError) as error:
+            self.release_assets_verified = False
+            self.available_release_cpus = {}
+            self.release_test_statuses = {}
+            self.release_check_error = str(error)
+        finally:
+            if not follow_up:
+                self.release_checking = False
+                reply.deleteLater()
+                self.refresh_rows()
+
+    def _request_release_page(self, url: str) -> None:
+        request = QNetworkRequest(QUrl(url))
+        request.setRawHeader(b"Accept", b"application/vnd.github+json")
+        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
+        request.setTransferTimeout(12_000)
+        reply = self.network.get(request)
+        reply.finished.connect(
+            lambda current_reply=reply: self._latest_release_assets_finished(current_reply)
+        )
+
+    def browse_private_repo(self) -> None:
+        selected = QFileDialog.getExistingDirectory(
+            self, "Select private dotfiles repository", self.private_path.text()
+        )
+        if selected:
+            self.private_path.setText(selected)
+
+    def browse_sync_repo(self) -> None:
+        selected = QFileDialog.getExistingDirectory(self, "Select dotfiles-sync repository", self.sync_path.text())
+        if selected:
+            self.sync_path.setText(selected)
+
+    def browse_zettelkasten_dir(self) -> None:
+        selected = QFileDialog.getExistingDirectory(
+            self, "Select Zettelkasten notes repository", self.zettelkasten_path.text()
+        )
+        if selected:
+            self.zettelkasten_path.setText(selected)
+
+    def save_private_repo(self) -> None:
+        try:
+            private_repo, sync_repo, zettelkasten_dir = model.validate_paths(
+                self.private_path.text(),
+                self.sync_path.text(),
+                self.zettelkasten_path.text(),
+            )
+            model.save_config(self.config_file, private_repo, sync_repo, zettelkasten_dir)
+            service_status = model.reconcile_user_services(
+                model.xdg_config_home(),
+                private_repo,
+                sync_repo,
+                self.data_home / "watchers" / "userscripts",
+            )
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Could not save private repository", str(error))
+            return
+        self.private_path.setText(private_repo)
+        self.sync_path.setText(sync_repo)
+        self.zettelkasten_path.setText(zettelkasten_dir)
+        self.service_status = service_status
+        self.refresh_rows()
+        self.statusBar().showMessage(
+            f"Saved app data paths; no secret values were stored. {service_status}", 10000
+        )
+
+    def add_missing_env_variables(self) -> None:
+        try:
+            private_repo, sync_repo, zettelkasten_dir = model.validate_paths(
+                self.private_path.text(),
+                self.sync_path.text(),
+                self.zettelkasten_path.text(),
+            )
+        except ValueError as error:
+            QMessageBox.warning(self, "Invalid repository paths", str(error))
+            return
+        if not private_repo:
+            QMessageBox.warning(
+                self,
+                "Private repository required",
+                "Choose the private dotfiles repository directory first.",
+            )
+            return
+        try:
+            model.save_config(self.config_file, private_repo, sync_repo, zettelkasten_dir)
+            service_status = model.reconcile_user_services(
+                model.xdg_config_home(),
+                private_repo,
+                sync_repo,
+                self.data_home / "watchers" / "userscripts",
+            )
+            names = model.env_requirement_names(self.manifest)
+            added = model.add_missing_env_assignments(Path(private_repo) / ".env", names)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Could not update private .env", str(error))
+            return
+        if added:
+            message = f"Added {len(added)} blank variable assignments to .env; fill in values to enable those features. {service_status}"
+        else:
+            message = f"All declared variables already exist in .env. {service_status}"
+        self.refresh_rows()
+        self.statusBar().showMessage(message, 10000)
+
+    def install_app(self, app_id: str) -> None:
+        if self.install_process is not None:
+            return
+        if not self.release_script.is_file():
+            QMessageBox.warning(self, "Installer unavailable", "The public app release helper is missing.")
+            return
+        try:
+            backend = model.ReleaseBackend(
+                python=sys.executable,
+                release_script=self.release_script,
+                manifest_path=self.manifest_path,
+                repo=self.repo,
+                downloads_root=self.data_home / model.CONFIG_DIRECTORY / "downloads",
+                install_dir=self.install_dir,
+                data_home=self.data_home,
+            )
+            command = backend.command(app_id, self.cpu_combo.currentText())
+        except ValueError as error:
+            QMessageBox.warning(self, "Could not prepare install", str(error))
+            return
+        process = QProcess(self)
+        self.install_process = process
+        self.busy_app = app_id
+        process.finished.connect(self._install_finished)
+        process.errorOccurred.connect(self._install_error)
+        self.refresh_rows()
+        self.statusBar().showMessage(f"Installing {app_id} ({self.cpu_combo.currentText()})…")
+        process.setProgram(command[0])
+        process.setArguments(command[1:])
+        process.start()
+
+    def _install_error(self, _error: QProcess.ProcessError) -> None:
+        if self.install_process is None:
+            return
+        self.statusBar().showMessage("Could not start the release installer")
+
+    def _install_finished(self, exit_code: int, _exit_status: QProcess.ExitStatus) -> None:
+        app_id = self.busy_app or "app"
+        self.install_process = None
+        self.busy_app = None
+        if exit_code == 0:
+            self._load_installed_state()
+            service_status = model.restart_services_for_install(app_id, self.manifest)
+            try:
+                created = self.sync_desktop_entries()
+            except (OSError, ValueError) as error:
+                self.statusBar().showMessage(
+                    f"Installed {app_id}; desktop entry update failed: {error}. {service_status}",
+                    10000,
+                )
+            else:
+                self.statusBar().showMessage(
+                    f"Installed {app_id}; added {len(created)} desktop entr{'y' if len(created) == 1 else 'ies'}. {service_status}",
+                    8000,
+                )
+        else:
+            # gh or the public release helper may write diagnostics. Keep UI
+            # feedback concise and never echo arbitrary command output.
+            self.statusBar().showMessage(f"Install failed for {app_id} (exit code {exit_code})", 10000)
+        self.refresh_rows()
+
+    def sync_desktop_entries(self) -> list[Path]:
+        installed = self.installed or model.read_installed_state(
+            model.installed_state_path(self.data_home)
+        )
+        return model.sync_desktop_entries(
+            manifest=self.manifest,
+            apps_root=self.apps_root,
+            data_home=self.data_home,
+            install_dir=self.install_dir,
+            installed=installed,
+            launcher_source=Path(__file__).with_name("launch_app.py"),
+        )
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Install and launch public CommonUI app releases")
+    parser.add_argument("--repo", default=os.environ.get("COMMONUI_APPS_REPO", model.DEFAULT_REPO))
+    parser.add_argument("--apps-root", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--release-script", type=Path)
+    parser.add_argument("--app", help="Select this app in the release manager")
+    parser.add_argument("--data-home", help="Override XDG_DATA_HOME for this launcher process")
+    parser.add_argument("--install-dir", type=Path, default=Path.home() / ".local" / "bin")
+    parser.add_argument(
+        "--skip-release-check",
+        action="store_true",
+        help="Open without contacting GitHub; versions remain unverified and install/update is disabled",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        apps_root = args.apps_root.expanduser() if args.apps_root else default_apps_root()
+        manifest_path = args.manifest.expanduser() if args.manifest else apps_root / "release-components.json"
+        release_script = args.release_script.expanduser() if args.release_script else apps_root / "scripts" / "app_release.py"
+        data_home = _data_home_from_args(args.data_home)
+        install_dir = args.install_dir.expanduser()
+        if not install_dir.is_absolute():
+            raise ValueError("--install-dir must be an absolute path")
+        application = QApplication(sys.argv[:1])
+        window = InstallerWindow(
+            apps_root=apps_root,
+            data_home=data_home,
+            install_dir=install_dir,
+            repo=args.repo,
+            manifest_path=manifest_path,
+            release_script=release_script,
+            check_remote=not args.skip_release_check,
+            initial_app_id=args.app,
+        )
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"commonui-installer: {error}", file=sys.stderr)
+        return 2
+    window.show()
+    return application.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

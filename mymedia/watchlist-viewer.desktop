@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Watchlist Viewer
+GenericName=TV & Movie Tracker
+Comment=Desktop IMDb Watchlist & TV Season Tracker
+Exec=mymedia --tab=watchlist
+Icon=video-television
+Terminal=false
+Categories=AudioVideo;Video;Network;
+StartupWMClass=mymedia

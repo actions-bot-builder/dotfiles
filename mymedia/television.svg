@@ -1,0 +1,10 @@
+<!-- SPDX-FileCopyrightText: 2026 CommonUI contributors
+     SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <title>MyMedia</title>
+  <rect x="5" y="10" width="54" height="39" rx="6" fill="#263342" stroke="#e8edf2" stroke-width="3"/>
+  <rect x="10" y="15" width="44" height="29" rx="2" fill="#14202c"/>
+  <path d="m27 21 15 8.5L27 38z" fill="#84c7ff"/>
+  <path d="m23 54 4-5m14 5-4-5" fill="none" stroke="#e8edf2" stroke-linecap="round" stroke-width="3"/>
+  <path d="M22 10 16 4m20 6 6-6" fill="none" stroke="#e8edf2" stroke-linecap="round" stroke-width="3"/>
+</svg>

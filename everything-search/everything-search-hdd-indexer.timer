@@ -1,0 +1,14 @@
+[Unit]
+Description=Everything Search HDD Index Crawler Timer
+Documentation=https://github.com/actions-bot-builder/dotfiles/tree/main/everything-search
+
+[Timer]
+OnBootSec=5min
+# The running GUI keeps the index fresh on its own (adaptive incremental
+# refresh); the full crawl re-proves it and sweeps deleted/excluded rows.
+OnUnitActiveSec=3h
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

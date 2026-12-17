@@ -1,0 +1,28 @@
+# Kept deliberately small: the C++ sources are not machine-formatted (see
+# CONTRIBUTING.md), so this file only pins what every editor gets wrong on its
+# own -- encoding, line endings and the indentation of the non-C++ files.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cpp,h,cmake}]
+indent_style = space
+indent_size = 2
+
+[CMakeLists.txt]
+indent_style = space
+indent_size = 4
+
+[Makefile]
+indent_style = tab
+
+[*.{yml,yaml,json,toml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Zettelkasten
+Comment=Open the Zettelkasten notes repository
+Exec=zettelkasten
+Icon=applications-office
+Terminal=false
+Categories=Office;Utility;

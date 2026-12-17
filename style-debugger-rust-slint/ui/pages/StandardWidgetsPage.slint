@@ -1,0 +1,1088 @@
+import { DesignTokens } from "../DesignTokens.slint";
+import { ScrollView } from "std-widgets.slint";
+import {
+    Button,
+    CheckBox,
+    ComboBox,
+    ComboDropdown,
+    GroupBox,
+    RadioButton,
+    Slider,
+    TextField,
+} from "../components.slint";
+
+component CalendarDay inherits Rectangle {
+    in property <string> label: "";
+    in property <int> day-number: 0;
+    in property <bool> day-enabled: true;
+    in property <bool> selected: false;
+    in property <bool> muted: false;
+    callback day-selected(int);
+
+    height: DesignTokens.space24;
+    background: selected ? DesignTokens.colorSurfaceSelection : transparent;
+    border-radius: selected ? DesignTokens.radiusSm : 0px;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: root.selected ? DesignTokens.colorTextPrimary
+            : root.muted ? DesignTokens.colorTextDim : DesignTokens.colorTextSecondary;
+        font-size: DesignTokens.fontSizeSm;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        enabled: root.day-enabled;
+        mouse-cursor: pointer;
+        clicked => { root.day-selected(root.day-number); }
+    }
+}
+
+// QSpinBox in the editor chrome: the value is the field's text and the two
+// chevrons are 13px hit areas on the right edge, so a click steps the value the
+// way the widget's up/down arrows do.
+component SpinBoxField inherits TextField {
+    in-out property <float> value: 42;
+    in property <int> from: 0;
+    in property <int> to: 1000;
+    in property <string> prefix: "$ ";
+    in property <string> suffix: "";
+    /// The C++ gallery's percent field is a QDoubleSpinBox at 75.5 and paints
+    /// two decimals, so its text reads "75.50 %".
+    in property <bool> hundredths: false;
+    callback stepped(float);
+
+    // A disabled spin box keeps the field's own fill in the reference; the
+    // shared field would switch to the elevated disabled surface instead.
+    background: DesignTokens.colorSurfaceInputIdle;
+    text: root.formatted();
+
+    function two-digits(digits: int) -> string {
+        if digits < 10 { return "0\{digits}"; }
+        return "\{digits}";
+    }
+
+    function formatted() -> string {
+        if (root.hundredths) {
+            let hundredths = Math.round(root.value * 100);
+            let whole = Math.floor(hundredths / 100);
+            return "\{root.prefix}\{whole}.\{root.two-digits(hundredths - whole * 100)}\{root.suffix}";
+        }
+        return "\{root.prefix}\{Math.round(root.value)}\{root.suffix}";
+    }
+
+    function step(delta: int) {
+        root.value = max(root.from * 1.0, min(root.to * 1.0, root.value + delta));
+        root.text = root.formatted();
+        root.stepped(root.value);
+    }
+
+    Text {
+        x: parent.width - 20px;
+        y: 4px;
+        text: "▲";
+        color: root.enabled ? DesignTokens.colorTextAccent : DesignTokens.colorTextDim;
+        font-size: 8px;
+    }
+    Text {
+        x: parent.width - 20px;
+        y: parent.height - 12px;
+        text: "▼";
+        color: root.enabled ? DesignTokens.colorTextAccent : DesignTokens.colorTextDim;
+        font-size: 8px;
+    }
+
+    up-touch := TouchArea {
+        x: parent.width - 20px;
+        y: 0px;
+        width: 20px;
+        height: parent.height / 2;
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.step(1); }
+    }
+    down-touch := TouchArea {
+        x: parent.width - 20px;
+        y: parent.height / 2;
+        width: 20px;
+        height: parent.height / 2;
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.step(-1); }
+    }
+}
+
+// QLabel status chips from the typography group: a taller, text-sized pill
+// than the shared Badge, which the list rows use.
+component TextBadge inherits Rectangle {
+    in property <string> text: "";
+    in property <color> fill: DesignTokens.colorAccentSuccess;
+    in property <color> ink: DesignTokens.colorTextOnAccent;
+
+    height: 25px;
+    border-radius: DesignTokens.radiusXs;
+    background: root.fill;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.ink;
+        font-size: DesignTokens.fontSize2xs;
+        font-weight: DesignTokens.fontWeightBold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// QDial: a ring of notches with a pointer at the current value.
+component DialGauge inherits Rectangle {
+    in-out property <float> value: 0.65;
+
+    width: DesignTokens.sliderDialControlSize;
+    height: DesignTokens.sliderDialControlSize;
+    background: transparent;
+    accessible-role: slider;
+    accessible-label: "Dial";
+
+    Rectangle {
+        x: (parent.width - DesignTokens.sliderDialSize) / 2;
+        y: (parent.height - DesignTokens.sliderDialSize) / 2;
+        width: DesignTokens.sliderDialSize;
+        height: DesignTokens.sliderDialSize;
+        border-radius: DesignTokens.sliderDialSize / 2;
+        border-width: DesignTokens.geometryBorderWidth;
+        border-color: DesignTokens.colorBorderDefault;
+        background: transparent;
+
+        Path {
+            width: DesignTokens.sliderDialSize;
+            height: DesignTokens.sliderDialSize;
+            commands: "M 22.0 6.0 L 22.0 2.0 M 24.8 6.2 L 25.5 2.3 M 27.5 7.0 L 28.8 3.2 M 30.0 8.1 L 32.0 4.7 M 32.3 9.7 L 34.9 6.7 M 34.3 11.7 L 37.3 9.1 M 35.9 14.0 L 39.3 12.0 M 37.0 16.5 L 40.8 15.2 M 37.8 19.2 L 41.7 18.5 M 38.0 22.0 L 42.0 22.0 M 37.8 24.8 L 41.7 25.5 M 37.0 27.5 L 40.8 28.8 M 35.9 30.0 L 39.3 32.0 M 34.3 32.3 L 37.3 34.9 M 32.3 34.3 L 34.9 37.3 M 30.0 35.9 L 32.0 39.3 M 27.5 37.0 L 28.8 40.8 M 24.8 37.8 L 25.5 41.7 M 22.0 38.0 L 22.0 42.0 M 19.2 37.8 L 18.5 41.7 M 16.5 37.0 L 15.2 40.8 M 14.0 35.9 L 12.0 39.3 M 11.7 34.3 L 9.1 37.3 M 9.7 32.3 L 6.7 34.9 M 8.1 30.0 L 4.7 32.0 M 7.0 27.5 L 3.2 28.8 M 6.2 24.8 L 2.3 25.5 M 6.0 22.0 L 2.0 22.0 M 6.2 19.2 L 2.3 18.5 M 7.0 16.5 L 3.2 15.2 M 8.1 14.0 L 4.7 12.0 M 9.7 11.7 L 6.7 9.1 M 11.7 9.7 L 9.1 6.7 M 14.0 8.1 L 12.0 4.7 M 16.5 7.0 L 15.2 3.2 M 19.2 6.2 L 18.5 2.3";
+            stroke: DesignTokens.colorTextSecondary;
+            stroke-width: DesignTokens.geometryBorderWidth;
+            stroke-line-cap: round;
+            fill: transparent;
+        }
+        Rectangle {
+            x: (parent.width - DesignTokens.space4) / 2;
+            y: (parent.height - DesignTokens.space4) / 2;
+            width: DesignTokens.space4;
+            height: DesignTokens.space4;
+            border-radius: DesignTokens.space2;
+            background: DesignTokens.colorTextPrimary;
+        }
+        Path { x: 12px; y: 22px; width: 10px; height: 10px; visible: root.value < 0.05; commands: "M 22 22 L 12 32"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 8px; y: 21px; width: 14px; height: 1px; visible: root.value >= 0.05 && root.value < 0.15; commands: "M 22 22 L 8 21"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 12px; y: 12px; width: 10px; height: 10px; visible: root.value >= 0.15 && root.value < 0.25; commands: "M 22 22 L 12 12"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 17px; y: 9px; width: 5px; height: 13px; visible: root.value >= 0.25 && root.value < 0.35; commands: "M 22 22 L 17 9"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 21px; y: 8px; width: 1px; height: 14px; visible: root.value >= 0.35 && root.value < 0.45; commands: "M 22 22 L 21 8"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 22px; y: 9px; width: 5px; height: 13px; visible: root.value >= 0.45 && root.value < 0.55; commands: "M 22 22 L 27 9"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 22px; y: 12px; width: 10px; height: 10px; visible: root.value >= 0.55 && root.value < 0.70; commands: "M 22 22 L 32 12"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 22px; y: 17px; width: 13px; height: 5px; visible: root.value >= 0.70 && root.value < 0.80; commands: "M 22 22 L 35 17"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 22px; y: 21px; width: 14px; height: 1px; visible: root.value >= 0.80 && root.value < 0.90; commands: "M 22 22 L 36 21"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 22px; y: 22px; width: 13px; height: 5px; visible: root.value >= 0.90 && root.value < 1.0; commands: "M 22 22 L 35 27"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+        Path { x: 22px; y: 22px; width: 10px; height: 10px; visible: root.value >= 1.0; commands: "M 22 22 L 32 32"; stroke: DesignTokens.colorTextPrimary; stroke-width: DesignTokens.geometryBorderWidth * 2; stroke-line-cap: round; fill: transparent; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        moved => { root.value = max(0.0, min(1.0, touch.mouse-x / root.width)); }
+        clicked => { root.value = max(0.0, min(1.0, touch.mouse-x / root.width)); }
+    }
+}
+
+// QLCDNumber: a flat segment display in the field chrome.
+component LcdBox inherits Rectangle {
+    in property <string> text: "65";
+
+    width: DesignTokens.sliderDialSize;
+    height: DesignTokens.geometryControlHeightPx + DesignTokens.space6;
+    border-radius: DesignTokens.radiusSm;
+    background: DesignTokens.colorSurfaceInput;
+    border-width: 1px;
+    border-color: DesignTokens.colorBorderArtwork;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: DesignTokens.colorTextPrimary;
+        font-size: DesignTokens.fontSizeXl;
+        font-weight: DesignTokens.fontWeightSemibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// QProgressBar: a bordered trough filled with accent chunks, the flat fusion
+// style the C++ gallery renders on every platform.
+component ChunkyProgress inherits Rectangle {
+    in property <float> value: 0.0;
+    in property <bool> vertical: false;
+    in property <length> chunk: 11px;
+
+    background: DesignTokens.colorSurfaceInput;
+    border-width: 1px;
+    border-color: DesignTokens.colorBorderArtwork;
+    border-radius: 0px;
+    clip: true;
+
+    property <length> fill-size: max(0px, min(root.vertical ? root.height : root.width,
+        (root.vertical ? root.height : root.width) * max(0.0, min(1.0, root.value))));
+
+    for i in 64 : Rectangle {
+        x: root.vertical ? 3px : 2px + i * root.chunk;
+        y: root.vertical ? root.height - (i + 1) * root.chunk : 3px;
+        width: root.vertical ? parent.width - 6px : root.chunk - 2px;
+        height: root.vertical ? root.chunk - 2px : parent.height - 6px;
+        background: DesignTokens.colorSurfaceSelection;
+        visible: root.vertical
+            ? root.height - (i + 1) * root.chunk + (root.chunk - 2px) <= root.fill-size
+            : 2px + i * root.chunk + (root.chunk - 2px) <= root.fill-size;
+    }
+}
+
+// QScrollBar, horizontal, at the gallery's 40% value.
+component HScrollBar inherits Rectangle {
+    in property <float> value: 0.4;
+
+    height: 16px;
+    background: transparent;
+    border-radius: 3px;
+
+    Rectangle {
+        width: parent.width - 20px;
+        height: parent.height;
+        x: 5px;
+        border-radius: 8px;
+        background: DesignTokens.colorSurfaceScrollbarTrack;
+    }
+
+    Rectangle {
+        x: 5px + (parent.width - 40px) * max(0.0, min(1.0, root.value));
+        y: 2px;
+        width: 20px;
+        height: parent.height - 4px;
+        border-radius: 6px;
+        background: DesignTokens.colorBorderDefault;
+    }
+}
+
+export component StandardWidgetsPage inherits Rectangle {
+    in-out property <int> selected-segment: 1;
+    in-out property <bool> checkable-group-checked: true;
+    in-out property <float> slider-value: 0.65;
+    in-out property <float> vertical-slider-value: 0.8;
+    in-out property <int> calendar-selected-day: 19;
+    in-out property <int> calendar-selected-month: 11;
+    in-out property <int> calendar-selected-year: 2025;
+    // QButtonGroup: one index, so the three radios cannot both be checked.
+    in-out property <int> radio-index: 0;
+    // QSpinBox values; the page publishes them so the interaction test can see a
+    // step land, and the font preview follows the font combo's choice.
+    in-out property <float> dollar-spin: 42;
+    in-out property <float> percent-spin: 75.5;
+    in-out property <float> count-spin: 10;
+    out property <string> last-action: "";
+    out property <string> clearable-text: clear-field.text;
+    out property <string> preview-font: combo-font.options[combo-font.current-index];
+    in-out property <int> calendar-month: 11;
+    in-out property <int> calendar-year: 2025;
+    in-out property <int> calendar-first-weekday: 5;
+    out property <string> selected-date-text:
+        "\{root.two-digits(root.calendar-selected-day)} \{root.two-digits(root.calendar-selected-month)} \{root.calendar-selected-year}";
+
+    // The option card a combo opens lives here, in page coordinates: the QML
+    // popup is an in-window card clamped to its window, while a native popup
+    // window lands wherever the compositor puts it and never appears in a page
+    // snapshot. `open-combo` is the field that asked for it.
+    in-out property <bool> combo-open: false;
+    in-out property <int> open-combo: -1;
+    in-out property <[string]> combo-options: [];
+    in-out property <int> combo-index: 0;
+    in-out property <length> combo-x: 0px;
+    in-out property <length> combo-y: 0px;
+    in-out property <length> combo-width: 160px;
+
+    /// The first combo's value, published so a test can see a choice land.
+    out property <string> combo-selected-text:
+        combo-select.options[combo-select.current-index];
+
+    public function choose-combo(index: int) {
+        if root.open-combo == 0 { combo-select.current-index = index; }
+        if root.open-combo == 1 { combo-entry.current-index = index; }
+        if root.open-combo == 2 { combo-font.current-index = index; }
+        root.combo-open = false;
+        root.open-combo = -1;
+    }
+
+    function two-digits(value: int) -> string {
+        if value < 10 { return "0\{value}"; }
+        return "\{value}";
+    }
+
+    function days-in-month(month: int, year: int) -> int {
+        if month == 2 {
+            if Math.mod(year, 400) == 0
+                || (Math.mod(year, 4) == 0 && Math.mod(year, 100) != 0) { return 29; }
+            return 28;
+        }
+        if month == 4 || month == 6 || month == 9 || month == 11 { return 30; }
+        return 31;
+    }
+
+    function month-name(month: int) -> string {
+        if month == 1 { return "January"; }
+        if month == 2 { return "February"; }
+        if month == 3 { return "March"; }
+        if month == 4 { return "April"; }
+        if month == 5 { return "May"; }
+        if month == 6 { return "June"; }
+        if month == 7 { return "July"; }
+        if month == 8 { return "August"; }
+        if month == 9 { return "September"; }
+        if month == 10 { return "October"; }
+        if month == 11 { return "November"; }
+        return "December";
+    }
+
+    function calendar-cell-day(index: int) -> int {
+        return index - root.calendar-first-weekday + 1;
+    }
+
+    function calendar-cell-muted(index: int) -> bool {
+        return root.calendar-cell-day(index) < 1
+            || root.calendar-cell-day(index) > root.days-in-month(root.calendar-month, root.calendar-year);
+    }
+
+    function calendar-cell-label(index: int) -> string {
+        if root.calendar-cell-day(index) < 1 {
+            let previous-month = root.calendar-month == 1 ? 12 : root.calendar-month - 1;
+            let previous-year = root.calendar-year - (root.calendar-month == 1 ? 1 : 0);
+            return "\{root.days-in-month(previous-month, previous-year) + root.calendar-cell-day(index)}";
+        }
+        if root.calendar-cell-day(index) > root.days-in-month(root.calendar-month, root.calendar-year) {
+            return "\{root.calendar-cell-day(index) - root.days-in-month(root.calendar-month, root.calendar-year)}";
+        }
+        return "\{root.calendar-cell-day(index)}";
+    }
+
+    function move-calendar-month(delta: int) {
+        if delta < 0 {
+            if root.calendar-month == 1 {
+                root.calendar-month = 12;
+                root.calendar-year -= 1;
+            } else {
+                root.calendar-month -= 1;
+            }
+            root.calendar-first-weekday =
+                Math.mod(root.calendar-first-weekday
+                    - root.days-in-month(root.calendar-month, root.calendar-year) + 42, 7);
+        } else {
+            root.calendar-first-weekday =
+                Math.mod(root.calendar-first-weekday
+                    + root.days-in-month(root.calendar-month, root.calendar-year), 7);
+            if root.calendar-month == 12 {
+                root.calendar-month = 1;
+                root.calendar-year += 1;
+            } else {
+                root.calendar-month += 1;
+            }
+        }
+    }
+
+    function select-calendar-day(day: int) {
+        root.calendar-selected-day = day;
+        root.calendar-selected-month = root.calendar-month;
+        root.calendar-selected-year = root.calendar-year;
+    }
+
+    background: transparent;
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+
+        GridLayout {
+            width: parent.content-width;
+            padding: DesignTokens.space12;
+            spacing: DesignTokens.space12;
+
+            // --- Row 0 ----------------------------------------------------
+            GroupBox {
+                row: 0;
+                col: 0;
+                height: 336px;
+                min-width: 376px;
+                max-width: 376px;
+                title: "QPushButton & SmallButton Variants";
+
+                VerticalLayout {
+                    spacing: DesignTokens.space6;
+                    alignment: start;
+
+                    Button {
+                        text: "Standard QPushButton";
+                        horizontal-stretch: 1;
+                        clicked => { root.last-action = "Standard button clicked"; }
+                    }
+                    Button {
+                        text: "Accent Primary Action";
+                        variant: "success";
+                        horizontal-stretch: 1;
+                        clicked => { root.last-action = "Accent button clicked"; }
+                    }
+                    Button { text: "Warning / Remove Action"; variant: "danger"; horizontal-stretch: 1; }
+                    Button { text: "Checkable Button (Toggle On)"; checkable: true; checked: true; horizontal-stretch: 1; }
+                    Button { text: "Disabled QPushButton"; enabled: false; horizontal-stretch: 1; }
+
+                    HorizontalLayout {
+                        spacing: DesignTokens.space4;
+                        alignment: start;
+
+                        Button { text: "SmallButton"; compact: true; }
+                        Button { text: "Save"; compact: true; }
+                        Button { text: "Disabled"; compact: true; enabled: false; }
+                        Button { text: "Changed"; compact: true; change-pending: true; }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                    }
+                    HorizontalLayout {
+                        spacing: DesignTokens.space4;
+                        alignment: start;
+
+                        Button { text: "ToolButton"; compact: true; }
+                        Button { text: "AutoRaise"; compact: true; variant: "flat"; }
+                        Button { text: "Menu Action ▾"; compact: true; }
+                    }
+
+                    Text {
+                        text: "Segmented QButtonGroup Selection:";
+                        color: DesignTokens.colorTextSecondary;
+                        font-size: DesignTokens.fontSizeXs;
+                    }
+                    HorizontalLayout {
+                        spacing: 0px;
+                        horizontal-stretch: 1;
+
+                        Button {
+                            text: "Day";
+                            segment-position: 1;
+                            checked: root.selected-segment == 0;
+                            horizontal-stretch: 1;
+                            clicked => { root.selected-segment = 0; }
+                        }
+                        Button {
+                            text: "Week";
+                            segment-position: 2;
+                            checked: root.selected-segment == 1;
+                            horizontal-stretch: 1;
+                            clicked => { root.selected-segment = 1; }
+                        }
+                        Button {
+                            text: "Month";
+                            segment-position: 2;
+                            checked: root.selected-segment == 2;
+                            horizontal-stretch: 1;
+                            clicked => { root.selected-segment = 2; }
+                        }
+                        Button {
+                            text: "Year";
+                            segment-position: 3;
+                            checked: root.selected-segment == 3;
+                            horizontal-stretch: 1;
+                            clicked => { root.selected-segment = 3; }
+                        }
+                    }
+                }
+            }
+
+            GroupBox {
+                row: 0;
+                col: 1;
+                height: 336px;
+                min-width: 378px;
+                max-width: 378px;
+                title: "QCheckBox & QRadioButton Controls";
+
+                VerticalLayout {
+                    spacing: 11px;
+                    alignment: start;
+
+                    Rectangle { height: 10px; background: transparent; }
+                    CheckBox { text: "Unchecked QCheckBox"; }
+                    CheckBox { text: "Checked QCheckBox"; checked: true; }
+                    CheckBox { text: "Tristate (Partially Checked)"; checked: true; partial: true; }
+                    CheckBox { text: "Disabled Checked"; checked: true; enabled: false; }
+                    CheckBox { text: "Disabled Unchecked"; enabled: false; }
+
+                    Rectangle { height: DesignTokens.space8; background: transparent; }
+
+                    // QQC.ButtonGroup: every radio is managed by the page's
+                    // index, as the QML gallery does with its radioGroup.
+                    RadioButton {
+                        text: "Radio Option A (Active)";
+                        checked: root.radio-index == 0;
+                        managed: true;
+                        toggled => { root.radio-index = 0; }
+                    }
+                    RadioButton {
+                        text: "Radio Option B";
+                        checked: root.radio-index == 1;
+                        managed: true;
+                        toggled => { root.radio-index = 1; }
+                    }
+                    RadioButton {
+                        text: "Radio Option C (Disabled)";
+                        enabled: false;
+                        checked: root.radio-index == 2;
+                        managed: true;
+                        toggled => { root.radio-index = 2; }
+                    }
+                }
+            }
+
+            GroupBox {
+                row: 0;
+                col: 2;
+                height: 336px;
+                min-width: 398px;
+                max-width: 398px;
+                title: "QLineEdit & QComboBox Validation States";
+
+                VerticalLayout {
+                    spacing: DesignTokens.space6;
+                    alignment: start;
+
+                    TextField {
+                        placeholder: "Standard QLineEdit with placeholder…";
+                        horizontal-stretch: 1;
+                    }
+                    clear-field := TextField {
+                        text: "Editable text with clear button";
+                        clearable: true;
+                        horizontal-stretch: 1;
+                    }
+                    HorizontalLayout {
+                        spacing: DesignTokens.space4;
+
+                        TextField {
+                            text: "~/Projects/my-app";
+                            horizontal-stretch: 1;
+                        }
+                        Button {
+                            text: "Browse";
+                            compact: true;
+                            clicked => { root.last-action = "Browse clicked"; }
+                        }
+                    }
+                    TextField {
+                        text: "Valid input: /home/user/Documents";
+                        validation: "valid";
+                        horizontal-stretch: 1;
+                    }
+                    TextField {
+                        text: "Error: Invalid directory path not found";
+                        validation: "error";
+                        horizontal-stretch: 1;
+                    }
+                    TextField {
+                        text: "••••••••••••••••";
+                        horizontal-stretch: 1;
+                    }
+                    TextField {
+                        text: "Disabled Line Edit";
+                        enabled: false;
+                        horizontal-stretch: 1;
+                    }
+                    combo-select := ComboBox {
+                        options: ["Selection Option 1", "Selection Option 2", "Selection Option 3"];
+                        horizontal-stretch: 1;
+                        host-popup: true;
+                        open-requested(x, y, width) => {
+                            root.combo-options = self.options;
+                            root.combo-index = self.current-index;
+                            root.combo-x = x;
+                            root.combo-y = y;
+                            root.combo-width = width;
+                            root.open-combo = 0;
+                            root.combo-open = true;
+                        }
+                    }
+                    combo-entry := ComboBox {
+                        options: ["Editable Combo Entry A", "Editable Combo Entry B"];
+                        horizontal-stretch: 1;
+                        host-popup: true;
+                        open-requested(x, y, width) => {
+                            root.combo-options = self.options;
+                            root.combo-index = self.current-index;
+                            root.combo-x = x;
+                            root.combo-y = y;
+                            root.combo-width = width;
+                            root.open-combo = 1;
+                            root.combo-open = true;
+                        }
+                    }
+                }
+            }
+
+            // --- Row 1 ----------------------------------------------------
+            GroupBox {
+                row: 1;
+                col: 0;
+                height: 302px;
+                min-width: 376px;
+                max-width: 376px;
+                title: "Numeric, Sliders, Dials & Progress";
+
+                VerticalLayout {
+                    spacing: DesignTokens.space12;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: DesignTokens.space4;
+                        alignment: start;
+
+                        dollar-spin-field := SpinBoxField {
+                            value <=> root.dollar-spin;
+                            to: 1000;
+                            compact: true;
+                            horizontal-stretch: 1;
+                        }
+                        percent-spin-field := SpinBoxField {
+                            value <=> root.percent-spin;
+                            to: 100;
+                            prefix: "";
+                            suffix: " %";
+                            hundredths: true;
+                            compact: true;
+                            horizontal-stretch: 1;
+                        }
+                        count-spin-field := SpinBoxField {
+                            value <=> root.count-spin;
+                            to: 100;
+                            prefix: "";
+                            enabled: false;
+                            compact: true;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    Text {
+                        text: "Slider value: \{Math.round(root.slider-value * 100)}";
+                        color: DesignTokens.colorTextSecondary;
+                        font-size: DesignTokens.fontSizeXs;
+                    }
+
+                    // Slider, dial and LCD read the same value in the C++ tab.
+                    HorizontalLayout {
+                        spacing: DesignTokens.space12;
+
+                        Slider { value <=> root.slider-value; horizontal-stretch: 1; }
+                        DialGauge { value <=> root.slider-value; }
+                        LcdBox { text: "\{Math.round(root.slider-value * 100)}"; }
+                    }
+
+                    HorizontalLayout {
+                        spacing: DesignTokens.space8;
+
+                        // The vertical QSlider drives the matching vertical bar.
+                        Slider {
+                            vertical: true;
+                            width: DesignTokens.geometryControlHeightPx;
+                            value <=> root.vertical-slider-value;
+                        }
+
+                        ChunkyProgress {
+                            width: DesignTokens.geometryControlHeightPx - DesignTokens.space2;
+                            height: DesignTokens.sliderVerticalLength;
+                            value: root.vertical-slider-value;
+                            vertical: true;
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: DesignTokens.space6;
+
+                            HorizontalLayout {
+                                spacing: DesignTokens.space8;
+
+                                ChunkyProgress { value: root.slider-value; horizontal-stretch: 1; }
+                                Text {
+                                    text: "\{Math.round(root.slider-value * 100)}%";
+                                    color: DesignTokens.colorTextPrimary;
+                                    font-size: DesignTokens.fontSizeXs;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            ChunkyProgress { value: 0.45; height: DesignTokens.space16; }
+                        }
+                    }
+
+                    HScrollBar { value: 0.4; horizontal-stretch: 1; }
+                }
+            }
+
+            GroupBox {
+                row: 1;
+                col: 1;
+                height: 302px;
+                min-width: 378px;
+                max-width: 378px;
+                title: "QDateTimeEdit & Calendar";
+
+                VerticalLayout {
+                    spacing: DesignTokens.space6;
+                    alignment: start;
+
+                    TextField {
+                        text: "\{root.selected-date-text} 15:41";
+                        horizontal-stretch: 1;
+                    }
+                    HorizontalLayout {
+                        spacing: DesignTokens.space6;
+
+                        TextField {
+                            text: root.selected-date-text;
+                            horizontal-stretch: 1;
+                        }
+                        TextField {
+                            text: "15:41";
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 220px;
+                        border-width: 1px;
+                        border-color: DesignTokens.colorBorderDefault;
+                        border-radius: DesignTokens.radiusBase;
+                        background: DesignTokens.colorSurfaceDefault;
+
+                        VerticalLayout {
+                            padding: DesignTokens.space8;
+                            // The week rows butt together; the header spacing is
+                            // explicit so the six rows keep the C++ grid's pitch.
+                            spacing: 0px;
+
+                            HorizontalLayout {
+                                spacing: DesignTokens.space4;
+                                Button {
+                                    text: "‹";
+                                    compact: true;
+                                    variant: "flat";
+                                    clicked => { root.move-calendar-month(-1); }
+                                }
+                                Text {
+                                    text: "\{root.month-name(root.calendar-month)} \{root.calendar-year}";
+                                    color: DesignTokens.colorTextPrimary;
+                                    font-size: DesignTokens.fontSizeBase;
+                                    font-weight: DesignTokens.fontWeightSemibold;
+                                    horizontal-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Button {
+                                    text: "›";
+                                    compact: true;
+                                    variant: "flat";
+                                    clicked => { root.move-calendar-month(1); }
+                                }
+                            }
+
+                            Rectangle { height: DesignTokens.space6; background: transparent; }
+
+                            HorizontalLayout {
+                                spacing: 0px;
+                                for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] : Text {
+                                    text: day;
+                                    color: DesignTokens.colorTextDim;
+                                    font-size: DesignTokens.fontSizeXs;
+                                    horizontal-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            GridLayout {
+                                spacing: 0px;
+
+                                for cell-index in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41] : CalendarDay {
+                                    row: Math.floor(cell-index / 7);
+                                    col: Math.mod(cell-index, 7);
+                                    label: root.calendar-cell-label(cell-index);
+                                    day-number: root.calendar-cell-day(cell-index);
+                                    day-enabled: !root.calendar-cell-muted(cell-index);
+                                    muted: root.calendar-cell-muted(cell-index);
+                                    selected: !root.calendar-cell-muted(cell-index)
+                                        && root.calendar-cell-day(cell-index) == root.calendar-selected-day
+                                        && root.calendar-month == root.calendar-selected-month
+                                        && root.calendar-year == root.calendar-selected-year;
+                                    day-selected(day) => { root.select-calendar-day(day); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            GroupBox {
+                row: 1;
+                col: 2;
+                height: 302px;
+                min-width: 398px;
+                max-width: 398px;
+                title: "Typography, Badges & Checkable Groups";
+
+                // The C++ labels sit on a 45px pitch; the shared 8px spacing
+                // would stack them into half the group.
+                VerticalLayout {
+                    spacing: 24px;
+                    alignment: start;
+
+                    Text {
+                        text: "Heading 1 — 15px Bold Accent";
+                        color: DesignTokens.colorAccentPrimary;
+                        font-size: DesignTokens.fontSizeTitle;
+                        font-weight: DesignTokens.fontWeightBold;
+                    }
+                    Text {
+                        text: "Section Heading — 12px DemiBold";
+                        color: DesignTokens.colorAccentPrimary;
+                        font-size: DesignTokens.fontSizeSm;
+                        font-weight: DesignTokens.fontWeightSemibold;
+                    }
+                    Text {
+                        text: "Standard Body Text (@text on @window)";
+                        color: DesignTokens.colorTextPrimary;
+                        font-size: DesignTokens.fontSizeBase;
+                    }
+                    Text {
+                        text: "Muted descriptive text (@muted)";
+                        color: DesignTokens.colorTextSecondary;
+                        font-size: DesignTokens.fontSizeBase;
+                    }
+                    HorizontalLayout {
+                        spacing: DesignTokens.space6;
+                        alignment: start;
+
+                        TextBadge { text: "SUCCESS"; width: 64px; }
+                        TextBadge {
+                            text: "WARNING";
+                            width: 67px;
+                            fill: DesignTokens.colorAccentWarning;
+                        }
+                        TextBadge {
+                            text: "ERROR";
+                            width: 53px;
+                            fill: DesignTokens.colorAccentDanger;
+                            ink: DesignTokens.colorTextPrimary;
+                        }
+                    }
+
+                    // A checkable QGroupBox: the check lives in the title band,
+                    // and its one child is the controlled line edit.
+                    GroupBox {
+                        title: "Checkable Group Container";
+                        checkable: true;
+                        checked <=> root.checkable-group-checked;
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+
+                        TextField {
+                            text: "Controlled by groupbox checkbox";
+                            enabled: root.checkable-group-checked;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+            }
+
+            // --- Row 2 ----------------------------------------------------
+            GroupBox {
+                row: 2;
+                col: 0;
+                height: 241px;
+                min-width: 376px;
+                max-width: 376px;
+                title: "Advanced Inputs & Buttons";
+
+                VerticalLayout {
+                    spacing: DesignTokens.space8;
+                    alignment: start;
+
+                    // QCommandLinkButton leads the group in the C++ tab: a
+                    // bordered panel with a demi-bold title and a hint line.
+                    Rectangle {
+                        height: 80px;
+                        border-radius: DesignTokens.radiusBase;
+                        border-width: 1px;
+                        border-color: DesignTokens.colorBorderSubtle;
+                        background: DesignTokens.colorSurfaceButton;
+
+                        VerticalLayout {
+                            padding: DesignTokens.space12;
+                            spacing: DesignTokens.space2;
+                            alignment: start;
+
+                            Text {
+                                text: "Command Link Button";
+                                color: DesignTokens.colorTextPrimary;
+                                font-size: DesignTokens.fontSizeBase;
+                                font-weight: DesignTokens.fontWeightSemibold;
+                            }
+                            Text {
+                                text: "Action description text below title";
+                                color: DesignTokens.colorTextSecondary;
+                                font-size: DesignTokens.fontSizeXs;
+                            }
+                        }
+                    }
+
+                    combo-font := ComboBox {
+                        options: ["Atkinson Hyperlegible Next", "Adwaita Mono"];
+                        horizontal-stretch: 1;
+                        host-popup: true;
+                        open-requested(x, y, width) => {
+                            root.combo-options = self.options;
+                            root.combo-index = self.current-index;
+                            root.combo-x = x;
+                            root.combo-y = y;
+                            root.combo-width = width;
+                            root.open-combo = 2;
+                            root.combo-open = true;
+                        }
+                    }
+                    Text {
+                        text: "Preview: The quick brown fox jumps over the lazy dog";
+                        color: DesignTokens.colorTextPrimary;
+                        // QML's FontComboBox preview is drawn in the chosen face.
+                        font-family: root.preview-font;
+                        font-size: DesignTokens.fontSizeBase;
+                        overflow: elide;
+                    }
+
+                    TextField {
+                        text: "Ctrl+Shift+X";
+                        horizontal-stretch: 1;
+                    }
+
+                    HorizontalLayout {
+                        spacing: DesignTokens.space6;
+                        alignment: end;
+
+                        Button { text: "OK"; compact: true; }
+                        Button { text: "Cancel"; compact: true; }
+                        Button { text: "Apply"; compact: true; }
+                    }
+                }
+            }
+
+            GroupBox {
+                row: 2;
+                col: 1;
+                height: 241px;
+                min-width: 378px;
+                max-width: 378px;
+                title: "Text Display & Browsers";
+
+                // QTextBrowser: one dark panel with the rich text, the link and
+                // the bullet list, filling the C++ group the way its browser does.
+                Rectangle {
+                    height: 226px;
+                    border-width: 1px;
+                    border-color: DesignTokens.colorBorderSubtle;
+                    border-radius: DesignTokens.radiusBase;
+                    background: DesignTokens.colorSurfaceDefault;
+
+                    VerticalLayout {
+                        padding: DesignTokens.space12;
+                        spacing: DesignTokens.space6;
+                        alignment: start;
+
+                        Text {
+                            text: "Rich text is supported in QTextBrowser.";
+                            color: DesignTokens.colorTextPrimary;
+                            font-size: DesignTokens.fontSizeBase;
+                            font-weight: DesignTokens.fontWeightSemibold;
+                        }
+                        Text {
+                            text: "Clickable external links";
+                            color: DesignTokens.colorAccentPrimary;
+                            font-size: DesignTokens.fontSizeBase;
+                        }
+                        Text {
+                            text: "•  List item 1";
+                            color: DesignTokens.colorTextPrimary;
+                            font-size: DesignTokens.fontSizeBase;
+                        }
+                        Text {
+                            text: "•  List item 2";
+                            color: DesignTokens.colorTextPrimary;
+                            font-size: DesignTokens.fontSizeBase;
+                        }
+                        Rectangle {
+                            height: 36px;
+                            border-radius: DesignTokens.radiusSm;
+                            background: DesignTokens.colorSurfaceInput;
+
+                            Text {
+                                x: DesignTokens.space8;
+                                width: parent.width - DesignTokens.space16;
+                                height: parent.height;
+                                text: "Read-only TextArea for longer, selectable text.";
+                                color: DesignTokens.colorTextPrimary;
+                                font-size: DesignTokens.fontSizeBase;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Keep the grid's third row from stretching into empty cells.
+            Rectangle {
+                row: 2;
+                col: 2;
+                height: 241px;
+                min-width: 398px;
+                max-width: 398px;
+                background: transparent;
+            }
+        }
+    }
+
+    // Clicking anywhere outside the open card dismisses it, the way the QML
+    // combo popup closes on a press outside. The card is drawn after this, so
+    // its own rows still take the click.
+    if root.combo-open : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+
+        TouchArea {
+            clicked => {
+                root.combo-open = false;
+                root.open-combo = -1;
+            }
+        }
+    }
+
+    // The open combo's option card, clamped to the page under its field.
+    if root.combo-open : ComboDropdown {
+        x: max(0px, min(root.combo-x - root.absolute-position.x,
+            root.width - root.combo-width));
+        y: max(0px, min(root.combo-y - root.absolute-position.y,
+            root.height - self.height));
+        width: root.combo-width;
+        options: root.combo-options;
+        current-index: root.combo-index;
+        chosen(index) => { root.choose-combo(index); }
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "primitive": {
+    "spacing": {
+      "$type": "dimension",
+      "2": { "$value": { "value": 2, "unit": "px" } },
+      "4": { "$value": { "value": 4, "unit": "px" } },
+      "5": { "$value": { "value": 5, "unit": "px" } },
+      "6": { "$value": { "value": 6, "unit": "px" } },
+      "8": { "$value": { "value": 8, "unit": "px" } },
+      "10": { "$value": { "value": 10, "unit": "px" } },
+      "12": { "$value": { "value": 12, "unit": "px" } },
+      "16": { "$value": { "value": 16, "unit": "px" } },
+      "24": { "$value": { "value": 24, "unit": "px" } },
+      "32": { "$value": { "value": 32, "unit": "px" } },
+      "48": { "$value": { "value": 48, "unit": "px" } }
+    }
+  }
+}

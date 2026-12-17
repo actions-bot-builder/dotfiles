@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build, buildEntries, discoverScripts, SCRIPT_DEPENDENCIES, splitHeader, versionStandalone } from "../build.mjs";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const source = path => readFile(join(root, path), "utf8");
+
+test("each app-owned userscript has an explicit, resolvable dependency list", async () => {
+  const scripts = await discoverScripts();
+  assert.deepEqual(scripts.map(path => path.split("/").at(-1)).sort(), Object.keys(SCRIPT_DEPENDENCIES).sort());
+  for (const [file, dependencies] of Object.entries(SCRIPT_DEPENDENCIES)) {
+    assert.ok((await source(`src/${file}`)).includes("@version"), `${file} needs a source version`);
+    for (const dependency of dependencies) await source(dependency);
+  }
+});
+
+test("the builder emits independent bundles in declared dependency order", async t => {
+  const temporary = await mkdtemp(join(tmpdir(), "apps-userscripts-"));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const sourceDirectory = join(temporary, "source");
+  const outputDirectory = join(temporary, "output");
+  await mkdir(sourceDirectory, { recursive: true });
+  await Promise.all(["src", "libs", "modules"].map(name =>
+    cp(join(root, name), join(sourceDirectory, name), { recursive: true })));
+
+  const outputs = await build({ sourceDirectory, outputDirectory });
+  assert.equal(outputs.length, 3);
+  for (const output of outputs) {
+    const name = output.split("/").at(-1);
+    assert.equal(await readFile(join(outputDirectory, "standalone", name), "utf8"), await readFile(output, "utf8"));
+  }
+  const output = outputs.find(path => path.endsWith("imdb-watchlist.user.js"));
+  const before = await readFile(output, "utf8");
+  const infoBefore = await stat(output);
+  await build({ sourceDirectory, outputDirectory });
+  assert.equal(await readFile(output, "utf8"), before);
+  assert.equal((await stat(output)).ino, infoBefore.ino);
+
+  const imdb = join(sourceDirectory, "src", "imdb-watchlist.user.js");
+  await writeFile(imdb, (await readFile(imdb, "utf8")).replace("IMDb Shared Watchlist Quick Actions", "IMDb Test Update"));
+  await build({ sourceDirectory, outputDirectory });
+  const updated = await readFile(output, "utf8");
+  assert.match(updated, /IMDb Test Update/);
+  assert.equal(await readFile(join(outputDirectory, "standalone", "imdb-watchlist.user.js"), "utf8"), updated);
+  assert.equal((await readdir(outputDirectory)).some(name => name.endsWith(".tmp")), false);
+});
+
+test("the shared bundler keeps declared dependencies ahead of the entry source", async t => {
+  const temporary = await mkdtemp(join(tmpdir(), "apps-userscripts-order-"));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const sourceDirectory = join(temporary, "source");
+  const outputDirectory = join(temporary, "output");
+  await mkdir(sourceDirectory, { recursive: true });
+  await writeFile(join(sourceDirectory, "first.js"), "first-dependency();");
+  await writeFile(join(sourceDirectory, "second.js"), "second-dependency();");
+  await writeFile(join(sourceDirectory, "entry.js"), "// ==UserScript==\n// @version 1.0.0\n// ==/UserScript==\nentry-source();");
+  const [output] = await buildEntries({
+    entries: [{ name: "ordered.user.js", sourceFile: "entry.js", dependencies: ["first.js", "second.js"] }],
+    sourceDirectory,
+    outputDirectory
+  });
+  const bundle = await readFile(output, "utf8");
+  assert.ok(bundle.indexOf("first-dependency") < bundle.indexOf("second-dependency"));
+  assert.ok(bundle.indexOf("second-dependency") < bundle.indexOf("entry-source"));
+});
+
+test("duplicate entry names fail before any bundle is written", async t => {
+  const temporary = await mkdtemp(join(tmpdir(), "apps-userscripts-"));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const sourceDirectory = join(temporary, "source");
+  const outputDirectory = join(temporary, "output");
+  await mkdir(sourceDirectory, { recursive: true });
+  await Promise.all(["src", "libs", "modules"].map(name =>
+    cp(join(root, name), join(sourceDirectory, name), { recursive: true })));
+  const nested = join(sourceDirectory, "src", "duplicate");
+  await mkdir(nested, { recursive: true });
+  await cp(join(sourceDirectory, "src", "imdb-watchlist.user.js"), join(nested, "imdb-watchlist.user.js"));
+  await assert.rejects(build({ sourceDirectory, outputDirectory }), /Duplicate userscript filename/);
+  await assert.rejects(readdir(outputDirectory));
+});
+
+test("bundle versions reject missing and overlong source versions", () => {
+  for (const version of ["", "// @version 1.2.3.4\n"]) {
+    const bundle = `// ==UserScript==\n${version}// ==/UserScript==\nrun();`;
+    assert.throws(() => versionStandalone(bundle, null), /numeric @version with up to three components/);
+  }
+});
+
+test("bundle version advances for changed output and remains stable on rebuild", () => {
+  const initial = "// ==UserScript==\n// @version 1.0.0\n// ==/UserScript==\nfirst();";
+  const edited = initial.replace("first", "second");
+  const next = versionStandalone(edited, initial, 100);
+  assert.match(next, /@version 1\.0\.0\.100/);
+  assert.equal(versionStandalone(edited, next, 200), next);
+  assert.equal(splitHeader(next)?.match(/@version\s+([\d.]+)/)?.[1], "1.0.0.100");
+});

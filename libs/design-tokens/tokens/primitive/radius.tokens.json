@@ -1,0 +1,14 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "primitive": {
+    "radius": {
+      "$type": "dimension",
+      "0": { "$value": { "value": 0, "unit": "px" } },
+      "xs": { "$value": { "value": 3, "unit": "px" } },
+      "sm": { "$value": { "value": 4, "unit": "px" } },
+      "base": { "$value": { "value": 5, "unit": "px" } },
+      "lg": { "$value": { "value": 6, "unit": "px" } },
+      "xl": { "$value": { "value": 8, "unit": "px" } }
+    }
+  }
+}

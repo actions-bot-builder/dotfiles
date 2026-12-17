@@ -1,0 +1,29 @@
+[package]
+description = "QML counterpart of the style-debugger's Standard Widgets tab, built with qtbridge"
+edition = "2021"
+name = "style_debugger_rust"
+license = "GPL-3.0-only"
+publish = false
+version = "0.1.0"
+
+[[bin]]
+name = "style-debugger-rust"
+path = "src/main.rs"
+
+[dependencies]
+qtbridge = "0.4"
+url = "2.5"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.dev.build-override]
+debug = 0
+
+[profile.test]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = "symbols"

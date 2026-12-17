@@ -1,0 +1,113 @@
+# CommonUI Apps Installer
+
+This PySide6 installer downloads optimized app releases from
+`actions-bot-builder/dotfiles`, shows the selected CPU target and the installed
+version, and creates per-user desktop entries and launch wrappers. It uses the
+public `scripts/app_release.py` contract and reads
+`${XDG_DATA_HOME:-~/.local/share}/commonui-apps-launcher/installed.json` for
+installed version and CPU state.
+
+## Run from the development checkout
+
+From the dotfiles checkout:
+
+```sh
+PYTHONPATH=apps/installer python3 -m commonui_installer.main
+```
+
+The installer needs PySide6 and GitHub CLI (`gh`). Its default install
+directory is `~/.local/bin`; override it with `--install-dir`. The repository
+can be changed with `--repo` or `COMMONUI_APPS_REPO`, which is useful when
+testing a fork. `--data-home` can point at a temporary XDG data directory for
+isolated development. `--skip-release-check` opens the UI without contacting
+GitHub; versions remain unverified and install/update stays disabled.
+
+Choose the private repo, sync repo, and Zettelkasten directory in the UI.
+`dotfiles` holds credentials in `.env`, while `dotfiles-sync` holds
+app data/configuration. The launcher keeps only these three paths in
+`commonui-apps-launcher/config.json` with mode `0600`; it never copies or stores
+values from `.env`. Generated wrappers pass `DOTFILES_PRIVATE_REPO`,
+`DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR` to installed apps. The private
+repo and sync repo must be different. `.env` is parsed as data, not shell code,
+and only variable names and nonempty/empty status are used in the UI. A
+symlinked `.env` is ignored.
+
+The global environment banner stays at **Environment not ready** until all
+three values name existing directories. App rows still show **Ready** when an
+app has no missing variables of its own. Opening with `--skip-release-check`
+shows releases as unverified and keeps install/update actions disabled.
+
+Saving paths also writes user-only (`0600`) systemd drop-ins for
+`watchlistd.service`, `watchers.service`, and `mytoolbox.service` with only the
+private and sync roots. The installer reloads the user manager and restarts a
+service only when it is already active. `ZETTELKASTEN_DIR` is passed to the
+Zettelkasten desktop launcher and is not added to service environments or
+`.env`.
+
+**Add missing variables** appends blank assignments for private `.env`
+requirements declared in the release manifest. Installer-managed repository
+paths are excluded. It preserves all existing `.env` bytes and values, does not
+duplicate existing names, refuses a symlinked `.env`, and writes the file with
+mode `0600`. The assignments remain blank until you add values yourself.
+
+Optional environment requirements come from `env_requirements` in
+`release-components.json`. They are aggregated through `install_requires`:
+for example, MyMedia also shows missing optional Watchlistd keys. A warning
+means the named feature is unavailable; the app can still be installed and
+run. Runtime asset variables such as `MYMEDIA_NEXT_EPISODE_SCRIPT` are
+generated from the release manifest in the launch wrapper and are separate
+from private secret requirements.
+
+Each generated desktop entry is namespaced `commonui-<app>-<desktop>.desktop`
+under `${XDG_DATA_HOME:-~/.local/share}/applications`. Its wrapper launches
+the release binary from `~/.local/bin`, supplies manifest runtime assets, and
+loads both configured repository roots at launch time. Namespacing lets the
+public release entry coexist with any existing development entry.
+
+## Tests
+
+The tests are hermetic and do not call GitHub or `gh`:
+
+```sh
+PYTHONPATH=apps/installer python3 -m unittest discover -s apps/installer/tests -v
+```
+
+They cover XDG/config handling, dotenv presence parsing, dependency warnings,
+installed state, fake release-runner command construction, and desktop wrapper
+generation. For a GUI construction smoke check without network access:
+
+```sh
+QT_QPA_PLATFORM=offscreen PYTHONPATH=apps/installer python3 - <<'PY'
+import tempfile
+from pathlib import Path
+from PySide6.QtWidgets import QApplication
+from commonui_installer.main import InstallerWindow
+
+app = QApplication([])
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    window = InstallerWindow(
+        apps_root=Path("apps").resolve(), data_home=root / "data",
+        install_dir=root / "bin", repo="actions-bot-builder/dotfiles",
+        check_remote=False,
+    )
+    assert window.table.rowCount() == len(window.applications)
+    window.close()
+PY
+```
+
+## Install on Arch Linux
+
+You can build and install the launcher locally without an AUR account:
+
+```sh
+cd apps/installer
+makepkg -si
+```
+
+The PKGBUILD fetches the public `actions-bot-builder/dotfiles` main branch,
+installs the Python release manager and desktop templates, and derives its
+package version from the checked out commit. Rebuild it with the same command
+to pick up launcher changes. The manager reads the latest component versions
+and verifies that each selected CPU release has its required assets before
+enabling Install or Update.

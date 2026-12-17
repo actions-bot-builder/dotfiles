@@ -1,0 +1,187 @@
+<?xml version="1.0"?>
+<typesystem package="commonui_widgets">
+    <load-typesystem name="typesystem_widgets.xml" generate="no"/>
+    <namespace-type name="CommonUi" visible="false">
+        <include file-name="common-qt/style_contract.h" location="global"/>
+        <include file-name="common-qt/theme.h" location="global"/>
+        <include file-name="common-qt/in_app_toast.h" location="global"/>
+        <enum-type name="StyleVariant"/>
+        <enum-type name="SegmentPosition"/>
+        <enum-type name="ColorRole"/>
+        <enum-type name="FontScale"/>
+        <enum-type name="StandardListItemRole"/>
+        <enum-type name="IssueSeverity"/>
+        <enum-type name="ToastSeverity"/>
+        <value-type name="ThemeConfig">
+            <include file-name="common-qt/theme.h" location="global"/>
+        </value-type>
+        <value-type name="ThemeConfigChange">
+            <include file-name="common-qt/theme.h" location="global"/>
+        </value-type>
+        <value-type name="TextStyle">
+            <include file-name="common-qt/theme.h" location="global"/>
+        </value-type>
+        <value-type name="ApiErrorInfo">
+            <include file-name="common-qt/api_error.h" location="global"/>
+        </value-type>
+        <value-type name="IssueEntry">
+            <include file-name="common-qt/issue_log.h" location="global"/>
+        </value-type>
+        <value-type name="TagStyle">
+            <include file-name="common-qt/theme.h" location="global"/>
+        </value-type>
+        <value-type name="ThemeTools">
+            <include file-name="python_gallery_support.h" location="global"/>
+        </value-type>
+        <value-type name="DesktopActions">
+            <include file-name="python_gallery_support.h" location="global"/>
+        </value-type>
+        <object-type name="IssueLog">
+            <include file-name="common-qt/issue_log.h" location="global"/>
+        </object-type>
+        <object-type name="ErrorToast">
+            <include file-name="common-qt/error_toast.h" location="global"/>
+        </object-type>
+        <object-type name="UndoToast">
+            <include file-name="common-qt/undo_toast.h" location="global"/>
+        </object-type>
+        <object-type name="ErrorDetailsDialog">
+            <include file-name="common-qt/error_details_dialog.h" location="global"/>
+        </object-type>
+        <object-type name="IssuesDialog">
+            <include file-name="common-qt/issues_dialog.h" location="global"/>
+        </object-type>
+        <object-type name="PreviewDialog">
+            <include file-name="common-qt/preview_dialog.h" location="global"/>
+        </object-type>
+        <object-type name="HoverPopover">
+            <include file-name="common-qt/hover_popover.h" location="global"/>
+        </object-type>
+        <object-type name="SelectionPopupBox">
+            <include file-name="common-qt/tag_popup.h" location="global"/>
+            <modify-function signature="SelectionPopupBox(QStringList,QStringList,QWidget*,bool,QString,QString,bool,QString,int)">
+                <modify-argument index="5">
+                    <replace-default-expression with="&quot;Select\x3a&quot;"/>
+                </modify-argument>
+                <modify-argument index="6">
+                    <replace-default-expression with="&quot;Filter...&quot;"/>
+                </modify-argument>
+                <modify-argument index="8">
+                    <replace-default-expression with="&quot;All&quot;"/>
+                </modify-argument>
+            </modify-function>
+        </object-type>
+        <object-type name="TagPopupBox">
+            <include file-name="common-qt/tag_popup.h" location="global"/>
+            <modify-function signature="TagPopupBox(QStringList,QStringList,QWidget*,bool,QString,int,bool)">
+                <modify-argument index="5">
+                    <replace-default-expression with="&quot;Select Tags\x3a&quot;"/>
+                </modify-argument>
+            </modify-function>
+        </object-type>
+        <object-type name="FooterPanel">
+            <include file-name="common-qt/footer_panel.h" location="global"/>
+            <extra-includes>
+                <include file-name="QHBoxLayout" location="global"/>
+            </extra-includes>
+        </object-type>
+        <object-type name="TextAutoSaveBuffer">
+            <include file-name="python_adapters.h" location="global"/>
+        </object-type>
+        <object-type name="SyntaxHighlighterAdapter">
+            <include file-name="python_adapters.h" location="global"/>
+        </object-type>
+        <object-type name="InlineCompleter">
+            <include file-name="common-qt/inline_completer.h" location="global"/>
+            <value-type name="Suggestion"/>
+        </object-type>
+        <object-type name="SearchLineEdit">
+            <include file-name="common-qt/search_line_edit.h" location="global"/>
+        </object-type>
+        <object-type name="TagChipEditor">
+            <include file-name="common-qt/tag_chip_editor.h" location="global"/>
+        </object-type>
+        <object-type name="ResizableTextEdit">
+            <include file-name="common-qt/resizable_text_edit.h" location="global"/>
+        </object-type>
+        <object-type name="MasterDetailView">
+            <include file-name="common-qt/master_detail_view.h" location="global"/>
+            <extra-includes>
+                <include file-name="QAbstractItemModel" location="global"/>
+                <include file-name="QListView" location="global"/>
+                <include file-name="QSplitter" location="global"/>
+            </extra-includes>
+            <modify-function signature="enableStatePersistence(QString,QString)">
+                <modify-argument index="2">
+                    <replace-default-expression with="&quot;main&quot;"/>
+                </modify-argument>
+            </modify-function>
+            <modify-function signature="enableDefaultFilterPipeline(QString)">
+                <modify-argument index="1">
+                    <replace-default-expression with="&quot;Showing %1 of %2&quot;"/>
+                </modify-argument>
+            </modify-function>
+        </object-type>
+        <object-type name="PathCompleter">
+            <include file-name="common-qt/path_completer.h" location="global"/>
+        </object-type>
+        <object-type name="StatusController">
+            <include file-name="common-qt/status_controller.h" location="global"/>
+            <enum-type name="Severity"/>
+        </object-type>
+        <object-type name="SmallButton">
+            <include file-name="common-qt/small_button.h" location="global"/>
+        </object-type>
+        <object-type name="BadgeButton">
+            <include file-name="common-qt/badge_button.h" location="global"/>
+        </object-type>
+        <value-type name="CardAction">
+            <include file-name="common-qt/card_action.h" location="global"/>
+        </value-type>
+        <object-type name="InteractiveCardDelegate">
+            <include file-name="common-qt/interactive_card_delegate.h" location="global"/>
+        </object-type>
+        <value-type name="CardDrawOptions">
+            <include file-name="common-qt/card_delegate.h" location="global"/>
+        </value-type>
+        <object-type name="BaseCardDelegate">
+            <include file-name="common-qt/card_delegate.h" location="global"/>
+        </object-type>
+        <object-type name="GripSplitter">
+            <include file-name="common-qt/splitter.h" location="global"/>
+        </object-type>
+        <object-type name="MeterBar">
+            <include file-name="common-qt/meter_bar.h" location="global"/>
+        </object-type>
+        <object-type name="ScoreBadge">
+            <include file-name="common-qt/score_badge.h" location="global"/>
+        </object-type>
+        <object-type name="MediaCard">
+            <include file-name="common-qt/media_card.h" location="global"/>
+            <extra-includes>
+                <include file-name="QLabel" location="global"/>
+                <include file-name="QVBoxLayout" location="global"/>
+            </extra-includes>
+        </object-type>
+        <object-type name="StandardListItemDelegate">
+            <include file-name="common-qt/standard_list_item_delegate.h" location="global"/>
+        </object-type>
+        <object-type name="TabWidget">
+            <include file-name="common-qt/tab_widget.h" location="global"/>
+        </object-type>
+        <object-type name="CodeTextEdit">
+            <include file-name="common-qt/code_text_edit.h" location="global"/>
+        </object-type>
+        <object-type name="FormField">
+            <include file-name="common-qt/form_field.h" location="global"/>
+        </object-type>
+        <object-type name="SearchListController">
+            <include file-name="common-qt/search_list_controller.h" location="global"/>
+            <extra-includes>
+                <include file-name="QAbstractItemView" location="global"/>
+                <include file-name="QLineEdit" location="global"/>
+            </extra-includes>
+            <value-type name="Options"/>
+        </object-type>
+    </namespace-type>
+</typesystem>

@@ -1,0 +1,24 @@
+component: ChoiceControl
+
+controls:
+  - CheckBox
+  - RadioButton
+
+geometry:
+  checkbox-size: component.choice.checkbox-size
+  checkbox-radius: component.choice.checkbox-radius
+  checkbox-label-spacing: component.choice.checkbox-label-spacing
+  radio-size: component.choice.radio-size
+  radio-label-spacing: component.choice.radio-label-spacing
+
+colors:
+  surface: semantic.color.surface.default
+  checked-fill: semantic.color.surface.selection
+  checked-border: semantic.color.accent.primary
+  unchecked-border: semantic.color.border.default
+  label: semantic.color.text.primary
+  label-disabled: semantic.color.text.dim
+
+rendering:
+  label-font-size: semantic.font.size.sm
+  tristate-indicator: three-horizontal-dots

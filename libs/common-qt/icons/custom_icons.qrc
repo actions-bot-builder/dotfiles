@@ -1,0 +1,12 @@
+<RCC>
+  <qresource prefix="/icons">
+    <file alias="video-symbolic.svg">video-symbolic.svg</file>
+    <file alias="book-symbolic.svg">book-symbolic.svg</file>
+    <file alias="game-symbolic.svg">game-symbolic.svg</file>
+    <file alias="settings-symbolic.svg">settings-symbolic.svg</file>
+    <file alias="trash-symbolic.svg">trash-symbolic.svg</file>
+    <file alias="calendar-symbolic.svg">calendar-symbolic.svg</file>
+    <file alias="fluent_arrow_shuffle.svg">fluent_arrow_shuffle.svg</file>
+    <file alias="fluent_arrow_shuffle_off.svg">fluent_arrow_shuffle_off.svg</file>
+  </qresource>
+</RCC>

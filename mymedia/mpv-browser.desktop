@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=MPV Browser
+GenericName=Media Player & History Browser
+Comment=Fast MPV history search and media folder navigator
+Exec=mymedia --tab=mpv
+Terminal=false
+Categories=Utility;AudioVideo;Player;
+Keywords=mpv;history;video;media;player;browse;
+StartupNotify=false
+Icon=gnome-mpv
+StartupWMClass=mymedia

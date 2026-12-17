@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=MIDI Soundboard
+Comment=Map your keyboard and soundpads to trigger custom audio clips
+Exec=midi-soundboard
+Icon=midi-soundboard
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=midi;soundboard;sampler;minilab;

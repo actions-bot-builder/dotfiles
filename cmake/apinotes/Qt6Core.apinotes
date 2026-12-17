@@ -1,0 +1,52 @@
+# Safe C++ API notes for QtCore.
+#
+# SafeCXXKind is a trust assertion about the type's ownership behavior. Keep
+# this list limited to types whose public API supports the classification.
+Name: QtCore
+Tags:
+  # Checked Safe C++ rejects the raw-pointer calls to fromRawData(), so checked
+  # code cannot create the non-owning form of these otherwise owning values.
+  - Name: QString
+    SafeCXXKind: owner
+  - Name: QByteArray
+    SafeCXXKind: owner
+
+  - Name: QStringView
+    SafeCXXKind: view
+  - Name: QByteArrayView
+    SafeCXXKind: view
+  - Name: QLatin1StringView
+    SafeCXXKind: view
+  - Name: QModelIndex
+    SafeCXXKind: view
+
+  - Name: QList
+    SafeCXXKind: owner
+  - Name: QSet
+    SafeCXXKind: owner
+  - Name: QHash
+    SafeCXXKind: owner
+  - Name: QMap
+    SafeCXXKind: owner
+  - Name: QJsonValue
+    SafeCXXKind: owner
+  - Name: QJsonObject
+    SafeCXXKind: owner
+  - Name: QJsonArray
+    SafeCXXKind: owner
+  - Name: QJsonDocument
+    SafeCXXKind: owner
+  - Name: QDate
+    SafeCXXKind: owner
+  - Name: QDateTime
+    SafeCXXKind: owner
+  - Name: QChar
+    SafeCXXKind: owner
+  - Name: QLatin1Char
+    SafeCXXKind: owner
+  - Name: QDir
+    SafeCXXKind: owner
+  - Name: QFileInfo
+    SafeCXXKind: owner
+  - Name: QRegularExpression
+    SafeCXXKind: owner

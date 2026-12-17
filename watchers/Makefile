@@ -1,0 +1,104 @@
+BIN ?= watchers
+INSTALL_DIR ?= $(HOME)/.local/bin
+SERVICE_DIR ?= $(HOME)/.config/systemd/user
+IO_ACCOUNTING_SETUP := io-accounting-setup.sh
+SPOTIFY_INSTALL := spotify/install.sh
+SPOTIFY_MANAGE := spotify/manage.sh
+SPOTIFY_LIBS := spotify/build-libs.sh
+
+# watchers compiles in RAM locally via ram_cargo_target_dir; with RAM_BUILD=0 it
+# builds on disk into target/.
+include ../make/ram-build.mk
+
+CARGO_TARGET_DIR := $(call ram_cargo_target_dir,watchers)
+ifneq ($(CARGO_TARGET_DIR),)
+export CARGO_TARGET_DIR
+endif
+RELEASE_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)$(if $(CARGO_BUILD_TARGET),/$(CARGO_BUILD_TARGET))/release
+NODE ?= node
+APP_DATA_DIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)
+USERSCRIPTS_BUILD_DIR := $(RELEASE_DIR)/userscripts
+USERSCRIPTS_ARCHIVE := $(RELEASE_DIR)/watchers-userscripts.zip
+
+.PHONY: all test test-extension build build-userscripts install link-spotify install-spotify spotify-libs spotify-setup spotify-apply spotify-doctor spotify-uninstall clean install-io-accounting
+
+all: test build
+
+test:
+	$(MAKE) test-extension
+	cargo test
+
+test-extension:
+	@find chrome-media-extension spotify -type f -name '*.js' -exec node --check {} \;
+	node --test --test-reporter=dot tests/*_test.cjs
+	@node --test --test-reporter=dot ../userscripts/tests/*.test.mjs
+
+build: build-userscripts
+	cargo build --release --bin $(BIN)
+	@# cargo writes the binary only when it changed, but strip rewrites whatever
+	@# it is given: stripping an already-stripped 5 MB binary on every install is
+	@# pure disk churn. The stamp records the strip, so it runs once per new build.
+	@set -eu; stamp="$(RELEASE_DIR)/$(BIN).stripped"; \
+	if [ ! -f "$$stamp" ] || [ "$(RELEASE_DIR)/$(BIN)" -nt "$$stamp" ]; then \
+		strip --strip-all "$(RELEASE_DIR)/$(BIN)" 2>/dev/null || true; \
+		touch "$$stamp"; \
+	fi
+	@echo "Optimized binary ready at: $(RELEASE_DIR)/$(BIN)"
+	@ls -lh $(RELEASE_DIR)/$(BIN)
+
+build-userscripts:
+	$(NODE) ../userscripts/build.mjs "$(USERSCRIPTS_BUILD_DIR)"
+	python3 scripts/bundle_userscripts.py --source "$(USERSCRIPTS_BUILD_DIR)" --output "$(USERSCRIPTS_ARCHIVE)"
+
+# Installing the daemon runs the suite first: a binary that fails its tests
+# must not replace the one systemd is running.
+install: test build
+	$(call install_binary,$(RELEASE_DIR)/$(BIN),$(INSTALL_DIR)/$(BIN),,$(call mark_user_unit_changed,$(BIN).service))
+	$(call install_symlink,$(BIN).service,$(SERVICE_DIR)/$(BIN).service)
+	$(call install_symlink,water-bottle.svg,$(APP_DATA_DIR)/watchers/water-bottle.svg)
+	@for bundle in "$(USERSCRIPTS_BUILD_DIR)"/*.user.js; do \
+		install -Dm644 "$$bundle" "$(APP_DATA_DIR)/watchers/userscripts/$$(basename "$$bundle")"; \
+	done
+	$(call reconcile_user_unit,$(BIN).service)
+	@echo "Installed $(BIN) to $(INSTALL_DIR)/$(BIN)"
+
+# Vendor the shared userscripts library into the custom app and the extension.
+# apps/watchers/tests/spotify_libs_test.cjs fails when the copies drift.
+spotify-libs:
+	@bash $(SPOTIFY_LIBS)
+
+# Link the source files only. setup-symlinks.sh uses this lightweight target so
+# ordinary dotfile syncing never reapplies the Spotify client patch.
+link-spotify: spotify-libs
+	@bash $(SPOTIFY_INSTALL)
+
+# Full idempotent setup: restore Spicetify, apply SpotX, take a fresh backup,
+# enable/apply Watchers and verify. spotify-setup remains a compatibility alias.
+install-spotify: spotify-libs
+	@bash $(SPOTIFY_MANAGE) setup
+
+spotify-setup: install-spotify
+
+# Re-apply after editing the app or the extension: Spicetify copies both into
+# /opt/spotify/Apps/xpui at apply time, so source edits alone change nothing.
+spotify-apply: spotify-libs
+	@bash $(SPOTIFY_MANAGE) apply
+
+# Read-only health check: writability, backup, enabled entries, symlinks, bundle
+# freshness and the local Watchers endpoint. Prints the fix for each failure.
+spotify-doctor:
+	@bash $(SPOTIFY_MANAGE) doctor
+
+# Disable both entries, remove the symlinks and re-apply.
+spotify-uninstall:
+	@bash $(SPOTIFY_MANAGE) uninstall
+
+# One-time system setup for the diskio watcher, also run by setup-symlinks.sh. The script is
+# idempotent: drop-ins are compared before writing, managers reload only after a change, and
+# running slices are switched over only while accounting is off. Verify: watchers diskio once
+install-io-accounting:
+	@bash $(IO_ACCOUNTING_SETUP)
+
+clean:
+	cargo clean
+	@rm -rf target

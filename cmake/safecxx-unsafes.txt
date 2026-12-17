@@ -1,0 +1,7 @@
+# Safe C++ escape-hatch occurrence ceiling by C++ source file.
+# Format: repository-relative path, a tab, then the maximum occurrence count.
+# Lower live counts are allowed; keep this ceiling to make shrinkage visible.
+# After reviewing an intentional increase, run:
+#   python3 scripts/check-safecxx-unsafes.py --update-baseline
+cliphist-gui/src/clip_text_utils.cpp	1
+libs/common-qt/src/core/recent_values.cpp	1

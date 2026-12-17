@@ -1,0 +1,9 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/musicplayer/icons">
+    <file alias="fluent_playlist.svg">resources/fluent_playlist.svg</file>
+    <file alias="spotify.svg">resources/spotify.svg</file>
+    <file alias="equalizer.svg">resources/equalizer.svg</file>
+    <file alias="nocover.svg">resources/nocover.svg</file>
+  </qresource>
+</RCC>

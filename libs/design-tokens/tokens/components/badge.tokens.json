@@ -1,0 +1,51 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "badge": {
+      "radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-xs}"
+      },
+      "score-padding-x": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "score-padding-y": {
+        "$type": "dimension",
+        "$value": { "value": 1, "unit": "px" }
+      },
+      "tag-padding-x": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.8}"
+      },
+      "tag-padding-y": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.2}"
+      },
+      "tag-radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-sm}"
+      },
+      "score-threshold-low": {
+        "$type": "number",
+        "$value": 5.0
+      },
+      "score-threshold-mid": {
+        "$type": "number",
+        "$value": 7.5
+      },
+      "score-threshold-high": {
+        "$type": "number",
+        "$value": 8.0
+      },
+      "score-threshold-excellent": {
+        "$type": "number",
+        "$value": 9.0
+      },
+      "score-threshold-exceptional": {
+        "$type": "number",
+        "$value": 10.0
+      }
+    }
+  }
+}

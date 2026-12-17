@@ -1,0 +1,83 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "semantic": {
+    "color": {
+      "$type": "color",
+      "surface": {
+        "window": { "$value": "{primitive.color.bg-window}" },
+        "default": { "$value": "{primitive.color.bg-dark}" },
+        "elevated": { "$value": "{primitive.color.bg-hover}" },
+        "raised": { "$value": "{primitive.color.bg-raised}" },
+        "pressed": { "$value": "{primitive.color.bg-pressed}" },
+        "focused": { "$value": "{primitive.color.bg-focused}" },
+        "input": { "$value": "{primitive.color.bg-input}" },
+        "input-idle": { "$value": "{primitive.color.bg-input-idle}" },
+        "input-hover": { "$value": "{primitive.color.bg-input-hover}" },
+        "button": { "$value": "{primitive.color.bg-button}" },
+        "combo-popup": { "$value": "{primitive.color.bg-combo-popup}" },
+        "combo-popup-background": { "$value": "{primitive.color.bg-combo-popup-dropdown}" },
+        "scrollbar-track": { "$value": "{primitive.color.bg-scrollbar}" },
+        "alternate-row": { "$value": "{primitive.color.bg-alternate-row}" },
+        "selection": { "$value": "{primitive.color.bg-selected}" },
+        "selection-hover": { "$value": "{primitive.color.bg-selected-hover}" },
+        "selection-toggled-hover": { "$value": "{primitive.color.bg-selected-toggle-hover}" },
+        "selection-inactive": { "$value": "{primitive.color.bg-selected-inactive}" },
+        "disk-usage": { "$value": "{primitive.color.disk-usage-fill}" },
+        "row-hover": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.145098, 0.290196, 0.368627],
+            "alpha": 0.54902,
+            "hex": "#254a5e"
+          }
+        },
+        "error": { "$value": "{primitive.color.error-surface}" },
+        "success": { "$value": "{primitive.color.success-surface}" },
+        "warning": { "$value": "{primitive.color.warning-surface}" }
+      },
+      "border": {
+        "default": { "$value": "{primitive.color.border-normal}" },
+        "subtle": { "$value": "{primitive.color.border-subtle}" },
+        "hover": { "$value": "{primitive.color.border-hover}" },
+        "active": { "$value": "{primitive.color.border-active}" },
+        "table-header-separator": { "$value": "{primitive.color.table-header-separator}" },
+        "pane-tab": { "$value": "{primitive.color.pane-tab-border}" },
+        "artwork": { "$value": "{primitive.color.artwork-border}" },
+        "warning": { "$value": "{primitive.color.accent-gold-border}" }
+      },
+      "text": {
+        "primary": { "$value": "{primitive.color.text-primary}" },
+        "secondary": { "$value": "{primitive.color.text-muted}" },
+        "dim": { "$value": "{primitive.color.text-dim}" },
+        "accent": { "$value": "{primitive.color.text-accent}" },
+        "on-accent": { "$value": "{primitive.color.text-on-accent}" },
+        "error": { "$value": "{primitive.color.error-text}" }
+      },
+      "accent": {
+        "primary": { "$value": "{primitive.color.border-active}" },
+        "hover": { "$value": "{primitive.color.border-hover}" },
+        "success": { "$value": "{primitive.color.accent-green}" },
+        "success-hover": { "$value": "{primitive.color.accent-green-hover}" },
+        "success-deep": { "$value": "{primitive.color.accent-green-deep}" },
+        "success-deep-hover": { "$value": "{primitive.color.accent-green-deep-hover}" },
+        "warning": { "$value": "{primitive.color.accent-gold}" },
+        "warning-hover": { "$value": "{primitive.color.accent-gold-hover}" },
+        "danger": { "$value": "{primitive.color.accent-red}" },
+        "danger-hover": { "$value": "{primitive.color.accent-red-hover}" },
+        "danger-deep": { "$value": "{primitive.color.accent-red-deep}" },
+        "info": { "$value": "{primitive.color.accent-cyan}" },
+        "orange": { "$value": "{primitive.color.accent-orange}" },
+        "teal": { "$value": "{primitive.color.accent-teal}" },
+        "violet": { "$value": "{primitive.color.accent-violet}" },
+        "violet-deep": { "$value": "{primitive.color.accent-violet-deep}" },
+        "rose": { "$value": "{primitive.color.accent-rose}" }
+      },
+      "score": {
+        "high": { "$value": "{primitive.color.score-high}" },
+        "excellent": { "$value": "{primitive.color.score-excellent}" },
+        "exceptional": { "$value": "{primitive.color.score-exceptional}" },
+        "excellent-ink": { "$value": "{primitive.color.score-excellent-ink}" }
+      }
+    }
+  }
+}

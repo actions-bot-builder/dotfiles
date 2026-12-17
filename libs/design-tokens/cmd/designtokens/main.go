@@ -1,0 +1,225 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string {
+	return strings.Join(*s, ",")
+}
+
+func (s *stringSliceFlag) Set(value string) error {
+	*s = append(*s, value)
+	return nil
+}
+
+func main() {
+	var (
+		resolverPath = flag.String("resolver", "kanagawa-wave.resolver.json", "Path to DTCG resolver JSON file")
+		schemasDir   = flag.String("schemas", filepath.Join("..", "schemas"), "Directory containing design-tokens-*.schema.json")
+		contractsDir = flag.String("contracts", "contracts", "Directory containing component YAML contracts")
+		tokensDir    = flag.String("tokens-dir", "", "Directory containing *.tokens.json (default: <resolver dir>/tokens)")
+		cppOut       = flag.String("cpp-out", filepath.Join("..", "common-qt", "include", "common-qt", "design_tokens.h"), "Output C++ header path")
+		qmlOut       = flag.String("qml-out", filepath.Join("..", "common-qt-qml", "CommonUi", "Tokens.qml"), "Output QML singleton path")
+		pythonOut    = flag.String("python-out", filepath.Join("..", "common-qt", "bindings", "commonui_tokens.py"), "Output Python module path")
+		rustOut      = flag.String("rust-out", filepath.Join("generated", "rust", "tokens.rs"), "Output Rust module path")
+		slintOut     = flag.String("slint-out", filepath.Join("..", "..", "style-debugger-rust-slint", "ui", "DesignTokens.slint"), "Output Slint token global path")
+		webCSSOut    = flag.String("web-css-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.css"), "Output CSS custom-property stylesheet path")
+		webTSOut     = flag.String("web-ts-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.ts"), "Output TypeScript token module path")
+		// The declaration sits beside the stylesheet it types, so `import type { CssTokenName } from "./tokens.css"` resolves to it. A tokens.d.ts next to tokens.ts would be shadowed by the implementation file.
+		webDTSOut    = flag.String("web-dts-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.css.d.ts"), "Output CSS custom-property declaration path")
+		zedOut       = flag.String("zed-out", filepath.Join("generated", "zed", "commonui-kanagawa-wave.json"), "Output Zed theme JSON path")
+		kdeOutDir    = flag.String("kde-out-dir", filepath.Join("generated", "kde"), "Output directory for the KDE color scheme, Plasma desktop theme, and Konsole scheme")
+		chromeOut    = flag.String("chrome-out", filepath.Join("generated", "chrome", "manifest.json"), "Output Chrome theme manifest path")
+		bundleOut    = flag.String("bundle-out", filepath.Join("generated", "design-tokens.bundle.json"), "Single-file token bundle for design tools (gitignored)")
+		checkOnly    = flag.Bool("check", false, "Verify generated outputs match disk without writing")
+		validateOnly = flag.Bool("validate-only", false, "Validate schemas, tokens, and contracts without generating files")
+		contexts     stringSliceFlag
+	)
+	flag.Var(&contexts, "context", "Modifier context selection in key=value form (repeatable)")
+	flag.Parse()
+
+	ctxMap := make(map[string]string, len(contexts))
+	for _, entry := range contexts {
+		key, val, ok := strings.Cut(entry, "=")
+		if !ok || strings.TrimSpace(key) == "" || strings.TrimSpace(val) == "" {
+			fmt.Fprintf(os.Stderr, "designtokens: invalid --context %q (expected key=value)\n", entry)
+			os.Exit(2)
+		}
+		ctxMap[strings.TrimSpace(key)] = strings.TrimSpace(val)
+	}
+
+	tokensDirValue := *tokensDir
+	if tokensDirValue == "" {
+		tokensDirValue = filepath.Join(filepath.Dir(*resolverPath), "tokens")
+	}
+
+	if err := run(Config{
+		ResolverPath: *resolverPath,
+		SchemasDir:   *schemasDir,
+		ContractsDir: *contractsDir,
+		TokensDir:    tokensDirValue,
+		CppOut:       *cppOut,
+		QmlOut:       *qmlOut,
+		PythonOut:    *pythonOut,
+		RustOut:      *rustOut,
+		SlintOut:     *slintOut,
+		WebCSSOut:    *webCSSOut,
+		WebTSOut:     *webTSOut,
+		WebDTSOut:    *webDTSOut,
+		ZedOut:       *zedOut,
+		KdeOutDir:    *kdeOutDir,
+		ChromeOut:    *chromeOut,
+		BundleOut:    *bundleOut,
+		Contexts:     ctxMap,
+		CheckOnly:    *checkOnly,
+		ValidateOnly: *validateOnly,
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "designtokens: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+type Config struct {
+	ResolverPath string
+	SchemasDir   string
+	ContractsDir string
+	TokensDir    string
+	CppOut       string
+	QmlOut       string
+	PythonOut    string
+	RustOut      string
+	SlintOut     string
+	WebCSSOut    string
+	WebTSOut     string
+	WebDTSOut    string
+	ZedOut       string
+	KdeOutDir    string
+	ChromeOut    string
+	BundleOut    string
+	Contexts     map[string]string
+	CheckOnly    bool
+	ValidateOnly bool
+}
+
+func run(cfg Config) error {
+	v, err := NewValidator(cfg.SchemasDir)
+	if err != nil {
+		return err
+	}
+
+	resolved, err := ResolveFromFile(cfg.ResolverPath, cfg.Contexts, v)
+	if err != nil {
+		return err
+	}
+
+	if cfg.TokensDir != "" {
+		if _, statErr := os.Stat(cfg.TokensDir); statErr == nil {
+			if err := v.ValidateAllTokenFiles(cfg.TokensDir); err != nil {
+				return err
+			}
+		} else if !os.IsNotExist(statErr) {
+			return statErr
+		}
+	}
+
+	if cfg.ContractsDir != "" {
+		if _, statErr := os.Stat(cfg.ContractsDir); statErr == nil {
+			if err := v.ValidateContracts(cfg.ContractsDir, resolved); err != nil {
+				return err
+			}
+		} else if !os.IsNotExist(statErr) {
+			return statErr
+		}
+	}
+
+	zedTheme, err := RenderZedTheme(resolved)
+	if err != nil {
+		return err
+	}
+	zedLabel := cfg.ZedOut
+	if zedLabel == "" {
+		zedLabel = "commonui-kanagawa-wave.json"
+	}
+	if err := v.ValidateZedThemeBytes(zedLabel, []byte(zedTheme)); err != nil {
+		return err
+	}
+
+	var chromeTheme string
+	if cfg.ChromeOut != "" {
+		chromeTheme, err = RenderChromeTheme(resolved)
+		if err != nil {
+			return err
+		}
+	}
+
+	if cfg.ValidateOnly {
+		fmt.Printf("ok: validated %d tokens against DTCG 2025.10 schemas\n", len(resolved.Tokens))
+		return nil
+	}
+
+	webCSS, err := RenderWebCSS(resolved)
+	if err != nil {
+		return err
+	}
+	webTS, err := RenderWebTS(resolved)
+	if err != nil {
+		return err
+	}
+
+	outputs := []OutputTarget{
+		{Path: cfg.CppOut, Content: RenderCpp(resolved)},
+		{Path: cfg.QmlOut, Content: RenderQml(resolved)},
+		{Path: cfg.PythonOut, Content: RenderPython(resolved)},
+		{Path: cfg.RustOut, Content: RenderRust(resolved)},
+		{Path: cfg.SlintOut, Content: RenderSlint(resolved)},
+		{Path: cfg.WebCSSOut, Content: webCSS},
+		{Path: cfg.WebTSOut, Content: webTS},
+		{Path: cfg.WebDTSOut, Content: RenderWebDTS(resolved)},
+	}
+	if cfg.ZedOut != "" {
+		outputs = append(outputs, OutputTarget{Path: cfg.ZedOut, Content: zedTheme})
+	}
+	if cfg.KdeOutDir != "" {
+		// These land inside the repository rather than external configuration checkout, so they are
+		// always generated and always checked.
+		kdeTargets, err := RenderKdeTargets(resolved, cfg.KdeOutDir)
+		if err != nil {
+			return err
+		}
+		outputs = append(outputs, kdeTargets...)
+	}
+
+	if cfg.ChromeOut != "" {
+		outputs = append(outputs, OutputTarget{Path: cfg.ChromeOut, Content: chromeTheme})
+	}
+
+	if cfg.CheckOnly {
+		return CheckOutputs(outputs)
+	}
+	if err := WriteOutputs(outputs); err != nil {
+		return err
+	}
+	return writeTokenBundle(cfg.BundleOut, resolved)
+}
+
+// writeTokenBundle emits the single-file import bundle. The bundle is a
+// convenience artefact for design tools and is gitignored, so it is written
+// only alongside a real generation run, never during --check or
+// --validate-only.
+func writeTokenBundle(path string, resolved *ResolvedDocument) error {
+	if path == "" {
+		return nil
+	}
+	content, err := RenderBundle(resolved)
+	if err != nil {
+		return err
+	}
+	return WriteOutputs([]OutputTarget{{Path: path, Content: content}})
+}

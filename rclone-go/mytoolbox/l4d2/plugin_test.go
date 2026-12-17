@@ -1,0 +1,137 @@
+package l4d2
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	pluginapi "github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-plugin-api"
+)
+
+// menuRoot returns the root submenu item from the plugin's MenuItems output.
+// It fails the test if the structure is not as expected.
+func menuRoot(t *testing.T, items []pluginapi.MenuItem) pluginapi.MenuItem {
+	t.Helper()
+	if len(items) != 1 {
+		t.Fatalf("expected 1 root menu item, got %d", len(items))
+	}
+	if items[0].Type != pluginapi.MenuItemSubMenu {
+		t.Fatalf("expected root item to be a submenu, got %v", items[0].Type)
+	}
+	return items[0]
+}
+
+// serverURLs returns the URLs of the OpenURL children, i.e. the matched server
+// entries the menu exposes.
+func serverURLs(parent pluginapi.MenuItem) []string {
+	var urls []string
+	for _, child := range parent.Children {
+		if child != nil && child.Type == pluginapi.MenuItemAction && child.Action.Type == pluginapi.ActionOpenURL {
+			urls = append(urls, child.Action.Value)
+		}
+	}
+	return urls
+}
+
+func TestL4D2PluginRunPropagatesStateUpdateAndNotifies(t *testing.T) {
+	p := NewL4D2Plugin()
+	// Override the marker file so the scraper is always disabled on entry,
+	// even on machines where the real marker file exists.  A non-existent path
+	// in a fresh TempDir guarantees Enabled()=false without network calls.
+	p.scraper.markerFile = filepath.Join(t.TempDir(), "l4d2_scraper_test")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	updateCh := make(chan struct{}, 8)
+	go p.Run(ctx, func() {
+		select {
+		case updateCh <- struct{}{}:
+		default:
+		}
+	})
+
+	// Wait for the initial "Disabled" ping emitted by scraper.Run().
+	select {
+	case <-updateCh:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("timed out waiting for initial Disabled state propagation")
+	}
+
+	p.mu.RLock()
+	if p.state.status != scraperStatusDisabled {
+		t.Fatalf("expected initial status %q, got %q", scraperStatusDisabled, p.state.status)
+	}
+	p.mu.RUnlock()
+
+	// Simulate a successful scrape: create the marker file first so that
+	// p.scraper.Enabled()=true when the plugin reads the status ping (otherwise
+	// MenuItems() hides servers even when p.state.servers is non-empty).
+	// The scraper is already past its Enabled() startup check and sitting in
+	// the 600-second ticker loop, so creating the file now is safe.
+	if err := os.WriteFile(p.scraper.markerFile, []byte{}, 0o644); err != nil {
+		t.Fatalf("failed to create test marker file: %v", err)
+	}
+	defer os.Remove(p.scraper.markerFile)
+
+	// Set matchedServers directly, then emit a StatusCh ping as the scraper
+	// itself would after checkServers().
+	now := time.Now()
+	p.scraper.mu.Lock()
+	p.scraper.state.matchedServers = map[string]Server{
+		"http://srv1": {Name: "TestSrv", MapName: "tankrun_v3", URL: "http://srv1"},
+	}
+	p.scraper.mu.Unlock()
+	p.scraper.emitStatus(scraperStatusOK, &now)
+
+	// Wait for Run() to propagate the new state via NotifyUpdate().
+	select {
+	case <-updateCh:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("Run() did not call NotifyUpdate() after a scraper status change")
+	}
+
+	// p.state must reflect the scraper's new state.
+	p.mu.RLock()
+	gotStatus := p.state.status
+	gotLen := len(p.state.servers)
+	p.mu.RUnlock()
+
+	if gotStatus != scraperStatusOK {
+		t.Errorf("expected status %q after update, got %q", scraperStatusOK, gotStatus)
+	}
+	if gotLen != 1 {
+		t.Errorf("expected 1 server after update, got %d", gotLen)
+	}
+
+	// MenuItems() must surface the updated state — previously this returned
+	// stale "Disabled" data because the Run() loop did not update p.state.
+	root := menuRoot(t, p.MenuItems())
+	if urls := serverURLs(root); !slices.Equal(urls, []string{"http://srv1"}) {
+		t.Errorf("MenuItems() must expose the matched server after Run() state update, got %v", urls)
+	}
+}
+
+func TestWidgetDataIncludesCompleteLastCheckTimestamp(t *testing.T) {
+	p := NewL4D2Plugin()
+	checkedAt := time.Date(2026, 12, 8, 10, 22, 0, 0, time.FixedZone("CET", 3600))
+	p.mu.Lock()
+	p.state.enabled = true
+	p.state.lastCheck = &checkedAt
+	p.mu.Unlock()
+
+	value, ok := p.WidgetData()[widgetKeyL4D2Check].(string)
+	if !ok {
+		t.Fatal("expected L4D2 last-check timestamp")
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		t.Fatalf("last-check value is not a full RFC3339 timestamp %q: %v", value, err)
+	}
+	if !parsed.Equal(checkedAt) {
+		t.Fatalf("got %s, want %s", parsed, checkedAt)
+	}
+}

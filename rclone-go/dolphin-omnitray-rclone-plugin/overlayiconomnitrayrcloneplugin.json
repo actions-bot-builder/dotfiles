@@ -1,0 +1,6 @@
+{
+  "KPlugin": {
+    "Description": "Sync status overlays for omnitray-rclone-plugin",
+    "Name": "OmniTrayRcloneSync"
+  }
+}

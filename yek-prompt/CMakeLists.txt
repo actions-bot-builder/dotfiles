@@ -1,0 +1,75 @@
+cmake_minimum_required(VERSION 3.20)
+project(yek-prompt LANGUAGES CXX)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake")
+include(ProjectDefaults)
+include(Testing)
+include(QtApp)
+
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Test)
+find_package(KF6SyntaxHighlighting CONFIG REQUIRED)
+
+dotfiles_add_common_qt()
+
+set(SOURCES
+    src/main.cpp
+    src/mainwindow.h
+    src/mainwindow.cpp
+    src/mainwindowpresets.cpp
+    src/model.h
+    src/model.cpp
+    src/config.h
+    src/config.cpp
+    src/token_count.h
+)
+
+add_executable(yek-prompt ${SOURCES})
+# Embedded app icon: the window icon and the .desktop entry's Icon= share it.
+target_sources(yek-prompt PRIVATE resources.qrc)
+dotfiles_version_stamp(yek-prompt SCOPES yek-prompt
+    COMMON_QT_GROUPS core ui code)
+
+target_include_directories(yek-prompt PRIVATE src)
+dotfiles_default_options(yek-prompt)
+dotfiles_allow_sfinae_incomplete(yek-prompt)
+dotfiles_optional_lto(yek-prompt)
+
+target_link_libraries(yek-prompt PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Network
+    KF6::SyntaxHighlighting
+    common-qt-code
+    common-qt-ui
+    common-qt-core
+)
+
+install(TARGETS yek-prompt DESTINATION bin)
+install(FILES yek-prompt.desktop DESTINATION share/applications OPTIONAL)
+install(FILES yek-prompt.svg DESTINATION share/icons/hicolor/scalable/apps OPTIONAL)
+
+# Test binaries exist only in a BUILD_TESTING=ON tree (see cmake/Testing.cmake).
+if(BUILD_TESTING)
+    add_executable(yek-prompt-tests
+        tests/yek_prompt_test.cpp
+        src/model.h
+        src/model.cpp
+        src/config.h
+        src/config.cpp
+        src/token_count.h
+    )
+
+    target_include_directories(yek-prompt-tests PRIVATE src)
+    target_link_libraries(yek-prompt-tests PRIVATE
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Widgets
+        Qt6::Test
+        common-qt
+    )
+    dotfiles_default_options(yek-prompt-tests)
+    dotfiles_allow_sfinae_incomplete(yek-prompt-tests)
+    dotfiles_add_test(yek-prompt-test yek-prompt-tests)
+    dotfiles_test_build_target(yek-prompt-test yek-prompt-tests)
+endif()
