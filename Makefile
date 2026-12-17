@@ -60,7 +60,12 @@ install-plasmoids:
 
 install-commonui-installer:
 	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
-	@cd installer && makepkg -si --needed
+	@set -eu; \
+	cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-installer"; \
+	mkdir -p "$$cache_dir"; \
+	install -m644 installer/PKGBUILD "$$cache_dir/PKGBUILD"; \
+	cd "$$cache_dir"; \
+	makepkg -Csi --needed
 
 list:
 	@$(PYTHON) $(APP_TOOL) list

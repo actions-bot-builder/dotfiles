@@ -1,5 +1,6 @@
 #include "models/library_filter_proxy.h"
 #include "models/track_model.h"
+#include "ui/track_icons.h"
 #include "ui/track_table.h"
 #include <common-qt/hover_popover.h>
 #include <common-qt/theme.h>
@@ -109,6 +110,7 @@ private slots:
   void theTableOffersOnlyCopiesToDropTargets();
   void playlistDragAdvertisesExternalFileUrls();
   void theGlyphColumnsCarryNoTextForTheStyleToDraw();
+  void playlistIconUsesThePackagedFluentAsset();
   void theArtColumnComesLastSoStoredNumbersStillMatch();
   void theCheckColumnSortsByMembership();
   void hoveringAlbumArtCellShowsPopoverAndUnhoverClearsIt();
@@ -335,6 +337,18 @@ void TrackViewTest::theGlyphColumnsCarryNoTextForTheStyleToDraw() {
   QVERIFY(!model
                .headerData(TrackModel::ColArtistCircles, Qt::Horizontal, Qt::DecorationRole)
                .isValid());
+}
+
+void TrackViewTest::playlistIconUsesThePackagedFluentAsset() {
+  const QIcon playlist = TrackIcons::playlistIcon();
+  QVERIFY(!playlist.isNull());
+
+  const QIcon packaged(QStringLiteral(":/musicplayer/icons/fluent_playlist.svg"));
+  QVERIFY(!packaged.isNull());
+  QCOMPARE(playlist.pixmap(QSize(24, 24)).toImage(),
+           packaged.pixmap(QSize(24, 24)).toImage());
+  QCOMPARE(TrackIcons::playlistPixmap(24, 1.0).toImage(),
+           packaged.pixmap(QSize(24, 24)).toImage());
 }
 
 void TrackViewTest::theArtColumnComesLastSoStoredNumbersStillMatch() {

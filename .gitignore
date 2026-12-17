@@ -5,6 +5,7 @@
 **/build-*/
 **/cmake-build-*/
 **/apps-build/
+/dotfiles-apps/app-builds/
 **/target/
 **/.cache/
 **/.pytest_cache/

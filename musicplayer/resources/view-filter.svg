@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <svg fill="none" height="48" viewBox="0 0 48 48" width="48" xmlns="http://www.w3.org/2000/svg">
     <path d="m8 9h32l-12 15v12l-8 4v-16z" stroke="#fcfcfc" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
 </svg>

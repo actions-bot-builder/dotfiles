@@ -1,7 +1,6 @@
 #include "mainwindow.h"
 #include <common-qt/ui.h>
 #include "tabs/common_components_tab.h"
-#include "tabs/component_matrix_tab.h"
 #include "tabs/dialogs_toasts_tab.h"
 #include "tabs/editor_syntax_tab.h"
 #include "tabs/ratings_meters_tab.h"
@@ -83,14 +82,6 @@ void MainWindow::setupUi() {
   m_mainTabs->addTab(m_commonComponentsTab,
                      CommonUi::Icons::themeIcon({QStringLiteral("applications-system")}),
                      QStringLiteral("Components"));
-
-  m_componentMatrixTab = new ComponentMatrixTab(this);
-  connect(m_componentMatrixTab, &ComponentMatrixTab::statusMessage, this,
-          &MainWindow::onStatusMessage);
-  m_mainTabs->addTab(
-      m_componentMatrixTab,
-      CommonUi::Icons::themeIcon({QStringLiteral("view-grid")}, QStyle::SP_FileDialogDetailedView),
-      QStringLiteral("Component Matrix"));
 
   m_dialogsToastsTab = new DialogsToastsTab(m_issueLog, this);
   connect(m_dialogsToastsTab, &DialogsToastsTab::statusMessage, this,

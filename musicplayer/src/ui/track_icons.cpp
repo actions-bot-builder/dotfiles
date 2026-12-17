@@ -1,12 +1,9 @@
 #include "track_icons.h"
 
-#include <common-qt/icons.h>
-
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QHash>
 #include <QResource>
-#include <QStyle>
 
 static void initializeMusicPlayerResources() {
   Q_INIT_RESOURCE(playlist_icons);
@@ -17,9 +14,7 @@ namespace TrackIcons {
 QIcon playlistIcon() {
   static const QIcon icon = [] {
     initializeMusicPlayerResources();
-    return CommonUi::Icons::themeIcon(
-        {QStringLiteral("view-media-playlist"), QStringLiteral("media-playlist-play")},
-        QStyle::SP_FileDialogListView);
+    return QIcon(QStringLiteral(":/musicplayer/icons/fluent_playlist.svg"));
   }();
   return icon;
 }

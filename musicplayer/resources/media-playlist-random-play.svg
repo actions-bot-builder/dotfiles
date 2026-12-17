@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <svg height="48" viewBox="0 0 48 48" width="48" xmlns="http://www.w3.org/2000/svg">
     <g fill="#fcfcfc" transform="translate(-2.8)">
         <path d="m8.4 39.2q-.9.6-1.5.4-.6-.2-.6-1v-29.2q0-.8.6-1 .6-.2 1.5.4l20.8 13.7q1.5 1 0 2z"/>

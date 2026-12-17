@@ -866,6 +866,11 @@ class ReleaseModelTests(unittest.TestCase):
             (apps / "mymedia" / "bookmark-viewer.desktop").write_text(
                 "[Desktop Entry]\nName=Bookmarks\nExec=mymedia --tab=bookmarks %U\nIcon=bookmarks\n"
             )
+            icon_source = apps / "mymedia" / "television.svg"
+            icon_source.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg"><title>old icon</title></svg>',
+                encoding="utf-8",
+            )
             install_dir = root / "bin"
             install_dir.mkdir()
             binary = install_dir / "mymedia"
@@ -914,6 +919,33 @@ class ReleaseModelTests(unittest.TestCase):
             self.assertEqual(repaired, outputs)
             for output in repaired:
                 self.assertEqual(output.stat().st_mode & 0o777, 0o755)
+
+            # A package update can change a template or replace an SVG without
+            # changing the installed binary version. Startup reconciliation
+            # must copy both current files over the old per-user entries.
+            desktop_template = apps / "mymedia" / "mymedia.desktop"
+            desktop_template.write_text(
+                "[Desktop Entry]\nName=Updated MyMedia\n"
+                "Exec=mymedia --tab=mpv %u\nIcon=television\n",
+                encoding="utf-8",
+            )
+            icon_source.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg"><title>updated icon</title></svg>',
+                encoding="utf-8",
+            )
+            refreshed = model.sync_desktop_entries(
+                manifest=manifest,
+                apps_root=apps,
+                data_home=data_home,
+                install_dir=install_dir,
+                installed={"mymedia": {"version": "v0.0.2", "cpu": "intel13", "repo": model.DEFAULT_REPO}},
+                launcher_source=Path(__file__).parents[1] / "commonui_installer" / "launch_app.py",
+            )
+            self.assertEqual(refreshed, outputs)
+            desktop = next(path for path in refreshed if path.name.endswith("mymedia.desktop"))
+            self.assertIn("Name=Updated MyMedia", desktop.read_text(encoding="utf-8"))
+            icon_output = data_home / "icons" / "hicolor" / "scalable" / "apps" / "television.svg"
+            self.assertEqual(icon_output.read_text(encoding="utf-8"), icon_source.read_text(encoding="utf-8"))
 
     def test_launch_wrapper_applies_private_path_runtime_asset_and_arguments(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

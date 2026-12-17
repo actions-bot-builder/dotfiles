@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -70,6 +71,16 @@ def test_search_cli_is_installed_in_release_build_and_test_containers():
             for line in install_step["run"].splitlines()
         )
         assert " fd " in f" {command} "
+
+
+def test_installer_package_build_uses_cache_and_refreshes_its_vcs_checkout():
+    makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("install-commonui-installer:", 1)[1].split("\n\n", 1)[0]
+
+    assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-installer"' in target
+    assert 'install -m644 installer/PKGBUILD "$$cache_dir/PKGBUILD"' in target
+    assert 'cd "$$cache_dir"' in target
+    assert "makepkg -Csi --needed" in target
 
 
 def test_source_only_version_changes_still_run_their_selected_tests():
@@ -236,12 +247,31 @@ def test_release_api_creates_new_tag_at_the_built_commit():
 
 def test_only_the_app_workflow_publishes_releases_on_main():
     workflow_dir = WORKFLOW.parent
-    assert not list(APP_ROOT.glob("*/**/.github/workflows/*.yml"))
+    tracked_paths = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=APP_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    nested_workflows = []
+    for path in tracked_paths:
+        parts = path.split("/")
+        if path.endswith(".yml") and any(
+            parts[index : index + 2] == [".github", "workflows"]
+            for index in range(1, len(parts) - 2)
+        ):
+            nested_workflows.append(path)
+    assert not nested_workflows
     extended = yaml.safe_load((workflow_dir / "common-qt-ci.yml").read_text())
     extended_events = extended.get("on", extended.get(True, {}))
-    assert set(extended_events) == {"workflow_dispatch", "workflow_run", "push"}
+    assert set(extended_events) == {"workflow_dispatch", "workflow_run", "push", "pull_request"}
     assert "libs/common-qt/**" in extended_events["push"]["paths"]
     assert "tests/python/test_release_workflow.py" in extended_events["push"]["paths"]
+    assert "style-debugger/**" in extended_events["push"]["paths"]
+    assert "style-debugger-py/**" in extended_events["push"]["paths"]
+    assert "style-debugger/**" in extended_events["pull_request"]["paths"]
+    assert "style-debugger-py/**" in extended_events["pull_request"]["paths"]
     for job in extended["jobs"].values():
         assert "github.event.workflow_run.conclusion == 'success'" in job["if"]
         assert "secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN" in job["container"]["credentials"]["password"]

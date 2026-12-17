@@ -3,7 +3,6 @@
 // debuggers are meant to be the same showcase, so a tab that drifts in either
 // implementation fails here.
 #include "tabs/common_components_tab.h"
-#include "tabs/component_matrix_tab.h"
 #include "tabs/dialogs_toasts_tab.h"
 #include "tabs/editor_syntax_tab.h"
 #include "tabs/ratings_meters_tab.h"
@@ -123,7 +122,6 @@ private slots:
   void standardWidgets();
   void viewsAndDelegates();
   void commonComponents();
-  void componentMatrix();
   void ratingsAndMeters();
   void dialogsAndToasts();
   void themeAndContrast();
@@ -266,20 +264,6 @@ void GallerySnapshotTest::commonComponents() {
   CommonComponentsTab tab;
   const QImage image = capture(&tab);
   compareSnapshot(QStringLiteral("common-components"), image);
-}
-
-void GallerySnapshotTest::componentMatrix() {
-  ComponentMatrixTab tab;
-  tab.resize(kCanvas);
-  tab.show();
-  if (!QTest::qWaitForWindowExposed(&tab)) {
-    QFAIL("component matrix did not expose a window");
-  }
-  // The catalog intentionally scrolls. Capture the shared top-of-page view,
-  // matching the QML gallery fixture's initial scroll position.
-  tab.setFocus(Qt::OtherFocusReason);
-  QApplication::processEvents();
-  compareSnapshot(QStringLiteral("component-matrix"), tab.grab().toImage());
 }
 
 void GallerySnapshotTest::ratingsAndMeters() {

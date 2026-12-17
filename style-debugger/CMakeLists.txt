@@ -77,10 +77,6 @@ set(SOURCES
     src/tabs/ratings_meters_tab.cpp
     src/tabs/editor_syntax_tab.h
     src/tabs/editor_syntax_tab.cpp
-    src/tabs/component_matrix_tab.h
-    src/tabs/component_matrix_tab.cpp
-    src/components/component_catalog.h
-    src/components/component_catalog.cpp
 )
 
 add_executable(style-debugger ${SOURCES})
@@ -186,8 +182,6 @@ if(BUILD_TESTING AND TARGET Qt6::Test)
                 src/tabs/standard_widgets_tab.cpp
                 src/tabs/views_delegates_tab.cpp
                 src/tabs/common_components_tab.cpp
-                src/components/component_catalog.cpp
-                src/tabs/component_matrix_tab.cpp
                 src/tabs/dialogs_toasts_tab.cpp
                 src/tabs/theme_matrix_tab.cpp
                 src/tabs/ratings_meters_tab.cpp

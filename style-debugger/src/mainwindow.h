@@ -19,7 +19,6 @@ class ThemeMatrixTab;
 class ThemeEditorWindow;
 class EditorSyntaxTab;
 class RatingsMetersTab;
-class ComponentMatrixTab;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -57,5 +56,4 @@ private:
   ThemeMatrixTab *m_themeMatrixTab = nullptr;
   RatingsMetersTab *m_ratingsMetersTab = nullptr;
   EditorSyntaxTab *m_editorSyntaxTab = nullptr;
-  ComponentMatrixTab *m_componentMatrixTab = nullptr;
 };
