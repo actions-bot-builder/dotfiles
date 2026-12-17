@@ -525,6 +525,8 @@ class ReleaseModelTests(unittest.TestCase):
                 launcher_source=Path(__file__).parents[1] / "commonui_installer" / "launch_app.py",
             )
             self.assertEqual(len(outputs), 2)
+            for output in outputs:
+                self.assertEqual(output.stat().st_mode & 0o777, 0o755)
             desktop = next(path for path in outputs if path.name.endswith("mymedia.desktop")).read_text(encoding="utf-8")
             bookmarks = next(path for path in outputs if path.name.endswith("bookmark-viewer.desktop")).read_text(encoding="utf-8")
             self.assertIn("Exec=\"", desktop)
@@ -541,6 +543,22 @@ class ReleaseModelTests(unittest.TestCase):
             self.assertIn("MYMEDIA_NEXT_EPISODE_SCRIPT=", wrapper_text)
             self.assertNotIn("/private/dotfiles/.env", wrapper_text)
             self.assertEqual(wrapper.stat().st_mode & 0o777, 0o755)
+
+            # Repair launchers created by older installer versions, which left
+            # desktop entries non-executable and could trigger KDE's auth error.
+            for output in outputs:
+                output.chmod(0o644)
+            repaired = model.sync_desktop_entries(
+                manifest=manifest,
+                apps_root=apps,
+                data_home=data_home,
+                install_dir=install_dir,
+                installed={"mymedia": {"version": "v0.0.2", "cpu": "intel13", "repo": model.DEFAULT_REPO}},
+                launcher_source=Path(__file__).parents[1] / "commonui_installer" / "launch_app.py",
+            )
+            self.assertEqual(repaired, outputs)
+            for output in repaired:
+                self.assertEqual(output.stat().st_mode & 0o777, 0o755)
 
     def test_launch_wrapper_applies_private_path_runtime_asset_and_arguments(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

@@ -23,7 +23,7 @@ include make/native-cpp-apps.mk
 	test-ram-build-dirs test-ram-build-budget test-ctest-selection test-clean-ram \
 	test-contract-revision test-git-tree-id test-desktop-contracts test-version-stamp-prefix \
 	test-install-binary test-install-idempotency test-desktop-database test-app-update \
-	test-build-api test-python-contracts test-app-integration
+	test-build-api test-python-contracts test-app-integration test-api-sanity
 
 help:
 	@printf '%s\n' \
@@ -88,6 +88,11 @@ release-build:
 release-test:
 	@test -n "$(BASE)" || { echo 'Set BASE=<git-ref>' >&2; exit 2; }
 	@$(PYTHON) $(APP_TOOL) test-selected --base "$(BASE)" --head "$(HEAD)" --cpu "$(CPU)"
+
+# Live third-party API checks run on a schedule and on demand. OMDb is skipped
+# when the optional repository secret is not configured.
+test-api-sanity:
+	@OMDB_API_KEY="$(OMDB_API_KEY)" $(PYTHON) -s mymedia/tests/api_sanity_checks.py
 
 # Install a published binary without invoking the component compiler. Runtime
 # dependencies and data assets are installed from the same manifest as CI.

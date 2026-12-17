@@ -1201,7 +1201,11 @@ def sync_desktop_entries(
             _copy_matching_icon(component_dir, icon_name, data_home)
             rendered = _rewrite_desktop(contents, wrapper, app_id, template.name)
             desktop_output = desktop_dir / f"commonui-{app_id}-{template.name}"
-            _atomic_write(desktop_output, rendered.encode(), 0o644)
+            # KDE's launcher authorization check requires a desktop file outside
+            # its recognized XDG application locations to be executable. Mark
+            # generated user launchers executable as well so custom XDG_DATA_HOME
+            # values and pinned launchers continue to work after install/update.
+            _atomic_write(desktop_output, rendered.encode(), 0o755)
             outputs.append(desktop_output)
     return outputs
 
