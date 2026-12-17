@@ -111,3 +111,8 @@ package version from the checked out commit. Rebuild it with the same command
 to pick up launcher changes. The manager reads the latest component versions
 and verifies that each selected CPU release has its required assets before
 enabling Install or Update.
+
+**Install all** installs apps that are not installed. **Update all** updates
+installed apps whose release version, repository, or CPU differs from the
+selection. Bulk operations run one app at a time, report failures by app, and
+restart affected services once after the queue finishes.

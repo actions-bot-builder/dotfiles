@@ -58,6 +58,29 @@ func TestWaitForMatch_Success(t *testing.T) {
 	}
 }
 
+func TestWaitForMatchQueriesMyToolboxSourcePath(t *testing.T) {
+	withoutGitHubAuth(t)
+	const commit = "abcdef123456"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/commits" {
+			t.Errorf("unexpected endpoint path %q", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("path"); got != "rclone-go/mytoolbox" {
+			t.Errorf("commit query path = %q, want rclone-go/mytoolbox", got)
+		}
+		if got := r.URL.Query().Get("per_page"); got != "1" {
+			t.Errorf("commit query per_page = %q, want 1", got)
+		}
+		_, _ = w.Write([]byte(`[{"sha":"` + commit + `"}]`))
+	}))
+	defer ts.Close()
+
+	matches, remote := newTestClient(ts).WaitForMatch(context.Background(), commit, t.TempDir())
+	if !matches || remote != commit {
+		t.Fatalf("WaitForMatch() = (%v, %q), want (true, %q)", matches, remote, commit)
+	}
+}
+
 func TestWaitForMatch_Mismatch(t *testing.T) {
 	withoutGitHubAuth(t)
 	ts := commitsServer(t, "abcdef123456")

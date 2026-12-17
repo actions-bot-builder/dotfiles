@@ -110,6 +110,11 @@ class InstallerWindow(QMainWindow):
         self.config_file = model.config_path(self.data_home)
         self.install_process: QProcess | None = None
         self.busy_app: str | None = None
+        self.install_queue: list[str] = []
+        self.install_queue_label = ""
+        self.install_queue_total = 0
+        self.install_queue_succeeded: list[str] = []
+        self.install_queue_failed: list[str] = []
         self.state_error = ""
         self.installed: dict[str, dict[str, str]] = {}
         self.release_verified = False
@@ -184,6 +189,21 @@ class InstallerWindow(QMainWindow):
             QPalette.ColorRole.WindowText
         )
         outer.addWidget(self.environment_status)
+
+        bulk_actions = QHBoxLayout()
+        self.install_all_button = QPushButton("Install all")
+        self.install_all_button.setObjectName("installAllButton")
+        self.install_all_button.setToolTip("Install apps that are not installed for the selected CPU.")
+        self.install_all_button.clicked.connect(self.install_all_apps)
+        bulk_actions.addWidget(self.install_all_button)
+        self.update_all_button = QPushButton("Update all")
+        self.update_all_button.setObjectName("updateAllButton")
+        self.update_all_button.setToolTip("Update installed apps that differ from the selected release or CPU.")
+        self.update_all_button.clicked.connect(self.update_all_apps)
+        bulk_actions.addWidget(self.update_all_button)
+        bulk_actions.addStretch(1)
+        outer.addLayout(bulk_actions)
+
         for path_edit in (self.private_path, self.sync_path, self.zettelkasten_path):
             path_edit.textChanged.connect(self.refresh_path_status)
             path_edit.textChanged.connect(self.refresh_rows)
@@ -432,13 +452,7 @@ class InstallerWindow(QMainWindow):
 
             action = QPushButton("Update" if installed else "Install")
             action.setEnabled(
-                self.install_process is None
-                and bool(self.cpus)
-                and not self.state_error
-                and self.release_verified
-                and self.release_assets_verified
-                and component_available
-                and shutil.which("gh") is not None
+                self._release_actions_ready() and component_available
             )
             action.clicked.connect(lambda _checked=False, app=app_id: self.install_app(app))
             self.table.setCellWidget(row, 6, action)
@@ -499,7 +513,58 @@ class InstallerWindow(QMainWindow):
         else:
             status_bar.showMessage("Latest manifest and published release assets verified")
 
-        self.refresh_button.setEnabled(not self.release_checking and self.install_process is None)
+        self.refresh_button.setEnabled(
+            not self.release_checking and self.install_process is None and not self.install_queue
+        )
+        self._refresh_bulk_action_buttons()
+
+    def _release_actions_ready(self) -> bool:
+        return (
+            self.install_process is None
+            and not self.install_queue
+            and bool(self.cpus)
+            and not self.state_error
+            and self.release_verified
+            and self.release_assets_verified
+            and not self.release_checking
+            and shutil.which("gh") is not None
+        )
+
+    def _bulk_action_app_ids(self, operation: str) -> list[str]:
+        if operation not in {"install", "update"}:
+            raise ValueError(f"unknown bulk install operation: {operation}")
+        if not self._release_actions_ready():
+            return []
+
+        selected_cpu = self.cpu_combo.currentText()
+        app_ids: list[str] = []
+        for component in self.applications:
+            app_id = component["id"]
+            if selected_cpu not in self.available_release_cpus.get(app_id, set()):
+                continue
+            installed = self.installed.get(app_id)
+            if operation == "install" and installed is None:
+                app_ids.append(app_id)
+            elif operation == "update" and installed is not None:
+                if model.app_status(component, installed, selected_cpu, self.repo) != "Up to date":
+                    app_ids.append(app_id)
+        return app_ids
+
+    def _refresh_bulk_action_buttons(self) -> None:
+        install_ids = self._bulk_action_app_ids("install")
+        update_ids = self._bulk_action_app_ids("update")
+        self.install_all_button.setEnabled(bool(install_ids))
+        self.install_all_button.setToolTip(
+            f"Install {len(install_ids)} apps that are not installed for {self.cpu_combo.currentText()}."
+            if install_ids
+            else "No installable apps are missing, or releases have not been verified."
+        )
+        self.update_all_button.setEnabled(bool(update_ids))
+        self.update_all_button.setToolTip(
+            f"Update {len(update_ids)} installed apps that differ by release, repository, or CPU."
+            if update_ids
+            else "No installed apps need updating, or releases have not been verified."
+        )
 
     def check_latest_manifest(self, *_args: Any) -> None:
         try:
@@ -721,65 +786,150 @@ class InstallerWindow(QMainWindow):
         self.statusBar().showMessage(message, 10000)
 
     def install_app(self, app_id: str) -> None:
-        if self.install_process is not None:
+        self._start_install_queue([app_id], f"Installing {app_id}")
+
+    def install_all_apps(self, *_args: Any) -> None:
+        app_ids = self._bulk_action_app_ids("install")
+        if not app_ids:
+            self.statusBar().showMessage("There are no missing apps to install.", 8000)
+            return
+        self._start_install_queue(app_ids, "Installing all missing apps")
+
+    def update_all_apps(self, *_args: Any) -> None:
+        app_ids = self._bulk_action_app_ids("update")
+        if not app_ids:
+            self.statusBar().showMessage("There are no installed apps that need updating.", 8000)
+            return
+        self._start_install_queue(app_ids, "Updating apps that need an update")
+
+    def _start_install_queue(self, app_ids: list[str], label: str) -> None:
+        if self.install_process is not None or self.install_queue:
+            return
+        if not self._release_actions_ready():
+            self.statusBar().showMessage(
+                "Verify the latest public manifest and release assets before installing apps."
+            )
             return
         if not self.release_script.is_file():
             QMessageBox.warning(self, "Installer unavailable", "The public app release helper is missing.")
             return
-        try:
-            backend = model.ReleaseBackend(
-                python=sys.executable,
-                release_script=self.release_script,
-                manifest_path=self.manifest_path,
-                repo=self.repo,
-                downloads_root=self.data_home / model.CONFIG_DIRECTORY / "downloads",
-                install_dir=self.install_dir,
-                data_home=self.data_home,
-            )
-            command = backend.command(app_id, self.cpu_combo.currentText())
-        except ValueError as error:
-            QMessageBox.warning(self, "Could not prepare install", str(error))
-            return
-        process = QProcess(self)
-        self.install_process = process
-        self.busy_app = app_id
-        process.finished.connect(self._install_finished)
-        process.errorOccurred.connect(self._install_error)
-        self.refresh_rows()
-        self.statusBar().showMessage(f"Installing {app_id} ({self.cpu_combo.currentText()})…")
-        process.setProgram(command[0])
-        process.setArguments(command[1:])
-        process.start()
+        self.install_queue = list(app_ids)
+        self.install_queue_label = label
+        self.install_queue_total = len(app_ids)
+        self.install_queue_succeeded = []
+        self.install_queue_failed = []
+        self._start_next_install()
 
-    def _install_error(self, _error: QProcess.ProcessError) -> None:
-        if self.install_process is None:
+    def _start_next_install(self) -> None:
+        while self.install_queue:
+            app_id = self.install_queue.pop(0)
+            try:
+                backend = model.ReleaseBackend(
+                    python=sys.executable,
+                    release_script=self.release_script,
+                    manifest_path=self.manifest_path,
+                    repo=self.repo,
+                    downloads_root=self.data_home / model.CONFIG_DIRECTORY / "downloads",
+                    install_dir=self.install_dir,
+                    data_home=self.data_home,
+                )
+                command = backend.command(app_id, self.cpu_combo.currentText())
+            except ValueError as error:
+                self.install_queue_failed.append(app_id)
+                if self.install_queue_total == 1:
+                    QMessageBox.warning(self, "Could not prepare install", str(error))
+                continue
+
+            process = QProcess(self)
+            self.install_process = process
+            self.busy_app = app_id
+            process.finished.connect(
+                lambda exit_code, exit_status, current=process: self._install_finished(
+                    current, exit_code, exit_status
+                )
+            )
+            process.errorOccurred.connect(
+                lambda error, current=process: self._install_error(current, error)
+            )
+            self.refresh_rows()
+            step = (
+                len(self.install_queue_succeeded)
+                + len(self.install_queue_failed)
+                + 1
+            )
+            self.statusBar().showMessage(
+                f"{self.install_queue_label} ({step}/{self.install_queue_total}): "
+                f"{app_id} for {self.cpu_combo.currentText()}…"
+            )
+            process.setProgram(command[0])
+            process.setArguments(command[1:])
+            process.start()
+            return
+
+        self._finish_install_queue()
+
+    def _install_error(
+        self, process: QProcess, error: QProcess.ProcessError
+    ) -> None:
+        if process is not self.install_process:
+            return
+        if error == QProcess.ProcessError.FailedToStart:
+            self._install_finished(process, 127, QProcess.ExitStatus.CrashExit)
             return
         self.statusBar().showMessage("Could not start the release installer")
 
-    def _install_finished(self, exit_code: int, _exit_status: QProcess.ExitStatus) -> None:
+    def _install_finished(
+        self,
+        process: QProcess,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
+    ) -> None:
+        if process is not self.install_process:
+            return
         app_id = self.busy_app or "app"
         self.install_process = None
         self.busy_app = None
-        if exit_code == 0:
-            self._load_installed_state()
-            service_status = model.restart_services_for_install(app_id, self.manifest)
-            try:
-                created = self.sync_desktop_entries()
-            except (OSError, ValueError) as error:
-                self.statusBar().showMessage(
-                    f"Installed {app_id}; desktop entry update failed: {error}. {service_status}",
-                    10000,
-                )
-            else:
-                self.statusBar().showMessage(
-                    f"Installed {app_id}; added {len(created)} desktop entr{'y' if len(created) == 1 else 'ies'}. {service_status}",
-                    8000,
-                )
+        if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
+            self.install_queue_succeeded.append(app_id)
         else:
             # gh or the public release helper may write diagnostics. Keep UI
             # feedback concise and never echo arbitrary command output.
-            self.statusBar().showMessage(f"Install failed for {app_id} (exit code {exit_code})", 10000)
+            self.install_queue_failed.append(app_id)
+        process.deleteLater()
+        self._start_next_install()
+
+    def _finish_install_queue(self) -> None:
+        total = self.install_queue_total
+        succeeded = list(self.install_queue_succeeded)
+        failed = list(self.install_queue_failed)
+        self.install_queue = []
+        self.install_queue_label = ""
+        self.install_queue_total = 0
+        self.install_queue_succeeded = []
+        self.install_queue_failed = []
+
+        self._load_installed_state()
+        service_status = "No app services need restarting."
+        desktop_status = ""
+        if succeeded:
+            service_status = model.restart_services_for_installs(succeeded, self.manifest)
+            try:
+                created = self.sync_desktop_entries()
+            except (OSError, ValueError) as error:
+                desktop_status = f"Desktop entry update failed: {error}."
+            else:
+                label = "entry" if len(created) == 1 else "entries"
+                desktop_status = f"Added {len(created)} desktop {label}."
+
         self.refresh_rows()
+        if failed:
+            message = f"Installed {len(succeeded)} of {total} apps; failed: {', '.join(failed)}."
+        elif total == 1 and succeeded:
+            message = f"Installed {succeeded[0]}."
+        else:
+            message = f"Installed all {len(succeeded)} apps."
+        details = " ".join(part for part in (desktop_status, service_status) if part)
+        self.statusBar().showMessage(" ".join((message, details)).strip(), 15000)
 
     def sync_desktop_entries(self) -> list[Path]:
         installed = self.installed or model.read_installed_state(

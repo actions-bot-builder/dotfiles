@@ -17,7 +17,7 @@ import subprocess
 import stat
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
 
 
@@ -919,7 +919,26 @@ def restart_services_for_install(
     systemctl: str | None = None,
 ) -> str:
     """Restart active services for the installed app and its binary dependencies."""
-    ordered = install_order(identifier, manifest)
+    return restart_services_for_installs(
+        [identifier], manifest, runner=runner, systemctl=systemctl
+    )
+
+
+def restart_services_for_installs(
+    identifiers: Iterable[str],
+    manifest: Mapping[str, Any],
+    *,
+    runner: Any = subprocess.run,
+    systemctl: str | None = None,
+) -> str:
+    """Restart each active service affected by one or more installed apps once."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for identifier in identifiers:
+        for component_id in install_order(identifier, manifest):
+            if component_id not in seen:
+                seen.add(component_id)
+                ordered.append(component_id)
     units = [SERVICE_COMPONENTS[item] for item in ordered if item in SERVICE_COMPONENTS]
     if not units:
         return "No app services need restarting."

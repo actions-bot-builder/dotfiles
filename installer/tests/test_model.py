@@ -818,6 +818,26 @@ class SystemdDropinTests(unittest.TestCase):
             [call[-1] for call in calls if "restart" in call], ["watchlistd.service"]
         )
 
+    def test_bulk_install_restarts_shared_dependency_service_only_once(self) -> None:
+        manifest = manifest_fixture()
+        calls: list[list[str]] = []
+
+        def fake_runner(command: list[str], **_kwargs: object) -> SimpleNamespace:
+            calls.append(command)
+            active = "is-active" in command and command[-1] == "watchlistd.service"
+            return SimpleNamespace(returncode=0 if active or "daemon-reload" in command or "restart" in command else 3)
+
+        result = model.restart_services_for_installs(
+            ["mymedia", "watchlistd"],
+            manifest,
+            runner=fake_runner,
+            systemctl="/usr/bin/systemctl",
+        )
+        self.assertIn("watchlistd.service", result)
+        self.assertEqual(
+            [call[-1] for call in calls if "restart" in call], ["watchlistd.service"]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

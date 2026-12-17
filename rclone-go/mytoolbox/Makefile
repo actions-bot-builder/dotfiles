@@ -7,11 +7,11 @@ WATCHLISTD_DIR := ../../watchlistd
 BIN_NAME := mytoolbox
 INSTALL_DIR := $(HOME)/.local/bin
 BUILD_DIR := .
-RCLONE_GO_ROOT := $(abspath ..)
-GIT_COMMIT_BASE := $(shell git -C "$(RCLONE_GO_ROOT)" log -1 --format=%H -- . 2>/dev/null || echo "unknown")
-GIT_DIRTY := $(shell git -C "$(RCLONE_GO_ROOT)" diff --quiet HEAD -- . 2>/dev/null || echo "-dirty")
+# Keep the embedded commit aligned with versioncheck's app-specific API query.
+GIT_COMMIT_BASE := $(shell git -C "$(CURDIR)" log -1 --format=%H -- . 2>/dev/null || echo "unknown")
+GIT_DIRTY := $(shell git -C "$(CURDIR)" diff --quiet HEAD -- . 2>/dev/null || echo "-dirty")
 GIT_COMMIT := $(GIT_COMMIT_BASE)$(GIT_DIRTY)
-GIT_BRANCH := $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
+GIT_BRANCH := $(shell git -C "$(CURDIR)" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
 VERSION_PKG := github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/version
 VERSION_LDFLAGS := -X $(VERSION_PKG).GitCommit=$(GIT_COMMIT) -X $(VERSION_PKG).GitBranch=$(GIT_BRANCH)
 

@@ -17,8 +17,9 @@ import (
 
 const (
 	defaultGitHubRepoURL = "https://api.github.com/repos/actions-bot-builder/dotfiles"
-	// versionCheckPath scopes the commits query to this plugin's own history.
-	versionCheckPath    = "rclone-go"
+	// versionCheckPath keeps changes to sibling rclone-go apps from invalidating
+	// a MyToolbox build that still contains the latest MyToolbox source.
+	versionCheckPath    = "rclone-go/mytoolbox"
 	githubMediaTypeJSON = "application/vnd.github.v3+json"
 	unknownCommit       = "unknown"
 

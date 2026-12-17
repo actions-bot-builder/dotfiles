@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Callable
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QProcess, Qt
 from PySide6.QtNetwork import QNetworkReply
 from PySide6.QtWidgets import QApplication, QLabel
 
+from commonui_installer import model
 from commonui_installer.main import InstallerWindow, parse_args
 
 
@@ -126,6 +129,159 @@ class InstallerWindowStatusTests(unittest.TestCase):
                 window.refresh_rows()
                 self.assertFalse(window.table.cellWidget(row, 6).isEnabled())
                 self.assertEqual(window.table.item(row, 1).text(), "Unavailable")
+            finally:
+                window.close()
+
+    def test_bulk_buttons_select_only_missing_and_outdated_apps(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            "commonui_installer.main.shutil.which", return_value="/usr/bin/gh"
+        ):
+            root = Path(temporary)
+            data_home = root / "data"
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=data_home,
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                app_ids = [component["id"] for component in window.applications]
+                self.assertGreaterEqual(len(app_ids), 5)
+                selected_cpu = window.cpu_combo.currentText()
+                other_cpu = next(cpu for cpu in window.cpus if cpu != selected_cpu)
+                by_id = {component["id"]: component for component in window.applications}
+                installed = {
+                    app_ids[0]: {
+                        "version": by_id[app_ids[0]]["version"],
+                        "cpu": selected_cpu,
+                        "repo": window.repo,
+                    },
+                    app_ids[1]: {
+                        "version": "v0.0.0",
+                        "cpu": selected_cpu,
+                        "repo": window.repo,
+                    },
+                    app_ids[2]: {
+                        "version": by_id[app_ids[2]]["version"],
+                        "cpu": other_cpu,
+                        "repo": window.repo,
+                    },
+                    app_ids[3]: {
+                        "version": by_id[app_ids[3]]["version"],
+                        "cpu": selected_cpu,
+                        "repo": "another/repo",
+                    },
+                }
+                state_path = model.installed_state_path(data_home)
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                state_path.write_text(json.dumps(installed), encoding="utf-8")
+
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_cpus = {
+                    app_id: {selected_cpu} for app_id in app_ids
+                }
+                window.refresh_rows()
+
+                self.assertEqual(window._bulk_action_app_ids("install"), app_ids[4:])
+                self.assertEqual(window._bulk_action_app_ids("update"), app_ids[1:4])
+                self.assertTrue(window.install_all_button.isEnabled())
+                self.assertTrue(window.update_all_button.isEnabled())
+                self.assertIn("3 installed apps", window.update_all_button.toolTip())
+
+                window.available_release_cpus.pop(app_ids[1])
+                window.refresh_rows()
+                self.assertEqual(window._bulk_action_app_ids("update"), app_ids[2:4])
+            finally:
+                window.close()
+
+    def test_bulk_install_runs_serially_and_continues_after_an_app_fails(self) -> None:
+        class Signal:
+            def __init__(self) -> None:
+                self.callbacks: list[Callable[..., None]] = []
+
+            def connect(self, callback: Callable[..., None]) -> None:
+                self.callbacks.append(callback)
+
+            def emit(self, *args: object) -> None:
+                for callback in self.callbacks:
+                    callback(*args)
+
+        class FakeProcess:
+            started: list[tuple[str, ...]] = []
+            ExitStatus = QProcess.ExitStatus
+            ProcessError = QProcess.ProcessError
+
+            def __init__(self, _parent: object) -> None:
+                self.finished = Signal()
+                self.errorOccurred = Signal()
+                self.program = ""
+                self.arguments: list[str] = []
+
+            def setProgram(self, program: str) -> None:
+                self.program = program
+
+            def setArguments(self, arguments: list[str]) -> None:
+                self.arguments = arguments
+
+            def start(self) -> None:
+                self.started.append((self.program, *self.arguments))
+
+            def deleteLater(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            "commonui_installer.main.shutil.which", return_value="/usr/bin/gh"
+        ), patch("commonui_installer.main.QProcess", FakeProcess), patch(
+            "commonui_installer.main.model.ReleaseBackend"
+        ) as backend_type, patch(
+            "commonui_installer.main.model.restart_services_for_installs",
+            return_value="No app services need restarting.",
+        ) as restart_services:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                FakeProcess.started.clear()
+                selected_cpu = window.cpu_combo.currentText()
+                first, second = [component["id"] for component in window.applications[:2]]
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_cpus = {
+                    first: {selected_cpu},
+                    second: {selected_cpu},
+                }
+                backend_type.return_value.command.side_effect = lambda app_id, _cpu: [
+                    "python",
+                    app_id,
+                ]
+                with patch.object(window, "sync_desktop_entries", return_value=[]):
+                    window._start_install_queue([first, second], "Test install queue")
+                    self.assertEqual(FakeProcess.started, [("python", first)])
+                    self.assertFalse(window.install_all_button.isEnabled())
+
+                    window.install_process.finished.emit(
+                        0, QProcess.ExitStatus.NormalExit
+                    )
+                    self.assertEqual(
+                        FakeProcess.started,
+                        [("python", first), ("python", second)],
+                    )
+                    window.install_process.finished.emit(
+                        1, QProcess.ExitStatus.NormalExit
+                    )
+
+                self.assertIsNone(window.install_process)
+                self.assertEqual(window.install_queue, [])
+                self.assertIn("Installed 1 of 2 apps", window.statusBar().currentMessage())
+                self.assertIn(second, window.statusBar().currentMessage())
+                restart_services.assert_called_once_with([first], window.manifest)
             finally:
                 window.close()
 
