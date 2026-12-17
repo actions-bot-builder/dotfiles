@@ -21,10 +21,6 @@ class TagChipEditor;
 class UndoController;
 } // namespace CommonUi
 
-namespace DotfilesQt {
-class UpdateNotice;
-}
-
 struct Note {
     QString id;
     QString body;
@@ -50,7 +46,6 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
-    void resizeEvent(QResizeEvent *event) override;
 
 private slots:
     void refreshNotes();
@@ -119,7 +114,6 @@ private:
 
     QHash<QString, QTextDocument *> m_documents;
     CommonUi::UndoController *m_undoController = nullptr;
-    DotfilesQt::UpdateNotice *m_updateNotice = nullptr;
     QUndoStack *m_noteStack = nullptr;
 
     QLineEdit *m_search = nullptr;

@@ -10,6 +10,7 @@
 
 #include <common-qt/async_task.h>
 #include <common-qt/widgets.h>
+#include <dotfiles-qt/update_notice.h>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -112,6 +113,7 @@ MainWindow::MainWindow(const QString &initialDirectory, QWidget *parent)
       }
     }
   }
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("prompter"));
 }
 
 void MainWindow::buildUi() {

@@ -55,12 +55,6 @@ class NetworkImageCache;
 class EqualizerButton;
 class SettingsDialog;
 
-#ifdef MUSICPLAYER_DOTFILES_BUILD
-namespace DotfilesQt {
-class UpdateNotice;
-}
-#endif
-
 class PlaylistListDelegate : public QStyledItemDelegate {
   Q_OBJECT
 public:
@@ -379,9 +373,6 @@ private:
   QLabel *m_nowPlayingLabel = nullptr;
   QLabel *m_coverArtLabel = nullptr;
   CoverPreviewHelper *m_coverPreviewHelper = nullptr;
-#ifdef MUSICPLAYER_DOTFILES_BUILD
-  DotfilesQt::UpdateNotice *m_updateNotice = nullptr;
-#endif
   QString m_nowPlayingText;
   bool m_hasCoverArt = false;
 

@@ -39,13 +39,16 @@ if(STYLE_DEBUGGER_USE_INSTALLED_COMMONQT)
         CommonQt::Code
         CommonQt::UI
         CommonQt::Core)
+    set(STYLE_DEBUGGER_DOTFILES_LIBRARIES "")
 else()
     dotfiles_add_common_qt()
+    dotfiles_add_dotfiles_qt()
     set(STYLE_DEBUGGER_COMMON_QT_LIBRARIES
         common-qt-media
         common-qt-code
         common-qt-ui
         common-qt-core)
+    set(STYLE_DEBUGGER_DOTFILES_LIBRARIES dotfiles-qt)
 endif()
 
 set(SOURCES
@@ -100,7 +103,14 @@ target_link_libraries(style-debugger PRIVATE
     Qt6::Widgets
     Qt6::Network
     ${STYLE_DEBUGGER_COMMON_QT_LIBRARIES}
+    ${STYLE_DEBUGGER_DOTFILES_LIBRARIES}
 )
+if(NOT STYLE_DEBUGGER_USE_INSTALLED_COMMONQT)
+    target_compile_definitions(style-debugger PRIVATE
+        STYLE_DEBUGGER_DOTFILES_BUILD)
+    dotfiles_version_stamp(style-debugger RELEASE_COMPONENT style-debugger
+        SCOPES style-debugger COMMON_QT_GROUPS core ui code media)
+endif()
 
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)

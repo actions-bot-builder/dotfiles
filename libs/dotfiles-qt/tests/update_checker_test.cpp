@@ -1,12 +1,15 @@
 #include <dotfiles-qt/update_checker.h>
+#include <dotfiles-qt/update_notice.h>
 
 #include "mock_http_server.h"
 #include "test_environment.h"
 
+#include <QCoreApplication>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QWidget>
 #include <QtTest>
 
 namespace {
@@ -47,30 +50,52 @@ QByteArray compareResponse(const char *status) {
       QJsonDocument(payload).toJson(QJsonDocument::Compact));
 }
 
-QByteArray manifestResponse(const QString &component, const QString &version) {
+QJsonObject releaseManifest(const QString &component = QStringLiteral("demo-app"),
+                            const QString &version = QStringLiteral("v0.0.2"),
+                            const QString &tagFormat =
+                                QStringLiteral("{component}-v0.0.{sequence}")) {
   QJsonObject entry{{QStringLiteral("id"), component},
                     {QStringLiteral("release"), true},
                     {QStringLiteral("version"), version}};
-  QJsonObject manifest{{QStringLiteral("schema_version"), 1},
-                       {QStringLiteral("tag_format"),
-                        QStringLiteral("{component}-v0.0.{sequence}")},
-                       {QStringLiteral("components"), QJsonArray{entry}}};
+  return QJsonObject{
+      {QStringLiteral("schema_version"), 1},
+      {QStringLiteral("tag_format"), tagFormat},
+      {QStringLiteral("cpu_targets"),
+       QJsonObject{{QStringLiteral("native"), QJsonObject{}},
+                   {QStringLiteral("intel11"), QJsonObject{}}}},
+      {QStringLiteral("components"), QJsonArray{entry}}};
+}
+
+QByteArray manifestContentsBody(const QJsonObject &manifest) {
   const QByteArray encoded =
       QJsonDocument(manifest).toJson(QJsonDocument::Compact).toBase64();
   QJsonObject response{
       {QStringLiteral("encoding"), QStringLiteral("base64")},
       {QStringLiteral("content"), QString::fromLatin1(encoded)}};
-  return CommonQtTest::jsonResponse(
-      QJsonDocument(response).toJson(QJsonDocument::Compact));
+  return QJsonDocument(response).toJson(QJsonDocument::Compact);
+}
+
+QByteArray manifestContentsResponse(const QJsonObject &manifest) {
+  return CommonQtTest::jsonResponse(manifestContentsBody(manifest));
+}
+
+QByteArray manifestResponse(const QString &component, const QString &version) {
+  return manifestContentsResponse(releaseManifest(component, version));
+}
+
+QJsonObject publishedRelease(
+    const QString &tag,
+    const QJsonArray &assets = QJsonArray{
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-intel11")},
+                    {QStringLiteral("state"), QStringLiteral("uploaded")}}}) {
+  return QJsonObject{{QStringLiteral("tag_name"), tag},
+                     {QStringLiteral("draft"), false},
+                     {QStringLiteral("assets"), assets}};
 }
 
 QByteArray releaseResponse(const QString &tag) {
-  QJsonObject asset{{QStringLiteral("name"), QStringLiteral("demo-intel11")}};
-  QJsonObject release{{QStringLiteral("tag_name"), tag},
-                      {QStringLiteral("draft"), false},
-                      {QStringLiteral("assets"), QJsonArray{asset}}};
   return CommonQtTest::jsonResponse(
-      QJsonDocument(release).toJson(QJsonDocument::Compact));
+      QJsonDocument(publishedRelease(tag)).toJson(QJsonDocument::Compact));
 }
 
 /// What the real GitHub serves for a tree and a compare; the checker asks for
@@ -135,6 +160,15 @@ private slots:
   void releaseCheckUsesTheLatestPublishedComponentVersion();
   void aManifestVersionIsNotAvailableUntilItsReleaseIsPublished();
   void aCurrentReleaseDoesNotNeedAReleaseLookup();
+  void releaseManifestValidation_data();
+  void releaseManifestValidation();
+  void releasePublicationValidation_data();
+  void releasePublicationValidation();
+  void releaseTagFormatExpansion();
+  void newerLocalReleaseDoesNotLookUpLatestTag();
+  void updateNoticeAnchorsToHostOnResize();
+  void updateNoticeActivationDismissesRevision();
+  void attachToCreatesChildAndChecksOnLaunch();
 };
 
 void UpdateCheckerTest::aBuildThatMatchesOriginIsNotOutdated() {
@@ -432,6 +466,285 @@ void UpdateCheckerTest::aCurrentReleaseDoesNotNeedAReleaseLookup() {
   QVERIFY2(!result.outdated, qPrintable(result.notice));
   QCOMPARE(result.remoteRevision, QStringLiteral("v0.0.1"));
   QCOMPARE(server.receivedRequests.size(), 1);
+}
+
+void UpdateCheckerTest::releaseManifestValidation_data() {
+  QTest::addColumn<QString>("response");
+  QTest::addColumn<QString>("expectedNotice");
+
+  auto addRow = [](const char *name, const QByteArray &response,
+                   const char *expected) {
+    QTest::newRow(name) << QString::fromLatin1(response)
+                        << QString::fromLatin1(expected);
+  };
+  auto addManifestRow = [&](const char *name, const QJsonObject &manifest,
+                            const char *expected) {
+    addRow(name, manifestContentsBody(manifest), expected);
+  };
+
+  addRow("non-object-response", QByteArrayLiteral("[]"),
+         "invalid app release manifest");
+  addRow("wrong-encoding",
+         QJsonDocument(QJsonObject{
+                           {QStringLiteral("encoding"), QStringLiteral("utf-8")},
+                           {QStringLiteral("content"), QStringLiteral("e30=")}})
+             .toJson(QJsonDocument::Compact),
+         "invalid app release manifest");
+  addRow("content-not-string",
+         QJsonDocument(QJsonObject{
+                           {QStringLiteral("encoding"), QStringLiteral("base64")},
+                           {QStringLiteral("content"), 42}})
+             .toJson(QJsonDocument::Compact),
+         "invalid app release manifest");
+  addRow("decoded-not-json",
+         QJsonDocument(QJsonObject{
+                           {QStringLiteral("encoding"), QStringLiteral("base64")},
+                           {QStringLiteral("content"),
+                            QString::fromLatin1(
+                                QByteArrayLiteral("not json").toBase64())}})
+             .toJson(QJsonDocument::Compact),
+         "invalid app release manifest");
+
+  QJsonObject manifest = releaseManifest();
+  manifest.insert(QStringLiteral("schema_version"), 2);
+  addManifestRow("schema-version", manifest, "invalid app release manifest");
+
+  manifest = releaseManifest();
+  manifest.insert(QStringLiteral("components"), QStringLiteral("bad"));
+  addManifestRow("components-not-array", manifest,
+                 "invalid app release manifest");
+
+  addManifestRow("tag-missing-sequence",
+                 releaseManifest(QStringLiteral("demo-app"),
+                                 QStringLiteral("v0.0.2"),
+                                 QStringLiteral("{component}-{version}")),
+                 "invalid tag format");
+  addManifestRow("tag-unknown-placeholder",
+                 releaseManifest(QStringLiteral("demo-app"),
+                                 QStringLiteral("v0.0.2"),
+                                 QStringLiteral("{component}-{sequence}-{bogus}")),
+                 "invalid tag format");
+  addManifestRow("tag-invalid-braces",
+                 releaseManifest(QStringLiteral("demo-app"),
+                                 QStringLiteral("v0.0.2"),
+                                 QStringLiteral("{component}-{sequence")),
+                 "invalid tag format");
+  addManifestRow("missing-component",
+                 releaseManifest(QStringLiteral("other-app")),
+                 "no released version is listed");
+
+  manifest = releaseManifest();
+  QJsonObject entry = manifest.value(QStringLiteral("components"))
+                          .toArray()
+                          .at(0)
+                          .toObject();
+  entry.insert(QStringLiteral("release"), false);
+  manifest.insert(QStringLiteral("components"), QJsonArray{entry});
+  addManifestRow("release-disabled", manifest,
+                 "no released version is listed");
+
+  manifest = releaseManifest();
+  entry = manifest.value(QStringLiteral("components"))
+              .toArray()
+              .at(0)
+              .toObject();
+  entry.insert(QStringLiteral("version"), QStringLiteral("v0.0.02"));
+  manifest.insert(QStringLiteral("components"), QJsonArray{entry});
+  addManifestRow("invalid-version", manifest,
+                 "no released version is listed");
+}
+
+void UpdateCheckerTest::releaseManifestValidation() {
+  QFETCH(QString, response);
+  QFETCH(QString, expectedNotice);
+
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  server.responseHandler = [response](const MockHttpServer::Request &) {
+    return CommonQtTest::jsonResponse(response.toUtf8());
+  };
+
+  const DotfilesQt::VersionCheckResult result =
+      DotfilesQt::checkRemoteReleaseVersion(QStringLiteral("demo-app"),
+                                            QStringLiteral("v0.0.1"),
+                                            serverRoot(server), 2000);
+
+  QVERIFY2(!result.outdated, qPrintable(result.notice));
+  QVERIFY(result.releaseVersionCheck);
+  QVERIFY2(result.notice.contains(expectedNotice), qPrintable(result.notice));
+  QCOMPARE(server.receivedRequests.size(), 1);
+}
+
+void UpdateCheckerTest::releasePublicationValidation_data() {
+  QTest::addColumn<QString>("releaseJson");
+  QTest::addColumn<bool>("expectedOutdated");
+  QTest::addColumn<QString>("expectedNotice");
+
+  auto addRow = [](const char *name, const QJsonObject &release,
+                   bool outdated, const char *notice) {
+    QTest::newRow(name)
+        << QString::fromLatin1(
+               QJsonDocument(release).toJson(QJsonDocument::Compact))
+        << outdated << QString::fromLatin1(notice);
+  };
+  const QString tag = QStringLiteral("demo-app-v0.0.2");
+
+  addRow("published-uploaded", publishedRelease(tag), true, "is available");
+  addRow("published-no-state",
+         publishedRelease(tag, QJsonArray{QJsonObject{
+                                 {QStringLiteral("name"), QStringLiteral("demo")}}}),
+         true, "is available");
+  addRow("uploading-asset",
+         publishedRelease(
+             tag, QJsonArray{QJsonObject{
+                      {QStringLiteral("name"), QStringLiteral("demo")},
+                      {QStringLiteral("state"), QStringLiteral("uploading")}}}),
+         false, "not published");
+  addRow("empty-assets", publishedRelease(tag, QJsonArray{}), false,
+         "not published");
+  addRow("non-array-assets",
+         QJsonObject{{QStringLiteral("tag_name"), tag},
+                     {QStringLiteral("draft"), false},
+                     {QStringLiteral("assets"), QStringLiteral("bad")}},
+         false, "not published");
+  addRow("draft-release",
+         QJsonObject{{QStringLiteral("tag_name"), tag},
+                     {QStringLiteral("draft"), true},
+                     {QStringLiteral("assets"),
+                      QJsonArray{publishedRelease(tag)
+                                     .value(QStringLiteral("assets"))
+                                     .toArray()
+                                     .at(0)}}},
+         false, "not published");
+  addRow("tag-mismatch", publishedRelease(QStringLiteral("demo-app-v0.0.1")),
+         false, "not published");
+}
+
+void UpdateCheckerTest::releasePublicationValidation() {
+  QFETCH(QString, releaseJson);
+  QFETCH(bool, expectedOutdated);
+  QFETCH(QString, expectedNotice);
+
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  server.responseHandler = [releaseJson](const MockHttpServer::Request &request) {
+    if (request.path.endsWith(
+            QStringLiteral("/contents/release-components.json"))) {
+      return manifestResponse(QStringLiteral("demo-app"),
+                              QStringLiteral("v0.0.2"));
+    }
+    if (request.path.endsWith(
+            QStringLiteral("/releases/tags/demo-app-v0.0.2"))) {
+      return CommonQtTest::jsonResponse(releaseJson.toUtf8());
+    }
+    return CommonQtTest::httpResponse(404, "Not Found", "{}");
+  };
+
+  const DotfilesQt::VersionCheckResult result =
+      DotfilesQt::checkRemoteReleaseVersion(QStringLiteral("demo-app"),
+                                            QStringLiteral("v0.0.1"),
+                                            serverRoot(server), 2000);
+
+  QCOMPARE(result.outdated, expectedOutdated);
+  QVERIFY2(result.notice.contains(expectedNotice), qPrintable(result.notice));
+  QCOMPARE(server.receivedRequests.size(), 2);
+}
+
+void UpdateCheckerTest::releaseTagFormatExpansion() {
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  server.responseHandler = [](const MockHttpServer::Request &request) {
+    if (request.path.endsWith(
+            QStringLiteral("/contents/release-components.json"))) {
+      return manifestContentsResponse(releaseManifest(
+          QStringLiteral("demo-app"), QStringLiteral("v0.0.2"),
+          QStringLiteral("{component}-{version}-{sequence}")));
+    }
+    if (request.path.endsWith(
+            QStringLiteral("/releases/tags/demo-app-v0.0.2-2"))) {
+      return CommonQtTest::jsonResponse(
+          QJsonDocument(publishedRelease(
+                            QStringLiteral("demo-app-v0.0.2-2")))
+              .toJson(QJsonDocument::Compact));
+    }
+    return CommonQtTest::httpResponse(404, "Not Found", "{}");
+  };
+
+  const DotfilesQt::VersionCheckResult result =
+      DotfilesQt::checkRemoteReleaseVersion(QStringLiteral("demo-app"),
+                                            QStringLiteral("v0.0.1"),
+                                            serverRoot(server), 2000);
+
+  QVERIFY2(result.outdated, qPrintable(result.notice));
+  QCOMPARE(server.receivedRequests.size(), 2);
+  QVERIFY(server.receivedRequests.at(1).path.endsWith(
+      QStringLiteral("/releases/tags/demo-app-v0.0.2-2")));
+}
+
+void UpdateCheckerTest::newerLocalReleaseDoesNotLookUpLatestTag() {
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  server.responseHandler = [](const MockHttpServer::Request &) {
+    return manifestResponse(QStringLiteral("demo-app"),
+                            QStringLiteral("v0.0.2"));
+  };
+
+  const DotfilesQt::VersionCheckResult result =
+      DotfilesQt::checkRemoteReleaseVersion(QStringLiteral("demo-app"),
+                                            QStringLiteral("v0.0.3"),
+                                            serverRoot(server), 2000);
+
+  QVERIFY2(!result.outdated, qPrintable(result.notice));
+  QCOMPARE(result.notice, QStringLiteral("demo-app is current (latest v0.0.2)"));
+  QCOMPARE(server.receivedRequests.size(), 1);
+}
+
+void UpdateCheckerTest::updateNoticeAnchorsToHostOnResize() {
+  QWidget host;
+  host.resize(400, 300);
+  DotfilesQt::UpdateNotice notice(QStringLiteral("notice-anchor-test"), &host);
+  notice.setUpdateDetail(QStringLiteral("v0.0.1"), QStringLiteral("v0.0.2"),
+                         true);
+  host.show();
+  notice.show();
+  notice.anchorToHost();
+  QCoreApplication::processEvents();
+  QCOMPARE(notice.x(), host.width() - notice.width() - 18);
+  QCOMPARE(notice.y(), host.height() - notice.height() - 18);
+
+  host.resize(640, 480);
+  QCoreApplication::processEvents();
+  QCOMPARE(notice.x(), host.width() - notice.width() - 18);
+  QCOMPARE(notice.y(), host.height() - notice.height() - 18);
+  notice.hide();
+}
+
+void UpdateCheckerTest::updateNoticeActivationDismissesRevision() {
+  const QString appName = QStringLiteral("notice-activate-test");
+  QWidget host;
+  DotfilesQt::UpdateNotice notice(appName, &host);
+  notice.setUpdateDetail(QStringLiteral("v0.0.1"), QStringLiteral("v0.0.2"),
+                         true);
+  bool activated = false;
+  notice.setActivateHandler([&activated]() { activated = true; });
+  notice.show();
+  notice.click();
+  QVERIFY(activated);
+  QVERIFY(!notice.isVisible());
+  QCOMPARE(DotfilesQt::UpdateNotice::dismissedRevisionFor(appName),
+           QStringLiteral("v0.0.2"));
+}
+
+void UpdateCheckerTest::attachToCreatesChildAndChecksOnLaunch() {
+  QWidget host;
+  host.resize(320, 240);
+  DotfilesQt::UpdateNotice *notice =
+      DotfilesQt::UpdateNotice::attachTo(&host, QStringLiteral("notice-attach-test"));
+  QVERIFY(notice);
+  QCOMPARE(notice->parentWidget(), &host);
+  QVERIFY(!notice->isVisible());
+  QCoreApplication::processEvents();
+  QVERIFY(!notice->isVisible());
 }
 
 QTEST_MAIN(UpdateCheckerTest)

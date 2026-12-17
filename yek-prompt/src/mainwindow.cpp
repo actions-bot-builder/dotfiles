@@ -5,6 +5,7 @@
 #include "token_count.h"
 
 #include <common-qt/widgets.h>
+#include <dotfiles-qt/update_notice.h>
 #include <QSize>
 
 
@@ -181,8 +182,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
   updateTreePreview();
   updateGeneratedCommand();
   updateStatusBar();
-
-
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("yek-prompt"));
 }
 
 void MainWindow::resizeEvent(QResizeEvent *event) {

@@ -12,7 +12,6 @@ on:
       - "installer/**"
       - "everything-search/**"
       - "cliphist-gui/**"
-      - "style-debugger-rust/**"
       - "libs/**"
       - "rclone-go/omnitray-rclone-plugin/**"
       - "rclone-go/dolphin-omnitray-rclone-plugin/**"
@@ -41,7 +40,6 @@ on:
       - "installer/**"
       - "everything-search/**"
       - "cliphist-gui/**"
-      - "style-debugger-rust/**"
       - "libs/**"
       - "rclone-go/omnitray-rclone-plugin/**"
       - "rclone-go/dolphin-omnitray-rclone-plugin/**"
@@ -101,6 +99,9 @@ jobs:
       base: ${{ steps.plan.outputs.base }}
       components: ${{ steps.plan.outputs.components }}
       test_components: ${{ steps.plan.outputs.test_components }}
+      test_matrix: ${{ steps.plan.outputs.test_matrix }}
+      build_uses_go: ${{ steps.plan.outputs.build_uses_go }}
+      build_uses_rust: ${{ steps.plan.outputs.build_uses_rust }}
       versions: ${{ steps.plan.outputs.versions }}
       tags: ${{ steps.plan.outputs.tags }}
       cpus: ${{ steps.plan.outputs.cpus }}
@@ -126,9 +127,62 @@ jobs:
 
           plan = json.loads(Path(os.environ["plan_file"]).read_text())
           manifest = json.loads(Path("release-components.json").read_text())
+          by_id = {component["id"]: component for component in manifest["components"]}
+
+          def component_languages(component):
+              return set(component.get("compile_languages") or [component["language"]])
+
+          def test_shard(component):
+              identifier = component["id"]
+              if identifier in {"common-qt", "dotfiles-qt", "common-qt-qml", "style-debugger-py"}:
+                  return "cpp-libs"
+              if component["language"] == "cpp":
+                  return "cpp-apps"
+              if component["language"] == "rust":
+                  return "rust"
+              return "go-web"
+
+          build_languages = set()
+          for identifier in plan["build_components"]:
+              build_languages.update(component_languages(by_id[identifier]))
+
+          shard_order = ["cpp-libs", "cpp-apps", "rust", "go-web"]
+          shards = {name: [] for name in shard_order}
+          for identifier in plan["test_components"]:
+              component = by_id[identifier]
+              shards[test_shard(component)].append(identifier)
+
+          test_matrix = []
+          for name in shard_order:
+              identifiers = shards[name]
+              if not identifiers:
+                  continue
+              languages = set()
+              for identifier in identifiers:
+                  languages.update(component_languages(by_id[identifier]))
+              test_matrix.append({
+                  "name": name,
+                  "components": " ".join(identifiers),
+                  "uses_ccache": "true" if "cpp" in languages else "false",
+                  "uses_sccache": "true" if "rust" in languages else "false",
+                  "uses_go": "true" if "go" in languages else "false",
+              })
+          if not test_matrix:
+              # A skipped matrix job still needs a valid, non-empty matrix.
+              test_matrix = [{
+                  "name": "none",
+                  "components": "",
+                  "uses_ccache": "false",
+                  "uses_sccache": "false",
+                  "uses_go": "false",
+              }]
+
           print(f"base={os.environ['base_ref']}")
           print("components=" + json.dumps(plan["build_components"], separators=(",", ":")))
           print("test_components=" + json.dumps(plan["test_components"], separators=(",", ":")))
+          print("test_matrix=" + json.dumps(test_matrix, separators=(",", ":")))
+          print("build_uses_go=" + ("true" if "go" in build_languages else "false"))
+          print("build_uses_rust=" + ("true" if "rust" in build_languages else "false"))
           print("versions=" + json.dumps(plan["versions"], separators=(",", ":")))
           print("tags=" + json.dumps(plan["tags"], separators=(",", ":")))
           cpus = [name for name in manifest["cpu_targets"] if name != "native"]
@@ -150,10 +204,11 @@ jobs:
     steps:
       - name: Install app build toolchains and system libraries
         run: |
+          sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --noconfirm --needed \
             ca-certificates git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers \
-            mold ccache sqlite luajit rubberband libzip taglib \
+            mold ccache sccache sqlite luajit rubberband libzip taglib \
             mpv qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami libplasma \
             syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin \
             alsa-lib libpulse gtk4 webkitgtk-6.0 libxkbcommon dbus glib2 xorg-server-xvfb chromium \
@@ -187,10 +242,54 @@ jobs:
           key: ccache-release-${{ matrix.cpu }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ccache-release-${{ matrix.cpu }}-${{ runner.os }}-
+      - name: Restore Go module cache
+        if: needs.plan.outputs.build_uses_go == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/go-mod
+          key: go-mod-${{ runner.os }}-${{ hashFiles('**/go.sum', '**/go.mod') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+      - name: Restore Go build cache
+        if: needs.plan.outputs.build_uses_go == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/go-build
+          key: go-build-release-${{ matrix.cpu }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-release-${{ matrix.cpu }}-${{ runner.os }}-
+      - name: Restore Cargo registry cache
+        if: needs.plan.outputs.build_uses_rust == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/cargo/registry
+            .cache/cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+      - name: Restore Rust compiler cache
+        if: needs.plan.outputs.build_uses_rust == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/sccache
+          key: sccache-release-${{ matrix.cpu }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            sccache-release-${{ matrix.cpu }}-${{ runner.os }}-
+      - name: Restore cargo-about
+        if: contains(needs.plan.outputs.components, 'everything-search-gui') || contains(needs.plan.outputs.components, 'style-debugger-rust') || contains(needs.plan.outputs.components, 'style-debugger-rust-slint') || contains(needs.plan.outputs.components, 'watchers')
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/cargo-about
+          key: cargo-about-0.9.3-${{ runner.os }}
       - name: Install cargo-about for Rust dependency notices
         if: contains(needs.plan.outputs.components, 'everything-search-gui') || contains(needs.plan.outputs.components, 'style-debugger-rust') || contains(needs.plan.outputs.components, 'style-debugger-rust-slint') || contains(needs.plan.outputs.components, 'watchers')
+        env:
+          CARGO_HOME: ${{ github.workspace }}/.cache/cargo
         run: |
-          cargo install cargo-about --version 0.9.3 --locked --features cli --root "$RUNNER_TEMP/cargo-about"
+          if [ ! -x "$RUNNER_TEMP/cargo-about/bin/cargo-about" ]; then
+            cargo install cargo-about --version 0.9.3 --locked --features cli --root "$RUNNER_TEMP/cargo-about"
+          fi
           echo "$RUNNER_TEMP/cargo-about/bin" >> "$GITHUB_PATH"
       - name: Build selected apps for ${{ matrix.cpu }}
         env:
@@ -198,16 +297,30 @@ jobs:
           CPU: ${{ matrix.cpu }}
           CI: "true"
           RAM_BUILD: "0"
-          BUILD_JOBS: "2"
-          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+          # Leave BUILD_JOBS/CMAKE_BUILD_PARALLEL_LEVEL to scripts/build-memory-budget.sh
+          # through make/ram-build.mk: 4 jobs on a 16 GiB/4 vCPU runner, 2 on 8 GiB/2 vCPU.
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
           CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-          CCACHE_MAXSIZE: 2G
+          # GitHub's repository cache limit is 10 GB. Three build CPU targets
+          # plus three C++ test shards cap ccache at 6 x 512 MiB; Rust sccache
+          # adds at most 5 x 512 MiB, leaving room for Go and Cargo caches.
+          CCACHE_MAXSIZE: "512M"
           CCACHE_COMPRESS: "1"
           CCACHE_COMPRESSLEVEL: "6"
+          GOCACHE: ${{ github.workspace }}/.cache/go-build
+          GOMODCACHE: ${{ github.workspace }}/.cache/go-mod
+          CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+          CARGO_INCREMENTAL: "0"
+          SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
+          SCCACHE_CACHE_SIZE: "512M"
           APP_ARTIFACTS_ROOT: ${{ runner.temp }}/dotfiles-app-artifacts
         run: make release-build BASE="$BASE" CPU="$CPU"
+      - name: Show ccache statistics
+        if: always()
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+        run: ccache -s
       - uses: actions/upload-artifact@v7
         with:
           name: app-binaries-${{ matrix.cpu }}
@@ -223,6 +336,10 @@ jobs:
           needs.plan.outputs.test_components != '[]' }}
     runs-on: ubuntu-latest
     container: ghcr.io/archlinux/archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.test_matrix) }}
     env:
       # Some job containers mount /dev/shm with noexec; tests launch mock
       # helpers from their temporary directories, so keep those files on /tmp.
@@ -230,13 +347,14 @@ jobs:
     steps:
       - name: Install app test toolchains and system libraries
         run: |
+          sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm archlinux-keyring
           # QtQuick.Pdf is supplied by qt6-webengine for FilePreviewPane.qml.
           pacman -Syu --noconfirm --needed \
             ca-certificates git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers \
-            mold ccache sqlite luajit rubberband libzip taglib \
+            mold ccache sccache sqlite luajit rubberband libzip taglib \
             mpv qt6-base qt6-tools qt6-declarative qt6-multimedia qt6-webengine kirigami libplasma \
             plasma-workspace plasma5support syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin \
             alsa-lib libpulse gtk4 webkitgtk-6.0 libxkbcommon dbus glib2 xorg-server-xvfb chromium \
@@ -265,29 +383,81 @@ jobs:
             git cat-file -e "$BASE^{commit}"
           fi
       - name: Restore native compiler cache
+        if: matrix.uses_ccache == 'true'
         uses: actions/cache@v4
         with:
           path: .cache/ccache
-          key: ccache-release-native-${{ runner.os }}-${{ github.sha }}
+          key: ccache-release-native-${{ matrix.name }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            ccache-release-native-${{ runner.os }}-
+            ccache-release-native-${{ matrix.name }}-${{ runner.os }}-
+            ccache-release-native-
+      - name: Restore Go module cache
+        if: matrix.uses_go == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/go-mod
+          key: go-mod-${{ runner.os }}-${{ hashFiles('**/go.sum', '**/go.mod') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+      - name: Restore Go build cache
+        if: matrix.uses_go == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/go-build
+          key: go-build-test-${{ matrix.name }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-test-${{ matrix.name }}-${{ runner.os }}-
+            go-build-test-
+      - name: Restore Cargo registry cache
+        if: matrix.uses_sccache == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/cargo/registry
+            .cache/cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+      - name: Restore Rust compiler cache
+        if: matrix.uses_sccache == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/sccache
+          key: sccache-release-native-${{ matrix.name }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            sccache-release-native-${{ matrix.name }}-${{ runner.os }}-
+            sccache-release-native-
       - name: Test selected apps on the runner CPU
         env:
           BASE: ${{ needs.plan.outputs.base }}
+          COMPONENTS: ${{ matrix.components }}
           TMPDIR: ${{ runner.temp }}/dotfiles-snapshot-tmp
           CI: "true"
           RAM_BUILD: "0"
-          BUILD_JOBS: "2"
-          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+          # Leave BUILD_JOBS/CMAKE_BUILD_PARALLEL_LEVEL to scripts/build-memory-budget.sh
+          # through make/ram-build.mk: 4 jobs on a 16 GiB/4 vCPU runner, 2 on 8 GiB/2 vCPU.
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
           CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-          CCACHE_MAXSIZE: 2G
+          CCACHE_MAXSIZE: "512M"
           CCACHE_COMPRESS: "1"
           CCACHE_COMPRESSLEVEL: "6"
+          GOCACHE: ${{ github.workspace }}/.cache/go-build
+          GOMODCACHE: ${{ github.workspace }}/.cache/go-mod
+          CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+          CARGO_INCREMENTAL: "0"
+          SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
+          SCCACHE_CACHE_SIZE: "512M"
         run: |
           mkdir -p "$TMPDIR"
-          make release-test BASE="$BASE" CPU=native
+          for component in $COMPONENTS; do
+            python3 scripts/app_build.py test --app "$component" --cpu native
+          done
+      - name: Show ccache statistics
+        if: ${{ always() && matrix.uses_ccache == 'true' }}
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+        run: ccache -s
 
       - name: Collect snapshot failures
         if: always()
@@ -310,7 +480,7 @@ jobs:
         if: ${{ always() && steps.snapshot_artifacts.outputs.found == 'true' }}
         uses: actions/upload-artifact@v7
         with:
-          name: snapshot-failure-images-${{ github.run_id }}
+          name: snapshot-failure-images-${{ github.run_id }}-${{ matrix.name }}
           path: .snapshot-failures/
           if-no-files-found: error
           retention-days: 7

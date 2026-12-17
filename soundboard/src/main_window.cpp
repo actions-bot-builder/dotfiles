@@ -8,6 +8,7 @@
 #include <common-qt/ui.h>
 
 #include <common-qt/widgets.h>
+#include <dotfiles-qt/update_notice.h>
 #include <QAudioOutput>
 #include <QMediaPlayer>
 
@@ -40,6 +41,7 @@ MainWindow::MainWindow(bool startServices, QString configPath, QWidget *parent)
   applyConfig();
   loading_ = false;
   populateTable();
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("soundboard"));
 
   if (!servicesEnabled_) {
     routingBanner_->hide();

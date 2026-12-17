@@ -10,6 +10,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Test)
 find_package(KF6SyntaxHighlighting CONFIG REQUIRED)
 
 dotfiles_add_common_qt()
+dotfiles_add_dotfiles_qt()
 
 set(SOURCES
     src/main.cpp
@@ -26,7 +27,7 @@ set(SOURCES
 add_executable(yek-prompt ${SOURCES})
 # Embedded app icon: the window icon and the .desktop entry's Icon= share it.
 target_sources(yek-prompt PRIVATE resources.qrc)
-dotfiles_version_stamp(yek-prompt SCOPES yek-prompt
+dotfiles_version_stamp(yek-prompt RELEASE_COMPONENT yek-prompt SCOPES yek-prompt
     COMMON_QT_GROUPS core ui code)
 
 target_include_directories(yek-prompt PRIVATE src)
@@ -43,6 +44,7 @@ target_link_libraries(yek-prompt PRIVATE
     common-qt-code
     common-qt-ui
     common-qt-core
+    dotfiles-qt
 )
 
 install(TARGETS yek-prompt DESTINATION bin)

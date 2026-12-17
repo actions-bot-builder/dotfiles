@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import tempfile
@@ -510,6 +511,245 @@ class InstallerWindowStatusTests(unittest.TestCase):
                     window.table.item(window.table.currentRow(), 0).data(Qt.ItemDataRole.UserRole),
                     "mymedia",
                 )
+            finally:
+                window.close()
+
+    def test_manifest_refresh_decodes_and_caches_the_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = {
+                "schema_version": 1,
+                "tag_format": "{component}-v0.0.{sequence}",
+                "cpu_targets": {"native": {}, "intel13": {}, "amd5700u": {}},
+                "components": [
+                    {
+                        "id": "sample-app",
+                        "name": "Sample App",
+                        "version": "v0.0.4",
+                        "release": True,
+                        "install": "binary",
+                        "artifact": "{app}/sample-app",
+                    }
+                ],
+            }
+            encoded = json.dumps(
+                {
+                    "encoding": "base64",
+                    "content": base64.b64encode(json.dumps(manifest).encode()).decode(),
+                }
+            ).encode()
+
+            class Reply:
+                def attribute(self, _attribute: object) -> int:
+                    return 200
+
+                def error(self) -> QNetworkReply.NetworkError:
+                    return QNetworkReply.NetworkError.NoError
+
+                def readAll(self) -> bytes:
+                    return encoded
+
+                def deleteLater(self) -> None:
+                    pass
+
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                with patch.object(window, "_check_latest_release_assets") as check_assets:
+                    window.release_checking = True
+                    window._latest_manifest_finished(Reply())  # noqa: SLF001
+                check_assets.assert_called_once_with()
+                self.assertTrue(window.release_verified)
+                self.assertFalse(window.release_assets_verified)
+                self.assertEqual(window.release_check_error, "")
+                self.assertEqual([item["id"] for item in window.applications], ["sample-app"])
+                self.assertEqual(window.cpu_combo.count(), 2)
+                self.assertEqual(window.cpu_combo.itemText(0), "intel13")
+                self.assertEqual(
+                    json.loads(window.manifest_path.read_text(encoding="utf-8"))["components"][0][
+                        "version"
+                    ],
+                    "v0.0.4",
+                )
+            finally:
+                window.close()
+
+    def test_network_errors_invalidate_releases_and_refresh_actions(self) -> None:
+        class Reply:
+            def __init__(self, *, status: int = 200, body: bytes = b"[]") -> None:
+                self.status = status
+                self.body = body
+
+            def attribute(self, _attribute: object) -> int:
+                return self.status
+
+            def error(self) -> QNetworkReply.NetworkError:
+                return QNetworkReply.NetworkError.NoError
+
+            def readAll(self) -> bytes:
+                return self.body
+
+            def rawHeader(self, _header: str) -> bytes:
+                return b""
+
+            def deleteLater(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                window.release_checking = True
+                window._latest_manifest_finished(Reply(status=500))  # noqa: SLF001
+                self.assertFalse(window.release_verified)
+                self.assertFalse(window.release_assets_verified)
+                self.assertIn("latest release manifest", window.release_check_error)
+                self.assertIn("Could not verify", window.statusBar().currentMessage())
+
+                window.release_checking = True
+                window._latest_manifest_finished(Reply(body=b"not-json"))  # noqa: SLF001
+                self.assertFalse(window.release_verified)
+                self.assertIn("latest release manifest", window.release_check_error)
+
+                window.release_checking = True
+                window._latest_release_assets_finished(Reply(body=b"not-json"))  # noqa: SLF001
+                self.assertFalse(window.release_assets_verified)
+                self.assertIn("invalid published release page", window.release_check_error)
+
+                window.release_checking = True
+                window._latest_release_assets_finished(Reply(body=b"{}"))  # noqa: SLF001
+                self.assertFalse(window.release_assets_verified)
+                self.assertIn("invalid published release page", window.release_check_error)
+            finally:
+                window.close()
+
+    def test_release_asset_pagination_combines_pages_and_rejects_repeats(self) -> None:
+        class Reply:
+            def __init__(self, page: list[dict], link: str = "") -> None:
+                self.page = page
+                self.link = link
+
+            def attribute(self, _attribute: object) -> int:
+                return 200
+
+            def error(self) -> QNetworkReply.NetworkError:
+                return QNetworkReply.NetworkError.NoError
+
+            def readAll(self) -> bytes:
+                return json.dumps(self.page).encode()
+
+            def rawHeader(self, header: str) -> bytes:
+                return self.link.encode() if header == "Link" else b""
+
+            def deleteLater(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = {
+                "schema_version": 1,
+                "tag_format": "{component}-v0.0.{sequence}",
+                "cpu_targets": {"native": {}, "intel13": {}},
+                "components": [
+                    {
+                        "id": "sample-app",
+                        "version": "v0.0.4",
+                        "release": True,
+                        "install": "binary",
+                        "artifact": "{app}/sample-app",
+                    }
+                ],
+            }
+            manifest_path = root / "release-components.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                manifest_path=manifest_path,
+                check_remote=False,
+            )
+            try:
+                initial_url = model.github_releases_url(window.repo)
+                next_url = "https://api.github.com/repos/actions-bot-builder/dotfiles/releases?page=2"
+                release = {
+                    "tag_name": "sample-app-v0.0.4",
+                    "draft": False,
+                    "assets": [
+                        {"name": "sample-app-intel13-sample-app", "state": "uploaded"}
+                    ],
+                }
+                window.release_pages = []
+                window.release_page_urls = {initial_url}
+                window.release_checking = True
+                captured: list[str] = []
+                with patch.object(
+                    window, "_request_release_page", side_effect=captured.append
+                ):
+                    window._latest_release_assets_finished(  # noqa: SLF001
+                        Reply([release], f'<{next_url}>; rel="next"')
+                    )
+                    self.assertEqual(captured, [next_url])
+                    self.assertTrue(window.release_checking)
+                    self.assertFalse(window.release_assets_verified)
+
+                    window._latest_release_assets_finished(Reply([]))  # noqa: SLF001
+                self.assertFalse(window.release_checking)
+                self.assertTrue(window.release_assets_verified)
+                self.assertEqual(window.release_check_error, "")
+                self.assertEqual(
+                    window.available_release_cpus, {"sample-app": {"intel13"}}
+                )
+
+                window.release_page_urls = {initial_url, next_url}
+                window.release_checking = True
+                window._latest_release_assets_finished(  # noqa: SLF001
+                    Reply([], f'<{next_url}>; rel="next"')
+                )
+                self.assertFalse(window.release_checking)
+                self.assertFalse(window.release_assets_verified)
+                self.assertIn("repeated release page", window.release_check_error)
+            finally:
+                window.close()
+
+    def test_corrupt_installed_state_blocks_install_actions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data_home = root / "data"
+            state_path = model.installed_state_path(data_home)
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text("{not json", encoding="utf-8")
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=data_home,
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                self.assertIn("unreadable or invalid", window.state_error)
+                window.release_verified = True
+                window.release_assets_verified = True
+                selected_cpu = window.cpu_combo.currentText()
+                window.available_release_cpus = {
+                    component["id"]: {selected_cpu} for component in window.applications
+                }
+                window.refresh_rows()
+                self.assertIn("Install state", window.statusBar().currentMessage())
+                for row in range(window.table.rowCount()):
+                    self.assertFalse(window.table.cellWidget(row, 6).isEnabled())
             finally:
                 window.close()
 

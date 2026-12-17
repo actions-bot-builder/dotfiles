@@ -48,8 +48,6 @@ MainWindow::MainWindow(const QString &initialTab, const QString &initialAddImdb,
     m_watchlistWidget->initialize();
     m_watchlistWidget->focusSearch();
   }
-
-  QTimer::singleShot(0, this, &MainWindow::startUpdateCheck);
 }
 
 MainWindow::~MainWindow() {
@@ -188,7 +186,7 @@ void MainWindow::setupUi() {
   CommonUi::setInstanceRadius(footer, 0);
   rootLayout->addWidget(footer);
 
-  m_updateNotice = new DotfilesQt::UpdateNotice(QStringLiteral("mymedia"), this);
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("mymedia"));
 
   auto *shortcuts = new CommonUi::ShortcutMap(this);
   shortcuts->add(
@@ -238,17 +236,6 @@ void MainWindow::setupUi() {
       QKeySequence("F1"),
       [this, shortcuts]() { shortcuts->showHelpDialog(this, "MyMedia Shortcuts"); },
       "Keyboard shortcuts");
-}
-
-void MainWindow::resizeEvent(QResizeEvent *event) {
-  QWidget::resizeEvent(event);
-  if (m_updateNotice && m_updateNotice->isVisible()) {
-    m_updateNotice->anchorToHost();
-  }
-}
-
-void MainWindow::startUpdateCheck() {
-  m_updateNotice->checkForUpdates();
 }
 
 void MainWindow::activateExisting(const QString &command) {

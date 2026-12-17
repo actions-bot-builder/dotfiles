@@ -11,6 +11,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Test)
 find_package(KF6SyntaxHighlighting CONFIG REQUIRED)
 
 dotfiles_add_common_qt()
+dotfiles_add_dotfiles_qt()
 dotfiles_load_app_sources(gitgui GITGUI)
 
 set(GITGUI_QUERY_SOURCES
@@ -38,6 +39,7 @@ target_link_libraries(gitgui-core PUBLIC
     common-qt-code
     common-qt-ui
     common-qt-core
+    dotfiles-qt
     gitgui-query-core
 )
 dotfiles_default_options(gitgui-core)
@@ -45,7 +47,7 @@ dotfiles_default_options(gitgui-core)
 add_executable(gitgui ${GITGUI_MAIN})
 # Embedded app icon: the window icon and the .desktop entry's Icon= share it.
 target_sources(gitgui PRIVATE resources.qrc)
-dotfiles_version_stamp(gitgui SCOPES gitgui
+dotfiles_version_stamp(gitgui RELEASE_COMPONENT gitgui SCOPES gitgui
     COMMON_QT_GROUPS core ui code)
 dotfiles_default_options(gitgui)
 dotfiles_optional_lto(gitgui)

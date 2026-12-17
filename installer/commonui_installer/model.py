@@ -18,6 +18,7 @@ import subprocess
 import stat
 import sys
 import tempfile
+from string import Formatter
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
@@ -346,10 +347,28 @@ def load_manifest(path: Path) -> dict[str, Any]:
 def validate_manifest_shape(manifest: Any) -> dict[str, Any]:
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         raise ValueError("release manifest has an unsupported schema")
-    if not isinstance(manifest.get("components"), list) or not isinstance(manifest.get("cpu_targets"), dict):
+    if (
+        not isinstance(manifest.get("components"), list)
+        or not manifest["components"]
+        or not isinstance(manifest.get("cpu_targets"), dict)
+        or not manifest["cpu_targets"]
+    ):
         raise ValueError("release manifest must contain components and cpu_targets")
-    if not isinstance(manifest.get("tag_format"), str):
+    tag_format = manifest.get("tag_format")
+    if not isinstance(tag_format, str):
         raise ValueError("release manifest must contain a tag format")
+    try:
+        tag_fields = {
+            field_name
+            for _, field_name, _, _ in Formatter().parse(tag_format)
+            if field_name is not None
+        }
+    except ValueError as error:
+        raise ValueError("release manifest tag_format has invalid braces") from error
+    if not {"component", "sequence"} <= tag_fields:
+        raise ValueError("release manifest tag_format must include {component} and {sequence}")
+    if tag_fields - {"component", "version", "sequence"}:
+        raise ValueError("release manifest tag_format has unsupported placeholders")
     ids: set[str] = set()
     for component in manifest["components"]:
         if not isinstance(component, dict):
@@ -363,6 +382,8 @@ def validate_manifest_shape(manifest: Any) -> dict[str, Any]:
         version = component.get("version")
         if not isinstance(version, str) or not re.fullmatch(r"v0\.0\.(0|[1-9][0-9]*)", version):
             raise ValueError(f"release manifest has an invalid version for {identifier}")
+        if "release" in component and not isinstance(component["release"], bool):
+            raise ValueError(f"release manifest has invalid release metadata for {identifier}")
     return manifest
 
 
@@ -394,14 +415,18 @@ def github_next_page_url(link_header: str) -> str | None:
         if start >= 0 and end > start + 1:
             candidate = entry[start + 1 : end]
             parsed = urlsplit(candidate)
+            path_match = re.fullmatch(
+                r"/repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/releases",
+                parsed.path,
+            )
             if (
                 parsed.scheme == "https"
                 and parsed.hostname == "api.github.com"
                 and parsed.username is None
                 and parsed.password is None
                 and parsed.port is None
-                and parsed.path.startswith("/repos/")
-                and parsed.path.endswith("/releases")
+                and path_match is not None
+                and not any(part in {".", ".."} for part in path_match.groups())
                 and not parsed.fragment
             ):
                 return candidate
@@ -435,7 +460,7 @@ def release_tag(component: Mapping[str, Any], manifest: Mapping[str, Any]) -> st
             version=version,
             sequence=version.removeprefix("v0.0."),
         )
-    except (KeyError, ValueError) as error:
+    except (IndexError, KeyError, ValueError, AttributeError) as error:
         raise ValueError("release manifest has an invalid tag format") from error
 
 
@@ -447,7 +472,10 @@ def expected_release_assets(component: Mapping[str, Any], cpu: str) -> set[str]:
         for value in artifact_values
         if isinstance(value, str) and value
     }
-    for asset in component.get("runtime_assets", []):
+    runtime_assets = component.get("runtime_assets", [])
+    if not isinstance(runtime_assets, list):
+        raise ValueError(f"release manifest has invalid runtime assets for {identifier}")
+    for asset in runtime_assets:
         if not isinstance(asset, dict):
             continue
         if asset.get("archive"):
@@ -551,7 +579,7 @@ def decode_github_release_test_statuses(
             or url.password is not None
             or url.port is not None
             or not url.path.startswith(expected_path_prefix)
-            or not url.path[len(expected_path_prefix) :].isdigit()
+            or re.fullmatch(r"[0-9]+", url.path[len(expected_path_prefix) :]) is None
             or url.query
             or url.fragment
         ):

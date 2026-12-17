@@ -10,6 +10,7 @@
 #include "cliplistmodel.h"
 #include <common-qt/syntax_highlighter.h>
 #include <common-qt/widgets.h>
+#include <dotfiles-qt/update_notice.h>
 #include <QJsonDocument>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
@@ -366,6 +367,7 @@ ClipHistBrowser::ClipHistBrowser(QWidget *parent)
     m_undoController->registerStack(QStringLiteral("clip-pins"), &m_undoStack);
 
     setupUi();
+    DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("cliphist-gui"));
 
     // Center the window on the current screen
     if (QScreen *screen = QGuiApplication::screenAt(QCursor::pos())) {

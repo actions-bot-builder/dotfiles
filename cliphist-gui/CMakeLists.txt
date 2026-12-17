@@ -11,6 +11,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Test)
 find_package(KF6SyntaxHighlighting CONFIG REQUIRED)
 
 dotfiles_add_common_qt()
+dotfiles_add_dotfiles_qt()
 dotfiles_load_app_sources(cliphist-gui CLIPHIST_GUI)
 
 add_library(cliphist-gui-core STATIC ${CLIPHIST_GUI_CORE_SOURCES})
@@ -24,6 +25,7 @@ target_link_libraries(cliphist-gui-core PUBLIC
     common-qt-code
     common-qt-ui
     common-qt-core
+    dotfiles-qt
 )
 dotfiles_default_options(cliphist-gui-core)
 dotfiles_allow_sfinae_incomplete(cliphist-gui-core)
@@ -31,7 +33,7 @@ dotfiles_allow_sfinae_incomplete(cliphist-gui-core)
 add_executable(cliphist-gui ${CLIPHIST_GUI_MAIN})
 # Embedded app icon: the window icon and the .desktop entry's Icon= share it.
 target_sources(cliphist-gui PRIVATE resources.qrc)
-dotfiles_version_stamp(cliphist-gui SCOPES cliphist-gui
+dotfiles_version_stamp(cliphist-gui RELEASE_COMPONENT cliphist-gui SCOPES cliphist-gui
     COMMON_QT_GROUPS core ui code)
 dotfiles_default_options(cliphist-gui)
 dotfiles_allow_sfinae_incomplete(cliphist-gui)

@@ -14,10 +14,6 @@
 
 #include <QWidget>
 
-namespace DotfilesQt {
-class UpdateNotice;
-}
-
 class TorrentStreamManager;
 
 class MainWindow : public QWidget {
@@ -50,12 +46,8 @@ private slots:
                         const QString &resumeFileName = QString(),
                         double resumePositionSeconds = 0);
 
-protected:
-  void resizeEvent(QResizeEvent *event) override;
-
 private:
   void setupUi();
-  void startUpdateCheck();
   void applyTorrentOptions();
   /// Resumes a known torrent file; the torrent window opens instead when impossible.
   void resumeTorrentStream(const QString &title, const QString &itemID,
@@ -75,7 +67,6 @@ private:
   TorrentStreamManager *m_torrentMgr = nullptr;
 
   CommonUi::TabWidget *m_tabs = nullptr;
-  DotfilesQt::UpdateNotice *m_updateNotice = nullptr;
   WatchlistWidget *m_watchlistWidget = nullptr;
   BookmarkService *m_bookmarkService = nullptr;
   MpvBrowserWidget *m_mpvWidget = nullptr;

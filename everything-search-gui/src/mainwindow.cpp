@@ -8,6 +8,7 @@
 #include <common-qt/in_app_toast.h>
 #include <common-qt/issue_log.h>
 #include <common-qt/issues_dialog.h>
+#include <dotfiles-qt/update_notice.h>
 
 #include <QFutureWatcher>
 #include <QDesktopServices>
@@ -44,6 +45,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
   checkSystemWarnings();
   triggerSearch();
+  DotfilesQt::UpdateNotice::attachTo(this,
+                                     QStringLiteral("everything-search-gui"));
 }
 
 namespace {

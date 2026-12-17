@@ -12,6 +12,7 @@ pkg_check_modules(RUBBERBAND REQUIRED rubberband)
 pkg_check_modules(LIBZIP REQUIRED libzip)
 
 dotfiles_add_common_qt()
+dotfiles_add_dotfiles_qt()
 if(NOT TARGET common-qt-media-tags)
     message(FATAL_ERROR "Audio Editor requires common-qt's TagLib-backed MediaTags target")
 endif()
@@ -85,6 +86,7 @@ target_link_libraries(audioeditor-core PUBLIC
     common-qt-media-tags
     common-qt-ui
     common-qt-core
+    dotfiles-qt
     ${RUBBERBAND_LIBRARIES}
     ${LIBZIP_LIBRARIES}
 )
@@ -92,7 +94,8 @@ dotfiles_default_options(audioeditor-core)
 dotfiles_release_optimization(audioeditor-core -O2)
 
 add_executable(audioeditor src/main.cpp resources.qrc)
-dotfiles_version_stamp(audioeditor SCOPES audio-editor COMMON_QT_GROUPS core ui media)
+dotfiles_version_stamp(audioeditor RELEASE_COMPONENT audio-editor SCOPES audio-editor
+    COMMON_QT_GROUPS core ui media)
 dotfiles_default_options(audioeditor)
 dotfiles_release_optimization(audioeditor -O2)
 dotfiles_optional_lto(audioeditor)

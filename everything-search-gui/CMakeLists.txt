@@ -11,6 +11,7 @@ find_package(KF6SyntaxHighlighting CONFIG REQUIRED)
 find_package(SQLite3 REQUIRED)
 
 dotfiles_add_common_qt()
+dotfiles_add_dotfiles_qt()
 
 set(RUST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../everything-search")
 set(CARGO_TARGET_TRIPLE "x86_64-unknown-linux-gnu")
@@ -91,6 +92,7 @@ target_link_libraries(everything-search-gui-core PUBLIC
     common-qt-code
     common-qt-ui
     common-qt-core
+    dotfiles-qt
     everything_search_core
     SQLite3::SQLite3
     m
@@ -103,6 +105,9 @@ dotfiles_optional_lto(everything-search-gui-core)
 add_executable(everything-search ${EVERYTHING_SEARCH_GUI_MAIN})
 # Embedded app icon: the window icon and the .desktop entry's Icon= share it.
 target_sources(everything-search PRIVATE resources.qrc)
+dotfiles_version_stamp(everything-search RELEASE_COMPONENT everything-search-gui
+    SCOPES everything-search-gui everything-search
+    COMMON_QT_GROUPS core ui code)
 dotfiles_default_options(everything-search)
 dotfiles_optional_lto(everything-search)
 target_link_libraries(everything-search PRIVATE everything-search-gui-core)

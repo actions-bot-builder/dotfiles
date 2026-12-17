@@ -1,9 +1,5 @@
 #include "mainwindow.h"
 
-#ifdef MUSICPLAYER_DOTFILES_BUILD
-#include <dotfiles-qt/update_notice.h>
-#endif
-
 #include <common-qt/unsaved_changes.h>
 #include <common-qt/ui.h>
 
@@ -76,11 +72,6 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
     }
   }
   updateNowPlayingLabel();
-#ifdef MUSICPLAYER_DOTFILES_BUILD
-  if (m_updateNotice && m_updateNotice->isVisible()) {
-    m_updateNotice->anchorToHost();
-  }
-#endif
   if (m_columnPersistence) {
     m_columnPersistence->refreshFlexColumn();
   }

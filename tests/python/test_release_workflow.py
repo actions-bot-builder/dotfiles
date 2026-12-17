@@ -5,6 +5,7 @@ import yaml
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = APP_ROOT / ".github/workflows/release.yml"
+COMMON_QT_WORKFLOW = APP_ROOT / ".github/workflows/common-qt-ci.yml"
 
 
 def test_release_workflow_only_runs_for_release_version_or_manifest_changes():
@@ -137,12 +138,17 @@ def test_full_release_commit_marker_runs_all_components_and_publishes():
     assert "[full-release]" not in publish
 
 
-def test_style_debugger_qml_snapshots_trigger_app_release_tests():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+def test_complete_style_debugger_galleries_trigger_shared_parity_ci():
+    workflow = yaml.safe_load(COMMON_QT_WORKFLOW.read_text(encoding="utf-8"))
     events = workflow.get("on", workflow.get(True, {}))
 
     for event in ("push", "pull_request"):
-        assert "style-debugger-rust/**" in events[event]["paths"]
+        paths = events[event]["paths"]
+        assert "style-debugger/**" in paths
+        assert "style-debugger-py/**" in paths
+        assert "style-debugger-rust/**" not in paths
+        assert "style-debugger-rust-slint/**" not in paths
+        assert "style-debugger-wails/**" not in paths
 
 
 def test_ci_stages_uploadable_artifacts_outside_hidden_build_directories():
@@ -173,6 +179,9 @@ def test_snapshot_render_failures_collect_and_upload_all_comparison_files():
     assert upload["with"]["path"] == ".snapshot-failures/"
     assert upload["with"]["if-no-files-found"] == "error"
     assert upload["with"]["include-hidden-files"] is True
+    assert upload["with"]["name"] == (
+        "snapshot-failure-images-${{ github.run_id }}-${{ matrix.name }}"
+    )
 
     extended = yaml.safe_load((WORKFLOW.parent / "common-qt-ci.yml").read_text(encoding="utf-8"))
     qml_steps = extended["jobs"]["qml-snapshots"]["steps"]
@@ -252,22 +261,54 @@ def test_only_the_app_workflow_publishes_releases_on_main():
 
 
 
-def test_ci_build_and_test_jobs_respect_the_declared_two_job_memory_budget():
+def test_ci_build_and_test_jobs_use_the_dynamic_memory_budget():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
     expected_steps = {
         "build": "Build selected apps for",
         "test": "Test selected apps on the runner CPU",
     }
+    pinned_knobs = (
+        "BUILD_JOBS",
+        "CMAKE_BUILD_PARALLEL_LEVEL",
+        "PARALLEL",
+        "RAM_BUILD_JOBS",
+        "BUILD_RAM_BUDGET_MB",
+    )
     for job_name, step_name in expected_steps.items():
+        job = workflow["jobs"][job_name]
         step = next(
             step
-            for step in workflow["jobs"][job_name]["steps"]
+            for step in job["steps"]
             if step.get("name", "").startswith(step_name)
         )
-        environment = step["env"]
-        assert environment["BUILD_JOBS"] == "2"
-        assert environment["CMAKE_BUILD_PARALLEL_LEVEL"] == "2"
+        for environment in (job.get("env", {}), step["env"]):
+            for knob in pinned_knobs:
+                assert knob not in environment
+        assert step["env"]["RAM_BUILD"] == "0"
+        assert step["env"]["CI"] == "true"
+
+
+def test_ci_test_job_shards_selected_components_into_separate_jobs():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    plan_job = workflow["jobs"]["plan"]
+    plan_step = next(step for step in plan_job["steps"] if step.get("id") == "plan")
+    test_job = workflow["jobs"]["test"]
+
+    assert plan_job["outputs"]["test_matrix"] == "${{ steps.plan.outputs.test_matrix }}"
+    assert 'print("test_matrix="' in plan_step["run"]
+    assert test_job["strategy"]["fail-fast"] is False
+    assert test_job["strategy"]["matrix"]["include"] == (
+        "${{ fromJSON(needs.plan.outputs.test_matrix) }}"
+    )
+    test_step = next(
+        step
+        for step in test_job["steps"]
+        if step.get("name", "").startswith("Test selected apps on the runner CPU")
+    )
+    assert test_step["env"]["COMPONENTS"] == "${{ matrix.components }}"
+    assert "scripts/app_build.py test --app" in test_step["run"]
+    assert "make release-test" not in test_step["run"]
 
 
 def test_ci_installs_the_package_manager_used_by_the_wails_frontend():

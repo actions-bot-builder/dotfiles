@@ -27,6 +27,7 @@
 #include <common-qt/text_utils.h>
 #include <common-qt/theme.h>
 #include <common-qt/unsaved_changes.h>
+#include <dotfiles-qt/update_notice.h>
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -177,6 +178,7 @@ MainWindow::MainWindow(QWidget *parent)
   }
   updateWindowTitle();
   updateStatusText();
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("audio-editor"));
   QTimer::singleShot(0, this, &MainWindow::onOfferSessionRecovery);
 }
 

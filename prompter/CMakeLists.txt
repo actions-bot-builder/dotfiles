@@ -10,6 +10,7 @@ include(AppSources)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Test)
 
 dotfiles_add_common_qt()
+dotfiles_add_dotfiles_qt()
 dotfiles_load_app_sources(prompter PROMPTER)
 
 add_library(prompter-core STATIC ${PROMPTER_CORE_SOURCES})
@@ -23,13 +24,14 @@ target_link_libraries(prompter-core PUBLIC
     common-qt-code
     common-qt-ui
     common-qt-core
+    dotfiles-qt
 )
 dotfiles_default_options(prompter-core)
 
 add_executable(prompter ${PROMPTER_MAIN})
 # Embedded app icon: the window icon and the .desktop entry's Icon= share it.
 target_sources(prompter PRIVATE resources.qrc)
-dotfiles_version_stamp(prompter SCOPES prompter
+dotfiles_version_stamp(prompter RELEASE_COMPONENT prompter SCOPES prompter
     COMMON_QT_GROUPS core ui code)
 dotfiles_default_options(prompter)
 dotfiles_optional_lto(prompter)

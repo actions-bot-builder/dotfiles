@@ -442,8 +442,7 @@ MainWindow::MainWindow(QWidget *parent)
   refreshSpotifyFollowedArtists();
 
 #ifdef MUSICPLAYER_DOTFILES_BUILD
-  m_updateNotice = new DotfilesQt::UpdateNotice(QStringLiteral("musicplayer"), this);
-  QTimer::singleShot(0, m_updateNotice, [notice = m_updateNotice]() { notice->checkForUpdates(); });
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("musicplayer"));
 #endif
 
   QTimer::singleShot(0, this, []() { optimizeSpotifyArtistImagesDir(); });

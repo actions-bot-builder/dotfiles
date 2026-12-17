@@ -13,6 +13,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Network Test)
 find_package(ALSA REQUIRED)
 
 dotfiles_add_common_qt()
+dotfiles_add_dotfiles_qt()
 dotfiles_load_app_sources(soundboard SOUNDBOARD)
 include(cmake/sources.cmake)
 
@@ -33,6 +34,7 @@ target_link_libraries(soundboard-core PUBLIC
     ALSA::ALSA
     common-qt-ui
     common-qt-core
+    dotfiles-qt
 )
 dotfiles_default_options(soundboard-core)
 dotfiles_allow_sfinae_incomplete(soundboard-core)
@@ -40,6 +42,8 @@ dotfiles_allow_sfinae_incomplete(soundboard-core)
 add_executable(midi-soundboard ${SOUNDBOARD_MAIN})
 # Embedded app icon: the window icon and the .desktop entry's Icon= share it.
 target_sources(midi-soundboard PRIVATE resources.qrc)
+dotfiles_version_stamp(midi-soundboard RELEASE_COMPONENT soundboard
+    SCOPES soundboard COMMON_QT_GROUPS core ui)
 dotfiles_default_options(midi-soundboard)
 dotfiles_allow_sfinae_incomplete(midi-soundboard)
 dotfiles_optional_lto(midi-soundboard)

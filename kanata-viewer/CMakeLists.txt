@@ -9,6 +9,7 @@ include(QtApp)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Test)
 
 dotfiles_add_common_qt()
+dotfiles_add_dotfiles_qt()
 
 set(SOURCES
     src/main.cpp
@@ -31,6 +32,8 @@ set(SOURCES
 add_executable(kanata-viewer ${SOURCES})
 # Embedded app icon: the window icon and the .desktop entry's Icon= share it.
 target_sources(kanata-viewer PRIVATE resources.qrc)
+dotfiles_version_stamp(kanata-viewer RELEASE_COMPONENT kanata-viewer
+    SCOPES kanata-viewer COMMON_QT_GROUPS core ui)
 dotfiles_default_options(kanata-viewer)
 dotfiles_optional_lto(kanata-viewer)
 target_include_directories(kanata-viewer PRIVATE src)
@@ -41,6 +44,7 @@ target_link_libraries(kanata-viewer PRIVATE
     Qt6::Network
     common-qt-ui
     common-qt-core
+    dotfiles-qt
 )
 
 install(TARGETS kanata-viewer DESTINATION bin)
@@ -90,6 +94,7 @@ if(BUILD_TESTING)
         Qt6::Network
         Qt6::Test
         common-qt
+        dotfiles-qt
     )
     dotfiles_default_options(kanata-viewer-window-tests)
     dotfiles_add_test(kanata-viewer-window kanata-viewer-window-tests)

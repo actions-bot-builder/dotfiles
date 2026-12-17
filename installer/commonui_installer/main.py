@@ -122,6 +122,7 @@ class InstallerWindow(QMainWindow):
         self.available_release_cpus: dict[str, set[str]] = {}
         self.release_test_statuses: dict[str, dict[str, str]] = {}
         self.release_pages: list[dict[str, Any]] = []
+        self.release_page_urls: set[str] = set()
         self.release_checking = False
         self.release_check_error = ""
         self.network = QNetworkAccessManager(self)
@@ -687,6 +688,7 @@ class InstallerWindow(QMainWindow):
         request.setTransferTimeout(12_000)
         self.release_assets_verified = False
         self.release_pages = []
+        self.release_page_urls = {url}
         reply = self.network.get(request)
         reply.finished.connect(
             lambda current_reply=reply: self._latest_release_assets_finished(current_reply)
@@ -700,7 +702,10 @@ class InstallerWindow(QMainWindow):
                 status_code is not None and int(status_code) >= 400
             ):
                 raise ValueError("GitHub did not return the published release assets")
-            page = json.loads(bytes(reply.readAll()).decode("utf-8"))
+            try:
+                page = json.loads(bytes(reply.readAll()).decode("utf-8"))
+            except (UnicodeError, json.JSONDecodeError) as error:
+                raise ValueError("GitHub returned an invalid published release page") from error
             if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
                 raise ValueError("GitHub returned an invalid published release page")
             self.release_pages.extend(page)
@@ -708,6 +713,9 @@ class InstallerWindow(QMainWindow):
                 bytes(reply.rawHeader("Link")).decode("utf-8", errors="replace")
             )
             if next_page:
+                if next_page in self.release_page_urls:
+                    raise ValueError("GitHub returned a repeated release page")
+                self.release_page_urls.add(next_page)
                 follow_up = True
                 reply.deleteLater()
                 self._request_release_page(next_page)

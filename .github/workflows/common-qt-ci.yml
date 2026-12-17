@@ -1,8 +1,8 @@
 name: Common Qt extended checks
 
 # The app release workflow runs selected native tests. Run these deeper
-# packaging, snapshot, and sanitizer checks on Common Qt changes, on demand, or
-# after refreshing the shared toolchain image.
+# packaging, snapshot, and sanitizer checks on Common Qt or complete debugger
+# gallery changes, on demand, or after refreshing the shared toolchain image.
 on:
   workflow_dispatch:
   push:
@@ -11,6 +11,19 @@ on:
       - ".github/workflows/common-qt-ci.yml"
       - "libs/common-qt/**"
       - "libs/common-qt-qml/**"
+      - "style-debugger/**"
+      - "style-debugger-py/**"
+      - "tests/python/test_style_debugger*.py"
+      - "tests/python/test_release_workflow.py"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/common-qt-ci.yml"
+      - "libs/common-qt/**"
+      - "libs/common-qt-qml/**"
+      - "style-debugger/**"
+      - "style-debugger-py/**"
+      - "tests/python/test_style_debugger*.py"
       - "tests/python/test_release_workflow.py"
   workflow_run:
     workflows: ["Common Qt toolchain image"]

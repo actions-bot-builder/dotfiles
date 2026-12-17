@@ -995,7 +995,11 @@ def test_everything_search_core_is_not_published_as_a_standalone_binary():
     components = {component["id"]: component for component in spec["components"]}
 
     assert components["everything-search"]["release"] is False
-    assert components["everything-search-gui"]["depends_on"] == ["common-qt", "everything-search"]
+    assert components["everything-search-gui"]["depends_on"] == [
+        "common-qt",
+        "dotfiles-qt",
+        "everything-search",
+    ]
 
 
 def test_shared_libraries_with_direct_test_suites_are_in_the_release_test_plan():
@@ -1736,23 +1740,23 @@ _REAL_COMMON_QT_BUILD = {
     "yek-prompt",
     "zettelkasten-app",
 }
-_REAL_COMMON_QT_TEST = _REAL_COMMON_QT_BUILD | {
+_REAL_COMMON_QT_TEST = (_REAL_COMMON_QT_BUILD | {
     "common-qt",
     "common-qt-qml",
     "style-debugger-py",
     "dotfiles-qt",
-}
+}) - {"style-debugger-rust"}
 _REAL_DESIGN_TOKENS_BUILD = _REAL_COMMON_QT_BUILD | {
     "style-debugger-rust-slint",
     "style-debugger-wails",
 }
-_REAL_DESIGN_TOKENS_TEST = _REAL_DESIGN_TOKENS_BUILD | {
+_REAL_DESIGN_TOKENS_TEST = (_REAL_DESIGN_TOKENS_BUILD | {
     "design-tokens",
     "common-qt",
     "common-qt-qml",
     "style-debugger-py",
     "dotfiles-qt",
-}
+}) - {"style-debugger-rust", "style-debugger-rust-slint", "style-debugger-wails"}
 
 
 @pytest.mark.parametrize(
@@ -1779,7 +1783,6 @@ _REAL_DESIGN_TOKENS_TEST = _REAL_DESIGN_TOKENS_BUILD | {
                 "common-qt-qml",
                 "musicplayer",
                 "mytoolbox",
-                "style-debugger-rust",
             },
             id="common-qt-qml",
         ),
@@ -1794,7 +1797,7 @@ _REAL_DESIGN_TOKENS_TEST = _REAL_DESIGN_TOKENS_BUILD | {
             "common-qt-wails",
             {"common-qt-wails", "style-debugger-wails"},
             {"style-debugger-wails"},
-            {"style-debugger-wails"},
+            set(),
             id="common-qt-wails",
         ),
         pytest.param(
@@ -1929,6 +1932,21 @@ def test_initial_release_plan_on_real_manifest_selects_full_inventory_once():
     assert set(plan["tags"]) == release_ids
     assert_dependency_order(state, plan["build_components"])
     assert_dependency_order(state, plan["test_components"])
+
+
+def test_experimental_style_debuggers_do_not_gate_release_tests():
+    state = app_build.load_manifest()
+    components = {component_info["id"]: component_info for component_info in state["components"]}
+
+    experimental = {
+        "style-debugger-rust",
+        "style-debugger-rust-slint",
+        "style-debugger-wails",
+    }
+    complete = {"style-debugger", "style-debugger-py"}
+
+    assert all("test_target" not in components[identifier] for identifier in experimental)
+    assert all(components[identifier].get("test_target") == "test" for identifier in complete)
 
 
 @pytest.mark.parametrize(

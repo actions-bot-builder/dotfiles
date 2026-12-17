@@ -108,20 +108,9 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
     QTimer::singleShot(100, this, &MainWindow::pullNotes);
   }
 
-  m_updateNotice =
-      new DotfilesQt::UpdateNotice(QStringLiteral("zettelkasten"), this);
   // The checkout directory is not named after the app.
-  m_updateNotice->setUpdateTarget(QStringLiteral("zettelkasten-app"));
-  QTimer::singleShot(0, m_updateNotice, [notice = m_updateNotice]() {
-    notice->checkForUpdates();
-  });
-}
-
-void MainWindow::resizeEvent(QResizeEvent *event) {
-  QWidget::resizeEvent(event);
-  if (m_updateNotice && m_updateNotice->isVisible()) {
-    m_updateNotice->anchorToHost();
-  }
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("zettelkasten"),
+                                     QStringLiteral("zettelkasten-app"));
 }
 
 void MainWindow::activateExisting() {

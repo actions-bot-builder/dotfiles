@@ -1,5 +1,6 @@
 #include "gitguiwindow.h"
 #include <common-qt/ui.h>
+#include <dotfiles-qt/update_notice.h>
 
 #include "allhistoryview.h"
 #include "allrepositoriesview.h"
@@ -52,6 +53,7 @@ GitGuiWindow::GitGuiWindow(const QString &initialRepo, const QString &initialPat
   m_tabs->setCurrentIndex(0);
   updateShortcutScope();
   persistOpenRepositories();
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("gitgui"));
 }
 
 GitGuiWindow::~GitGuiWindow() = default;

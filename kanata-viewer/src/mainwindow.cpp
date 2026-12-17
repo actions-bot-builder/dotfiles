@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include <common-qt/ui.h>
+#include <dotfiles-qt/update_notice.h>
 #include "layoutdef.h"
 #include "parser.h"
 #include "styles.h"
@@ -26,6 +27,7 @@ MainWindow::MainWindow(QString configPath, QWidget *parent)
   if (!m_loadError.isEmpty()) {
     showStatus(m_loadError);
   }
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("kanata-viewer"));
 }
 
 MainWindow::~MainWindow() = default;

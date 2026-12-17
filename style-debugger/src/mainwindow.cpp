@@ -13,6 +13,9 @@
 
 #include <common-qt/browser_launcher.h>
 #include <common-qt/window_chrome.h>
+#ifdef STYLE_DEBUGGER_DOTFILES_BUILD
+#include <dotfiles-qt/update_notice.h>
+#endif
 
 #include <common-qt/widgets.h>
 
@@ -25,6 +28,9 @@ MainWindow::MainWindow(QWidget *parent)
   m_undoController->registerStack(QStringLiteral("showcase"), m_undoStack);
 
   setupUi();
+#ifdef STYLE_DEBUGGER_DOTFILES_BUILD
+  DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("style-debugger"));
+#endif
 
   if (QScreen *screen = QGuiApplication::screenAt(QCursor::pos())) {
     const QRect available = screen->availableGeometry();

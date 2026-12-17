@@ -56,6 +56,98 @@ bool isSafeReleaseComponent(const QString &value) {
   return pattern.match(value).hasMatch();
 }
 
+/// Mirrors scripts/app_build.py's manifest validation: the tag format may use
+/// only {component}, {version} and {sequence}, and must include the component
+/// id and sequence so every component gets its own release tag.
+bool validateReleaseTagFormat(const QString &format) {
+  bool hasComponent = false;
+  bool hasSequence = false;
+  for (qsizetype i = 0; i < format.size();) {
+    const QChar character = format.at(i);
+    if (character == QLatin1Char('{')) {
+      if (i + 1 < format.size() && format.at(i + 1) == QLatin1Char('{')) {
+        i += 2;
+        continue;
+      }
+      const qsizetype end = format.indexOf(QLatin1Char('}'), i + 1);
+      if (end < 0) {
+        return false;
+      }
+      const QString field = format.mid(i + 1, end - i - 1);
+      if (field == QLatin1String("component")) {
+        hasComponent = true;
+      } else if (field == QLatin1String("sequence")) {
+        hasSequence = true;
+      } else if (field != QLatin1String("version")) {
+        return false;
+      }
+      i = end + 1;
+    } else if (character == QLatin1Char('}')) {
+      if (i + 1 < format.size() && format.at(i + 1) == QLatin1Char('}')) {
+        i += 2;
+        continue;
+      }
+      return false;
+    } else {
+      ++i;
+    }
+  }
+  return hasComponent && hasSequence;
+}
+
+QString expandReleaseTag(const QString &format, const QString &component,
+                         const QString &version) {
+  QString expanded;
+  for (qsizetype i = 0; i < format.size();) {
+    const QChar character = format.at(i);
+    if (character == QLatin1Char('{')) {
+      if (i + 1 < format.size() && format.at(i + 1) == QLatin1Char('{')) {
+        expanded.append(QLatin1Char('{'));
+        i += 2;
+        continue;
+      }
+      const qsizetype end = format.indexOf(QLatin1Char('}'), i + 1);
+      const QString field = format.mid(i + 1, end - i - 1);
+      if (field == QLatin1String("component")) {
+        expanded.append(component);
+      } else if (field == QLatin1String("version")) {
+        expanded.append(version);
+      } else if (field == QLatin1String("sequence")) {
+        expanded.append(version.mid(5));
+      }
+      i = end + 1;
+    } else if (character == QLatin1Char('}') &&
+               i + 1 < format.size() && format.at(i + 1) == QLatin1Char('}')) {
+      expanded.append(QLatin1Char('}'));
+      i += 2;
+    } else {
+      expanded.append(character);
+      ++i;
+    }
+  }
+  return expanded;
+}
+
+bool hasUploadedReleaseAsset(const QJsonObject &release) {
+  const QJsonValue assets = release.value(QStringLiteral("assets"));
+  if (!assets.isArray()) {
+    return false;
+  }
+  for (const QJsonValue &value : assets.toArray()) {
+    if (!value.isObject()) {
+      continue;
+    }
+    const QJsonObject asset = value.toObject();
+    const QString name = asset.value(QStringLiteral("name")).toString();
+    const QString state = asset.value(QStringLiteral("state"))
+                              .toString(QStringLiteral("uploaded"));
+    if (!name.isEmpty() && state == QLatin1String("uploaded")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 struct BuildStamp {
   QString stamps;
   QString committedStamps;
@@ -444,6 +536,12 @@ void VersionChecker::checkReleaseManifest() {
           return;
         }
         if (!success || !document.isObject()) {
+          if (success) {
+            m_result.notice =
+                QStringLiteral("GitHub returned an invalid app release manifest");
+            finish(m_result);
+            return;
+          }
           const QString detail = error.message.isEmpty()
                                      ? QStringLiteral("no response")
                                      : error.message;
@@ -466,21 +564,33 @@ void VersionChecker::checkReleaseManifest() {
         QJsonParseError parseError;
         const QJsonDocument manifest =
             QJsonDocument::fromJson(decoded, &parseError);
+        const QJsonObject manifestObject = manifest.object();
+        const QJsonValue schemaVersion =
+            manifestObject.value(QStringLiteral("schema_version"));
         if (contentResponse.value(QStringLiteral("encoding")).toString() !=
                 QLatin1String("base64") ||
             parseError.error != QJsonParseError::NoError ||
-            !manifest.isObject() ||
-            manifest.object()
-                    .value(QStringLiteral("schema_version"))
-                    .toInt(-1) != 1) {
+            !manifest.isObject() || !schemaVersion.isDouble() ||
+            schemaVersion.toDouble(-1.0) != 1.0 ||
+            !manifestObject.value(QStringLiteral("components")).isArray()) {
           m_result.notice =
               QStringLiteral("GitHub returned an invalid app release manifest");
           finish(m_result);
           return;
         }
 
+        const QJsonValue tagFormatValue =
+            manifestObject.value(QStringLiteral("tag_format"));
+        if (!tagFormatValue.isString() ||
+            !validateReleaseTagFormat(tagFormatValue.toString())) {
+          m_result.notice = QStringLiteral(
+              "the app release manifest has an invalid tag format");
+          finish(m_result);
+          return;
+        }
+
         const QJsonArray components =
-            manifest.object().value(QStringLiteral("components")).toArray();
+            manifestObject.value(QStringLiteral("components")).toArray();
         QString latestVersion;
         for (const QJsonValue &value : components) {
           if (!value.isObject()) {
@@ -512,15 +622,12 @@ void VersionChecker::checkReleaseManifest() {
           return;
         }
 
-        const QString tagFormat =
-            manifest.object().value(QStringLiteral("tag_format")).toString();
-        QString tag = tagFormat;
-        tag.replace(QStringLiteral("{component}"), m_releaseComponent);
-        tag.replace(QStringLiteral("{version}"), latestVersion);
-        tag.replace(QStringLiteral("{sequence}"), latestVersion.mid(5));
+        const QString tagFormat = tagFormatValue.toString();
+        const QString tag =
+            expandReleaseTag(tagFormat, m_releaseComponent, latestVersion);
         static const QRegularExpression safeTag(
             QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]*$"));
-        if (tag == tagFormat || !safeTag.match(tag).hasMatch()) {
+        if (tag.isEmpty() || tag == tagFormat || !safeTag.match(tag).hasMatch()) {
           m_result.notice = QStringLiteral(
               "the app release manifest has an invalid tag format");
           finish(m_result);
@@ -549,7 +656,7 @@ void VersionChecker::checkReleaseTag(const QString &latestVersion,
             success && document.isObject() &&
             release.value(QStringLiteral("tag_name")).toString() == tag &&
             !release.value(QStringLiteral("draft")).toBool() &&
-            !release.value(QStringLiteral("assets")).toArray().isEmpty();
+            hasUploadedReleaseAsset(release);
         if (published) {
           m_result.outdated = true;
           m_result.remoteRevision = latestVersion;

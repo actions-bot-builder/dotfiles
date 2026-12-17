@@ -16,6 +16,29 @@ from commonui_installer import model
 APPS_ROOT = Path(__file__).resolve().parents[2]
 
 
+def release_component(**overrides: object) -> dict:
+    component = {
+        "id": "sample-app",
+        "version": "v0.0.4",
+        "release": True,
+        "install": "binary",
+        "artifact": "{app}/sample-app",
+    }
+    component.update(overrides)
+    return component
+
+
+def release_manifest_fixture(**overrides: object) -> dict:
+    manifest: dict = {
+        "schema_version": 1,
+        "tag_format": "{component}-v0.0.{sequence}",
+        "cpu_targets": {"native": {}, "intel13": {}},
+        "components": [release_component()],
+    }
+    manifest.update(overrides)
+    return manifest
+
+
 def manifest_fixture() -> dict:
     return {
         "cpu_targets": {"native": {}, "intel13": {}, "intel11": {}, "amd5700u": {}},
@@ -432,6 +455,338 @@ class ReleaseModelTests(unittest.TestCase):
             "v0.0.42",
         )
 
+    def test_manifest_shape_validation_table_driven(self) -> None:
+        def mutated(change: object) -> dict:
+            state = release_manifest_fixture()
+            change(state)
+            return state
+
+        cases = [
+            ("schema", lambda m: m.update(schema_version=2), "unsupported schema"),
+            ("empty-cpu-targets", lambda m: m.update(cpu_targets={}), "components and cpu_targets"),
+            ("empty-components", lambda m: m.update(components=[]), "components and cpu_targets"),
+            (
+                "tag-missing-sequence",
+                lambda m: m.update(tag_format="{component}-{version}"),
+                "must include",
+            ),
+            (
+                "tag-invalid-braces",
+                lambda m: m.update(tag_format="{component}-{sequence"),
+                "invalid braces",
+            ),
+            (
+                "tag-unknown-placeholder",
+                lambda m: m.update(tag_format="{component}-{sequence}-{bogus}"),
+                "unsupported placeholders",
+            ),
+            (
+                "component-id",
+                lambda m: m["components"][0].update(id="../bad"),
+                "invalid component id",
+            ),
+            (
+                "duplicate-component",
+                lambda m: m["components"].append(dict(m["components"][0])),
+                "repeats component",
+            ),
+            (
+                "version-padding",
+                lambda m: m["components"][0].update(version="v0.0.01"),
+                "invalid version",
+            ),
+            (
+                "release-not-bool",
+                lambda m: m["components"][0].update(release="yes"),
+                "release metadata",
+            ),
+            (
+                "component-not-object",
+                lambda m: m["components"].__setitem__(0, "bad"),
+                "components must be objects",
+            ),
+        ]
+        for name, change, error in cases:
+            with self.subTest(case=name), self.assertRaisesRegex(ValueError, error):
+                model.validate_manifest_shape(mutated(change))
+
+    def test_manifest_response_decoding_rejects_malformed_payloads_table_driven(self) -> None:
+        valid = release_manifest_fixture()
+        cases = [
+            ("not-json", b"not json", "could not decode"),
+            ("not-object", json.dumps([]).encode(), "could not decode"),
+            (
+                "wrong-encoding",
+                json.dumps({"encoding": "utf-8", "content": "e30="}).encode(),
+                "could not decode",
+            ),
+            (
+                "content-not-string",
+                json.dumps({"encoding": "base64", "content": 123}).encode(),
+                "could not decode",
+            ),
+            (
+                "invalid-base64",
+                json.dumps({"encoding": "base64", "content": "!!!"}).encode(),
+                "could not decode",
+            ),
+            (
+                "base64-not-json",
+                json.dumps(
+                    {"encoding": "base64", "content": base64.b64encode(b"not json").decode()}
+                ).encode(),
+                "could not decode",
+            ),
+            (
+                "manifest-schema",
+                json.dumps(
+                    {
+                        "encoding": "base64",
+                        "content": base64.b64encode(
+                            json.dumps(dict(valid, schema_version=2)).encode()
+                        ).decode(),
+                    }
+                ).encode(),
+                "unsupported schema",
+            ),
+        ]
+        for name, payload, error in cases:
+            with self.subTest(case=name), self.assertRaisesRegex(ValueError, error):
+                model.decode_github_manifest_response(payload)
+
+        wrapped = json.dumps(
+            {
+                "encoding": "base64",
+                "content": "\n"
+                + base64.b64encode(json.dumps(valid).encode()).decode(),
+            }
+        ).encode()
+        self.assertEqual(model.decode_github_manifest_response(wrapped), valid)
+
+    def test_github_next_page_url_rejects_untrusted_and_traversal_links_table_driven(self) -> None:
+        cases = [
+            (
+                '<https://api.github.com/repos/owner/apps/releases?page=2>; rel="next"',
+                "https://api.github.com/repos/owner/apps/releases?page=2",
+            ),
+            (
+                '<https://api.github.com/repos/owner/apps/releases?page=2>; rel=next',
+                "https://api.github.com/repos/owner/apps/releases?page=2",
+            ),
+            (
+                '<https://api.github.com/repos/owner/apps/releases?page=1>; rel="prev", '
+                '<https://api.github.com/repos/owner/apps/releases?page=3>; rel="next"',
+                "https://api.github.com/repos/owner/apps/releases?page=3",
+            ),
+            (
+                '<http://api.github.com/repos/owner/apps/releases?page=2>; rel="next"',
+                None,
+            ),
+            (
+                '<https://user:pass@api.github.com/repos/owner/apps/releases?page=2>; rel="next"',
+                None,
+            ),
+            (
+                '<https://api.github.com:444/repos/owner/apps/releases?page=2>; rel="next"',
+                None,
+            ),
+            (
+                '<https://api.github.com/repos/owner/../releases?page=2>; rel="next"',
+                None,
+            ),
+            (
+                '<https://api.github.com/repos/owner/apps/releases/extra?page=2>; rel="next"',
+                None,
+            ),
+            (
+                '<https://api.github.com/repos/owner/apps/releases?page=2#fragment>; rel="next"',
+                None,
+            ),
+            (
+                '<https://api.github.com/repos/owner/apps/releases?page=2>; rel="nextish"',
+                None,
+            ),
+        ]
+        for header, expected in cases:
+            with self.subTest(header=header):
+                self.assertEqual(model.github_next_page_url(header), expected)
+
+    def test_expected_release_assets_handles_artifacts_and_runtime_assets_table_driven(self) -> None:
+        component = release_component(
+            artifacts=["{app}/sample-app", "{app}/helper"],
+            runtime_assets=[
+                {"source": "scripts/app.js", "install": "sample/app.js"},
+                {
+                    "source": "{cargo}/release/runtime.zip",
+                    "install": "sample/runtime",
+                    "archive": True,
+                },
+            ],
+        )
+        self.assertEqual(
+            model.expected_release_assets(component, "intel13"),
+            {
+                "sample-app-intel13-sample-app",
+                "sample-app-intel13-helper",
+                "sample-app-intel13-runtime-sample-app.js",
+                "sample-app-intel13-runtime-runtime.zip",
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "invalid runtime assets"):
+            model.expected_release_assets(
+                release_component(runtime_assets="not-a-list"), "intel13"
+            )
+        with self.assertRaisesRegex(ValueError, "no installable assets"):
+            model.expected_release_assets(
+                release_component(artifact=None, artifacts=None), "intel13"
+            )
+
+    def test_release_inventory_requires_complete_uploaded_assets_table_driven(self) -> None:
+        manifest = release_manifest_fixture(
+            components=[
+                release_component(
+                    runtime_assets=[
+                        {"source": "scripts/app.js", "install": "sample/app.js"}
+                    ]
+                )
+            ]
+        )
+        binary = {"name": "sample-app-intel13-sample-app", "state": "uploaded"}
+        runtime = {
+            "name": "sample-app-intel13-runtime-sample-app.js",
+            "state": "uploaded",
+        }
+        cases = [
+            ("complete", [binary, runtime], {"sample-app": {"intel13"}}),
+            ("missing-runtime", [binary], {"sample-app": set()}),
+            (
+                "uploading-runtime",
+                [binary, dict(runtime, state="uploading")],
+                {"sample-app": set()},
+            ),
+            (
+                "uploaded-state-default",
+                [
+                    {"name": binary["name"]},
+                    {"name": runtime["name"]},
+                ],
+                {"sample-app": {"intel13"}},
+            ),
+            ("draft", [], {"sample-app": set()}),
+            ("malformed-assets", ["bad"], {"sample-app": set()}),
+        ]
+        for name, assets, expected in cases:
+            release = {
+                "tag_name": "sample-app-v0.0.4",
+                "draft": name == "draft",
+                "assets": assets,
+            }
+            with self.subTest(case=name):
+                self.assertEqual(
+                    model.decode_github_releases_response(
+                        json.dumps([release]).encode(), manifest
+                    ),
+                    expected,
+                )
+
+    def test_release_inventory_rejects_malformed_lists_table_driven(self) -> None:
+        manifest = release_manifest_fixture()
+        for payload in (b"not json", b"{}", b"null"):
+            with self.subTest(payload=payload), self.assertRaisesRegex(
+                ValueError, "could not decode|invalid release list"
+            ):
+                model.decode_github_releases_response(payload, manifest)
+
+    def test_release_test_status_url_and_metadata_validation_table_driven(self) -> None:
+        manifest = release_manifest_fixture()
+        valid_url = "https://github.com/owner/apps/actions/runs/123"
+
+        def decode(url: str = valid_url, metadata: dict | None = None, marker: str | None = None) -> dict:
+            payload_metadata = {
+                "schema_version": 1,
+                "component": "sample-app",
+                "version": "v0.0.4",
+                "result": "failure",
+                "url": url,
+            }
+            if metadata:
+                payload_metadata.update(metadata)
+            body_marker = marker if marker is not None else (
+                "<!-- commonui-ci-tests: " + json.dumps(payload_metadata) + " -->"
+            )
+            releases = [
+                {
+                    "tag_name": "sample-app-v0.0.4",
+                    "draft": False,
+                    "body": f"Notes\n{body_marker}",
+                }
+            ]
+            return model.decode_github_release_test_statuses(
+                json.dumps(releases).encode(), manifest, "owner/apps"
+            )
+
+        expected = {"sample-app": {"result": "failure", "url": valid_url}}
+        self.assertEqual(decode(), expected)
+        invalid_urls = [
+            "https://github.com/owner/apps/actions/runs/١٢٣",
+            "https://github.com/owner/apps/actions/runs/123?attempt=1",
+            "https://github.com/owner/apps/actions/runs/123#fragment",
+            "http://github.com/owner/apps/actions/runs/123",
+            "https://user@github.com/owner/apps/actions/runs/123",
+            "https://github.com/other/apps/actions/runs/123",
+            "https://github.com/owner/apps/actions/runs/",
+            "https://github.com/owner/apps/actions/runs/123/extra",
+        ]
+        for url in invalid_urls:
+            with self.subTest(url=url):
+                self.assertEqual(decode(url=url), {})
+        for changes in (
+            {"schema_version": 2},
+            {"component": "other-app"},
+            {"version": "v0.0.3"},
+            {"result": "unknown"},
+        ):
+            with self.subTest(metadata=changes):
+                self.assertEqual(decode(metadata=changes), {})
+        self.assertEqual(decode(marker="no marker"), {})
+        self.assertEqual(decode(marker="<!-- commonui-ci-tests: not-json -->"), {})
+
+    def test_desktop_exec_and_rewrite_edge_cases_table_driven(self) -> None:
+        self.assertEqual(
+            model._parse_desktop_exec('env FOO=bar B="two words" app --flag "%f"'),
+            ("app", ["--flag", "%f"], ["FOO=bar", "B=two words"]),
+        )
+        for value, error in (
+            ("app 'unterminated", "invalid Exec"),
+            ("", "empty Exec"),
+            ("env FOO=bar", "no executable"),
+        ):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, error):
+                model._parse_desktop_exec(value)
+
+        template = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Sample\n"
+            "Exec=env FOO=bar /usr/bin/sample --flag \"%f\"\n"
+            "TryExec=/usr/bin/sample\n"
+            "\n"
+            "[Desktop Action Extra]\n"
+            "Exec=/usr/bin/other\n"
+        )
+        rewritten = model._rewrite_desktop(
+            template, Path("/data/wrapper"), "sample-app", "sample.desktop"
+        )
+        self.assertIn('Exec="/data/wrapper" "--flag" %f\n', rewritten)
+        self.assertNotIn("FOO=bar", rewritten)
+        self.assertIn('TryExec="/data/wrapper"\n', rewritten)
+        self.assertIn("X-CommonUI-Apps-Launcher=sample-app\n", rewritten)
+        self.assertIn("[Desktop Action Extra]\nExec=/usr/bin/other\n", rewritten)
+        with self.assertRaisesRegex(ValueError, "no Exec"):
+            model._rewrite_desktop(
+                "[Desktop Entry]\nName=Sample\n", Path("/data/wrapper"), "sample-app", "sample.desktop"
+            )
+
     def test_state_and_status_distinguish_version_and_cpu(self) -> None:
         component = manifest_fixture()["components"][1]
         installed = {"version": "v0.0.2", "cpu": "intel11", "repo": model.DEFAULT_REPO}
@@ -838,6 +1193,81 @@ class SystemdDropinTests(unittest.TestCase):
         self.assertEqual(
             [call[-1] for call in calls if "restart" in call], ["watchlistd.service"]
         )
+
+    def test_reconcile_service_error_paths_table_driven(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            private = str(root / "private")
+            sync = str(root / "sync")
+            calls: list[list[str]] = []
+
+            def unavailable(command: list[str], **_kwargs: object) -> SimpleNamespace:
+                calls.append(command)
+                return SimpleNamespace(returncode=0)
+
+            message = model.reconcile_user_services(
+                root / "config-1", private, sync, runner=unavailable, systemctl=""
+            )
+            self.assertIn("systemctl is unavailable", message)
+            self.assertEqual(calls, [])
+
+            def reload_fails(command: list[str], **_kwargs: object) -> SimpleNamespace:
+                calls.append(command)
+                return SimpleNamespace(returncode=1)
+
+            message = model.reconcile_user_services(
+                root / "config-2", private, sync, runner=reload_fails, systemctl="/usr/bin/systemctl"
+            )
+            self.assertIn("could not reload", message)
+            self.assertEqual(["daemon-reload" in call for call in calls], [True])
+
+            calls.clear()
+
+            def restart_fails(command: list[str], **_kwargs: object) -> SimpleNamespace:
+                calls.append(command)
+                if "daemon-reload" in command or "is-active" in command:
+                    return SimpleNamespace(returncode=0)
+                return SimpleNamespace(returncode=1)
+
+            message = model.reconcile_user_services(
+                root / "config-3", private, sync, runner=restart_fails, systemctl="/usr/bin/systemctl"
+            )
+            self.assertIn("could not restart watchlistd.service", message)
+            self.assertEqual(sum("restart" in call for call in calls), 1)
+
+    def test_restart_services_for_installs_error_paths_table_driven(self) -> None:
+        manifest = manifest_fixture()
+        with tempfile.TemporaryDirectory() as temporary:
+            calls: list[list[str]] = []
+
+            def no_active(command: list[str], **_kwargs: object) -> SimpleNamespace:
+                calls.append(command)
+                return SimpleNamespace(returncode=1 if "is-active" in command else 0)
+
+            message = model.restart_services_for_installs(
+                ["mymedia"], manifest, runner=no_active, systemctl="/usr/bin/systemctl"
+            )
+            self.assertIn("no affected app service was active", message)
+
+            def reload_fails(command: list[str], **_kwargs: object) -> SimpleNamespace:
+                calls.append(command)
+                return SimpleNamespace(returncode=1)
+
+            calls.clear()
+            message = model.restart_services_for_installs(
+                ["mymedia"], manifest, runner=reload_fails, systemctl="/usr/bin/systemctl"
+            )
+            self.assertIn("could not reload units", message)
+            self.assertEqual(len(calls), 1)
+
+        message = model.restart_services_for_installs(
+            ["mymedia"], manifest, systemctl=""
+        )
+        self.assertIn("systemctl is unavailable", message)
+        message = model.restart_services_for_installs(
+            ["mymedia"], manifest, systemctl="/usr/bin/systemctl", runner=lambda *a, **k: SimpleNamespace(returncode=1)
+        )
+        self.assertIn("could not reload units", message)
 
     def test_bulk_install_restarts_shared_dependency_service_only_once(self) -> None:
         manifest = manifest_fixture()

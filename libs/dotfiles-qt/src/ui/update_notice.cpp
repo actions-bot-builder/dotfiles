@@ -8,6 +8,7 @@
 #include <common-qt/widgets.h>
 
 #include <QCoreApplication>
+#include <QEvent>
 #include <QLoggingCategory>
 #include <QMessageBox>
 #include <QProcess>
@@ -39,13 +40,37 @@ UpdateNotice::UpdateNotice(QString appName, QWidget *parent)
   CommonUi::setStyleVariant(this, CommonUi::StyleVariant::Gold);
   hide();
   connect(this, &QPushButton::clicked, this, &UpdateNotice::activate);
+  if (QWidget *host = parentWidget()) {
+    host->installEventFilter(this);
+  }
   // A run that replaced the binary while this app was stopped left its output
   // behind for the instance it relaunched.
   QTimer::singleShot(0, this, [this]() { replayPendingUpdate(); });
 }
 
+UpdateNotice *UpdateNotice::attachTo(QWidget *host, const QString &appName,
+                                     const QString &updateTarget) {
+  if (!host) {
+    return nullptr;
+  }
+  auto *notice = new UpdateNotice(appName, host);
+  if (!updateTarget.isEmpty()) {
+    notice->setUpdateTarget(updateTarget);
+  }
+  QTimer::singleShot(0, notice, [notice]() { notice->checkForUpdates(); });
+  return notice;
+}
+
 void UpdateNotice::setUpdateTarget(const QString &appDir) {
   m_updateTarget = appDir;
+}
+
+bool UpdateNotice::eventFilter(QObject *watched, QEvent *event) {
+  if (watched == parentWidget() && event->type() == QEvent::Resize &&
+      isVisible()) {
+    anchorToHost();
+  }
+  return CommonUi::SmallButton::eventFilter(watched, event);
 }
 
 void UpdateNotice::checkForUpdates(const QList<VersionScope> &scopes,

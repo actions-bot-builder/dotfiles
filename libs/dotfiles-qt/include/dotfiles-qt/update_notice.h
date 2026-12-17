@@ -5,6 +5,9 @@
 
 #include <functional>
 
+class QEvent;
+class QWidget;
+
 namespace DotfilesQt {
 
 /// Bottom-right "update available" chip. It runs the background check itself
@@ -16,6 +19,12 @@ class UpdateNotice : public CommonUi::SmallButton {
   Q_OBJECT
 public:
   explicit UpdateNotice(QString appName, QWidget *parent = nullptr);
+
+  /// Creates the notice on `host`, anchors it there across resizes, and checks
+  /// for an available update once the event loop starts. Every app launch calls
+  /// this so the latest published manifest or source revision is consulted.
+  static UpdateNotice *attachTo(QWidget *host, const QString &appName,
+                                const QString &updateTarget = {});
 
   /// The app directory whose `install` target updates this app; defaults to the
   /// app name, which differs only where the directory is named differently.
@@ -43,6 +52,9 @@ public:
 
 signals:
   void activated();
+
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
   void activate();
