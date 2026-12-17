@@ -162,14 +162,15 @@ def test_omnitray_api_release_cascades_through_local_go_consumers():
 def test_initial_repository_release_selects_every_artifact_once():
     current = manifest(
         component("shared", release=False),
-        component("app-a", release=True, depends_on=("shared",)),
-        component("app-b", release=True, depends_on=("app-a",)),
+        component("app-a", release=True, depends_on=("shared",), test_target="test"),
+        component("app-b", release=True, depends_on=("app-a",), test_target="test"),
     )
 
     result = app_build.release_plan(None, current)
 
     assert result["changed_components"] == ["app-a", "app-b", "shared"]
     assert result["build_components"] == ["app-a", "app-b"]
+    assert result["test_components"] == ["app-a", "app-b"]
 
 
 def test_binary_install_plan_includes_runtime_dependencies_in_order():
