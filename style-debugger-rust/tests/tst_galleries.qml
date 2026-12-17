@@ -31,11 +31,6 @@ TestCase {
         }
     }
 
-    Component {
-        id: prefixMetricsComponent
-        TextMetrics {}
-    }
-
     function findNamedChild(item, name) {
         if (!item || item.children === undefined)
             return null
@@ -159,19 +154,28 @@ TestCase {
         const prefix = searchField.highlightedPrefixes[0]
         compare(searchField.highlightedText(prefix), "content:")
 
-        const highlight = findColorItem(searchField, UI.Tokens.inputSearchPillFill)
+        const highlight = findNamedChild(searchField, "grammarPrefixHighlight")
         verify(highlight !== null, "the grammar prefix must have a painted highlight")
         verify(highlight.width > 0)
         verify(highlight.height > 0)
-        verify(highlight.x >= 0 && highlight.x <= searchField.leftPadding + 1,
-               "the grammar pill must begin at the field's text inset")
-        const prefixMetrics = createTemporaryObject(prefixMetricsComponent, testCase, {
-            font: searchField.font,
-            text: "content:"
-        })
-        verify(prefixMetrics !== null)
-        verify(highlight.x + highlight.width >= searchField.leftPadding + prefixMetrics.width,
-               "the grammar pill must cover the full prefix text")
+        const cursorRect = searchField.positionToRectangle(searchField.cursorPosition)
+        const textOffsetX = searchField.cursorRectangle.x - cursorRect.x
+        const textOffsetY = searchField.cursorRectangle.y - cursorRect.y
+        const prefixStart = searchField.positionToRectangle(prefix.start)
+        const prefixEnd = searchField.positionToRectangle(prefix.start + prefix.length)
+        const pillPadding = UI.Tokens.inputSearchPillPadding
+        const prefixStartX = textOffsetX + prefixStart.x
+        const prefixEndX = textOffsetX + prefixEnd.x
+        verify(Math.abs(highlight.x - (Math.min(prefixStartX, prefixEndX) - pillPadding)) < 0.01,
+               "the pill must follow the rendered prefix start")
+        verify(Math.abs(highlight.x + highlight.width
+                        - (Math.max(prefixStartX, prefixEndX) + pillPadding)) < 0.01,
+               "the pill must cover the rendered prefix end")
+        verify(highlight.y <= textOffsetY + prefixStart.y,
+               "the grammar pill must cover the rendered prefix top")
+        verify(highlight.y + highlight.height
+               >= textOffsetY + prefixStart.y + prefixStart.height,
+               "the grammar pill must cover the rendered prefix bottom")
         verify(highlight.x + highlight.width <= searchField.width,
                "the grammar pill must remain inside the field")
         verify(highlight.y >= 0 && highlight.y + highlight.height <= searchField.height,

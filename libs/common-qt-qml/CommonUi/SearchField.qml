@@ -89,41 +89,42 @@ TextField {
         onTriggered: control.searchQueued(control.text)
     }
 
-    TextMetrics {
-        id: cursorMetrics
-
-        font: control.font
-        text: control.text.slice(0, control.cursorPosition)
-    }
-
     // SearchBar paints a low contrast wash over matching grammar prefixes.
-    // Metrics follow the field's current font and horizontal scroll offset.
+    // Use the text input's shaped caret positions so the pill follows the
+    // rendered glyphs even when font fallback produces fractional advances.
     Repeater {
         model: control.highlightedPrefixes
 
         Rectangle {
             id: highlight
+            objectName: "grammarPrefixHighlight"
             required property var modelData
-            property string prefixText: control.highlightedText(modelData)
-            property string beforeText: control.text.slice(0, modelData.start)
-
-            TextMetrics {
-                id: prefixMetrics
-                font: control.font
-                text: highlight.prefixText
+            property var prefixGeometry: {
+                const textLength = control.text.length
+                const cursor = control.cursorRectangle
+                const cursorPosition = control.positionToRectangle(
+                    Math.min(control.cursorPosition, textLength))
+                const prefixStart = control.positionToRectangle(
+                    Math.min(modelData.start, textLength))
+                const prefixEnd = control.positionToRectangle(
+                    Math.min(modelData.start + modelData.length, textLength))
+                const textOffsetX = cursor.x - cursorPosition.x
+                const textOffsetY = cursor.y - cursorPosition.y
+                const left = textOffsetX + Math.min(prefixStart.x, prefixEnd.x)
+                const right = textOffsetX + Math.max(prefixStart.x, prefixEnd.x)
+                return {
+                    left: left,
+                    right: right,
+                    top: textOffsetY + prefixStart.y,
+                    height: prefixStart.height
+                }
             }
 
-            TextMetrics {
-                id: beforeMetrics
-                font: control.font
-                text: highlight.beforeText
-            }
-
-            x: control.cursorRectangle.x + beforeMetrics.width
-               - cursorMetrics.width - Tokens.inputSearchPillPadding
-            y: Math.round((control.height - height) / 2)
-            width: prefixMetrics.width + 2 * Tokens.inputSearchPillPadding
-            height: prefixMetrics.height + 2 * Tokens.inputSearchPillPadding
+            x: prefixGeometry.left - Tokens.inputSearchPillPadding
+            y: Math.round(prefixGeometry.top + (prefixGeometry.height - height) / 2)
+            width: prefixGeometry.right - prefixGeometry.left
+                   + 2 * Tokens.inputSearchPillPadding
+            height: prefixGeometry.height + 2 * Tokens.inputSearchPillPadding
             radius: Tokens.inputSearchPillRadius
             color: Tokens.inputSearchPillFill
             Accessible.ignored: true
