@@ -496,12 +496,15 @@ def github_next_page_url(link_header: str, repo: str | None = None) -> str | Non
     """Return GitHub's rel=next URL from an HTTP Link header, if present."""
     for entry in link_header.split(","):
         parts = entry.split(";")
-        if not parts or not parts[0].strip().startswith("<"):
+        if not parts:
             continue
-        end = parts[0].find(">")
+        url_part = parts[0].strip()
+        if not url_part.startswith("<"):
+            continue
+        end = url_part.find(">")
         if end < 2:
             continue
-        candidate = parts[0].strip()[1:end]
+        candidate = url_part[1:end]
         relations: set[str] = set()
         for attribute in parts[1:]:
             name, separator, value = attribute.strip().partition("=")

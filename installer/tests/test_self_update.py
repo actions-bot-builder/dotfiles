@@ -95,7 +95,7 @@ class SelfUpdateTests(unittest.TestCase):
         with patch.object(
             self_update,
             "process_start_time",
-            side_effect=["12345", "12345", None],
+            side_effect=["12345", "12345", None, None],
         ), patch("commonui_installer.self_update.time.sleep") as sleep:
             self_update.wait_for_process_exit(123, "12345")
 

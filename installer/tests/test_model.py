@@ -1093,7 +1093,14 @@ class ReleaseModelTests(unittest.TestCase):
             self.assertEqual(refreshed, outputs)
             desktop = next(path for path in refreshed if path.name.endswith("mymedia.desktop"))
             self.assertIn("Name=Updated MyMedia", desktop.read_text(encoding="utf-8"))
-            icon_output = data_home / "icons" / "hicolor" / "scalable" / "apps" / "television.svg"
+            icon_output = (
+                data_home
+                / "icons"
+                / "hicolor"
+                / "scalable"
+                / "apps"
+                / "commonui-mymedia-television.svg"
+            )
             self.assertEqual(icon_output.read_text(encoding="utf-8"), icon_source.read_text(encoding="utf-8"))
 
     def test_launch_wrapper_applies_private_path_runtime_asset_and_arguments(self) -> None:
@@ -1571,8 +1578,8 @@ class SystemdDropinTests(unittest.TestCase):
             message = model.reconcile_user_services(
                 root / "config-3", private, sync, runner=restart_fails, systemctl="/usr/bin/systemctl"
             )
-            self.assertIn("could not restart watchlistd.service", message)
-            self.assertEqual(sum("restart" in call for call in calls), 1)
+            self.assertIn("Could not restart: watchlistd.service, watchers.service, mytoolbox.service.", message)
+            self.assertEqual(sum("restart" in call for call in calls), 3)
 
     def test_restart_services_for_installs_error_paths_table_driven(self) -> None:
         manifest = manifest_fixture()
@@ -1581,7 +1588,7 @@ class SystemdDropinTests(unittest.TestCase):
 
             def no_active(command: list[str], **_kwargs: object) -> SimpleNamespace:
                 calls.append(command)
-                return SimpleNamespace(returncode=1 if "is-active" in command else 0)
+                return SimpleNamespace(returncode=3 if "is-active" in command else 0)
 
             message = model.restart_services_for_installs(
                 ["mymedia"], manifest, runner=no_active, systemctl="/usr/bin/systemctl"
@@ -1718,12 +1725,18 @@ class PlasmoidSetupTests(unittest.TestCase):
                 / model.CONFIG_DIRECTORY
                 / model.PLASMOID_FINGERPRINTS_FILENAME
             )
+            known_fingerprint = json.loads(
+                registry.read_text(encoding="utf-8")
+            )["plasmoids"]["org.example.widget"]
             registry.write_text(
                 json.dumps(
                     {
                         "schema_version": 1,
                         "future_top": {"keep": True},
-                        "plasmoids": {"org.future.widget": "f" * 64},
+                        "plasmoids": {
+                            "org.example.widget": known_fingerprint,
+                            "org.future.widget": "f" * 64,
+                        },
                     }
                 ),
                 encoding="utf-8",

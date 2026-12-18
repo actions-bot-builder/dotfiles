@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QProcess, Qt
+from PySide6.QtCore import QProcess, QUrl, Qt
 from PySide6.QtNetwork import QNetworkReply
 from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton
 
@@ -26,6 +26,17 @@ from commonui_installer.main import InstallerSingleInstance, InstallerWindow, in
 
 
 APPS_ROOT = Path(__file__).resolve().parents[2]
+
+
+class _FakeNetworkReply:
+    def property(self, _name: str) -> None:
+        return None
+
+    def url(self) -> QUrl:
+        return QUrl("https://api.github.com/repos/actions-bot-builder/dotfiles/releases")
+
+    def rawHeader(self, _name: str) -> bytes:
+        return b""
 
 
 class InstallerWindowStatusTests(unittest.TestCase):
@@ -144,7 +155,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 window.close()
 
     def test_changed_installer_revision_starts_package_update(self) -> None:
-        class Reply:
+        class Reply(_FakeNetworkReply):
             def __init__(self, revision: str) -> None:
                 self.body = json.dumps({"sha": revision}).encode()
 
@@ -183,6 +194,70 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     window._installer_revision_finished(Reply(installed_revision))  # noqa: SLF001
                     start_update.assert_not_called()
                     self.assertEqual(window.installer_update_status, "")
+            finally:
+                window.close()
+
+    def test_installer_update_progress_remains_visible_after_rows_refresh(self) -> None:
+        class Signal:
+            def connect(self, _callback: Callable[..., object]) -> None:
+                pass
+
+        class FakeProcess:
+            last_started: FakeProcess | None = None
+
+            def __init__(self, _parent: object) -> None:
+                self.finished = Signal()
+                self.errorOccurred = Signal()
+                self.program = ""
+                self.arguments: list[str] = []
+                FakeProcess.last_started = self
+
+            def setProgram(self, program: str) -> None:
+                self.program = program
+
+            def setArguments(self, arguments: list[str]) -> None:
+                self.arguments = arguments
+
+            def start(self) -> None:
+                pass
+
+            def deleteLater(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                with patch("commonui_installer.main.QProcess", FakeProcess):
+                    window._start_installer_update("b" * 40)  # noqa: SLF001
+
+                progress = (
+                    "A newer installer revision is available. Building the update; "
+                    "you may be asked to authorize installation."
+                )
+                self.assertFalse(window.centralWidget().isEnabled())
+                self.assertFalse(window.installer_update_status_label.isHidden())
+                self.assertEqual(window.installer_update_status_label.text(), progress)
+                self.assertEqual(window.statusBar().currentMessage(), progress)
+
+                # The revision check refreshes rows immediately after starting
+                # the child process. That refresh must not hide its progress.
+                window.refresh_rows()
+                self.assertEqual(window.statusBar().currentMessage(), progress)
+                self.assertEqual(window.installer_update_status_label.text(), progress)
+
+                process = FakeProcess.last_started
+                self.assertIsNotNone(process)
+                window._finish_installer_update(  # noqa: SLF001
+                    process,
+                    "Installer update failed or was cancelled. The current installer remains open.",
+                )
             finally:
                 window.close()
 
@@ -361,10 +436,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 window.private_path.setText(str(paths[0]))
                 window.sync_path.setText(str(paths[1]))
                 window.zettelkasten_path.setText(str(paths[2]))
-                self.assertEqual(
-                    window.environment_status.text(),
-                    "Environment ready: all configured paths exist.",
-                )
+                self.assertEqual(window.environment_status.text(), "")
             finally:
                 window.close()
 
@@ -673,10 +745,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             "commonui_installer.main.shutil.which", return_value="/usr/bin/gh"
         ), patch("commonui_installer.main.QProcess", FakeProcess), patch(
             "commonui_installer.main.model.ReleaseBackend"
-        ) as backend_type, patch(
-            "commonui_installer.main.model.restart_services_for_installs",
-            return_value="No app services need restarting.",
-        ) as restart_services:
+        ) as backend_type:
             root = Path(temporary)
             window = InstallerWindow(
                 apps_root=APPS_ROOT,
@@ -709,7 +778,11 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     window,
                     "_setup_plasmoids_summary",
                     return_value="Plasma widgets: up to date",
-                ) as setup_widgets:
+                ) as setup_widgets, patch.object(
+                    window,
+                    "_restart_installed_services",
+                    return_value="No app services need restarting.",
+                ) as restart_services:
                     window._start_install_queue(
                         [first, second],
                         "Test install queue",
@@ -742,7 +815,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertIn(second, window.statusBar().currentMessage())
                 self.assertIn("download started", window.log.read_all())
                 self.assertIn("simulated release install failure", window.log.read_all())
-                restart_services.assert_called_once_with([first], window.manifest)
+                restart_services.assert_called_once_with([first])
                 setup_widgets.assert_called_once_with(force_restart=False)
             finally:
                 window.close()
@@ -804,7 +877,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 window.close()
 
     def test_release_asset_check_uses_qt_header_name_and_exposes_errors(self) -> None:
-        class Reply:
+        class Reply(_FakeNetworkReply):
             requested_header: str | None = None
 
             def attribute(self, _attribute: object) -> int:
@@ -1143,7 +1216,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 }
             ).encode()
 
-            class Reply:
+            class Reply(_FakeNetworkReply):
                 def attribute(self, _attribute: object) -> int:
                     return 200
 
@@ -1184,7 +1257,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 window.close()
 
     def test_network_errors_invalidate_releases_and_refresh_actions(self) -> None:
-        class Reply:
+        class Reply(_FakeNetworkReply):
             def __init__(self, *, status: int = 200, body: bytes = b"[]") -> None:
                 self.status = status
                 self.body = body
@@ -1239,7 +1312,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 window.close()
 
     def test_release_asset_pagination_combines_pages_and_rejects_repeats(self) -> None:
-        class Reply:
+        class Reply(_FakeNetworkReply):
             def __init__(self, page: list[dict], link: str = "") -> None:
                 self.page = page
                 self.link = link
@@ -1300,7 +1373,9 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 window.release_checking = True
                 captured: list[str] = []
                 with patch.object(
-                    window, "_request_release_page", side_effect=captured.append
+                    window,
+                    "_request_release_page",
+                    side_effect=lambda url, _sequence=None: captured.append(url),
                 ):
                     window._latest_release_assets_finished(  # noqa: SLF001
                         Reply([release], f'<{next_url}>; rel="next"')
@@ -1386,8 +1461,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     return_value="Restarted Plasma Shell after widget updates.",
                 ) as restart:
                     button.click()
-                restart.assert_called_once_with()
-                self.assertIn("Plasma widgets", window.statusBar().currentMessage())
+                restart.assert_not_called()
+                self.assertIn("Plasma Shell was not restarted for the isolated data home", window.statusBar().currentMessage())
                 link = (
                     root
                     / "data"
@@ -1445,9 +1520,9 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 ) as restart:
                     summary = window._setup_plasmoids_summary()
 
-                restart.assert_called_once_with()
+                restart.assert_not_called()
                 self.assertIn("1 updated", summary)
-                self.assertIn("Restarted Plasma Shell", summary)
+                self.assertIn("Plasma Shell was not restarted for the isolated data home", summary)
             finally:
                 window.close()
 

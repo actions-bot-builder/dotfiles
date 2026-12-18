@@ -971,7 +971,7 @@ func TestLoadRejectsInvalidDurationValues(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsLegacyDurationKeyNames(t *testing.T) {
+func TestLoadIgnoresLegacyDurationKeyNames(t *testing.T) {
 	tmp := t.TempDir()
 	configPath := filepath.Join(tmp, "config.yaml")
 	data := strings.Join([]string{
@@ -986,12 +986,14 @@ func TestLoadRejectsLegacyDurationKeyNames(t *testing.T) {
 		t.Fatalf("failed to write config: %v", err)
 	}
 
-	_, err := Load(configPath)
-	if err == nil {
-		t.Fatal("expected legacy duration key to fail parsing")
+	cfg, err := Load(configPath)
+	if err != nil {
+		t.Fatalf("unknown legacy config keys must remain readable: %v", err)
 	}
-	if !strings.Contains(err.Error(), "debounce_seconds") {
-		t.Fatalf("expected unknown legacy key in error, got %v", err)
+	defaultConfig := DefaultConfig()
+	if cfg.RcloneWatcher.DebounceInterval != defaultConfig.RcloneWatcher.DebounceInterval {
+		t.Fatalf("legacy debounce key changed the current setting: got %s, want %s",
+			cfg.RcloneWatcher.DebounceInterval, defaultConfig.RcloneWatcher.DebounceInterval)
 	}
 }
 

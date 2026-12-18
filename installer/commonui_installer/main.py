@@ -1139,7 +1139,12 @@ class InstallerWindow(QMainWindow):
         if not preserve_status:
             status_bar = self.statusBar()
             status_bar.setToolTip("")
-            if self.state_error:
+            if self.installer_update_status:
+                # The revision check refreshes the app table after starting an
+                # update. Keep its progress message in the status bar instead
+                # of replacing it with the generic release-check state.
+                status_bar.showMessage(self.installer_update_status)
+            elif self.state_error:
                 status_bar.showMessage(f"Install state: {self.state_error}")
             elif self.config_error:
                 status_bar.showMessage(f"Launcher path config: {self.config_error}")
@@ -1577,7 +1582,7 @@ class InstallerWindow(QMainWindow):
             self.available_release_versions = {}
             self.release_test_statuses = {}
             self.release_test_statuses_by_version = {}
-            self.release_check_error = str(error)
+            self.release_check_error = f"latest release manifest: {error}"
             self._log("ERROR", f"Release manifest check failed: {error}")
         reply.deleteLater()
         self.release_checking = False
