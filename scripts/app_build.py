@@ -668,7 +668,13 @@ def _load_revision_manifest(revision: str) -> dict[str, Any] | None:
     return manifest
 
 
-def _cpu_environment(cpu: str, component: dict[str, Any], manifest: dict[str, Any]) -> dict[str, str]:
+def _cpu_environment(
+    cpu: str,
+    component: dict[str, Any],
+    manifest: dict[str, Any],
+    *,
+    for_tests: bool = False,
+) -> dict[str, str]:
     try:
         target = manifest["cpu_targets"][cpu]
     except KeyError as error:
@@ -676,22 +682,23 @@ def _cpu_environment(cpu: str, component: dict[str, Any], manifest: dict[str, An
 
     env = os.environ.copy()
     languages = component.get("compile_languages", [component["language"]])
-    if "cpp" in languages:
+    if "cpp" in languages and not for_tests:
         arch = target["cxx"]
         flag = "-march=native" if arch == "native" else f"-march={arch}"
         env["CFLAGS"] = " ".join(filter(None, [env.get("CFLAGS", ""), flag]))
         env["CXXFLAGS"] = " ".join(filter(None, [env.get("CXXFLAGS", ""), flag]))
     if "rust" in languages:
-        arch = target["rust"]
-        flag = f"-C target-cpu={arch}"
-        env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS", ""), flag]))
+        if not for_tests:
+            arch = target["rust"]
+            flag = f"-C target-cpu={arch}"
+            env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS", ""), flag]))
         # RUSTFLAGS otherwise applies to host build scripts and proc macros,
         # too. Those binaries execute on the generic CI runner, so compiling
         # them for a release CPU can make Cargo itself crash with SIGILL.
         # Selecting the host triple keeps the optimization on target crates.
         env["CARGO_BUILD_TARGET"] = CARGO_TARGET_TRIPLE
     if "go" in languages:
-        env["GOAMD64"] = target["goamd64"]
+        env["GOAMD64"] = "v1" if for_tests else target["goamd64"]
     env["CMAKE_BUILD_TYPE"] = "Release"
     return env
 
@@ -1222,7 +1229,7 @@ def test_component(identifier: str, cpu: str, manifest: dict[str, Any]) -> None:
     if not component.get("test_target"):
         raise ValueError(f"{identifier} has no test target in the release manifest")
     app_dir = APPS_ROOT / component["path"]
-    env = _cpu_environment(cpu, component, manifest)
+    env = _cpu_environment(cpu, component, manifest, for_tests=True)
     build_root = _build_root(cpu)
     if component["language"] == "javascript":
         tests = sorted(str(path) for path in (app_dir / "tests").glob("*.test.mjs"))

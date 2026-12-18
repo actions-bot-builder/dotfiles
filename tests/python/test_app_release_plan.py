@@ -479,7 +479,7 @@ def test_musicplayer_qml_tests_import_the_built_watchers_native_module(tmp_path,
     captured = []
 
     monkeypatch.setattr(app_build, "_build_root", lambda _cpu: build_root)
-    monkeypatch.setattr(app_build, "_cpu_environment", lambda *_args: {})
+    monkeypatch.setattr(app_build, "_cpu_environment", lambda *_args, **_kwargs: {})
 
     def fake_run(command, *, cwd, env, check):
         captured.append((command, cwd, env, check))
@@ -849,6 +849,23 @@ def test_cpu_profiles_apply_the_requested_architecture_to_each_compiler(monkeypa
         assert f"-C target-cpu={rust}" in rust_env["RUSTFLAGS"]
         assert rust_env["CARGO_BUILD_TARGET"] == "x86_64-unknown-linux-gnu"
         assert go_env["GOAMD64"] == goamd64
+
+
+def test_test_cpu_environment_uses_portable_compiler_defaults(monkeypatch):
+    for key in ("CFLAGS", "CXXFLAGS", "RUSTFLAGS", "GOAMD64"):
+        monkeypatch.delenv(key, raising=False)
+    spec = app_build.load_manifest()
+    components = {component["id"]: component for component in spec["components"]}
+
+    cpp_env = app_build._cpu_environment("native", components["mymedia"], spec, for_tests=True)
+    rust_env = app_build._cpu_environment("native", components["watchers"], spec, for_tests=True)
+    go_env = app_build._cpu_environment("native", components["watchlistd"], spec, for_tests=True)
+
+    assert "-march=" not in cpp_env.get("CFLAGS", "")
+    assert "-march=" not in cpp_env.get("CXXFLAGS", "")
+    assert "-C target-cpu=" not in rust_env.get("RUSTFLAGS", "")
+    assert rust_env["CARGO_BUILD_TARGET"] == "x86_64-unknown-linux-gnu"
+    assert go_env["GOAMD64"] == "v1"
 
 
 def test_superbuild_configure_stamp_tracks_all_cpu_compiler_flags():
