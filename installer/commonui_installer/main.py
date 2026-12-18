@@ -3,37 +3,46 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import html
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from PySide6.QtCore import QLockFile, QProcess, QStandardPaths, QUrl, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPalette, QTextCursor
-from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtCore import QLockFile, QProcess, QStandardPaths, QTimer, Qt, QUrl
+from PySide6.QtGui import QColor, QCloseEvent, QFont, QIcon, QPalette, QTextCursor
+from PySide6.QtNetwork import (
+    QLocalServer,
+    QLocalSocket,
+    QNetworkAccessManager,
+    QNetworkReply,
+    QNetworkRequest,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
     QFileDialog,
     QGridLayout,
-    QHeaderView,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
-    QPushButton,
     QPlainTextEdit,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -63,7 +72,9 @@ def warning_accent(apps_root: Path) -> str:
         if not candidate.is_file():
             continue
         try:
-            spec = importlib.util.spec_from_file_location("commonui_installer_tokens", candidate)
+            spec = importlib.util.spec_from_file_location(
+                "commonui_installer_tokens", candidate
+            )
             if spec is None or spec.loader is None:
                 continue
             module = importlib.util.module_from_spec(spec)
@@ -85,6 +96,13 @@ def _data_home_from_args(raw: str | None) -> Path:
     return model.xdg_data_home()
 
 
+def _default_data_home() -> Path:
+    try:
+        return model.xdg_data_home()
+    except ValueError:
+        return Path.home() / ".local" / "share"
+
+
 def installer_icon() -> QIcon:
     themed = QIcon.fromTheme("commonui-installer")
     if not themed.isNull():
@@ -103,19 +121,44 @@ class InstallerSingleInstance:
         *,
         server_name: str | None = None,
         lock_path: Path | None = None,
+        data_home: Path | None = None,
+        repo: str | None = None,
+        isolated_data_home: bool = False,
     ) -> None:
         uid = os.getuid() if hasattr(os, "getuid") else os.environ.get("USER", "user")
-        self.server_name = server_name or f"commonui-apps-installer-{uid}"
+        identity = ""
+        data_identity = str(
+            (Path(data_home) if data_home is not None else _default_data_home())
+            .expanduser()
+            .resolve(strict=False)
+        )
+        default_data_identity = str(_default_data_home().resolve(strict=False))
+        selected_repo = repo or model.DEFAULT_REPO
+        if (
+            isolated_data_home
+            or data_identity != default_data_identity
+            or selected_repo != model.DEFAULT_REPO
+        ):
+            identity = hashlib.sha256(
+                f"{data_identity}\0{selected_repo}".encode("utf-8")
+            ).hexdigest()[:20]
+        self.server_name = server_name or f"commonui-apps-installer-{uid}{'-' + identity if identity else ''}"
         if lock_path is None:
             runtime_dir = QStandardPaths.writableLocation(
                 QStandardPaths.StandardLocation.RuntimeLocation
             )
             lock_dir = (
                 Path(runtime_dir)
-                if runtime_dir
-                else model.xdg_data_home() / model.CONFIG_DIRECTORY
+                if runtime_dir and (data_home is None or not identity)
+                else (Path(data_home) if data_home is not None else _default_data_home())
+                / model.CONFIG_DIRECTORY
             )
-            lock_path = lock_dir / "commonui-apps-installer.lock"
+            lock_name = (
+                f"instance-{identity}.lock"
+                if identity
+                else "commonui-apps-installer.lock"
+            )
+            lock_path = lock_dir / lock_name
         self.lock_path = Path(lock_path)
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = QLockFile(str(self.lock_path))
@@ -159,7 +202,9 @@ class InstallerSingleInstance:
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline:
             socket = QLocalSocket()
-            socket.connectToServer(self.server_name, QLocalSocket.OpenModeFlag.WriteOnly)
+            socket.connectToServer(
+                self.server_name, QLocalSocket.OpenModeFlag.WriteOnly
+            )
             if socket.waitForConnected(200):
                 queued = socket.write(payload)
                 socket.flush()
@@ -174,9 +219,7 @@ class InstallerSingleInstance:
             time.sleep(0.05)
         return False
 
-    def set_activation_handler(
-        self, handler: Callable[[str | None], None]
-    ) -> None:
+    def set_activation_handler(self, handler: Callable[[str | None], None]) -> None:
         self.activation_handler = handler
         if self._activation_pending:
             self._activation_pending = False
@@ -195,7 +238,10 @@ class InstallerSingleInstance:
                     current, current_key
                 )
             )
-            socket.disconnected.connect(lambda current_key=key: self._buffers.pop(current_key, None))
+            socket.disconnected.connect(
+                lambda current_key=key: self._buffers.pop(current_key, None)
+            )
+            socket.disconnected.connect(socket.deleteLater)
             if socket.bytesAvailable():
                 self._read_request(socket, key)
 
@@ -237,10 +283,17 @@ class InstallerWindow(QMainWindow):
         initial_app_id: str | None = None,
         restart_args: list[str] | None = None,
         single_instance: InstallerSingleInstance | None = None,
+        isolated_data_home: bool | None = None,
     ) -> None:
         super().__init__()
         self.apps_root = Path(apps_root)
         self.data_home = Path(data_home)
+        self.data_home_isolated = (
+            isolated_data_home
+            if isolated_data_home is not None
+            else self.data_home.resolve(strict=False)
+            != _default_data_home().resolve(strict=False)
+        )
         self.log = installer_logging.InstallerLog(
             self.data_home / model.CONFIG_DIRECTORY / "installer.log"
         )
@@ -249,17 +302,29 @@ class InstallerWindow(QMainWindow):
         self._process_log_buffers: dict[tuple[int, str], bytearray] = {}
         self.install_dir = Path(install_dir)
         self.repo = repo
-        self.manifest_path = Path(manifest_path) if manifest_path else self.apps_root / "release-components.json"
-        self.release_script = Path(release_script) if release_script else self.apps_root / "scripts" / "app_release.py"
+        self.manifest_path = (
+            Path(manifest_path)
+            if manifest_path
+            else self.apps_root / "release-components.json"
+        )
+        self.release_script = (
+            Path(release_script)
+            if release_script
+            else self.apps_root / "scripts" / "app_release.py"
+        )
         self.manifest = model.load_manifest(self.manifest_path)
         self.components = model.component_index(self.manifest)
         self.applications = model.installable_components(self.manifest)
         self.initial_app_id = initial_app_id
         self.restart_args = list(sys.argv[1:] if restart_args is None else restart_args)
         self.single_instance = single_instance
-        if initial_app_id and initial_app_id not in {item["id"] for item in self.applications}:
+        if initial_app_id and initial_app_id not in {
+            item["id"] for item in self.applications
+        }:
             raise ValueError(f"unknown installable app: {initial_app_id}")
-        self.cpus = [cpu for cpu in self.manifest.get("cpu_targets", {}) if cpu != "native"]
+        self.cpus = [
+            cpu for cpu in self.manifest.get("cpu_targets", {}) if cpu != "native"
+        ]
         self.warning_color = warning_accent(self.apps_root)
         self.config_file = model.config_path(self.data_home)
         self.install_process: QProcess | None = None
@@ -272,6 +337,7 @@ class InstallerWindow(QMainWindow):
         self.install_queue_failure_details: dict[str, str] = {}
         self.setup_plasmoids_after_queue = False
         self.state_error = ""
+        self.config_error = ""
         self.installed: dict[str, dict[str, str]] = {}
         self.release_verified = False
         self.release_assets_verified = False
@@ -281,9 +347,24 @@ class InstallerWindow(QMainWindow):
         self.release_page_urls: set[str] = set()
         self.release_checking = False
         self.release_check_error = ""
+        self.github_token = ""
+        self.github_auth_checked = False
+        self.github_auth_process: QProcess | None = None
+        self.pending_installer_revision_check = False
+        self.pending_manifest_check = False
         self.installer_update_process: QProcess | None = None
         self.installer_update_in_progress = False
         self.installer_update_status = ""
+        self.pending_installer_revision: str | None = None
+        self._allow_close_for_restart = False
+        self.service_process: QProcess | None = None
+        self.service_queue: list[tuple[str, str]] = []
+        self.service_mode = ""
+        self.service_restarted: list[str] = []
+        self.service_failed: list[str] = []
+        self.service_active: list[str] = []
+        self.service_reload_failed = False
+        self.pending_service_sequence: tuple[str, list[str]] | None = None
         self.plasmashell_restart_process: QProcess | None = None
         self.network = QNetworkAccessManager(self)
 
@@ -315,7 +396,9 @@ class InstallerWindow(QMainWindow):
         controls.addWidget(self.refresh_button)
         self.logs_button = QPushButton("Logs")
         self.logs_button.setObjectName("installerLogsButton")
-        self.logs_button.setToolTip("Show the installer log and captured app install output.")
+        self.logs_button.setToolTip(
+            "Show the installer log and captured app install output."
+        )
         self.logs_button.clicked.connect(self.show_logs)
         controls.addWidget(self.logs_button)
         controls.addStretch(1)
@@ -324,7 +407,13 @@ class InstallerWindow(QMainWindow):
         private_group = QGroupBox("Repository and app data paths")
         private_grid = QGridLayout(private_group)
         private_grid.addWidget(
-            QLabel("Configure private credentials, synced app data, and the Zettelkasten notes directory."), 0, 0, 1, 4
+            QLabel(
+                "Configure private credentials, synced app data, and the Zettelkasten notes directory."
+            ),
+            0,
+            0,
+            1,
+            4,
         )
         self.private_path = QLineEdit()
         self.private_path.setPlaceholderText("/path/to/dotfiles")
@@ -382,14 +471,22 @@ class InstallerWindow(QMainWindow):
         self.install_update_button.setToolTip(
             "Install missing apps, update installed apps, then set up all Plasma widgets."
         )
-        self.install_update_button.clicked.connect(self.install_update_apps_and_plasmoids)
+        self.install_update_button.clicked.connect(
+            self.install_update_apps_and_plasmoids
+        )
         bulk_actions.addWidget(self.install_update_button)
         bulk_actions.addStretch(1)
         outer.addLayout(bulk_actions)
 
+        self.path_refresh_timer = QTimer(self)
+        self.path_refresh_timer.setSingleShot(True)
+        self.path_refresh_timer.setInterval(250)
+        self.path_refresh_timer.timeout.connect(
+            lambda: self.refresh_rows(preserve_status=True)
+        )
         for path_edit in (self.private_path, self.sync_path, self.zettelkasten_path):
             path_edit.textChanged.connect(self.refresh_path_status)
-            path_edit.textChanged.connect(self.refresh_rows)
+            path_edit.textChanged.connect(self._schedule_rows_refresh)
 
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
@@ -409,14 +506,30 @@ class InstallerWindow(QMainWindow):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(False)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            3, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            4, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            5, QHeaderView.ResizeMode.Stretch
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            6, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            7, QHeaderView.ResizeMode.ResizeToContents
+        )
         outer.addWidget(self.table, 1)
 
         note = QLabel(
@@ -432,31 +545,212 @@ class InstallerWindow(QMainWindow):
         if self.config_file.exists():
             try:
                 configured_paths = model.load_config(self.config_file)
-                self.service_status = model.reconcile_user_services(
-                    model.xdg_config_home(),
-                    configured_paths[model.PRIVATE_REPO_VARIABLE],
-                    configured_paths[model.SYNC_REPO_VARIABLE],
-                    self.data_home / "watchers" / "userscripts",
-                )
+                if self.data_home_isolated:
+                    self.service_status = (
+                        "Saved isolated app paths; user service configuration was left unchanged."
+                    )
+                else:
+                    changed = model.write_user_service_dropins(
+                        model.xdg_config_home(),
+                        configured_paths[model.PRIVATE_REPO_VARIABLE],
+                        configured_paths[model.SYNC_REPO_VARIABLE],
+                        self.data_home / "watchers" / "userscripts",
+                    )
+                    self.service_status = self._reconcile_user_services(changed)
             except (OSError, ValueError):
                 self.service_status = ""
         else:
             self.service_status = ""
+        if self.service_status:
+            self._log("INFO", self.service_status)
         try:
             self.sync_desktop_entries()
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             # A missing or partially removed binary must not prevent launch of
             # the installer; the next successful install reconciles entries.
-            pass
+            self._log("WARNING", f"Could not refresh desktop entries: {error}")
         self.refresh_rows()
         if check_remote:
             self.check_installer_revision()
             self.check_latest_manifest()
 
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._allow_close_for_restart:
+            event.accept()
+            return
+        if (
+            self.install_process is not None
+            or self.install_queue
+            or self.installer_update_in_progress
+        ):
+            self.statusBar().showMessage(
+                "Wait for the current package or installer update to finish before closing."
+            )
+            event.ignore()
+            return
+        event.accept()
+
+    def _schedule_rows_refresh(self, *_args: Any) -> None:
+        self.path_refresh_timer.start()
+
     def _log(self, level: str, message: object) -> None:
         rendered = self.log.write(level, message)
         if self._logs_viewer is not None:
             self._logs_viewer.appendPlainText(rendered.rstrip("\n"))
+
+    def _github_cache_path(self, url: str) -> Path:
+        name = hashlib.sha256(url.encode("utf-8")).hexdigest() + ".json"
+        return self.data_home / model.CONFIG_DIRECTORY / "github-http-cache" / name
+
+    def _github_cached_response(self, url: str) -> tuple[str, bytes, str] | None:
+        path = self._github_cache_path(url)
+        if path.is_symlink() or not path.is_file():
+            return None
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            etag = payload.get("etag")
+            body = payload.get("body")
+            link = payload.get("link", "")
+            if (
+                not isinstance(etag, str)
+                or not etag
+                or any(character in etag for character in ("\r", "\n", "\0"))
+                or not isinstance(body, str)
+                or not isinstance(link, str)
+                or any(character in link for character in ("\r", "\0"))
+            ):
+                return None
+            return etag, base64.b64decode(body, validate=True), link
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+            return None
+
+    def _github_request(self, url: str, timeout_ms: int) -> QNetworkRequest:
+        request = QNetworkRequest(QUrl(url))
+        request.setRawHeader(b"Accept", b"application/vnd.github+json")
+        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
+        request.setTransferTimeout(timeout_ms)
+        if self.github_token:
+            request.setRawHeader(
+                b"Authorization", f"Bearer {self.github_token}".encode("ascii")
+            )
+        cached = self._github_cached_response(url)
+        if cached is not None:
+            request.setRawHeader(b"If-None-Match", cached[0].encode("ascii", errors="ignore"))
+        return request
+
+    def _ensure_github_auth(self) -> bool:
+        if self.github_auth_checked:
+            return True
+        if self.github_auth_process is not None:
+            return False
+        gh = shutil.which("gh")
+        if not gh:
+            self.github_auth_checked = True
+            return True
+        process = QProcess(self)
+        self.github_auth_process = process
+        process.finished.connect(
+            lambda exit_code, exit_status, current=process: self._github_auth_finished(
+                current, exit_code, exit_status
+            )
+        )
+        process.errorOccurred.connect(
+            lambda error, current=process: self._github_auth_error(current, error)
+        )
+        process.setProgram(gh)
+        process.setArguments(["auth", "token", "--hostname", "github.com"])
+        process.start()
+        return False
+
+    def _github_auth_finished(
+        self,
+        process: QProcess,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
+    ) -> None:
+        if process is not self.github_auth_process:
+            return
+        if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
+            token = bytes(process.readAllStandardOutput()).decode(
+                "ascii", errors="ignore"
+            ).strip()
+            if re.fullmatch(r"[A-Za-z0-9_]+", token):
+                self.github_token = token
+        self.github_auth_process = None
+        self.github_auth_checked = True
+        process.deleteLater()
+        self._start_pending_github_checks()
+
+    def _github_auth_error(
+        self, process: QProcess, error: QProcess.ProcessError
+    ) -> None:
+        if (
+            process is not self.github_auth_process
+            or error != QProcess.ProcessError.FailedToStart
+        ):
+            return
+        self.github_auth_process = None
+        self.github_auth_checked = True
+        process.deleteLater()
+        self._start_pending_github_checks()
+
+    def _start_pending_github_checks(self) -> None:
+        if self.pending_installer_revision_check:
+            self.pending_installer_revision_check = False
+            self.check_installer_revision()
+        if self.pending_manifest_check:
+            self.pending_manifest_check = False
+            self.check_latest_manifest()
+
+    def _github_reply_payload(self, reply: QNetworkReply) -> bytes:
+        status_value = reply.attribute(
+            QNetworkRequest.Attribute.HttpStatusCodeAttribute
+        )
+        status_code = int(status_value) if status_value is not None else None
+        url = reply.url().toString()
+        if status_code == 304:
+            cached = self._github_cached_response(url)
+            if cached is None:
+                raise ValueError("GitHub returned 304 without a cached response")
+            return cached[1]
+        if reply.error() != QNetworkReply.NetworkError.NoError or (
+            status_code is not None and status_code >= 400
+        ):
+            raise ValueError("GitHub request failed")
+        body = bytes(reply.readAll())
+        etag = bytes(reply.rawHeader("ETag")).decode("ascii", errors="ignore").strip()
+        link = bytes(reply.rawHeader("Link")).decode("utf-8", errors="replace")
+        if etag and body:
+            cache_path = self._github_cache_path(url)
+            cache_payload = json.dumps(
+                {
+                    "etag": etag,
+                    "body": base64.b64encode(body).decode("ascii"),
+                    "link": link,
+                },
+                separators=(",", ":"),
+            ).encode("utf-8")
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                cache_path.parent.chmod(0o700)
+                model._atomic_write(cache_path, cache_payload, 0o600)
+            except OSError as error:
+                self._log("WARNING", f"Could not cache GitHub response: {error}")
+        else:
+            cache_path = self._github_cache_path(url)
+            if cache_path.is_file() or cache_path.is_symlink():
+                cache_path.unlink(missing_ok=True)
+        return body
+
+    def _github_reply_link(self, reply: QNetworkReply) -> str:
+        status_value = reply.attribute(
+            QNetworkRequest.Attribute.HttpStatusCodeAttribute
+        )
+        status_code = int(status_value) if status_value is not None else None
+        if status_code == 304:
+            cached = self._github_cached_response(reply.url().toString())
+            return cached[2] if cached is not None else ""
+        return bytes(reply.rawHeader("Link")).decode("utf-8", errors="replace")
 
     def _connect_process_logging(self, process: QProcess, label: str) -> None:
         for channel, signal_name in (
@@ -532,9 +826,7 @@ class InstallerWindow(QMainWindow):
 
         actions = QHBoxLayout()
         refresh_button = QPushButton("Refresh", dialog)
-        refresh_button.clicked.connect(
-            lambda: viewer.setPlainText(self.log.read_all())
-        )
+        refresh_button.clicked.connect(lambda: viewer.setPlainText(self.log.read_all()))
         copy_button = QPushButton("Copy all", dialog)
         copy_button.clicked.connect(
             lambda: QApplication.clipboard().setText(viewer.toPlainText())
@@ -556,30 +848,39 @@ class InstallerWindow(QMainWindow):
 
     def _load_private_path(self) -> None:
         try:
-            configured = model.load_config(self.config_file)
-            private_repo = configured[model.PRIVATE_REPO_VARIABLE] or os.environ.get(
-                model.PRIVATE_REPO_VARIABLE, ""
-            )
-            sync_repo = configured[model.SYNC_REPO_VARIABLE] or os.environ.get(
-                model.SYNC_REPO_VARIABLE, ""
-            )
-            zettelkasten_dir = configured[
-                model.ZETTELKASTEN_DIRECTORY_VARIABLE
-            ] or os.environ.get(model.ZETTELKASTEN_DIRECTORY_VARIABLE, "")
-            private_repo, sync_repo, zettelkasten_dir = model.validate_paths(
-                private_repo, sync_repo, zettelkasten_dir
-            )
-        except ValueError:
-            private_repo = ""
-            sync_repo = ""
-            zettelkasten_dir = ""
+            configured = model.load_config_fields(self.config_file)
+            self.config_error = ""
+        except ValueError as error:
+            configured = {}
+            self.config_error = str(error)
+            self._log("WARNING", f"Could not load installer path config: {error}")
+        validators = (
+            (model.PRIVATE_REPO_VARIABLE, model.validate_private_repo_path),
+            (model.SYNC_REPO_VARIABLE, model.validate_sync_repo_path),
+            (
+                model.ZETTELKASTEN_DIRECTORY_VARIABLE,
+                model.validate_zettelkasten_dir,
+            ),
+        )
+        values: dict[str, str] = {}
+        for name, validator in validators:
+            raw = configured.get(name, "") or os.environ.get(name, "")
+            try:
+                values[name] = validator(raw)
+            except ValueError:
+                values[name] = ""
+        private_repo = values[model.PRIVATE_REPO_VARIABLE]
+        sync_repo = values[model.SYNC_REPO_VARIABLE]
+        zettelkasten_dir = values[model.ZETTELKASTEN_DIRECTORY_VARIABLE]
         self.private_path.setText(private_repo)
         self.sync_path.setText(sync_repo)
         self.zettelkasten_path.setText(zettelkasten_dir)
 
     def _load_installed_state(self) -> None:
         try:
-            self.installed = model.read_installed_state(model.installed_state_path(self.data_home))
+            self.installed = model.read_installed_state(
+                model.installed_state_path(self.data_home)
+            )
             self.state_error = ""
         except ValueError as error:
             self.installed = {}
@@ -587,34 +888,19 @@ class InstallerWindow(QMainWindow):
 
     def _private_repo(self) -> str:
         try:
-            private_repo, _, _ = model.validate_paths(
-                self.private_path.text(),
-                self.sync_path.text(),
-                self.zettelkasten_path.text(),
-            )
-            return private_repo
+            return model.validate_private_repo_path(self.private_path.text())
         except ValueError:
             return ""
 
     def _sync_repo(self) -> str:
         try:
-            _, sync_repo, _ = model.validate_paths(
-                self.private_path.text(),
-                self.sync_path.text(),
-                self.zettelkasten_path.text(),
-            )
-            return sync_repo
+            return model.validate_sync_repo_path(self.sync_path.text())
         except ValueError:
             return ""
 
     def _zettelkasten_dir(self) -> str:
         try:
-            _, _, zettelkasten_dir = model.validate_paths(
-                self.private_path.text(),
-                self.sync_path.text(),
-                self.zettelkasten_path.text(),
-            )
-            return zettelkasten_dir
+            return model.validate_zettelkasten_dir(self.zettelkasten_path.text())
         except ValueError:
             return ""
 
@@ -628,7 +914,9 @@ class InstallerWindow(QMainWindow):
             (model.SYNC_REPO_VARIABLE, self._sync_repo()),
             (model.ZETTELKASTEN_DIRECTORY_VARIABLE, self._zettelkasten_dir()),
         )
-        missing = [name for name, path in path_names if not self._existing_directory(path)]
+        missing = [
+            name for name, path in path_names if not self._existing_directory(path)
+        ]
         if missing:
             self.environment_status.setText(
                 "Environment not ready: configure existing directories for "
@@ -642,7 +930,7 @@ class InstallerWindow(QMainWindow):
             self.environment_status.setFont(font)
             return
 
-        self.environment_status.setText("Environment ready: all configured paths exist.")
+        self.environment_status.setText("")
         palette = self.environment_status.palette()
         palette.setColor(QPalette.ColorRole.WindowText, self.environment_normal_color)
         self.environment_status.setPalette(palette)
@@ -672,6 +960,7 @@ class InstallerWindow(QMainWindow):
                         self._zettelkasten_dir()
                     ),
                 },
+                getattr(self, "current_environment_presence", None),
             )
         except ValueError as error:
             return str(error), True
@@ -680,7 +969,7 @@ class InstallerWindow(QMainWindow):
         summaries = [f"{item['name']} — {item['feature']}" for item in missing]
         return "WARNING: missing " + "; ".join(summaries), True
 
-    def refresh_rows(self, *_args: Any) -> None:
+    def refresh_rows(self, *_args: Any, preserve_status: bool = False) -> None:
         selected_cpu = self.cpu_combo.currentText()
         selected_app_id: str | None = None
         if self.table.selectionModel():
@@ -693,6 +982,9 @@ class InstallerWindow(QMainWindow):
             selected_app_id = self.initial_app_id
             self.initial_app_id = None
         self._load_installed_state()
+        self.current_environment_presence = model.environment_presence(
+            os.environ, self._dotenv_path()
+        )
         self.table.setRowCount(len(self.applications))
         ordered_applications = sorted(
             self.applications,
@@ -701,8 +993,14 @@ class InstallerWindow(QMainWindow):
         for row, component in enumerate(ordered_applications):
             app_id = component["id"]
             installed = self.installed.get(app_id)
-            component_available = selected_cpu in self.available_release_cpus.get(app_id, set())
-            if self.release_verified and self.release_assets_verified and component_available:
+            component_available = selected_cpu in self.available_release_cpus.get(
+                app_id, set()
+            )
+            if (
+                self.release_verified
+                and self.release_assets_verified
+                and component_available
+            ):
                 available_text = str(component.get("version", "unknown"))
                 status = model.app_status(component, installed, selected_cpu, self.repo)
             elif self.release_verified and self.release_assets_verified:
@@ -736,22 +1034,32 @@ class InstallerWindow(QMainWindow):
             requirements.setToolTip(requirements_text)
             if has_warning:
                 requirements.setForeground(QColor(self.warning_color))
-                requirements.setFont(QFont(requirements.font().family(), requirements.font().pointSize(), QFont.Weight.DemiBold))
+                requirements.setFont(
+                    QFont(
+                        requirements.font().family(),
+                        requirements.font().pointSize(),
+                        QFont.Weight.DemiBold,
+                    )
+                )
             self.table.setItem(row, 5, requirements)
 
             if installed is None:
                 action_text = "Install"
             elif status == "Up to date":
                 action_text = "Reinstall"
+            elif status == "Checking published assets":
+                action_text = "Checking…"
+            elif status in {"Unverified", "Release unavailable"} or not component_available:
+                action_text = "Unavailable"
             else:
                 action_text = "Update"
             action = QPushButton(action_text)
             if action_text == "Reinstall":
                 action.setToolTip("Download and reinstall this app's current release.")
-            action.setEnabled(
-                self._release_actions_ready() and component_available
+            action.setEnabled(self._release_actions_ready() and component_available)
+            action.clicked.connect(
+                lambda _checked=False, app=app_id: self.install_app(app)
             )
-            action.clicked.connect(lambda _checked=False, app=app_id: self.install_app(app))
             self.table.setCellWidget(row, 6, action)
 
             test_status = self.release_test_statuses.get(app_id)
@@ -767,11 +1075,15 @@ class InstallerWindow(QMainWindow):
                 display = test_results.get(result, "Unknown")
                 url = html.escape(test_status["url"], quote=True)
                 tests_label.setText(f'<a href="{url}">{display}</a>')
-                tests_label.setToolTip(f"CI test result: {display}. Open the workflow run.")
+                tests_label.setToolTip(
+                    f"CI test result: {display}. Open the workflow run."
+                )
                 tests_label.setOpenExternalLinks(True)
             else:
                 tests_label.setText("Unknown")
-                tests_label.setToolTip("No CI test result is published for this release.")
+                tests_label.setToolTip(
+                    "No CI test result is published for this release."
+                )
             self.table.setCellWidget(row, 7, tests_label)
 
             self.table.item(row, 2).setToolTip(status)
@@ -790,29 +1102,36 @@ class InstallerWindow(QMainWindow):
                     self.table.selectRow(row)
                     self.table.scrollToItem(item)
                     break
-        status_bar = self.statusBar()
-        status_bar.setToolTip("")
-        if self.installer_update_status:
-            status_bar.showMessage(self.installer_update_status)
-        elif self.state_error:
-            status_bar.showMessage(f"Install state: {self.state_error}")
-        elif self.release_check_error:
-            status_bar.setToolTip(self.release_check_error)
-            status_bar.showMessage(
-                "Could not verify the latest public manifest and release assets; install/update is disabled"
-            )
-        elif self.release_checking:
-            status_bar.showMessage("Checking the latest public manifest and release assets…")
-        elif not self.release_verified:
-            status_bar.showMessage("Latest public release manifest has not been checked")
-        elif not self.release_assets_verified:
-            status_bar.showMessage("Published release assets have not been verified")
-        elif not self.cpus:
-            status_bar.showMessage("The release manifest has no optimized CPU targets")
-        elif shutil.which("gh") is None:
-            status_bar.showMessage("Install GitHub CLI (gh) before installing releases")
-        else:
-            status_bar.showMessage("Latest manifest and published release assets verified")
+        if not preserve_status:
+            status_bar = self.statusBar()
+            status_bar.setToolTip("")
+            if self.state_error:
+                status_bar.showMessage(f"Install state: {self.state_error}")
+            elif self.config_error:
+                status_bar.showMessage(f"Launcher path config: {self.config_error}")
+            elif self.release_check_error:
+                status_bar.setToolTip(self.release_check_error)
+                status_bar.showMessage(
+                    "Could not verify the latest public manifest and release assets; install/update is disabled"
+                )
+            elif self.release_checking:
+                status_bar.showMessage(
+                    "Checking the latest public manifest and release assets…"
+                )
+            elif not self.release_verified:
+                status_bar.showMessage(
+                    "Latest public release manifest has not been checked"
+                )
+            elif not self.release_assets_verified:
+                status_bar.showMessage("Published release assets have not been verified")
+            elif not self.cpus:
+                status_bar.showMessage("The release manifest has no optimized CPU targets")
+            elif shutil.which("gh") is None:
+                status_bar.showMessage("Install GitHub CLI (gh) before installing releases")
+            else:
+                status_bar.showMessage(
+                    "Latest manifest and published release assets verified"
+                )
 
         self.refresh_button.setEnabled(
             not self.release_checking
@@ -833,7 +1152,8 @@ class InstallerWindow(QMainWindow):
             self.release_verified
             and self.release_assets_verified
             and selected_cpu in self.available_release_cpus.get(app_id, set())
-            and model.app_status(component, installed, selected_cpu, self.repo) != "Up to date"
+            and model.app_status(component, installed, selected_cpu, self.repo)
+            != "Up to date"
         ):
             return 1
         return 2
@@ -843,7 +1163,11 @@ class InstallerWindow(QMainWindow):
         if not self.cpus:
             callout = "No optimized CPU target is available in the release manifest."
         elif self.release_verified and self.release_assets_verified:
-            available_cpus = set().union(*self.available_release_cpus.values()) if self.available_release_cpus else set()
+            available_cpus = (
+                set().union(*self.available_release_cpus.values())
+                if self.available_release_cpus
+                else set()
+            )
             if selected_cpu not in available_cpus:
                 callout = (
                     f"CPU target '{selected_cpu}' is not available in the published releases. "
@@ -863,6 +1187,7 @@ class InstallerWindow(QMainWindow):
         return (
             self.install_process is None
             and not self.install_queue
+            and self.service_process is None
             and bool(self.cpus)
             and not self.state_error
             and self.release_verified
@@ -888,7 +1213,10 @@ class InstallerWindow(QMainWindow):
             if operation == "install" and installed is None:
                 app_ids.append(app_id)
             elif operation == "update" and installed is not None:
-                if model.app_status(component, installed, selected_cpu, self.repo) != "Up to date":
+                if (
+                    model.app_status(component, installed, selected_cpu, self.repo)
+                    != "Up to date"
+                ):
                     app_ids.append(app_id)
         return app_ids
 
@@ -898,6 +1226,7 @@ class InstallerWindow(QMainWindow):
         busy = (
             self.install_process is not None
             or bool(self.install_queue)
+            or self.service_process is not None
             or self.release_checking
             or self.installer_update_in_progress
         )
@@ -920,12 +1249,14 @@ class InstallerWindow(QMainWindow):
             self.statusBar().showMessage(message)
 
     def check_installer_revision(self) -> None:
-        if not self_update.is_installed_package(self.apps_root):
+        if self.data_home_isolated or not self_update.is_installed_package(
+            self.apps_root
+        ):
             return
-        request = QNetworkRequest(QUrl(self_update.revision_api_url()))
-        request.setRawHeader(b"Accept", b"application/vnd.github+json")
-        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
-        request.setTransferTimeout(8_000)
+        if not self._ensure_github_auth():
+            self.pending_installer_revision_check = True
+            return
+        request = self._github_request(self_update.revision_api_url(), 8_000)
         reply = self.network.get(request)
         reply.finished.connect(
             lambda current_reply=reply: self._installer_revision_finished(current_reply)
@@ -933,15 +1264,14 @@ class InstallerWindow(QMainWindow):
 
     def _installer_revision_finished(self, reply: QNetworkReply) -> None:
         try:
-            status_code = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-            if reply.error() != QNetworkReply.NetworkError.NoError or (
-                status_code is not None and int(status_code) >= 400
-            ):
-                raise ValueError("GitHub did not return the current installer revision")
-            revision = self_update.decode_revision_response(bytes(reply.readAll()))
+            revision = self_update.decode_revision_response(
+                self._github_reply_payload(reply)
+            )
         except (OSError, ValueError, TypeError) as error:
             self._log("ERROR", f"Installer revision check failed: {error}")
-            self._set_installer_update_status(f"Could not check for installer updates: {error}")
+            self._set_installer_update_status(
+                f"Could not check for installer updates: {error}"
+            )
         else:
             self._log("INFO", f"Latest installer revision: {revision}")
             if revision != self_update.installed_revision(self.apps_root):
@@ -955,6 +1285,22 @@ class InstallerWindow(QMainWindow):
     def _start_installer_update(self, revision: str) -> None:
         if self.installer_update_process is not None:
             return
+        if (
+            self.install_process is not None
+            or self.install_queue
+            or self.service_process is not None
+            or (
+                self.plasmashell_restart_process is not None
+                and self.plasmashell_restart_process.state()
+                != QProcess.ProcessState.NotRunning
+            )
+        ):
+            self.pending_installer_revision = revision
+            self._set_installer_update_status(
+                "A newer installer revision is available. The current install or service operation will finish first."
+            )
+            return
+        self.pending_installer_revision = None
         self.installer_update_in_progress = True
         self.centralWidget().setEnabled(False)
         self._set_installer_update_status(
@@ -966,8 +1312,8 @@ class InstallerWindow(QMainWindow):
         self.installer_update_process = process
         self._connect_process_logging(process, "installer self-update")
         process.finished.connect(
-            lambda exit_code, exit_status, current=process: self._installer_update_finished(
-                current, exit_code, exit_status
+            lambda exit_code, exit_status, current=process: (
+                self._installer_update_finished(current, exit_code, exit_status)
             )
         )
         process.errorOccurred.connect(
@@ -982,6 +1328,24 @@ class InstallerWindow(QMainWindow):
         )
         process.start()
 
+    def _start_pending_installer_update(self) -> None:
+        revision = self.pending_installer_revision
+        if revision is None:
+            return
+        if (
+            self.install_process is not None
+            or self.install_queue
+            or self.service_process is not None
+            or (
+                self.plasmashell_restart_process is not None
+                and self.plasmashell_restart_process.state()
+                != QProcess.ProcessState.NotRunning
+            )
+        ):
+            return
+        self.pending_installer_revision = None
+        self._start_installer_update(revision)
+
     def _installer_update_error(
         self, process: QProcess, error: QProcess.ProcessError
     ) -> None:
@@ -991,7 +1355,11 @@ class InstallerWindow(QMainWindow):
             self._log(
                 "ERROR",
                 "Installer self-update failed to start: "
-                + (process.errorString() if hasattr(process, "errorString") else str(error)),
+                + (
+                    process.errorString()
+                    if hasattr(process, "errorString")
+                    else str(error)
+                ),
             )
             self._finish_installer_update(
                 process, "Could not start the installer update process."
@@ -1038,6 +1406,7 @@ class InstallerWindow(QMainWindow):
             )
             restarted, _pid = restart.startDetached()
             if restarted:
+                self._allow_close_for_restart = True
                 self.close()
                 QApplication.exit(0)
                 return
@@ -1077,33 +1446,39 @@ class InstallerWindow(QMainWindow):
             self.refresh_rows()
             return
         self._log("INFO", f"Checking latest release manifest: {url}")
-        request = QNetworkRequest(QUrl(url))
-        request.setRawHeader(b"Accept", b"application/vnd.github+json")
-        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
-        request.setTransferTimeout(12_000)
         self.release_verified = False
         self.release_assets_verified = False
         self.available_release_cpus = {}
         self.release_test_statuses = {}
         self.release_checking = True
         self.release_check_error = ""
+        if (
+            not self.installer_update_in_progress
+            and self.pending_installer_revision is None
+        ):
+            self._set_installer_update_status("")
         self.refresh_rows()
+        if not self._ensure_github_auth():
+            self.pending_manifest_check = True
+            return
+        request = self._github_request(url, 12_000)
         reply = self.network.get(request)
-        reply.finished.connect(lambda current_reply=reply: self._latest_manifest_finished(current_reply))
+        reply.finished.connect(
+            lambda current_reply=reply: self._latest_manifest_finished(current_reply)
+        )
 
     def _latest_manifest_finished(self, reply: QNetworkReply) -> None:
         try:
-            status_code = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-            if reply.error() != QNetworkReply.NetworkError.NoError or (
-                status_code is not None and int(status_code) >= 400
-            ):
-                raise ValueError("GitHub did not return the latest release manifest")
-            manifest = model.decode_github_manifest_response(bytes(reply.readAll()))
+            manifest = model.decode_github_manifest_response(
+                self._github_reply_payload(reply)
+            )
             self.manifest = manifest
             self.components = model.component_index(manifest)
             self.applications = model.installable_components(manifest)
             self.manifest_path = model.write_manifest_cache(self.data_home, manifest)
-            new_cpus = [cpu for cpu in manifest.get("cpu_targets", {}) if cpu != "native"]
+            new_cpus = [
+                cpu for cpu in manifest.get("cpu_targets", {}) if cpu != "native"
+            ]
             selected_cpu = self.cpu_combo.currentText()
             self.cpu_combo.blockSignals(True)
             self.cpu_combo.clear()
@@ -1122,8 +1497,8 @@ class InstallerWindow(QMainWindow):
             self._load_installed_state()
             try:
                 self.sync_desktop_entries()
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as error:
+                self._log("WARNING", f"Could not refresh desktop entries: {error}")
             reply.deleteLater()
             self._check_latest_release_assets()
             self.refresh_rows()
@@ -1150,43 +1525,44 @@ class InstallerWindow(QMainWindow):
             self.refresh_rows()
             return
         self._log("INFO", f"Checking published release assets: {url}")
-        request = QNetworkRequest(QUrl(url))
-        request.setRawHeader(b"Accept", b"application/vnd.github+json")
-        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
-        request.setTransferTimeout(12_000)
+        request = self._github_request(url, 12_000)
         self.release_assets_verified = False
         self.release_pages = []
         self.release_page_urls = {url}
         reply = self.network.get(request)
         reply.finished.connect(
-            lambda current_reply=reply: self._latest_release_assets_finished(current_reply)
+            lambda current_reply=reply: self._latest_release_assets_finished(
+                current_reply
+            )
         )
 
     def _latest_release_assets_finished(self, reply: QNetworkReply) -> None:
         follow_up = False
         try:
-            status_code = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-            if reply.error() != QNetworkReply.NetworkError.NoError or (
-                status_code is not None and int(status_code) >= 400
-            ):
-                raise ValueError("GitHub did not return the published release assets")
             try:
-                page = json.loads(bytes(reply.readAll()).decode("utf-8"))
+                page = json.loads(self._github_reply_payload(reply).decode("utf-8"))
             except (UnicodeError, json.JSONDecodeError) as error:
-                raise ValueError("GitHub returned an invalid published release page") from error
-            if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
+                raise ValueError(
+                    "GitHub returned an invalid published release page"
+                ) from error
+            if not isinstance(page, list) or not all(
+                isinstance(item, dict) for item in page
+            ):
                 raise ValueError("GitHub returned an invalid published release page")
             self.release_pages.extend(page)
             next_page = model.github_next_page_url(
-                bytes(reply.rawHeader("Link")).decode("utf-8", errors="replace")
+                self._github_reply_link(reply),
+                self.repo,
             )
             if next_page:
                 if next_page in self.release_page_urls:
                     raise ValueError("GitHub returned a repeated release page")
+                if len(self.release_page_urls) >= 100:
+                    raise ValueError("GitHub returned too many release pages")
                 self.release_page_urls.add(next_page)
-                follow_up = True
                 reply.deleteLater()
                 self._request_release_page(next_page)
+                follow_up = True
                 return
             self.available_release_cpus = model.decode_github_releases_response(
                 json.dumps(self.release_pages).encode("utf-8"), self.manifest
@@ -1215,13 +1591,12 @@ class InstallerWindow(QMainWindow):
                 self.refresh_rows()
 
     def _request_release_page(self, url: str) -> None:
-        request = QNetworkRequest(QUrl(url))
-        request.setRawHeader(b"Accept", b"application/vnd.github+json")
-        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
-        request.setTransferTimeout(12_000)
+        request = self._github_request(url, 12_000)
         reply = self.network.get(request)
         reply.finished.connect(
-            lambda current_reply=reply: self._latest_release_assets_finished(current_reply)
+            lambda current_reply=reply: self._latest_release_assets_finished(
+                current_reply
+            )
         )
 
     def browse_private_repo(self) -> None:
@@ -1232,7 +1607,9 @@ class InstallerWindow(QMainWindow):
             self.private_path.setText(selected)
 
     def browse_sync_repo(self) -> None:
-        selected = QFileDialog.getExistingDirectory(self, "Select dotfiles-sync repository", self.sync_path.text())
+        selected = QFileDialog.getExistingDirectory(
+            self, "Select dotfiles-sync repository", self.sync_path.text()
+        )
         if selected:
             self.sync_path.setText(selected)
 
@@ -1243,6 +1620,159 @@ class InstallerWindow(QMainWindow):
         if selected:
             self.zettelkasten_path.setText(selected)
 
+    def _reconcile_user_services(self, changed: list[Path]) -> str:
+        if self.data_home_isolated:
+            return "Saved isolated app paths; user service configuration was left unchanged."
+        if not changed:
+            return "User service paths are already up to date."
+        return self._start_service_sequence("paths", model.USER_SERVICE_UNITS)
+
+    def _restart_installed_services(self, identifiers: list[str]) -> str:
+        if self.data_home_isolated:
+            return "Installed binaries; user services were left unchanged for the isolated data home."
+        units = model.service_units_for_installs(identifiers, self.manifest)
+        if not units:
+            return "No app services need restarting."
+        return self._start_service_sequence("installed", units)
+
+    def _start_service_sequence(self, mode: str, units: tuple[str, ...] | list[str]) -> str:
+        if self.service_process is not None:
+            self.pending_service_sequence = (mode, list(units))
+            return "Saved service changes; a systemd reload is queued after the current operation."
+        systemctl = shutil.which("systemctl")
+        if not systemctl:
+            return (
+                "Saved service path drop-ins; systemctl is unavailable, so reload is pending."
+                if mode == "paths"
+                else "Installed binaries; systemctl is unavailable, so active services were not restarted."
+            )
+        self.service_mode = mode
+        self.service_restarted = []
+        self.service_failed = []
+        self.service_active = []
+        self.service_reload_failed = False
+        self.service_queue = [("reload", ""), *[("check", unit) for unit in units]]
+        self._start_next_service_command(systemctl)
+        if mode == "paths":
+            return "Reloading user systemd and checking active services."
+        return "Checking active app services before restart."
+
+    def _start_next_service_command(self, systemctl: str | None = None) -> None:
+        if self.service_process is not None or not self.service_queue:
+            if self.service_process is None and not self.service_queue:
+                self._finish_service_sequence()
+            return
+        systemctl = shutil.which("systemctl") if systemctl is None else systemctl
+        if not systemctl:
+            self.service_failed.extend(unit for action, unit in self.service_queue if action == "check")
+            self.service_queue.clear()
+            self._finish_service_sequence()
+            return
+        action, unit = self.service_queue.pop(0)
+        process = QProcess(self)
+        self.service_process = process
+        self._service_current_action = action
+        self._service_current_unit = unit
+        self._service_systemctl = systemctl
+        self._connect_process_logging(process, "user systemd " + action)
+        process.finished.connect(
+            lambda exit_code, exit_status, current=process: self._service_command_finished(
+                current, exit_code, exit_status
+            )
+        )
+        process.errorOccurred.connect(
+            lambda error, current=process: self._service_command_error(current, error)
+        )
+        process.setProgram(systemctl)
+        if action == "reload":
+            process.setArguments(["--user", "daemon-reload"])
+        elif action == "check":
+            process.setArguments(["--user", "is-active", "--quiet", unit])
+        else:
+            process.setArguments(["--user", "restart", unit])
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._log("INFO", "Starting command: " + shlex.join([systemctl, *process.arguments()]))
+        process.start()
+
+    def _service_command_error(
+        self, process: QProcess, error: QProcess.ProcessError
+    ) -> None:
+        if process is not self.service_process or error != QProcess.ProcessError.FailedToStart:
+            return
+        self._service_command_finished(process, 127, QProcess.ExitStatus.CrashExit)
+
+    def _service_command_finished(
+        self,
+        process: QProcess,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
+    ) -> None:
+        if process is not self.service_process:
+            return
+        output = bytes(process.readAll()).decode("utf-8", errors="replace").strip()
+        action = self._service_current_action
+        unit = self._service_current_unit
+        succeeded = exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit
+        if action == "reload" and not succeeded:
+            self.service_reload_failed = True
+            self.service_queue.clear()
+        elif action == "check":
+            if succeeded:
+                self.service_active.append(unit)
+                self.service_queue.insert(0, ("restart", unit))
+            elif exit_code not in {3, 4}:
+                self.service_failed.append(unit)
+        elif action == "restart":
+            if succeeded:
+                self.service_restarted.append(unit)
+            else:
+                self.service_failed.append(unit)
+        self._log(
+            "INFO" if succeeded or action == "check" else "WARNING",
+            f"User systemd {action} {unit or ''} finished with exit code {exit_code}"
+            + (f": {output}" if output else ""),
+        )
+        self.service_process = None
+        process.deleteLater()
+        self._start_next_service_command(self._service_systemctl)
+
+    def _finish_service_sequence(self) -> None:
+        if self.service_reload_failed:
+            message = (
+                "Saved service path drop-ins, but user systemd could not reload them."
+                if self.service_mode == "paths"
+                else "Installed binaries, but user systemd could not reload units."
+            )
+        elif self.service_failed:
+            details = "Could not restart: " + ", ".join(self.service_failed) + "."
+            if self.service_restarted:
+                message = (
+                    "Restarted active app service(s): "
+                    + ", ".join(self.service_restarted)
+                    + ". "
+                    + details
+                )
+            elif self.service_mode == "paths":
+                message = "Reloaded service paths. " + details
+            else:
+                message = "Installed binaries. " + details
+        elif self.service_restarted:
+            prefix = "Reloaded user systemd and " if self.service_mode == "paths" else ""
+            message = prefix + "restarted active service(s): " + ", ".join(self.service_restarted) + "."
+        elif self.service_mode == "paths":
+            message = "Reloaded user systemd; no managed service was active."
+        else:
+            message = "Installed binaries; no affected app service was active."
+        self._log("INFO" if not self.service_failed and not self.service_reload_failed else "WARNING", message)
+        self.refresh_rows(preserve_status=True)
+        self.statusBar().showMessage(message, 10000)
+        pending = self.pending_service_sequence
+        self.pending_service_sequence = None
+        if pending is not None:
+            self._start_service_sequence(*pending)
+        else:
+            self._start_pending_installer_update()
+
     def save_private_repo(self) -> None:
         try:
             private_repo, sync_repo, zettelkasten_dir = model.validate_paths(
@@ -1250,13 +1780,20 @@ class InstallerWindow(QMainWindow):
                 self.sync_path.text(),
                 self.zettelkasten_path.text(),
             )
-            model.save_config(self.config_file, private_repo, sync_repo, zettelkasten_dir)
-            service_status = model.reconcile_user_services(
-                model.xdg_config_home(),
-                private_repo,
-                sync_repo,
-                self.data_home / "watchers" / "userscripts",
+            model.save_config(
+                self.config_file, private_repo, sync_repo, zettelkasten_dir
             )
+            self.config_error = ""
+            if self.data_home_isolated:
+                service_status = self._reconcile_user_services([])
+            else:
+                changed = model.write_user_service_dropins(
+                    model.xdg_config_home(),
+                    private_repo,
+                    sync_repo,
+                    self.data_home / "watchers" / "userscripts",
+                )
+                service_status = self._reconcile_user_services(changed)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Could not save private repository", str(error))
             return
@@ -1266,7 +1803,8 @@ class InstallerWindow(QMainWindow):
         self.service_status = service_status
         self.refresh_rows()
         self.statusBar().showMessage(
-            f"Saved app data paths; no secret values were stored. {service_status}", 10000
+            f"Saved app data paths; no secret values were stored. {service_status}",
+            10000,
         )
 
     def add_missing_env_variables(self) -> None:
@@ -1287,15 +1825,24 @@ class InstallerWindow(QMainWindow):
             )
             return
         try:
-            model.save_config(self.config_file, private_repo, sync_repo, zettelkasten_dir)
-            service_status = model.reconcile_user_services(
-                model.xdg_config_home(),
-                private_repo,
-                sync_repo,
-                self.data_home / "watchers" / "userscripts",
+            model.save_config(
+                self.config_file, private_repo, sync_repo, zettelkasten_dir
             )
+            self.config_error = ""
+            if self.data_home_isolated:
+                service_status = self._reconcile_user_services([])
+            else:
+                changed = model.write_user_service_dropins(
+                    model.xdg_config_home(),
+                    private_repo,
+                    sync_repo,
+                    self.data_home / "watchers" / "userscripts",
+                )
+                service_status = self._reconcile_user_services(changed)
             names = model.env_requirement_names(self.manifest)
-            added = model.add_missing_env_assignments(Path(private_repo) / ".env", names)
+            added = model.add_missing_env_assignments(
+                Path(private_repo) / ".env", names
+            )
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Could not update private .env", str(error))
             return
@@ -1310,25 +1857,40 @@ class InstallerWindow(QMainWindow):
         self.statusBar().showMessage(self._setup_plasmoids_summary(), 10000)
 
     def _setup_plasmoids_summary(self, *, force_restart: bool = False) -> str:
-        self._log("INFO", "Setting up Plasma widgets from installed releases and checkouts")
+        self._log(
+            "INFO", "Setting up Plasma widgets from installed releases and checkouts"
+        )
         try:
             result = model.setup_plasmoids(
                 apps_root=self.apps_root,
                 data_home=self.data_home,
-                config_home=model.xdg_config_home(),
-                replace_foreign_roots=model.private_checkout_roots(self._private_repo()),
+                config_home=(
+                    self.data_home / "isolated-config-home"
+                    if self.data_home_isolated
+                    else model.xdg_config_home()
+                ),
+                manifest=self.manifest,
+                replace_foreign_roots=model.private_checkout_roots(
+                    self._private_repo()
+                ),
             )
         except (OSError, ValueError) as error:
             self._log("ERROR", f"Plasma widget setup failed: {error}")
             summary = f"Could not set up Plasma widgets: {error}"
             if force_restart:
-                summary += " " + self._restart_plasmashell()
+                if self.data_home_isolated:
+                    summary += " Plasma Shell was not restarted for the isolated data home."
+                else:
+                    summary += " " + self._restart_plasmashell()
             return summary
         self._log("INFO", result)
         summary = str(result)
         if getattr(result, "updated", False) or force_restart:
-            restart_status = self._restart_plasmashell()
-            summary += " " + restart_status
+            if self.data_home_isolated:
+                summary += " Plasma Shell was not restarted for the isolated data home."
+            else:
+                restart_status = self._restart_plasmashell()
+                summary += " " + restart_status
         return summary
 
     def _component_has_plasmoid_bundle(self, app_id: str) -> bool:
@@ -1349,12 +1911,14 @@ class InstallerWindow(QMainWindow):
         process.setArguments(["--user", "restart", "plasma-plasmashell.service"])
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         process.finished.connect(
-            lambda exit_code, exit_status, current=process: self._plasmashell_restart_finished(
-                current, exit_code, exit_status
+            lambda exit_code, exit_status, current=process: (
+                self._plasmashell_restart_finished(current, exit_code, exit_status)
             )
         )
         process.errorOccurred.connect(
-            lambda error, current=process: self._plasmashell_restart_error(current, error)
+            lambda error, current=process: self._plasmashell_restart_error(
+                current, error
+            )
         )
         self.plasmashell_restart_process = process
         self._log("INFO", "Restarting Plasma Shell through its systemd user service")
@@ -1381,6 +1945,7 @@ class InstallerWindow(QMainWindow):
         self._log("INFO" if succeeded else "ERROR", message)
         self.plasmashell_restart_process = None
         process.deleteLater()
+        self._start_pending_installer_update()
 
     def _plasmashell_restart_error(
         self,
@@ -1392,12 +1957,12 @@ class InstallerWindow(QMainWindow):
         if error != QProcess.ProcessError.FailedToStart:
             return
         message = (
-            "Could not start the Plasma Shell systemd restart: "
-            + process.errorString()
+            "Could not start the Plasma Shell systemd restart: " + process.errorString()
         )
         self._log("ERROR", message)
         self.plasmashell_restart_process = None
         process.deleteLater()
+        self._start_pending_installer_update()
 
     def install_app(self, app_id: str) -> None:
         self._start_install_queue(
@@ -1407,7 +1972,9 @@ class InstallerWindow(QMainWindow):
         )
 
     def install_update_apps_and_plasmoids(self, *_args: Any) -> None:
-        app_ids = self._bulk_action_app_ids("install") + self._bulk_action_app_ids("update")
+        app_ids = self._bulk_action_app_ids("install") + self._bulk_action_app_ids(
+            "update"
+        )
         if app_ids:
             self._start_install_queue(
                 app_ids,
@@ -1439,7 +2006,11 @@ class InstallerWindow(QMainWindow):
             )
             return
         if not self.release_script.is_file():
-            QMessageBox.warning(self, "Installer unavailable", "The public app release helper is missing.")
+            QMessageBox.warning(
+                self,
+                "Installer unavailable",
+                "The public app release helper is missing.",
+            )
             return
         self.install_queue = list(app_ids)
         self.install_queue_label = label
@@ -1464,7 +2035,9 @@ class InstallerWindow(QMainWindow):
                     release_script=self.release_script,
                     manifest_path=self.manifest_path,
                     repo=self.repo,
-                    downloads_root=self.data_home / model.CONFIG_DIRECTORY / "downloads",
+                    downloads_root=self.data_home
+                    / model.CONFIG_DIRECTORY
+                    / "downloads",
                     install_dir=self.install_dir,
                     data_home=self.data_home,
                 )
@@ -1491,9 +2064,7 @@ class InstallerWindow(QMainWindow):
             )
             self.refresh_rows()
             step = (
-                len(self.install_queue_succeeded)
-                + len(self.install_queue_failed)
-                + 1
+                len(self.install_queue_succeeded) + len(self.install_queue_failed) + 1
             )
             self.statusBar().showMessage(
                 f"{self.install_queue_label} ({step}/{self.install_queue_total}): "
@@ -1507,25 +2078,29 @@ class InstallerWindow(QMainWindow):
 
         self._finish_install_queue()
 
-    def _install_error(
-        self, process: QProcess, error: QProcess.ProcessError
-    ) -> None:
+    def _install_error(self, process: QProcess, error: QProcess.ProcessError) -> None:
         if process is not self.install_process:
             return
         if error == QProcess.ProcessError.FailedToStart:
             self._log(
                 "ERROR",
                 "App install process failed to start: "
-                + (process.errorString() if hasattr(process, "errorString") else str(error)),
+                + (
+                    process.errorString()
+                    if hasattr(process, "errorString")
+                    else str(error)
+                ),
             )
             self._install_finished(process, 127, QProcess.ExitStatus.CrashExit)
             return
         self._log(
             "ERROR",
             "App install process error: "
-            + (process.errorString() if hasattr(process, "errorString") else str(error)),
+            + (
+                process.errorString() if hasattr(process, "errorString") else str(error)
+            ),
         )
-        self.statusBar().showMessage("Could not start the release installer")
+        self.statusBar().showMessage("The release installer process failed")
 
     def _install_finished(
         self,
@@ -1539,7 +2114,9 @@ class InstallerWindow(QMainWindow):
         self._flush_process_output(process, f"{app_id} install")
         exit_status_name = getattr(exit_status, "name", str(exit_status))
         self._log(
-            "INFO" if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit else "ERROR",
+            "INFO"
+            if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit
+            else "ERROR",
             f"{app_id} install finished: exit_code={exit_code}, exit_status={exit_status_name}",
         )
         self.install_process = None
@@ -1572,7 +2149,7 @@ class InstallerWindow(QMainWindow):
         service_status = "No app services need restarting."
         desktop_status = ""
         if succeeded:
-            service_status = model.restart_services_for_installs(succeeded, self.manifest)
+            service_status = self._restart_installed_services(succeeded)
             try:
                 created = self.sync_desktop_entries()
             except (OSError, ValueError) as error:
@@ -1609,6 +2186,7 @@ class InstallerWindow(QMainWindow):
         summary = " ".join((message, details)).strip()
         self._log("INFO" if not failed else "ERROR", summary)
         self.statusBar().showMessage(summary, 15000)
+        self._start_pending_installer_update()
 
     def activate_existing_instance(self, app_id: str | None = None) -> None:
         if app_id:
@@ -1637,14 +2215,22 @@ class InstallerWindow(QMainWindow):
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Install and launch public CommonUI app releases")
-    parser.add_argument("--repo", default=os.environ.get("COMMONUI_APPS_REPO", model.DEFAULT_REPO))
+    parser = argparse.ArgumentParser(
+        description="Install and launch public CommonUI app releases"
+    )
+    parser.add_argument(
+        "--repo", default=os.environ.get("COMMONUI_APPS_REPO", model.DEFAULT_REPO)
+    )
     parser.add_argument("--apps-root", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--release-script", type=Path)
     parser.add_argument("--app", help="Select this app in the release manager")
-    parser.add_argument("--data-home", help="Override XDG_DATA_HOME for this launcher process")
-    parser.add_argument("--install-dir", type=Path, default=Path.home() / ".local" / "bin")
+    parser.add_argument(
+        "--data-home", help="Override XDG_DATA_HOME for this launcher process"
+    )
+    parser.add_argument(
+        "--install-dir", type=Path, default=Path.home() / ".local" / "bin"
+    )
     parser.add_argument(
         "--skip-release-check",
         action="store_true",
@@ -1662,18 +2248,32 @@ def main(argv: list[str] | None = None) -> int:
         application.setOrganizationName("CommonUI")
         application.setDesktopFileName("commonui-installer")
         application.setWindowIcon(installer_icon())
-        single_instance = InstallerSingleInstance()
-        if not single_instance.is_primary:
-            single_instance.notify_existing(args.app)
-            return 0
-
-        apps_root = args.apps_root.expanduser() if args.apps_root else default_apps_root()
-        manifest_path = args.manifest.expanduser() if args.manifest else apps_root / "release-components.json"
-        release_script = args.release_script.expanduser() if args.release_script else apps_root / "scripts" / "app_release.py"
         data_home = _data_home_from_args(args.data_home)
         install_dir = args.install_dir.expanduser()
         if not install_dir.is_absolute():
             raise ValueError("--install-dir must be an absolute path")
+        single_instance = InstallerSingleInstance(
+            data_home=data_home,
+            repo=args.repo,
+            isolated_data_home=bool(args.data_home),
+        )
+        application.aboutToQuit.connect(single_instance.release)
+        if not single_instance.is_primary:
+            return 0 if single_instance.notify_existing(args.app) else 1
+
+        apps_root = (
+            args.apps_root.expanduser() if args.apps_root else default_apps_root()
+        )
+        manifest_path = (
+            args.manifest.expanduser()
+            if args.manifest
+            else apps_root / "release-components.json"
+        )
+        release_script = (
+            args.release_script.expanduser()
+            if args.release_script
+            else apps_root / "scripts" / "app_release.py"
+        )
         window = InstallerWindow(
             apps_root=apps_root,
             data_home=data_home,
@@ -1684,6 +2284,7 @@ def main(argv: list[str] | None = None) -> int:
             check_remote=not args.skip_release_check,
             initial_app_id=args.app,
             single_instance=single_instance,
+            isolated_data_home=bool(args.data_home),
         )
         single_instance.set_activation_handler(window.activate_existing_instance)
     except (OSError, RuntimeError, ValueError) as error:

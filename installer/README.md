@@ -26,8 +26,10 @@ Choose the private repo, sync repo, and Zettelkasten directory in the UI.
 `dotfiles` holds credentials in `.env`, while `dotfiles-sync` holds
 app data/configuration. The launcher keeps only these three paths in
 `commonui-apps-launcher/config.json` with mode `0600`; it never copies or stores
-values from `.env`. Generated wrappers pass `DOTFILES_PRIVATE_REPO`,
-`DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR` to installed apps. The private
+values from `.env`. Generated wrappers pass configured values for
+`DOTFILES_PRIVATE_REPO`, `DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR` to
+installed apps. Empty installer fields leave values from the desktop session
+intact. The private
 repo and sync repo must be different. `.env` is parsed as data, not shell code,
 and only variable names and nonempty/empty status are used in the UI. A
 symlinked `.env` is ignored.
@@ -48,9 +50,13 @@ shows releases as unverified and keeps install/update actions disabled.
 Saving paths also writes user-only (`0600`) systemd drop-ins for
 `watchlistd.service`, `watchers.service`, and `mytoolbox.service` with only the
 private and sync roots. The installer reloads the user manager and restarts a
-service only when it is already active. `ZETTELKASTEN_DIR` is passed to the
-Zettelkasten desktop launcher and is not added to service environments or
-`.env`.
+service only when it is already active, using background processes so the UI
+stays responsive. An isolated `--data-home` run does not write or restart the
+real user services. Empty path values are omitted from drop-ins so earlier
+systemd settings remain available. Plasma widget links stay under the
+isolated data home, Plasma Shell is not restarted, and the system installer is
+not self-updated. `ZETTELKASTEN_DIR` is passed to the Zettelkasten desktop
+launcher and is not added to service environments or `.env`.
 
 **Add missing variables** appends blank assignments for private `.env`
 requirements declared in the release manifest. Installer-managed repository
@@ -69,7 +75,8 @@ from private secret requirements.
 Each generated desktop entry is namespaced `commonui-<app>-<desktop>.desktop`
 under `${XDG_DATA_HOME:-~/.local/share}/applications`. Its wrapper launches
 the release binary from `~/.local/bin`, supplies manifest runtime assets, and
-loads both configured repository roots at launch time. Namespacing lets the
+loads configured repository roots from the installer's data directory without
+changing the app's `XDG_DATA_HOME`. Namespacing lets the
 public release entry coexist with any existing development entry.
 
 ## Tests

@@ -9,16 +9,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLockFile>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 
 namespace {
 
 QStringList splitLines(const QString &text) {
-  const QString newline = text.contains(QStringLiteral("\r\n"))
-                              ? QStringLiteral("\r\n")
-                              : QStringLiteral("\n");
-  return text.split(newline, Qt::KeepEmptyParts);
+  return text.split(QRegularExpression(QStringLiteral("\\r?\\n")),
+                    Qt::KeepEmptyParts);
 }
 
 QString indentOf(const QString &line) {
@@ -80,7 +79,87 @@ QString scalarValue(QString value) {
     if (doc.isArray() && doc.array().size() == 1) {
       return doc.array().at(0).toString();
     }
-    return {};
+    QString decoded;
+    const QString body = value.mid(1, value.size() - 2);
+    auto appendCodepoint = [&decoded](uint codepoint) {
+      if (codepoint > 0x10ffff ||
+          (codepoint >= 0xd800 && codepoint <= 0xdfff)) {
+        return false;
+      }
+      if (codepoint <= 0xffff) {
+        decoded.append(QChar(static_cast<ushort>(codepoint)));
+      } else {
+        codepoint -= 0x10000;
+        decoded.append(QChar(static_cast<ushort>(0xd800 + (codepoint >> 10))));
+        decoded.append(QChar(static_cast<ushort>(0xdc00 + (codepoint & 0x3ff))));
+      }
+      return true;
+    };
+    for (int i = 0; i < body.size(); ++i) {
+      const QChar ch = body.at(i);
+      if (ch != QLatin1Char('\\')) {
+        decoded.append(ch);
+        continue;
+      }
+      if (++i >= body.size()) {
+        return {};
+      }
+      const QChar escaped = body.at(i);
+      if (escaped == QLatin1Char('x') || escaped == QLatin1Char('u') ||
+          escaped == QLatin1Char('U')) {
+        const int digits = escaped == QLatin1Char('x')
+                               ? 2
+                               : escaped == QLatin1Char('u') ? 4 : 8;
+        if (i + digits >= body.size()) {
+          return {};
+        }
+        bool ok = false;
+        const uint codepoint = body.mid(i + 1, digits).toUInt(&ok, 16);
+        if (!ok || !appendCodepoint(codepoint)) {
+          return {};
+        }
+        i += digits;
+        continue;
+      }
+      QChar replacement;
+      if (escaped == QLatin1Char('0')) {
+        replacement = QChar(0x0000);
+      } else if (escaped == QLatin1Char('a')) {
+        replacement = QChar(0x0007);
+      } else if (escaped == QLatin1Char('b')) {
+        replacement = QChar(0x0008);
+      } else if (escaped == QLatin1Char('t')) {
+        replacement = QLatin1Char('\t');
+      } else if (escaped == QLatin1Char(' ')) {
+        replacement = QLatin1Char(' ');
+      } else if (escaped == QLatin1Char('n')) {
+        replacement = QLatin1Char('\n');
+      } else if (escaped == QLatin1Char('v')) {
+        replacement = QChar(0x000b);
+      } else if (escaped == QLatin1Char('f')) {
+        replacement = QChar(0x000c);
+      } else if (escaped == QLatin1Char('r')) {
+        replacement = QLatin1Char('\r');
+      } else if (escaped == QLatin1Char('e')) {
+        replacement = QChar(0x001b);
+      } else if (escaped == QLatin1Char('N')) {
+        replacement = QChar(0x0085);
+      } else if (escaped == QLatin1Char('_')) {
+        replacement = QChar(0x00a0);
+      } else if (escaped == QLatin1Char('L')) {
+        replacement = QChar(0x2028);
+      } else if (escaped == QLatin1Char('P')) {
+        replacement = QChar(0x2029);
+      } else if (escaped == QLatin1Char('"') ||
+                 escaped == QLatin1Char('\\') ||
+                 escaped == QLatin1Char('/')) {
+        replacement = escaped;
+      } else {
+        return {};
+      }
+      decoded.append(replacement);
+    }
+    return decoded;
   }
   if (value.size() >= 2 && value.startsWith(QLatin1Char('\'')) &&
       value.endsWith(QLatin1Char('\''))) {
@@ -107,6 +186,79 @@ bool isMeaningful(const QString &line) {
   return !trimmed.isEmpty() && !trimmed.startsWith(QLatin1Char('#'));
 }
 
+QString mappingKey(const QString &line) {
+  const QString text = withoutComment(line.trimmed());
+  const qsizetype colon = text.indexOf(QLatin1Char(':'));
+  return colon < 0 ? QString() : text.left(colon).trimmed();
+}
+
+QString mappingValue(const QString &line) {
+  const QString text = withoutComment(line.trimmed());
+  const qsizetype colon = text.indexOf(QLatin1Char(':'));
+  return colon < 0 ? QString() : text.mid(colon + 1).trimmed();
+}
+
+bool parseFlowList(const QString &value, QStringList *items) {
+  const QString cleaned = withoutComment(value).trimmed();
+  if (!cleaned.startsWith(QLatin1Char('[')) ||
+      !cleaned.endsWith(QLatin1Char(']'))) {
+    return false;
+  }
+  const QString body = cleaned.mid(1, cleaned.size() - 2).trimmed();
+  if (body.isEmpty()) {
+    items->clear();
+    return true;
+  }
+  QStringList parts;
+  QChar quote;
+  bool escaped = false;
+  int start = 0;
+  for (int i = 0; i < body.size(); ++i) {
+    const QChar ch = body.at(i);
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (quote == QLatin1Char('"') && ch == QLatin1Char('\\')) {
+      escaped = true;
+      continue;
+    }
+    if (!quote.isNull()) {
+      if (ch == quote) {
+        quote = QChar();
+      }
+      continue;
+    }
+    if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
+      quote = ch;
+    } else if (ch == QLatin1Char(',')) {
+      parts.append(body.mid(start, i - start).trimmed());
+      start = i + 1;
+    }
+  }
+  if (!quote.isNull() || escaped) {
+    return false;
+  }
+  parts.append(body.mid(start).trimmed());
+  QStringList parsed;
+  for (const QString &part : parts) {
+    if (part.isEmpty()) {
+      return false;
+    }
+    parsed.append(scalarValue(part));
+  }
+  *items = parsed;
+  return true;
+}
+
+QString flowList(const QStringList &items) {
+  QJsonArray array;
+  for (const QString &item : items) {
+    array.append(item);
+  }
+  return QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact));
+}
+
 bool remoteIdentityMatches(const QStringList &lines, int start, int end,
                            const QString &expectedPath,
                            const QString &expectedRemote) {
@@ -114,13 +266,23 @@ bool remoteIdentityMatches(const QStringList &lines, int start, int end,
     return true;
   }
   const int itemIndent = indentWidth(lines.at(start));
+  int fieldIndent = -1;
+  for (int i = start + 1; i < end; ++i) {
+    if (!isMeaningful(lines.at(i)) || parseListItem(lines.at(i), nullptr)) {
+      continue;
+    }
+    const int indent = indentWidth(lines.at(i));
+    if (indent > itemIndent && (fieldIndent < 0 || indent < fieldIndent)) {
+      fieldIndent = indent;
+    }
+  }
   QString path;
   QString remote;
   for (int i = start; i < end; ++i) {
     QString text = lines.at(i).trimmed();
-    if (i == start && text.startsWith(QStringLiteral("- "))) {
-      text = text.mid(2).trimmed();
-    } else if (indentWidth(lines.at(i)) != itemIndent + 2) {
+    if (i == start && text.startsWith(QLatin1Char('-'))) {
+      text = text.mid(1).trimmed();
+    } else if (indentWidth(lines.at(i)) != fieldIndent) {
       continue;
     }
     const qsizetype colon = text.indexOf(QLatin1Char(':'));
@@ -151,34 +313,43 @@ struct ArgsBlock {
   int endLine = -1;
   int indent = 0;
   bool inlineEmpty = false;
+  bool inlineList = false;
+  QString inlinePrefix;
+  QStringList inlineValues;
 };
 
 bool remoteRange(const QStringList &lines, int requestedIndex, int *start,
                  int *end) {
   int watcherIndent = -1;
+  int watcherFieldIndent = -1;
   int remotesLine = -1;
   int remotesIndent = -1;
   for (int i = 0; i < lines.size(); ++i) {
     if (!isMeaningful(lines.at(i))) {
       continue;
     }
-    const QString text = lines.at(i).trimmed();
+    const QString text = withoutComment(lines.at(i).trimmed());
     const int indent = indentWidth(lines.at(i));
     if (watcherIndent < 0 && indent == 0 &&
-        (text == QStringLiteral("rclone_watcher:") ||
-         text.startsWith(QStringLiteral("rclone_watcher: #")))) {
+        mappingKey(text) == QStringLiteral("rclone_watcher")) {
       watcherIndent = indent;
       continue;
     }
-    if (watcherIndent >= 0 && indent == watcherIndent &&
-        !text.startsWith(QStringLiteral("rclone_watcher:"))) {
+    if (watcherIndent >= 0 && indent <= watcherIndent &&
+        mappingKey(text) != QStringLiteral("rclone_watcher")) {
       watcherIndent = -1;
+      watcherFieldIndent = -1;
     }
-    if (watcherIndent >= 0 && indent > watcherIndent &&
-        text.startsWith(QStringLiteral("remotes:"))) {
-      remotesLine = i;
-      remotesIndent = indent;
-      break;
+    if (watcherIndent >= 0 && indent > watcherIndent) {
+      if (watcherFieldIndent < 0) {
+        watcherFieldIndent = indent;
+      }
+      if (indent == watcherFieldIndent &&
+          mappingKey(text) == QStringLiteral("remotes")) {
+        remotesLine = i;
+        remotesIndent = indent;
+        break;
+      }
     }
   }
   if (remotesLine < 0) {
@@ -191,7 +362,8 @@ bool remoteRange(const QStringList &lines, int requestedIndex, int *start,
       continue;
     }
     const int indent = indentWidth(lines.at(i));
-    if (indent <= remotesIndent) {
+    if (indent < remotesIndent ||
+        (indent == remotesIndent && !parseListItem(lines.at(i), nullptr))) {
       break;
     }
     if (parseListItem(lines.at(i), nullptr)) {
@@ -209,7 +381,8 @@ bool remoteRange(const QStringList &lines, int requestedIndex, int *start,
       continue;
     }
     const int indent = indentWidth(lines.at(i));
-    if (indent <= remotesIndent) {
+    if (indent < remotesIndent ||
+        (indent == remotesIndent && !parseListItem(lines.at(i), nullptr))) {
       break;
     }
     if (indent == sequenceIndent && parseListItem(lines.at(i), nullptr)) {
@@ -237,43 +410,93 @@ bool remoteRange(const QStringList &lines, int requestedIndex, int *start,
 bool argsBlock(const QStringList &lines, int itemStart, int itemEnd,
                ArgsBlock *block) {
   const int itemIndent = indentWidth(lines.at(itemStart));
-  const int wantedIndent = itemIndent + 2;
+  int fieldIndent = -1;
   for (int i = itemStart + 1; i < itemEnd; ++i) {
-    if (!isMeaningful(lines.at(i)) ||
-        indentWidth(lines.at(i)) != wantedIndent) {
+    if (!isMeaningful(lines.at(i)) || parseListItem(lines.at(i), nullptr)) {
       continue;
     }
-    const QString trimmed = lines.at(i).trimmed();
-    if (!trimmed.startsWith(QStringLiteral("args:"))) {
-      continue;
+    const int indent = indentWidth(lines.at(i));
+    if (indent > itemIndent && (fieldIndent < 0 || indent < fieldIndent)) {
+      fieldIndent = indent;
     }
-    const QString value = withoutComment(trimmed.mid(5)).trimmed();
-    block->keyLine = i;
-    block->indent = wantedIndent;
-    block->endLine = itemEnd;
-    for (int j = i + 1; j < itemEnd; ++j) {
-      if (isMeaningful(lines.at(j)) &&
-          indentWidth(lines.at(j)) <= wantedIndent) {
-        block->endLine = j;
-        break;
-      }
-    }
-    if (value.isEmpty()) {
-      return true;
-    }
-    if (value == QStringLiteral("[]") || value == QStringLiteral("null") ||
-        value == QStringLiteral("~")) {
-      block->inlineEmpty = true;
-      return true;
-    }
-    return false;
   }
-  return true;
+
+  int keyLine = -1;
+  int keyIndent = 0;
+  QString value;
+  if (mappingKey(lines.at(itemStart).trimmed().mid(1).trimmed()) ==
+      QStringLiteral("args")) {
+    keyLine = itemStart;
+    keyIndent = itemIndent + 2;
+    value = mappingValue(lines.at(itemStart).trimmed().mid(1).trimmed());
+    block->inlinePrefix =
+        lines.at(itemStart).left(lines.at(itemStart).indexOf(QStringLiteral("args:")));
+  } else {
+    for (int i = itemStart + 1; i < itemEnd; ++i) {
+      if (!isMeaningful(lines.at(i)) || indentWidth(lines.at(i)) != fieldIndent ||
+          mappingKey(lines.at(i)) != QStringLiteral("args")) {
+        continue;
+      }
+      keyLine = i;
+      keyIndent = indentWidth(lines.at(i));
+      value = mappingValue(lines.at(i));
+      block->inlinePrefix =
+          lines.at(i).left(lines.at(i).indexOf(QStringLiteral("args:")));
+      break;
+    }
+  }
+  if (keyLine < 0) {
+    return true;
+  }
+
+  block->keyLine = keyLine;
+  block->indent = keyIndent;
+  block->endLine = itemEnd;
+  for (int j = keyLine + 1; j < itemEnd; ++j) {
+    if (!isMeaningful(lines.at(j))) {
+      continue;
+    }
+    const int indent = indentWidth(lines.at(j));
+    if (indent < keyIndent ||
+        (indent == keyIndent && !parseListItem(lines.at(j), nullptr))) {
+      block->endLine = j;
+      break;
+    }
+  }
+  if (value.isEmpty()) {
+    return true;
+  }
+  if (value == QStringLiteral("null") || value == QStringLiteral("~")) {
+    block->inlineEmpty = true;
+    return true;
+  }
+  if (value.startsWith(QLatin1Char('['))) {
+    if (!parseFlowList(value, &block->inlineValues)) {
+      return false;
+    }
+    block->inlineList = true;
+    block->inlineEmpty = block->inlineValues.isEmpty();
+    return true;
+  }
+  return false;
 }
 
 bool collectExcludeLines(const QStringList &lines, const ArgsBlock &block,
                          const QString &pattern, QVector<int> *removeLines,
                          bool *found) {
+  if (block.inlineList) {
+    QString previous;
+    for (const QString &value : block.inlineValues) {
+      if (previous == QStringLiteral("--exclude") && value == pattern) {
+        *found = true;
+      }
+      const QString prefix = QStringLiteral("--exclude=");
+      if (value.startsWith(prefix) && value.mid(prefix.size()) == pattern) {
+        *found = true;
+      }
+      previous = value;
+    }
+  }
   QString previous;
   int previousLine = -1;
   for (int i = block.keyLine + 1; i < block.endLine; ++i) {
@@ -369,9 +592,33 @@ bool addPattern(QStringList *lines, const RcloneExcludeEdit &edit,
     return true;
   }
 
+  if (block.keyLine >= 0 && block.inlineList) {
+    QStringList values = block.inlineValues;
+    values.append(QStringLiteral("--exclude"));
+    values.append(pattern);
+    (*lines)[block.keyLine] = block.inlinePrefix + QStringLiteral("args:");
+    QStringList additions;
+    const QString pad(block.indent + 2, QLatin1Char(' '));
+    for (const QString &value : values) {
+      additions.append(pad + QStringLiteral("- ") + quoteYaml(value));
+    }
+    for (int i = 0; i < additions.size(); ++i) {
+      lines->insert(block.keyLine + 1 + i, additions.at(i));
+    }
+    return true;
+  }
+
   QStringList additions;
-  const int indent =
+  int indent =
       block.keyLine >= 0 ? block.indent + 2 : indentWidth(lines->at(start)) + 4;
+  if (block.keyLine >= 0 && !block.inlineEmpty) {
+    for (int i = block.keyLine + 1; i < block.endLine; ++i) {
+      if (parseListItem(lines->at(i), nullptr)) {
+        indent = indentWidth(lines->at(i));
+        break;
+      }
+    }
+  }
   const QString pad(indent, QLatin1Char(' '));
   if (block.keyLine < 0) {
     additions.append(
@@ -425,6 +672,31 @@ bool removePattern(QStringList *lines, const RcloneExcludeEdit &edit,
   if (block.keyLine < 0) {
     return true;
   }
+  if (block.inlineList) {
+    QStringList kept;
+    bool foundInline = false;
+    for (int i = 0; i < block.inlineValues.size(); ++i) {
+      const QString value = block.inlineValues.at(i);
+      if (value == QStringLiteral("--exclude") &&
+          i + 1 < block.inlineValues.size() &&
+          block.inlineValues.at(i + 1) == pattern) {
+        foundInline = true;
+        ++i;
+        continue;
+      }
+      const QString prefix = QStringLiteral("--exclude=");
+      if (value.startsWith(prefix) && value.mid(prefix.size()) == pattern) {
+        foundInline = true;
+        continue;
+      }
+      kept.append(value);
+    }
+    if (foundInline) {
+      (*lines)[block.keyLine] =
+          block.inlinePrefix + QStringLiteral("args: ") + flowList(kept);
+    }
+    return true;
+  }
   QVector<int> remove;
   bool found = false;
   collectExcludeLines(*lines, block, pattern, &remove, &found);
@@ -445,7 +717,15 @@ namespace RcloneIgnore {
 
 QString configPath(const RootsConfig &config) {
   if (!config.configPath.isEmpty()) {
-    return config.configPath;
+    QString path = config.configPath.trimmed();
+    if (!path.isEmpty()) {
+      if (path == QStringLiteral("~")) {
+        path = QDir::homePath();
+      } else if (path.startsWith(QStringLiteral("~/"))) {
+        path = QDir(QDir::homePath()).filePath(path.mid(2));
+      }
+      return QDir::cleanPath(path);
+    }
   }
 
   QString syncRepo = qEnvironmentVariable("DOTFILES_SYNC_REPO").trimmed();

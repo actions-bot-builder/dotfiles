@@ -157,9 +157,18 @@ for component in manifest["components"]:
                 icon_name = stripped[len("Icon="):].strip()
                 break
         if icon_name and not Path(icon_name).is_absolute():
-            for icon in source_dir.rglob(icon_name + ".*"):
-                if icon.suffix.lower() not in {".svg", ".png"} or icon.is_symlink() or not icon.is_file():
-                    continue
+            icons = sorted(
+                (
+                    icon
+                    for icon in source_dir.rglob("*")
+                    if icon.stem == icon_name
+                    and icon.suffix.lower() in {".svg", ".png"}
+                    and not icon.is_symlink()
+                    and icon.is_file()
+                ),
+                key=lambda icon: (icon.suffix.lower() != ".svg", icon.as_posix()),
+            )
+            for icon in icons:
                 icon_target = target_dir / icon.relative_to(source_dir)
                 icon_target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(icon, icon_target)

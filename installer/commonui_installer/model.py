@@ -137,21 +137,29 @@ def validate_paths(private_repo: str, sync_repo: str, zettelkasten_dir: str) -> 
     return private_path, sync_path, notes_path
 
 
-def load_config(path: Path) -> dict[str, str]:
-    """Read the launcher's path-only config. Reject symlinks and extra fields."""
+def load_config_fields(path: Path) -> dict[str, str]:
+    """Read raw path fields for UI recovery without following symlinks."""
     path = Path(path)
+    if path.is_symlink():
+        raise ValueError("launcher config must be a regular file")
     if not path.exists():
         return {name: "" for name in PATH_VARIABLES}
-    if path.is_symlink() or not path.is_file():
+    if not path.is_file():
         raise ValueError("launcher config must be a regular file")
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError("launcher config is unreadable or invalid") from error
     if not isinstance(payload, dict) or not set(payload).issubset(PATH_VARIABLES):
         raise ValueError("launcher config may contain only repository paths")
     if any(not isinstance(payload.get(name, ""), str) for name in PATH_VARIABLES):
         raise ValueError("launcher config has an invalid repository path")
+    return {name: payload.get(name, "") for name in PATH_VARIABLES}
+
+
+def load_config(path: Path) -> dict[str, str]:
+    """Read and validate the launcher's path-only config."""
+    payload = load_config_fields(path)
     roots = validate_paths(
         payload.get(PRIVATE_REPO_VARIABLE, ""),
         payload.get(SYNC_REPO_VARIABLE, ""),
@@ -206,10 +214,31 @@ def _parse_dotenv_value(raw: str) -> bool | None:
         return False
     quote = value[0]
     if quote in {"'", '"'}:
-        if len(value) < 2 or value[-1] != quote:
+        escaped = False
+        closing = -1
+        for index in range(1, len(value)):
+            character = value[index]
+            if quote == '"' and escaped:
+                escaped = False
+                continue
+            if quote == '"' and character == "\\":
+                escaped = True
+                continue
+            if character == quote:
+                closing = index
+                break
+        if closing < 0:
             return None
-        return bool(value[1:-1].strip())
-    return True
+        trailing = value[closing + 1 :].strip()
+        if trailing and not trailing.startswith("#"):
+            return None
+        return bool(value[1:closing].strip())
+    # In dotenv, an inline comment starts at a whitespace-delimited #. A #
+    # embedded in an unquoted value is part of that value.
+    if value.startswith("#"):
+        return False
+    value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+    return bool(value)
 
 
 def parse_dotenv_presence(contents: str) -> dict[str, bool]:
@@ -340,7 +369,7 @@ def environment_presence(
 def load_manifest(path: Path) -> dict[str, Any]:
     try:
         manifest = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError("release manifest is unreadable or invalid") from error
     return validate_manifest_shape(manifest)
 
@@ -406,32 +435,52 @@ def github_releases_url(repo: str, page: int = 1) -> str:
     return f"https://api.github.com/repos/{owner}/{name}/releases?per_page=100&page={page}"
 
 
-def github_next_page_url(link_header: str) -> str | None:
+def github_next_page_url(link_header: str, repo: str | None = None) -> str | None:
     """Return GitHub's rel=next URL from an HTTP Link header, if present."""
     for entry in link_header.split(","):
-        if 'rel="next"' not in entry and "rel=next" not in entry:
+        parts = entry.split(";")
+        if not parts or not parts[0].strip().startswith("<"):
             continue
-        start = entry.find("<")
-        end = entry.find(">", start + 1)
-        if start >= 0 and end > start + 1:
-            candidate = entry[start + 1 : end]
+        end = parts[0].find(">")
+        if end < 2:
+            continue
+        candidate = parts[0].strip()[1:end]
+        relations: set[str] = set()
+        for attribute in parts[1:]:
+            name, separator, value = attribute.strip().partition("=")
+            if separator and name.strip().lower() == "rel":
+                relations.update(value.strip().strip('"').split())
+        if "next" not in relations:
+            continue
+        try:
             parsed = urlsplit(candidate)
-            path_match = re.fullmatch(
-                r"/repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/releases",
-                parsed.path,
-            )
-            if (
-                parsed.scheme == "https"
-                and parsed.hostname == "api.github.com"
-                and parsed.username is None
-                and parsed.password is None
-                and parsed.port is None
-                and path_match is not None
-                and not any(part in {".", ".."} for part in path_match.groups())
-                and not parsed.fragment
-            ):
-                return candidate
+            port = parsed.port
+        except ValueError:
             return None
+        path_match = re.fullmatch(
+            r"/repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/releases",
+            parsed.path,
+        )
+        expected_repo = tuple(repo.split("/", 1)) if repo is not None else None
+        if (
+            expected_repo is not None
+            and path_match is not None
+            and tuple(part.casefold() for part in path_match.groups())
+            != tuple(part.casefold() for part in expected_repo)
+        ):
+            raise ValueError("GitHub returned a release page for a different repository")
+        if (
+            parsed.scheme == "https"
+            and parsed.hostname == "api.github.com"
+            and parsed.username is None
+            and parsed.password is None
+            and port is None
+            and path_match is not None
+            and not any(part in {".", ".."} for part in path_match.groups())
+            and not parsed.fragment
+        ):
+            return candidate
+        return None
     return None
 
 
@@ -480,9 +529,15 @@ def expected_release_assets(component: Mapping[str, Any], cpu: str) -> set[str]:
         if not isinstance(asset, dict):
             continue
         if asset.get("archive"):
-            name = Path(str(asset.get("source", ""))).name
+            source = asset.get("source")
+            name = Path(source).name if isinstance(source, str) and source else ""
         else:
-            name = Path(str(asset.get("install", ""))).as_posix().replace("/", "-")
+            install = asset.get("install")
+            name = (
+                Path(install).as_posix().replace("/", "-")
+                if isinstance(install, str) and install
+                else ""
+            )
         if name:
             names.add(f"{identifier}-{cpu}-runtime-{name}")
     if not names:
@@ -515,7 +570,7 @@ def decode_github_releases_response(
             and isinstance(asset.get("name"), str)
             and asset.get("state", "uploaded") == "uploaded"
         }
-        by_tag[tag] = names
+        by_tag.setdefault(tag, set()).update(names)
 
     available: dict[str, set[str]] = {}
     cpus = [cpu for cpu in manifest.get("cpu_targets", {}) if cpu != "native"]
@@ -543,13 +598,14 @@ def decode_github_release_test_statuses(
     owner, name = repo.split("/", 1)
     expected_path_prefix = f"/{owner}/{name}/actions/runs/"
 
-    by_tag = {
-        release["tag_name"]: release
-        for release in releases
-        if isinstance(release, dict)
-        and release.get("draft") is not True
-        and isinstance(release.get("tag_name"), str)
-    }
+    by_tag: dict[str, dict[str, Any]] = {}
+    for release in releases:
+        if (
+            isinstance(release, dict)
+            and release.get("draft") is not True
+            and isinstance(release.get("tag_name"), str)
+        ):
+            by_tag.setdefault(release["tag_name"], release)
     result: dict[str, dict[str, str]] = {}
     marker = re.compile(r"<!-- commonui-ci-tests:(.*?)-->", re.DOTALL)
     for component in installable_components(manifest):
@@ -644,10 +700,15 @@ def missing_requirements(
     environ: Mapping[str, str],
     dotenv_path: Path | None,
     configured_roots: Mapping[str, str] | None = None,
+    presence: Mapping[str, bool] | None = None,
 ) -> list[dict[str, str]]:
     """Return missing requirement names/features across install dependencies."""
     components = component_index(manifest)
-    presence = environment_presence(environ, dotenv_path)
+    presence = (
+        environment_presence(environ, dotenv_path)
+        if presence is None
+        else presence
+    )
     configured_roots = configured_roots or {}
     missing: list[dict[str, str]] = []
     seen: set[tuple[str, str, str]] = set()
@@ -682,13 +743,15 @@ def missing_requirements(
 def read_installed_state(path: Path) -> dict[str, dict[str, str]]:
     """Read release-helper state without accepting symlinks or malformed entries."""
     path = Path(path)
+    if path.is_symlink():
+        raise ValueError("installed release state must be a regular file")
     if not path.exists():
         return {}
-    if path.is_symlink() or not path.is_file():
+    if not path.is_file():
         raise ValueError("installed release state must be a regular file")
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError("installed release state is unreadable or invalid") from error
     if not isinstance(state, dict):
         raise ValueError("installed release state must be an object")
@@ -759,7 +822,7 @@ def _parse_desktop_exec(value: str) -> tuple[str, list[str], list[str]]:
         raise ValueError("desktop entry has an invalid Exec line") from error
     if not tokens:
         raise ValueError("desktop entry has an empty Exec line")
-    index = 1 if tokens[0] == "env" else 0
+    index = 1 if Path(tokens[0]).name == "env" else 0
     environment: list[str] = []
     while index < len(tokens) and "=" in tokens[index] and not tokens[index].startswith("/"):
         name, _, item = tokens[index].partition("=")
@@ -791,6 +854,7 @@ def _rewrite_desktop(
     wrapper: Path,
     component_id: str,
     desktop_name: str,
+    icon_name: str | None = None,
 ) -> str:
     lines = contents.splitlines()
     group = ""
@@ -809,6 +873,13 @@ def _rewrite_desktop(
             continue
         if group == "[Desktop Entry]" and stripped.startswith("TryExec="):
             rewritten.append("TryExec=" + _desktop_quote(str(wrapper)))
+            continue
+        if (
+            icon_name
+            and group == "[Desktop Entry]"
+            and stripped.startswith("Icon=")
+        ):
+            rewritten.append("Icon=" + icon_name)
             continue
         rewritten.append(line)
     if exec_line is None:
@@ -881,11 +952,15 @@ def write_user_service_dropins(
         userscripts_value = str(userscripts_dir)
     changed: list[Path] = []
     for unit in USER_SERVICE_UNITS:
-        lines = [
-            "[Service]",
-            f'Environment="{PRIVATE_REPO_VARIABLE}={_systemd_environment_value(private_repo)}"',
-            f'Environment="{SYNC_REPO_VARIABLE}={_systemd_environment_value(sync_repo)}"',
-        ]
+        lines = ["[Service]"]
+        if private_repo:
+            lines.append(
+                f'Environment="{PRIVATE_REPO_VARIABLE}={_systemd_environment_value(private_repo)}"'
+            )
+        if sync_repo:
+            lines.append(
+                f'Environment="{SYNC_REPO_VARIABLE}={_systemd_environment_value(sync_repo)}"'
+            )
         if unit == "watchers.service" and userscripts_value:
             lines.append(
                 f'Environment="WATCHERS_USERSCRIPTS_DIR={_systemd_environment_value(userscripts_value)}"'
@@ -930,6 +1005,7 @@ def reconcile_user_services(
         return "Saved service path drop-ins, but user systemd could not reload them."
 
     restarted: list[str] = []
+    failed: list[str] = []
     for unit in USER_SERVICE_UNITS:
         active = runner(
             [systemctl, "--user", "is-active", "--quiet", unit],
@@ -938,6 +1014,8 @@ def reconcile_user_services(
             text=True,
         )
         if active.returncode != 0:
+            if active.returncode not in {3, 4}:
+                failed.append(unit)
             continue
         restart = runner(
             [systemctl, "--user", "restart", unit],
@@ -948,10 +1026,34 @@ def reconcile_user_services(
         if restart.returncode == 0:
             restarted.append(unit)
         else:
-            return f"Reloaded service paths, but could not restart {unit}."
+            failed.append(unit)
+    if failed:
+        details = "Could not restart: " + ", ".join(failed) + "."
+        if restarted:
+            return (
+                "Reloaded user systemd and restarted active service(s): "
+                + ", ".join(restarted)
+                + ". "
+                + details
+            )
+        return "Reloaded service paths. " + details
     if restarted:
         return "Reloaded user systemd and restarted active service(s): " + ", ".join(restarted)
-    return "Reloaded user systemd; neither service was active."
+    return "Reloaded user systemd; no managed service was active."
+
+
+def service_units_for_installs(
+    identifiers: Iterable[str], manifest: Mapping[str, Any]
+) -> list[str]:
+    """Return affected user service units in dependency installation order."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for identifier in identifiers:
+        for component_id in install_order(identifier, manifest):
+            if component_id not in seen:
+                seen.add(component_id)
+                ordered.append(component_id)
+    return [SERVICE_COMPONENTS[item] for item in ordered if item in SERVICE_COMPONENTS]
 
 
 def restart_services_for_install(
@@ -975,14 +1077,7 @@ def restart_services_for_installs(
     systemctl: str | None = None,
 ) -> str:
     """Restart each active service affected by one or more installed apps once."""
-    ordered: list[str] = []
-    seen: set[str] = set()
-    for identifier in identifiers:
-        for component_id in install_order(identifier, manifest):
-            if component_id not in seen:
-                seen.add(component_id)
-                ordered.append(component_id)
-    units = [SERVICE_COMPONENTS[item] for item in ordered if item in SERVICE_COMPONENTS]
+    units = service_units_for_installs(identifiers, manifest)
     if not units:
         return "No app services need restarting."
     systemctl = shutil.which("systemctl") if systemctl is None else systemctl
@@ -997,6 +1092,7 @@ def restart_services_for_installs(
     if reload_result.returncode != 0:
         return "Installed binaries, but user systemd could not reload units."
     restarted: list[str] = []
+    failed: list[str] = []
     for unit in units:
         active = runner(
             [systemctl, "--user", "is-active", "--quiet", unit],
@@ -1005,6 +1101,8 @@ def restart_services_for_installs(
             text=True,
         )
         if active.returncode != 0:
+            if active.returncode not in {3, 4}:
+                failed.append(unit)
             continue
         result = runner(
             [systemctl, "--user", "restart", unit],
@@ -1013,8 +1111,19 @@ def restart_services_for_installs(
             text=True,
         )
         if result.returncode != 0:
-            return f"Installed binaries, but could not restart {unit}."
-        restarted.append(unit)
+            failed.append(unit)
+        else:
+            restarted.append(unit)
+    if failed:
+        details = "Could not restart: " + ", ".join(failed) + "."
+        if restarted:
+            return (
+                "Restarted active app service(s): "
+                + ", ".join(restarted)
+                + ". "
+                + details
+            )
+        return "Installed binaries. " + details
     if restarted:
         return "Restarted active app service(s): " + ", ".join(restarted)
     return "Installed binaries; no affected app service was active."
@@ -1039,32 +1148,49 @@ def _load_setup_symlinks_module(apps_root: Path):
     return module
 
 
-def _plasmoid_source_roots(apps_root: Path, data_home: Path) -> list[Path]:
+def _plasmoid_source_roots(
+    apps_root: Path,
+    data_home: Path,
+    manifest: Mapping[str, Any] | None = None,
+) -> list[Path]:
     roots: list[Path] = []
-    manifest_path = Path(apps_root) / "release-components.json"
-    if manifest_path.is_file():
+    manifest_paths = (
+        [
+            Path(data_home) / CONFIG_DIRECTORY / "release-components.json",
+            Path(apps_root) / "release-components.json",
+        ]
+        if manifest is None
+        else []
+    )
+    if manifest is None:
+        for manifest_path in manifest_paths:
+            if not manifest_path.is_file() or manifest_path.is_symlink():
+                continue
+            try:
+                manifest = load_manifest(manifest_path)
+                break
+            except (OSError, ValueError):
+                continue
+    if manifest is not None:
         try:
-            manifest = load_manifest(manifest_path)
             installed = read_installed_state(installed_state_path(Path(data_home)))
         except (OSError, ValueError):
-            manifest = None
             installed = {}
-        if manifest is not None:
-            components = component_index(manifest)
-            for identifier in sorted(installed):
-                bundle = components.get(identifier, {}).get("plasmoid_bundle")
-                if not isinstance(bundle, dict):
-                    continue
-                install = bundle.get("install")
-                if not isinstance(install, str) or not install:
-                    continue
-                try:
-                    relative = _safe_relative_path(install, "plasmoid bundle")
-                except ValueError:
-                    continue
-                root = Path(data_home).joinpath(*relative.parts)
-                if root.is_dir() and not root.is_symlink() and root not in roots:
-                    roots.append(root)
+        components = component_index(manifest)
+        for identifier in sorted(installed):
+            bundle = components.get(identifier, {}).get("plasmoid_bundle")
+            if not isinstance(bundle, dict):
+                continue
+            install = bundle.get("install")
+            if not isinstance(install, str) or not install:
+                continue
+            try:
+                relative = _safe_relative_path(install, "plasmoid bundle")
+            except ValueError:
+                continue
+            root = Path(data_home).joinpath(*relative.parts)
+            if root.is_dir() and not root.is_symlink() and root not in roots:
+                roots.append(root)
     checkout_root = Path(apps_root)
     if checkout_root.is_dir() and checkout_root not in roots:
         roots.append(checkout_root)
@@ -1128,10 +1254,13 @@ def _plasmoid_fingerprint(source: Path) -> str:
             digest.update(relative)
             file_digest = hashlib.sha256()
             size = 0
-            with path.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    size += len(chunk)
-                    file_digest.update(chunk)
+            try:
+                with path.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        size += len(chunk)
+                        file_digest.update(chunk)
+            except OSError as error:
+                raise OSError(f"could not fingerprint Plasma widget file {path}") from error
             digest.update(size.to_bytes(8, "big"))
             digest.update(file_digest.digest())
         elif path.is_dir():
@@ -1158,10 +1287,13 @@ def setup_plasmoids(
     config_home: Path | None = None,
     dry_run: bool = False,
     replace_foreign_roots: Iterable[Path] = (),
+    manifest: Mapping[str, Any] | None = None,
 ) -> PlasmoidSetupResult:
     """Link bundled widget versions first, then packages from the checkout."""
     module = _load_setup_symlinks_module(Path(apps_root))
-    source_roots = _plasmoid_source_roots(Path(apps_root), Path(data_home))
+    source_roots = _plasmoid_source_roots(
+        Path(apps_root), Path(data_home), manifest=manifest
+    )
     for root in replace_foreign_roots:
         repo_root = Path(root)
         if (repo_root / "plasmoids").is_dir() and repo_root not in source_roots:
@@ -1173,7 +1305,6 @@ def setup_plasmoids(
         for name, fingerprint in fingerprints.items()
         if previous_fingerprints.get(name) != fingerprint
     }
-    changed_fingerprints.update(previous_fingerprints.keys() - fingerprints.keys())
     report = module.setup_symlinks_for_roots(
         source_roots,
         data_home=Path(data_home),
@@ -1211,7 +1342,7 @@ def setup_plasmoids(
         and outcome.destination.name in changed_fingerprints
         for outcome in outcomes
     )
-    if not dry_run:
+    if not dry_run and not warnings:
         fingerprint_path = (
             Path(data_home) / CONFIG_DIRECTORY / PLASMOID_FINGERPRINTS_FILENAME
         )
@@ -1247,9 +1378,10 @@ def write_app_wrapper(
 ) -> None:
     command = [
         "/usr/bin/env",
-        f"XDG_DATA_HOME={Path(data_home).expanduser().resolve(strict=False)}",
-        "python3",
+        "/usr/bin/python3",
         str(launcher),
+        "--data-home",
+        str(Path(data_home).expanduser().resolve(strict=False)),
         "--app",
         app_id,
         "--binary",
@@ -1260,7 +1392,10 @@ def write_app_wrapper(
     for assignment in desktop_env:
         command.extend(("--environment", assignment))
     quoted = " ".join(shlex.quote(part) for part in command)
-    _atomic_write(path, f"#!/bin/sh\nexec {quoted} -- \"$@\"\n".encode(), 0o755)
+    wrapper = (
+        f"#!/bin/sh\n# commonui-app-launcher: {app_id}\nexec {quoted} -- \"$@\"\n"
+    )
+    _atomic_write(path, wrapper.encode(), 0o755)
 
 
 def _desktop_icon_name(contents: str) -> str | None:
@@ -1275,19 +1410,67 @@ def _desktop_icon_name(contents: str) -> str | None:
     return None
 
 
-def _copy_matching_icon(component_dir: Path, icon_name: str | None, data_home: Path) -> None:
-    if not icon_name:
-        return
-    for suffix, destination_folder in ((".svg", "scalable"), (".png", "256x256")):
-        matches = sorted(component_dir.rglob(icon_name + suffix))
-        if not matches:
+def _copy_matching_icon(
+    component_dir: Path,
+    icon_name: str | None,
+    data_home: Path,
+    app_id: str,
+) -> tuple[str | None, Path | None]:
+    if not icon_name or Path(icon_name).name != icon_name:
+        return None, None
+    matches = sorted(
+        (
+            path
+            for path in component_dir.rglob("*")
+            if path.stem == icon_name
+            and path.suffix.lower() in {".svg", ".png"}
+            and not path.is_symlink()
+            and path.is_file()
+        ),
+        key=lambda path: (path.suffix.lower() != ".svg", path.as_posix()),
+    )
+    for source in matches:
+        destination_folder = "scalable" if source.suffix.lower() == ".svg" else "256x256"
+        target = (
+            Path(data_home)
+            / "icons"
+            / "hicolor"
+            / destination_folder
+            / "apps"
+            / f"commonui-{app_id}-{source.name}"
+        )
+        try:
+            _atomic_write(target, source.read_bytes(), 0o644)
+        except OSError:
             continue
-        source = matches[0]
-        if source.is_symlink() or not source.is_file():
-            return
-        target = data_home / "icons" / "hicolor" / destination_folder / "apps" / source.name
-        _atomic_write(target, source.read_bytes(), 0o644)
-        return
+        return str(target), target
+    return None, None
+
+
+def _desktop_icon_registry(path: Path) -> set[str]:
+    if path.is_symlink() or not path.is_file():
+        return set()
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return set()
+    if not isinstance(state, dict) or state.get("schema_version") != 1:
+        return set()
+    icons = state.get("icons")
+    if not isinstance(icons, list):
+        return set()
+    result: set[str] = set()
+    for value in icons:
+        if not isinstance(value, str):
+            continue
+        relative = PurePosixPath(value)
+        if (
+            not relative.is_absolute()
+            and ".." not in relative.parts
+            and relative.parts[:2] == ("icons", "hicolor")
+        ):
+            result.add(relative.as_posix())
+    return result
 
 
 def sync_desktop_entries(
@@ -1305,8 +1488,13 @@ def sync_desktop_entries(
     _atomic_write(launcher, Path(launcher_source).read_bytes(), 0o755)
     desktop_dir = data_home / "applications"
     wrapper_dir = data_home / CONFIG_DIRECTORY / "wrappers"
+    icon_registry_path = data_home / CONFIG_DIRECTORY / "desktop-icons.json"
+    previous_icons = _desktop_icon_registry(icon_registry_path)
+    current_icons: set[str] = set()
     components = component_index(manifest)
     outputs: list[Path] = []
+    expected_desktops: set[Path] = set()
+    expected_wrappers: set[Path] = set()
 
     for app_id in sorted(installed):
         component = components.get(app_id)
@@ -1319,43 +1507,107 @@ def sync_desktop_entries(
         for template in sorted(component_dir.glob("*.desktop")):
             if template.is_symlink() or not template.is_file():
                 continue
-            contents = template.read_text(encoding="utf-8")
-            exec_value = next(
+            try:
+                contents = template.read_text(encoding="utf-8")
+                in_entry = False
+                exec_value: str | None = None
+                for line in contents.splitlines():
+                    stripped = line.strip()
+                    if stripped.startswith("[") and stripped.endswith("]"):
+                        in_entry = stripped == "[Desktop Entry]"
+                    elif in_entry and stripped.startswith("Exec="):
+                        exec_value = stripped[len("Exec=") :]
+                        break
+                if exec_value is None:
+                    continue
+                executable, _desktop_args, desktop_env = _parse_desktop_exec(exec_value)
+                binary = install_dir / _binary_name(component, executable)
+                if not binary.is_file() or binary.is_symlink():
+                    continue
+                wrapper_name = f"{app_id}-{template.stem}"
+                wrapper = wrapper_dir / wrapper_name
+                icon_name, icon_path = _copy_matching_icon(
+                    component_dir, _desktop_icon_name(contents), data_home, app_id
+                )
+                if icon_path is not None:
+                    current_icons.add(icon_path.relative_to(data_home).as_posix())
+                rendered = _rewrite_desktop(
+                    contents, wrapper, app_id, template.name, icon_name
+                )
+                write_app_wrapper(
+                    wrapper,
+                    app_id=app_id,
+                    binary=binary,
+                    launcher=launcher,
+                    data_home=data_home,
+                    runtime_env=runtime_environment(component, data_home),
+                    desktop_env=desktop_env,
+                )
+                desktop_output = desktop_dir / f"commonui-{app_id}-{template.name}"
+                # KDE's launcher authorization check requires a desktop file outside
+                # its recognized XDG application locations to be executable. Mark
+                # generated user launchers executable as well so custom XDG_DATA_HOME
+                # values and pinned launchers continue to work after install/update.
+                _atomic_write(desktop_output, rendered.encode(), 0o755)
+                outputs.append(desktop_output)
+                expected_desktops.add(desktop_output)
+                expected_wrappers.add(wrapper)
+            except (OSError, ValueError):
+                continue
+
+    managed_ids = set(components) | set(installed)
+    for app_id in managed_ids:
+        for stale in desktop_dir.glob(f"commonui-{app_id}-*.desktop"):
+            if stale not in expected_desktops and not stale.is_symlink() and stale.is_file():
+                stale.unlink()
+        for stale in wrapper_dir.glob(f"{app_id}-*"):
+            if stale not in expected_wrappers and not stale.is_symlink() and stale.is_file():
+                stale.unlink()
+    for stale in desktop_dir.glob("commonui-*.desktop"):
+        if stale in expected_desktops or stale.is_symlink() or not stale.is_file():
+            continue
+        try:
+            marker = next(
                 (
-                    line.strip()[len("Exec=") :]
-                    for line in contents.splitlines()
-                    if line.strip().startswith("Exec=")
+                    line.partition("=")[2].strip()
+                    for line in stale.read_text(encoding="utf-8").splitlines()
+                    if line.strip().startswith("X-CommonUI-Apps-Launcher=")
                 ),
-                None,
+                "",
             )
-            if exec_value is None:
+        except (OSError, UnicodeDecodeError):
+            continue
+        if marker and COMPONENT_ID_RE.fullmatch(marker):
+            stale.unlink()
+
+    if wrapper_dir.is_dir() and not wrapper_dir.is_symlink():
+        for stale in wrapper_dir.iterdir():
+            if stale in expected_wrappers or stale.is_symlink() or not stale.is_file():
                 continue
-            executable, desktop_args, desktop_env = _parse_desktop_exec(exec_value)
-            del desktop_args
-            binary = install_dir / _binary_name(component, executable)
-            if not binary.is_file() or binary.is_symlink():
+            try:
+                lines = stale.read_text(encoding="utf-8").splitlines()[:2]
+            except (OSError, UnicodeDecodeError):
                 continue
-            wrapper_name = f"{app_id}-{template.stem}"
-            wrapper = wrapper_dir / wrapper_name
-            write_app_wrapper(
-                wrapper,
-                app_id=app_id,
-                binary=binary,
-                launcher=launcher,
-                data_home=data_home,
-                runtime_env=runtime_environment(component, data_home),
-                desktop_env=desktop_env,
+            marker = next(
+                (
+                    line.partition(":")[2].strip()
+                    for line in lines
+                    if line.startswith("# commonui-app-launcher:")
+                ),
+                "",
             )
-            icon_name = _desktop_icon_name(contents)
-            _copy_matching_icon(component_dir, icon_name, data_home)
-            rendered = _rewrite_desktop(contents, wrapper, app_id, template.name)
-            desktop_output = desktop_dir / f"commonui-{app_id}-{template.name}"
-            # KDE's launcher authorization check requires a desktop file outside
-            # its recognized XDG application locations to be executable. Mark
-            # generated user launchers executable as well so custom XDG_DATA_HOME
-            # values and pinned launchers continue to work after install/update.
-            _atomic_write(desktop_output, rendered.encode(), 0o755)
-            outputs.append(desktop_output)
+            if marker and COMPONENT_ID_RE.fullmatch(marker):
+                stale.unlink()
+
+    for stale_icon in previous_icons - current_icons:
+        target = data_home / Path(stale_icon)
+        if not target.is_symlink() and target.is_file():
+            target.unlink()
+    _atomic_write(
+        icon_registry_path,
+        (json.dumps({"schema_version": 1, "icons": sorted(current_icons)}, indent=2) + "\n").encode(),
+        0o600,
+    )
     return outputs
 
 

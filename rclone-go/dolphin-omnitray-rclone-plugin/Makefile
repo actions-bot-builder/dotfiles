@@ -24,10 +24,11 @@ endif
 PLUGIN_NAME := overlayiconomnitrayrcloneplugin
 LINK_PLUGIN_NAME := rclonelinkactionplugin
 SYSTEM_PLUGIN_DIR := $(SYSTEM_PREFIX)/lib/qt6/plugins/kf6/overlayicon
+SYSTEM_LINK_PLUGIN_DIR := $(SYSTEM_PREFIX)/lib/qt6/plugins/kf6/kfileitemaction
 USER_QT_PLUGIN_DIR := $(USER_PREFIX)/lib/qt6/plugins
 USER_PLUGIN_DIR := $(USER_QT_PLUGIN_DIR)/kf6/overlayicon
 USER_LINK_PLUGIN_DIR := $(USER_QT_PLUGIN_DIR)/kf6/kfileitemaction
-USER_QT_PLUGIN_REGISTERED := $(filter $(USER_QT_PLUGIN_DIR),$(subst :, ,$(QT_PLUGIN_PATH)))
+USER_QT_PLUGIN_REGISTERED := $(filter $(USER_QT_PLUGIN_DIR),$(patsubst %/,%,$(subst :, ,$(QT_PLUGIN_PATH))))
 USER_ICON_DIR := $(USER_PREFIX)/share/icons/hicolor/scalable/emblems
 EMBLEMS := $(sort $(wildcard emblems/*.svg))
 
@@ -70,6 +71,12 @@ install-system: build-plugin
 	   echo "$$stale"; \
 	   echo "These may be stale copies. Remove with:"; \
 	   echo "  sudo rm -f $$stale"; \
+	 fi
+	@stale=$$(ls $(SYSTEM_LINK_PLUGIN_DIR)/rclonelinkactionplugin*.so 2>/dev/null \
+		| grep -v '$(LINK_PLUGIN_NAME)\.so$$'); \
+	 if [ -n "$$stale" ]; then \
+	   echo "WARNING: unexpected Dolphin link-action plugin(s) found in $(SYSTEM_LINK_PLUGIN_DIR):"; \
+	   echo "$$stale"; \
 	 fi
 	@echo ""
 	@if [ -n "$(USER_QT_PLUGIN_REGISTERED)" ]; then \

@@ -19,6 +19,7 @@ INSTALLED_ROOT = Path("/usr/lib/commonui-installer")
 INSTALLED_PKGBUILD = Path("/usr/share/commonui-installer/PKGBUILD")
 REVISION_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 RESTART_PROGRAM = "/usr/bin/commonui-installer"
+INSTALLER_GIT_URL = f"https://github.com/{INSTALLER_REPO}.git"
 
 
 def revision_api_url() -> str:
@@ -65,11 +66,28 @@ def process_start_time(pid: int) -> str | None:
     return fields[19]
 
 
-def wait_for_process_exit(pid: int, expected_start_time: str) -> None:
+def process_state(pid: int) -> str | None:
+    """Return Linux's process state, or None after it exits."""
+    try:
+        stat = (Path("/proc") / str(pid) / "stat").read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError):
+        return None
+    fields = stat.rsplit(")", 1)[1].split()
+    return fields[0] if fields else None
+
+
+def wait_for_process_exit(
+    pid: int, expected_start_time: str, *, timeout: float = 120.0
+) -> None:
     """Wait for the exact GUI process to exit, tolerating PID reuse."""
     if pid <= 1 or not expected_start_time:
         raise ValueError("installer restart needs a valid parent process identity")
+    deadline = time.monotonic() + timeout
     while process_start_time(pid) == expected_start_time:
+        if process_state(pid) == "Z":
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError("timed out waiting for the old installer process to exit")
         time.sleep(0.1)
 
 
@@ -94,11 +112,62 @@ def _last_log_lines(path: Path) -> str:
     return "\n".join(output.splitlines()[-8:]).strip()
 
 
+def _target_pkgbuild(
+    revision: str,
+    update_dir: Path,
+    *,
+    git: str,
+    runner: Callable[..., Any],
+) -> bytes:
+    checkout = update_dir / "recipe-source"
+    if checkout.is_symlink():
+        raise ValueError(f"installer recipe checkout must not be a symlink: {checkout}")
+    checkout.mkdir(mode=0o700, exist_ok=True)
+    commands = (
+        [git, "-C", str(checkout), "init"],
+        [git, "-C", str(checkout), "remote", "remove", "origin"],
+    )
+    for command in commands:
+        runner(command, cwd=update_dir, capture_output=True, text=True, check=False)
+    remote = runner(
+        [git, "-C", str(checkout), "remote", "add", "origin", INSTALLER_GIT_URL],
+        cwd=update_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if remote.returncode != 0:
+        raise RuntimeError("could not configure the installer recipe checkout")
+    fetched = runner(
+        [git, "-C", str(checkout), "fetch", "--depth=1", "origin", revision],
+        cwd=update_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if fetched.returncode != 0:
+        detail = fetched.stderr.strip()
+        raise RuntimeError(
+            "could not fetch the installer recipe at the requested revision"
+            + (f": {detail}" if detail else "")
+        )
+    recipe = runner(
+        [git, "-C", str(checkout), "show", "FETCH_HEAD:installer/PKGBUILD"],
+        cwd=update_dir,
+        capture_output=True,
+        text=False,
+        check=False,
+    )
+    if recipe.returncode != 0 or not isinstance(recipe.stdout, bytes) or not recipe.stdout:
+        raise RuntimeError("the requested revision has no installer PKGBUILD")
+    return recipe.stdout
+
+
 def build_and_install_update(
     revision: str,
     *,
     cache_home: Path | None = None,
-    pkgbuild_path: Path = INSTALLED_PKGBUILD,
+    pkgbuild_path: Path | None = None,
     runner: Callable[..., Any] | None = None,
     which: Callable[[str], str | None] | None = None,
     effective_uid: int | None = None,
@@ -106,19 +175,14 @@ def build_and_install_update(
     """Build the exact checked revision as a package and install it via Polkit."""
     if not REVISION_PATTERN.fullmatch(revision):
         raise ValueError("installer revision must be a full Git commit hash")
-    pkgbuild_path = Path(pkgbuild_path)
-    if pkgbuild_path.is_symlink():
-        raise ValueError(f"installed PKGBUILD must not be a symlink: {pkgbuild_path}")
-    if not pkgbuild_path.is_file():
-        raise ValueError(f"installed PKGBUILD is missing: {pkgbuild_path}")
-
     run = subprocess.run if runner is None else runner
     find_executable = shutil.which if which is None else which
     makepkg = find_executable("makepkg")
     pkexec = find_executable("pkexec")
     pacman = find_executable("pacman")
-    if not makepkg or not pkexec or not pacman:
-        raise RuntimeError("self-update needs makepkg, pkexec, and pacman")
+    git = find_executable("git")
+    if not makepkg or not pkexec or not pacman or (pkgbuild_path is None and not git):
+        raise RuntimeError("self-update needs makepkg, pkexec, pacman, and git")
     if (os.geteuid() if effective_uid is None else effective_uid) == 0:
         raise RuntimeError("run the installer as your desktop user, not as root")
 
@@ -139,7 +203,16 @@ def build_and_install_update(
     build_file = update_dir / "PKGBUILD"
     if build_file.is_symlink():
         raise ValueError(f"installer build file must not be a symlink: {build_file}")
-    shutil.copyfile(pkgbuild_path, build_file)
+    if pkgbuild_path is None:
+        recipe = _target_pkgbuild(revision, update_dir, git=git, runner=run)
+        build_file.write_bytes(recipe)
+    else:
+        pkgbuild_path = Path(pkgbuild_path)
+        if pkgbuild_path.is_symlink():
+            raise ValueError(f"installed PKGBUILD must not be a symlink: {pkgbuild_path}")
+        if not pkgbuild_path.is_file():
+            raise ValueError(f"installed PKGBUILD is missing: {pkgbuild_path}")
+        shutil.copyfile(pkgbuild_path, build_file)
 
     environment = os.environ.copy()
     environment["COMMONUI_INSTALLER_REVISION"] = revision
@@ -153,7 +226,7 @@ def build_and_install_update(
             [makepkg, "--cleanbuild", "--force", "--noconfirm"],
             cwd=update_dir,
             env=environment,
-            stdout=subprocess.DEVNULL,
+            stdout=log,
             stderr=log,
             text=True,
             check=False,
@@ -174,8 +247,15 @@ def build_and_install_update(
         detail = _last_log_lines(log_path)
         raise RuntimeError("makepkg could not find the installer package" + (f": {detail}" if detail else ""))
     entries = [line.strip() for line in package_list.stdout.splitlines() if line.strip()]
+    entries = [
+        entry
+        for entry in entries
+        if Path(entry).name.startswith("commonui-installer-")
+        and Path(entry).name.removeprefix("commonui-installer-")[:1].isdigit()
+        and ".pkg.tar." in Path(entry).name
+    ]
     if len(entries) != 1:
-        raise RuntimeError("makepkg did not report one installer package")
+        raise RuntimeError("makepkg did not report exactly one installer package")
     package = Path(entries[0]).expanduser()
     if not package.is_absolute():
         package = update_dir / package
@@ -192,7 +272,7 @@ def build_and_install_update(
             [pkexec, pacman, "-U", "--noconfirm", str(package)],
             cwd=update_dir,
             env=environment,
-            stdout=subprocess.DEVNULL,
+            stdout=log,
             stderr=log,
             text=True,
             check=False,
@@ -203,6 +283,10 @@ def build_and_install_update(
             "pacman could not install the installer update"
             + (f": {detail}" if detail else "")
         )
+    for cached_revision in update_dir.parent.iterdir():
+        if cached_revision == update_dir or cached_revision.is_symlink() or not cached_revision.is_dir():
+            continue
+        shutil.rmtree(cached_revision)
     return package
 
 

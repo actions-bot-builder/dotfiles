@@ -64,7 +64,8 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
   QMap<int, RcloneExcludeEdit> ignoreByRemote;
   QMap<int, RcloneExcludeEdit> unignoreByRemote;
   QSet<QString> selectedPaths;
-  bool allSelectionsResolvable = RcloneIgnore::canEdit(editConfigPath);
+  const bool configEditable = RcloneIgnore::canEdit(editConfigPath);
+  int skippedSelections = 0;
   for (const QUrl &url : urls) {
     const QString localPath = url.toLocalFile();
     const QString normalizedPath =
@@ -77,63 +78,61 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
     const RcloneLinkTarget target =
         RcloneLinks::resolvedTarget(config, localPath);
     if (!target.isValid()) {
-      allSelectionsResolvable = false;
-      break;
+      ++skippedSelections;
+      continue;
     }
     const SyncRoot &root = config.roots.at(target.rootIndex);
     const QString relativePath = QDir::cleanPath(target.relativePath);
-    if (root.configIndex < 0 || relativePath.isEmpty() ||
+    if (root.configIndex < 0 || target.relativePath.isEmpty() ||
+        relativePath == QStringLiteral(".") ||
+        relativePath == QStringLiteral("..") ||
+        relativePath.startsWith(QStringLiteral("../")) ||
         (root.historyEnabled &&
          RcloneHistory::isInternalPath(relativePath, root.historyDir))) {
-      allSelectionsResolvable = false;
-      break;
+      ++skippedSelections;
+      continue;
     }
 
     const QFileInfo selectedFile(localPath);
-    const bool isDirectory = selectedFile.isDir() && !selectedFile.isSymLink();
+    const bool directoryLike = selectedFile.isDir();
+    const bool isDirectory = directoryLike && !selectedFile.isSymLink();
     const QString pattern =
         relativePath + (isDirectory ? QStringLiteral("/**") : QString());
-    const bool directRule = RcloneIgnore::hasRemoteExclude(
-        editConfigPath, root.configIndex, root.configLocalPath,
-        root.configRemotePath, pattern);
+    QStringList directPatterns{pattern};
+    if (directoryLike) {
+      const QString recursivePattern = relativePath + QStringLiteral("/**");
+      directPatterns.append(recursivePattern);
+      directPatterns.append(QLatin1Char('/') + recursivePattern);
+      directPatterns.append(QLatin1Char('/') + pattern);
+      directPatterns.append(relativePath + QLatin1Char('/'));
+      directPatterns.append(QLatin1Char('/') + relativePath + QLatin1Char('/'));
+      directPatterns.append(relativePath);
+      directPatterns.append(QLatin1Char('/') + relativePath);
+    } else {
+      directPatterns.append(QLatin1Char('/') + relativePath);
+    }
+    directPatterns.removeDuplicates();
+    QStringList matchingDirectPatterns;
+    for (const QString &candidate : directPatterns) {
+      if (RcloneIgnore::hasRemoteExclude(
+              editConfigPath, root.configIndex, root.configLocalPath,
+              root.configRemotePath, candidate)) {
+        matchingDirectPatterns.append(candidate);
+      }
+    }
+    const bool directRule = !matchingDirectPatterns.isEmpty();
     // The host exports roots at startup and does not reload config in place.
     // Consult the live YAML rule too so a just-added exclusion immediately
     // offers Unignore even before MyToolbox is restarted.
     const bool excluded =
         RcloneLinks::isExcluded(root, target, localPath) || directRule;
 
-    bool excludedAfterRemoval = false;
-    if (directRule) {
-      const ExcludePattern removable =
-          OverlayMatcher::compileExcludePattern(pattern);
-      const QString fileName = QFileInfo(localPath).fileName();
-      for (const ExcludePattern &common : root.commonPatterns) {
-        if (OverlayMatcher::matchesExclude(target.relativePath, fileName,
-                                           common)) {
-          excludedAfterRemoval = true;
-          break;
-        }
-      }
-      if (!excludedAfterRemoval) {
-        for (const ExcludePattern &other : root.patterns) {
-          if (other.type == removable.type && other.name == removable.name) {
-            continue;
-          }
-          if (OverlayMatcher::matchesExclude(target.relativePath, fileName,
-                                             other)) {
-            excludedAfterRemoval = true;
-            break;
-          }
-        }
-      }
-    }
-
-    if (directRule && excluded && !excludedAfterRemoval) {
+    if (directRule && excluded) {
       RcloneExcludeEdit &edit = unignoreByRemote[root.configIndex];
       edit.configIndex = root.configIndex;
       edit.configLocalPath = root.configLocalPath;
       edit.configRemotePath = root.configRemotePath;
-      edit.patterns.append(pattern);
+      edit.patterns.append(matchingDirectPatterns);
     } else if (!excluded) {
       RcloneExcludeEdit &edit = ignoreByRemote[root.configIndex];
       edit.configIndex = root.configIndex;
@@ -143,7 +142,7 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
     }
   }
 
-  if (allSelectionsResolvable) {
+  if (configEditable) {
     QVector<RcloneExcludeEdit> ignoreEdits;
     for (auto it = ignoreByRemote.cbegin(); it != ignoreByRemote.cend(); ++it) {
       ignoreEdits.append(it.value());
@@ -158,8 +157,12 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
           new QAction(QStringLiteral("Ignore selected"), parentWidget);
       action->setIcon(QIcon::fromTheme(QStringLiteral("view-hidden")));
       action->setToolTip(
-          QStringLiteral("Add recursive folder or exact file exclusions for "
-                         "selected items that are not already excluded."));
+          skippedSelections == 0
+              ? QStringLiteral("Add recursive folder or exact file exclusions for "
+                               "selected items that are not already excluded.")
+              : QStringLiteral("Add exclusions for resolvable items. Items outside "
+                               "configured roots, at a root itself, in internal "
+                               "history paths, or without a config mapping are skipped."));
       connect(action, &QAction::triggered, this,
               [this, editConfigPath, ignoreEdits, parentWidget]() {
                 updateExcludes(editConfigPath, ignoreEdits, true, parentWidget);
@@ -171,8 +174,13 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
           new QAction(QStringLiteral("Unignore selected"), parentWidget);
       action->setIcon(QIcon::fromTheme(QStringLiteral("view-visible")));
       action->setToolTip(
-          QStringLiteral("Remove direct per-remote exclusions. Common or "
-                         "broader matching rules remain in effect."));
+          skippedSelections == 0
+              ? QStringLiteral("Remove direct per-remote exclusions. Common or "
+                               "broader matching rules remain in effect.")
+              : QStringLiteral("Remove direct exclusions for resolvable items. "
+                               "Common or broader matching rules remain in effect; "
+                               "items outside configured roots, at a root itself, "
+                               "in internal history paths, or without a config mapping are skipped."));
       connect(action, &QAction::triggered, this,
               [this, editConfigPath, unignoreEdits, parentWidget]() {
                 updateExcludes(editConfigPath, unignoreEdits, false,

@@ -34,22 +34,35 @@ def _data_home(environ: dict[str, str]) -> Path:
 
 def _config_values(data_home: Path) -> dict[str, str]:
     path = data_home / CONFIG_DIRECTORY / "config.json"
+    if path.is_symlink():
+        raise ValueError("launcher config must be a regular file")
     if not path.exists():
-        return {name: "" for name in PATH_VARIABLES}
-    if path.is_symlink() or not path.is_file():
+        return {}
+    if not path.is_file():
         raise ValueError("launcher config must be a regular file")
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError("launcher config is invalid; update it in CommonUI Apps Installer") from error
     if not isinstance(payload, dict) or not set(payload).issubset(PATH_VARIABLES):
         raise ValueError("launcher config is invalid; update it in CommonUI Apps Installer")
     values = {name: payload.get(name, "") for name in PATH_VARIABLES}
     if any(not isinstance(value, str) for value in values.values()):
         raise ValueError("launcher config is invalid; update it in CommonUI Apps Installer")
-    private_repo = Path(values[PRIVATE_REPO_VARIABLE]).expanduser() if values[PRIVATE_REPO_VARIABLE] else None
-    sync_repo = Path(values[SYNC_REPO_VARIABLE]).expanduser() if values[SYNC_REPO_VARIABLE] else None
-    notes_dir = Path(values[ZETTELKASTEN_DIRECTORY_VARIABLE]).expanduser() if values[ZETTELKASTEN_DIRECTORY_VARIABLE] else None
+    normalized: dict[str, str] = {}
+    for name, value in values.items():
+        value = value.strip()
+        if any(character in value for character in ("\n", "\r", "\0")):
+            raise ValueError("launcher repository path is invalid; update it in CommonUI Apps Installer")
+        if not value:
+            continue
+        repository = Path(value).expanduser()
+        if not repository.is_absolute():
+            raise ValueError("launcher repository path is invalid; update it in CommonUI Apps Installer")
+        normalized[name] = str(repository.resolve(strict=False))
+    private_repo = Path(normalized[PRIVATE_REPO_VARIABLE]) if PRIVATE_REPO_VARIABLE in normalized else None
+    sync_repo = Path(normalized[SYNC_REPO_VARIABLE]) if SYNC_REPO_VARIABLE in normalized else None
+    notes_dir = Path(normalized[ZETTELKASTEN_DIRECTORY_VARIABLE]) if ZETTELKASTEN_DIRECTORY_VARIABLE in normalized else None
     for name, repo in (
         (PRIVATE_REPO_VARIABLE, private_repo),
         (SYNC_REPO_VARIABLE, sync_repo),
@@ -61,11 +74,7 @@ def _config_values(data_home: Path) -> dict[str, str]:
         raise ValueError("launcher private repo path is invalid; update it in CommonUI Apps Installer")
     if private_repo is not None and sync_repo is not None and private_repo.resolve(strict=False) == sync_repo.resolve(strict=False):
         raise ValueError("launcher repositories must be different paths; update them in CommonUI Apps Installer")
-    return {
-        PRIVATE_REPO_VARIABLE: str(private_repo) if private_repo else "",
-        SYNC_REPO_VARIABLE: str(sync_repo) if sync_repo else "",
-        ZETTELKASTEN_DIRECTORY_VARIABLE: str(notes_dir) if notes_dir else "",
-    }
+    return normalized
 
 
 def _assignment(value: str) -> tuple[str, str]:
@@ -85,11 +94,12 @@ def main(argv: list[str] | None = None) -> int:
     options, child_args = args[:separator], args[separator + 1 :]
     app_id: str | None = None
     binary: str | None = None
+    data_home_override: Path | None = None
     runtime_env: list[str] = []
     desktop_env: list[str] = []
     iterator = iter(options)
     for token in iterator:
-        if token in {"--app", "--binary", "--runtime-env", "--environment"}:
+        if token in {"--app", "--binary", "--runtime-env", "--environment", "--data-home"}:
             try:
                 value = next(iterator)
             except StopIteration:
@@ -99,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
                 app_id = value
             elif token == "--binary":
                 binary = value
+            elif token == "--data-home":
+                data_home_override = Path(value).expanduser()
             elif token == "--runtime-env":
                 runtime_env.append(value)
             else:
@@ -112,7 +124,10 @@ def main(argv: list[str] | None = None) -> int:
 
     environment = os.environ.copy()
     try:
-        environment.update(_config_values(_data_home(environment)))
+        data_home = data_home_override or _data_home(environment)
+        if not data_home.is_absolute():
+            raise ValueError("XDG_DATA_HOME must be absolute")
+        environment.update(_config_values(data_home))
         for assignment in runtime_env:
             name, value = _assignment(assignment)
             environment[name] = value
