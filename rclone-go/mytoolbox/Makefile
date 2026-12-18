@@ -12,6 +12,9 @@ GIT_COMMIT_BASE := $(shell git -C "$(CURDIR)" log -1 --format=%H -- . 2>/dev/nul
 GIT_DIRTY := $(shell git -C "$(CURDIR)" diff --quiet HEAD -- . 2>/dev/null || echo "-dirty")
 GIT_COMMIT := $(GIT_COMMIT_BASE)$(GIT_DIRTY)
 GIT_BRANCH := $(shell git -C "$(CURDIR)" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
+ifeq ($(GIT_BRANCH),HEAD)
+GIT_BRANCH := $(or $(GITHUB_REF_NAME),HEAD)
+endif
 VERSION_PKG := github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/version
 VERSION_LDFLAGS := -X $(VERSION_PKG).GitCommit=$(GIT_COMMIT) -X $(VERSION_PKG).GitBranch=$(GIT_BRANCH)
 

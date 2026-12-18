@@ -265,6 +265,39 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
     assert qml_test["run"] == "make test-eventcalendar-qml"
 
 
+def test_mytoolbox_release_build_uses_ci_branch_for_detached_checkout(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "CI Test"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "ci@example.invalid"], cwd=repo, check=True
+    )
+    (repo / "tracked.txt").write_text("source\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tracked.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "fixture"], cwd=repo, check=True)
+    subprocess.run(["git", "checkout", "--detach", "-q"], cwd=repo, check=True)
+
+    environment = os.environ.copy()
+    environment["GITHUB_REF_NAME"] = "main"
+    result = subprocess.run(
+        [
+            "make",
+            "--no-print-directory",
+            "-pn",
+            "-f",
+            str(APP_ROOT / "rclone-go/mytoolbox/Makefile"),
+        ],
+        cwd=repo,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "GIT_BRANCH := main" in result.stdout
+
+
 def test_search_cli_is_installed_in_release_build_and_test_containers():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 

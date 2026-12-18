@@ -1373,7 +1373,7 @@ class PlasmoidSetupTests(unittest.TestCase):
             self.assertIn("up to date", second)
 
     def test_setup_plasmoids_prefers_installed_release_bundle(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, preserve_checkout_common_ui_link():
             root = Path(temporary)
             data_home = root / "data"
             source_root = (
@@ -1404,9 +1404,9 @@ class PlasmoidSetupTests(unittest.TestCase):
             )
             destination = data_home / "plasma" / "plasmoids" / "org.commonui.musicplayer-control"
             destination.parent.mkdir(parents=True)
-            legacy = root / "private-checkout"
-            legacy.mkdir()
-            destination.symlink_to(legacy / "apps/musicplayer/plasmoids/old-widget")
+            destination.symlink_to(
+                source_root / "musicplayer/plasmoids/org.commonui.musicplayer-control"
+            )
             private = root / "private"
             private_plasmoids = private / "plasmoids"
             private_plasmoids.mkdir(parents=True)
@@ -1420,7 +1420,7 @@ class PlasmoidSetupTests(unittest.TestCase):
                 apps_root=APPS_ROOT,
                 data_home=data_home,
                 config_home=root / "config",
-                replace_foreign_roots=(legacy, private),
+                replace_foreign_roots=(private,),
             )
 
             self.assertIn("Plasma widgets:", message)

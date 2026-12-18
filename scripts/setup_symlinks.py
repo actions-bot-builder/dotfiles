@@ -572,6 +572,9 @@ def apply_link_specs(
         if destination.is_symlink():
             current = os.readlink(destination)
             same_target = current == expected or destination.resolve(strict=False) == source.resolve()
+            current_target = Path(current)
+            if not current_target.is_absolute():
+                current_target = destination.parent / current_target
             if same_target:
                 plans.append((spec, "unchanged", expected))
             elif (
@@ -579,6 +582,7 @@ def apply_link_specs(
                     _is_within(destination, root, follow_symlinks=False)
                     for root in allowed_roots
                 )
+                or any(_is_within(current_target, root) for root in allowed_roots)
                 or replace_foreign
                 or any(_is_within(destination, root) for root in legacy_roots)
             ):

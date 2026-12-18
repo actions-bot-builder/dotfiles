@@ -316,6 +316,31 @@ def test_multiple_roots_preflight_together_and_only_replace_approved_legacy_link
     ).resolve()
 
 
+def test_repairs_stale_link_that_still_targets_a_managed_app_root(tmp_path: Path) -> None:
+    bundle = create_bundle_root(tmp_path, "musicplayer", "org.example.music")
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    destination = data / "plasma" / "plasmoids" / "org.example.music"
+    destination.parent.mkdir(parents=True)
+    destination.symlink_to(
+        bundle / "musicplayer/musicplayer/plasmoids/org.example.music"
+    )
+
+    setup.setup_symlinks_for_roots(
+        (bundle,),
+        data_home=data,
+        config_home=config,
+        kinds=("plasmoids",),
+    )
+
+    assert destination.resolve() == (
+        bundle / "musicplayer/plasmoids/org.example.music"
+    ).resolve()
+    assert os.readlink(destination) == str(
+        bundle / "musicplayer/plasmoids/org.example.music"
+    )
+
+
 def test_private_checkout_plasmoids_link_against_shared_common_ui(tmp_path: Path) -> None:
     public = create_checkout(tmp_path)
     private = tmp_path / "private"
