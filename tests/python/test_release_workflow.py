@@ -22,6 +22,15 @@ def publish_script() -> str:
     )
 
 
+def record_test_status_script() -> str:
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    return next(
+        step["run"]
+        for step in workflow["jobs"]["record_test_status"]["steps"]
+        if step.get("name") == "Record the test result for this release"
+    )
+
+
 def run_publish_script(
     tmp_path: Path,
     *,
@@ -287,6 +296,25 @@ def test_release_jobs_check_out_the_triggering_commit_explicitly():
         assert checkout.get("with", {}).get("ref") == "${{ github.sha }}", job_name
 
 
+def test_plan_falls_back_to_full_inventory_when_force_pushed_base_is_unavailable():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    plan = next(step for step in workflow["jobs"]["plan"]["steps"] if step.get("id") == "plan")
+    run = plan["run"]
+
+    missing_base_check = (
+        '[[ "$base" != "INITIAL" ]] && ! git cat-file -e "$base^{commit}" 2>/dev/null'
+    )
+    assert missing_base_check in run
+    assert (
+        'echo "::warning::Release base commit $base is unavailable; planning from INITIAL"'
+        in run
+    )
+    assert run.index("base=INITIAL", run.index(missing_base_check)) < run.index(
+        'python3 scripts/app_build.py plan --base "$base"'
+    )
+    assert 'print(f"base={os.environ[\'base_ref\']}")' in run
+
+
 def test_installer_package_build_uses_cache_and_refreshes_its_vcs_checkout():
     makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("install-commonui-installer:", 1)[1].split("\n\n", 1)[0]
@@ -337,6 +365,12 @@ def test_source_only_version_changes_still_run_their_selected_tests():
         if step.get("name") == "Record the test result for this release"
     )
     assert "scripts/app_release_status.py" in record_script
+    assert 'git fetch --no-tags origin "refs/tags/$tag"' in record_script
+    assert "tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')" in record_script
+    assert 'if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then' in record_script
+    assert record_script.index(
+        'if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then'
+    ) < record_script.index('gh release view "$tag" --json body --jq .body')
 
     for job_name in ("build", "test"):
         safe_directory = next(
@@ -344,7 +378,118 @@ def test_source_only_version_changes_still_run_their_selected_tests():
             for step in jobs[job_name]["steps"]
             if step.get("name") == "Ensure the release base commit is available"
         )
-        assert 'git config --global --add safe.directory "$GITHUB_WORKSPACE"' in safe_directory["run"]
+        assert (
+            'git config --global --add safe.directory "$GITHUB_WORKSPACE"'
+            in safe_directory["run"]
+        )
+
+
+def test_record_test_status_does_not_relabel_a_release_built_from_another_commit(tmp_path):
+    script = record_test_status_script()
+    installed_sha = "a" * 40
+    tested_sha = "b" * 40
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    state_path = tmp_path / "state.json"
+    state_path.write_text(
+        json.dumps({"tag_commit": installed_sha, "gh_calls": []}), encoding="utf-8"
+    )
+    fake_git = fake_bin / "git"
+    fake_git.write_text(
+        """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+state_path = Path(os.environ["STATUS_STATE"])
+state = json.loads(state_path.read_text())
+args = sys.argv[1:]
+if args[:1] == ["fetch"]:
+    raise SystemExit(0)
+if args[:1] == ["rev-parse"]:
+    print(state["tag_commit"])
+    raise SystemExit(0)
+raise SystemExit(f"unexpected git command: {args}")
+""",
+        encoding="utf-8",
+    )
+    fake_gh = fake_bin / "gh"
+    fake_gh.write_text(
+        """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+state_path = Path(os.environ["STATUS_STATE"])
+state = json.loads(state_path.read_text())
+args = sys.argv[1:]
+state["gh_calls"].append(args)
+if args[:2] == ["release", "view"]:
+    print("Built from " + os.environ["TAG_COMMIT"] + ".")
+elif args[:2] == ["release", "edit"]:
+    notes_path = Path(args[args.index("--notes-file") + 1])
+    state["updated_notes"] = notes_path.read_text()
+else:
+    raise SystemExit(f"unexpected gh command: {args}")
+state_path.write_text(json.dumps(state))
+""",
+        encoding="utf-8",
+    )
+    fake_git.chmod(0o755)
+    fake_gh.chmod(0o755)
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy2(APP_ROOT / "scripts/app_release_status.py", scripts)
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir()
+    environment = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+        "STATUS_STATE": str(state_path),
+        "TAG_COMMIT": installed_sha,
+        "COMPONENT": "app-a",
+        "VERSIONS": json.dumps({"app-a": "v0.0.5"}),
+        "TAGS": json.dumps({"app-a": "app-a-v0.0.5"}),
+        "GITHUB_SHA": tested_sha,
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "actions-bot-builder/dotfiles",
+        "GITHUB_RUN_ID": "12345",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+        "TEST_RESULT": "success",
+        "TEST_URL": "https://github.com/actions-bot-builder/dotfiles/actions/runs/12345",
+        "RUNNER_TEMP": str(runner_temp),
+    }
+
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert result.returncode == 0, result.stderr
+    assert "Skipping test-status update" in result.stdout
+    assert state["gh_calls"] == []
+    assert "updated_notes" not in state
+
+    state_path.write_text(
+        json.dumps({"tag_commit": tested_sha, "gh_calls": []}), encoding="utf-8"
+    )
+    current_environment = {**environment, "TAG_COMMIT": tested_sha}
+    current_result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=current_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert current_result.returncode == 0, current_result.stderr
+    assert [call[:3] for call in state["gh_calls"]] == [
+        ["release", "view", "app-a-v0.0.5"],
+        ["release", "edit", "app-a-v0.0.5"],
+    ]
+    assert "CI tests: **passed**" in state["updated_notes"]
 
 
 def test_manual_full_validation_selects_every_component_without_publishing():

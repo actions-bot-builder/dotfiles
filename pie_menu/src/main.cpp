@@ -146,7 +146,7 @@ int main(int argc, char *argv[]) {
     if (argc >= 2 && (std::strcmp(argv[1], "config") == 0 || std::strcmp(argv[1], "settings") == 0)) {
         QApplication configApp(argc, argv);
         configApp.setApplicationName(QStringLiteral("pie_menu_config"));
-        QGuiApplication::setDesktopFileName(QStringLiteral("pie-menu.desktop"));
+        QGuiApplication::setDesktopFileName(QStringLiteral("pie-menu"));
         CommonUi::applyTheme(&configApp);
         CommonUi::enableThemedApplicationWindowChrome(&configApp);
         CommonUi::setApplicationIcon(&configApp, QStringLiteral("pie-menu"));
@@ -172,7 +172,7 @@ int main(int argc, char *argv[]) {
 
         QApplication timerApp(argc, argv);
         timerApp.setApplicationName(QStringLiteral("pie_menu_timer"));
-        QGuiApplication::setDesktopFileName(QStringLiteral("pie-menu.desktop"));
+        QGuiApplication::setDesktopFileName(QStringLiteral("pie-menu"));
 
         CommonUi::applyTheme(&timerApp);
         CommonUi::enableThemedApplicationWindowChrome(&timerApp);
@@ -199,7 +199,7 @@ int main(int argc, char *argv[]) {
     if (argc >= 2 && std::strcmp(argv[1], "media") == 0) {
         QApplication mediaApp(argc, argv);
         mediaApp.setApplicationName(QStringLiteral("pie_menu_media"));
-        QGuiApplication::setDesktopFileName(QStringLiteral("pie-menu.desktop"));
+        QGuiApplication::setDesktopFileName(QStringLiteral("pie-menu"));
         CommonUi::applyTheme(&mediaApp);
         CommonUi::setApplicationIcon(&mediaApp, QStringLiteral("pie-menu"));
 
@@ -236,7 +236,7 @@ int main(int argc, char *argv[]) {
 
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("pie_menu"));
-    QGuiApplication::setDesktopFileName(QStringLiteral("pie-menu.desktop"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("pie-menu"));
     CommonUi::applyTheme(&app);
     CommonUi::setApplicationIcon(&app, QStringLiteral("pie-menu"));
 

@@ -292,6 +292,15 @@ def test_initial_repository_release_selects_every_artifact_once():
     assert result["test_components"] == ["app-a", "app-b"]
 
 
+def test_initial_plan_keeps_manifest_version_when_a_version_tag_is_missing():
+    current = manifest(component("app-a", version="v0.0.5", release=True, test_target="test"))
+
+    result = app_build.release_plan(None, current)
+
+    assert result["versions"] == {"app-a": "v0.0.5"}
+    assert result["tags"] == {"app-a": "app-a-v0.0.5"}
+
+
 def test_binary_install_plan_includes_runtime_dependencies_in_order():
     state = manifest(
         component("shared", release=False),

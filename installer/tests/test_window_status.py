@@ -454,6 +454,54 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             finally:
                 window.close()
 
+    def test_up_to_date_app_has_a_reinstall_action(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            "commonui_installer.main.shutil.which", return_value="/usr/bin/gh"
+        ):
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                component = window.applications[0]
+                app_id = component["id"]
+                selected_cpu = window.cpu_combo.currentText()
+                state_path = model.installed_state_path(window.data_home)
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                state_path.write_text(
+                    json.dumps({
+                        app_id: {
+                            "version": component["version"],
+                            "cpu": selected_cpu,
+                            "repo": window.repo,
+                        }
+                    }),
+                    encoding="utf-8",
+                )
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_cpus = {app_id: {selected_cpu}}
+                window.refresh_rows()
+
+                row = next(
+                    index
+                    for index in range(window.table.rowCount())
+                    if window.table.item(index, 0).data(Qt.ItemDataRole.UserRole) == app_id
+                )
+                action = window.table.cellWidget(row, 6)
+                self.assertIsInstance(action, QPushButton)
+                self.assertEqual(action.text(), "Reinstall")
+                self.assertIn("current release", action.toolTip())
+                with patch.object(window, "install_app") as install:
+                    action.click()
+                install.assert_called_once_with(app_id)
+            finally:
+                window.close()
+
     def test_combined_action_queues_missing_apps_and_updates_before_widget_setup(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

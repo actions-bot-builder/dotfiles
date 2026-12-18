@@ -139,6 +139,8 @@ development checkout does not trigger a package update.
 apps whose release version, repository, or CPU differs from the selection,
 then sets up all Plasma widgets. Bulk operations run one app at a time, report
 failures by app, and restart affected services once after the queue finishes.
+An installed app that is otherwise current has a per-app **Reinstall** action
+to download its current release again without changing its version.
 New apps and apps with an available update appear above apps that are already
 current. The installer uses a per-user single-instance lock; launching it again
 brings the existing window to the front. Its desktop entry and window share the

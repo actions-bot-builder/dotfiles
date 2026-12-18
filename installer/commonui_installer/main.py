@@ -738,7 +738,15 @@ class InstallerWindow(QMainWindow):
                 requirements.setFont(QFont(requirements.font().family(), requirements.font().pointSize(), QFont.Weight.DemiBold))
             self.table.setItem(row, 5, requirements)
 
-            action = QPushButton("Update" if installed else "Install")
+            if installed is None:
+                action_text = "Install"
+            elif status == "Up to date":
+                action_text = "Reinstall"
+            else:
+                action_text = "Update"
+            action = QPushButton(action_text)
+            if action_text == "Reinstall":
+                action.setToolTip("Download and reinstall this app's current release.")
             action.setEnabled(
                 self._release_actions_ready() and component_available
             )

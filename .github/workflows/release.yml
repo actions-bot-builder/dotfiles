@@ -131,6 +131,10 @@ jobs:
           if [[ "$base" == "0000000000000000000000000000000000000000" ]]; then
             base=INITIAL
           fi
+          if [[ "$base" != "INITIAL" ]] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "::warning::Release base commit $base is unavailable; planning from INITIAL"
+            base=INITIAL
+          fi
           python3 scripts/app_build.py plan --base "$base" --format json > "$RUNNER_TEMP/app-release-plan.json"
           base_ref="$base" plan_file="$RUNNER_TEMP/app-release-plan.json" python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
@@ -657,6 +661,12 @@ jobs:
           set -euo pipefail
           version=$(python3 -c 'import json,os; print(json.loads(os.environ["VERSIONS"])[os.environ["COMPONENT"]])')
           tag=$(python3 -c 'import json,os; print(json.loads(os.environ["TAGS"])[os.environ["COMPONENT"]])')
+          git fetch --no-tags origin "refs/tags/$tag"
+          tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "Skipping test-status update for $tag; release commit $tag_commit differs from tested commit $GITHUB_SHA."
+            exit 0
+          fi
           gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
           python3 scripts/app_release_status.py \
             --repo "$GITHUB_REPOSITORY" --component "$COMPONENT" \

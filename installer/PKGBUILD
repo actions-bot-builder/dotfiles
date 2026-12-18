@@ -19,8 +19,21 @@ source=("${pkgname}::git+https://github.com/actions-bot-builder/dotfiles.git#${_
 sha256sums=('SKIP')
 
 pkgver() {
+  # A refreshed recipe must reinstall even if it builds the same source commit.
+  local recipe_file="${BASH_SOURCE[0]}"
+  if [[ "${recipe_file}" != /* ]]; then
+    recipe_file="${PWD}/${recipe_file}"
+  fi
+  local recipe_fingerprint
+  recipe_fingerprint="$(sha256sum "${recipe_file}")"
+  recipe_fingerprint="${recipe_fingerprint%% *}"
+  recipe_fingerprint="${recipe_fingerprint:0:8}"
+
   cd "${srcdir}/${pkgname}"
-  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=12 HEAD)"
+  printf '0.1.0.r%s.g%s.p%s' \
+    "$(git rev-list --count HEAD)" \
+    "$(git rev-parse --short=12 HEAD)" \
+    "${recipe_fingerprint}"
 }
 
 package() {
