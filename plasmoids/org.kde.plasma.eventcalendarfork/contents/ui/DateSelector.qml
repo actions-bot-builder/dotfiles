@@ -107,7 +107,8 @@ UI.TextField {
 				samples: 8
 				horizontalOffset: 2
 				verticalOffset: 2
-				color: Qt.rgba(0, 0, 0, 0.3)
+				color: Qt.rgba(UI.Theme.window.r, UI.Theme.window.g,
+					UI.Theme.window.b, 0.3)
 			}
 		}
 	} // Popup

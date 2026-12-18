@@ -1,5 +1,9 @@
 # Style Debugger (Rust / QML)
 
+> **EXPERIMENTAL.** This port is excluded from local aggregate tests
+> and CI test plans. It is not a parity gate; the C++ debugger remains the
+> reference implementation.
+
 `style-debugger` rebuilt as a Rust + Qt Quick app: this is the working
 proof that the `qtbridge` path (Rust backend, QML front end, shared `CommonUi`
 module) renders the suite's look. The port is in progress, tab by tab:
@@ -53,11 +57,8 @@ evidence.
 
 ## Tests
 
-```sh
-make test            # cargo test, then the QML pages and the snapshot parity
-make snapshot        # per-tab render vs tests/snapshots/baselines/*.png and the C++ ones
-make snapshot-update # rewrite the baselines, after looking at the render
-```
+The test suite is retained as development material. The folder's `make test`,
+repository aggregate test commands and CI test plans skip it.
 
 `tests/tst_galleries.qml` loads every tab page and asserts it constructs, lays
 out and has content, checks all 76 matrix configurations have a mapped sample,

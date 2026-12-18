@@ -111,12 +111,68 @@ func customMapPage(name, mapName string) string {
 		`<div id="servername_onl">` + name + `</div>` +
 		`<div class="details_info_ceil">Map: </div>` +
 		`<div class="details_info_ceil">` + mapName + `</div>` +
+		`<div class="details_info_ceil">Players:</div>` +
+		`<div class="details_info_ceil">18 / 24</div>` +
 		`</body></html>`
 }
 
 // officialMapPage returns a page with an official valve map.
 func officialMapPage(name string) string {
 	return customMapPage(name, "c1m1_hotel")
+}
+
+func TestParseExtremeStatus(t *testing.T) {
+	body := []byte(`{
+		"ok": true,
+		"generated_at": 1797618220,
+		"stale": false,
+		"servers": [
+			{"id": 3, "hostname": "Example 12vs12 | PerkMod | Shop", "ip": "192.0.2.10", "port": 27015, "map": "c2m4_barns", "online_players": 18},
+			{"id": 4, "hostname": "Example 8vs8 | PerkMod | Shop", "ip": "192.0.2.11", "port": 27015, "map": "custom_campaign", "online_players": 20}
+		]
+	}`)
+
+	servers, ok := parseExtremeStatus(body)
+	if !ok {
+		t.Fatal("expected the eXtreme status response to parse")
+	}
+	if len(servers) != 2 {
+		t.Fatalf("got %d servers, want 2", len(servers))
+	}
+	if got := servers[0]; got.Name != "Example 12vs12" || got.MapName != "c2m4_barns" || got.PlayerCount != 18 {
+		t.Errorf("unexpected parsed server: %+v", got)
+	}
+	if got := servers[1]; got.Name != "Example 8vs8" || got.MapName != "custom_campaign" || got.PlayerCount != 20 {
+		t.Errorf("unexpected parsed server: %+v", got)
+	}
+}
+
+func TestScraperPublishesOfficialAndCustomMaps(t *testing.T) {
+	t.Parallel()
+
+	jsonPage := `{"ok":true,"servers":[{"hostname":"Example | Shop","ip":"192.0.2.10","port":27015,"map":"c2m4_barns","online_players":18}]}`
+	s, servers := newTestScraper([]string{
+		customMapPage("Custom Server", "custom_campaign"),
+		officialMapPage("Official Server"),
+		jsonPage,
+	})
+	defer closeTestServers(servers)
+
+	s.checkServers(t.Context())
+
+	all := s.Servers()
+	if len(all) != 3 {
+		t.Fatalf("got %d online servers, want all 3 feeds", len(all))
+	}
+	if got := all[servers[1].URL]; got.MapName != "c1m1_hotel" || got.PlayerCount != 18 {
+		t.Errorf("official map server missing map/player data: %+v", got)
+	}
+	if got := all["steam://connect/192.0.2.10:27015"]; got.Name != "Example" || got.MapName != "c2m4_barns" || got.PlayerCount != 18 {
+		t.Errorf("eXtreme JSON server missing normalized data: %+v", got)
+	}
+	if len(s.MatchedServers()) != 1 {
+		t.Errorf("custom-map matching should remain limited to custom maps, got %d", len(s.MatchedServers()))
+	}
 }
 
 // offlineServerPage returns the monitor page for a server that did not answer.

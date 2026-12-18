@@ -194,7 +194,7 @@ PlasmoidItem {
 
             const nextRemoteErrors = parsed.remote_errors.map(String)
             const nextBlockedRemotes = parsed.blocked.map(String)
-            const nextServers = parsed.l4d2_servers.map(String)
+            const nextServers = Utils.normalizeL4D2Servers(parsed.l4d2_servers)
             const nextFailedServices = parsed.failed_services.slice()
                 .sort(function(a, b) { return String(a.name).localeCompare(String(b.name)); })
                 .map(function(service) { return String(service.name); })
@@ -512,18 +512,87 @@ PlasmoidItem {
                             }
                         }
 
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: UI.Theme.space8
+
+                            Text {
+                                Layout.minimumWidth: UI.Theme.space48
+                                Layout.preferredWidth: UI.Theme.space48
+                                Layout.maximumWidth: UI.Theme.space48
+                                text: "Players"
+                                textFormat: Text.PlainText
+                                horizontalAlignment: Text.AlignRight
+                                color: UI.Theme.muted
+                                font.family: UI.Theme.fontFamily
+                                font.pixelSize: UI.Theme.smallFontSize
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                Layout.minimumWidth: UI.Theme.space48 + UI.Theme.space48
+                                Layout.preferredWidth: UI.Theme.space48 + UI.Theme.space48
+                                Layout.maximumWidth: UI.Theme.space48 + UI.Theme.space48
+                                text: "Map"
+                                textFormat: Text.PlainText
+                                color: UI.Theme.muted
+                                font.family: UI.Theme.fontFamily
+                                font.pixelSize: UI.Theme.smallFontSize
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Server"
+                                textFormat: Text.PlainText
+                                color: UI.Theme.muted
+                                font.family: UI.Theme.fontFamily
+                                font.pixelSize: UI.Theme.smallFontSize
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
                         Repeater {
                             model: root.l4d2Servers
 
-                            delegate: Text {
+                            delegate: RowLayout {
                                 required property var modelData
                                 Layout.fillWidth: true
-                                text: modelData
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                                color: UI.Theme.text
-                                font.family: UI.Theme.fontFamily
-                                font.pixelSize: UI.Theme.smallFontSize
+                                spacing: UI.Theme.space8
+
+                                Text {
+                                    Layout.minimumWidth: UI.Theme.space48
+                                    Layout.preferredWidth: UI.Theme.space48
+                                    Layout.maximumWidth: UI.Theme.space48
+                                    text: String(modelData.players)
+                                    textFormat: Text.PlainText
+                                    horizontalAlignment: Text.AlignRight
+                                    color: UI.Theme.text
+                                    font.family: UI.Theme.fontFamily
+                                    font.pixelSize: UI.Theme.smallFontSize
+                                }
+
+                                Text {
+                                    Layout.minimumWidth: UI.Theme.space48 + UI.Theme.space48
+                                    Layout.preferredWidth: UI.Theme.space48 + UI.Theme.space48
+                                    Layout.maximumWidth: UI.Theme.space48 + UI.Theme.space48
+                                    text: modelData.map
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: UI.Theme.text
+                                    font.family: UI.Theme.fontFamily
+                                    font.pixelSize: UI.Theme.smallFontSize
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.name
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: UI.Theme.text
+                                    font.family: UI.Theme.fontFamily
+                                    font.pixelSize: UI.Theme.smallFontSize
+                                }
                             }
                         }
 

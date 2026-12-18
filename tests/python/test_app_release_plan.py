@@ -2047,7 +2047,7 @@ def test_initial_release_plan_on_real_manifest_selects_full_inventory_once():
     assert_dependency_order(state, plan["test_components"])
 
 
-def test_experimental_style_debuggers_do_not_gate_release_tests():
+def test_experimental_style_debuggers_are_skipped_by_local_and_ci_tests(capsys):
     state = app_build.load_manifest()
     components = {component_info["id"]: component_info for component_info in state["components"]}
 
@@ -2056,13 +2056,18 @@ def test_experimental_style_debuggers_do_not_gate_release_tests():
         "style-debugger-rust-slint",
         "style-debugger-wails",
     }
+    ignored = {"style-debugger-rust", "style-debugger-rust-slint"}
     complete = {"style-debugger", "style-debugger-py"}
 
+    assert all(components[identifier].get("experimental") for identifier in ignored)
     assert all("test_target" not in components[identifier] for identifier in experimental)
-    assert all(
-        components[identifier].get("local_test_target") == "test"
-        for identifier in experimental
-    )
+    assert all("local_test_target" not in components[identifier] for identifier in ignored)
+    assert components["style-debugger-wails"].get("local_test_target") == "test"
+    for identifier in sorted(ignored):
+        app_build.test_component(identifier, "native", state)
+    assert "Skipping tests for experimental component" in capsys.readouterr().out
+    plan = app_build.release_plan(None, state)
+    assert ignored.isdisjoint(plan["test_components"])
     assert all(components[identifier].get("test_target") == "test" for identifier in complete)
 
 

@@ -24,9 +24,9 @@ Kirigami.FormLayout {
         Kirigami.FormData.label: i18n("Counter color:")
         model: [
             { text: i18n("Theme color"), value: "" },
-            { text: i18n("Red"), value: "#ff0000" },
-            { text: i18n("Green"), value: "#00ff00" },
-            { text: i18n("Blue"), value: "#0000ff" }
+            { text: i18n("Red"), value: UI.Theme.danger.toString() },
+            { text: i18n("Green"), value: UI.Theme.success.toString() },
+            { text: i18n("Blue"), value: UI.Theme.info.toString() }
         ]
         textRole: "text"
         valueRole: "value"

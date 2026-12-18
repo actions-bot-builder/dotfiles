@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from commonui_installer import self_update
 
@@ -90,6 +91,41 @@ class SelfUpdateTests(unittest.TestCase):
                     effective_uid=1000,
                 )
 
+    def test_wait_for_process_exit_tracks_the_original_process_identity(self) -> None:
+        with patch.object(
+            self_update,
+            "process_start_time",
+            side_effect=["12345", "12345", None],
+        ), patch("commonui_installer.self_update.time.sleep") as sleep:
+            self_update.wait_for_process_exit(123, "12345")
+
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_restart_mode_waits_then_execs_the_updated_installer(self) -> None:
+        arguments = [
+            "--restart-after-pid",
+            "123",
+            "--restart-start-time",
+            "12345",
+            "--restart-arg=--skip-release-check",
+            "--restart-arg=--app",
+            "--restart-arg=musicplayer",
+        ]
+        with patch.object(self_update, "wait_for_process_exit") as wait, patch.object(
+            self_update.os, "execv"
+        ) as execv:
+            self.assertEqual(self_update.main(arguments), 0)
+
+        wait.assert_called_once_with(123, "12345")
+        execv.assert_called_once_with(
+            self_update.RESTART_PROGRAM,
+            [
+                self_update.RESTART_PROGRAM,
+                "--skip-release-check",
+                "--app",
+                "musicplayer",
+            ],
+        )
 
 if __name__ == "__main__":
     unittest.main()

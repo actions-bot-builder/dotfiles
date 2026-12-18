@@ -239,6 +239,7 @@ test-python-contracts:
 		tests/python/test_gen_cpp_json_fields.py \
 		tests/python/test_gen_repo_map.py \
 		tests/python/test_mytoolbox_plasmoid_contract.py \
+		tests/python/test_plasmoid_theme_contract.py \
 		tests/python/test_openapi_postprocessor.py \
 		tests/python/test_apps_plasma_metadata.py \
 		tests/python/test_setup_symlinks.py \

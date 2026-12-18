@@ -1,11 +1,11 @@
 # style-debugger-rust-slint
 
-> **Status: experimental — excluded from the repository parity gates.**
+> **EXPERIMENTAL — excluded from the repository parity gates.**
 >
 > This port is kept as a record of what Slint can and cannot express, not as a
 > shipping gallery. It is not a candidate for the shared CommonUI front end and
-> receives no further parity work. Its suite runs on demand with
-> `make test-style-debugger-slint`; `make test` does not run it. The Wails v3 +
+> receives no further parity work. The folder's `make test`, repository
+> aggregate test commands and CI test plans skip it. The Wails v3 +
 > Svelte 5 gallery in
 > `style-debugger-wails` (with the reusable library in
 > `libs/common-qt-wails`) is the replacement.
@@ -266,7 +266,6 @@ The QML counterpart is `CommonUi/ClientWindowChrome.qml`, used by
 
 ```sh
 make -C style-debugger-rust-slint              # debug binary
-make -C style-debugger-rust-slint test         # cargo test + tab and item snapshots
 make -C style-debugger-rust-slint snapshot     # tab baselines and C++ tab references (views-delegates: 13.1%)
 make -C style-debugger-rust-slint snapshot-items  # one control per canvas vs C++
 make -C style-debugger-rust-slint lint         # clippy

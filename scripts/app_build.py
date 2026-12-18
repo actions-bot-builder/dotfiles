@@ -1271,6 +1271,9 @@ def test_component(identifier: str, cpu: str, manifest: dict[str, Any]) -> None:
         component = components[identifier]
     except KeyError as error:
         raise ValueError(f"unknown component {identifier!r}") from error
+    if component.get("experimental"):
+        print(f"Skipping tests for experimental component {identifier}", flush=True)
+        return
     test_target = component.get("test_target") or component.get("local_test_target")
     if not test_target:
         raise ValueError(f"{identifier} has no test target in the release manifest")

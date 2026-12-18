@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "../theme" as UI
 
 // Origionally from digitalclock's configTimeZones.qml
 // Recoloured with Bootstrap color scheme
@@ -44,45 +45,37 @@ Rectangle {
 
 	property color gradBaseColor: {
 		if (messageType == MessageWidget.MessageType.Information) {
-			// return theme.highlightColor
-			return "#d9edf7" // Bootstrap
+			return UI.Theme.info
 		} else if (messageType == MessageWidget.MessageType.Warning) {
-			// return Qt.rgba(176/255, 128/255, 0, 1) // KMessageWidget
-			// return "#EAC360" // DigitalClock
-			return "#fcf8e3" // Bootstrap
+			return UI.Theme.warningSurface
 		} else if (messageType == MessageWidget.MessageType.Error) {
-			// return Qt.rgba(191/255, 3/255, 3/255, 1)
-			return "#f2dede" // Bootstrap
+			return UI.Theme.dangerSurface
 		} else { // positive
-			// return Qt.rgba(0, 110/255, 40/255, 1)
-			return "#dff0d8" // Bootstrap
+			return UI.Theme.successSurface
 		}
 	}
 
 	border.color: {
 		if (messageType == MessageWidget.MessageType.Information) {
-			// return theme.highlightColor
-			return "#bcdff1" // Bootstrap
+			return UI.Theme.info
 		} else if (messageType == MessageWidget.MessageType.Warning) {
-			// return "#79735B" // DigitalClock
-			return "#faf2cc" // Bootstrap
+			return UI.Theme.warningBorder
 		} else if (messageType == MessageWidget.MessageType.Error) {
-			return "#ebcccc" // Bootstrap
+			return UI.Theme.danger
 		} else { // positive
-			return "#d0e9c6" // Bootstrap
+			return UI.Theme.success
 		}
 	}
 
 	property color labelColor: {
-		// return PlasmaCore.ColorScope.textColor
 		if (messageType == MessageWidget.MessageType.Information) {
-			return "#31708f" // Bootstrap
+			return UI.Theme.info
 		} else if (messageType == MessageWidget.MessageType.Warning) {
-			return "#8a6d3b" // Bootstrap
+			return UI.Theme.warning
 		} else if (messageType == MessageWidget.MessageType.Error) {
-			return "#a94442" // Bootstrap
+			return UI.Theme.danger
 		} else { // positive
-			return "#3c763d" // Bootstrap
+			return UI.Theme.success
 		}
 	}
 

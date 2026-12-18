@@ -3,7 +3,7 @@
 .github/workflows/api-sanity.yml	28
 .github/workflows/common-qt-ci.yml	491
 .github/workflows/common-qt-image.yml	68
-.github/workflows/release.yml	677
+.github/workflows/release.yml	678
 .gitignore	38	Build outputs are kept beside the app tree so a standalone clone needs no private root ignore file.
 AGENTS.md	64	Contributor guidance
 CMakeLists.txt	50	CMake configuration
@@ -14,7 +14,7 @@ LICENSES/GPL-3.0-only.txt	232
 LICENSES/GPL-3.0-or-later.txt	232
 LICENSES/README.md	20	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
-Makefile	251	Make configuration
+Makefile	252	Make configuration
 README.md	243	Apps
 audio-editor/CMakeLists.txt	125	CMake configuration
 audio-editor/Makefile	46	Make configuration
@@ -251,13 +251,13 @@ installer/commonui_installer/__init__.py	1	CommonUI app release installer and la
 installer/commonui_installer/assets/commonui-installer.svg	6
 installer/commonui_installer/installer_logging.py	63	Append-only installer diagnostics shared by the GUI and its process output.
 installer/commonui_installer/launch_app.py	139	Small stdlib-only launcher copied beside generated desktop wrappers.
-installer/commonui_installer/main.py	1679	PySide6 installer and launcher for published app binaries.
+installer/commonui_installer/main.py	1699	PySide6 installer and launcher for published app binaries.
 installer/commonui_installer/model.py	1425	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
-installer/commonui_installer/self_update.py	199	Build and install an updated copy of the packaged installer.
+installer/commonui_installer/self_update.py	239	Build and install an updated copy of the packaged installer.
 installer/tests/test_model.py	1571	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+52 more)
 installer/tests/test_packaging.py	76	defines: InstallerPackagingTests, test_pkgver_changes_when_the_packaging_recipe_changes, package_version
-installer/tests/test_self_update.py	95	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_build_and_install_uses_checked_revision_and_polkit, runner …
-installer/tests/test_window_status.py	1230	defines: InstallerWindowStatusTests, setUpClass, test_installer_has_a_custom_icon, test_installer_log_writes_to_stdout_and_private_file …
+installer/tests/test_self_update.py	131	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_build_and_install_uses_checked_revision_and_polkit, runner …
+installer/tests/test_window_status.py	1297	defines: InstallerWindowStatusTests, setUpClass, test_installer_has_a_custom_icon, test_installer_log_writes_to_stdout_and_private_file …
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 kanata-viewer/kanata-viewer.desktop	11
@@ -1790,11 +1790,11 @@ plasmoids/com.user.bottleneck-widget/metadata.json	11
 plasmoids/com.user.bottleneck-widget/tests/tst_bottleneckchurn.qml	113
 plasmoids/com.user.bottleneck-widget/tests/tst_bottleneckicon.qml	26
 plasmoids/com.user.mytoolbox-widget/contents/images/mytoolbox.svg	6
-plasmoids/com.user.mytoolbox-widget/contents/ui/MytoolboxUtils.js	230
-plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml	1154
+plasmoids/com.user.mytoolbox-widget/contents/ui/MytoolboxUtils.js	281
+plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml	1223
 plasmoids/com.user.mytoolbox-widget/metadata.json	11
 plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxicon.qml	26
-plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml	189
+plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml	212
 plasmoids/com.weather-widget/contents/code/config-utils.js	5
 plasmoids/com.weather-widget/contents/code/data-loader.js	145
 plasmoids/com.weather-widget/contents/code/db/ES.csv	7211
@@ -1859,6 +1859,7 @@ plasmoids/org.commonui.musicplayer-taskbar/contents/ui/main.qml	114
 plasmoids/org.commonui.musicplayer-taskbar/metadata.json	17
 plasmoids/org.commonui.psssnapshot/contents/ui/main.qml	455
 plasmoids/org.commonui.psssnapshot/metadata.json	1
+plasmoids/org.kde.plasma.eventcalendarfork/PRIVACY.md	59	Privacy Policy for Event Calendar
 plasmoids/org.kde.plasma.eventcalendarfork/README.md	26	Event Calendar
 plasmoids/org.kde.plasma.eventcalendarfork/contents/config/config.qml	100
 plasmoids/org.kde.plasma.eventcalendarfork/contents/config/main.xml	403
@@ -1885,7 +1886,7 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AppletConfig.qml	61
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/CalendarSelector.qml	36
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/ClockView.qml	233	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2013 Martin Klapetek <mklapetek@kde.org> Copyright …
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/ConfigMigration.qml	86
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DateSelector.qml	114
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DateSelector.qml	115
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DateTimeSelector.qml	52
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DayDelegate.qml	268	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015 Kai Uwe Broulik <kde@privat.broulik.de> This …
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DaysCalendar.qml	431	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015, 2016 Kai Uwe Broulik <kde@privat.broulik.de> …
@@ -1904,11 +1905,11 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NetworkMonitor.qml	83
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NetworkMonitorPlasmaNM.qml	14
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NewEventForm.qml	62
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NotificationManager.qml	86
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/PopupView.qml	333
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/PopupView.qml	340
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/Shared.js	129
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeFormatSizeHelper.qml	88
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeModel.qml	102
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeSelector.qml	160
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeSelector.qml	161
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TooltipView.qml	158
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/UpcomingEvents.qml	232
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/badges/DotsBadge.qml	46
@@ -1932,7 +1933,7 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ColorTextButton.qm
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigAgenda.qml	143
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigCalendar.qml	140
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigEvents.qml	131
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigGeneral.qml	318
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigGeneral.qml	319
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigGoogleCalendar.qml	888
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigICal.qml	155
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigLayout.qml	175
@@ -1954,7 +1955,7 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigAdvanced.qml	39
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigCheckBox.qml	47	Version 2
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigColor.qml	149	Version 5
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigComboBox.qml	141	Version 5
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigDimension.qml	112	Version 2
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigDimension.qml	113	Version 2
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigFontFamily.qml	24	Version 2
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigNotification.qml	38	Version 4
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigPage.qml	335	Version 4
@@ -1973,7 +1974,7 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/GoogleOAuthConfig.js	
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/GoogleOAuthToken.js	51
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Logger.qml	47	Version 2
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/MenuItem.qml	5
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/MessageWidget.qml	181	Version 6
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/MessageWidget.qml	174	Version 6
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Pkce.js	130
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Requests.js	197
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/SafeConfig.js	55
@@ -2133,10 +2134,10 @@ rclone-go/mytoolbox/go.sum	1314
 rclone-go/mytoolbox/history_cli.go	85	funcs: runHistoryCommand
 rclone-go/mytoolbox/install.sh	32
 rclone-go/mytoolbox/l4d2/doc.go	2	Package l4d2 implements the L4D2 server scraper plugin.
-rclone-go/mytoolbox/l4d2/plugin.go	149	types: L4D2Plugin, l4d2PluginState, L4D2Action
-rclone-go/mytoolbox/l4d2/plugin_test.go	137	funcs: menuRoot, serverURLs, TestL4D2PluginRunPropagatesStateUpdateAndNotifies, TestWidgetDataIncludesCompleteLastCheckTimestamp
-rclone-go/mytoolbox/l4d2/scraper.go	294	Package l4d2 implements the L4D2 server scraper plugin.
-rclone-go/mytoolbox/l4d2/scraper_test.go	343	funcs: TestCleanHTML, TestIsCustomMap, TestScraperEmitStatusStoresLatestState, newTestScraper, closeTestServers (+10 more)
+rclone-go/mytoolbox/l4d2/plugin.go	170	types: L4D2Plugin, l4d2PluginState, L4D2Action
+rclone-go/mytoolbox/l4d2/plugin_test.go	166	funcs: menuRoot, serverURLs, TestL4D2PluginRunPropagatesStateUpdateAndNotifies, TestWidgetDataIncludesCompleteLastCheckTimestamp …
+rclone-go/mytoolbox/l4d2/scraper.go	385	Package l4d2 implements the L4D2 server scraper plugin.
+rclone-go/mytoolbox/l4d2/scraper_test.go	399	funcs: TestCleanHTML, TestIsCustomMap, TestScraperEmitStatusStoresLatestState, newTestScraper, closeTestServers (+12 more)
 rclone-go/mytoolbox/lansync/doc.go	4	Package lansync coordinates rclone bisync locks between machines on the same LAN over UDP broadcasts, so two hosts never run bisync against one remote at the …
 rclone-go/mytoolbox/lansync/manager.go	366	types: Action, BroadcastMsg, intentInfo, remoteLockState, Manager
 rclone-go/mytoolbox/lansync/manager_test.go	279	funcs: TestHandleMsgUpdatesState, TestCheckLockResolvesConflict, TestCompetingHoldersConvergeAfterPartition, TestHeartbeatLoopMaintainsLease …
@@ -2345,7 +2346,7 @@ rclone-go/omnitray/tray_setup.go	243	types: sniTrayIconController
 rclone-go/omnitray/tray_setup_test.go	80	funcs: TestIsWatcherNameChangeOnlyAcceptsWatcherSignal, TestDefaultSNIRulesSeedIconAndStatus, TestDefaultSNIRulesExposeMenuAsObjectPath
 release-components.json	50
 scripts/app-update.sh	85	defines: finish
-scripts/app_build.py	1443	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
+scripts/app_build.py	1446	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
 scripts/app_layout.py	29	Resolve the repository root for scripts shipped inside the apps tree.
 scripts/app_release.py	515	Download and atomically install versioned app binaries. This is the client-side install tool. To publish an update, edit the component sources and run ``make …
 scripts/app_release_status.py	117	Keep the CI test result and workflow link in a component release's notes.
@@ -2424,8 +2425,8 @@ style-debugger-py/tabs/views_delegates_tab.py	393	defines: InteractiveCardDelega
 style-debugger-py/theme_editor.py	490	Python UI for editing the CommonQt theme through its native config API.
 style-debugger-py/widget_inspector.py	564	Python implementation of the style debugger's live widget inspector.
 style-debugger-rust-slint/Cargo.toml	27
-style-debugger-rust-slint/Makefile	69	Make configuration
-style-debugger-rust-slint/README.md	276	style-debugger-rust-slint
+style-debugger-rust-slint/Makefile	67	Make configuration
+style-debugger-rust-slint/README.md	275	style-debugger-rust-slint
 style-debugger-rust-slint/build.rs	19
 style-debugger-rust-slint/src/kit_theme.rs	169	! The repository's DTCG tokens projected into slint-kit's `KitTheme`. ! ! Kit components read `KitThemeContext.current`. The shipped kit themes are ! …
 style-debugger-rust-slint/src/main.rs	55	! Slint counterpart of `style-debugger`. ! ! The window, its client-drawn chrome and all six gallery pages are `.slint` ! files under `ui/`. Every colour …
@@ -2449,8 +2450,8 @@ style-debugger-rust-slint/ui/roots.slint	10	slint-kit's build helper compiles on
 style-debugger-rust-slint/ui/snapshot.slint	109	Snapshot host: one gallery page at the C++ gallery's 1200x1000 canvas, with no window chrome, header, tabs or status line. The Python comparator writes these …
 style-debugger-rust-slint/ui/window-chrome.slint	194	Port of `libs/common-qt/src/ui/style/client_window_chrome.cpp`. The C++ chrome draws a frameless window: a rounded frame on the window background, a 24px …
 style-debugger-rust/Cargo.toml	29
-style-debugger-rust/Makefile	84	Make configuration
-style-debugger-rust/README.md	123	Style Debugger (Rust / QML)
+style-debugger-rust/Makefile	74	Make configuration
+style-debugger-rust/README.md	124	Style Debugger (Rust / QML)
 style-debugger-rust/scripts/bundle_runtime.py	39	Bundle the QML files and native module used by the Rust debugger.
 style-debugger-rust/src/backend.rs	36	types: Backend
 style-debugger-rust/src/main.rs	68	! A Rust/QML counterpart of `style-debugger`'s first tab. ! ! The gallery itself is QML (`src/qml/`); this crate starts Qt Quick through ! `qtbridge` and …
@@ -2584,7 +2585,7 @@ tests/python/conftest.py	27	Isolation defaults for the apps-only Python test sui
 tests/python/test_api_sanity_checks.py	41	defines: test_omdb_sanity_uses_the_environment_key_and_redacts_request_errors, fail_with_request_url
 tests/python/test_app_layout.py	32	defines: test_flattened_checkout_named_apps_stays_inside_checkout, test_nested_apps_tree_uses_private_checkout_marker
 tests/python/test_app_release_install_api.py	1030	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
-tests/python/test_app_release_plan.py	2895	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
+tests/python/test_app_release_plan.py	2900	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
 tests/python/test_app_release_status.py	407	defines: test_release_notes_include_a_machine_readable_test_result_and_link, test_updating_the_result_replaces_old_status_without_growing_notes …
 tests/python/test_apps_plasma_metadata.py	59	defines: tracked_metadata_files, test_plasma_metadata_is_valid_and_declared_entrypoints_exist
 tests/python/test_gen_cpp_json_fields.py	271	defines: write_spec, widget_spec, test_member_names_are_the_camel_case_form, test_renders_a_field_per_property, test_renames_and_skips_are_applied (+13 more)
@@ -2592,8 +2593,9 @@ tests/python/test_gen_repo_map.py	39	defines: test_render_escapes_quotes_in_tsv_
 tests/python/test_license_notices_go.py	290	defines: package_record, test_generation_command_matches_packages_tags_and_readonly_mode …
 tests/python/test_license_notices_node.py	224	defines: make_workspace, make_package, report_for, test_generation_command_is_production_only, test_collect_includes_full_text_and_exact_offline_fallbacks (+7 …
 tests/python/test_license_notices_rust.py	177	defines: sample_report, make_runner, run, test_about_config_selects_linux_release_dependencies_and_supported_licenses …
-tests/python/test_mytoolbox_plasmoid_contract.py	45	defines: test_mytoolbox_sections_and_actions_are_visible_in_order, test_mytoolbox_twitch_card_is_a_toggleable_accordion …
+tests/python/test_mytoolbox_plasmoid_contract.py	61	defines: test_mytoolbox_sections_and_actions_are_visible_in_order, test_mytoolbox_twitch_card_is_a_toggleable_accordion …
 tests/python/test_openapi_postprocessor.py	221	defines: write_client, test_postprocesses_generated_scalar_and_date_defaults, test_postprocessing_is_idempotent …
+tests/python/test_plasmoid_theme_contract.py	107	defines: strip_qml_comments, _qml_presentation_files, test_plasmoid_qml_uses_theme_colors_instead_of_literals …
 tests/python/test_release_workflow.py	914	defines: publish_script, record_test_status_script, run_publish_script, save, record (+35 more)
 tests/python/test_setup_symlinks.py	672	defines: create_checkout, create_bundle_root, create_theme_outputs, test_setup_links_all_kinds_and_is_idempotent …
 tests/python/test_snapshot_artifacts.py	74	defines: test_collects_all_comparison_files_and_logs_from_snapshot_failures, test_collection_removes_stale_output_when_no_failures_remain …

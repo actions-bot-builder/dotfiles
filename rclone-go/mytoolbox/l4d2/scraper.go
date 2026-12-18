@@ -3,11 +3,15 @@ package l4d2
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"html"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,8 +27,11 @@ var (
 	// "nrs" id and no map row; that is a healthy page, not a scrape failure.
 	offlineServerRE = regexp.MustCompile(`(?is)<div id=['"]servername_nrs['"]>\s*.*?\s*</div>`)
 	mapNameRE       = regexp.MustCompile(`(?is)<div class=['"]details_info_ceil['"]>\s*Map:\s*</div>\s*<div class=['"]details_info_ceil['"]>\s*(.*?)\s*</div>`)
+	playerCountRE   = regexp.MustCompile(`(?is)<div class=['"]details_info_ceil['"]>\s*Players?:\s*</div>\s*<div class=['"]details_info_ceil['"]>\s*(\d+)(?:\s*/\s*\d+)?\s*</div>`)
 	htmlTagRE       = regexp.MustCompile(`(?s)<[^>]+>`)
 )
+
+const extremeStatusURL = "https://execlub.biz/stats/ajax/server_status.php"
 
 type ScraperStatus string
 
@@ -37,13 +44,14 @@ const (
 )
 
 type Server struct {
-	Name    string
-	MapName string
-	URL     string
-	IsMatch bool
+	Name        string
+	MapName     string
+	PlayerCount int
+	URL         string
+	IsMatch     bool
 }
 
-// Scraper monitors L4D2 server pages for custom maps.
+// Scraper monitors online L4D2 servers and keeps a separate custom-map match list.
 type Scraper struct {
 	urls       []string
 	client     *http.Client
@@ -62,6 +70,7 @@ type Scraper struct {
 
 type scraperState struct {
 	matchedServers      map[string]Server
+	servers             map[string]Server
 	notifiedServers     map[string]bool
 	consecutiveFailures uint32
 }
@@ -71,12 +80,14 @@ func NewScraper() *Scraper {
 		urls: []string{
 			"https://core-ss.org/mon/1",
 			"https://core-ss.org/mon/3",
-			"https://core-ss.org/mon/4",
-			"https://core-ss.org/mon/5",
+			"https://core-ss.org/mon/7",
+			"https://core-ss.org/mon/6",
+			extremeStatusURL,
 		},
 		client: &http.Client{Timeout: 10 * time.Second},
 		state: scraperState{
 			matchedServers:  make(map[string]Server),
+			servers:         make(map[string]Server),
 			notifiedServers: make(map[string]bool),
 		},
 		retryBaseDelay: time.Second,
@@ -98,6 +109,7 @@ func (s *Scraper) ensurePoller() *omnitray.Poller[map[string]Server] {
 		OnDisable: func() {
 			s.mu.Lock()
 			s.state.matchedServers = make(map[string]Server)
+			s.state.servers = make(map[string]Server)
 			s.state.notifiedServers = make(map[string]bool)
 			s.mu.Unlock()
 		},
@@ -141,6 +153,12 @@ func (s *Scraper) MatchedServers() map[string]Server {
 	return maps.Clone(s.state.matchedServers)
 }
 
+func (s *Scraper) Servers() map[string]Server {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return maps.Clone(s.state.servers)
+}
+
 func (s *Scraper) checkServers(ctx context.Context) {
 	if !s.ensurePoller().StartCheck() {
 		return
@@ -167,6 +185,7 @@ func (s *Scraper) checkServers(ctx context.Context) {
 
 	maxRetries := 5
 	var bestMatches map[string]Server
+	var bestServers map[string]Server
 	hadAnyResponse := false
 
 	for attempt := 1; attempt <= maxRetries; attempt++ {
@@ -179,6 +198,7 @@ func (s *Scraper) checkServers(ctx context.Context) {
 		}
 
 		roundMatches := make(map[string]Server, len(s.urls))
+		roundServers := make(map[string]Server, len(s.urls))
 		allOK := true
 		anyResponded := false
 
@@ -189,38 +209,42 @@ func (s *Scraper) checkServers(ctx context.Context) {
 			} else {
 				allOK = false
 			}
-			if srv != nil {
-				if srv.IsMatch {
-					roundMatches[url] = *srv
+			for _, current := range srv {
+				key := current.URL
+				roundServers[key] = current
+				if current.IsMatch {
+					roundMatches[key] = current
 					s.mu.RLock()
-					wasNotified := s.state.notifiedServers[url]
+					wasNotified := s.state.notifiedServers[key]
 					s.mu.RUnlock()
 					if !wasNotified {
 						if s.OnNotification != nil {
-							s.OnNotification(*srv)
+							s.OnNotification(current)
 						}
 						s.mu.Lock()
-						s.state.notifiedServers[url] = true
+						s.state.notifiedServers[key] = true
 						s.mu.Unlock()
 					}
 				} else {
 					s.mu.Lock()
-					delete(s.state.notifiedServers, url)
+					delete(s.state.notifiedServers, key)
 					s.mu.Unlock()
 				}
 			}
 		}
 
-		// Update bestMatches whenever at least one URL responded so we have a
-		// fresh view of whatever servers are reachable.
+		// Keep the best partial view of all online servers as well as custom-map
+		// matches whenever at least one source responds.
 		if anyResponded {
 			hadAnyResponse = true
 			bestMatches = roundMatches
+			bestServers = roundServers
 		}
 
 		if allOK {
 			s.mu.Lock()
 			s.state.matchedServers = roundMatches
+			s.state.servers = roundServers
 			s.state.consecutiveFailures = 0
 			s.mu.Unlock()
 			s.emitStatus(scraperStatusOK, lastCheck)
@@ -228,40 +252,66 @@ func (s *Scraper) checkServers(ctx context.Context) {
 		}
 	}
 
-	// All retries exhausted: commit best partial view, or preserve matches during complete outage.
+	// All retries exhausted: commit the best partial view, or preserve both views during an outage.
 	s.mu.Lock()
 	if hadAnyResponse {
 		s.state.matchedServers = bestMatches
+		s.state.servers = bestServers
 	}
 	s.state.consecutiveFailures++
 	s.mu.Unlock()
 	s.emitStatus(scraperStatusError, lastCheck)
 }
 
-// scrapeURL fetches one monitor page. reached reports that the page answered,
-// which is independent of the monitored server being online: an offline server
-// still has a healthy page with no map row. A nil server with reached=true
-// means that server is offline.
-func (s *Scraper) scrapeURL(ctx context.Context, targetURL string) (srv *Server, reached bool) {
-	body, status, err := httputil.Get(ctx, s.client, targetURL, httputil.Header("User-Agent", "Mozilla/5.0"))
+// scrapeURL fetches one monitor source. reached reports whether the source
+// answered with a recognized payload, independently of server availability.
+// An empty result with reached=true means the source has no online servers.
+func (s *Scraper) scrapeURL(ctx context.Context, targetURL string) (servers []Server, reached bool) {
+	headers := []httputil.Option{
+		httputil.Header("User-Agent", "Mozilla/5.0"),
+	}
+	if targetURL == extremeStatusURL {
+		headers = append(headers,
+			httputil.Header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"),
+			httputil.Header("DNT", "1"),
+			httputil.Header("Sec-Fetch-Dest", "empty"),
+			httputil.Header("Sec-Fetch-Mode", "cors"),
+			httputil.Header("Sec-Fetch-Site", "same-origin"),
+			httputil.Header("sec-ch-ua", `"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"`),
+			httputil.Header("sec-ch-ua-mobile", "?0"),
+			httputil.Header("sec-ch-ua-platform", `"Linux"`),
+			httputil.Header("Accept", "application/json"),
+			httputil.Header("Accept-Language", "en-US,en;q=0.9,es;q=0.8"),
+			httputil.Header("Cache-Control", "no-cache"),
+			httputil.Header("Pragma", "no-cache"),
+			httputil.Header("Referer", "https://execlub.biz/?lang=en"),
+			httputil.Header("Cookie", "extreme_stats_lang=en"),
+		)
+	}
+	body, status, err := httputil.Get(ctx, s.client, targetURL, headers...)
 	if err != nil || status != http.StatusOK {
 		return nil, false
 	}
 	bodyStr := string(body)
+	if strings.HasPrefix(strings.TrimSpace(bodyStr), "{") {
+		servers, ok := parseExtremeStatus(body)
+		return servers, ok
+	}
 
-	name, mapName, ok := parseServerFields(bodyStr)
+	name, mapName, playerCount, ok := parseServerFields(bodyStr)
 	if !ok {
 		// The "nrs" (no response) marker is the site's offline state. Any
 		// other unparseable 200 means the page shape changed, so surface it
 		// as a failure instead of silently reporting an empty server list.
 		return nil, offlineServerRE.MatchString(bodyStr)
 	}
-	return &Server{
-		Name:    name,
-		MapName: mapName,
-		URL:     targetURL,
-		IsMatch: IsCustomMap(mapName),
-	}, true
+	return []Server{{
+		Name:        name,
+		MapName:     mapName,
+		PlayerCount: playerCount,
+		URL:         targetURL,
+		IsMatch:     IsCustomMap(mapName),
+	}}, true
 }
 
 func IsCustomMap(mapName string) bool {
@@ -278,13 +328,54 @@ func isDigit(b byte) bool {
 	return b >= '0' && b <= '9'
 }
 
-func parseServerFields(body string) (string, string, bool) {
+func parseServerFields(body string) (string, string, int, bool) {
 	serverMatch := serverNameRE.FindStringSubmatch(body)
 	mapMatch := mapNameRE.FindStringSubmatch(body)
-	if len(serverMatch) < 2 || len(mapMatch) < 2 {
-		return "", "", false
+	playersMatch := playerCountRE.FindStringSubmatch(body)
+	if len(serverMatch) < 2 || len(mapMatch) < 2 || len(playersMatch) < 2 {
+		return "", "", 0, false
 	}
-	return stripHTMLTags(serverMatch[1]), stripHTMLTags(mapMatch[1]), true
+	playerCount, err := strconv.Atoi(playersMatch[1])
+	if err != nil {
+		return "", "", 0, false
+	}
+	return stripHTMLTags(serverMatch[1]), stripHTMLTags(mapMatch[1]), playerCount, true
+}
+
+type extremeStatusResponse struct {
+	OK      bool `json:"ok"`
+	Servers []struct {
+		Hostname      string `json:"hostname"`
+		IP            string `json:"ip"`
+		Port          int    `json:"port"`
+		Map           string `json:"map"`
+		OnlinePlayers int    `json:"online_players"`
+	} `json:"servers"`
+}
+
+func parseExtremeStatus(body []byte) ([]Server, bool) {
+	var response extremeStatusResponse
+	if err := json.Unmarshal(body, &response); err != nil || !response.OK {
+		return nil, false
+	}
+	servers := make([]Server, 0, len(response.Servers))
+	for _, entry := range response.Servers {
+		name := strings.TrimSpace(strings.SplitN(entry.Hostname, "|", 2)[0])
+		mapName := strings.TrimSpace(entry.Map)
+		ip := strings.TrimSpace(entry.IP)
+		if name == "" || mapName == "" || ip == "" || entry.Port <= 0 || entry.Port > 65535 || entry.OnlinePlayers < 0 {
+			continue
+		}
+		address := net.JoinHostPort(ip, strconv.Itoa(entry.Port))
+		servers = append(servers, Server{
+			Name:        name,
+			MapName:     mapName,
+			PlayerCount: entry.OnlinePlayers,
+			URL:         fmt.Sprintf("steam://connect/%s", address),
+			IsMatch:     IsCustomMap(mapName),
+		})
+	}
+	return servers, true
 }
 
 // stripHTMLTags removes HTML tags and decodes entities from a small snippet.

@@ -11,6 +11,13 @@ MouseArea {
 
 	onClicked: focus = true
 
+	Rectangle {
+		z: -1
+		anchors.fill: parent
+		color: plasmoid.configuration.showBackground ? UI.Theme.window : "transparent"
+		radius: UI.Theme.cardRadius
+	}
+
 	property int padding: Kirigami.Units.largeSpacing // Assigned in main.qml
 	property int topPadding: padding
 	property int spacing: 10

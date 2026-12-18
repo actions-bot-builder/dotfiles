@@ -77,12 +77,15 @@ func TestL4D2PluginRunPropagatesStateUpdateAndNotifies(t *testing.T) {
 	}
 	defer os.Remove(p.scraper.markerFile)
 
-	// Set matchedServers directly, then emit a StatusCh ping as the scraper
+	// Set both server views directly, then emit a StatusCh ping as the scraper
 	// itself would after checkServers().
 	now := time.Now()
 	p.scraper.mu.Lock()
 	p.scraper.state.matchedServers = map[string]Server{
 		"http://srv1": {Name: "TestSrv", MapName: "tankrun_v3", URL: "http://srv1"},
+	}
+	p.scraper.state.servers = map[string]Server{
+		"http://srv1": {Name: "TestSrv", MapName: "tankrun_v3", PlayerCount: 6, URL: "http://srv1"},
 	}
 	p.scraper.mu.Unlock()
 	p.scraper.emitStatus(scraperStatusOK, &now)
@@ -133,5 +136,31 @@ func TestWidgetDataIncludesCompleteLastCheckTimestamp(t *testing.T) {
 	}
 	if !parsed.Equal(checkedAt) {
 		t.Fatalf("got %s, want %s", parsed, checkedAt)
+	}
+}
+
+func TestWidgetDataPublishesServerMapAndOnlinePlayerCount(t *testing.T) {
+	p := NewL4D2Plugin()
+	p.mu.Lock()
+	p.state.enabled = true
+	p.state.servers = map[string]Server{
+		"server-a": {Name: "Server A", MapName: "c1m1_hotel", PlayerCount: 7},
+		"server-b": {Name: "Server B", MapName: "custom_campaign", PlayerCount: 12},
+	}
+	p.mu.Unlock()
+
+	data := p.WidgetData()
+	entries, ok := data[widgetKeyL4D2].([]map[string]any)
+	if !ok {
+		t.Fatalf("L4D2 widget data has type %T, want []map[string]any", data[widgetKeyL4D2])
+	}
+	if len(entries) != 2 {
+		t.Fatalf("got %d server entries, want 2", len(entries))
+	}
+	if entries[0]["map"] != "c1m1_hotel" || entries[0]["players"] != 7 || entries[0]["name"] != "Server A" {
+		t.Errorf("unexpected first server entry: %#v", entries[0])
+	}
+	if entries[1]["map"] != "custom_campaign" || entries[1]["players"] != 12 || entries[1]["name"] != "Server B" {
+		t.Errorf("unexpected second server entry: %#v", entries[1])
 	}
 }

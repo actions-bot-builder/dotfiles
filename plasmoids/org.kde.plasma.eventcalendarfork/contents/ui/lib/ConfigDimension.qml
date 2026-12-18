@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "../theme" as UI
 
 GridLayout {
 	id: configDimension
@@ -11,7 +12,7 @@ GridLayout {
 	rowSpacing: 0
 
 	property int orientation: Qt.Horizontal
-	property color lineColor: "#000"
+	property color lineColor: UI.Theme.border
 	property int lineThickness: 2 * Kirigami.Units.devicePixelRatio
 
 	property alias configKey: configSpinBox.configKey

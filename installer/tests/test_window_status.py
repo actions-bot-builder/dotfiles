@@ -21,7 +21,7 @@ from PySide6.QtNetwork import QNetworkReply
 from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton
 
 from commonui_installer.installer_logging import InstallerLog
-from commonui_installer import model
+from commonui_installer import model, self_update
 from commonui_installer.main import InstallerSingleInstance, InstallerWindow, installer_icon, parse_args
 
 
@@ -227,6 +227,73 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertIsNone(window.installer_update_process)
                 self.assertIn("could not be restarted", window.installer_update_status)
                 self.assertTrue(window.centralWidget().isEnabled())
+            finally:
+                window.close()
+
+    def test_successful_installer_restart_waits_for_this_window_to_exit(self) -> None:
+        class FakeProcess:
+            ExitStatus = QProcess.ExitStatus
+            ProcessError = QProcess.ProcessError
+            last_started: FakeProcess | None = None
+
+            def __init__(self, _parent: object) -> None:
+                self.program = ""
+                self.arguments: list[str] = []
+                FakeProcess.last_started = self
+
+            def setProgram(self, program: str) -> None:
+                self.program = program
+
+            def setArguments(self, arguments: list[str]) -> None:
+                self.arguments = arguments
+
+            def startDetached(self) -> tuple[bool, int]:
+                return True, 1234
+
+            def deleteLater(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+                restart_args=["--skip-release-check", "--app", "musicplayer"],
+            )
+            try:
+                process = FakeProcess(window)
+                window.installer_update_process = process  # noqa: SLF001
+                with patch("commonui_installer.main.QProcess", FakeProcess), patch.object(
+                    self_update, "process_start_time", return_value="98765"
+                ), patch.object(window, "close") as close_window, patch(
+                    "commonui_installer.main.QApplication.exit"
+                ) as exit_application:
+                    window._installer_update_finished(  # noqa: SLF001
+                        process, 0, QProcess.ExitStatus.NormalExit
+                    )
+
+                restart = FakeProcess.last_started
+                self.assertIsNotNone(restart)
+                self.assertEqual(restart.program, sys.executable)
+                self.assertEqual(
+                    restart.arguments,
+                    [
+                        "-m",
+                        "commonui_installer.self_update",
+                        "--restart-after-pid",
+                        str(os.getpid()),
+                        "--restart-start-time",
+                        "98765",
+                        "--restart-arg=--skip-release-check",
+                        "--restart-arg=--app",
+                        "--restart-arg=musicplayer",
+                    ],
+                )
+                close_window.assert_called_once_with()
+                exit_application.assert_called_once_with(0)
             finally:
                 window.close()
 

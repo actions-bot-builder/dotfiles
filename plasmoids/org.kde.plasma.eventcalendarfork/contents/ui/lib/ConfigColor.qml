@@ -23,9 +23,9 @@ RowLayout {
 	property bool showAlphaChannel: true
 	property color buttonOutlineColor: {
 		if (valueColor.r + valueColor.g + valueColor.b > 0.5) {
-			return "#BB000000" // Black outline
+			return UI.Theme.window
 		} else {
-			return "#BBFFFFFF" // White outline
+			return UI.Theme.text
 		}
 	}
 
@@ -45,7 +45,7 @@ RowLayout {
 			}
 			return ""
 		} else {
-			return "#000"
+			return UI.Theme.window.toString()
 		}
 	}
 

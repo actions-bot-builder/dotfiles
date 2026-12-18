@@ -1011,11 +1011,31 @@ class InstallerWindow(QMainWindow):
             f"Installer self-update finished: exit_code={exit_code}, exit_status={exit_status}",
         )
         if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
+            start_time = self_update.process_start_time(os.getpid())
+            if start_time is None:
+                self._finish_installer_update(
+                    process,
+                    "The installer update was installed, but this process could not be restarted safely.",
+                )
+                return
             restart = QProcess(self)
-            restart.setProgram("/usr/bin/commonui-installer")
-            restart.setArguments(self.restart_args)
-            if self.single_instance is not None:
-                self.single_instance.release()
+            restart.setProgram(sys.executable)
+            arguments = [
+                "-m",
+                "commonui_installer.self_update",
+                "--restart-after-pid",
+                str(os.getpid()),
+                "--restart-start-time",
+                start_time,
+            ]
+            for argument in self.restart_args:
+                arguments.append(f"--restart-arg={argument}")
+            restart.setArguments(arguments)
+            self._log(
+                "INFO",
+                "Starting the updated installer after this window exits: "
+                + shlex.join([sys.executable, *arguments]),
+            )
             restarted, _pid = restart.startDetached()
             if restarted:
                 self.close()

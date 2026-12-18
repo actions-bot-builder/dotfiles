@@ -3,6 +3,8 @@ package l4d2
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -62,7 +64,7 @@ func (p *L4D2Plugin) MenuItems() []pluginapi.MenuItem {
 	}
 	title := fmt.Sprintf("%s  L4D2: %s", statusIcon, displayStatus)
 	if enabled && len(state.servers) > 0 {
-		title += fmt.Sprintf(" (%d matched)", len(state.servers))
+		title += fmt.Sprintf(" (%d online)", len(state.servers))
 	}
 
 	var sub []pluginapi.MenuItem
@@ -74,10 +76,10 @@ func (p *L4D2Plugin) MenuItems() []pluginapi.MenuItem {
 
 	if enabled && len(state.servers) > 0 {
 		sub = append(sub, pluginapi.Separator())
-		sub = append(sub, pluginapi.NewLabel("🎮  Matched Servers:").WithKey("l4d2_matched_label"))
-		for _, srv := range state.servers {
+		sub = append(sub, pluginapi.NewLabel("🎮  Online Servers:").WithKey("l4d2_servers_label"))
+		for _, srv := range orderedServers(state.servers) {
 			sub = append(sub, pluginapi.NewAction(
-				fmt.Sprintf("🌐  %s: %s", srv.Name, srv.MapName),
+				fmt.Sprintf("🌐  %s: %s (%d online)", srv.Name, srv.MapName, srv.PlayerCount),
 				true,
 				pluginapi.OpenURL(srv.URL),
 			))
@@ -101,9 +103,13 @@ func (p *L4D2Plugin) WidgetData() pluginapi.WidgetData {
 		return pluginapi.WidgetData{}
 	}
 
-	list := make([]string, 0, len(p.state.servers))
-	for _, srv := range p.state.servers {
-		list = append(list, fmt.Sprintf("%s - %s", srv.Name, srv.MapName))
+	list := make([]map[string]any, 0, len(p.state.servers))
+	for _, srv := range orderedServers(p.state.servers) {
+		list = append(list, map[string]any{
+			"name":    srv.Name,
+			"map":     srv.MapName,
+			"players": srv.PlayerCount,
+		})
 	}
 
 	data := pluginapi.WidgetData{widgetKeyL4D2: list}
@@ -111,6 +117,21 @@ func (p *L4D2Plugin) WidgetData() pluginapi.WidgetData {
 		data[widgetKeyL4D2Check] = p.state.lastCheck.Local().Format(time.RFC3339)
 	}
 	return data
+}
+
+func orderedServers(servers map[string]Server) []Server {
+	ordered := make([]Server, 0, len(servers))
+	for _, server := range servers {
+		ordered = append(ordered, server)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		left, right := ordered[i], ordered[j]
+		if mapOrder := strings.Compare(strings.ToLower(left.MapName), strings.ToLower(right.MapName)); mapOrder != 0 {
+			return mapOrder < 0
+		}
+		return strings.Compare(strings.ToLower(left.Name), strings.ToLower(right.Name)) < 0
+	})
+	return ordered
 }
 
 func (p *L4D2Plugin) HandleAction(ctx context.Context, action string, payload string) {
@@ -131,7 +152,7 @@ func (p *L4D2Plugin) Run(ctx context.Context, update func()) {
 		case <-ctx.Done():
 			return
 		case <-p.scraper.StatusCh:
-			servers := p.scraper.MatchedServers()
+			servers := p.scraper.Servers()
 			enabled := p.scraper.Enabled()
 			p.mu.Lock()
 			p.state.status = p.scraper.CurrentStatus()

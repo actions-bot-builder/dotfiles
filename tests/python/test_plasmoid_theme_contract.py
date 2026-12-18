@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+
+APP_ROOT = Path(__file__).resolve().parents[2]
+PLASMOIDS_ROOT = APP_ROOT / "plasmoids"
+HEX_COLOR = re.compile(r"(?<![A-Za-z0-9_])#[0-9A-Fa-f]{3,8}(?![A-Za-z0-9_])")
+NAMED_COLOR_PROPERTY = re.compile(
+    r"(?:property\s+color\s+\w+|(?:border\.)?color|fillColor|backgroundColor|lineColor)"
+    r"\s*:\s*['\"](?:black|white|red|green|blue|yellow|cyan|magenta|gray|grey)['\"]",
+    re.IGNORECASE,
+)
+LITERAL_COLOR_FUNCTION = re.compile(
+    r"\bQt\.(?:rgba|hsva|hsla)\(\s*"
+    r"(?:\d+(?:\.\d*)?|\.\d+)\s*,\s*"
+    r"(?:\d+(?:\.\d*)?|\.\d+)\s*,\s*"
+    r"(?:\d+(?:\.\d*)?|\.\d+)\s*,"
+)
+
+
+def strip_qml_comments(source: str) -> str:
+    """Remove QML comments while preserving quoted text and line numbers."""
+    output: list[str] = []
+    index = 0
+    quote: str | None = None
+    while index < len(source):
+        char = source[index]
+        if quote:
+            output.append(char)
+            if char == "\\" and index + 1 < len(source):
+                index += 1
+                output.append(source[index])
+            elif char == quote:
+                quote = None
+        elif char in {"'", '"'}:
+            quote = char
+            output.append(char)
+        elif source.startswith("//", index):
+            newline = source.find("\n", index)
+            if newline == -1:
+                break
+            output.append("\n")
+            index = newline
+        elif source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            if end == -1:
+                break
+            output.extend("\n" for char in source[index : end + 2] if char == "\n")
+            index = end + 1
+        else:
+            output.append(char)
+        index += 1
+    return "".join(output)
+
+
+def _qml_presentation_files() -> list[Path]:
+    files = list(PLASMOIDS_ROOT.glob("*/contents/ui/**/*.qml"))
+    files.extend((PLASMOIDS_ROOT / "common").glob("*.qml"))
+    return sorted(path for path in files if "theme" not in path.relative_to(PLASMOIDS_ROOT).parts)
+
+
+def test_plasmoid_qml_uses_theme_colors_instead_of_literals() -> None:
+    problems: list[str] = []
+    for path in _qml_presentation_files():
+        source = strip_qml_comments(path.read_text(encoding="utf-8"))
+        # This is an input-format hint for a configurable calendar color, not a
+        # color painted by the widget.
+        source = source.replace("#AARRGGBB", "")
+        matches = [
+            *HEX_COLOR.finditer(source),
+            *NAMED_COLOR_PROPERTY.finditer(source),
+            *LITERAL_COLOR_FUNCTION.finditer(source),
+        ]
+        for match in matches:
+            line = source.count("\n", 0, match.start()) + 1
+            problems.append(f"{path.relative_to(APP_ROOT)}:{line}: {match.group(0)}")
+
+    assert not problems, "Use a CommonUi theme role instead of hardcoded QML colors:\n" + "\n".join(problems)
+
+
+def test_plasmoid_entry_points_follow_the_shared_theme() -> None:
+    shared_theme = (APP_ROOT / "libs/common-qt-qml/CommonUi/Theme.qml").read_text(
+        encoding="utf-8"
+    )
+    assert re.search(
+        r"property\s+color\s+window\s*:\s*Tokens\.colorSurfaceWindow", shared_theme
+    )
+
+    entries = sorted(PLASMOIDS_ROOT.glob("*/contents/ui/main.qml"))
+    assert entries
+    for entry in entries:
+        source = entry.read_text(encoding="utf-8")
+        package = entry.relative_to(PLASMOIDS_ROOT).parts[0]
+        if package == "org.kde.plasma.eventcalendarfork":
+            popup = (entry.parent / "PopupView.qml").read_text(encoding="utf-8")
+            sync_script = (PLASMOIDS_ROOT / package / "sync-theme.sh").read_text(
+                encoding="utf-8"
+            )
+            assert "Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground" in source
+            assert "UI.Theme.window" in popup
+            assert "libs/common-qt-qml/CommonUi" in sync_script
+        else:
+            assert "common-ui" in source, entry
+            assert " as UI" in source, entry
+            assert "PlasmaCore.Types.NoBackground" in source, entry

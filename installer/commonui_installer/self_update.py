@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -17,6 +18,7 @@ INSTALLER_REPO = "actions-bot-builder/dotfiles"
 INSTALLED_ROOT = Path("/usr/lib/commonui-installer")
 INSTALLED_PKGBUILD = Path("/usr/share/commonui-installer/PKGBUILD")
 REVISION_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+RESTART_PROGRAM = "/usr/bin/commonui-installer"
 
 
 def revision_api_url() -> str:
@@ -47,6 +49,28 @@ def installed_revision(apps_root: Path) -> str:
     except (OSError, UnicodeDecodeError):
         return ""
     return revision if REVISION_PATTERN.fullmatch(revision) else ""
+
+
+def process_start_time(pid: int) -> str | None:
+    """Return Linux's process start-time tick count, or None after it exits."""
+    try:
+        stat = (Path("/proc") / str(pid) / "stat").read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError):
+        return None
+    # The comm field is parenthesized and can contain spaces or parentheses.
+    # Fields after its final ')' begin with field 3 (state); starttime is 22.
+    fields = stat.rsplit(")", 1)[1].split()
+    if len(fields) <= 19:
+        return None
+    return fields[19]
+
+
+def wait_for_process_exit(pid: int, expected_start_time: str) -> None:
+    """Wait for the exact GUI process to exit, tolerating PID reuse."""
+    if pid <= 1 or not expected_start_time:
+        raise ValueError("installer restart needs a valid parent process identity")
+    while process_start_time(pid) == expected_start_time:
+        time.sleep(0.1)
 
 
 def _cache_home(environ: dict[str, str] | None = None) -> Path:
@@ -184,8 +208,24 @@ def build_and_install_update(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--revision", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--revision")
+    mode.add_argument("--restart-after-pid", type=int)
+    parser.add_argument("--restart-start-time")
+    parser.add_argument("--restart-arg", action="append", default=[])
     args = parser.parse_args(argv)
+    if args.restart_after_pid is not None:
+        if not args.restart_start_time:
+            parser.error("--restart-after-pid requires --restart-start-time")
+        try:
+            wait_for_process_exit(args.restart_after_pid, args.restart_start_time)
+            os.execv(RESTART_PROGRAM, [RESTART_PROGRAM, *args.restart_arg])
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"commonui-installer restart failed: {error}", file=sys.stderr)
+            return 1
+        return 0
+    if args.restart_start_time or args.restart_arg:
+        parser.error("restart options require --restart-after-pid")
     try:
         build_and_install_update(args.revision)
     except (OSError, RuntimeError, ValueError) as error:

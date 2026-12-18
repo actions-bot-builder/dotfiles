@@ -43,3 +43,19 @@ def test_mytoolbox_has_one_scroll_surface_and_collapsed_file_accordions():
     assert "visible: remoteRow.filesExpanded && remoteRow.files.length > 0" in qml
     assert "interactive: !removed" in qml
     assert "clickable: !removed" in qml
+
+
+def test_l4d2_servers_show_players_map_and_name_in_natural_map_order():
+    qml = PLASMOID.read_text(encoding="utf-8")
+    utils = PLASMOID.with_name("MytoolboxUtils.js").read_text(encoding="utf-8")
+    assert 'text: "Players"' in qml
+    assert 'text: "Map"' in qml
+    assert 'text: "Server"' in qml
+    assert "modelData.players" in qml
+    assert "modelData.map" in qml
+    assert "modelData.name" in qml
+    assert "Utils.normalizeL4D2Servers(parsed.l4d2_servers)" in qml
+    assert "function compareL4D2Servers" in utils
+    assert "function naturalCompare" in utils
+    assert qml.index("text: String(modelData.players)") < qml.index("text: modelData.map")
+    assert qml.index("text: modelData.map") < qml.index("text: modelData.name")

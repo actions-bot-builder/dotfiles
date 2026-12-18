@@ -6,6 +6,7 @@ import org.kde.kirigami as Kirigami
 import ".."
 import "../lib"
 import "../lib/Requests.js" as Requests
+import "../theme" as UI
 
 ConfigPage {
 	id: page
@@ -53,7 +54,7 @@ ConfigPage {
 		Label {
 			Layout.maximumWidth: page.width
 			wrapMode: Text.Wrap
-			text: i18n("You can also use %1 or %2 to style a section. Note the single quotes around the tags are used to bypass the time format.", "<b>\'&lt;b&gt;\'ddd\'&lt;\/b&gt;\'</b>", "<b>\'&lt;font color=\"#77aaadd\"&gt;\'ddd\'&lt;\/font&gt;\'</b>")
+			text: i18n("You can also use %1 or %2 to style a section. Note the single quotes around the tags are used to bypass the time format.", "<b>\'&lt;b&gt;\'ddd\'&lt;\/b&gt;\'</b>", "<b>\'&lt;font color=&quot;" + UI.Theme.accent.toString() + "&quot;&gt;\'ddd\'&lt;\/font&gt;\'</b>")
 		}
 
 		ConfigSection {
@@ -132,12 +133,12 @@ ConfigPage {
 					color: "transparent"
 				}
 				ColorTextButton {
-					property string dateFormat: '\'<font color="#3daee9">\'MMM d\'</font>\' ' + Qt.locale().timeFormat(Locale.ShortFormat)
+					property string dateFormat: "'<font color=\"" + UI.Theme.accent.toString() + "\">'MMM d'</font>' " + Qt.locale().timeFormat(Locale.ShortFormat)
 					label: Qt.formatDateTime(new Date(), dateFormat.replace())
 					onClicked: clockTimeFormat.value = dateFormat
 				}
 				ColorTextButton {
-					property string dateFormat: '\'<font color="#888">\'ddd<>d\'</font>\' h:mm\'<font color="#888">\'AP\'</font>\''
+					property string dateFormat: "'<font color=\"" + UI.Theme.muted.toString() + "\">'ddd<>d'</font>' h:mm'<font color=\"" + UI.Theme.muted.toString() + "\">'AP'</font>'"
 					label: Qt.formatDateTime(new Date(), dateFormat.replace())
 					onClicked: clockTimeFormat.value = dateFormat
 				}

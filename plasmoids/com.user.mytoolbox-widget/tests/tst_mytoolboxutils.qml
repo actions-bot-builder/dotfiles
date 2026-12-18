@@ -168,6 +168,29 @@ TestCase {
         compare(Utils.twitchUrl(null), "")
     }
 
+    function test_l4d2ServersSortMapsNaturally() {
+        compare(Utils.naturalCompare("c1m2_hotel", "c1m11_streets"), -1)
+        compare(Utils.naturalCompare("c2m1_highway", "c1m4_barns"), 1)
+        compare(Utils.compareL4D2Servers(
+                    { map: "c1m2_hotel", name: "Server B" },
+                    { map: "c1m2_hotel", name: "Server A" }), 1)
+    }
+
+    function test_l4d2ServerEntriesNormalizeAndSort() {
+        const servers = Utils.normalizeL4D2Servers([
+            { name: "Later", map: "c1m11_streets", players: 12 },
+            { name: "Earlier", map: "c1m2_hotel", players: 18.9 },
+            "Legacy Server - c1m3_mall"
+        ])
+        compare(servers.length, 3)
+        compare(servers[0].map, "c1m2_hotel")
+        compare(servers[0].players, 18)
+        compare(servers[1].map, "c1m3_mall")
+        compare(servers[1].name, "Legacy Server")
+        compare(servers[1].players, 0)
+        compare(servers[2].map, "c1m11_streets")
+    }
+
     // The collapsed Twitch row: a small gap while the avatars fit, overlapping
     // positions once they no longer do, and never a negative offset.
     function test_avatarRowStepGapsUntilTheyNoLongerFit() {

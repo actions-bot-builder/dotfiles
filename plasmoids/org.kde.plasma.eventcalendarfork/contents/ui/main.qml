@@ -205,7 +205,7 @@ PlasmoidItem {
 
 	}
 
-	Plasmoid.backgroundHints: plasmoid.configuration.showBackground ? PlasmaCore.Types.DefaultBackground : PlasmaCore.Types.NoBackground
+	Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
 	hideOnWindowDeactivate: !plasmoid.configuration.pin
 
 	property bool isDesktopContainment: plasmoid.location == PlasmaCore.Types.Floating
