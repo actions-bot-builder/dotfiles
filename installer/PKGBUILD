@@ -54,6 +54,8 @@ package() {
   install -Dm755 "${app_root}/scripts/setup_symlinks.py" "${install_root}/scripts/setup_symlinks.py"
   install -Dm644 "${app_root}/installer/commonui_installer/__init__.py" "${install_root}/commonui_installer/__init__.py"
   install -Dm644 "${app_root}/installer/commonui_installer/main.py" "${install_root}/commonui_installer/main.py"
+  install -Dm644 "${app_root}/installer/commonui_installer/installer_logging.py" \
+    "${install_root}/commonui_installer/installer_logging.py"
   install -Dm644 "${app_root}/installer/commonui_installer/model.py" "${install_root}/commonui_installer/model.py"
   install -Dm644 "${app_root}/installer/commonui_installer/self_update.py" \
     "${install_root}/commonui_installer/self_update.py"

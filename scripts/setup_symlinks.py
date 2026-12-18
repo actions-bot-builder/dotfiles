@@ -92,6 +92,7 @@ class LinkOutcome:
     source: Path | None
     destination: Path
     status: str
+    detail: str = ""
 
 
 @dataclass
@@ -446,6 +447,31 @@ def _expected_target(spec: LinkSpec) -> str:
     return source
 
 
+def _plasmoid_metadata_id(package_dir: Path) -> str | None:
+    metadata_path = package_dir / "metadata.json"
+    if metadata_path.is_symlink() or not metadata_path.is_file():
+        return None
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    plugin = metadata.get("KPlugin") if isinstance(metadata, dict) else None
+    identifier = plugin.get("Id") if isinstance(plugin, dict) else None
+    return identifier if isinstance(identifier, str) and identifier else None
+
+
+def _is_matching_installed_plasmoid(source: Path, destination: Path) -> bool:
+    identifier = destination.name
+    return (
+        source.is_dir()
+        and not source.is_symlink()
+        and destination.is_dir()
+        and not destination.is_symlink()
+        and _plasmoid_metadata_id(source) == identifier
+        and _plasmoid_metadata_id(destination) == identifier
+    )
+
+
 def _atomic_symlink(
     target: str,
     destination: Path,
@@ -485,6 +511,33 @@ def _atomic_symlink(
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _replace_installed_plasmoid_directory(spec: LinkSpec, target: str) -> Path:
+    destination = spec.destination
+    backup_root = destination.parents[2] / "commonui-apps-launcher" / "backups" / "plasmoids"
+    timestamp = time.time_ns()
+    backup = backup_root / f"{destination.name}-{timestamp}"
+    while os.path.lexists(backup):
+        timestamp += 1
+        backup = backup_root / f"{destination.name}-{timestamp}"
+
+    backup_root.mkdir(parents=True, exist_ok=True)
+    try:
+        shutil.copytree(destination, backup, symlinks=True)
+    except BaseException:
+        shutil.rmtree(backup, ignore_errors=True)
+        raise
+    displaced = destination.with_name(f".{destination.name}.commonui-migration-{timestamp}")
+    os.replace(destination, displaced)
+    try:
+        _atomic_symlink(target, destination)
+    except BaseException:
+        os.replace(displaced, destination)
+        shutil.rmtree(backup, ignore_errors=True)
+        raise
+    shutil.rmtree(displaced, ignore_errors=True)
+    return backup
 
 
 def apply_link_specs(
@@ -536,6 +589,11 @@ def apply_link_specs(
                     "(use --replace-foreign-links to replace it)"
                 )
         elif os.path.lexists(destination):
+            if spec.kind == "plasmoid" and _is_matching_installed_plasmoid(
+                source, destination
+            ):
+                plans.append((spec, "replace-plasmoid-directory", expected))
+                continue
             kind = "directory" if destination.is_dir() else "regular file"
             identical = False
             if spec.replace_identical_file and destination.is_file() and not destination.is_symlink():
@@ -564,17 +622,29 @@ def apply_link_specs(
                 "link": "would-link",
                 "relink": "would-relink",
                 "relink-identical": "would-relink-identical-copy",
+                "replace-plasmoid-directory": "would-migrate",
             }[action]
+            detail = ""
         else:
-            _atomic_symlink(
-                target,
-                spec.destination,
-                identical_file_source=spec.source if action == "relink-identical" else None,
-            )
-            status = "linked" if action == "link" else (
-                "relinked-identical-copy" if action == "relink-identical" else "relinked"
-            )
-        outcomes.append(LinkOutcome(spec.kind, spec.source, spec.destination, status))
+            if action == "replace-plasmoid-directory":
+                backup = _replace_installed_plasmoid_directory(spec, target)
+                status = "migrated"
+                detail = f"preserved the previous widget files at {backup}"
+            else:
+                _atomic_symlink(
+                    target,
+                    spec.destination,
+                    identical_file_source=spec.source if action == "relink-identical" else None,
+                )
+                status = "linked" if action == "link" else (
+                    "relinked-identical-copy" if action == "relink-identical" else "relinked"
+                )
+                detail = ""
+        if action == "unchanged":
+            detail = ""
+        outcomes.append(
+            LinkOutcome(spec.kind, spec.source, spec.destination, status, detail)
+        )
     return outcomes
 
 
@@ -880,13 +950,14 @@ def _summary_line(outcome: LinkOutcome) -> str:
         "would-relink-identical-copy": "would link identical generated copy",
         "removed": "removed stale",
         "would-remove": "would remove stale",
-        "migrated": "migrated ids",
+        "migrated": "migrated",
         "would-migrate": "would migrate ids",
         "installed": "installed",
         "would-install": "would install",
     }
     name = outcome.destination.name or outcome.destination
-    return f"  {name}: {labels.get(outcome.status, outcome.status)}"
+    summary = f"  {name}: {labels.get(outcome.status, outcome.status)}"
+    return f"{summary}; {outcome.detail}" if outcome.detail else summary
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -425,6 +426,71 @@ def test_musicplayer_plasmoid_ids_are_migrated_with_a_backup(tmp_path: Path) -> 
     second = setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("plasmoids",))
     assert all(outcome.status == "unchanged" for outcome in second.outcomes)
     assert len(list(config.glob("plasma-org.kde.plasma.desktop-appletsrc.bak-*"))) == 1
+
+
+def test_matching_installed_plasmoid_directory_is_backed_up_and_replaced(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    source = apps / "demo" / "plasmoids" / "com.example.widget"
+    destination = data / "plasma" / "plasmoids" / "com.example.widget"
+    destination.parent.mkdir(parents=True)
+    shutil.copytree(source, destination)
+    (destination / "contents" / "ui" / "user-note.txt").write_text(
+        "preserve previous package files\n", encoding="utf-8"
+    )
+
+    report = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, kinds=("plasmoids",)
+    )
+
+    assert destination.is_symlink()
+    assert destination.resolve() == source.resolve()
+    migrated = next(
+        outcome
+        for outcome in report.outcomes
+        if outcome.destination == destination and outcome.status == "migrated"
+    )
+    backup_root = data / "commonui-apps-launcher" / "backups" / "plasmoids"
+    backups = list(backup_root.glob("com.example.widget-*"))
+    assert len(backups) == 1
+    assert not backups[0].is_relative_to(destination.parent)
+    assert (backups[0] / "contents" / "ui" / "user-note.txt").read_text(
+        encoding="utf-8"
+    ) == "preserve previous package files\n"
+    assert str(backups[0]) in migrated.detail
+
+    second = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, kinds=("plasmoids",)
+    )
+    assert all(outcome.status == "unchanged" for outcome in second.outcomes)
+    assert len(list(backup_root.glob("com.example.widget-*"))) == 1
+
+
+def test_mismatched_installed_plasmoid_directory_is_preserved_as_a_conflict(
+    tmp_path: Path,
+) -> None:
+    apps = create_checkout(tmp_path)
+    data = tmp_path / "data"
+    destination = data / "plasma" / "plasmoids" / "com.example.widget"
+    destination.mkdir(parents=True)
+    (destination / "metadata.json").write_text(
+        json.dumps({"KPlugin": {"Id": "com.example.personal"}}), encoding="utf-8"
+    )
+
+    with pytest.raises(setup.SetupSymlinkError, match="existing directory"):
+        setup.setup_symlinks(
+            apps,
+            data_home=data,
+            config_home=tmp_path / "config",
+            kinds=("plasmoids",),
+        )
+
+    assert destination.is_dir()
+    assert not destination.is_symlink()
+    assert json.loads((destination / "metadata.json").read_text()) == {
+        "KPlugin": {"Id": "com.example.personal"}
+    }
 
 
 def test_plasmoid_install_script_is_skipped_unless_requested(tmp_path: Path) -> None:

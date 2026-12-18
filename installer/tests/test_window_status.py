@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -16,8 +18,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QProcess, Qt
 from PySide6.QtNetwork import QNetworkReply
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton
 
+from commonui_installer.installer_logging import InstallerLog
 from commonui_installer import model
 from commonui_installer.main import InstallerSingleInstance, InstallerWindow, installer_icon, parse_args
 
@@ -32,6 +35,48 @@ class InstallerWindowStatusTests(unittest.TestCase):
 
     def test_installer_has_a_custom_icon(self) -> None:
         self.assertFalse(installer_icon().isNull())
+
+    def test_installer_log_writes_to_stdout_and_private_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "installer.log"
+            output = io.StringIO()
+            log = InstallerLog(path, stdout=output)
+
+            log.write("error", "install failed\nrelease helper stderr")
+
+            contents = path.read_text(encoding="utf-8")
+            self.assertIn("ERROR", contents)
+            self.assertIn("install failed", contents)
+            self.assertIn("release helper stderr", contents)
+            self.assertEqual(contents, output.getvalue())
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_logs_button_shows_full_log_and_updates_while_open(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                window._log("INFO", "first log entry")
+                window._log("ERROR", "captured command error")
+                with patch("commonui_installer.main.QDialog.exec", return_value=0):
+                    window.show_logs()
+
+                viewer = window.findChild(QPlainTextEdit, "installerLogsText")
+                self.assertIsNotNone(viewer)
+                self.assertIn("first log entry", viewer.toPlainText())
+                self.assertIn("captured command error", viewer.toPlainText())
+                self.assertIsNotNone(window.findChild(QPushButton, "installerLogsButton"))
+
+                window._log("PROCESS", "musicplayer install stderr: later output")
+                self.assertIn("later output", viewer.toPlainText())
+            finally:
+                window.close()
 
     def test_second_launch_activates_the_primary_and_lock_can_be_reacquired(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -480,6 +525,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             def __init__(self, _parent: object) -> None:
                 self.finished = Signal()
                 self.errorOccurred = Signal()
+                self.readyReadStandardOutput = Signal()
+                self.readyReadStandardError = Signal()
+                self.stdout_buffer = bytearray()
+                self.stderr_buffer = bytearray()
                 self.program = ""
                 self.arguments: list[str] = []
 
@@ -491,6 +540,16 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
 
             def start(self) -> None:
                 self.started.append((self.program, *self.arguments))
+
+            def readAllStandardOutput(self) -> bytes:
+                output = bytes(self.stdout_buffer)
+                self.stdout_buffer.clear()
+                return output
+
+            def readAllStandardError(self) -> bytes:
+                output = bytes(self.stderr_buffer)
+                self.stderr_buffer.clear()
+                return output
 
             def deleteLater(self) -> None:
                 pass
@@ -541,6 +600,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     )
                     self.assertEqual(FakeProcess.started, [("python", first)])
                     self.assertFalse(window.install_update_button.isEnabled())
+                    window.install_process.stdout_buffer.extend(b"download started\n")
+                    window.install_process.readyReadStandardOutput.emit()
 
                     window.install_process.finished.emit(
                         0, QProcess.ExitStatus.NormalExit
@@ -549,6 +610,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         FakeProcess.started,
                         [("python", first), ("python", second)],
                     )
+                    window.install_process.stderr_buffer.extend(
+                        b"simulated release install failure\n"
+                    )
+                    window.install_process.readyReadStandardError.emit()
                     window.install_process.finished.emit(
                         1, QProcess.ExitStatus.NormalExit
                     )
@@ -558,6 +623,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertIn("Installed 1 of 2 apps", window.statusBar().currentMessage())
                 self.assertIn("Plasma widgets: up to date", window.statusBar().currentMessage())
                 self.assertIn(second, window.statusBar().currentMessage())
+                self.assertIn("download started", window.log.read_all())
+                self.assertIn("simulated release install failure", window.log.read_all())
                 restart_services.assert_called_once_with([first], window.manifest)
                 setup_widgets.assert_called_once_with()
             finally:

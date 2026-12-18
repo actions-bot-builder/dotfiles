@@ -1096,6 +1096,7 @@ def setup_plasmoids(
     reports = [report]
     outcomes = [outcome for report in reports for outcome in report.outcomes]
     warnings = [warning for report in reports for warning in report.warnings]
+    warnings.extend(outcome.detail for outcome in outcomes if outcome.detail)
     updated = sum(
         outcome.status in {
             "linked",

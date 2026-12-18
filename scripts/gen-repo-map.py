@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import csv
+import io
 import os
 import re
 import subprocess
@@ -643,9 +645,20 @@ def build_rows() -> list[tuple[str, int, str]]:
 
 
 def render(rows: list[tuple[str, int, str]]) -> str:
-    lines = ["# path\tloc\tpurpose"]
-    lines.extend(f"{path}\t{loc}\t{purpose}".rstrip() for path, loc, purpose in rows)
-    return "\n".join(lines) + "\n"
+    output = io.StringIO(newline="")
+    writer = csv.writer(
+        output,
+        delimiter="\t",
+        quotechar='"',
+        quoting=csv.QUOTE_MINIMAL,
+        lineterminator="\n",
+    )
+    writer.writerow(("# path", "loc", "purpose"))
+    writer.writerows(
+        (path, loc, purpose) if purpose.rstrip() else (path, loc)
+        for path, loc, purpose in rows
+    )
+    return output.getvalue()
 
 
 def main() -> int:

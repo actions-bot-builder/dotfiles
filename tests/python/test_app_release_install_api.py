@@ -781,6 +781,38 @@ def test_install_runtime_tree_is_idempotent_and_removes_obsolete_files(tmp_path)
     assert not empty_directory.exists()
 
 
+def test_install_runtime_tree_accepts_only_the_managed_plasmoid_module_link(tmp_path):
+    destination = tmp_path / "bundle"
+    entries = [
+        (Path("musicplayer/plasmoids/widget/metadata.json"), b'{"KPlugin":{"Id":"widget"}}'),
+        (Path("libs/common-qt-qml/CommonUi/qmldir"), b"module CommonUi\n"),
+    ]
+    assert app_release.install_runtime_tree(entries, destination) is True
+
+    managed_link = destination / "musicplayer" / "plasmoids" / "common-ui"
+    managed_link.symlink_to("../../libs/common-qt-qml/CommonUi", target_is_directory=True)
+    assert app_release.install_runtime_tree(
+        entries, destination, allow_managed_common_ui_link=True
+    ) is False
+
+    updated_entries = [
+        (Path("plasmoids/widget/metadata.json"), b'{"KPlugin":{"Id":"widget"},"Version":"2"}'),
+        (Path("libs/common-qt-qml/CommonUi/qmldir"), b"module CommonUi\n"),
+    ]
+    assert app_release.install_runtime_tree(
+        updated_entries, destination, allow_managed_common_ui_link=True
+    ) is True
+    assert not managed_link.exists()
+    assert (destination / "plasmoids/widget/metadata.json").read_bytes() == updated_entries[0][1]
+
+    unexpected_link = destination / "plasmoids" / "widget" / "outside"
+    unexpected_link.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match="destination contains a symlink"):
+        app_release.install_runtime_tree(
+            updated_entries, destination, allow_managed_common_ui_link=True
+        )
+
+
 def test_install_runtime_tree_restores_existing_tree_when_replace_fails(tmp_path, monkeypatch):
     destination = tmp_path / "bundle"
     destination.mkdir()

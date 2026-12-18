@@ -192,9 +192,17 @@ def install_bytes(contents: bytes, destination: Path, *, mode: int = 0o644) -> b
 
 
 def install_runtime_tree(
-    entries: list[tuple[Path, bytes]], destination: Path
+    entries: list[tuple[Path, bytes]],
+    destination: Path,
+    *,
+    allow_managed_common_ui_link: bool = False,
 ) -> bool:
-    """Replace an app-owned runtime tree atomically, removing obsolete files."""
+    """Replace an app-owned runtime tree atomically, removing obsolete files.
+
+    Plasmoid setup adds one relative ``plasmoids/common-ui`` link into the
+    release bundle. That managed link is safe to retain while comparing or
+    replacing a bundle; all other symlinks remain rejected.
+    """
     destination = Path(destination)
     if destination.is_symlink():
         raise ValueError(f"runtime bundle destination must not be a symlink: {destination}")
@@ -218,6 +226,10 @@ def install_runtime_tree(
         actual_directories: set[Path] = set()
         for path in destination.rglob("*"):
             if path.is_symlink():
+                if allow_managed_common_ui_link and _is_managed_common_ui_link(
+                    path, destination
+                ):
+                    continue
                 raise ValueError(
                     f"runtime bundle destination contains a symlink: {path}"
                 )
@@ -246,6 +258,15 @@ def install_runtime_tree(
                 return False
 
     return _install_runtime_tree(entries, destination)
+
+
+def _is_managed_common_ui_link(path: Path, destination: Path) -> bool:
+    if path.relative_to(destination).parts[-2:] != ("plasmoids", "common-ui"):
+        return False
+    expected_module = destination / "libs" / "common-qt-qml" / "CommonUi"
+    if not expected_module.is_dir() or expected_module.is_symlink():
+        return False
+    return path.resolve(strict=False) == expected_module.resolve(strict=False)
 
 
 def _install_runtime_tree(entries: list[tuple[Path, bytes]], destination: Path) -> bool:
@@ -432,7 +453,11 @@ def install_app(
                     print(f"{component_id}: runtime asset {target.name} unchanged")
         if bundle_entries is not None:
             target_dir = data_dir / component["plasmoid_bundle"]["install"]
-            changed = install_runtime_tree(bundle_entries, target_dir)
+            changed = install_runtime_tree(
+                bundle_entries,
+                target_dir,
+                allow_managed_common_ui_link=True,
+            )
             message = "installed" if changed else "unchanged"
             print(f"{component_id}: plasmoid bundle {message} under {target_dir}")
     record_installed_components(order, manifest, cpu, repo, data_dir)

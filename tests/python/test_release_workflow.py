@@ -303,6 +303,7 @@ def test_installer_package_embeds_its_revision_and_self_update_builder():
     assert "_commonui_revision_ref=\"commit=${COMMONUI_INSTALLER_REVISION}\"" in pkgbuild
     assert "git -C \"${checkout}\" rev-parse HEAD" in pkgbuild
     assert '"${install_root}/BUILD_REVISION"' in pkgbuild
+    assert '"${install_root}/commonui_installer/installer_logging.py"' in pkgbuild
     assert '"${install_root}/commonui_installer/self_update.py"' in pkgbuild
     assert '"${pkgdir}/usr/share/commonui-installer/PKGBUILD"' in pkgbuild
     assert "installer source revision does not match the requested update revision" in pkgbuild

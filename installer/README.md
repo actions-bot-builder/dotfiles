@@ -32,6 +32,14 @@ repo and sync repo must be different. `.env` is parsed as data, not shell code,
 and only variable names and nonempty/empty status are used in the UI. A
 symlinked `.env` is ignored.
 
+## Diagnostics
+
+The **Logs** button shows the complete installer log, including captured
+stdout and stderr from app installs and installer self-updates. The same lines
+are written to stdout when the installer is launched from a terminal. The
+persistent log is `${XDG_DATA_HOME:-~/.local/share}/commonui-apps-launcher/installer.log`
+and is kept private to the current user.
+
 The global environment banner stays at **Environment not ready** until all
 three values name existing directories. App rows still show **Ready** when an
 app has no missing variables of its own. Opening with `--skip-release-check`

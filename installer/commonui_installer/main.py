@@ -7,19 +7,22 @@ import html
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import QLockFile, QProcess, QStandardPaths, QUrl, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPalette
+from PySide6.QtGui import QColor, QFont, QIcon, QPalette, QTextCursor
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QFileDialog,
     QGridLayout,
     QHeaderView,
@@ -30,13 +33,14 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QPlainTextEdit,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from . import model, self_update
+from . import installer_logging, model, self_update
 
 
 def default_apps_root() -> Path:
@@ -237,6 +241,12 @@ class InstallerWindow(QMainWindow):
         super().__init__()
         self.apps_root = Path(apps_root)
         self.data_home = Path(data_home)
+        self.log = installer_logging.InstallerLog(
+            self.data_home / model.CONFIG_DIRECTORY / "installer.log"
+        )
+        self._logs_dialog: QDialog | None = None
+        self._logs_viewer: QPlainTextEdit | None = None
+        self._process_log_buffers: dict[tuple[int, str], bytearray] = {}
         self.install_dir = Path(install_dir)
         self.repo = repo
         self.manifest_path = Path(manifest_path) if manifest_path else self.apps_root / "release-components.json"
@@ -259,6 +269,7 @@ class InstallerWindow(QMainWindow):
         self.install_queue_total = 0
         self.install_queue_succeeded: list[str] = []
         self.install_queue_failed: list[str] = []
+        self.install_queue_failure_details: dict[str, str] = {}
         self.setup_plasmoids_after_queue = False
         self.state_error = ""
         self.installed: dict[str, dict[str, str]] = {}
@@ -278,6 +289,11 @@ class InstallerWindow(QMainWindow):
         self.setWindowTitle("CommonUI Apps Installer")
         self.setWindowIcon(installer_icon())
         self.resize(1060, 620)
+        self._log(
+            "INFO",
+            f"Installer started; apps_root={self.apps_root}; install_dir={self.install_dir}; "
+            f"data_home={self.data_home}; repository={self.repo}",
+        )
         central = QWidget(self)
         outer = QVBoxLayout(central)
 
@@ -296,6 +312,11 @@ class InstallerWindow(QMainWindow):
         self.refresh_button = QPushButton("Refresh releases")
         self.refresh_button.clicked.connect(self.check_latest_manifest)
         controls.addWidget(self.refresh_button)
+        self.logs_button = QPushButton("Logs")
+        self.logs_button.setObjectName("installerLogsButton")
+        self.logs_button.setToolTip("Show the installer log and captured app install output.")
+        self.logs_button.clicked.connect(self.show_logs)
+        controls.addWidget(self.logs_button)
         controls.addStretch(1)
         outer.addLayout(controls)
 
@@ -430,6 +451,107 @@ class InstallerWindow(QMainWindow):
         if check_remote:
             self.check_installer_revision()
             self.check_latest_manifest()
+
+    def _log(self, level: str, message: object) -> None:
+        rendered = self.log.write(level, message)
+        if self._logs_viewer is not None:
+            self._logs_viewer.appendPlainText(rendered.rstrip("\n"))
+
+    def _connect_process_logging(self, process: QProcess, label: str) -> None:
+        for channel, signal_name in (
+            ("stdout", "readyReadStandardOutput"),
+            ("stderr", "readyReadStandardError"),
+        ):
+            signal = getattr(process, signal_name, None)
+            if signal is not None:
+                signal.connect(
+                    partial(self._capture_process_output, process, label, channel)
+                )
+
+    def _capture_process_output(
+        self,
+        process: QProcess,
+        label: str,
+        channel: str,
+        *,
+        final: bool = False,
+    ) -> None:
+        reader = getattr(
+            process,
+            "readAllStandardOutput" if channel == "stdout" else "readAllStandardError",
+            None,
+        )
+        key = (id(process), channel)
+        buffer = self._process_log_buffers.setdefault(key, bytearray())
+        if reader is not None:
+            buffer.extend(bytes(reader()))
+        while b"\n" in buffer:
+            line, _, remainder = buffer.partition(b"\n")
+            buffer[:] = remainder
+            message = line.decode("utf-8", errors="replace").rstrip()
+            self._log("PROCESS", f"{label} {channel}: {message}")
+        if final:
+            if buffer:
+                self._log(
+                    "PROCESS",
+                    f"{label} {channel}: {bytes(buffer).decode('utf-8', errors='replace').rstrip()}",
+                )
+            self._process_log_buffers.pop(key, None)
+
+    def _flush_process_output(self, process: QProcess, label: str) -> None:
+        self._capture_process_output(process, label, "stdout", final=True)
+        self._capture_process_output(process, label, "stderr", final=True)
+
+    def _clear_logs_dialog(self, dialog: QDialog) -> None:
+        if self._logs_dialog is dialog:
+            self._logs_dialog = None
+            self._logs_viewer = None
+
+    def show_logs(self) -> None:
+        if self._logs_dialog is not None:
+            self._logs_dialog.raise_()
+            self._logs_dialog.activateWindow()
+            return
+
+        dialog = QDialog(self)
+        dialog.setObjectName("installerLogsDialog")
+        dialog.setWindowTitle("CommonUI Installer Logs")
+        dialog.resize(1000, 650)
+        layout = QVBoxLayout(dialog)
+        path_label = QLabel(f"Log file: {self.log.path}")
+        path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(path_label)
+
+        viewer = QPlainTextEdit(dialog)
+        viewer.setObjectName("installerLogsText")
+        viewer.setReadOnly(True)
+        viewer.setPlainText(self.log.read_all())
+        viewer.moveCursor(QTextCursor.MoveOperation.End)
+        layout.addWidget(viewer, 1)
+
+        actions = QHBoxLayout()
+        refresh_button = QPushButton("Refresh", dialog)
+        refresh_button.clicked.connect(
+            lambda: viewer.setPlainText(self.log.read_all())
+        )
+        copy_button = QPushButton("Copy all", dialog)
+        copy_button.clicked.connect(
+            lambda: QApplication.clipboard().setText(viewer.toPlainText())
+        )
+        close_button = QPushButton("Close", dialog)
+        close_button.clicked.connect(dialog.accept)
+        actions.addWidget(refresh_button)
+        actions.addWidget(copy_button)
+        actions.addStretch(1)
+        actions.addWidget(close_button)
+        layout.addLayout(actions)
+
+        self._logs_dialog = dialog
+        self._logs_viewer = viewer
+        dialog.finished.connect(
+            lambda _result, current=dialog: self._clear_logs_dialog(current)
+        )
+        dialog.exec()
 
     def _load_private_path(self) -> None:
         try:
@@ -809,8 +931,10 @@ class InstallerWindow(QMainWindow):
                 raise ValueError("GitHub did not return the current installer revision")
             revision = self_update.decode_revision_response(bytes(reply.readAll()))
         except (OSError, ValueError, TypeError) as error:
+            self._log("ERROR", f"Installer revision check failed: {error}")
             self._set_installer_update_status(f"Could not check for installer updates: {error}")
         else:
+            self._log("INFO", f"Latest installer revision: {revision}")
             if revision != self_update.installed_revision(self.apps_root):
                 self._start_installer_update(revision)
             else:
@@ -828,8 +952,10 @@ class InstallerWindow(QMainWindow):
             "A newer installer revision is available. Building the update; "
             "you may be asked to authorize installation."
         )
+        self._log("INFO", f"Starting installer self-update to {revision}")
         process = QProcess(self)
         self.installer_update_process = process
+        self._connect_process_logging(process, "installer self-update")
         process.finished.connect(
             lambda exit_code, exit_status, current=process: self._installer_update_finished(
                 current, exit_code, exit_status
@@ -839,8 +965,11 @@ class InstallerWindow(QMainWindow):
             lambda error, current=process: self._installer_update_error(current, error)
         )
         process.setProgram(sys.executable)
-        process.setArguments(
-            ["-m", "commonui_installer.self_update", "--revision", revision]
+        arguments = ["-m", "commonui_installer.self_update", "--revision", revision]
+        process.setArguments(arguments)
+        self._log(
+            "INFO",
+            "Starting command: " + shlex.join([sys.executable, *arguments]),
         )
         process.start()
 
@@ -850,6 +979,11 @@ class InstallerWindow(QMainWindow):
         if process is not self.installer_update_process:
             return
         if error == QProcess.ProcessError.FailedToStart:
+            self._log(
+                "ERROR",
+                "Installer self-update failed to start: "
+                + (process.errorString() if hasattr(process, "errorString") else str(error)),
+            )
             self._finish_installer_update(
                 process, "Could not start the installer update process."
             )
@@ -862,6 +996,11 @@ class InstallerWindow(QMainWindow):
     ) -> None:
         if process is not self.installer_update_process:
             return
+        self._flush_process_output(process, "installer self-update")
+        self._log(
+            "INFO" if exit_code == 0 else "ERROR",
+            f"Installer self-update finished: exit_code={exit_code}, exit_status={exit_status}",
+        )
         if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
             restart = QProcess(self)
             restart.setProgram("/usr/bin/commonui-installer")
@@ -904,8 +1043,10 @@ class InstallerWindow(QMainWindow):
             self.release_test_statuses = {}
             self.release_checking = False
             self.release_check_error = str(error)
+            self._log("ERROR", f"Could not prepare release manifest check: {error}")
             self.refresh_rows()
             return
+        self._log("INFO", f"Checking latest release manifest: {url}")
         request = QNetworkRequest(QUrl(url))
         request.setRawHeader(b"Accept", b"application/vnd.github+json")
         request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
@@ -943,6 +1084,11 @@ class InstallerWindow(QMainWindow):
             self.cpus = new_cpus
             self.release_verified = True
             self.release_check_error = ""
+            self._log(
+                "INFO",
+                f"Verified release manifest; {len(self.applications)} apps and "
+                f"CPU targets: {', '.join(self.cpus)}",
+            )
             self._load_installed_state()
             try:
                 self.sync_desktop_entries()
@@ -958,6 +1104,7 @@ class InstallerWindow(QMainWindow):
             self.available_release_cpus = {}
             self.release_test_statuses = {}
             self.release_check_error = str(error)
+            self._log("ERROR", f"Release manifest check failed: {error}")
         reply.deleteLater()
         self.release_checking = False
         self.refresh_rows()
@@ -969,8 +1116,10 @@ class InstallerWindow(QMainWindow):
             self.release_assets_verified = False
             self.release_check_error = str(error)
             self.release_checking = False
+            self._log("ERROR", f"Could not prepare release asset check: {error}")
             self.refresh_rows()
             return
+        self._log("INFO", f"Checking published release assets: {url}")
         request = QNetworkRequest(QUrl(url))
         request.setRawHeader(b"Accept", b"application/vnd.github+json")
         request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
@@ -1017,11 +1166,18 @@ class InstallerWindow(QMainWindow):
             )
             self.release_assets_verified = True
             self.release_check_error = ""
+            available = sum(bool(cpus) for cpus in self.available_release_cpus.values())
+            self._log(
+                "INFO",
+                f"Verified release assets for {available}/{len(self.applications)} apps "
+                f"across {len(self.release_pages)} release page(s)",
+            )
         except (OSError, ValueError, TypeError) as error:
             self.release_assets_verified = False
             self.available_release_cpus = {}
             self.release_test_statuses = {}
             self.release_check_error = str(error)
+            self._log("ERROR", f"Release asset check failed: {error}")
         finally:
             if not follow_up:
                 self.release_checking = False
@@ -1124,15 +1280,19 @@ class InstallerWindow(QMainWindow):
         self.statusBar().showMessage(self._setup_plasmoids_summary(), 10000)
 
     def _setup_plasmoids_summary(self) -> str:
+        self._log("INFO", "Setting up Plasma widgets from installed releases and checkouts")
         try:
-            return model.setup_plasmoids(
+            message = model.setup_plasmoids(
                 apps_root=self.apps_root,
                 data_home=self.data_home,
                 config_home=model.xdg_config_home(),
                 replace_foreign_roots=model.private_checkout_roots(self._private_repo()),
             )
         except (OSError, ValueError) as error:
+            self._log("ERROR", f"Plasma widget setup failed: {error}")
             return f"Could not set up Plasma widgets: {error}"
+        self._log("INFO", message)
+        return message
 
     def install_app(self, app_id: str) -> None:
         self._start_install_queue([app_id], f"Installing {app_id}")
@@ -1177,7 +1337,13 @@ class InstallerWindow(QMainWindow):
         self.install_queue_total = len(app_ids)
         self.install_queue_succeeded = []
         self.install_queue_failed = []
+        self.install_queue_failure_details = {}
         self.setup_plasmoids_after_queue = setup_plasmoids_after
+        self._log(
+            "INFO",
+            f"Starting install queue for CPU {self.cpu_combo.currentText()}: "
+            f"{', '.join(app_ids)}",
+        )
         self._start_next_install()
 
     def _start_next_install(self) -> None:
@@ -1196,6 +1362,8 @@ class InstallerWindow(QMainWindow):
                 command = backend.command(app_id, self.cpu_combo.currentText())
             except ValueError as error:
                 self.install_queue_failed.append(app_id)
+                self.install_queue_failure_details[app_id] = str(error)
+                self._log("ERROR", f"Could not prepare {app_id} install: {error}")
                 if self.install_queue_total == 1:
                     QMessageBox.warning(self, "Could not prepare install", str(error))
                 continue
@@ -1203,6 +1371,7 @@ class InstallerWindow(QMainWindow):
             process = QProcess(self)
             self.install_process = process
             self.busy_app = app_id
+            self._connect_process_logging(process, f"{app_id} install")
             process.finished.connect(
                 lambda exit_code, exit_status, current=process: self._install_finished(
                     current, exit_code, exit_status
@@ -1223,6 +1392,7 @@ class InstallerWindow(QMainWindow):
             )
             process.setProgram(command[0])
             process.setArguments(command[1:])
+            self._log("INFO", f"Starting command: {shlex.join(command)}")
             process.start()
             return
 
@@ -1234,8 +1404,18 @@ class InstallerWindow(QMainWindow):
         if process is not self.install_process:
             return
         if error == QProcess.ProcessError.FailedToStart:
+            self._log(
+                "ERROR",
+                "App install process failed to start: "
+                + (process.errorString() if hasattr(process, "errorString") else str(error)),
+            )
             self._install_finished(process, 127, QProcess.ExitStatus.CrashExit)
             return
+        self._log(
+            "ERROR",
+            "App install process error: "
+            + (process.errorString() if hasattr(process, "errorString") else str(error)),
+        )
         self.statusBar().showMessage("Could not start the release installer")
 
     def _install_finished(
@@ -1247,14 +1427,21 @@ class InstallerWindow(QMainWindow):
         if process is not self.install_process:
             return
         app_id = self.busy_app or "app"
+        self._flush_process_output(process, f"{app_id} install")
+        exit_status_name = getattr(exit_status, "name", str(exit_status))
+        self._log(
+            "INFO" if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit else "ERROR",
+            f"{app_id} install finished: exit_code={exit_code}, exit_status={exit_status_name}",
+        )
         self.install_process = None
         self.busy_app = None
         if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
             self.install_queue_succeeded.append(app_id)
         else:
-            # gh or the public release helper may write diagnostics. Keep UI
-            # feedback concise and never echo arbitrary command output.
             self.install_queue_failed.append(app_id)
+            self.install_queue_failure_details[app_id] = (
+                f"exit {exit_code} ({exit_status_name})"
+            )
         process.deleteLater()
         self._start_next_install()
 
@@ -1262,12 +1449,14 @@ class InstallerWindow(QMainWindow):
         total = self.install_queue_total
         succeeded = list(self.install_queue_succeeded)
         failed = list(self.install_queue_failed)
+        failure_details = dict(self.install_queue_failure_details)
         setup_plasmoids_after = self.setup_plasmoids_after_queue
         self.install_queue = []
         self.install_queue_label = ""
         self.install_queue_total = 0
         self.install_queue_succeeded = []
         self.install_queue_failed = []
+        self.install_queue_failure_details = {}
         self.setup_plasmoids_after_queue = False
 
         self._load_installed_state()
@@ -1285,7 +1474,14 @@ class InstallerWindow(QMainWindow):
 
         self.refresh_rows()
         if failed:
-            message = f"Installed {len(succeeded)} of {total} apps; failed: {', '.join(failed)}."
+            failures = ", ".join(
+                f"{app_id} ({failure_details.get(app_id, 'failed')})"
+                for app_id in failed
+            )
+            message = (
+                f"Installed {len(succeeded)} of {total} apps; failed: {failures}. "
+                "See Logs for command output."
+            )
         elif total == 1 and succeeded:
             message = f"Installed {succeeded[0]}."
         else:
@@ -1294,7 +1490,9 @@ class InstallerWindow(QMainWindow):
         details = " ".join(
             part for part in (desktop_status, service_status, widget_status) if part
         )
-        self.statusBar().showMessage(" ".join((message, details)).strip(), 15000)
+        summary = " ".join((message, details)).strip()
+        self._log("INFO" if not failed else "ERROR", summary)
+        self.statusBar().showMessage(summary, 15000)
 
     def activate_existing_instance(self, app_id: str | None = None) -> None:
         if app_id:
@@ -1373,7 +1571,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         single_instance.set_activation_handler(window.activate_existing_instance)
     except (OSError, RuntimeError, ValueError) as error:
-        print(f"commonui-installer: {error}", file=sys.stderr)
+        message = f"commonui-installer: {error}"
+        print(message, file=sys.stdout, flush=True)
+        print(message, file=sys.stderr, flush=True)
         return 2
     window.show()
     return application.exec()
