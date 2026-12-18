@@ -466,24 +466,40 @@ def test_release_build_generates_dependency_notices(monkeypatch):
 
 
 def test_musicplayer_qml_tests_import_the_built_watchers_native_module(tmp_path, monkeypatch):
-    state = manifest(component("musicplayer", release=True, test_target="test"))
+    state = manifest(
+        component(
+            "musicplayer",
+            release=True,
+            test_target="test",
+            depends_on=("common-qt-qml",),
+        )
+    )
     state["components"][0]["language"] = "cpp"
     build_root = tmp_path / "native"
-    captured = {}
+    captured = []
 
     monkeypatch.setattr(app_build, "_build_root", lambda _cpu: build_root)
     monkeypatch.setattr(app_build, "_cpu_environment", lambda *_args: {})
 
     def fake_run(command, *, cwd, env, check):
-        captured.update(command=command, cwd=cwd, env=env, check=check)
+        captured.append((command, cwd, env, check))
 
     monkeypatch.setattr(app_build.subprocess, "run", fake_run)
 
     app_build.test_component("musicplayer", "native", state)
 
-    assert f"QML_NATIVE_IMPORT_DIR={build_root / 'common-qt-qml'}" in captured["command"]
-    assert captured["command"][3] == "test"
-    assert captured["check"] is True
+    assert captured[0][0] == [
+        "make",
+        "-C",
+        str(app_build.APPS_ROOT / "libs/common-qt-qml"),
+        "build-native",
+        f"NATIVE_BUILD_DIR={build_root / 'common-qt-qml'}",
+        "NATIVE_BUILD_TESTING=OFF",
+    ]
+    assert captured[0][3] is True
+    assert f"QML_NATIVE_IMPORT_DIR={build_root / 'common-qt-qml'}" in captured[1][0]
+    assert captured[1][0][3] == "test"
+    assert captured[1][3] is True
 
 
 def test_runtime_archive_rejects_traversal_before_extracting(tmp_path):

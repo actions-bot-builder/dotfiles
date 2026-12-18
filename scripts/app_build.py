@@ -1232,6 +1232,21 @@ def test_component(identifier: str, cpu: str, manifest: dict[str, Any]) -> None:
         subprocess.run(["node", "--test", *tests], cwd=REPO_ROOT, env=env, check=True)
         return
     command = ["make", "-C", str(app_dir), component["test_target"]]
+    if component["language"] == "cpp" and "common-qt-qml" in component.get("depends_on", []):
+        qml_module_dir = APPS_ROOT / "libs/common-qt-qml"
+        subprocess.run(
+            [
+                "make",
+                "-C",
+                str(qml_module_dir),
+                "build-native",
+                f"NATIVE_BUILD_DIR={build_root / 'common-qt-qml'}",
+                "NATIVE_BUILD_TESTING=OFF",
+            ],
+            cwd=REPO_ROOT,
+            env=env,
+            check=True,
+        )
     subprocess.run(
         command + _make_arguments(component, cpu, build_root, testing=True),
         cwd=REPO_ROOT,
