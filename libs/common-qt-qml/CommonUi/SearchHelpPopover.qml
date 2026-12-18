@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Layouts
+import "ThemeAliases.js" as ThemeAliases
 
 // Read-only, selectable search syntax help. The HTML belongs to the caller;
 // theme tokens are expanded to the same palette values used by CommonQt.
@@ -40,6 +41,13 @@ QQC.Popup {
 
     function themedHtml(source) {
         let output = String(source || "")
+        const aliases = Object.keys(ThemeAliases.aliases)
+        aliases.sort((left, right) => right.length - left.length)
+        for (let index = 0; index < aliases.length; ++index) {
+            const alias = aliases[index]
+            const expression = new RegExp(alias + "(?![a-z0-9-])", "g")
+            output = output.replace(expression, ThemeAliases.canonicalToken(alias))
+        }
         const colors = [
             ["@window", Theme.window],
             ["@scrollbar-track", Theme.scrollbarTrack],
@@ -95,14 +103,6 @@ QQC.Popup {
             ["@score-excellent-ink", Theme.scoreExcellentInk],
             ["@error-text", Theme.errorText],
             ["@error-surface", Theme.dangerSurface],
-            ["@button-bg", Theme.button],
-            ["@button-text", Theme.text],
-            ["@button-border", Theme.border],
-            ["@button-hover-bg", Theme.selectionHover],
-            ["@button-hover-border", Theme.borderHover],
-            ["@input-bg", Theme.surface],
-            ["@input-border", Theme.border],
-            ["@input-focus-border", Theme.accent]
         ]
         const metrics = [
             ["@tag-tint-amount", "0.30"],

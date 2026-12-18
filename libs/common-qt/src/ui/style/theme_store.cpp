@@ -25,6 +25,7 @@
 #include <QFileSystemWatcher>
 
 #include "style_private.h"
+#include "generated_theme_aliases.h"
 
 #include <array>
 #include <optional>
@@ -56,7 +57,7 @@ struct ThemeToken {
   std::string_view hex;
 };
 
-const std::array<ThemeToken, 63> kThemeTokens{{
+const std::array<ThemeToken, 54> kThemeTokens{{
     {"@window", Palette::BgWindow},
     {"@scrollbar-track", Palette::BgScrollbar},
     {"@surface", Palette::BgDark},
@@ -83,7 +84,6 @@ const std::array<ThemeToken, 63> kThemeTokens{{
     {"@table-header-separator", Palette::TableHeaderSeparator},
     {"@pane-tab-border", Palette::PaneTabBorder},
     {"@artwork-border", Palette::ArtworkBorder},
-    {"@accent-hover", Palette::BorderHover},
     {"@accent-text", Palette::TextAccent},
     {"@accent", Palette::BorderActive},
     {"@text", Palette::TextPrimary},
@@ -111,14 +111,6 @@ const std::array<ThemeToken, 63> kThemeTokens{{
     {"@score-excellent-ink", Palette::ScoreExcellentInk},
     {"@error-text", Palette::ErrorText},
     {"@error-surface", Palette::ErrorSurface},
-    {"@button-bg", Palette::BgButton},
-    {"@button-text", Palette::TextPrimary},
-    {"@button-border", Palette::BorderNormal},
-    {"@button-hover-bg", Palette::BgSelectedHover},
-    {"@button-hover-border", Palette::BorderHover},
-    {"@input-bg", Palette::BgDark},
-    {"@input-border", Palette::BorderNormal},
-    {"@input-focus-border", Palette::BorderActive},
     {"@tag-tint-amount", "0.30"},
 }};
 
@@ -157,25 +149,6 @@ const std::array<EditorToken, 42> kEditorTokens{{
     {"violet-deep", "Violet deep"},    {"rose", "Rose"},
     {"score-excellent-ink", "Score excellent ink"},
     {"error-surface", "Error surface"},
-}};
-
-/// Semantic shortcuts expanded through their canonical token, so editing one
-/// colour in the theme editor reaches every place that shares it.
-struct ThemeAlias {
-  std::string_view token;
-  std::string_view target;
-};
-
-const std::array<ThemeAlias, 9> kThemeAliases{{
-    {"@button-bg", "@button-surface"},
-    {"@button-text", "@text"},
-    {"@button-border", "@border"},
-    {"@button-hover-bg", "@selection-hover"},
-    {"@button-hover-border", "@border-hover"},
-    {"@input-bg", "@surface"},
-    {"@input-border", "@border"},
-    {"@input-focus-border", "@accent"},
-    {"@accent-hover", "@border-hover"},
 }};
 
 /// The colour token behind a ColorRole. themeColor() consults the user's
@@ -302,7 +275,7 @@ QString resolveTokenValue(const QString &token, int depth = 0) {
     return g_themeConfig.colors.value(name).name();
   }
   if (depth < 4) {
-    for (const ThemeAlias &alias : kThemeAliases) {
+    for (const StylePrivate::ThemeAlias &alias : StylePrivate::kThemeAliases) {
       if (token == QLatin1String(alias.token.data(),
                                  static_cast<qsizetype>(alias.token.size()))) {
         return resolveTokenValue(
@@ -325,6 +298,9 @@ QString resolveTokenValue(const QString &token, int depth = 0) {
 const QVector<ThemeToken> &sortedThemeTokens() {
   static const QVector<ThemeToken> tokens = [] {
     QVector<ThemeToken> sorted(std::begin(kThemeTokens), std::end(kThemeTokens));
+    for (const StylePrivate::ThemeAlias &alias : StylePrivate::kThemeAliases) {
+      sorted.push_back({alias.token, {}});
+    }
     std::stable_sort(sorted.begin(), sorted.end(),
                      [](const ThemeToken &lhs, const ThemeToken &rhs) {
                        return lhs.token.size() > rhs.token.size();

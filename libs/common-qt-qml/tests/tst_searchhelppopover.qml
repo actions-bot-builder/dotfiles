@@ -92,6 +92,9 @@ TestCase {
         verify(hostWindow.helpPopover.browser.persistentSelection)
         verify(hostWindow.helpPopover.browser.text.indexOf("@muted") === -1)
         verify(hostWindow.helpPopover.themedHtml("@muted").indexOf(String(Theme.muted)) !== -1)
+        compare(hostWindow.helpPopover.themedHtml("@button-bg"), String(Theme.button))
+        compare(hostWindow.helpPopover.themedHtml("@button-hover-bg"), String(Theme.selectionHover))
+        compare(hostWindow.helpPopover.themedHtml("@button-bg-extra"), "@button-bg-extra")
 
         const contentBeforeKeyPress = hostWindow.helpPopover.browser.text
         hostWindow.helpPopover.browser.select(0, 11)

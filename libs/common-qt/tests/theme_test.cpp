@@ -518,6 +518,15 @@ void ThemeTest::everyEditableTokenHasDefault() {
   QCOMPARE(CommonUi::themedQss(QStringLiteral("background: @input-surface;")),
            QStringLiteral("background: %1;")
                .arg(CommonUi::themeColor(CommonUi::ColorRole::InputSurface).name()));
+  QCOMPARE(CommonUi::themedQss(QStringLiteral("background: @button-bg;")),
+           QStringLiteral("background: %1;")
+               .arg(CommonUi::themeColor(CommonUi::ColorRole::ButtonSurface).name()));
+  CommonUi::ThemeConfig aliasConfig = defaults;
+  aliasConfig.colors.insert(QStringLiteral("button-surface"), QColor(QStringLiteral("#123456")));
+  CommonUi::applyThemeConfig(aliasConfig);
+  QCOMPARE(CommonUi::themedQss(QStringLiteral("background: @button-bg;")),
+           QStringLiteral("background: #123456;"));
+  CommonUi::applyThemeConfig(defaults);
   QVERIFY2(CommonUi::themeColor(CommonUi::ColorRole::InputSurface)
                != CommonUi::themeColor(CommonUi::ColorRole::Surface),
            "the input surface is the panel surface");

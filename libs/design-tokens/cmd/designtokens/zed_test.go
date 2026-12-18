@@ -172,20 +172,23 @@ func TestRunValidatesAndChecksZedTheme(t *testing.T) {
 
 	zPath := filepath.Join(tmp, "zed", "themes", "commonui-kanagawa-wave.json")
 	cfg := Config{
-		ResolverPath: filepath.Join(root, "kanagawa-wave.resolver.json"),
-		SchemasDir:   filepath.Join(root, "..", "schemas"),
-		ContractsDir: filepath.Join(root, "contracts"),
-		TokensDir:    filepath.Join(root, "tokens"),
-		CppOut:       filepath.Join(tmp, "design_tokens.h"),
-		QmlOut:       filepath.Join(tmp, "Tokens.qml"),
-		PythonOut:    filepath.Join(tmp, "commonui_tokens.py"),
-		RustOut:      filepath.Join(tmp, "tokens.rs"),
-		SlintOut:     filepath.Join(tmp, "DesignTokens.slint"),
-		WebCSSOut:    filepath.Join(tmp, "tokens.css"),
-		WebTSOut:     filepath.Join(tmp, "tokens.ts"),
-		WebDTSOut:    filepath.Join(tmp, "tokens.css.d.ts"),
-		ZedOut:       zPath,
-		BundleOut:    filepath.Join(tmp, "bundle.json"),
+		ResolverPath:       filepath.Join(root, "kanagawa-wave.resolver.json"),
+		SchemasDir:         filepath.Join(root, "..", "schemas"),
+		ContractsDir:       filepath.Join(root, "contracts"),
+		TokensDir:          filepath.Join(root, "tokens"),
+		ThemeAliasesPath:   filepath.Join(root, "theme-aliases.json"),
+		ThemeAliasesCppOut: filepath.Join(tmp, "generated_theme_aliases.h"),
+		ThemeAliasesQmlOut: filepath.Join(tmp, "ThemeAliases.js"),
+		CppOut:             filepath.Join(tmp, "design_tokens.h"),
+		QmlOut:             filepath.Join(tmp, "Tokens.qml"),
+		PythonOut:          filepath.Join(tmp, "commonui_tokens.py"),
+		RustOut:            filepath.Join(tmp, "tokens.rs"),
+		SlintOut:           filepath.Join(tmp, "DesignTokens.slint"),
+		WebCSSOut:          filepath.Join(tmp, "tokens.css"),
+		WebTSOut:           filepath.Join(tmp, "tokens.ts"),
+		WebDTSOut:          filepath.Join(tmp, "tokens.css.d.ts"),
+		ZedOut:             zPath,
+		BundleOut:          filepath.Join(tmp, "bundle.json"),
 	}
 
 	validateCfg := cfg

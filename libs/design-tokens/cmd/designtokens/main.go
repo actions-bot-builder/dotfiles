@@ -33,14 +33,17 @@ func main() {
 		webCSSOut    = flag.String("web-css-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.css"), "Output CSS custom-property stylesheet path")
 		webTSOut     = flag.String("web-ts-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.ts"), "Output TypeScript token module path")
 		// The declaration sits beside the stylesheet it types, so `import type { CssTokenName } from "./tokens.css"` resolves to it. A tokens.d.ts next to tokens.ts would be shadowed by the implementation file.
-		webDTSOut    = flag.String("web-dts-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.css.d.ts"), "Output CSS custom-property declaration path")
-		zedOut       = flag.String("zed-out", filepath.Join("generated", "zed", "commonui-kanagawa-wave.json"), "Output Zed theme JSON path")
-		kdeOutDir    = flag.String("kde-out-dir", filepath.Join("generated", "kde"), "Output directory for the KDE color scheme, Plasma desktop theme, and Konsole scheme")
-		chromeOut    = flag.String("chrome-out", filepath.Join("generated", "chrome", "manifest.json"), "Output Chrome theme manifest path")
-		bundleOut    = flag.String("bundle-out", filepath.Join("generated", "design-tokens.bundle.json"), "Single-file token bundle for design tools (gitignored)")
-		checkOnly    = flag.Bool("check", false, "Verify generated outputs match disk without writing")
-		validateOnly = flag.Bool("validate-only", false, "Validate schemas, tokens, and contracts without generating files")
-		contexts     stringSliceFlag
+		webDTSOut          = flag.String("web-dts-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.css.d.ts"), "Output CSS custom-property declaration path")
+		zedOut             = flag.String("zed-out", filepath.Join("generated", "zed", "commonui-kanagawa-wave.json"), "Output Zed theme JSON path")
+		kdeOutDir          = flag.String("kde-out-dir", filepath.Join("generated", "kde"), "Output directory for the KDE color scheme, Plasma desktop theme, and Konsole scheme")
+		chromeOut          = flag.String("chrome-out", filepath.Join("generated", "chrome", "manifest.json"), "Output Chrome theme manifest path")
+		themeAliases       = flag.String("theme-aliases", "theme-aliases.json", "Theme alias map shared by CommonQt and CommonUi")
+		themeAliasesCppOut = flag.String("theme-aliases-cpp-out", filepath.Join("..", "common-qt", "src", "ui", "style", "generated_theme_aliases.h"), "Output generated CommonQt theme aliases")
+		themeAliasesQmlOut = flag.String("theme-aliases-qml-out", filepath.Join("..", "common-qt-qml", "CommonUi", "ThemeAliases.js"), "Output generated CommonUi theme aliases")
+		bundleOut          = flag.String("bundle-out", filepath.Join("generated", "design-tokens.bundle.json"), "Single-file token bundle for design tools (gitignored)")
+		checkOnly          = flag.Bool("check", false, "Verify generated outputs match disk without writing")
+		validateOnly       = flag.Bool("validate-only", false, "Validate schemas, tokens, and contracts without generating files")
+		contexts           stringSliceFlag
 	)
 	flag.Var(&contexts, "context", "Modifier context selection in key=value form (repeatable)")
 	flag.Parse()
@@ -61,25 +64,28 @@ func main() {
 	}
 
 	if err := run(Config{
-		ResolverPath: *resolverPath,
-		SchemasDir:   *schemasDir,
-		ContractsDir: *contractsDir,
-		TokensDir:    tokensDirValue,
-		CppOut:       *cppOut,
-		QmlOut:       *qmlOut,
-		PythonOut:    *pythonOut,
-		RustOut:      *rustOut,
-		SlintOut:     *slintOut,
-		WebCSSOut:    *webCSSOut,
-		WebTSOut:     *webTSOut,
-		WebDTSOut:    *webDTSOut,
-		ZedOut:       *zedOut,
-		KdeOutDir:    *kdeOutDir,
-		ChromeOut:    *chromeOut,
-		BundleOut:    *bundleOut,
-		Contexts:     ctxMap,
-		CheckOnly:    *checkOnly,
-		ValidateOnly: *validateOnly,
+		ResolverPath:       *resolverPath,
+		SchemasDir:         *schemasDir,
+		ContractsDir:       *contractsDir,
+		TokensDir:          tokensDirValue,
+		CppOut:             *cppOut,
+		QmlOut:             *qmlOut,
+		PythonOut:          *pythonOut,
+		RustOut:            *rustOut,
+		SlintOut:           *slintOut,
+		WebCSSOut:          *webCSSOut,
+		WebTSOut:           *webTSOut,
+		WebDTSOut:          *webDTSOut,
+		ZedOut:             *zedOut,
+		KdeOutDir:          *kdeOutDir,
+		ChromeOut:          *chromeOut,
+		ThemeAliasesPath:   *themeAliases,
+		ThemeAliasesCppOut: *themeAliasesCppOut,
+		ThemeAliasesQmlOut: *themeAliasesQmlOut,
+		BundleOut:          *bundleOut,
+		Contexts:           ctxMap,
+		CheckOnly:          *checkOnly,
+		ValidateOnly:       *validateOnly,
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "designtokens: %v\n", err)
 		os.Exit(1)
@@ -87,28 +93,40 @@ func main() {
 }
 
 type Config struct {
-	ResolverPath string
-	SchemasDir   string
-	ContractsDir string
-	TokensDir    string
-	CppOut       string
-	QmlOut       string
-	PythonOut    string
-	RustOut      string
-	SlintOut     string
-	WebCSSOut    string
-	WebTSOut     string
-	WebDTSOut    string
-	ZedOut       string
-	KdeOutDir    string
-	ChromeOut    string
-	BundleOut    string
-	Contexts     map[string]string
-	CheckOnly    bool
-	ValidateOnly bool
+	ResolverPath       string
+	SchemasDir         string
+	ContractsDir       string
+	TokensDir          string
+	CppOut             string
+	QmlOut             string
+	PythonOut          string
+	RustOut            string
+	SlintOut           string
+	WebCSSOut          string
+	WebTSOut           string
+	WebDTSOut          string
+	ZedOut             string
+	KdeOutDir          string
+	ChromeOut          string
+	ThemeAliasesPath   string
+	ThemeAliasesCppOut string
+	ThemeAliasesQmlOut string
+	BundleOut          string
+	Contexts           map[string]string
+	CheckOnly          bool
+	ValidateOnly       bool
 }
 
 func run(cfg Config) error {
+	if cfg.ThemeAliasesPath == "" {
+		cfg.ThemeAliasesPath = "theme-aliases.json"
+	}
+	if cfg.ThemeAliasesCppOut == "" {
+		cfg.ThemeAliasesCppOut = filepath.Join("..", "common-qt", "src", "ui", "style", "generated_theme_aliases.h")
+	}
+	if cfg.ThemeAliasesQmlOut == "" {
+		cfg.ThemeAliasesQmlOut = filepath.Join("..", "common-qt-qml", "CommonUi", "ThemeAliases.js")
+	}
 	v, err := NewValidator(cfg.SchemasDir)
 	if err != nil {
 		return err
@@ -159,11 +177,14 @@ func run(cfg Config) error {
 		}
 	}
 
+	aliases, err := LoadThemeAliases(cfg.ThemeAliasesPath)
+	if err != nil {
+		return err
+	}
 	if cfg.ValidateOnly {
 		fmt.Printf("ok: validated %d tokens against DTCG 2025.10 schemas\n", len(resolved.Tokens))
 		return nil
 	}
-
 	webCSS, err := RenderWebCSS(resolved)
 	if err != nil {
 		return err
@@ -176,6 +197,8 @@ func run(cfg Config) error {
 	outputs := []OutputTarget{
 		{Path: cfg.CppOut, Content: RenderCpp(resolved)},
 		{Path: cfg.QmlOut, Content: RenderQml(resolved)},
+		{Path: cfg.ThemeAliasesCppOut, Content: RenderThemeAliasesCpp(aliases)},
+		{Path: cfg.ThemeAliasesQmlOut, Content: RenderThemeAliasesQml(aliases)},
 		{Path: cfg.PythonOut, Content: RenderPython(resolved)},
 		{Path: cfg.RustOut, Content: RenderRust(resolved)},
 		{Path: cfg.SlintOut, Content: RenderSlint(resolved)},
