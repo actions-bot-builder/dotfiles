@@ -14,6 +14,8 @@ RELEASE_MANIFEST ?= release-components.json
 RELEASE_DOWNLOADS_DIR ?= .build/downloads
 INSTALL_DIR ?= $(HOME)/.local/bin
 DATA_DIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)
+EVENTCALENDAR_NATIVE_BUILD_ROOT ?= $(or $(APPS_BUILD_ROOT),$(if $(filter environment command line,$(origin RAM_BUILD_ROOT)),$(RAM_BUILD_ROOT),$(if $(CI),$(RUNNER_TEMP)/dotfiles-apps-build,$(if $(filter 0 false no,$(RAM_BUILD)),$(CURDIR)/dotfiles-apps/app-builds,$(RAM_BUILD_ROOT)))))
+EVENTCALENDAR_NATIVE_BUILD_DIR ?= $(EVENTCALENDAR_NATIVE_BUILD_ROOT)/native/common-qt-qml
 
 include make/ram-build.mk
 include make/native-cpp-apps.mk
@@ -143,7 +145,8 @@ test-eventcalendar:
 	@$(EVENTCALENDAR_PYTHON) -m unittest discover -s plasmoids/org.kde.plasma.eventcalendarfork/tests -p '*_test.py' -v
 
 test-eventcalendar-qml:
-	@QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.kde.plasma.eventcalendarfork/tests -o -,txt
+	@$(APP_MAKE) -C libs/common-qt-qml build-native NATIVE_BUILD_DIR="$(EVENTCALENDAR_NATIVE_BUILD_DIR)" NATIVE_BUILD_TESTING=OFF
+	@QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -import "$(EVENTCALENDAR_NATIVE_BUILD_DIR)" -input plasmoids/org.kde.plasma.eventcalendarfork/tests -o -,txt
 
 generate-repo-map:
 	@$(PYTHON) scripts/gen-repo-map.py

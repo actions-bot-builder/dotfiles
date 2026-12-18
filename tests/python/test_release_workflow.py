@@ -245,6 +245,11 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
         if "eventcalendar-tests" in step.get("run", "")
     )
     assert "EVENTCALENDAR_PYTHON" in eventcalendar_step
+    root_makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
+    qml_target = root_makefile.split("test-eventcalendar-qml:\n", 1)[1].split("\n\n", 1)[0]
+    assert "build-native" in qml_target
+    assert 'NATIVE_BUILD_DIR="$(EVENTCALENDAR_NATIVE_BUILD_DIR)"' in qml_target
+    assert '-import "$(EVENTCALENDAR_NATIVE_BUILD_DIR)"' in qml_target
     qml_test = next(
         step for step in workflow["jobs"]["test"]["steps"]
         if step.get("name") == "Test Event Calendar QML"
