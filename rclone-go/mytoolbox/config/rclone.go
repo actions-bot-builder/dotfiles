@@ -58,6 +58,7 @@ func rcloneRemoteFromYAML(r yamlRemote) rcloneconfig.RcloneRemoteConfig {
 func InitRcloneConfig(cfg *AppConfig) (*rcloneconfig.AppConfig, error) {
 	rcloneCfg := &rcloneconfig.AppConfig{
 		StatusDir:     cfg.App.StatusDir,
+		ConfigPath:    cfg.ConfigPath,
 		RcloneWatcher: cfg.RcloneWatcher,
 		Icons: rcloneconfig.IconConfig{
 			IdleMenu:      cfg.Icons.IdleMenu,

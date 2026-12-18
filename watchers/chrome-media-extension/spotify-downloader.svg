@@ -1,7 +1,9 @@
 <!-- SPDX-FileCopyrightText: 2026 CommonUI contributors
      SPDX-License-Identifier: Apache-2.0 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect x="5" y="5" width="54" height="54" rx="13" fill="#273646"/>
-  <path d="M17 25v17a5 5 0 0 0 5 5h20a5 5 0 0 0 5-5v-4" fill="none" stroke="#f5f7fa" stroke-linecap="round" stroke-width="4"/>
-  <path d="M25 14v23m0 0 7-6m-7 6-7-6m23-17v13m-5-8h10" fill="none" stroke="#f5f7fa" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
+  <rect x="5" y="5" width="54" height="54" rx="13" fill="#1ED760" />
+  <path d="M17 25v17a5 5 0 0 0 5 5h20a5 5 0 0 0 5-5v-4" fill="none" stroke="#1d1d1d" stroke-linecap="round"
+        stroke-width="4" />
+  <path d="M32 14v23m0 0 7-6m-7 6-7-6m22" fill="none" stroke="#1d1d1d" stroke-linecap="round"
+        stroke-linejoin="round" stroke-width="4" />
 </svg>

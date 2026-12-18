@@ -15,25 +15,38 @@ namespace RcloneLinks {
 
 RcloneLinkTarget trackedTarget(const RootsConfig &config,
                                const QString &localPath) {
+  const RcloneLinkTarget target = resolvedTarget(config, localPath);
+  if (!target.isValid() ||
+      isExcluded(config.roots.at(target.rootIndex), target, localPath)) {
+    return {};
+  }
+  return target;
+}
+
+RcloneLinkTarget resolvedTarget(const RootsConfig &config,
+                                const QString &localPath) {
   const RootResolution resolution =
       OverlayMatcher::resolveRoot(localPath, config.roots);
   if (!resolution.isValid()) {
     return {};
   }
 
-  const SyncRoot &root = config.roots.at(resolution.index);
-  const QString fileName = QFileInfo(resolution.localPath).fileName();
-  for (const ExcludePattern &pattern : root.patterns) {
-    if (OverlayMatcher::matchesExclude(resolution.relativePath, fileName,
-                                       pattern)) {
-      return {};
-    }
-  }
-
   RcloneLinkTarget target;
   target.rootIndex = resolution.index;
   target.relativePath = resolution.relativePath;
   return target;
+}
+
+bool isExcluded(const SyncRoot &root, const RcloneLinkTarget &target,
+                const QString &localPath) {
+  const QString fileName = QFileInfo(localPath).fileName();
+  for (const ExcludePattern &pattern : root.patterns) {
+    if (OverlayMatcher::matchesExclude(target.relativePath, fileName,
+                                       pattern)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 QString entryId(const QString &remoteTarget) {
@@ -118,7 +131,8 @@ QString webLocationUrl(const QString &backend, const QString &webUrl,
 
   QStringList encodedSegments;
   for (const QString &segment : relativePath.split(QLatin1Char('/'))) {
-    encodedSegments.append(QString::fromLatin1(QUrl::toPercentEncoding(segment)));
+    encodedSegments.append(
+        QString::fromLatin1(QUrl::toPercentEncoding(segment)));
   }
 
   QString location = base;

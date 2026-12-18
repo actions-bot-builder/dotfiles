@@ -27,12 +27,16 @@ const (
 
 // DolphinRoot represents a single sync root exported for Dolphin overlay plugin consumption.
 type DolphinRoot struct {
-	Path         string      `json:"path"`
-	Excludes     []string    `json:"excludes"`
-	Conflicts    []string    `json:"conflicts,omitempty"`
-	Pending      []string    `json:"pending,omitempty"`
-	SnapshotPath string      `json:"snapshot_path,omitempty"`
-	PlacesBadge  PlacesBadge `json:"places_badge,omitempty"`
+	Path             string      `json:"path"`
+	ConfigIndex      int         `json:"config_index"`
+	ConfigLocalPath  string      `json:"config_local_path,omitempty"`
+	ConfigRemotePath string      `json:"config_remote_path,omitempty"`
+	Excludes         []string    `json:"excludes"`
+	CommonExcludes   []string    `json:"common_excludes,omitempty"`
+	Conflicts        []string    `json:"conflicts,omitempty"`
+	Pending          []string    `json:"pending,omitempty"`
+	SnapshotPath     string      `json:"snapshot_path,omitempty"`
+	PlacesBadge      PlacesBadge `json:"places_badge,omitempty"`
 	// Share-link metadata lets the Dolphin context menu build an rclone
 	// command without reading the app's YAML config.
 	Remote       string               `json:"remote,omitempty"`
@@ -54,6 +58,7 @@ type HistoryCapabilities struct {
 
 // DolphinRoots is the structure written to dolphin_roots.json for Dolphin overlay plugin consumption.
 type DolphinRoots struct {
+	ConfigPath       string        `json:"config_path,omitempty"`
 	PendingStatePath string        `json:"pending_state_path,omitempty"`
 	LinksDir         string        `json:"links_dir,omitempty"`
 	Roots            []DolphinRoot `json:"roots"`
@@ -93,30 +98,35 @@ func BuildDolphinRootsWithState(cfg *AppConfig, conflicts map[string][]string, p
 		if conflicts != nil {
 			conflictList = conflicts[remote.LocalPath]
 		}
-		roots = append(roots, dolphinRootForRemote(remote, deduped, conflictList, pending[remote.LocalPath]))
+		roots = append(roots, dolphinRootForRemote(remote, commonExcludes, deduped, conflictList, pending[remote.LocalPath]))
 	}
 
 	return DolphinRoots{
+		ConfigPath:       cfg.ConfigPath,
 		PendingStatePath: DolphinPendingStatePath(cfg.StatusDir),
 		LinksDir:         cfg.LinksDir(),
 		Roots:            roots,
 	}
 }
 
-func dolphinRootForRemote(remote RcloneRemoteConfig, excludes, conflicts, pending []string) DolphinRoot {
+func dolphinRootForRemote(remote RcloneRemoteConfig, commonExcludes, excludes, conflicts, pending []string) DolphinRoot {
 	remoteName := GetRootRemote(remote.RemotePath)
 	rcloneConfig := GetRcloneConfigPath(remote.LocalPath)
 	root := DolphinRoot{
-		Path:         remote.LocalPath,
-		Excludes:     excludes,
-		Conflicts:    conflicts,
-		Pending:      pending,
-		SnapshotPath: DolphinSnapshotPath(remote.LocalPath),
-		Remote:       remoteName,
-		RemoteRoot:   remote.RemotePath,
-		Backend:      RcloneBackendType(rcloneConfig, remoteName),
-		WebURL:       remote.URL,
-		RcloneConfig: rcloneConfig,
+		Path:             remote.LocalPath,
+		ConfigIndex:      remote.ConfigIndex,
+		ConfigLocalPath:  remote.ConfigLocalPath,
+		ConfigRemotePath: remote.ConfigRemotePath,
+		Excludes:         excludes,
+		CommonExcludes:   slices.Clone(commonExcludes),
+		Conflicts:        conflicts,
+		Pending:          pending,
+		SnapshotPath:     DolphinSnapshotPath(remote.LocalPath),
+		Remote:           remoteName,
+		RemoteRoot:       remote.RemotePath,
+		Backend:          RcloneBackendType(rcloneConfig, remoteName),
+		WebURL:           remote.URL,
+		RcloneConfig:     rcloneConfig,
 	}
 	if remote.FileHistory.Enabled {
 		store := history.NewStore(remote.LocalPath, remote.FileHistory.Directory)

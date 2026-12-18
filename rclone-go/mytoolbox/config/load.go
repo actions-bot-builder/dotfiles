@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -318,8 +319,15 @@ func Load(path string) (*AppConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config file not found at %s: %w", path, err)
 	}
+	resolvedPath, absErr := filepath.Abs(path)
+	if absErr == nil {
+		if realPath, evalErr := filepath.EvalSymlinks(resolvedPath); evalErr == nil {
+			resolvedPath = realPath
+		}
+	}
 
 	cfg := DefaultConfig()
+	cfg.ConfigPath = resolvedPath
 
 	// Seed parsing struct with defaults so yaml.v3 only overwrites present fields.
 	parsed := yamlConfig{
@@ -400,11 +408,17 @@ func loadRcloneWatcher(cfg *rcloneconfig.RcloneWatcherConfig, rw yamlRcloneWatch
 
 	for i := range rw.Remotes {
 		remote := &rw.Remotes[i]
+		configLocalPath := remote.Path
+		configRemotePath := remote.Remote
 		remote.applyHostOverrides(hostname)
 		if remote.Path == "" {
 			continue
 		}
-		cfg.Remotes = append(cfg.Remotes, rcloneRemoteFromYAML(*remote))
+		loaded := rcloneRemoteFromYAML(*remote)
+		loaded.ConfigIndex = i
+		loaded.ConfigLocalPath = configLocalPath
+		loaded.ConfigRemotePath = configRemotePath
+		cfg.Remotes = append(cfg.Remotes, loaded)
 	}
 }
 

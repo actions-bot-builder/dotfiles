@@ -66,7 +66,8 @@ RootsConfig load(const QString &path) {
   }
 
   QJsonParseError parseError;
-  const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
+  const QJsonDocument doc =
+      QJsonDocument::fromJson(file.readAll(), &parseError);
   file.close();
   if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
     return config;
@@ -74,6 +75,8 @@ RootsConfig load(const QString &path) {
 
   config.parsed = true;
   const QJsonObject rootDoc = doc.object();
+  config.configPath =
+      cleanPath(rootDoc.value(QStringLiteral("config_path")).toString());
   config.pendingStatePath =
       cleanPath(rootDoc.value(QStringLiteral("pending_state_path")).toString());
   config.linksDir =
@@ -88,17 +91,27 @@ RootsConfig load(const QString &path) {
     if (root.path.isEmpty()) {
       continue;
     }
-    root.canonicalPath = OverlayMatcher::canonicalPathNoTrailingSlash(root.path);
+    root.canonicalPath =
+        OverlayMatcher::canonicalPathNoTrailingSlash(root.path);
+    root.configIndex = obj.value(QStringLiteral("config_index")).toInt(-1);
+    root.configLocalPath =
+        obj.value(QStringLiteral("config_local_path")).toString();
+    root.configRemotePath =
+        obj.value(QStringLiteral("config_remote_path")).toString();
     root.patterns = OverlayMatcher::compileExcludePatterns(
         stringList(obj.value(QStringLiteral("excludes"))));
-    const QStringList conflicts = stringList(obj.value(QStringLiteral("conflicts")));
+    root.commonPatterns = OverlayMatcher::compileExcludePatterns(
+        stringList(obj.value(QStringLiteral("common_excludes"))));
+    const QStringList conflicts =
+        stringList(obj.value(QStringLiteral("conflicts")));
     root.conflicts = QSet<QString>(conflicts.begin(), conflicts.end());
     root.pendingPaths = relativePathSet(obj.value(QStringLiteral("pending")));
     root.snapshotPath =
         cleanPath(obj.value(QStringLiteral("snapshot_path")).toString());
 
     root.remote = obj.value(QStringLiteral("remote")).toString().trimmed();
-    root.remoteRoot = obj.value(QStringLiteral("remote_root")).toString().trimmed();
+    root.remoteRoot =
+        obj.value(QStringLiteral("remote_root")).toString().trimmed();
     root.backend = obj.value(QStringLiteral("backend")).toString().trimmed();
     root.webUrl = obj.value(QStringLiteral("web_url")).toString().trimmed();
     root.rcloneConfig =
@@ -111,9 +124,12 @@ RootsConfig load(const QString &path) {
 
     const QJsonObject history = obj.value(QStringLiteral("history")).toObject();
     root.historyEnabled = history.value(QStringLiteral("enabled")).toBool();
-    root.historyDir = cleanPath(history.value(QStringLiteral("dir")).toString());
-    root.historyRetentionNs = history.value(QStringLiteral("retention_ns")).toInteger();
-    root.historyTimestampUnit = history.value(QStringLiteral("timestamp_unit")).toString();
+    root.historyDir =
+        cleanPath(history.value(QStringLiteral("dir")).toString());
+    root.historyRetentionNs =
+        history.value(QStringLiteral("retention_ns")).toInteger();
+    root.historyTimestampUnit =
+        history.value(QStringLiteral("timestamp_unit")).toString();
     if (root.historyEnabled &&
         (!validHistoryDirectory(root.historyDir) ||
          root.historyTimestampUnit != QStringLiteral("nanoseconds") ||

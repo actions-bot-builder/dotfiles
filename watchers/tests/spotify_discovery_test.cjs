@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 
 const source = readFileSync(join(__dirname, "..", "spotify", "CustomApps", "watchers-discovery", "index.js"), "utf8");
 
-function createDiscovery(search) {
+function createDiscovery(search, { clickTab = "Discography" } = {}) {
   const states = [];
   const effects = [];
   const timers = new Set();
@@ -68,10 +68,17 @@ function createDiscovery(search) {
     return walk(tree);
   }
   update();
-  find(node => node.props?.className === "wd-tab" && node.children.includes("Discography")).props.onClick();
-  update();
+  if (clickTab) {
+    find(node => node.props?.className === "wd-tab" && node.children.includes(clickTab)).props.onClick();
+    update();
+  }
   return { update, find, timers };
 }
+
+test("the followed releases view defaults to a 30-day window", () => {
+  const { find } = createDiscovery(() => Promise.resolve([]), { clickTab: null });
+  assert.equal(find(node => node.type === "select").props.value, 30);
+});
 
 test("submitting an artist query discards late suggestions, including for an empty result", async () => {
   let completeSuggestion;

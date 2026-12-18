@@ -18,10 +18,16 @@ KDE Plasma 6 / Dolphin plugin that shows sync status for files managed by [omnit
 
 ## Share links
 
-Right-clicking a tracked file or folder (inside a sync root and not matched by
-an exclude pattern) offers **Share `<remote>` link** when that remote's backend
-implements `rclone link`. The action is hidden for backends without public-link
-support, so it never appears as an action that only fails when clicked.
+Right-clicking a tracked file or folder offers **Share `<remote>` link** when
+that remote's backend implements `rclone link`. The action is hidden for
+backends without public-link support, so it never appears as an action that
+only fails when clicked. For one or more selected paths, **Ignore selected**
+adds file exclusions or recursive folder exclusions to that remote's
+`rclone_watcher.remotes[].args` in the same `config.yaml` MyToolbox loaded.
+**Unignore selected** removes matching direct per-remote rules. It does not
+remove common or broader matching exclusions. The YAML is edited in place while
+preserving unrelated comments and formatting; restart MyToolbox for changes to
+take effect.
 
 The share dialog accepts an optional expiry, runs
 `rclone link [--expire <duration>] <remote>:<path>`, copies the returned URL to
@@ -120,11 +126,16 @@ This plugin is a generic companion to omnitray-rclone-plugin. The consuming host
 The host app writes `~/.cache/omnitray-rclone-plugin/dolphin_roots.json`:
 ```json
 {
+  "config_path": "/home/testuser/dotfiles-sync/config.yaml",
   "links_dir": "/home/testuser/sync-root/shared-config/rclone-links",
   "roots": [
     {
       "path": "/home/testuser/sync-root",
+      "config_index": 0,
+      "config_local_path": "~/SyncRoot",
+      "config_remote_path": "remote:sync/",
       "excludes": ["*.blend1", ".git/**", "node_modules/**", ".dropbox", "*.bak"],
+      "common_excludes": ["*.blend1", ".git/**"],
       "conflicts": ["path/to/conflicting-file.txt"],
       "places_badge": "tracked",
       "remote": "dropbox",
@@ -138,9 +149,15 @@ The host app writes `~/.cache/omnitray-rclone-plugin/dolphin_roots.json`:
 }
 ```
 
-`links_dir` and the `remote*`/`link` fields are optional. Without `links_dir`
-the share action stays hidden; without a `link` object the root is ignored by
-the share action. Each recorded link is `<links_dir>/<sha256>.json`:
+`config_path`, `links_dir`, and the `remote*`/`link` fields are optional.
+`config_path` is the exact config loaded by MyToolbox; `config_index` and the
+unoverridden `config_local_path`/`config_remote_path` identify and verify the
+corresponding entry in `rclone_watcher.remotes`. Older/other hosts may omit
+`config_path`, in which case the plugin checks `DOTFILES_SYNC_REPO/config.yaml`
+and then `$XDG_CONFIG_HOME/mytoolbox/config.yaml`. Without a writable config,
+ignore actions stay hidden. Without `links_dir` the share action stays hidden;
+without a `link` object the root is ignored by the share action. Each recorded
+link is `<links_dir>/<sha256>.json`:
 ```json
 {
   "remote": "dropbox",

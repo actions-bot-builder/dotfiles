@@ -49,6 +49,78 @@ func TestLoadDoesNotValidateWatchlistSettings(t *testing.T) {
 	}
 }
 
+func TestLoadRecordsResolvedConfigPathAndRemoteIndexes(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "settings.yaml")
+	contents := "version: 1\n" +
+		"app:\n  status_dir: /tmp/mytoolbox-test-status\n" +
+		"rclone_watcher:\n  remotes:\n" +
+		"    - path: /tmp/first\n      remote: first:sync/\n" +
+		"    - path: /tmp/second\n      remote: second:sync/\n"
+	if err := os.WriteFile(configPath, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(configPath)
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	resolved, err := filepath.EvalSymlinks(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConfigPath != resolved {
+		t.Fatalf("ConfigPath = %q, want resolved path %q", cfg.ConfigPath, resolved)
+	}
+	if len(cfg.RcloneWatcher.Remotes) != 2 {
+		t.Fatalf("expected two loaded remotes, got %d", len(cfg.RcloneWatcher.Remotes))
+	}
+	for index, remote := range cfg.RcloneWatcher.Remotes {
+		if remote.ConfigIndex != index {
+			t.Errorf("remote %d ConfigIndex = %d", index, remote.ConfigIndex)
+		}
+		if remote.ConfigLocalPath != []string{"/tmp/first", "/tmp/second"}[index] {
+			t.Errorf("remote %d ConfigLocalPath = %q", index, remote.ConfigLocalPath)
+		}
+		if remote.ConfigRemotePath != []string{"first:sync/", "second:sync/"}[index] {
+			t.Errorf("remote %d ConfigRemotePath = %q", index, remote.ConfigRemotePath)
+		}
+	}
+
+	rcloneCfg, err := InitRcloneConfig(cfg)
+	if err != nil {
+		t.Fatalf("InitRcloneConfig() failed: %v", err)
+	}
+	if rcloneCfg.ConfigPath != cfg.ConfigPath {
+		t.Fatalf("export config path = %q, want %q", rcloneCfg.ConfigPath, cfg.ConfigPath)
+	}
+}
+
+func TestRemoteConfigIdentityPreservesUnoverriddenHostValues(t *testing.T) {
+	hostname, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := yamlRemote{
+		Path:   "~/OneDrive",
+		Remote: "onedrive:",
+		HostOverrides: map[string]*yamlRemoteOverride{
+			hostname: {Path: "/mount/data/OneDrive", Remote: "onedrive:Documents/"},
+		},
+	}
+	watcherConfig := rcloneconfig.DefaultRcloneWatcherConfig()
+	loadRcloneWatcher(&watcherConfig, yamlRcloneWatcherConfig{Remotes: []yamlRemote{remote}}, hostname)
+	if len(watcherConfig.Remotes) != 1 {
+		t.Fatalf("expected one host-specific remote, got %d", len(watcherConfig.Remotes))
+	}
+	loaded := watcherConfig.Remotes[0]
+	if loaded.LocalPath != "/mount/data/OneDrive" || loaded.RemotePath != "onedrive:Documents/" {
+		t.Fatalf("host overrides were not applied: %+v", loaded)
+	}
+	if loaded.ConfigLocalPath != "~/OneDrive" || loaded.ConfigRemotePath != "onedrive:" {
+		t.Fatalf("original config identity was lost: %+v", loaded)
+	}
+}
+
 func TestValidateRejectsDuplicateRemotePaths(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.RcloneWatcher.Remotes = []rcloneconfig.RcloneRemoteConfig{

@@ -44,6 +44,10 @@ namespace RcloneLinks {
  */
 RcloneLinkTarget trackedTarget(const RootsConfig &config,
                                const QString &localPath);
+RcloneLinkTarget resolvedTarget(const RootsConfig &config,
+                                const QString &localPath);
+bool isExcluded(const SyncRoot &root, const RcloneLinkTarget &target,
+                const QString &localPath);
 
 QString entryId(const QString &remoteTarget);
 QString entryPath(const QString &linksDir, const QString &id);

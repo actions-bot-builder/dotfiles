@@ -2068,9 +2068,9 @@ rclone-go/Makefile	80	Make configuration
 rclone-go/README.md	134	OmniTray Go Workspace
 rclone-go/docs/ARCHITECTURE.md	32	Architecture
 rclone-go/docs/PLUGIN_GUIDE.md	29	Plugin Guide
-rclone-go/dolphin-omnitray-rclone-plugin/CMakeLists.txt	163	CMake configuration
+rclone-go/dolphin-omnitray-rclone-plugin/CMakeLists.txt	165	CMake configuration
 rclone-go/dolphin-omnitray-rclone-plugin/Makefile	129	Make configuration
-rclone-go/dolphin-omnitray-rclone-plugin/README.md	173	dolphin-omnitray-rclone-plugin
+rclone-go/dolphin-omnitray-rclone-plugin/README.md	190	dolphin-omnitray-rclone-plugin
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-conflict.svg	8
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-excluded.svg	6
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-media.svg	6
@@ -2081,26 +2081,28 @@ rclone-go/dolphin-omnitray-rclone-plugin/overlayiconomnitrayrcloneplugin.cpp	484
 rclone-go/dolphin-omnitray-rclone-plugin/overlayiconomnitrayrcloneplugin.h	62	@brief Dolphin overlay icon plugin for omnitray-rclone-plugin and mpv-browser / mymedia.
 rclone-go/dolphin-omnitray-rclone-plugin/overlayiconomnitrayrcloneplugin.json	6
 rclone-go/dolphin-omnitray-rclone-plugin/overlaymatcher.cpp	430	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/overlaymatcher.h	121	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/overlaymatcher.h	125	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/placesicons.cpp	283	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/placesicons.h	33	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/placesicons.qrc	5
 rclone-go/dolphin-omnitray-rclone-plugin/rclonehistory.cpp	95	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/rclonehistory.h	24	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.cpp	190	"@brief Dolphin context-menu entry that shares tracked files through ""rclone link"" and manages links recorded in the dotfiles-sync checkout."
-rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.h	41	"@brief Dolphin context-menu entry that shares tracked files through ""rclone link"" and manages links recorded in the dotfiles-sync checkout."
+rclone-go/dolphin-omnitray-rclone-plugin/rcloneignore.cpp	556	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/rcloneignore.h	30	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.cpp	338	"@brief Dolphin context-menu entry that shares tracked files through ""rclone link"" and manages links recorded in the dotfiles-sync checkout."
+rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.h	45	"@brief Dolphin context-menu entry that shares tracked files through ""rclone link"" and manages links recorded in the dotfiles-sync checkout."
 rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.json	12
-rclone-go/dolphin-omnitray-rclone-plugin/rclonelinks.cpp	230	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/rclonelinks.h	77	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/rclonelinks.cpp	244	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/rclonelinks.h	81	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/recoverhistorydialog.cpp	119	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/recoverhistorydialog.h	46	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/rootsconfig.cpp	130	@brief The sync roots and link metadata published by the host app. Both Dolphin plugins read the same dolphin_roots.json, so one loader owns its shape: the …
-rclone-go/dolphin-omnitray-rclone-plugin/rootsconfig.h	35	@brief The sync roots and link metadata published by the host app. Both Dolphin plugins read the same dolphin_roots.json, so one loader owns its shape: the …
+rclone-go/dolphin-omnitray-rclone-plugin/rootsconfig.cpp	146	@brief The sync roots and link metadata published by the host app. Both Dolphin plugins read the same dolphin_roots.json, so one loader owns its shape: the …
+rclone-go/dolphin-omnitray-rclone-plugin/rootsconfig.h	36	@brief The sync roots and link metadata published by the host app. Both Dolphin plugins read the same dolphin_roots.json, so one loader owns its shape: the …
 rclone-go/dolphin-omnitray-rclone-plugin/sharelinkdialog.cpp	205	"@brief Creates an rclone public link for one tracked file or folder. The dialog mirrors ""rclone link"": optional expiry, the resulting URL in a read-only field …"
 rclone-go/dolphin-omnitray-rclone-plugin/sharelinkdialog.h	58	"@brief Creates an rclone public link for one tracked file or folder. The dialog mirrors ""rclone link"": optional expiry, the resulting URL in a read-only field …"
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlaymatcher.cpp	881	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlayplugin.cpp	485	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/tests/test_rclonelinks.cpp	738	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/tests/test_rclonelinks.cpp	914	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/go.work.sum	930
 rclone-go/mytoolbox/.golangci.yml	27
 rclone-go/mytoolbox/Makefile	94	Make configuration
@@ -2112,11 +2114,11 @@ rclone-go/mytoolbox/backup/plugin_test.go	325	types: syncBuffer
 rclone-go/mytoolbox/backup/watcher.go	106
 rclone-go/mytoolbox/boottime_linux.go	13	funcs: bootTime
 rclone-go/mytoolbox/boottime_other.go	10	funcs: bootTime
-rclone-go/mytoolbox/config/config.go	349	types: BackupStrategy, UpdateSource, UpdatePolicy, UpdatesConfig, UpdateItem (+11 more)
-rclone-go/mytoolbox/config/config_test.go	1207	funcs: TestDefaultConfigPathUsesOnlyAnExplicitSyncRepository, TestLoadDoesNotValidateWatchlistSettings, TestValidateRejectsDuplicateRemotePaths …
+rclone-go/mytoolbox/config/config.go	356	types: BackupStrategy, UpdateSource, UpdatePolicy, UpdatesConfig, UpdateItem (+11 more)
+rclone-go/mytoolbox/config/config_test.go	1279	funcs: TestDefaultConfigPathUsesOnlyAnExplicitSyncRepository, TestLoadDoesNotValidateWatchlistSettings, TestLoadRecordsResolvedConfigPathAndRemoteIndexes …
 rclone-go/mytoolbox/config/doc.go	2	Package config loads and validates the YAML application configuration for mytoolbox.
-rclone-go/mytoolbox/config/load.go	555	types: yamlConfig, yamlUpdatesConfig, yamlUpdateItem, yamlBackupConfig, yamlBackupJob (+10 more)
-rclone-go/mytoolbox/config/rclone.go	81	funcs: rcloneRemoteFromYAML, InitRcloneConfig
+rclone-go/mytoolbox/config/load.go	569	types: yamlConfig, yamlUpdatesConfig, yamlUpdateItem, yamlBackupConfig, yamlBackupJob (+10 more)
+rclone-go/mytoolbox/config/rclone.go	82	funcs: rcloneRemoteFromYAML, InitRcloneConfig
 rclone-go/mytoolbox/config/telegram_filter.go	110	funcs: NormalizeTelegramChannel
 rclone-go/mytoolbox/config/telegram_filter_test.go	162	funcs: TestLoadParsesTelegramFilterConfig, TestValidateRejectsInvalidTelegramFilterConfig, TestNormalizeTelegramChannel
 rclone-go/mytoolbox/config/validate.go	313	funcs: ValidateQuickActionCommand, firstQuickActionToken, isShellEnvAssignment, isShellBuiltin
@@ -2227,10 +2229,10 @@ rclone-go/omnitray-plugin-api/pluginapi.go	229	types: MenuAction, MenuActionType
 rclone-go/omnitray-plugin-api/pluginapi_test.go	87	types: stubPlugin
 rclone-go/omnitray-rclone-plugin/.golangci.yml	27
 rclone-go/omnitray-rclone-plugin/Makefile	63	Make configuration
-rclone-go/omnitray-rclone-plugin/config/config.go	137	types: AppConfig, IconConfig, RcloneWatcherConfig, RemoteOverrides, RcloneRemoteConfig (+1 more)
-rclone-go/omnitray-rclone-plugin/config/config_test.go	337	funcs: TestDefaultDirs, TestRemoteMarkerPath, TestGetPathID, TestGetRcloneConfigPath, TestGetRcloneConfigPathResolvesSymlink (+10 more)
+rclone-go/omnitray-rclone-plugin/config/config.go	145	types: AppConfig, IconConfig, RcloneWatcherConfig, RemoteOverrides, RcloneRemoteConfig (+1 more)
+rclone-go/omnitray-rclone-plugin/config/config_test.go	360	funcs: TestDefaultDirs, TestRemoteMarkerPath, TestGetPathID, TestGetRcloneConfigPath, TestGetRcloneConfigPathResolvesSymlink (+11 more)
 rclone-go/omnitray-rclone-plugin/config/doc.go	2	Package config provides rclone plugin configuration types, validation, and path utilities.
-rclone-go/omnitray-rclone-plugin/config/dolphin.go	232	types: PlacesBadge, DolphinRoot, HistoryCapabilities, DolphinRoots
+rclone-go/omnitray-rclone-plugin/config/dolphin.go	242	types: PlacesBadge, DolphinRoot, HistoryCapabilities, DolphinRoots
 rclone-go/omnitray-rclone-plugin/config/links.go	80	types: LinkCapabilities
 rclone-go/omnitray-rclone-plugin/config/links_test.go	187	funcs: TestLinksDir, TestLinkCapabilitiesForBackend, TestRcloneBackendType, TestBuildDolphinRootsExportsShareMetadata …
 rclone-go/omnitray-rclone-plugin/config/paths.go	166	funcs: DefaultLogDir, DefaultShmPath, XDGCacheDir, XDGConfigDir, XDGDataDir (+11 more)
@@ -2280,7 +2282,7 @@ rclone-go/omnitray-rclone-plugin/watcher/deps.go	55	types: Commander, ExecutionO
 rclone-go/omnitray-rclone-plugin/watcher/diskstate.go	72	types: DiskSyncState, RemoteDiskState
 rclone-go/omnitray-rclone-plugin/watcher/doc.go	2	Package watcher orchestrates rclone bisync across configured remotes.
 rclone-go/omnitray-rclone-plugin/watcher/dolphin_export.go	46	funcs: placesBadge
-rclone-go/omnitray-rclone-plugin/watcher/dolphin_export_test.go	266	funcs: TestExportDolphinRootsUsesWatcherState, TestSetPausedUpdatesOnlyTheRemoteBadge, TestPlacesBadgeKeepsPreviousIconDuringTransientStates …
+rclone-go/omnitray-rclone-plugin/watcher/dolphin_export_test.go	270	funcs: TestExportDolphinRootsUsesWatcherState, TestSetPausedUpdatesOnlyTheRemoteBadge, TestPlacesBadgeKeepsPreviousIconDuringTransientStates …
 rclone-go/omnitray-rclone-plugin/watcher/dolphin_pending_state.go	137	types: dolphinPendingRoot, dolphinPendingState
 rclone-go/omnitray-rclone-plugin/watcher/dolphin_snapshot.go	194	funcs: isHistoryTreePath, snapshotChangeTimeMillis
 rclone-go/omnitray-rclone-plugin/watcher/exec.go	25	funcs: processIsAlive
@@ -2661,27 +2663,28 @@ watchers/chrome-media-extension/background.js	1323
 watchers/chrome-media-extension/content.js	637
 watchers/chrome-media-extension/content_main.js	96	Runs in the page's MAIN world to mirror navigator.mediaSession metadata and expose site-registered nexttrack/previoustrack handlers to the isolated script.
 watchers/chrome-media-extension/content_relay.js	50	The page-world tracker can observe offscreen audio elements. Keep access to Chrome's extension API in the isolated world and relay only player reports.
+watchers/chrome-media-extension/icons/icon.svg	7	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchers/chrome-media-extension/keyjump-bootstrap.js	80
 watchers/chrome-media-extension/keyjump-content.css	59
 watchers/chrome-media-extension/keyjump-content.js	618
-watchers/chrome-media-extension/manifest.json	72
+watchers/chrome-media-extension/manifest.json	76
 watchers/chrome-media-extension/music_relay.js	55
 watchers/chrome-media-extension/popup.html	457
 watchers/chrome-media-extension/popup.js	354
-watchers/chrome-media-extension/spotify-downloader.svg	7	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
+watchers/chrome-media-extension/spotify-downloader.svg	9	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchers/chrome-media-extension/spotify_download.js	213
 watchers/chrome-media-extension/spotify_download_capture.js	34	Runs at document_start on spotidown.app / ost-songs.app. Captures the #download= / #track= fragment before the page can strip it, so a URL launched from the …
 watchers/io-accounting-setup.sh	108	defines: user_accounting_active
 watchers/scripts/bundle_userscripts.py	39	Package the public userscripts served by the Watchers daemon.
 watchers/spotify/CustomApps/watchers-discovery/icon-active.svg	8	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchers/spotify/CustomApps/watchers-discovery/icon.svg	8	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
-watchers/spotify/CustomApps/watchers-discovery/index.js	537
+watchers/spotify/CustomApps/watchers-discovery/index.js	545
 watchers/spotify/CustomApps/watchers-discovery/manifest.json	9
-watchers/spotify/CustomApps/watchers-discovery/src/api.js	611
+watchers/spotify/CustomApps/watchers-discovery/src/api.js	753
 watchers/spotify/CustomApps/watchers-discovery/src/watchers-music.js	167	Shared Watchers music client. This file is the single source of truth for the Watchers music protocol used by the Spotify extension, the Watchers Discovery …
 watchers/spotify/CustomApps/watchers-discovery/style.css	538
-watchers/spotify/Extensions/watchers-sync.js	2693	NAME: Watchers Music History AUTHOR: CommonUI contributors DESCRIPTION: Back up Spotify listening history to the local Watchers database and compact Spotify …
-watchers/spotify/README.md	172	Watchers Spotify integration
+watchers/spotify/Extensions/watchers-sync.js	2843	NAME: Watchers Music History AUTHOR: CommonUI contributors DESCRIPTION: Back up Spotify listening history to the local Watchers database and compact Spotify …
+watchers/spotify/README.md	176	Watchers Spotify integration
 watchers/spotify/build-libs.sh	99
 watchers/spotify/install.sh	33	defines: link_source
 watchers/spotify/manage.sh	572	defines: note, ok, warn, bad, die (+35 more)
@@ -2739,8 +2742,8 @@ watchers/tests/keyjump_content_test.cjs	213
 watchers/tests/keyjump_popup_test.cjs	140
 watchers/tests/media_background_test.cjs	229
 watchers/tests/media_extension_test.cjs	134
-watchers/tests/spotify_api_test.cjs	397
-watchers/tests/spotify_discovery_test.cjs	119
+watchers/tests/spotify_api_test.cjs	441
+watchers/tests/spotify_discovery_test.cjs	126
 watchers/tests/spotify_install_test.cjs	116
 watchers/tests/spotify_libs_test.cjs	63
 watchers/tests/spotify_sync_test.cjs	763

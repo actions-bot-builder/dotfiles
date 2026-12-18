@@ -1,30 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "rclonelinkactionplugin.h"
 
-#include "sharelinkdialog.h"
 #include "rclonehistory.h"
+#include "rcloneignore.h"
 #include "recoverhistorydialog.h"
+#include "sharelinkdialog.h"
 
 #include <KPluginFactory>
 
+#include <KFileItemListProperties>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
-#include <QFileInfo>
-#include <KFileItemListProperties>
+#include <QMap>
 #include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
 
-K_PLUGIN_CLASS_WITH_JSON(RcloneLinkActionPlugin,
-                         "rclonelinkactionplugin.json")
+K_PLUGIN_CLASS_WITH_JSON(RcloneLinkActionPlugin, "rclonelinkactionplugin.json")
 
 RcloneLinkActionPlugin::RcloneLinkActionPlugin(QObject *parent,
                                                const QVariantList &args)
@@ -43,13 +45,13 @@ QList<QAction *>
 RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
                                 QWidget *parentWidget) {
   const QList<QUrl> urls = fileItemInfos.urlList();
-  if (urls.size() != 1 || !urls.first().isLocalFile()) {
+  if (urls.isEmpty()) {
     return {};
   }
-
-  const QString localPath = urls.first().toLocalFile();
-  if (localPath.isEmpty()) {
-    return {};
+  for (const QUrl &url : urls) {
+    if (!url.isLocalFile() || url.toLocalFile().isEmpty()) {
+      return {};
+    }
   }
 
   const RootsConfig config = SyncRoots::load(rootsConfigPath());
@@ -57,18 +59,143 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
     return {};
   }
 
-  const RcloneLinkTarget target = RcloneLinks::trackedTarget(config, localPath);
-  if (!target.isValid()) {
-    return {};
+  QList<QAction *> result;
+  const QString editConfigPath = RcloneIgnore::configPath(config);
+  QMap<int, RcloneExcludeEdit> ignoreByRemote;
+  QMap<int, RcloneExcludeEdit> unignoreByRemote;
+  QSet<QString> selectedPaths;
+  bool allSelectionsResolvable = RcloneIgnore::canEdit(editConfigPath);
+  for (const QUrl &url : urls) {
+    const QString localPath = url.toLocalFile();
+    const QString normalizedPath =
+        OverlayMatcher::normalizePathNoTrailingSlash(localPath);
+    if (selectedPaths.contains(normalizedPath)) {
+      continue;
+    }
+    selectedPaths.insert(normalizedPath);
+
+    const RcloneLinkTarget target =
+        RcloneLinks::resolvedTarget(config, localPath);
+    if (!target.isValid()) {
+      allSelectionsResolvable = false;
+      break;
+    }
+    const SyncRoot &root = config.roots.at(target.rootIndex);
+    const QString relativePath = QDir::cleanPath(target.relativePath);
+    if (root.configIndex < 0 || relativePath.isEmpty() ||
+        (root.historyEnabled &&
+         RcloneHistory::isInternalPath(relativePath, root.historyDir))) {
+      allSelectionsResolvable = false;
+      break;
+    }
+
+    const QFileInfo selectedFile(localPath);
+    const bool isDirectory = selectedFile.isDir() && !selectedFile.isSymLink();
+    const QString pattern =
+        relativePath + (isDirectory ? QStringLiteral("/**") : QString());
+    const bool directRule = RcloneIgnore::hasRemoteExclude(
+        editConfigPath, root.configIndex, root.configLocalPath,
+        root.configRemotePath, pattern);
+    // The host exports roots at startup and does not reload config in place.
+    // Consult the live YAML rule too so a just-added exclusion immediately
+    // offers Unignore even before MyToolbox is restarted.
+    const bool excluded =
+        RcloneLinks::isExcluded(root, target, localPath) || directRule;
+
+    bool excludedAfterRemoval = false;
+    if (directRule) {
+      const ExcludePattern removable =
+          OverlayMatcher::compileExcludePattern(pattern);
+      const QString fileName = QFileInfo(localPath).fileName();
+      for (const ExcludePattern &common : root.commonPatterns) {
+        if (OverlayMatcher::matchesExclude(target.relativePath, fileName,
+                                           common)) {
+          excludedAfterRemoval = true;
+          break;
+        }
+      }
+      if (!excludedAfterRemoval) {
+        for (const ExcludePattern &other : root.patterns) {
+          if (other.type == removable.type && other.name == removable.name) {
+            continue;
+          }
+          if (OverlayMatcher::matchesExclude(target.relativePath, fileName,
+                                             other)) {
+            excludedAfterRemoval = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (directRule && excluded && !excludedAfterRemoval) {
+      RcloneExcludeEdit &edit = unignoreByRemote[root.configIndex];
+      edit.configIndex = root.configIndex;
+      edit.configLocalPath = root.configLocalPath;
+      edit.configRemotePath = root.configRemotePath;
+      edit.patterns.append(pattern);
+    } else if (!excluded) {
+      RcloneExcludeEdit &edit = ignoreByRemote[root.configIndex];
+      edit.configIndex = root.configIndex;
+      edit.configLocalPath = root.configLocalPath;
+      edit.configRemotePath = root.configRemotePath;
+      edit.patterns.append(pattern);
+    }
   }
 
+  if (allSelectionsResolvable) {
+    QVector<RcloneExcludeEdit> ignoreEdits;
+    for (auto it = ignoreByRemote.cbegin(); it != ignoreByRemote.cend(); ++it) {
+      ignoreEdits.append(it.value());
+    }
+    QVector<RcloneExcludeEdit> unignoreEdits;
+    for (auto it = unignoreByRemote.cbegin(); it != unignoreByRemote.cend();
+         ++it) {
+      unignoreEdits.append(it.value());
+    }
+    if (!ignoreEdits.isEmpty()) {
+      auto *action =
+          new QAction(QStringLiteral("Ignore selected"), parentWidget);
+      action->setIcon(QIcon::fromTheme(QStringLiteral("view-hidden")));
+      action->setToolTip(
+          QStringLiteral("Add recursive folder or exact file exclusions for "
+                         "selected items that are not already excluded."));
+      connect(action, &QAction::triggered, this,
+              [this, editConfigPath, ignoreEdits, parentWidget]() {
+                updateExcludes(editConfigPath, ignoreEdits, true, parentWidget);
+              });
+      result.append(action);
+    }
+    if (!unignoreEdits.isEmpty()) {
+      auto *action =
+          new QAction(QStringLiteral("Unignore selected"), parentWidget);
+      action->setIcon(QIcon::fromTheme(QStringLiteral("view-visible")));
+      action->setToolTip(
+          QStringLiteral("Remove direct per-remote exclusions. Common or "
+                         "broader matching rules remain in effect."));
+      connect(action, &QAction::triggered, this,
+              [this, editConfigPath, unignoreEdits, parentWidget]() {
+                updateExcludes(editConfigPath, unignoreEdits, false,
+                               parentWidget);
+              });
+      result.append(action);
+    }
+  }
+
+  if (urls.size() != 1) {
+    return result;
+  }
+  const QString localPath = urls.first().toLocalFile();
+  const RcloneLinkTarget target = RcloneLinks::trackedTarget(config, localPath);
+  if (!target.isValid()) {
+    return result;
+  }
   const SyncRoot &root = config.roots.at(target.rootIndex);
   const QString relativePath = QDir::cleanPath(target.relativePath);
   if (root.historyEnabled &&
       RcloneHistory::isInternalPath(relativePath, root.historyDir)) {
-    return {};
+    return result;
   }
-  QList<QAction *> result;
   if (root.linkSupported && config.hasLinks()) {
     RcloneLinkEntry entry;
     const QString id = RcloneLinks::entryId(
@@ -82,9 +209,9 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
       connect(action, &QAction::triggered, this,
               [this, localPath, config, root, target, parentWidget]() {
                 auto *dialog = new ShareLinkDialog(
-                    localPath, root.remote, root.remoteRoot, target.relativePath,
-                    root.rcloneConfig, root.backend, config.linksDir,
-                    root.expireSupported, parentWidget);
+                    localPath, root.remote, root.remoteRoot,
+                    target.relativePath, root.rcloneConfig, root.backend,
+                    config.linksDir, root.expireSupported, parentWidget);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->open();
               });
@@ -98,7 +225,8 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
     const auto versions = RcloneHistory::versions(
         root.path, target.relativePath, root.historyDir);
     if (!versions.isEmpty()) {
-      auto *action = new QAction(QStringLiteral("Recover from history…"), parentWidget);
+      auto *action =
+          new QAction(QStringLiteral("Recover from history…"), parentWidget);
       action->setIcon(QIcon::fromTheme(QStringLiteral("edit-undo")));
       connect(action, &QAction::triggered, this,
               [root, target, versions, parentWidget]() {
@@ -117,8 +245,8 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
 QAction *RcloneLinkActionPlugin::existingLinkAction(
     const RootsConfig &config, const SyncRoot &root,
     const RcloneLinkTarget &target, QWidget *parentWidget) const {
-  auto *action = new QAction(
-      QStringLiteral("Share %1 link").arg(root.remote), parentWidget);
+  auto *action = new QAction(QStringLiteral("Share %1 link").arg(root.remote),
+                             parentWidget);
   action->setIcon(QIcon::fromTheme(QStringLiteral("insert-link")));
 
   auto *menu = new QMenu(parentWidget);
@@ -128,9 +256,8 @@ QAction *RcloneLinkActionPlugin::existingLinkAction(
   RcloneLinks::readEntry(config.linksDir, id, &entry);
 
   auto *copyAction = menu->addAction(QStringLiteral("Copy link"));
-  connect(copyAction, &QAction::triggered, this, [entry]() {
-    QGuiApplication::clipboard()->setText(entry.url);
-  });
+  connect(copyAction, &QAction::triggered, this,
+          [entry]() { QGuiApplication::clipboard()->setText(entry.url); });
 
   if (root.unlinkSupported) {
     connect(menu->addAction(QStringLiteral("Unlink")), &QAction::triggered,
@@ -142,9 +269,8 @@ QAction *RcloneLinkActionPlugin::existingLinkAction(
         root.backend, root.webUrl, target.relativePath);
     if (!webUrl.isEmpty()) {
       connect(menu->addAction(QStringLiteral("Unlink in browser")),
-              &QAction::triggered, this, [webUrl]() {
-                QDesktopServices::openUrl(QUrl(webUrl));
-              });
+              &QAction::triggered, this,
+              [webUrl]() { QDesktopServices::openUrl(QUrl(webUrl)); });
     }
   }
 
@@ -183,8 +309,30 @@ void RcloneLinkActionPlugin::unlink(const RootsConfig &config,
     return;
   }
 
-  RcloneLinks::removeEntry(config.linksDir,
-                           RcloneLinks::entryId(remoteTarget));
+  RcloneLinks::removeEntry(config.linksDir, RcloneLinks::entryId(remoteTarget));
+}
+
+void RcloneLinkActionPlugin::updateExcludes(
+    const QString &configPath, const QVector<RcloneExcludeEdit> &edits,
+    bool add, QWidget *parentWidget) const {
+  QString error;
+  if (!RcloneIgnore::apply(configPath, edits, add, &error)) {
+    QMessageBox::warning(
+        parentWidget,
+        add ? QStringLiteral("Ignore failed")
+            : QStringLiteral("Unignore failed"),
+        error.isEmpty()
+            ? QStringLiteral("Could not update MyToolbox exclusions.")
+            : error);
+    return;
+  }
+
+  QMessageBox::information(
+      parentWidget,
+      add ? QStringLiteral("Ignore rules saved")
+          : QStringLiteral("Unignore rules saved"),
+      QStringLiteral("The MyToolbox config was updated. Restart MyToolbox for "
+                     "the change to take effect."));
 }
 
 #include "rclonelinkactionplugin.moc"

@@ -49,6 +49,7 @@ set(LINK_ACTION_PLUGIN rclonelinkactionplugin)
 add_library(${LINK_ACTION_PLUGIN} MODULE
     rclonelinkactionplugin.cpp
     rclonelinks.cpp
+    rcloneignore.cpp
     rootsconfig.cpp
     overlaymatcher.cpp
     sharelinkdialog.cpp
@@ -133,6 +134,7 @@ if(BUILD_TESTING)
       tests/test_rclonelinks.cpp
       rclonelinkactionplugin.cpp
       rclonelinks.cpp
+      rcloneignore.cpp
       rootsconfig.cpp
       overlaymatcher.cpp
       sharelinkdialog.cpp

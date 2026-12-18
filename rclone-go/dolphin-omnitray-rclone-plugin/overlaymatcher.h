@@ -47,8 +47,12 @@ struct SyncSnapshotEntry {
  */
 struct SyncRoot {
   QString path;
+  int configIndex = -1;
+  QString configLocalPath;
+  QString configRemotePath;
   QString canonicalPath;
   QVector<ExcludePattern> patterns;
+  QVector<ExcludePattern> commonPatterns;
   QSet<QString> conflicts;
   QString snapshotPath;
   QHash<QString, SyncSnapshotEntry> snapshotEntries;
@@ -98,11 +102,12 @@ RootResolution resolveRoot(const QString &localPath,
                            const QVector<SyncRoot> &roots);
 bool matchesExclude(const QString &relativePath, const QString &fileName,
                     const ExcludePattern &pattern);
-bool isMatchingMpvFolder(const QString &localPath, const QSet<QString> &mpvFolders);
+bool isMatchingMpvFolder(const QString &localPath,
+                         const QSet<QString> &mpvFolders);
 
 /**
- * @brief Resolve the overlay emblem name(s) for @p localPath given a set of roots
- *        and marked MPV media folders.
+ * @brief Resolve the overlay emblem name(s) for @p localPath given a set of
+ * roots and marked MPV media folders.
  */
 QStringList overlaysForLocalPath(const QString &localPath,
                                  const QVector<SyncRoot> &roots,
@@ -112,8 +117,7 @@ QStringList overlaysForLocalPath(const QString &localPath,
  * @brief Convenience overload: convert a @c file:// URL and delegate to
  *        overlaysForLocalPath().
  */
-QStringList overlaysForUrl(const QUrl &url,
-                           const QVector<SyncRoot> &roots,
+QStringList overlaysForUrl(const QUrl &url, const QVector<SyncRoot> &roots,
                            const QSet<QString> &mpvFolders = {});
 
 } // namespace OverlayMatcher

@@ -98,6 +98,9 @@ func (u UpdateItem) AppliesTo(hostname string) bool {
 }
 
 type AppConfig struct {
+	// ConfigPath is the resolved file MyToolbox loaded. Dolphin uses this exact
+	// path when editing rclone_watcher exclusions.
+	ConfigPath          string
 	App                 AppSettings
 	Icons               IconConfig
 	RcloneWatcher       rcloneconfig.RcloneWatcherConfig
@@ -340,9 +343,13 @@ func DotfilesSyncConfigPath() string {
 // Priority: 1) DOTFILES_SYNC_REPO env var, 2) ~/.config/mytoolbox/config.yaml
 func DefaultConfigPath() string {
 	if path := DotfilesSyncConfigPath(); path != "" {
-		// Check if the dotfiles-sync config exists and is readable
-		if _, err := os.Stat(path); err == nil {
-			return path
+		// Match the loader's behavior: use the synced config only if it can be
+		// opened as a regular file, otherwise use the local fallback.
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			if file, openErr := os.Open(path); openErr == nil {
+				_ = file.Close()
+				return path
+			}
 		}
 	}
 	return AppConfigPath("config.yaml")

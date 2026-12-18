@@ -8,23 +8,26 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLineEdit>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUrl>
 #include <QtTest>
 
 #include <KFileItem>
 #include <KFileItemListProperties>
 
+#include "../rclonehistory.h"
+#include "../rcloneignore.h"
 #include "../rclonelinkactionplugin.h"
 #include "../rclonelinks.h"
-#include "../rclonehistory.h"
 #include "../recoverhistorydialog.h"
 #include "../sharelinkdialog.h"
 
@@ -39,12 +42,13 @@ class TestRcloneLinks : public QObject {
     QCOMPARE(file.write(content), content.size());
   }
 
-  static QJsonObject
-  rootEntry(const QString &path, const QString &remote,
-            const QString &remoteRoot, const QString &backend,
-            const QString &webUrl, bool expireSupported, bool unlinkSupported) {
+  static QJsonObject rootEntry(const QString &path, const QString &remote,
+                               const QString &remoteRoot,
+                               const QString &backend, const QString &webUrl,
+                               bool expireSupported, bool unlinkSupported) {
     return QJsonObject{
         {QStringLiteral("path"), path},
+        {QStringLiteral("config_index"), 0},
         {QStringLiteral("excludes"),
          QJsonArray{QStringLiteral("*.tmp"), QStringLiteral(".git/**")}},
         {QStringLiteral("remote"), remote},
@@ -65,21 +69,24 @@ class TestRcloneLinks : public QObject {
         .filePath(QStringLiteral("omnitray-rclone-plugin/dolphin_roots.json"));
   }
 
-  static void writeRootsConfig(const QString &linksDir,
-                               const QJsonArray &roots) {
-    writeTextFile(
-        rootsConfigPath(),
-        QJsonDocument(QJsonObject{{QStringLiteral("links_dir"), linksDir},
-                                  {QStringLiteral("roots"), roots}})
-            .toJson(QJsonDocument::Indented));
+  static void writeRootsConfig(const QString &linksDir, const QJsonArray &roots,
+                               const QString &configPath = QString()) {
+    QJsonObject object{{QStringLiteral("links_dir"), linksDir},
+                       {QStringLiteral("roots"), roots}};
+    if (!configPath.isEmpty()) {
+      object.insert(QStringLiteral("config_path"), configPath);
+    }
+    writeTextFile(rootsConfigPath(),
+                  QJsonDocument(object).toJson(QJsonDocument::Indented));
   }
 
-  static QJsonObject historyCapability(const QString &directory =
-                                          QStringLiteral(".history")) {
-    return QJsonObject{{QStringLiteral("enabled"), true},
-                       {QStringLiteral("dir"), directory},
-                       {QStringLiteral("retention_ns"), qint64(604800000000000)},
-                       {QStringLiteral("timestamp_unit"), QStringLiteral("nanoseconds")}};
+  static QJsonObject
+  historyCapability(const QString &directory = QStringLiteral(".history")) {
+    return QJsonObject{
+        {QStringLiteral("enabled"), true},
+        {QStringLiteral("dir"), directory},
+        {QStringLiteral("retention_ns"), qint64(604800000000000)},
+        {QStringLiteral("timestamp_unit"), QStringLiteral("nanoseconds")}};
   }
 
   QList<QAction *> actionsFor(const QStringList &paths) {
@@ -97,16 +104,22 @@ class TestRcloneLinks : public QObject {
 
 private Q_SLOTS:
 
+  void initTestCase() { qunsetenv("DOTFILES_SYNC_REPO"); }
+
   void loadsRootsConfigIncludingUnsupportedRoots() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
     const QString configPath = dir.filePath(QStringLiteral("roots.json"));
-    const QJsonObject supported = rootEntry(
+    QJsonObject supported = rootEntry(
         dir.filePath(QStringLiteral("sync")) + QStringLiteral("/"),
         QStringLiteral("dropbox"), QStringLiteral("dropbox:sync/"),
         QStringLiteral("dropbox"),
         QStringLiteral("https://www.dropbox.com/home/sync/"), true, false);
+    supported.insert(QStringLiteral("config_local_path"),
+                     QStringLiteral("~/SyncRoot"));
+    supported.insert(QStringLiteral("config_remote_path"),
+                     QStringLiteral("dropbox:sync/"));
     const QJsonObject unsupported{
         {QStringLiteral("path"), dir.filePath(QStringLiteral("local"))},
         {QStringLiteral("remote"), QStringLiteral("local")},
@@ -114,22 +127,27 @@ private Q_SLOTS:
         {QStringLiteral("link"),
          QJsonObject{{QStringLiteral("supported"), false}}},
     };
-    writeTextFile(configPath,
-                  QJsonDocument(QJsonObject{
-                                    {QStringLiteral("links_dir"),
-                                     dir.filePath(QStringLiteral("links"))},
-                                    {QStringLiteral("roots"),
-                                     QJsonArray{supported, unsupported}}})
-                      .toJson());
+    writeTextFile(
+        configPath,
+        QJsonDocument(QJsonObject{{QStringLiteral("config_path"),
+                                   dir.filePath(QStringLiteral("config.yaml"))},
+                                  {QStringLiteral("links_dir"),
+                                   dir.filePath(QStringLiteral("links"))},
+                                  {QStringLiteral("roots"),
+                                   QJsonArray{supported, unsupported}}})
+            .toJson());
 
-    const RootsConfig config =
-        SyncRoots::load(configPath);
+    const RootsConfig config = SyncRoots::load(configPath);
     QVERIFY(config.isUsable());
+    QCOMPARE(config.configPath, dir.filePath(QStringLiteral("config.yaml")));
     QCOMPARE(config.linksDir, dir.filePath(QStringLiteral("links")));
     QCOMPARE(config.roots.size(), 2);
     QVERIFY(!config.roots.at(1).linkSupported);
     const SyncRoot &root = config.roots.first();
     QCOMPARE(root.path, dir.filePath(QStringLiteral("sync")));
+    QCOMPARE(root.configIndex, 0);
+    QCOMPARE(root.configLocalPath, QStringLiteral("~/SyncRoot"));
+    QCOMPARE(root.configRemotePath, QStringLiteral("dropbox:sync/"));
     QCOMPARE(root.remote, QStringLiteral("dropbox"));
     QCOMPARE(root.remoteRoot, QStringLiteral("dropbox:sync/"));
     QCOMPARE(root.backend, QStringLiteral("dropbox"));
@@ -184,18 +202,164 @@ private Q_SLOTS:
     QVERIFY(rootItself.isValid());
     QVERIFY(rootItself.relativePath.isEmpty());
 
-    QVERIFY(!RcloneLinks::trackedTarget(
-                 config, rootPath + QStringLiteral("/a.tmp"))
-                 .isValid());
+    QVERIFY(
+        !RcloneLinks::trackedTarget(config, rootPath + QStringLiteral("/a.tmp"))
+             .isValid());
     QVERIFY(!RcloneLinks::trackedTarget(
                  config, rootPath + QStringLiteral("/.git/config"))
                  .isValid());
     QVERIFY(!RcloneLinks::trackedTarget(
                  config, dir.filePath(QStringLiteral("other.txt")))
                  .isValid());
-    QVERIFY(!RcloneLinks::trackedTarget(
-                 config, rootPath + QStringLiteral("2"))
+    QVERIFY(!RcloneLinks::trackedTarget(config, rootPath + QStringLiteral("2"))
                  .isValid());
+  }
+
+  void ignoreEditorPreservesYamlAndEditsOnlyTheSelectedRemote() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString configPath = dir.filePath(QStringLiteral("config.yaml"));
+    const QByteArray initial = "version: 1\n"
+                               "rclone_watcher:\n"
+                               "  common_args:\n"
+                               "    - \"--exclude\"\n"
+                               "    - \"*.tmp\" # shared exclusion comment\n"
+                               "  remotes:\n"
+                               "    # first remote is left untouched\n"
+                               "    - path: \"/sync/one\"\n"
+                               "      remote: \"one:sync/\"\n"
+                               "      args:\n"
+                               "        - \"--exclude\"\n"
+                               "        - \"*.bak\" # keep this comment\n"
+                               "    - path: \"/sync/two\"\n"
+                               "      remote: \"two:sync/\"\n"
+                               "twitch_notifier:\n"
+                               "  enabled: false\n";
+    writeTextFile(configPath, initial);
+
+    const QVector<RcloneExcludeEdit> edits{
+        {1,
+         {},
+         {},
+         {QStringLiteral("folder/**"), QStringLiteral("notes.txt")}}};
+    QString error;
+    QVERIFY2(RcloneIgnore::apply(configPath, edits, true, &error),
+             qPrintable(error));
+
+    QFile file(configPath);
+    QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString edited = QString::fromUtf8(file.readAll());
+    QVERIFY(
+        edited.contains(QStringLiteral("*.tmp\" # shared exclusion comment")));
+    QVERIFY(edited.contains(QStringLiteral("*.bak\" # keep this comment")));
+    QVERIFY(edited.contains(QStringLiteral("- \"folder/**\"")));
+    QVERIFY(edited.contains(QStringLiteral("- \"notes.txt\"")));
+    QCOMPARE(edited.count(QStringLiteral("folder/**")), 1);
+    QVERIFY(RcloneIgnore::hasRemoteExclude(configPath, 1, {}, {},
+                                           QStringLiteral("folder/**")));
+    QVERIFY(!RcloneIgnore::hasRemoteExclude(configPath, 0, {}, {},
+                                            QStringLiteral("folder/**")));
+
+    QVERIFY2(RcloneIgnore::apply(configPath,
+                                 {{1, {}, {}, {QStringLiteral("folder/**")}}},
+                                 false, &error),
+             qPrintable(error));
+    QVERIFY(!RcloneIgnore::hasRemoteExclude(configPath, 1, {}, {},
+                                            QStringLiteral("folder/**")));
+    QVERIFY(RcloneIgnore::hasRemoteExclude(configPath, 1, {}, {},
+                                           QStringLiteral("notes.txt")));
+    QVERIFY(!RcloneIgnore::apply(configPath,
+                                 {{1,
+                                   QStringLiteral("/stale/path"),
+                                   QStringLiteral("two:sync/"),
+                                   {QStringLiteral("wrong-target")}}},
+                                 true, &error));
+    QVERIFY(error.contains(QStringLiteral("Could not verify")));
+  }
+
+  void ignoreActionsSupportMultipleAndMixedSelections() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString rootPath = dir.filePath(QStringLiteral("sync"));
+    QVERIFY(QDir().mkpath(rootPath + QStringLiteral("/folder")));
+    const QString fileA = rootPath + QStringLiteral("/a.txt");
+    const QString fileB = rootPath + QStringLiteral("/folder/b.txt");
+    const QString ignored = rootPath + QStringLiteral("/already.txt");
+    writeTextFile(fileA, "a");
+    writeTextFile(fileB, "b");
+    writeTextFile(ignored, "ignored");
+
+    const QString configPath = dir.filePath(QStringLiteral("config.yaml"));
+    writeTextFile(configPath, "rclone_watcher:\n"
+                              "  remotes:\n"
+                              "    - path: \"/unused\"\n"
+                              "      remote: \"example:sync/\"\n"
+                              "      args:\n"
+                              "        - \"--exclude\"\n"
+                              "        - \"already.txt\"\n");
+    QJsonObject root = rootEntry(
+        rootPath, QStringLiteral("example"), QStringLiteral("example:sync/"),
+        QStringLiteral("unknown"), QString(), false, false);
+    root.insert(QStringLiteral("excludes"), QJsonArray());
+    writeRootsConfig(QString(), QJsonArray{root}, configPath);
+
+    const QList<QAction *> actions = actionsFor({fileA, fileB, ignored});
+    QCOMPARE(actions.size(), 2);
+    QCOMPARE(actions.at(0)->text(), QStringLiteral("Ignore selected"));
+    QCOMPARE(actions.at(1)->text(), QStringLiteral("Unignore selected"));
+    qDeleteAll(actions);
+  }
+
+  void ignoreSelectedFolderWritesRecursiveGlob() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString rootPath = dir.filePath(QStringLiteral("sync"));
+    const QString folder = rootPath + QStringLiteral("/nested/folder");
+    QVERIFY(QDir().mkpath(folder));
+
+    const QString configPath = dir.filePath(QStringLiteral("config.yaml"));
+    writeTextFile(configPath, "rclone_watcher:\n"
+                              "  remotes:\n"
+                              "    - path: \"/unused\"\n"
+                              "      remote: \"example:sync/\"\n"
+                              "      args: []\n");
+    writeRootsConfig(QString(),
+                     QJsonArray{rootEntry(rootPath, QStringLiteral("example"),
+                                          QStringLiteral("example:sync/"),
+                                          QStringLiteral("unknown"), QString(),
+                                          false, false)},
+                     configPath);
+
+    const QList<QAction *> actions = actionsFor({folder});
+    QCOMPARE(actions.size(), 1);
+    QCOMPARE(actions.first()->text(), QStringLiteral("Ignore selected"));
+    QTimer::singleShot(0, [] {
+      auto *dialog =
+          qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+      if (dialog) {
+        dialog->accept();
+      }
+    });
+    actions.first()->trigger();
+
+    QFile file(configPath);
+    QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    QVERIFY(QString::fromUtf8(file.readAll())
+                .contains(QStringLiteral("- \"nested/folder/**\"")));
+    qDeleteAll(actions);
+  }
+
+  void configPathFallbackUsesDotfilesSyncEnvironment() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString configPath = dir.filePath(QStringLiteral("config.yaml"));
+    writeTextFile(configPath, "version: 1\n");
+    qputenv("DOTFILES_SYNC_REPO", QFile::encodeName(dir.path()));
+    const auto restoreEnv =
+        qScopeGuard([] { qunsetenv("DOTFILES_SYNC_REPO"); });
+
+    RootsConfig config;
+    QCOMPARE(RcloneIgnore::configPath(config), configPath);
   }
 
   void entryIdIsStableAcrossPathSpellings() {
@@ -205,8 +369,8 @@ private Q_SLOTS:
         QStringLiteral("example-remote:sync/Photos/a.jpg/"));
     QCOMPARE(a, b);
     QCOMPARE(a.size(), 64);
-    QVERIFY(a != RcloneLinks::entryId(
-                     QStringLiteral("dropbox:sync/Photos/a.jpg")));
+    QVERIFY(a !=
+            RcloneLinks::entryId(QStringLiteral("dropbox:sync/Photos/a.jpg")));
     QVERIFY(a != RcloneLinks::entryId(
                      QStringLiteral("example-remote:sync/Photos/b.jpg")));
   }
@@ -223,7 +387,8 @@ private Q_SLOTS:
              QStringLiteral("onedrive:/a"));
     QCOMPARE(RcloneLinks::remoteTarget(QStringLiteral("onedrive:"), QString()),
              QStringLiteral("onedrive:"));
-    QCOMPARE(RcloneLinks::remoteTarget(QStringLiteral("example-remote:sync/"), QString()),
+    QCOMPARE(RcloneLinks::remoteTarget(QStringLiteral("example-remote:sync/"),
+                                       QString()),
              QStringLiteral("example-remote:sync/"));
     QCOMPARE(RcloneLinks::remoteTarget(QString(), QStringLiteral("a")),
              QString());
@@ -231,8 +396,8 @@ private Q_SLOTS:
 
   void linkArgumentsMirrorRcloneLinkFlags() {
     QCOMPARE(RcloneLinks::linkArguments(QStringLiteral("/tmp/c.conf"),
-                                        QStringLiteral("example-remote:sync/a"), QString(),
-                                        false),
+                                        QStringLiteral("example-remote:sync/a"),
+                                        QString(), false),
              QStringList({QStringLiteral("--config"),
                           QStringLiteral("/tmp/c.conf"), QStringLiteral("link"),
                           QStringLiteral("example-remote:sync/a")}));
@@ -248,32 +413,35 @@ private Q_SLOTS:
   void parseLinkOutputReturnsLastNonEmptyLine() {
     QString link;
     QVERIFY(RcloneLinks::parseLinkOutput(
-        QStringLiteral("NOTICE: something\nhttps://mega.nz/file/abc\n\n"), &link));
+        QStringLiteral("NOTICE: something\nhttps://mega.nz/file/abc\n\n"),
+        &link));
     QCOMPARE(link, QStringLiteral("https://mega.nz/file/abc"));
 
     QVERIFY(!RcloneLinks::parseLinkOutput(QStringLiteral("\n  \n"), &link));
   }
 
   void webLocationUrlAppendsPathOnlyForPathAddressedBackends() {
-    QCOMPARE(RcloneLinks::webLocationUrl(
-                 QStringLiteral("dropbox"),
-                 QStringLiteral("https://www.dropbox.com/home/sync/"),
-                 QStringLiteral("Photos/a b.jpg")),
-             QStringLiteral(
-                 "https://www.dropbox.com/home/sync/Photos/a%20b.jpg"));
+    QCOMPARE(
+        RcloneLinks::webLocationUrl(
+            QStringLiteral("dropbox"),
+            QStringLiteral("https://www.dropbox.com/home/sync/"),
+            QStringLiteral("Photos/a b.jpg")),
+        QStringLiteral("https://www.dropbox.com/home/sync/Photos/a%20b.jpg"));
 
     QCOMPARE(
         RcloneLinks::webLocationUrl(
             QStringLiteral("jottacloud"),
-            QStringLiteral("https://www.jottacloud.com/web/sync/list/name/sync"),
+            QStringLiteral(
+                "https://www.jottacloud.com/web/sync/list/name/sync"),
             QStringLiteral("docs/a.txt")),
         QStringLiteral(
             "https://www.jottacloud.com/web/sync/list/name/sync/docs/a.txt"));
 
-    QCOMPARE(RcloneLinks::webLocationUrl(
-                 QStringLiteral("example-remote"), QStringLiteral("https://mega.nz/fm/abc"),
-                 QStringLiteral("docs/a.txt")),
-             QStringLiteral("https://mega.nz/fm/abc"));
+    QCOMPARE(
+        RcloneLinks::webLocationUrl(QStringLiteral("example-remote"),
+                                    QStringLiteral("https://mega.nz/fm/abc"),
+                                    QStringLiteral("docs/a.txt")),
+        QStringLiteral("https://mega.nz/fm/abc"));
     QCOMPARE(RcloneLinks::webLocationUrl(QStringLiteral("dropbox"),
                                          QStringLiteral("https://x/home/"),
                                          QString()),
@@ -286,7 +454,8 @@ private Q_SLOTS:
   void storeRoundTripAndRemoval() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString linksDir = dir.filePath(QStringLiteral("nested/rclone-links"));
+    const QString linksDir =
+        dir.filePath(QStringLiteral("nested/rclone-links"));
 
     RcloneLinkEntry entry;
     entry.remote = QStringLiteral("dropbox");
@@ -356,11 +525,10 @@ private Q_SLOTS:
 
     writeRootsConfig(
         dir.filePath(QStringLiteral("rclone-links")),
-        QJsonArray{rootEntry(rootPath, QStringLiteral("mega"),
-                             QStringLiteral("mega:sync/"),
-                             QStringLiteral("mega"),
-                             QStringLiteral("https://mega.nz/fm/abc"), false,
-                             false)});
+        QJsonArray{
+            rootEntry(rootPath, QStringLiteral("mega"),
+                      QStringLiteral("mega:sync/"), QStringLiteral("mega"),
+                      QStringLiteral("https://mega.nz/fm/abc"), false, false)});
 
     const QList<QAction *> tracked = actionsFor({trackedFile});
     QCOMPARE(tracked.size(), 1);
@@ -384,11 +552,11 @@ private Q_SLOTS:
 
     const QString linksDir = dir.filePath(QStringLiteral("rclone-links"));
     const QString webUrl = QStringLiteral("https://www.dropbox.com/home/sync/");
-    writeRootsConfig(linksDir,
-                     QJsonArray{rootEntry(rootPath, QStringLiteral("dropbox"),
-                                          QStringLiteral("dropbox:sync/"),
-                                          QStringLiteral("dropbox"), webUrl, true,
-                                          false)});
+    writeRootsConfig(
+        linksDir,
+        QJsonArray{rootEntry(rootPath, QStringLiteral("dropbox"),
+                             QStringLiteral("dropbox:sync/"),
+                             QStringLiteral("dropbox"), webUrl, true, false)});
 
     RcloneLinkEntry entry;
     entry.remote = QStringLiteral("dropbox");
@@ -423,13 +591,13 @@ private Q_SLOTS:
     writeTextFile(filePath, "x");
 
     const QString linksDir = dir.filePath(QStringLiteral("rclone-links"));
-    writeRootsConfig(linksDir,
-                     QJsonArray{rootEntry(
-                         rootPath, QStringLiteral("jotta"),
-                         QStringLiteral("jotta:sync/"),
-                         QStringLiteral("jottacloud"),
-                         QStringLiteral("https://www.jottacloud.com/web/sync"),
-                         false, true)});
+    writeRootsConfig(
+        linksDir,
+        QJsonArray{rootEntry(
+            rootPath, QStringLiteral("jotta"), QStringLiteral("jotta:sync/"),
+            QStringLiteral("jottacloud"),
+            QStringLiteral("https://www.jottacloud.com/web/sync"), false,
+            true)});
 
     RcloneLinkEntry entry;
     entry.remote = QStringLiteral("jotta");
@@ -456,11 +624,11 @@ private Q_SLOTS:
     const QString filePath = rootPath + QStringLiteral("/a.txt");
     writeTextFile(filePath, "x");
 
-    writeRootsConfig(QString(),
-                     QJsonArray{rootEntry(rootPath, QStringLiteral("example-remote"),
-                                          QStringLiteral("example-remote:sync/"),
-                                          QStringLiteral("example-remote"), QString(),
-                                          false, false)});
+    writeRootsConfig(QString(), QJsonArray{rootEntry(
+                                    rootPath, QStringLiteral("example-remote"),
+                                    QStringLiteral("example-remote:sync/"),
+                                    QStringLiteral("example-remote"), QString(),
+                                    false, false)});
     QVERIFY(actionsFor({filePath}).isEmpty());
 
     writeRootsConfig(
@@ -483,11 +651,12 @@ private Q_SLOTS:
 
     const QString scriptPath = dir.filePath(QStringLiteral("fake-rclone.sh"));
     const QString argsLog = dir.filePath(QStringLiteral("rclone-args.log"));
-    writeTextFile(scriptPath, QStringLiteral("#!/bin/sh\n"
-                                             "printf '%s\\n' \"$*\" >> '%1'\n"
-                                             "echo 'https://example.com/share/abc'\n")
-                                  .arg(argsLog)
-                                  .toUtf8());
+    writeTextFile(scriptPath,
+                  QStringLiteral("#!/bin/sh\n"
+                                 "printf '%s\\n' \"$*\" >> '%1'\n"
+                                 "echo 'https://example.com/share/abc'\n")
+                      .arg(argsLog)
+                      .toUtf8());
     QVERIFY(QFile::setPermissions(
         scriptPath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
     qputenv("OMNITRAY_RCLONE_BIN", scriptPath.toUtf8());
@@ -495,12 +664,11 @@ private Q_SLOTS:
         qScopeGuard([] { qunsetenv("OMNITRAY_RCLONE_BIN"); });
 
     const QString linksDir = dir.filePath(QStringLiteral("rclone-links"));
-    ShareLinkDialog dialog(dir.filePath(QStringLiteral("a.txt")),
-                           QStringLiteral("dropbox"),
-                           QStringLiteral("dropbox:sync/"),
-                           QStringLiteral("a.txt"),
-                           QStringLiteral("/tmp/dropbox.conf"),
-                           QStringLiteral("dropbox"), linksDir, true);
+    ShareLinkDialog dialog(
+        dir.filePath(QStringLiteral("a.txt")), QStringLiteral("dropbox"),
+        QStringLiteral("dropbox:sync/"), QStringLiteral("a.txt"),
+        QStringLiteral("/tmp/dropbox.conf"), QStringLiteral("dropbox"),
+        linksDir, true);
 
     auto *expiry = dialog.findChild<QComboBox *>();
     QVERIFY(expiry != nullptr);
@@ -541,8 +709,7 @@ private Q_SLOTS:
 
     RcloneLinkEntry entry;
     QVERIFY(RcloneLinks::readEntry(
-        linksDir,
-        RcloneLinks::entryId(QStringLiteral("dropbox:sync/a.txt")),
+        linksDir, RcloneLinks::entryId(QStringLiteral("dropbox:sync/a.txt")),
         &entry));
     QCOMPARE(entry.url, QStringLiteral("https://example.com/share/abc"));
     QCOMPARE(entry.expire, QStringLiteral("1d"));
@@ -573,8 +740,8 @@ private Q_SLOTS:
       writeTextFile(QDir(archiveDir).filePath(name), "x");
     }
 
-    const auto versions = RcloneHistory::versions(root,
-                                                   QStringLiteral("Artist/song.flac"));
+    const auto versions =
+        RcloneHistory::versions(root, QStringLiteral("Artist/song.flac"));
     QCOMPARE(versions.size(), 4);
     QVERIFY(versions.at(0).epochNs > versions.at(1).epochNs);
     QCOMPARE(versions.at(2).epochNs, qint64(6385600123456789));
@@ -586,7 +753,8 @@ private Q_SLOTS:
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString root = dir.filePath(QStringLiteral("Music"));
-    const QString externalHistory = dir.filePath(QStringLiteral("Music.history"));
+    const QString externalHistory =
+        dir.filePath(QStringLiteral("Music.history"));
     const QString archiveDir = externalHistory + QStringLiteral("/Artist");
     QVERIFY(QDir().mkpath(archiveDir));
     writeTextFile(archiveDir + QStringLiteral("/song.mp3.1796385600123456789"),
@@ -606,13 +774,15 @@ private Q_SLOTS:
     const QString rootPath = dir.filePath(QStringLiteral("Music"));
     QVERIFY(QDir().mkpath(rootPath + QStringLiteral("/.history/Artist")));
     writeTextFile(rootPath + QStringLiteral("/Artist/song.mp3"), "current");
-    writeTextFile(rootPath +
-                      QStringLiteral("/.history/Artist/song.mp3.1796385600123456789"),
-                  "old");
+    writeTextFile(
+        rootPath +
+            QStringLiteral("/.history/Artist/song.mp3.1796385600123456789"),
+        "old");
 
     QJsonObject root = rootEntry(
-        rootPath, QStringLiteral("box"), QStringLiteral("example-remote:media/"),
-        QStringLiteral("box"), QStringLiteral("https://app.box.com"), false, false);
+        rootPath, QStringLiteral("box"),
+        QStringLiteral("example-remote:media/"), QStringLiteral("box"),
+        QStringLiteral("https://app.box.com"), false, false);
     root.insert(QStringLiteral("history"), historyCapability());
     writeRootsConfig(QString(), QJsonArray{root});
 
@@ -635,8 +805,9 @@ private Q_SLOTS:
                   "old");
 
     QJsonObject root = rootEntry(
-        rootPath, QStringLiteral("box"), QStringLiteral("example-remote:media/"),
-        QStringLiteral("box"), QStringLiteral("https://app.box.com"), false, false);
+        rootPath, QStringLiteral("box"),
+        QStringLiteral("example-remote:media/"), QStringLiteral("box"),
+        QStringLiteral("https://app.box.com"), false, false);
     root.insert(QStringLiteral("history"), historyCapability());
     writeRootsConfig(dir.filePath(QStringLiteral("links")), QJsonArray{root});
 
@@ -666,7 +837,8 @@ private Q_SLOTS:
 
     bool explainsCurrentFileProtection = false;
     for (const auto *label : dialog.findChildren<QLabel *>()) {
-      if (label->text().contains(QStringLiteral("current file will be saved"))) {
+      if (label->text().contains(
+              QStringLiteral("current file will be saved"))) {
         explainsCurrentFileProtection = true;
       }
     }
@@ -677,12 +849,14 @@ private Q_SLOTS:
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString rootPath = dir.filePath(QStringLiteral("Music"));
-    const QString archived = rootPath +
-                             QStringLiteral("/.history/Artist/song.mp3.1796385600123456789");
+    const QString archived =
+        rootPath +
+        QStringLiteral("/.history/Artist/song.mp3.1796385600123456789");
     writeTextFile(archived, "old");
     QJsonObject root = rootEntry(
-        rootPath, QStringLiteral("box"), QStringLiteral("example-remote:media/"),
-        QStringLiteral("box"), QStringLiteral("https://app.box.com"), true, true);
+        rootPath, QStringLiteral("box"),
+        QStringLiteral("example-remote:media/"), QStringLiteral("box"),
+        QStringLiteral("https://app.box.com"), true, true);
     root.insert(QStringLiteral("history"), historyCapability());
     writeRootsConfig(dir.filePath(QStringLiteral("links")), QJsonArray{root});
 
@@ -695,13 +869,15 @@ private Q_SLOTS:
     QVERIFY(dir.isValid());
     const QString rootPath = dir.filePath(QStringLiteral("Music"));
     const QString historyPath = rootPath + QStringLiteral("/HistoryStore");
-    const QString archived = historyPath +
-                             QStringLiteral("/Artist/song.mp3.1796385600123456789");
+    const QString archived =
+        historyPath + QStringLiteral("/Artist/song.mp3.1796385600123456789");
     writeTextFile(archived, "old");
     QJsonObject root = rootEntry(
-        rootPath, QStringLiteral("box"), QStringLiteral("example-remote:media/"),
-        QStringLiteral("box"), QStringLiteral("https://app.box.com"), true, true);
-    root.insert(QStringLiteral("history"), historyCapability(QStringLiteral("HistoryStore")));
+        rootPath, QStringLiteral("box"),
+        QStringLiteral("example-remote:media/"), QStringLiteral("box"),
+        QStringLiteral("https://app.box.com"), true, true);
+    root.insert(QStringLiteral("history"),
+                historyCapability(QStringLiteral("HistoryStore")));
     writeRootsConfig(dir.filePath(QStringLiteral("links")), QJsonArray{root});
 
     const QList<QAction *> actions = actionsFor({archived});
@@ -714,14 +890,15 @@ private Q_SLOTS:
     const QString rootPath = dir.filePath(QStringLiteral("Music"));
     const QString historyPath = dir.filePath(QStringLiteral("Music.history"));
     const QString live = rootPath + QStringLiteral("/Artist/song.mp3");
-    const QString archived = historyPath +
-                             QStringLiteral("/Artist/song.mp3.1796385600123456789");
+    const QString archived =
+        historyPath + QStringLiteral("/Artist/song.mp3.1796385600123456789");
     writeTextFile(live, "current");
     writeTextFile(archived, "old");
 
     QJsonObject root = rootEntry(
-        rootPath, QStringLiteral("box"), QStringLiteral("example-remote:media/"),
-        QStringLiteral("box"), QStringLiteral("https://app.box.com"), false, false);
+        rootPath, QStringLiteral("box"),
+        QStringLiteral("example-remote:media/"), QStringLiteral("box"),
+        QStringLiteral("https://app.box.com"), false, false);
     root.insert(QStringLiteral("history"), historyCapability(historyPath));
     writeRootsConfig(QString(), QJsonArray{root});
 
@@ -730,7 +907,6 @@ private Q_SLOTS:
     QCOMPARE(actions.first()->text(), QStringLiteral("Recover from history…"));
     qDeleteAll(actions);
   }
-
 };
 
 QTEST_MAIN(TestRcloneLinks)

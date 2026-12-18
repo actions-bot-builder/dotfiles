@@ -16,6 +16,7 @@
  * link plugins use the remote/link fields directly.
  */
 struct RootsConfig {
+  QString configPath;
   QString pendingStatePath;
   QString linksDir;
   QVector<SyncRoot> roots;

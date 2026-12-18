@@ -111,10 +111,14 @@ loads the app's root `style.css` separately.
   through Spicetify's `CosmosAsync`, then read the playlist it returns. Spotify
   can change these private endpoints without notice.
 
-Artist discographies are cached in `localStorage` for six hours
-(`watchers.spotify.artist-cache.v1`), so switching tabs does not re-query every
-followed artist. Spotify's public `/v1/recommendations` endpoint is deprecated,
-so the app does not depend on it.
+The Followed releases view opens on a 30-day window and loads followed artists'
+overviews in parallel; changing the view or window stops leftover workers from
+starting more lookups. Artist discographies are cached in `localStorage` for six
+hours (`watchers.spotify.artist-cache.v1`), so switching tabs does not re-query
+every followed artist. The artist and album caches are loaded once, flushed in
+batches, and capped by entry count and serialized size so a full cache cannot
+silently stop persisting. Spotify's public `/v1/recommendations` endpoint is
+deprecated, so the app does not depend on it.
 
 Listened rows are marked with a tinted background and a green leading bar. Native
 playlist and album rows are recognized by their `.main-trackList-*` markup (the

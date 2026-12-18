@@ -8,7 +8,7 @@ function render() {
 
 function WatchersDiscovery() {
   const [tab, setTab] = useState("releases");
-  const [days, setDays] = useState(90);
+  const [days, setDays] = useState(30);
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState([]);
@@ -104,10 +104,11 @@ function WatchersDiscovery() {
   useEffect(() => {
     if (tab !== "releases") return undefined;
     let active = true;
+    const cancellation = { cancelled: false };
     setBusy(true);
     setError("");
     setNote("");
-    WatchersDiscoveryApi.followedReleases(days)
+    WatchersDiscoveryApi.followedReleases(days, () => {}, cancellation)
       .then(result => {
         if (!active) return;
         setItems(result.items);
@@ -125,7 +126,10 @@ function WatchersDiscovery() {
         }
       })
       .finally(() => { if (active) setBusy(false); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      cancellation.cancelled = true;
+    };
   }, [tab, days, reload]);
 
   useEffect(() => {
@@ -153,15 +157,19 @@ function WatchersDiscovery() {
 
   useEffect(() => {
     let active = true;
+    const cancellation = { cancelled: false };
     const releases = items.filter(item => item.kind === "album");
     if (!releases.length) {
       setPlayedReleases(new Map());
       return undefined;
     }
-    WatchersDiscoveryApi.playedReleases(releases)
+    WatchersDiscoveryApi.playedReleases(releases, () => {}, cancellation)
       .then(result => { if (active) setPlayedReleases(result); })
       .catch(() => { if (active) setPlayedReleases(new Map()); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      cancellation.cancelled = true;
+    };
   }, [items, historyTick]);
 
   const visibleItems = useMemo(() => items.filter(item =>

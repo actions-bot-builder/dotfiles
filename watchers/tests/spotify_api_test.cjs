@@ -64,7 +64,8 @@ function loadApi({
   cosmosGet = async () => ({}),
   fetchImpl = async () => jsonResponse({ success: true, version: 1 }),
   library = { getContents: async () => ({ items: [], totalLength: 0 }) },
-  playlists = { getContents: async () => ({ items: [], totalLength: 0 }) }
+  playlists = { getContents: async () => ({ items: [], totalLength: 0 }) },
+  onStorageSet = () => {}
 } = {}) {
   const requests = { cosmos: [], fetch: [], library: [], playlist: [] };
   const storage = new Map();
@@ -110,7 +111,10 @@ function loadApi({
     },
     localStorage: {
       getItem: (key) => (storage.has(key) ? storage.get(key) : null),
-      setItem: (key, value) => storage.set(key, String(value))
+      setItem: (key, value) => {
+        onStorageSet(key, String(value));
+        storage.set(key, String(value));
+      }
     },
     setTimeout,
     clearTimeout,
@@ -167,6 +171,46 @@ test("followed releases use the library artists and the artist overview query, t
   // Only the artist whose lookup failed is queried again; the rest are cached.
   assert.equal(fetched.length, before + 1);
   assert.deepEqual(Array.from(cached.items, (item) => item.id).sort(), ["a-recent", "shared"]);
+});
+
+test("followed releases query artists in parallel and persist the artist cache once", async () => {
+  const artistCount = 16;
+  const artists = Array.from({ length: artistCount }, (_, index) => ({
+    type: "artist",
+    uri: `spotify:artist:${index}`,
+    name: `Artist ${index}`,
+    images: []
+  }));
+  let active = 0;
+  let maxActive = 0;
+  let fetches = 0;
+  const storageWrites = [];
+
+  const { api } = loadApi({
+    library: { getContents: async () => ({ items: artists, totalLength: artists.length }) },
+    onStorageSet: (key) => storageWrites.push(key),
+    fetchImpl: async (url) => {
+      const call = pathfinderCall(String(url));
+      assert.equal(call.operation, "queryArtistOverview");
+      fetches += 1;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active -= 1;
+      const id = call.variables.uri.split(":").pop();
+      return jsonResponse(overviewBody([release(`release-${id}`, 3)]));
+    }
+  });
+
+  const result = await api.followedReleases(30);
+
+  assert.equal(result.items.length, artistCount);
+  assert.equal(result.failures, 0);
+  assert.ok(maxActive > 3, `expected parallel artist lookups, saw ${maxActive}`);
+  assert.equal(storageWrites.filter((key) => key === ARTIST_CACHE_KEY).length, 1);
+
+  await api.followedReleases(30);
+  assert.equal(fetches, artistCount, "the warm in-memory cache should not re-query artists");
 });
 
 test("played track lookup batches matches and maps request ids back to track URIs", async () => {

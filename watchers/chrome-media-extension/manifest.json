@@ -4,6 +4,9 @@
   "version": "0.7.0",
   "minimum_chrome_version": "134",
   "description": "Browser media controls, Key Jump navigation, per-site volume, Chrome bookmark operations, local music history sync, and Spotify downloads for Watchers.",
+  "icons": {
+    "128": "icons/icon.png"
+  },
   "permissions": [
     "alarms",
     "bookmarks",
@@ -19,7 +22,8 @@
   },
   "action": {
     "default_title": "Watchers media, Key Jump, site volume, and Spotify downloader",
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": "icons/icon.png"
   },
   "content_scripts": [
     {

@@ -15,7 +15,10 @@ const PluginDirName = "omnitray-rclone-plugin"
 const MinChangeNotifyPollInterval = 30 * time.Second
 
 type AppConfig struct {
-	StatusDir     string
+	StatusDir string
+	// ConfigPath is the host application's resolved YAML config file. It is
+	// exported for companion tools that need to edit this same configuration.
+	ConfigPath    string
 	RcloneWatcher RcloneWatcherConfig
 	Icons         IconConfig
 	CacheDirName  string
@@ -94,7 +97,12 @@ type RemoteOverrides struct {
 
 // RcloneRemoteConfig is one local↔remote bisync pair and its tweaks.
 type RcloneRemoteConfig struct {
-	FileHistory            FileHistoryConfig
+	FileHistory FileHistoryConfig
+	// ConfigIndex is the remote's position in the host YAML remotes list.
+	ConfigIndex int
+	// ConfigLocalPath and ConfigRemotePath identify its unoverridden YAML entry.
+	ConfigLocalPath        string
+	ConfigRemotePath       string
 	LocalPath              string
 	RemotePath             string
 	ExtraArgs              []string

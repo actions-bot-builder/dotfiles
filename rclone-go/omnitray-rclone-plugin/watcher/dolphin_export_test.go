@@ -16,9 +16,10 @@ func TestExportDolphinRootsUsesWatcherState(t *testing.T) {
 
 	localPath := "/tmp/sync-a"
 	cfg := &config.AppConfig{
-		StatusDir: t.TempDir(),
+		StatusDir:  t.TempDir(),
+		ConfigPath: "/shared/config.yaml",
 		RcloneWatcher: config.RcloneWatcherConfig{
-			Remotes: []config.RcloneRemoteConfig{{LocalPath: localPath, RemotePath: "remote:a"}},
+			Remotes: []config.RcloneRemoteConfig{{LocalPath: localPath, RemotePath: "remote:a", ConfigIndex: 4}},
 		},
 	}
 
@@ -45,6 +46,9 @@ func TestExportDolphinRootsUsesWatcherState(t *testing.T) {
 	}
 	if len(roots.Roots) != 1 {
 		t.Fatalf("expected 1 root, got %d", len(roots.Roots))
+	}
+	if roots.ConfigPath != cfg.ConfigPath || roots.Roots[0].ConfigIndex != 4 {
+		t.Fatalf("export lost config identity: config=%q index=%d", roots.ConfigPath, roots.Roots[0].ConfigIndex)
 	}
 	root := roots.Roots[0]
 	if len(root.Pending) != 0 {

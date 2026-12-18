@@ -127,19 +127,23 @@ func TestXDGDirs(t *testing.T) {
 func TestBuildDolphinRoots(t *testing.T) {
 	t.Run("dedupes excludes across the config", func(t *testing.T) {
 		cfg := &AppConfig{
-			StatusDir: t.TempDir(),
+			StatusDir:  t.TempDir(),
+			ConfigPath: "/tmp/mytoolbox/config.yaml",
 			RcloneWatcher: RcloneWatcherConfig{
 				CommonArgs: []string{"--exclude", "*.tmp", "--exclude", "*.bak"},
 				Remotes: []RcloneRemoteConfig{
-					{LocalPath: "/tmp/sync-a", RemotePath: "remote:a", ExtraArgs: []string{"--exclude", "*.tmp", "--exclude", ".git/**"}},
+					{LocalPath: "/tmp/sync-a", RemotePath: "remote:a", ConfigIndex: 3, ExtraArgs: []string{"--exclude", "*.tmp", "--exclude", ".git/**"}},
 					{LocalPath: "/tmp/sync-b", RemotePath: "remote:b"},
 				},
 			},
 		}
 		roots := BuildDolphinRoots(cfg)
 		require.Len(t, roots.Roots, 2)
+		require.Equal(t, cfg.ConfigPath, roots.ConfigPath)
 		require.Equal(t, DolphinPendingStatePath(cfg.StatusDir), roots.PendingStatePath)
 		require.Equal(t, []string{"*.tmp", "*.bak", ".git/**"}, roots.Roots[0].Excludes)
+		require.Equal(t, 3, roots.Roots[0].ConfigIndex)
+		require.Equal(t, []string{"*.tmp", "*.bak"}, roots.Roots[0].CommonExcludes)
 		require.Equal(t, DolphinSnapshotPath("/tmp/sync-a"), roots.Roots[0].SnapshotPath)
 		require.Empty(t, roots.Roots[0].Pending, "a plain config export carries no pending paths")
 	})
@@ -179,6 +183,25 @@ func TestBuildDolphinRootsWithState(t *testing.T) {
 	require.Equal(t, []string{"docs", "docs/file.txt"}, root.Pending)
 	require.Equal(t, []string{"conflict.txt"}, root.Conflicts)
 	require.Equal(t, DolphinSnapshotPath("/tmp/sync-a"), root.SnapshotPath)
+}
+
+func TestDolphinRootsJSONCarriesConfigPathAndRemoteIndex(t *testing.T) {
+	roots := BuildDolphinRoots(&AppConfig{
+		ConfigPath: "/shared/dotfiles-sync/config.yaml",
+		RcloneWatcher: RcloneWatcherConfig{Remotes: []RcloneRemoteConfig{{
+			LocalPath: "/tmp/sync", RemotePath: "remote:sync/", ConfigIndex: 2,
+			ConfigLocalPath: "~/Sync", ConfigRemotePath: "remote:sync/",
+		}}},
+	})
+	data, err := json.Marshal(roots)
+	require.NoError(t, err)
+	var decoded DolphinRoots
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Equal(t, "/shared/dotfiles-sync/config.yaml", decoded.ConfigPath)
+	require.Len(t, decoded.Roots, 1)
+	require.Equal(t, 2, decoded.Roots[0].ConfigIndex)
+	require.Equal(t, "~/Sync", decoded.Roots[0].ConfigLocalPath)
+	require.Equal(t, "remote:sync/", decoded.Roots[0].ConfigRemotePath)
 }
 
 func TestExportDolphinRoots(t *testing.T) {
