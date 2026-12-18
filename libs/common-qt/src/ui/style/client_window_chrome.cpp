@@ -279,8 +279,10 @@ public:
   }
 
   void setExpanded(bool expanded) {
+    if (m_rounded == !expanded) {
+      return;
+    }
     m_rounded = !expanded;
-    m_mask = QImage();
     update();
   }
 
@@ -289,7 +291,7 @@ public:
       return;
     }
     m_margin = margin;
-    m_mask = QImage();
+    m_bands = ShadowBands();
     update();
   }
 
@@ -300,74 +302,89 @@ protected:
     if (!m_rounded || m_margin <= 0 || width() <= 2 * m_margin || height() <= 2 * m_margin) {
       return;
     }
-    if (m_mask.size() != size() * devicePixelRatioF()) {
-      m_mask = buildMask();
-    }
     QPainter painter(this);
-    // Scale the whole mask into the widget, so its device pixel ratio is the
-    // only thing deciding how many backing pixels it holds.
-    painter.drawImage(rect(), m_mask);
+    if (m_bands.size != size() || m_bands.ratio != devicePixelRatioF()) {
+      m_bands = buildBands();
+    }
+    painter.drawImage(QRect(0, 0, width(), m_margin), m_bands.top);
+    painter.drawImage(QRect(0, height() - m_margin, width(), m_margin), m_bands.bottom);
+    painter.drawImage(QRect(0, m_margin, m_margin, height() - 2 * m_margin), m_bands.left);
+    painter.drawImage(QRect(width() - m_margin, m_margin, m_margin, height() - 2 * m_margin),
+                      m_bands.right);
   }
 
 private:
-  /// The shade as a distance field over the frame's rounded silhouette: every
-  /// pixel's alpha follows how far it lies outside the frame, so the fade is
-  /// continuous instead of stepping at each pixel and the corners stay as
-  /// smooth as the edges. Pixels inside the frame are left transparent.
-  QImage buildMask() const {
-    const qreal ratio = devicePixelRatioF();
-    QImage mask(size() * ratio, QImage::Format_ARGB32_Premultiplied);
-    mask.setDevicePixelRatio(ratio);
-    mask.fill(Qt::transparent);
+  struct ShadowBands {
+    QSize size;
+    qreal ratio = 0;
+    QImage top;
+    QImage bottom;
+    QImage left;
+    QImage right;
+  };
 
-    // The frame is the widget inset by the margin it spends on the shadow.
+  QImage makeBand(QSize logicalSize, qreal ratio) const {
+      const QSize pixelSize = logicalSize * ratio;
+      QImage image(pixelSize, QImage::Format_ARGB32_Premultiplied);
+      image.setDevicePixelRatio(ratio);
+      image.fill(Qt::transparent);
+      return image;
+  }
+
+  ShadowBands buildBands() const {
+    const qreal ratio = devicePixelRatioF();
+    const int pixelMargin = qCeil(m_margin * ratio);
+    ShadowBands bands{size(), ratio,
+                      makeBand(QSize(width(), m_margin), ratio),
+                      makeBand(QSize(width(), m_margin), ratio),
+                      makeBand(QSize(m_margin, height() - 2 * m_margin), ratio),
+                      makeBand(QSize(m_margin, height() - 2 * m_margin), ratio)};
+    const int pixelWidth = qRound(width() * ratio);
+    const int pixelHeight = qRound(height() * ratio);
     const qreal halfWidth = (width() - 2.0 * m_margin) / 2.0;
     const qreal halfHeight = (height() - 2.0 * m_margin) / 2.0;
-    const auto shadeRow = [&](int y, int from, int to) {
-      QRgb *line = reinterpret_cast<QRgb *>(mask.scanLine(y));
-      // Pixel centre relative to the frame's centre, matching the rounded
-      // silhouette the content is clipped to.
-      const qreal localY = (y + 0.5) / ratio - m_margin - halfHeight;
-      for (int x = from; x < to; ++x) {
-        const qreal localX = (x + 0.5) / ratio - m_margin - halfWidth;
-        const qreal cornerX = qAbs(localX) - halfWidth + kWindowCornerRadius;
-        const qreal cornerY = qAbs(localY) - halfHeight + kWindowCornerRadius;
-        const qreal distance = std::sqrt(qMax(cornerX, 0.0) * qMax(cornerX, 0.0)
-                                         + qMax(cornerY, 0.0) * qMax(cornerY, 0.0))
-                               + qMin(qMax(cornerX, cornerY), 0.0) - kWindowCornerRadius;
-        // Inside the frame, or past the margin: no shadow to paint.
-        if (distance <= 0.0 || distance >= m_margin) {
-          continue;
-        }
-        // Squared falloff: darkest against the frame, gone long before the
-        // outer edge of the margin, with the corners as smooth as the sides.
-        const qreal fade = 1.0 - distance / m_margin;
-        const int alpha = qRound(kWindowShadowAlpha * fade * fade);
-        if (alpha > 0) {
-          // Black premultiplies to itself, so the plain ARGB value is also the
-          // premultiplied one the mask format expects.
-          line[x] = qRgba(0, 0, 0, alpha);
-        }
+    const auto shade = [this](qreal distance) {
+      if (distance <= 0.0 || distance >= m_margin) return 0;
+      const qreal fade = 1.0 - distance / m_margin;
+      return qRound(kWindowShadowAlpha * fade * fade);
+    };
+    const auto paintPixel = [](QImage &image, int x, int y, int alpha) {
+      if (alpha > 0) {
+        reinterpret_cast<QRgb *>(image.scanLine(y))[x] = qRgba(0, 0, 0, alpha);
       }
     };
-
-    // A resize repaints this overlay on every step, so only the margin band is
-    // walked: rows clear of the top and bottom edges need just the two sides.
-    const int band = qMin(mask.width(), static_cast<int>(std::ceil(m_margin * ratio)) + 1);
-    for (int y = 0; y < mask.height(); ++y) {
-      if (y < band || y >= mask.height() - band) {
-        shadeRow(y, 0, mask.width());
-      } else {
-        shadeRow(y, 0, band);
-        shadeRow(y, mask.width() - band, mask.width());
+    for (int y = 0; y < pixelHeight; ++y) {
+      const bool topBand = y < pixelMargin;
+      const bool bottomBand = y >= pixelHeight - pixelMargin;
+      if (!topBand && !bottomBand) continue;
+      const int localY = topBand ? y : y - (pixelHeight - pixelMargin);
+      const qreal local = (y + 0.5) / ratio - m_margin - halfHeight;
+      for (int x = 0; x < pixelWidth; ++x) {
+        const qreal horizontal = (x + 0.5) / ratio - m_margin - halfWidth;
+        const qreal cx = qAbs(horizontal) - halfWidth + kWindowCornerRadius;
+        const qreal cy = qAbs(local) - halfHeight + kWindowCornerRadius;
+        const qreal distance = std::sqrt(qMax(cx, 0.0) * qMax(cx, 0.0)
+                                         + qMax(cy, 0.0) * qMax(cy, 0.0))
+                               + qMin(qMax(cx, cy), 0.0) - kWindowCornerRadius;
+        paintPixel(topBand ? bands.top : bands.bottom, x, localY, shade(distance));
       }
     }
-    return mask;
+    for (int y = pixelMargin; y < pixelHeight - pixelMargin; ++y) {
+      for (int x = 0; x < pixelMargin; ++x) {
+        const qreal horizontal = (x + 0.5) / ratio - m_margin - halfWidth;
+        const auto distance = std::abs(horizontal) - halfWidth;
+        paintPixel(bands.left, x, y - pixelMargin, shade(distance));
+        const int rightX = pixelWidth - pixelMargin + x;
+        paintPixel(bands.right, x, y - pixelMargin,
+                   shade(std::abs((rightX + 0.5) / ratio - m_margin - halfWidth) - halfWidth));
+      }
+    }
+    return bands;
   }
 
   bool m_rounded = true;
   int m_margin = kWindowShadowDepth;
-  QImage m_mask;
+  ShadowBands m_bands;
 };
 
 class ChromeButton final : public QToolButton {
