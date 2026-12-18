@@ -79,6 +79,7 @@ set(COMMON_QT_LIB_UI_SOURCES
     src/ui/interactive_card_delegate.cpp
     src/ui/issues_dialog.cpp
     src/ui/item_editor_guard.cpp
+    src/ui/lazy_file_tree_widget.cpp
     src/ui/master_detail_view.cpp
     src/ui/meter_bar.cpp
     src/ui/model_utils.cpp
@@ -151,7 +152,6 @@ set(COMMON_QT_LIB_CODE_SOURCES
     src/code/file_preview_media.h
     src/code/file_preview_pane.cpp
     src/code/find_bar.cpp
-    src/code/lazy_file_tree_widget.cpp
     src/code/syntax_format_roles.h
     src/code/syntax_highlighter.cpp
 )
@@ -277,6 +277,7 @@ set(COMMON_QT_LIB_UI_HEADERS
     include/common-qt/interactive_card_delegate.h
     include/common-qt/issues_dialog.h
     include/common-qt/item_editor_guard.h
+    include/common-qt/lazy_file_tree_widget.h
     include/common-qt/master_detail_view.h
     include/common-qt/meter_bar.h
     include/common-qt/model_utils.h
@@ -339,7 +340,6 @@ set(COMMON_QT_LIB_CODE_HEADERS
     include/common-qt/code_view_dialog.h
     include/common-qt/file_preview_pane.h
     include/common-qt/find_bar.h
-    include/common-qt/lazy_file_tree_widget.h
     include/common-qt/syntax_highlighter.h
 )
 
@@ -381,7 +381,6 @@ set(COMMON_QT_SOURCES
     src/code/file_preview_media.h
     src/code/file_preview_pane.cpp
     src/code/find_bar.cpp
-    src/code/lazy_file_tree_widget.cpp
     src/code/syntax_format_roles.h
     src/code/syntax_highlighter.cpp
     src/core/browser_launcher.cpp
@@ -477,6 +476,7 @@ set(COMMON_QT_SOURCES
     src/ui/interactive_card_delegate.cpp
     src/ui/issues_dialog.cpp
     src/ui/item_editor_guard.cpp
+    src/ui/lazy_file_tree_widget.cpp
     src/ui/master_detail_view.cpp
     src/ui/meter_bar.cpp
     src/ui/model_utils.cpp
