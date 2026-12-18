@@ -1196,6 +1196,7 @@ void WatchOrderTest::inlineWatchOrderViewButtonSelectsTitle() {
   QCOMPARE(h.list->model()->rowCount(), useStartupView ? 1 : 2);
   QCOMPARE(currentId(*h.list), anime.id);
 
+  h.showWatchOrderTable();
   QVERIFY(!h.widget.findChild<QPushButton *>(QStringLiteral("watchOrderInlineAdd_992")));
   auto *viewButton = h.control<QPushButton>("watchOrderInlineView_992");
   viewButton->click();
@@ -1332,10 +1333,10 @@ void WatchOrderTest::watchOrderSideStoryDoesNotFalselyLinkToBaseShow() {
 
   h.loadAndShowAndSelect({show}, show.id);
 
+  auto *table = h.showWatchOrderTable();
   QVERIFY(h.widget.findChild<QPushButton *>(QStringLiteral("watchOrderInlineAdd_900002")));
   QVERIFY(!h.widget.findChild<QPushButton *>(QStringLiteral("watchOrderInlineView_900002")));
 
-  auto *table = h.showWatchOrderTable();
   QVERIFY(table);
   QCOMPARE(table->rowCount(), 2);
   QCOMPARE(watchOrderStatusText(table, 1, 4), QStringLiteral("Not added"));
@@ -1367,6 +1368,7 @@ void WatchOrderTest::inlineWatchOrderAddButtonOpensPrefilledAddDialog() {
   seedOrderRecord(record);
 
   h.loadAndShowAndSelect({anime}, anime.id);
+  h.showWatchOrderTable();
 
   const auto clickAndCapture = [](QPushButton *button, const char *prefilledInput,
                                   const char *otherInput) {
