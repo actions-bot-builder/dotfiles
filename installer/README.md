@@ -106,16 +106,26 @@ make install-commonui-installer
 
 The PKGBUILD fetches the public `actions-bot-builder/dotfiles` main branch,
 installs the Python release manager and desktop templates, and derives its
-package version from the checked out commit. The Make target copies the
-PKGBUILD to `$XDG_CACHE_HOME/commonui-installer` (or `~/.cache`), then runs
-makepkg with `-C` to clear the cached source worktree before packaging. This
-keeps makepkg's generated files and version update out of the repository, and
-the templates and matching SVG are copied from a refreshed source checkout.
+package version from the checked out commit. It also stores that full commit
+revision and the PKGBUILD for the installer's self-update. The Make target
+copies the PKGBUILD to `$XDG_CACHE_HOME/commonui-installer` (or `~/.cache`),
+then runs makepkg with `-C` to clear the cached source worktree before
+packaging. This keeps makepkg's generated files and version update out of the
+repository, and the templates and matching SVG are copied from a refreshed
+source checkout.
 Commit and push local source changes before using this remote-source package
 build. The installer regenerates the per-user desktop entries and copies their
 matching SVG icons on startup and after a successful install. The manager reads
 the latest component versions and verifies that each selected CPU release has
 its required assets before enabling Install or Update.
+
+When this packaged GUI starts, it checks the canonical public `main` revision.
+If the package is behind, it builds the checked commit in the user's cache,
+asks for authorization through Polkit to install the package with pacman, then
+restarts the GUI. The existing window stays open if the check or update fails.
+This needs `makepkg`, `git`, `pkexec`, and `pacman`; `--skip-release-check`
+skips both the release check and the installer update check. Running from a
+development checkout does not trigger a package update.
 
 **Install all** installs apps that are not installed. **Update all** updates
 installed apps whose release version, repository, or CPU differs from the

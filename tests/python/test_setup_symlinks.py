@@ -297,6 +297,33 @@ def test_private_checkout_plasmoids_link_against_shared_common_ui(tmp_path: Path
     )
 
 
+def test_private_common_ui_link_can_move_to_an_installed_release_module(
+    tmp_path: Path,
+) -> None:
+    release_parent = tmp_path / "release"
+    release_parent.mkdir()
+    release = create_checkout(release_parent)
+    private = tmp_path / "private"
+    plasmoids = private / "plasmoids"
+    plasmoids.mkdir(parents=True)
+    previous_module = tmp_path / "previous" / "CommonUi"
+    previous_module.mkdir(parents=True)
+    common_ui = plasmoids / "common-ui"
+    common_ui.symlink_to(previous_module, target_is_directory=True)
+
+    setup.setup_symlinks_for_roots(
+        (release, private),
+        data_home=tmp_path / "data",
+        config_home=tmp_path / "config",
+        kinds=("plasmoids",),
+        replace_foreign_roots=(private,),
+    )
+
+    assert common_ui.resolve() == (
+        release / "libs" / "common-qt-qml" / "CommonUi"
+    ).resolve()
+
+
 def test_stale_checkout_links_are_removed_but_user_links_survive(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     data = tmp_path / "data"
@@ -421,33 +448,43 @@ def test_make_install_plasmoids_target_uses_guarded_setup(tmp_path: Path) -> Non
         }
     )
 
-    result = subprocess.run(
-        [
-            make,
-            "--no-print-directory",
-            "-C",
-            str(APP_ROOT),
-            "install-plasmoids",
-            f"PYTHON={sys.executable}",
-        ],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    for name, relative in (
-        ("org.commonui.musicplayer-control", "musicplayer/plasmoids/org.commonui.musicplayer-control"),
-        ("org.commonui.musicplayer-taskbar", "musicplayer/plasmoids/org.commonui.musicplayer-taskbar"),
-        ("com.user.mytoolbox-widget", "rclone-go/plasmoids/com.user.mytoolbox-widget"),
-        (
-            "org.kde.plasma.eventcalendarfork",
-            "plasmoids/org.kde.plasma.eventcalendarfork",
-        ),
-    ):
-        link = data / "plasma" / "plasmoids" / name
-        assert link.is_symlink(), result.stdout
-        assert os.readlink(link) == str(APP_ROOT / relative)
+    common_ui = APP_ROOT / "plasmoids" / "common-ui"
+    previous_target = os.readlink(common_ui) if common_ui.is_symlink() else None
+    try:
+        result = subprocess.run(
+            [
+                make,
+                "--no-print-directory",
+                "-C",
+                str(APP_ROOT),
+                "install-plasmoids",
+                f"PYTHON={sys.executable}",
+            ],
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        for name, relative in (
+            ("org.commonui.musicplayer-control", "musicplayer/plasmoids/org.commonui.musicplayer-control"),
+            ("org.commonui.musicplayer-taskbar", "musicplayer/plasmoids/org.commonui.musicplayer-taskbar"),
+            ("com.user.mytoolbox-widget", "rclone-go/plasmoids/com.user.mytoolbox-widget"),
+            (
+                "org.kde.plasma.eventcalendarfork",
+                "plasmoids/org.kde.plasma.eventcalendarfork",
+            ),
+        ):
+            link = data / "plasma" / "plasmoids" / name
+            assert link.is_symlink(), result.stdout
+            assert os.readlink(link) == str(APP_ROOT / relative)
+    finally:
+        if previous_target is None:
+            if common_ui.is_symlink():
+                common_ui.unlink()
+        elif common_ui.is_symlink() and os.readlink(common_ui) != previous_target:
+            common_ui.unlink()
+            common_ui.symlink_to(previous_target, target_is_directory=True)
 
 
 def test_generated_kde_and_zed_themes_link_into_xdg_locations(tmp_path: Path) -> None:

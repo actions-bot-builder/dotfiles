@@ -29,8 +29,13 @@ make list
 make build APP=mymedia CPU=native
 make run APP=mymedia CPU=native
 make test APP=mymedia CPU=native
+make test CPU=native
 make install-release APP=mymedia CPU=intel13
 ```
+
+`make test APP=<component>` runs one component's test target. Without `APP`,
+`make test` runs every component's locally declared test target in sequence;
+targets marked local-only are included here but do not gate release tests.
 
 Each build targets one component and stages its binary assets under
 `.build/artifacts/<cpu>/<component>/`. Staged names include both the component

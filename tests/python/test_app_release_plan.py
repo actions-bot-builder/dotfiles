@@ -39,6 +39,7 @@ def component(
     install=None,
     install_requires=(),
     test_target=None,
+    local_test_target=None,
 ):
     return {
         "id": identifier,
@@ -46,11 +47,16 @@ def component(
         "release": release,
         "language": "cpp",
         "depends_on": list(depends_on),
-        **({"path": identifier, "target": "all"} if release or test_target else {}),
+        **(
+            {"path": identifier, "target": "all"}
+            if release or test_target or local_test_target
+            else {}
+        ),
         **({"artifact": f"{{app}}/{identifier}"} if release or install == "binary" else {}),
         **({"install": install} if install else {}),
         **({"install_requires": list(install_requires)} if install_requires else {}),
         **({"test_target": test_target} if test_target else {}),
+        **({"local_test_target": local_test_target} if local_test_target else {}),
     }
 
 
@@ -500,6 +506,56 @@ def test_musicplayer_qml_tests_import_the_built_watchers_native_module(tmp_path,
     assert f"QML_NATIVE_IMPORT_DIR={build_root / 'common-qt-qml'}" in captured[1][0]
     assert captured[1][0][3] == "test"
     assert captured[1][3] is True
+
+
+def test_test_all_runs_release_and_local_only_test_targets(monkeypatch, capsys):
+    state = manifest(
+        component("release-app", release=True, test_target="test"),
+        component("experimental-app", release=True, local_test_target="test"),
+        component("untested-library", release=False),
+    )
+    calls = []
+    monkeypatch.setattr(
+        app_build,
+        "test_component",
+        lambda identifier, cpu, current: calls.append((identifier, cpu, current)),
+    )
+    monkeypatch.setattr(app_build, "load_manifest", lambda: state)
+
+    assert app_build.main(["test-all", "--cpu", "native"]) == 0
+
+    assert calls == [
+        ("release-app", "native", state),
+        ("experimental-app", "native", state),
+    ]
+    assert "Testing all 2 components with local test targets" in capsys.readouterr().out
+
+
+def test_component_uses_a_local_only_test_target(tmp_path, monkeypatch):
+    state = manifest(
+        {
+            **component("experimental-app", release=True, local_test_target="verify"),
+            "language": "go",
+        }
+    )
+    captured = []
+    monkeypatch.setattr(app_build, "APPS_ROOT", tmp_path)
+    monkeypatch.setattr(app_build, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(app_build, "_build_root", lambda _cpu: tmp_path / "build")
+    monkeypatch.setattr(
+        app_build.subprocess,
+        "run",
+        lambda command, **_kwargs: captured.append(command),
+    )
+
+    app_build.test_component("experimental-app", "native", state)
+
+    assert captured[0][:4] == [
+        "make",
+        "-C",
+        str(tmp_path / "experimental-app"),
+        "verify",
+    ]
 
 
 def test_runtime_archive_rejects_traversal_before_extracting(tmp_path):
@@ -1979,6 +2035,10 @@ def test_experimental_style_debuggers_do_not_gate_release_tests():
     complete = {"style-debugger", "style-debugger-py"}
 
     assert all("test_target" not in components[identifier] for identifier in experimental)
+    assert all(
+        components[identifier].get("local_test_target") == "test"
+        for identifier in experimental
+    )
     assert all(components[identifier].get("test_target") == "test" for identifier in complete)
 
 

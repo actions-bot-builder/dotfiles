@@ -416,7 +416,8 @@ test_low_tmpfs_space_reaps_known_inactive_compiler_caches() {
 		'cache reclaimed for tmpfs capacity pressure' || return 1
 	check_not_exists "$CACHE_ROOT/go-build/action-1" 'compiler cache contents reaped' || return 1
 	check_equals 6144 "$(cat "$TEST_TMP_AVAILABLE_FILE")" 'tmpfs reached recovery threshold' || return 1
-	check_contains "$(cat "$TEST_NOTIFY_LOG")" '-u critical' 'critical low-/tmp notification' || return 1
+	check_equals "" "$(cat "$TEST_NOTIFY_LOG")" \
+		'no notification after automatic cleanup restores tmpfs space' || return 1
 
 	cleanup_test_env
 }

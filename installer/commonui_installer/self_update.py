@@ -1,0 +1,199 @@
+"""Build and install an updated copy of the packaged installer."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Callable
+
+
+INSTALLER_REPO = "actions-bot-builder/dotfiles"
+INSTALLED_ROOT = Path("/usr/lib/commonui-installer")
+INSTALLED_PKGBUILD = Path("/usr/share/commonui-installer/PKGBUILD")
+REVISION_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+
+
+def revision_api_url() -> str:
+    return f"https://api.github.com/repos/{INSTALLER_REPO}/commits/main"
+
+
+def decode_revision_response(payload: bytes) -> str:
+    try:
+        response: Any = json.loads(payload)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("GitHub returned an invalid installer revision") from error
+    revision = response.get("sha") if isinstance(response, dict) else None
+    if not isinstance(revision, str) or not REVISION_PATTERN.fullmatch(revision):
+        raise ValueError("GitHub returned an invalid installer revision")
+    return revision
+
+
+def is_installed_package(apps_root: Path) -> bool:
+    return Path(apps_root).resolve(strict=False) == INSTALLED_ROOT.resolve(strict=False)
+
+
+def installed_revision(apps_root: Path) -> str:
+    marker = Path(apps_root) / "BUILD_REVISION"
+    if marker.is_symlink() or not marker.is_file():
+        return ""
+    try:
+        revision = marker.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return revision if REVISION_PATTERN.fullmatch(revision) else ""
+
+
+def _cache_home(environ: dict[str, str] | None = None) -> Path:
+    environ = os.environ if environ is None else environ
+    configured = environ.get("XDG_CACHE_HOME", "").strip()
+    if configured:
+        path = Path(configured).expanduser()
+        if not path.is_absolute():
+            raise ValueError("XDG_CACHE_HOME must be absolute for installer updates")
+        return path
+    return Path.home() / ".cache"
+
+
+def _last_log_lines(path: Path) -> str:
+    try:
+        with path.open("rb") as log:
+            log.seek(max(0, path.stat().st_size - 8192))
+            output = log.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    return "\n".join(output.splitlines()[-8:]).strip()
+
+
+def build_and_install_update(
+    revision: str,
+    *,
+    cache_home: Path | None = None,
+    pkgbuild_path: Path = INSTALLED_PKGBUILD,
+    runner: Callable[..., Any] | None = None,
+    which: Callable[[str], str | None] | None = None,
+    effective_uid: int | None = None,
+) -> Path:
+    """Build the exact checked revision as a package and install it via Polkit."""
+    if not REVISION_PATTERN.fullmatch(revision):
+        raise ValueError("installer revision must be a full Git commit hash")
+    pkgbuild_path = Path(pkgbuild_path)
+    if pkgbuild_path.is_symlink():
+        raise ValueError(f"installed PKGBUILD must not be a symlink: {pkgbuild_path}")
+    if not pkgbuild_path.is_file():
+        raise ValueError(f"installed PKGBUILD is missing: {pkgbuild_path}")
+
+    run = subprocess.run if runner is None else runner
+    find_executable = shutil.which if which is None else which
+    makepkg = find_executable("makepkg")
+    pkexec = find_executable("pkexec")
+    pacman = find_executable("pacman")
+    if not makepkg or not pkexec or not pacman:
+        raise RuntimeError("self-update needs makepkg, pkexec, and pacman")
+    if (os.geteuid() if effective_uid is None else effective_uid) == 0:
+        raise RuntimeError("run the installer as your desktop user, not as root")
+
+    root = _cache_home() if cache_home is None else Path(cache_home)
+    if not root.is_absolute():
+        raise ValueError("installer update cache path must be absolute")
+    update_dir = root / "commonui-installer" / "self-update" / revision
+    if update_dir.is_symlink():
+        raise ValueError(f"installer update path must not be a symlink: {update_dir}")
+    update_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    update_dir.chmod(0o700)
+    package_dir = update_dir / "packages"
+    if package_dir.is_symlink():
+        raise ValueError(f"installer package path must not be a symlink: {package_dir}")
+    package_dir.mkdir(mode=0o700, exist_ok=True)
+    package_dir.chmod(0o700)
+
+    build_file = update_dir / "PKGBUILD"
+    if build_file.is_symlink():
+        raise ValueError(f"installer build file must not be a symlink: {build_file}")
+    shutil.copyfile(pkgbuild_path, build_file)
+
+    environment = os.environ.copy()
+    environment["COMMONUI_INSTALLER_REVISION"] = revision
+    environment["PKGDEST"] = str(package_dir)
+    log_path = update_dir / "self-update.log"
+    if log_path.is_symlink():
+        raise ValueError(f"installer build log must not be a symlink: {log_path}")
+
+    with log_path.open("w", encoding="utf-8") as log:
+        build = run(
+            [makepkg, "--cleanbuild", "--force", "--noconfirm"],
+            cwd=update_dir,
+            env=environment,
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+            text=True,
+            check=False,
+        )
+    if build.returncode != 0:
+        detail = _last_log_lines(log_path)
+        raise RuntimeError("makepkg could not build the installer update" + (f": {detail}" if detail else ""))
+
+    package_list = run(
+        [makepkg, "--packagelist"],
+        cwd=update_dir,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if package_list.returncode != 0:
+        detail = _last_log_lines(log_path)
+        raise RuntimeError("makepkg could not find the installer package" + (f": {detail}" if detail else ""))
+    entries = [line.strip() for line in package_list.stdout.splitlines() if line.strip()]
+    if len(entries) != 1:
+        raise RuntimeError("makepkg did not report one installer package")
+    package = Path(entries[0]).expanduser()
+    if not package.is_absolute():
+        package = update_dir / package
+    try:
+        package = package.resolve(strict=True)
+        package.relative_to(package_dir.resolve(strict=True))
+    except (OSError, ValueError) as error:
+        raise RuntimeError("makepkg returned an invalid installer package path") from error
+    if not package.name.startswith("commonui-installer-") or ".pkg.tar." not in package.name:
+        raise RuntimeError("makepkg returned a package with an unexpected name")
+
+    with log_path.open("a", encoding="utf-8") as log:
+        install = run(
+            [pkexec, pacman, "-U", "--noconfirm", str(package)],
+            cwd=update_dir,
+            env=environment,
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+            text=True,
+            check=False,
+        )
+    if install.returncode != 0:
+        detail = _last_log_lines(log_path)
+        raise RuntimeError(
+            "pacman could not install the installer update"
+            + (f": {detail}" if detail else "")
+        )
+    return package
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--revision", required=True)
+    args = parser.parse_args(argv)
+    try:
+        build_and_install_update(args.revision)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"commonui-installer update failed: {error}", file=sys.stderr)
+        return 1
+    print("commonui-installer update installed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

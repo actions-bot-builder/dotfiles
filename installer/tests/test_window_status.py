@@ -44,6 +44,93 @@ class InstallerWindowStatusTests(unittest.TestCase):
             finally:
                 window.close()
 
+    def test_changed_installer_revision_starts_package_update(self) -> None:
+        class Reply:
+            def __init__(self, revision: str) -> None:
+                self.body = json.dumps({"sha": revision}).encode()
+
+            def attribute(self, _attribute: object) -> int:
+                return 200
+
+            def error(self) -> QNetworkReply.NetworkError:
+                return QNetworkReply.NetworkError.NoError
+
+            def readAll(self) -> bytes:
+                return self.body
+
+            def deleteLater(self) -> None:
+                pass
+
+        installed_revision = "a" * 40
+        latest_revision = "b" * 40
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                with patch(
+                    "commonui_installer.main.self_update.installed_revision",
+                    return_value=installed_revision,
+                ), patch.object(window, "_start_installer_update") as start_update:
+                    window._installer_revision_finished(Reply(latest_revision))  # noqa: SLF001
+                    start_update.assert_called_once_with(latest_revision)
+
+                    start_update.reset_mock()
+                    window._installer_revision_finished(Reply(installed_revision))  # noqa: SLF001
+                    start_update.assert_not_called()
+                    self.assertEqual(window.installer_update_status, "")
+            finally:
+                window.close()
+
+    def test_failed_installer_restart_keeps_the_current_window_open(self) -> None:
+        class FakeProcess:
+            ExitStatus = QProcess.ExitStatus
+            ProcessError = QProcess.ProcessError
+
+            def __init__(self, _parent: object) -> None:
+                self.program = ""
+                self.arguments: list[str] = []
+
+            def setProgram(self, program: str) -> None:
+                self.program = program
+
+            def setArguments(self, arguments: list[str]) -> None:
+                self.arguments = arguments
+
+            def startDetached(self) -> tuple[bool, int]:
+                return False, 0
+
+            def deleteLater(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                process = FakeProcess(window)
+                window.installer_update_process = process  # noqa: SLF001
+                window.installer_update_in_progress = True
+                with patch("commonui_installer.main.QProcess", FakeProcess):
+                    window._installer_update_finished(  # noqa: SLF001
+                        process, 0, QProcess.ExitStatus.NormalExit
+                    )
+                self.assertIsNone(window.installer_update_process)
+                self.assertIn("could not be restarted", window.installer_update_status)
+                self.assertTrue(window.centralWidget().isEnabled())
+            finally:
+                window.close()
+
     def test_empty_paths_show_global_warning_and_unverified_releases(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
             os.environ,

@@ -203,11 +203,11 @@ fi
 
 tmp_available_mib=""
 shm_available_mib=""
+tmp_space_check_failed=0
 if [[ "$tmp_type" == tmpfs ]]; then
 	tmp_available_mib="$(read_mount_available_mib "$TMPFS_TMP_PATH" || true)"
 	if [[ ! "$tmp_available_mib" =~ ^[0-9]+$ ]]; then
-		notify_critical tmp-space-check "Cannot check temporary storage" \
-			"Could not read free space for $TMPFS_TMP_PATH. Check 'df -h $TMPFS_TMP_PATH'."
+		tmp_space_check_failed=1
 		tmp_available_mib=""
 	else
 		clear_alert_state tmp-space-check
@@ -227,8 +227,9 @@ fi
 low_tmp=0
 if [[ "$tmp_available_mib" =~ ^[0-9]+$ ]] && ((tmp_available_mib < MIN_TMP_FREE_MIB)); then
 	low_tmp=1
+else
+	clear_alert_state tmp-space-low
 fi
-tmp_pressure_seen="$low_tmp"
 if [[ "$shm_available_mib" =~ ^[0-9]+$ ]] && ((shm_available_mib < MIN_SHM_FREE_MIB)); then
 	notify_critical shm-space-low "Shared memory is nearly full" \
 		"$TMPFS_SHM_PATH has only ${shm_available_mib} MiB free (critical threshold: ${MIN_SHM_FREE_MIB} MiB). Check 'df -h $TMPFS_SHM_PATH' and identify the process using it."
@@ -267,10 +268,16 @@ refresh_pressure() {
 		current_tmp_available="$(read_mount_available_mib "$TMPFS_TMP_PATH" || true)"
 		if [[ "$current_tmp_available" =~ ^[0-9]+$ ]]; then
 			tmp_available_mib="$current_tmp_available"
+			tmp_space_check_failed=0
+			if ((tmp_available_mib >= MIN_TMP_FREE_MIB)); then
+				clear_alert_state tmp-space-low
+			fi
 			if ((tmp_available_mib >= RECOVERY_TMP_FREE_MIB)); then
 				low_tmp=0
 			fi
 		else
+			tmp_available_mib=""
+			tmp_space_check_failed=1
 			low_tmp=0
 		fi
 	fi
@@ -282,7 +289,7 @@ if [[ -n "$IDLE_MINUTES" ]] && ((IDLE_MINUTES > 0)); then
 fi
 
 # Nothing to do: memory and /tmp are fine and idle reaping is off.
-if ((low_memory == 0 && low_tmp == 0 && idle_seconds == 0)); then
+if ((low_memory == 0 && low_tmp == 0 && idle_seconds == 0 && tmp_space_check_failed == 0)); then
 	exit 0
 fi
 
@@ -447,17 +454,13 @@ for tree in "$RAM_BUILD_ROOT"/*; do
 done
 
 refresh_pressure
-if ((tmp_pressure_seen)); then
-	if [[ "$tmp_available_mib" =~ ^[0-9]+$ ]]; then
-		notify_critical tmp-space-low "Temporary storage is nearly full" \
-			"$TMPFS_TMP_PATH fell below ${MIN_TMP_FREE_MIB} MiB free. It now has ${tmp_available_mib} MiB free. The reaper may remove only inactive dotfiles build trees and known compiler caches; inspect 'df -h $TMPFS_TMP_PATH' and 'du -xhd1 $TMPFS_TMP_PATH' if space remains low."
-		if ((tmp_available_mib >= MIN_TMP_FREE_MIB)); then
-			clear_alert_state tmp-space-low
-		fi
-	else
-		notify_critical tmp-space-low "Temporary storage is nearly full" \
-			"$TMPFS_TMP_PATH is below ${MIN_TMP_FREE_MIB} MiB free and its available space could not be rechecked. Inspect 'df -h $TMPFS_TMP_PATH'."
-	fi
+
+if ((tmp_space_check_failed)); then
+	notify_critical tmp-space-check "Cannot check temporary storage" \
+		"Could not recheck free space for $TMPFS_TMP_PATH after cleanup. Check 'df -h $TMPFS_TMP_PATH'."
+elif [[ "$tmp_available_mib" =~ ^[0-9]+$ ]] && ((tmp_available_mib < MIN_TMP_FREE_MIB)); then
+	notify_critical tmp-space-low "Temporary storage is nearly full" \
+		"$TMPFS_TMP_PATH still has only ${tmp_available_mib} MiB free after automatic cleanup (threshold: ${MIN_TMP_FREE_MIB} MiB). The reaper has no more safe inactive build trees or compiler caches to remove; free space manually or stop an active workload."
 elif [[ "$tmp_available_mib" =~ ^[0-9]+$ ]] && ((tmp_available_mib >= MIN_TMP_FREE_MIB)); then
 	clear_alert_state tmp-space-low
 fi

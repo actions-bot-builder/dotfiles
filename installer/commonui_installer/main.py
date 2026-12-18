@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import model
+from . import model, self_update
 
 
 def default_apps_root() -> Path:
@@ -91,6 +91,7 @@ class InstallerWindow(QMainWindow):
         release_script: Path | None = None,
         check_remote: bool = True,
         initial_app_id: str | None = None,
+        restart_args: list[str] | None = None,
     ) -> None:
         super().__init__()
         self.apps_root = Path(apps_root)
@@ -103,6 +104,7 @@ class InstallerWindow(QMainWindow):
         self.components = model.component_index(self.manifest)
         self.applications = model.installable_components(self.manifest)
         self.initial_app_id = initial_app_id
+        self.restart_args = list(sys.argv[1:] if restart_args is None else restart_args)
         if initial_app_id and initial_app_id not in {item["id"] for item in self.applications}:
             raise ValueError(f"unknown installable app: {initial_app_id}")
         self.cpus = [cpu for cpu in self.manifest.get("cpu_targets", {}) if cpu != "native"]
@@ -125,6 +127,9 @@ class InstallerWindow(QMainWindow):
         self.release_page_urls: set[str] = set()
         self.release_checking = False
         self.release_check_error = ""
+        self.installer_update_process: QProcess | None = None
+        self.installer_update_in_progress = False
+        self.installer_update_status = ""
         self.network = QNetworkAccessManager(self)
 
         self.setWindowTitle("CommonUI Apps Installer")
@@ -198,6 +203,12 @@ class InstallerWindow(QMainWindow):
         self.cpu_status.setWordWrap(True)
         self.cpu_status.setVisible(False)
         outer.addWidget(self.cpu_status)
+
+        self.installer_update_status_label = QLabel()
+        self.installer_update_status_label.setObjectName("installerUpdateStatus")
+        self.installer_update_status_label.setWordWrap(True)
+        self.installer_update_status_label.setVisible(False)
+        outer.addWidget(self.installer_update_status_label)
 
         bulk_actions = QHBoxLayout()
         self.install_all_button = QPushButton("Install all")
@@ -283,6 +294,7 @@ class InstallerWindow(QMainWindow):
             pass
         self.refresh_rows()
         if check_remote:
+            self.check_installer_revision()
             self.check_latest_manifest()
 
     def _load_private_path(self) -> None:
@@ -511,7 +523,9 @@ class InstallerWindow(QMainWindow):
                     break
         status_bar = self.statusBar()
         status_bar.setToolTip("")
-        if self.state_error:
+        if self.installer_update_status:
+            status_bar.showMessage(self.installer_update_status)
+        elif self.state_error:
             status_bar.showMessage(f"Install state: {self.state_error}")
         elif self.release_check_error:
             status_bar.setToolTip(self.release_check_error)
@@ -532,7 +546,10 @@ class InstallerWindow(QMainWindow):
             status_bar.showMessage("Latest manifest and published release assets verified")
 
         self.refresh_button.setEnabled(
-            not self.release_checking and self.install_process is None and not self.install_queue
+            not self.release_checking
+            and self.install_process is None
+            and not self.install_queue
+            and not self.installer_update_in_progress
         )
         self._refresh_bulk_action_buttons()
 
@@ -566,6 +583,7 @@ class InstallerWindow(QMainWindow):
             and self.release_verified
             and self.release_assets_verified
             and not self.release_checking
+            and not self.installer_update_in_progress
             and shutil.which("gh") is not None
         )
 
@@ -604,6 +622,115 @@ class InstallerWindow(QMainWindow):
             if update_ids
             else "No installed apps need updating, or releases have not been verified."
         )
+
+    def _set_installer_update_status(self, message: str) -> None:
+        self.installer_update_status = message
+        self.installer_update_status_label.setText(message)
+        self.installer_update_status_label.setVisible(bool(message))
+        if message:
+            self.statusBar().showMessage(message)
+
+    def check_installer_revision(self) -> None:
+        if not self_update.is_installed_package(self.apps_root):
+            return
+        request = QNetworkRequest(QUrl(self_update.revision_api_url()))
+        request.setRawHeader(b"Accept", b"application/vnd.github+json")
+        request.setRawHeader(b"User-Agent", b"commonui-apps-installer")
+        request.setTransferTimeout(8_000)
+        reply = self.network.get(request)
+        reply.finished.connect(
+            lambda current_reply=reply: self._installer_revision_finished(current_reply)
+        )
+
+    def _installer_revision_finished(self, reply: QNetworkReply) -> None:
+        try:
+            status_code = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+            if reply.error() != QNetworkReply.NetworkError.NoError or (
+                status_code is not None and int(status_code) >= 400
+            ):
+                raise ValueError("GitHub did not return the current installer revision")
+            revision = self_update.decode_revision_response(bytes(reply.readAll()))
+        except (OSError, ValueError, TypeError) as error:
+            self._set_installer_update_status(f"Could not check for installer updates: {error}")
+        else:
+            if revision != self_update.installed_revision(self.apps_root):
+                self._start_installer_update(revision)
+            else:
+                self._set_installer_update_status("")
+        finally:
+            reply.deleteLater()
+            self.refresh_rows()
+
+    def _start_installer_update(self, revision: str) -> None:
+        if self.installer_update_process is not None:
+            return
+        self.installer_update_in_progress = True
+        self.centralWidget().setEnabled(False)
+        self._set_installer_update_status(
+            "A newer installer revision is available. Building the update; "
+            "you may be asked to authorize installation."
+        )
+        process = QProcess(self)
+        self.installer_update_process = process
+        process.finished.connect(
+            lambda exit_code, exit_status, current=process: self._installer_update_finished(
+                current, exit_code, exit_status
+            )
+        )
+        process.errorOccurred.connect(
+            lambda error, current=process: self._installer_update_error(current, error)
+        )
+        process.setProgram(sys.executable)
+        process.setArguments(
+            ["-m", "commonui_installer.self_update", "--revision", revision]
+        )
+        process.start()
+
+    def _installer_update_error(
+        self, process: QProcess, error: QProcess.ProcessError
+    ) -> None:
+        if process is not self.installer_update_process:
+            return
+        if error == QProcess.ProcessError.FailedToStart:
+            self._finish_installer_update(
+                process, "Could not start the installer update process."
+            )
+
+    def _installer_update_finished(
+        self,
+        process: QProcess,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
+    ) -> None:
+        if process is not self.installer_update_process:
+            return
+        if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
+            restart = QProcess(self)
+            restart.setProgram("/usr/bin/commonui-installer")
+            restart.setArguments(self.restart_args)
+            restarted, _pid = restart.startDetached()
+            if restarted:
+                QApplication.quit()
+                return
+            self._finish_installer_update(
+                process,
+                "The installer update was installed, but the updated GUI could not be restarted.",
+            )
+            return
+        self._finish_installer_update(
+            process,
+            "Installer update failed or was cancelled. The current installer remains open.",
+        )
+
+    def _finish_installer_update(self, process: QProcess, message: str) -> None:
+        if process is not self.installer_update_process:
+            return
+        self.installer_update_process = None
+        self.installer_update_in_progress = False
+        self.centralWidget().setEnabled(True)
+        self._set_installer_update_status(message)
+        process.deleteLater()
+        self.refresh_rows()
 
     def check_latest_manifest(self, *_args: Any) -> None:
         try:

@@ -36,7 +36,7 @@ help:
 		'$(APP_MAKE) list' \
 		'$(APP_MAKE) build APP=<component> [CPU=native|intel13|intel11|amd5700u]' \
 		'$(APP_MAKE) run APP=<executable-app> [CPU=...] [ARGS="--help"]' \
-		'$(APP_MAKE) test APP=<component> [CPU=...]' \
+		'$(APP_MAKE) test [APP=<component>] [CPU=...]' \
 		'$(APP_MAKE) version APP=<component> [VERSION=v0.0.N]' \
 		'$(APP_MAKE) release-plan BASE=<git-ref> [HEAD=<git-ref>] [PLAN_FORMAT=json]' \
 		'$(APP_MAKE) release-build BASE=<git-ref> CPU=<matrix-target>' \
@@ -88,8 +88,11 @@ run:
 	@$(PYTHON) $(APP_TOOL) run --app "$(APP)" --cpu "$(CPU)" --cwd "$(RUN_CWD)" -- $(ARGS)
 
 test:
-	@test -n "$(APP)" || { echo 'Set APP=<component>; see $(APP_MAKE) list' >&2; exit 2; }
-	@$(PYTHON) $(APP_TOOL) test --app "$(APP)" --cpu "$(CPU)"
+	@if [ -n "$(APP)" ]; then \
+		$(PYTHON) $(APP_TOOL) test --app "$(APP)" --cpu "$(CPU)"; \
+	else \
+		$(PYTHON) $(APP_TOOL) test-all --cpu "$(CPU)"; \
+	fi
 
 version:
 	@test -n "$(APP)" || { echo 'Set APP=<component>' >&2; exit 2; }

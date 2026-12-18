@@ -5,9 +5,17 @@ pkgdesc='Install and launch optimized CommonUI app releases'
 arch=('any')
 url='https://github.com/actions-bot-builder/dotfiles'
 license=('GPL-3.0-or-later' 'Apache-2.0')
-depends=('python' 'pyside6' 'github-cli')
+depends=('python' 'pyside6' 'github-cli' 'polkit' 'git')
 makedepends=('git')
-source=("${pkgname}::git+https://github.com/actions-bot-builder/dotfiles.git#branch=main")
+_commonui_revision_ref='branch=main'
+if [[ -n "${COMMONUI_INSTALLER_REVISION:-}" ]]; then
+  if [[ ! "${COMMONUI_INSTALLER_REVISION}" =~ ^[0-9a-f]{40}$ ]]; then
+    error 'COMMONUI_INSTALLER_REVISION must be a full Git commit hash'
+    return 1
+  fi
+  _commonui_revision_ref="commit=${COMMONUI_INSTALLER_REVISION}"
+fi
+source=("${pkgname}::git+https://github.com/actions-bot-builder/dotfiles.git#${_commonui_revision_ref}")
 sha256sums=('SKIP')
 
 pkgver() {
@@ -27,7 +35,19 @@ package() {
     return 1
   fi
 
+  local revision
+  revision="$(git -C "${checkout}" rev-parse HEAD)"
+  if [[ ! "${revision}" =~ ^[0-9a-f]{40}$ ]]; then
+    error 'could not determine the full installer source revision'
+    return 1
+  fi
+  if [[ -n "${COMMONUI_INSTALLER_REVISION:-}" && "${revision}" != "${COMMONUI_INSTALLER_REVISION}" ]]; then
+    error 'installer source revision does not match the requested update revision'
+    return 1
+  fi
+
   local install_root="${pkgdir}/usr/lib/commonui-installer"
+  install -Dm644 /dev/stdin "${install_root}/BUILD_REVISION" <<<"${revision}"
   install -Dm644 "${app_root}/release-components.json" "${install_root}/release-components.json"
   install -Dm755 "${app_root}/scripts/app_release.py" "${install_root}/scripts/app_release.py"
   install -Dm644 "${app_root}/scripts/app_build.py" "${install_root}/scripts/app_build.py"
@@ -35,7 +55,11 @@ package() {
   install -Dm644 "${app_root}/installer/commonui_installer/__init__.py" "${install_root}/commonui_installer/__init__.py"
   install -Dm644 "${app_root}/installer/commonui_installer/main.py" "${install_root}/commonui_installer/main.py"
   install -Dm644 "${app_root}/installer/commonui_installer/model.py" "${install_root}/commonui_installer/model.py"
+  install -Dm644 "${app_root}/installer/commonui_installer/self_update.py" \
+    "${install_root}/commonui_installer/self_update.py"
   install -Dm755 "${app_root}/installer/commonui_installer/launch_app.py" "${install_root}/commonui_installer/launch_app.py"
+
+  install -Dm644 "${app_root}/installer/PKGBUILD" "${pkgdir}/usr/share/commonui-installer/PKGBUILD"
 
   for unit in watchlistd/watchlistd.service watchers/watchers.service rclone-go/mytoolbox/mytoolbox.service; do
     install -Dm644 "${app_root}/${unit}" "${pkgdir}/usr/lib/systemd/user/${unit##*/}"

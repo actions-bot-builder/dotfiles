@@ -1226,7 +1226,8 @@ def test_component(identifier: str, cpu: str, manifest: dict[str, Any]) -> None:
         component = components[identifier]
     except KeyError as error:
         raise ValueError(f"unknown component {identifier!r}") from error
-    if not component.get("test_target"):
+    test_target = component.get("test_target") or component.get("local_test_target")
+    if not test_target:
         raise ValueError(f"{identifier} has no test target in the release manifest")
     app_dir = APPS_ROOT / component["path"]
     env = _cpu_environment(cpu, component, manifest, for_tests=True)
@@ -1238,7 +1239,7 @@ def test_component(identifier: str, cpu: str, manifest: dict[str, Any]) -> None:
         env["WATCHLIST_OPENAPI_SPEC"] = str(APPS_ROOT / "watchlistd/openapi.yaml")
         subprocess.run(["node", "--test", *tests], cwd=REPO_ROOT, env=env, check=True)
         return
-    command = ["make", "-C", str(app_dir), component["test_target"]]
+    command = ["make", "-C", str(app_dir), test_target]
     if component["language"] == "cpp" and "common-qt-qml" in component.get("depends_on", []):
         qml_module_dir = APPS_ROOT / "libs/common-qt-qml"
         subprocess.run(
@@ -1260,6 +1261,21 @@ def test_component(identifier: str, cpu: str, manifest: dict[str, Any]) -> None:
         env=env,
         check=True,
     )
+
+
+def test_all_components(cpu: str, manifest: dict[str, Any]) -> None:
+    identifiers = [
+        component["id"]
+        for component in manifest["components"]
+        if component.get("test_target") or component.get("local_test_target")
+    ]
+    if not identifiers:
+        raise ValueError("the manifest declares no local component test targets")
+    print(f"Testing all {len(identifiers)} components with local test targets", flush=True)
+    for identifier in identifiers:
+        print(f"=== Testing {identifier} ===", flush=True)
+        test_component(identifier, cpu, manifest)
+    print(f"All {len(identifiers)} component test targets passed", flush=True)
 
 
 def _write_version(identifier: str, new_version: str | None) -> None:
@@ -1314,6 +1330,11 @@ def main(argv: list[str] | None = None) -> int:
     test_parser.add_argument("--app", required=True)
     test_parser.add_argument("--cpu", default="native")
 
+    test_all_parser = subparsers.add_parser(
+        "test-all", help="run every component's locally declared test target"
+    )
+    test_all_parser.add_argument("--cpu", default="native")
+
     test_selected_parser = subparsers.add_parser("test-selected", help="test components selected by a version diff")
     test_selected_parser.add_argument("--base", required=True)
     test_selected_parser.add_argument("--head", default="WORKTREE")
@@ -1355,6 +1376,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "test":
             test_component(args.app, args.cpu, manifest)
+            return 0
+        if args.command == "test-all":
+            test_all_components(args.cpu, manifest)
             return 0
         if args.command == "test-selected":
             result = release_plan(_load_revision_manifest(args.base), _load_revision_manifest(args.head))

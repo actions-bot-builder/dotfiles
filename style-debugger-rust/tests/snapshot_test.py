@@ -48,7 +48,6 @@ CEILINGS = {
     "standard-widgets": 13.9,   # measured 13.7% - widget metrics + text rasterization
     "views-delegates": 14.6,    # measured 14.1% - splitter widths + card chrome
     "common-components": 8.8,    # measured 8.2% - tag/path/detail chrome and text rasterization
-    "component-matrix": 7.4,     # measured 6.9% - widget-specific details and text rasterization
     "dialogs-toasts": 3.5,      # measured 2.7%
     "ratings-meters": 8.0,      # measured 7.4% - group rows + cards land exactly
     "theme-contrast": 7.2,      # measured 6.7%
@@ -67,7 +66,20 @@ class Tab:
     compare_cpp_reference: bool = True
 
 
-TABS = tuple(Tab(name) for name in CEILINGS) + (
+# The C++ gallery does not publish a component-matrix reference image yet.
+GALLERY_TABS = (
+    "standard-widgets",
+    "views-delegates",
+    "common-components",
+    "component-matrix",
+    "dialogs-toasts",
+    "ratings-meters",
+    "theme-contrast",
+    "editor-syntax",
+)
+TABS = tuple(
+    Tab(name, compare_cpp_reference=name != "component-matrix") for name in GALLERY_TABS
+) + (
     # Keep a taller capture of the matrix's search examples. The default
     # 1200x1000 C++ gallery viewport ends just as the SearchBar group starts,
     # so it cannot catch sizing or painter regressions in the grammar preview.

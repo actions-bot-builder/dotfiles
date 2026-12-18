@@ -127,9 +127,16 @@ def default_config_home(environ: Mapping[str, str] | None = None) -> Path:
     return _xdg_directory("XDG_CONFIG_HOME", Path(".config"), environ)
 
 
-def _is_within(path: Path, root: Path) -> bool:
+def _is_within(path: Path, root: Path, *, follow_symlinks: bool = True) -> bool:
     try:
-        path.resolve(strict=False).relative_to(root.resolve(strict=False))
+        candidate = Path(path)
+        if follow_symlinks:
+            candidate = candidate.resolve(strict=False)
+        else:
+            # A managed symlink's location belongs to its parent directory even
+            # when its current target points outside every managed checkout.
+            candidate = candidate.parent.resolve(strict=False) / candidate.name
+        candidate.relative_to(Path(root).resolve(strict=False))
         return True
     except (OSError, RuntimeError, ValueError):
         return False
@@ -486,7 +493,10 @@ def apply_link_specs(
             if same_target:
                 plans.append((spec, "unchanged", expected))
             elif (
-                any(_is_within(destination, root) for root in allowed_roots)
+                any(
+                    _is_within(destination, root, follow_symlinks=False)
+                    for root in allowed_roots
+                )
                 or replace_foreign
                 or any(_is_within(destination, root) for root in legacy_roots)
             ):

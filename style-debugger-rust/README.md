@@ -64,7 +64,8 @@ out and has content, checks all 76 matrix configurations have a mapped sample,
 and covers the table's in-cell editing that Views && Delegates relies on.
 
 `tests/snapshot_test.py` renders each page at 1200x1000 offscreen and compares
-it with its QML and C++ snapshots. The Component Matrix also gets a 1200x1500
+it with its QML snapshot. Seven tabs also have a corresponding C++ snapshot;
+the Component Matrix has no C++ reference image yet. The Component Matrix gets a 1200x1500
 QML capture so its SearchBar grammar, help, history and filter examples appear
 in a regression image; the standard C++ gallery viewport cuts off at the start
 of that section. The standard tabs are compared twice:
@@ -72,11 +73,11 @@ of that section. The standard tabs are compared twice:
 - against `tests/snapshots/baselines/<tab>.png`, the committed QML render, with a
   0.5% pixel budget. This is the regression gate: any change to a control or the
   layout fails with the pixel count.
-- against the C++ original `tests/snapshots/style-debugger/<tab>.png` for
-  the eight gallery tabs. Cross-language renders differ, so each tab has a ceiling in
-  `CEILINGS` recorded from the last review; a tab that drifts past it fails.
-  Current measured drift is Dialogs 2.7%, Editor 3.0%, Theme 6.7%, Matrix 6.9%,
-  Components 8.2%, Ratings 7.4%, Standard 13.7%, and Views 14.5%. Remaining
+- against the C++ original `tests/snapshots/style-debugger/<tab>.png` for the
+  seven tabs with committed C++ references. Cross-language renders differ, so
+  each tab has a ceiling in `CEILINGS` recorded from the last review; a tab that
+  drifts past it fails. Current measured drift is Dialogs 2.7%, Editor 3.0%,
+  Theme 6.7%, Components 8.2%, Ratings 7.4%, Standard 13.7%, and Views 14.5%. Remaining
   differences come from font rasterization, widget metrics and components with
   no direct Qt Quick counterpart; the ceilings keep those differences bounded.
 

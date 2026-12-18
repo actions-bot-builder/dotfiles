@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 import json
 import os
 import subprocess
@@ -14,6 +15,21 @@ from commonui_installer import model
 
 
 APPS_ROOT = Path(__file__).resolve().parents[2]
+
+
+@contextmanager
+def preserve_checkout_common_ui_link():
+    common_ui = APPS_ROOT / "plasmoids" / "common-ui"
+    previous_target = os.readlink(common_ui) if common_ui.is_symlink() else None
+    try:
+        yield
+    finally:
+        if previous_target is None:
+            if common_ui.is_symlink():
+                common_ui.unlink()
+        elif common_ui.is_symlink() and os.readlink(common_ui) != previous_target:
+            common_ui.unlink()
+            common_ui.symlink_to(previous_target, target_is_directory=True)
 
 
 def release_component(**overrides: object) -> dict:
@@ -1324,7 +1340,7 @@ class SystemdDropinTests(unittest.TestCase):
 
 class PlasmoidSetupTests(unittest.TestCase):
     def test_setup_plasmoids_links_checkout_widgets_and_is_idempotent(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, preserve_checkout_common_ui_link():
             root = Path(temporary)
             first = model.setup_plasmoids(
                 apps_root=APPS_ROOT,
@@ -1389,12 +1405,20 @@ class PlasmoidSetupTests(unittest.TestCase):
             legacy = root / "private-checkout"
             legacy.mkdir()
             destination.symlink_to(legacy / "apps/musicplayer/plasmoids/old-widget")
+            private = root / "private"
+            private_plasmoids = private / "plasmoids"
+            private_plasmoids.mkdir(parents=True)
+            private_common_ui = private_plasmoids / "common-ui"
+            private_common_ui.symlink_to(
+                APPS_ROOT / "libs/common-qt-qml/CommonUi",
+                target_is_directory=True,
+            )
 
             message = model.setup_plasmoids(
                 apps_root=APPS_ROOT,
                 data_home=data_home,
                 config_home=root / "config",
-                replace_foreign_roots=(legacy,),
+                replace_foreign_roots=(legacy, private),
             )
 
             self.assertIn("Plasma widgets:", message)
@@ -1407,6 +1431,7 @@ class PlasmoidSetupTests(unittest.TestCase):
                 (source_root / "musicplayer" / "plasmoids" / "common-ui").resolve(),
                 common_ui.resolve(),
             )
+            self.assertEqual(private_common_ui.resolve(), common_ui.resolve())
 
     def test_setup_plasmoids_dry_run_reports_pending_relinks_without_changes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -1431,7 +1456,7 @@ class PlasmoidSetupTests(unittest.TestCase):
             self.assertEqual(destination.resolve(), old_target.resolve())
 
     def test_setup_plasmoids_links_configured_private_checkout_widgets(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, preserve_checkout_common_ui_link():
             root = Path(temporary)
             private = root / "private"
             package = private / "plasmoids" / "com.example.private"
