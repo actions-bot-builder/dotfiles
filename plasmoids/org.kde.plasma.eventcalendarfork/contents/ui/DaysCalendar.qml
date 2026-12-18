@@ -322,7 +322,7 @@ Item {
 				horizontalAlignment: Text.AlignHCenter
 				verticalAlignment: Text.AlignVCenter
 				font.pointSize: -1 // Ignore pixelSize warning
-				font.pixelSize: Math.max(UI.Theme.smallFontSize, Math.min(daysCalendar.cellHeight / 3, daysCalendar.cellWidth * 5/8))
+				font.pixelSize: UI.Theme.mdFontSize
 				readonly property bool isCurrentWeek: root.currentMonthContainsToday && modelData == calendarBackend.currentWeek()
 				readonly property bool showHighlight: isCurrentWeek && root.highlightCurrentDayWeek
 				color: showHighlight ? UI.Theme.accent : UI.Theme.text
@@ -365,7 +365,7 @@ Item {
 				width: daysCalendar.cellWidth
 				height: daysCalendar.cellHeight
 				font.pointSize: -1 // Ignore pixelSize warning
-				font.pixelSize: Math.max(UI.Theme.smallFontSize, Math.min(daysCalendar.cellHeight / 3, daysCalendar.cellWidth * 5/8))
+				font.pixelSize: UI.Theme.mdFontSize
 				horizontalAlignment: Text.AlignHCenter
 				verticalAlignment: Text.AlignVCenter
 				elide: Text.ElideRight

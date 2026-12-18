@@ -203,13 +203,7 @@ MouseArea {
 		wrapMode: Text.NoWrap
 		elide: Text.ElideRight
 		fontSizeMode: Text.HorizontalFit
-		font.pixelSize: {
-			if (today && todayStyle == "bigNumber") {
-				return Math.max(UI.Theme.smallFontSize, Math.min(Math.floor(dayStyle.height / 2), Math.floor(dayStyle.width * 7/8)))
-			} else {
-				return Math.max(UI.Theme.smallFontSize, Math.min(Math.floor(dayStyle.height / 3), Math.floor(dayStyle.width * 5/8)))
-			}
-		}
+		font.pixelSize: today && todayStyle == "bigNumber" ? UI.Theme.lgFontSize : UI.Theme.mdFontSize
 		// This is to avoid the "Both point size and
 		// pixel size set. Using pixel size" warnings
 		font.pointSize: -1

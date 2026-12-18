@@ -157,7 +157,8 @@ PlasmoidItem {
 			// plasmoid.location == PlasmaCore.Types.Floating when using plasmawindowed and when used as a desktop widget.
 			return plasmoid.location != PlasmaCore.Types.Floating
 		}
-		padding: isPinVisible ? pinButton.height : 0
+		padding: Kirigami.Units.largeSpacing
+		topPadding: isPinVisible ? padding + pinButton.height : padding
 
 		property bool isExpanded: root.expanded
 		onIsExpandedChanged: {

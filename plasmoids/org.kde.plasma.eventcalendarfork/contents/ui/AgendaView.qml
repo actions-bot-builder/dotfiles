@@ -78,6 +78,7 @@ Item {
 	QQC2.ScrollView {
 		id: agendaScrollView
 		anchors.fill: parent
+		anchors.margins: UI.Theme.padding
 		// clip: true
 		readonly property int viewportWidth: contentItem ? contentItem.width : width
 		readonly property int viewportHeight: contentItem ? contentItem.height : height

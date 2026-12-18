@@ -251,7 +251,7 @@ installer/commonui_installer/__init__.py	1	CommonUI app release installer and la
 installer/commonui_installer/assets/commonui-installer.svg	6
 installer/commonui_installer/installer_logging.py	63	Append-only installer diagnostics shared by the GUI and its process output.
 installer/commonui_installer/launch_app.py	139	Small stdlib-only launcher copied beside generated desktop wrappers.
-installer/commonui_installer/main.py	1635	PySide6 installer and launcher for published app binaries.
+installer/commonui_installer/main.py	1679	PySide6 installer and launcher for published app binaries.
 installer/commonui_installer/model.py	1425	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
 installer/commonui_installer/self_update.py	199	Build and install an updated copy of the packaged installer.
 installer/tests/test_model.py	1571	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+52 more)
@@ -1535,8 +1535,8 @@ mymedia/src/library/bookmarkdelegate.cpp	16	types: BookmarkItemDelegate
 mymedia/src/library/bookmarkdelegate.h	12	types: BookmarkItemDelegate
 mymedia/src/library/bookmarkeditdialog.cpp	67	Collects the two fields Chrome's create API needs from the user. The folder is chosen by Chrome's default (Other bookmarks); moving it is Chrome's job.
 mymedia/src/library/bookmarkeditdialog.h	25	Collects the two fields Chrome's create API needs from the user. The folder is chosen by Chrome's default (Other bookmarks); moving it is Chrome's job.
-mymedia/src/library/bookmarkimportdialog.cpp	816	types: BookmarkImportDialog
-mymedia/src/library/bookmarkimportdialog.h	133	types: BookmarkImportDialog
+mymedia/src/library/bookmarkimportdialog.cpp	841	types: BookmarkImportDialog
+mymedia/src/library/bookmarkimportdialog.h	134	types: BookmarkImportDialog
 mymedia/src/library/bookmarkimportdialogpreview.cpp	116	types: BookmarkImportDialog
 mymedia/src/library/bookmarkmodel.cpp	46	types: BookmarkModel
 mymedia/src/library/bookmarkmodel.h	21	types: BookmarkModel
@@ -1697,7 +1697,7 @@ mymedia/src/watchlist/watchordertable.cpp	201	types: SharedColumns
 mymedia/src/watchlist/watchordertable.h	60	types: SharedColumns
 mymedia/television.svg	75
 mymedia/tests/api_sanity_checks.py	378	Live third-party API sanity checks (`make test-api-sanity`); endpoints may rate-limit.
-mymedia/tests/bookmarks_test.cpp	1929	Bookmark library, viewer and importer behavior, including provider metadata merge.
+mymedia/tests/bookmarks_test.cpp	2164	Bookmark library, viewer and importer behavior, including provider metadata merge.
 mymedia/tests/fixtures/koreader_metadata.epub.lua	39	/mnt/us/documents/Example Book.sdr/metadata.epub.lua
 mymedia/tests/fixtures/koreader_metadata_finished.mobi.lua	21	/mnt/us/documents/Finished Book.sdr/metadata.mobi.lua
 mymedia/tests/fixtures/tvmaze_future_season.json	12
@@ -1880,14 +1880,14 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaEventItem.qml	324
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaListItem.qml	211
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaModel.qml	399
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaTaskItem.qml	241
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaView.qml	270
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaView.qml	271
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AppletConfig.qml	61
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/CalendarSelector.qml	36
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/ClockView.qml	233	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2013 Martin Klapetek <mklapetek@kde.org> Copyright …
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/ConfigMigration.qml	86
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DateSelector.qml	114
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DateTimeSelector.qml	52
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DayDelegate.qml	274	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015 Kai Uwe Broulik <kde@privat.broulik.de> This …
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DayDelegate.qml	268	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015 Kai Uwe Broulik <kde@privat.broulik.de> This …
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DaysCalendar.qml	431	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015, 2016 Kai Uwe Broulik <kde@privat.broulik.de> …
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DurationSelector.qml	50
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/EditEventForm.qml	269
@@ -1899,12 +1899,12 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/LinkRect.qml	61
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/LinkText.qml	24
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/LocaleFuncs.js	101
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/Logic.qml	183
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/MonthView.qml	496	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015 Kai Uwe Broulik <kde@privat.broulik.de> This …
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/MonthView.qml	497	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015 Kai Uwe Broulik <kde@privat.broulik.de> This …
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NetworkMonitor.qml	83
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NetworkMonitorPlasmaNM.qml	14
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NewEventForm.qml	62
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NotificationManager.qml	86
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/PopupView.qml	329
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/PopupView.qml	333
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/Shared.js	129
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeFormatSizeHelper.qml	88
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeModel.qml	102
@@ -1977,7 +1977,7 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/MessageWidget.qml	181
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Pkce.js	130
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Requests.js	197
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/SafeConfig.js	55
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/main.qml	257
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/main.qml	258
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/Button.qml	275
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/CheckBox.qml	83
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/ComboBox.qml	145

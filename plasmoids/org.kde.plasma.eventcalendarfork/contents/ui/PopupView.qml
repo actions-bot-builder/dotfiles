@@ -11,7 +11,8 @@ MouseArea {
 
 	onClicked: focus = true
 
-	property int padding: 0 // Assigned in main.qml
+	property int padding: Kirigami.Units.largeSpacing // Assigned in main.qml
+	property int topPadding: padding
 	property int spacing: 10
 
 	property real screenWidth: Screen.width > 0 ? Screen.width : plasmoid.screenGeometry.width
@@ -69,7 +70,7 @@ MouseArea {
 		if (twoColumns) {
 			return (leftColumnWidth + spacing + rightColumnWidth) + padding * 2
 		} else if (!showAgenda && showCalendar) {
-			return 378 * widthScale
+			return 378 * widthScale + padding * 2
 		} else {
 			return singleColumnWidth + padding * 2
 		}
@@ -80,11 +81,11 @@ MouseArea {
 		if (singleColumnFullHeight) {
 			return plasmoid.screenGeometry.height
 		} else if (!showAgenda && showCalendar) {
-			return 378 * heightScale
+			return 378 * heightScale + padding + topPadding
 		} else if (singleColumn) {
-			return singleColumnHeight + padding * 2
+			return singleColumnHeight + padding + topPadding
 		} else {
-			return bottomRowHeight + padding * 2
+			return bottomRowHeight + padding + topPadding
 		}
 	}
 
@@ -133,7 +134,10 @@ MouseArea {
 	GridLayout {
 		id: widgetGrid
 		anchors.fill: parent
-		anchors.margins: popup.padding
+		anchors.leftMargin: popup.padding
+		anchors.rightMargin: popup.padding
+		anchors.bottomMargin: popup.padding
+		anchors.topMargin: popup.topPadding
 		columns: popup.twoColumns ? 2 : 1
 		columnSpacing: popup.spacing
 		rowSpacing: popup.spacing

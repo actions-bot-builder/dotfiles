@@ -325,6 +325,7 @@ PinchArea {
 		id: stack
 
 		anchors.fill: parent
+		anchors.margins: UI.Theme.padding
 
 		pushEnter: Transition {
 			NumberAnimation {

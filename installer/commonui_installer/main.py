@@ -284,6 +284,7 @@ class InstallerWindow(QMainWindow):
         self.installer_update_process: QProcess | None = None
         self.installer_update_in_progress = False
         self.installer_update_status = ""
+        self.plasmashell_restart_process: QProcess | None = None
         self.network = QNetworkAccessManager(self)
 
         self.setWindowTitle("CommonUI Apps Installer")
@@ -1017,7 +1018,8 @@ class InstallerWindow(QMainWindow):
                 self.single_instance.release()
             restarted, _pid = restart.startDetached()
             if restarted:
-                QApplication.quit()
+                self.close()
+                QApplication.exit(0)
                 return
             if self.single_instance is not None:
                 self.single_instance.acquire()
@@ -1318,22 +1320,64 @@ class InstallerWindow(QMainWindow):
         )
 
     def _restart_plasmashell(self) -> str:
+        current = self.plasmashell_restart_process
+        if current is not None and current.state() != QProcess.ProcessState.NotRunning:
+            return "Plasma Shell restart is already in progress."
+
         process = QProcess(self)
-        process.setProgram("plasmashell")
-        process.setArguments(["--replace"])
-        if process.startDetached():
-            self._log("INFO", "Restarted Plasma Shell after widget updates")
-            return "Plasma Shell restarted."
-        else:
-            message = (
-                "Could not restart Plasma Shell after widget updates: "
-                + process.errorString()
+        process.setProgram("systemctl")
+        process.setArguments(["--user", "restart", "plasma-plasmashell.service"])
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        process.finished.connect(
+            lambda exit_code, exit_status, current=process: self._plasmashell_restart_finished(
+                current, exit_code, exit_status
             )
-            self._log(
-                "ERROR",
-                message,
-            )
-            return message
+        )
+        process.errorOccurred.connect(
+            lambda error, current=process: self._plasmashell_restart_error(current, error)
+        )
+        self.plasmashell_restart_process = process
+        self._log("INFO", "Restarting Plasma Shell through its systemd user service")
+        process.start()
+        return "Restarting Plasma Shell."
+
+    def _plasmashell_restart_finished(
+        self,
+        process: QProcess,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
+    ) -> None:
+        if process is not self.plasmashell_restart_process:
+            return
+        output = bytes(process.readAll()).decode("utf-8", errors="replace").strip()
+        succeeded = exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit
+        message = (
+            "Plasma Shell restarted through its systemd user service."
+            if succeeded
+            else "Could not restart Plasma Shell through its systemd user service."
+        )
+        if output:
+            message += " " + output
+        self._log("INFO" if succeeded else "ERROR", message)
+        self.plasmashell_restart_process = None
+        process.deleteLater()
+
+    def _plasmashell_restart_error(
+        self,
+        process: QProcess,
+        error: QProcess.ProcessError,
+    ) -> None:
+        if process is not self.plasmashell_restart_process:
+            return
+        if error != QProcess.ProcessError.FailedToStart:
+            return
+        message = (
+            "Could not start the Plasma Shell systemd restart: "
+            + process.errorString()
+        )
+        self._log("ERROR", message)
+        self.plasmashell_restart_process = None
+        process.deleteLater()
 
     def install_app(self, app_id: str) -> None:
         self._start_install_queue(
