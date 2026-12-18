@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -66,29 +67,49 @@ def process_start_time(pid: int) -> str | None:
     return fields[19]
 
 
-def process_state(pid: int) -> str | None:
-    """Return Linux's process state, or None after it exits."""
-    try:
-        stat = (Path("/proc") / str(pid) / "stat").read_text(encoding="ascii")
-    except (OSError, UnicodeDecodeError):
-        return None
-    fields = stat.rsplit(")", 1)[1].split()
-    return fields[0] if fields else None
-
-
 def wait_for_process_exit(
-    pid: int, expected_start_time: str, *, timeout: float = 120.0
+    pid: int,
+    expected_start_time: str,
+    *,
+    timeout: float = 5.0,
+    terminate_timeout: float = 3.0,
+    kill_timeout: float = 5.0,
 ) -> None:
-    """Wait for the exact GUI process to exit, tolerating PID reuse."""
+    """Wait for the GUI to exit, stopping its exact process if it gets stuck."""
     if pid <= 1 or not expected_start_time:
         raise ValueError("installer restart needs a valid parent process identity")
-    deadline = time.monotonic() + timeout
-    while process_start_time(pid) == expected_start_time:
-        if process_state(pid) == "Z":
+
+    def is_original_process() -> bool:
+        return process_start_time(pid) == expected_start_time
+
+    def wait_until_gone(duration: float) -> bool:
+        deadline = time.monotonic() + duration
+        while is_original_process() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return not is_original_process()
+
+    def signal_original_process(signum: int) -> None:
+        if not is_original_process():
             return
-        if time.monotonic() >= deadline:
-            raise TimeoutError("timed out waiting for the old installer process to exit")
-        time.sleep(0.1)
+        try:
+            os.kill(pid, signum)
+        except ProcessLookupError:
+            pass
+
+    if wait_until_gone(timeout):
+        return
+
+    # The GUI has already been asked to close. Do not leave a hidden helper
+    # waiting forever if an older GUI build ignores that request.
+    signal_original_process(signal.SIGTERM)
+    if wait_until_gone(terminate_timeout):
+        return
+
+    signal_original_process(signal.SIGKILL)
+    if wait_until_gone(kill_timeout):
+        return
+
+    raise TimeoutError("could not stop the old installer process")
 
 
 def _cache_home(environ: dict[str, str] | None = None) -> Path:

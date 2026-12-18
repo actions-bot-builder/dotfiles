@@ -84,6 +84,41 @@ def release_tag(component: dict[str, Any], manifest: dict[str, Any]) -> str:
     )
 
 
+def manifest_for_release_version(
+    identifier: str,
+    cpu: str,
+    manifest: dict[str, Any],
+    release_version: str | None,
+) -> dict[str, Any]:
+    """Select a published app version and the runtime assets it introduced."""
+    component = require_release_target(identifier, cpu, manifest)
+    if release_version is None or release_version == component["version"]:
+        return manifest
+    try:
+        selected_sequence = APP_BUILD.version_sequence(release_version)
+    except ValueError as error:
+        raise ValueError(f"invalid release version {release_version!r}") from error
+    if selected_sequence > APP_BUILD.version_sequence(component["version"]):
+        raise ValueError(
+            f"release version {release_version} is newer than the manifest version {component['version']}"
+        )
+
+    selected_component = dict(component)
+    selected_component["version"] = release_version
+    selected_component["runtime_assets"] = [
+        asset
+        for asset in component.get("runtime_assets", [])
+        if "introduced_in" not in asset
+        or APP_BUILD.version_sequence(asset["introduced_in"]) <= selected_sequence
+    ]
+    selected_manifest = dict(manifest)
+    selected_manifest["components"] = [
+        selected_component if item["id"] == identifier else item
+        for item in manifest["components"]
+    ]
+    return selected_manifest
+
+
 def _data_revision(document: dict[str, Any]) -> int:
     if DATA_REVISION_KEY not in document:
         return 0
@@ -545,7 +580,9 @@ def download_app(
     manifest: dict[str, Any],
     repo: str,
     downloads_root: Path,
+    release_version: str | None = None,
 ) -> None:
+    manifest = manifest_for_release_version(identifier, cpu, manifest, release_version)
     component = require_release_target(identifier, cpu, manifest)
     destination = download_release(component, cpu, manifest, repo, downloads_root)
     print(f"Downloaded {release_tag(component, manifest)} ({cpu}) to {destination}")
@@ -559,7 +596,9 @@ def install_app(
     downloads_root: Path,
     install_dir: Path,
     data_dir: Path,
+    release_version: str | None = None,
 ) -> None:
+    manifest = manifest_for_release_version(identifier, cpu, manifest, release_version)
     data_dir = Path(data_dir)
     lock_dir = data_dir / "commonui-apps-launcher"
     lock_dir.mkdir(parents=True, exist_ok=True)
@@ -797,6 +836,10 @@ def main(argv: list[str] | None = None) -> int:
         child = subparsers.add_parser(command)
         child.add_argument("--app", required=True)
         child.add_argument("--cpu", required=True)
+        child.add_argument(
+            "--release-version",
+            help="install an earlier complete published version when the manifest version is not available",
+        )
     subparsers.choices["install"].add_argument(
         "--install-dir", type=Path, default=Path.home() / ".local/bin"
     )
@@ -821,6 +864,7 @@ def main(argv: list[str] | None = None) -> int:
                 manifest,
                 args.repo,
                 args.downloads_root.expanduser(),
+                args.release_version,
             )
         else:
             order = APP_BUILD.binary_install_order(args.app, manifest)
@@ -832,6 +876,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.downloads_root.expanduser(),
                 args.install_dir.expanduser(),
                 args.data_dir.expanduser(),
+                args.release_version,
             )
             affected_services = [
                 component_id for component_id in order if component_id in SERVICE_COMPONENTS

@@ -695,10 +695,12 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     first: {selected_cpu},
                     second: {selected_cpu},
                 }
-                backend_type.return_value.command.side_effect = lambda app_id, _cpu: [
-                    "python",
-                    app_id,
-                ]
+                def prepare_command(
+                    app_id: str, _cpu: str, _release_version: str | None = None
+                ) -> list[str]:
+                    return ["python", app_id]
+
+                backend_type.return_value.command.side_effect = prepare_command
                 with patch.object(
                     window,
                     "sync_desktop_entries",
@@ -742,6 +744,62 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertIn("simulated release install failure", window.log.read_all())
                 restart_services.assert_called_once_with([first], window.manifest)
                 setup_widgets.assert_called_once_with(force_restart=False)
+            finally:
+                window.close()
+
+    def test_install_queue_passes_selected_fallback_release_version_to_backend(self) -> None:
+        class Signal:
+            def connect(self, _callback: Callable[..., None]) -> None:
+                pass
+
+        class FakeProcess:
+            def __init__(self, _parent: object) -> None:
+                self.finished = Signal()
+                self.errorOccurred = Signal()
+                self.readyReadStandardOutput = Signal()
+                self.readyReadStandardError = Signal()
+
+            def setProgram(self, _program: str) -> None:
+                pass
+
+            def setArguments(self, _arguments: list[str]) -> None:
+                pass
+
+            def start(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            "commonui_installer.main.shutil.which", return_value="/usr/bin/gh"
+        ), patch("commonui_installer.main.QProcess", FakeProcess), patch(
+            "commonui_installer.main.model.ReleaseBackend"
+        ) as backend_type:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                app_id = "audio-editor"
+                selected_cpu = window.cpu_combo.currentText()
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_versions = {
+                    app_id: {selected_cpu: "v0.0.3"}
+                }
+                window.available_release_cpus = {app_id: {selected_cpu}}
+                backend_type.return_value.command.return_value = [
+                    "/usr/bin/python3",
+                    "app-release",
+                ]
+
+                window.install_app(app_id)
+
+                backend_type.return_value.command.assert_called_once_with(
+                    app_id, selected_cpu, "v0.0.3"
+                )
             finally:
                 window.close()
 
@@ -792,7 +850,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             finally:
                 window.close()
 
-    def test_latest_release_prefers_current_manifest_version_over_older_release(self) -> None:
+    def test_latest_release_uses_newest_complete_release_at_or_below_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             manifest_path = root / "release-components.json"
@@ -849,21 +907,125 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 ]
                 window.release_verified = True
                 window.release_assets_verified = True
-                window.available_release_cpus = model.decode_github_releases_response(
+                window.available_release_versions = model.decode_github_release_versions(
                     json.dumps(releases).encode(), window.manifest
                 )
+                window.available_release_cpus = {
+                    app_id: set(cpu_versions)
+                    for app_id, cpu_versions in window.available_release_versions.items()
+                }
                 window.refresh_rows()
                 self.assertEqual(window.table.item(row, 1).text(), "v0.0.3")
                 self.assertEqual(window.table.item(row, 2).text(), "v0.0.1")
                 self.assertEqual(window.table.item(row, 4).text(), "Update available")
 
                 releases[1]["assets"] = []
-                window.available_release_cpus = model.decode_github_releases_response(
+                window.available_release_versions = model.decode_github_release_versions(
                     json.dumps(releases).encode(), window.manifest
                 )
+                window.available_release_cpus = {
+                    app_id: set(cpu_versions)
+                    for app_id, cpu_versions in window.available_release_versions.items()
+                }
                 window.refresh_rows()
-                self.assertEqual(window.table.item(row, 1).text(), "Unavailable")
-                self.assertEqual(window.table.item(row, 4).text(), "Release unavailable")
+                self.assertEqual(window.table.item(row, 1).text(), "v0.0.2")
+                self.assertEqual(window.table.item(row, 4).text(), "Update available")
+            finally:
+                window.close()
+
+    def test_audio_editor_and_osd_overlay_show_the_latest_published_release(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo = "actions-bot-builder/dotfiles"
+            manifest = {
+                "schema_version": 1,
+                "tag_format": "{component}-v0.0.{sequence}",
+                "cpu_targets": {"native": {}, "intel13": {}},
+                "components": [
+                    {
+                        "id": "audio-editor",
+                        "name": "Audio Editor",
+                        "version": "v0.0.4",
+                        "release": True,
+                        "install": "binary",
+                        "artifact": "{app}/audioeditor",
+                        "runtime_assets": [
+                            {
+                                "source": "audioeditor-mue.xml",
+                                "install": "mime/packages/audioeditor-mue.xml",
+                                "introduced_in": "v0.0.4",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "osd-overlay",
+                        "name": "OSD Overlay",
+                        "version": "v0.0.4",
+                        "release": True,
+                        "install": "binary",
+                        "artifact": "{app}/osd-overlay",
+                    },
+                ],
+            }
+            manifest_path = root / "release-components.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            data_home = root / "data"
+            state_path = model.installed_state_path(data_home)
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        app_id: {
+                            "version": "v0.0.3",
+                            "cpu": "intel13",
+                            "repo": repo,
+                        }
+                        for app_id in ("audio-editor", "osd-overlay")
+                    }
+                ),
+                encoding="utf-8",
+            )
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=data_home,
+                install_dir=root / "bin",
+                repo=repo,
+                manifest_path=manifest_path,
+                check_remote=False,
+            )
+            try:
+                releases = [
+                    {
+                        "tag_name": "audio-editor-v0.0.3",
+                        "draft": False,
+                        "assets": [{"name": "audio-editor-intel13-audioeditor"}],
+                    },
+                    {
+                        "tag_name": "osd-overlay-v0.0.3",
+                        "draft": False,
+                        "assets": [{"name": "osd-overlay-intel13-osd-overlay"}],
+                    },
+                ]
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_versions = model.decode_github_release_versions(
+                    json.dumps(releases).encode(), window.manifest
+                )
+                window.available_release_cpus = {
+                    app_id: set(cpu_versions)
+                    for app_id, cpu_versions in window.available_release_versions.items()
+                }
+                window.refresh_rows()
+
+                for app_id in ("audio-editor", "osd-overlay"):
+                    row = next(
+                        index
+                        for index in range(window.table.rowCount())
+                        if window.table.item(index, 0).data(Qt.ItemDataRole.UserRole)
+                        == app_id
+                    )
+                    self.assertEqual(window.table.item(row, 1).text(), "v0.0.3")
+                    self.assertEqual(window.table.item(row, 4).text(), "Up to date")
             finally:
                 window.close()
 

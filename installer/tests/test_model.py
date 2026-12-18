@@ -444,6 +444,32 @@ class ReleaseModelTests(unittest.TestCase):
             {},
         )
 
+        older_marker = "<!-- commonui-ci-tests: " + json.dumps(
+            {
+                "schema_version": 1,
+                "component": "sample-app",
+                "version": "v0.0.3",
+                "result": "success",
+                "url": "https://github.com/owner/apps/actions/runs/124",
+            }
+        ) + " -->"
+        releases[0]["body"] = f"Build notes\n\n{marker}"
+        releases[1]["body"] = older_marker
+        self.assertEqual(
+            model.decode_github_release_test_statuses_by_version(
+                json.dumps(releases).encode(), manifest, "owner/apps"
+            ),
+            {
+                "sample-app": {
+                    "v0.0.4": {"result": "failure", "url": run_url},
+                    "v0.0.3": {
+                        "result": "success",
+                        "url": "https://github.com/owner/apps/actions/runs/124",
+                    },
+                }
+            },
+        )
+
     def test_manifest_versions_use_unpadded_semver_patch_numbers(self) -> None:
         manifest = {
             "schema_version": 1,
@@ -719,6 +745,91 @@ class ReleaseModelTests(unittest.TestCase):
                     expected,
                 )
 
+    def test_release_inventory_falls_back_to_newest_complete_audio_editor_and_osd_release(self) -> None:
+        manifest = release_manifest_fixture(
+            components=[
+                release_component(
+                    id="audio-editor",
+                    version="v0.0.4",
+                    artifact="{app}/audioeditor",
+                    runtime_assets=[
+                        {
+                            "source": "audioeditor-mue.xml",
+                            "install": "mime/packages/audioeditor-mue.xml",
+                            "introduced_in": "v0.0.4",
+                        }
+                    ],
+                ),
+                release_component(
+                    id="osd-overlay",
+                    version="v0.0.4",
+                    artifact="{app}/osd-overlay",
+                ),
+            ]
+        )
+        audio_binary = {"name": "audio-editor-intel13-audioeditor"}
+        audio_runtime = {
+            "name": "audio-editor-intel13-runtime-mime-packages-audioeditor-mue.xml"
+        }
+        osd_binary = {"name": "osd-overlay-intel13-osd-overlay"}
+        previous_releases = [
+            {
+                "tag_name": "audio-editor-v0.0.3",
+                "draft": False,
+                "assets": [audio_binary],
+            },
+            {
+                "tag_name": "osd-overlay-v0.0.3",
+                "draft": False,
+                "assets": [osd_binary],
+            },
+        ]
+
+        self.assertEqual(
+            model.decode_github_release_versions(
+                json.dumps(previous_releases).encode(), manifest
+            ),
+            {
+                "audio-editor": {"intel13": "v0.0.3"},
+                "osd-overlay": {"intel13": "v0.0.3"},
+            },
+        )
+
+        releases_with_partial_current = previous_releases + [
+            {
+                "tag_name": "audio-editor-v0.0.4",
+                "draft": False,
+                "assets": [audio_binary],
+            },
+            {
+                "tag_name": "osd-overlay-v0.0.4",
+                "draft": False,
+                "assets": [osd_binary],
+            },
+        ]
+        self.assertEqual(
+            model.decode_github_release_versions(
+                json.dumps(releases_with_partial_current).encode(), manifest
+            ),
+            {
+                "audio-editor": {"intel13": "v0.0.3"},
+                "osd-overlay": {"intel13": "v0.0.4"},
+            },
+        )
+
+        releases_with_complete_current = list(releases_with_partial_current)
+        releases_with_complete_current[2] = {
+            "tag_name": "audio-editor-v0.0.4",
+            "draft": False,
+            "assets": [audio_binary, audio_runtime],
+        }
+        self.assertEqual(
+            model.decode_github_release_versions(
+                json.dumps(releases_with_complete_current).encode(), manifest
+            )["audio-editor"],
+            {"intel13": "v0.0.4"},
+        )
+
     def test_release_inventory_rejects_malformed_lists_table_driven(self) -> None:
         manifest = release_manifest_fixture()
         for payload in (b"not json", b"{}", b"null"):
@@ -865,7 +976,9 @@ class ReleaseModelTests(unittest.TestCase):
                 )
                 return SimpleNamespace(returncode=0)
 
-            result = backend.install("mymedia", "amd5700u", fake_runner)
+            result = backend.install(
+                "mymedia", "amd5700u", fake_runner, release_version="v0.0.2"
+            )
             self.assertEqual(result.returncode, 0)
             self.assertTrue((install_dir / "mymedia").is_file())
             self.assertEqual(model.read_installed_state(model.installed_state_path(data_home))["mymedia"]["cpu"], "amd5700u")
@@ -875,6 +988,9 @@ class ReleaseModelTests(unittest.TestCase):
             self.assertIn("install", command)
             self.assertEqual(command[command.index("--app") + 1], "mymedia")
             self.assertEqual(command[command.index("--cpu") + 1], "amd5700u")
+            self.assertEqual(
+                command[command.index("--release-version") + 1], "v0.0.2"
+            )
             self.assertEqual(command[command.index("--repo") + 1], model.DEFAULT_REPO)
 
     def test_runtime_env_and_desktop_generation_use_installed_paths(self) -> None:

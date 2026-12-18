@@ -321,6 +321,15 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                     raise ValueError(f"{identifier} runtime asset source has an unknown build path")
                 if "archive" in asset and not isinstance(asset["archive"], bool):
                     raise ValueError(f"{identifier} runtime asset archive must be a boolean")
+                introduced_in = asset.get("introduced_in")
+                if introduced_in is not None and (
+                    not isinstance(introduced_in, str)
+                    or not VERSION_RE.fullmatch(introduced_in)
+                    or version_sequence(introduced_in) > version_sequence(version)
+                ):
+                    raise ValueError(
+                        f"{identifier} runtime asset introduced_in must be a release version no newer than {version}"
+                    )
                 if asset.get("archive") and not asset.get("env"):
                     raise ValueError(f"{identifier} runtime archive needs an environment variable")
                 install_path = PurePosixPath(asset["install"]).as_posix()

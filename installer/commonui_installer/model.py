@@ -454,6 +454,21 @@ def validate_manifest_shape(manifest: Any) -> dict[str, Any]:
         version = component.get("version")
         if not isinstance(version, str) or not re.fullmatch(r"v0\.0\.(0|[1-9][0-9]*)", version):
             raise ValueError(f"release manifest has an invalid version for {identifier}")
+        runtime_assets = component.get("runtime_assets", [])
+        if isinstance(runtime_assets, list):
+            component_sequence = int(version.removeprefix("v0.0."))
+            for asset in runtime_assets:
+                if not isinstance(asset, dict) or "introduced_in" not in asset:
+                    continue
+                introduced_in = asset.get("introduced_in")
+                if (
+                    not isinstance(introduced_in, str)
+                    or not re.fullmatch(r"v0\.0\.(0|[1-9][0-9]*)", introduced_in)
+                    or int(introduced_in.removeprefix("v0.0.")) > component_sequence
+                ):
+                    raise ValueError(
+                        f"release manifest has an invalid runtime asset introduction version for {identifier}"
+                    )
         if "release" in component and not isinstance(component["release"], bool):
             raise ValueError(f"release manifest has invalid release metadata for {identifier}")
     return manifest
@@ -556,8 +571,16 @@ def release_tag(component: Mapping[str, Any], manifest: Mapping[str, Any]) -> st
         raise ValueError("release manifest has an invalid tag format") from error
 
 
-def expected_release_assets(component: Mapping[str, Any], cpu: str) -> set[str]:
+def expected_release_assets(
+    component: Mapping[str, Any], cpu: str, version: str | None = None
+) -> set[str]:
     identifier = component.get("id")
+    selected_version = component.get("version") if version is None else version
+    if not isinstance(selected_version, str) or not re.fullmatch(
+        r"v0\.0\.(0|[1-9][0-9]*)", selected_version
+    ):
+        raise ValueError(f"release manifest has an invalid version for {identifier}")
+    selected_sequence = int(selected_version.removeprefix("v0.0."))
     artifact_values = component.get("artifacts") or [component.get("artifact")]
     names = {
         f"{identifier}-{cpu}-{Path(value).name}"
@@ -569,6 +592,11 @@ def expected_release_assets(component: Mapping[str, Any], cpu: str) -> set[str]:
         raise ValueError(f"release manifest has invalid runtime assets for {identifier}")
     for asset in runtime_assets:
         if not isinstance(asset, dict):
+            continue
+        introduced_in = asset.get("introduced_in")
+        if isinstance(introduced_in, str) and selected_sequence < int(
+            introduced_in.removeprefix("v0.0.")
+        ):
             continue
         if asset.get("archive"):
             source = asset.get("source")
@@ -592,10 +620,32 @@ def expected_release_assets(component: Mapping[str, Any], cpu: str) -> set[str]:
     return names
 
 
-def decode_github_releases_response(
+def _release_version_from_tag(
+    tag: str, component: Mapping[str, Any], manifest: Mapping[str, Any]
+) -> str | None:
+    """Map a component tag to its v0.0.N version, bounded by the manifest."""
+    current_version = component.get("version")
+    if not isinstance(current_version, str) or not re.fullmatch(
+        r"v0\.0\.(0|[1-9][0-9]*)", current_version
+    ):
+        raise ValueError(f"release manifest has an invalid version for {component.get('id', 'app')}")
+    current_sequence = int(current_version.removeprefix("v0.0."))
+    for raw_sequence in re.findall(r"[0-9]+", tag):
+        if len(raw_sequence) > 20:
+            continue
+        sequence = int(raw_sequence)
+        if sequence > current_sequence:
+            continue
+        candidate = f"v0.0.{sequence}"
+        if release_tag(dict(component, version=candidate), manifest) == tag:
+            return candidate
+    return None
+
+
+def decode_github_release_versions(
     payload: bytes, manifest: Mapping[str, Any]
-) -> dict[str, set[str]]:
-    """Return CPU targets whose manifest tag has all required binary/runtime assets."""
+) -> dict[str, dict[str, str]]:
+    """Return each app's newest complete published release version per CPU."""
     try:
         releases = json.loads(payload.decode("utf-8"))
     except (UnicodeError, json.JSONDecodeError) as error:
@@ -619,21 +669,50 @@ def decode_github_releases_response(
         }
         by_tag.setdefault(tag, set()).update(names)
 
-    available: dict[str, set[str]] = {}
+    available: dict[str, dict[str, str]] = {}
     cpus = [cpu for cpu in manifest.get("cpu_targets", {}) if cpu != "native"]
     for component in installable_components(manifest):
-        names = by_tag.get(release_tag(component, manifest), set())
-        present = {
-            cpu for cpu in cpus if expected_release_assets(component, cpu).issubset(names)
-        }
+        present: dict[str, str] = {}
+        for tag, names in by_tag.items():
+            version = _release_version_from_tag(tag, component, manifest)
+            if version is None:
+                continue
+            for cpu in cpus:
+                if not expected_release_assets(component, cpu, version).issubset(names):
+                    continue
+                previous = present.get(cpu)
+                if previous is None or int(version.removeprefix("v0.0.")) > int(
+                    previous.removeprefix("v0.0.")
+                ):
+                    present[cpu] = version
         available[component["id"]] = present
     return available
+
+
+def decode_github_releases_response(
+    payload: bytes, manifest: Mapping[str, Any]
+) -> dict[str, set[str]]:
+    """Return CPU targets with a complete release at or below manifest version."""
+    versions = decode_github_release_versions(payload, manifest)
+    return {identifier: set(cpu_versions) for identifier, cpu_versions in versions.items()}
 
 
 def decode_github_release_test_statuses(
     payload: bytes, manifest: Mapping[str, Any], repo: str
 ) -> dict[str, dict[str, str]]:
-    """Return CI results published with each component's exact release tag."""
+    """Return CI results published with each component's manifest release tag."""
+    versions = decode_github_release_test_statuses_by_version(payload, manifest, repo)
+    return {
+        component["id"]: versions[component["id"]][component["version"]]
+        for component in installable_components(manifest)
+        if component["version"] in versions.get(component["id"], {})
+    }
+
+
+def decode_github_release_test_statuses_by_version(
+    payload: bytes, manifest: Mapping[str, Any], repo: str
+) -> dict[str, dict[str, dict[str, str]]]:
+    """Return validated CI results keyed by app and published release version."""
     try:
         releases = json.loads(payload.decode("utf-8"))
     except (UnicodeError, json.JSONDecodeError) as error:
@@ -653,45 +732,46 @@ def decode_github_release_test_statuses(
             and isinstance(release.get("tag_name"), str)
         ):
             by_tag.setdefault(release["tag_name"], release)
-    result: dict[str, dict[str, str]] = {}
+    result: dict[str, dict[str, dict[str, str]]] = {}
     marker = re.compile(r"<!-- commonui-ci-tests:(.*?)-->", re.DOTALL)
     for component in installable_components(manifest):
-        release = by_tag.get(release_tag(component, manifest))
-        if not isinstance(release, dict) or not isinstance(release.get("body"), str):
-            continue
-        match = marker.search(release["body"])
-        if not match:
-            continue
-        try:
-            metadata = json.loads(match.group(1).strip())
-        except json.JSONDecodeError:
-            continue
-        if (
-            not isinstance(metadata, dict)
-            or metadata.get("schema_version") != 1
-            or metadata.get("component") != component["id"]
-            or metadata.get("version") != component.get("version")
-            or metadata.get("result") not in {"pending", "success", "failure", "skipped"}
-            or not isinstance(metadata.get("url"), str)
-        ):
-            continue
-        url = urlsplit(metadata["url"])
-        if (
-            url.scheme != "https"
-            or url.hostname != "github.com"
-            or url.username is not None
-            or url.password is not None
-            or url.port is not None
-            or not url.path.startswith(expected_path_prefix)
-            or re.fullmatch(r"[0-9]+", url.path[len(expected_path_prefix) :]) is None
-            or url.query
-            or url.fragment
-        ):
-            continue
-        result[component["id"]] = {
-            "result": metadata["result"],
-            "url": metadata["url"],
-        }
+        for tag, release in by_tag.items():
+            version = _release_version_from_tag(tag, component, manifest)
+            if version is None or not isinstance(release.get("body"), str):
+                continue
+            match = marker.search(release["body"])
+            if not match:
+                continue
+            try:
+                metadata = json.loads(match.group(1).strip())
+            except json.JSONDecodeError:
+                continue
+            if (
+                not isinstance(metadata, dict)
+                or metadata.get("schema_version") != 1
+                or metadata.get("component") != component["id"]
+                or metadata.get("version") != version
+                or metadata.get("result") not in {"pending", "success", "failure", "skipped"}
+                or not isinstance(metadata.get("url"), str)
+            ):
+                continue
+            url = urlsplit(metadata["url"])
+            if (
+                url.scheme != "https"
+                or url.hostname != "github.com"
+                or url.username is not None
+                or url.password is not None
+                or url.port is not None
+                or not url.path.startswith(expected_path_prefix)
+                or re.fullmatch(r"[0-9]+", url.path[len(expected_path_prefix) :]) is None
+                or url.query
+                or url.fragment
+            ):
+                continue
+            result.setdefault(component["id"], {})[version] = {
+                "result": metadata["result"],
+                "url": metadata["url"],
+            }
     return result
 
 
@@ -1803,9 +1883,10 @@ def install_command(
     data_home: Path,
     app_id: str,
     cpu: str,
+    release_version: str | None = None,
 ) -> list[str]:
     """Build the public CLI command without invoking a shell."""
-    return [
+    command = [
         python,
         str(release_script),
         "--manifest",
@@ -1824,6 +1905,9 @@ def install_command(
         "--data-dir",
         str(data_home),
     ]
+    if release_version is not None:
+        command.extend(("--release-version", release_version))
+    return command
 
 
 class ReleaseBackend:
@@ -1850,9 +1934,19 @@ class ReleaseBackend:
             "data_home": Path(data_home),
         }
 
-    def command(self, app_id: str, cpu: str) -> list[str]:
-        return install_command(app_id=app_id, cpu=cpu, **self.options)
+    def command(
+        self, app_id: str, cpu: str, release_version: str | None = None
+    ) -> list[str]:
+        return install_command(
+            app_id=app_id, cpu=cpu, release_version=release_version, **self.options
+        )
 
-    def install(self, app_id: str, cpu: str, runner: Any) -> Any:
+    def install(
+        self,
+        app_id: str,
+        cpu: str,
+        runner: Any,
+        release_version: str | None = None,
+    ) -> Any:
         """Run the exact public CLI command through an injectable process runner."""
-        return runner(self.command(app_id, cpu), check=True)
+        return runner(self.command(app_id, cpu, release_version), check=True)

@@ -343,7 +343,11 @@ class InstallerWindow(QMainWindow):
         self.release_verified = False
         self.release_assets_verified = False
         self.available_release_cpus: dict[str, set[str]] = {}
+        self.available_release_versions: dict[str, dict[str, str]] = {}
         self.release_test_statuses: dict[str, dict[str, str]] = {}
+        self.release_test_statuses_by_version: dict[
+            str, dict[str, dict[str, str]]
+        ] = {}
         self.release_pages: list[dict[str, Any]] = []
         self.release_page_urls: set[str] = set()
         self.manifest_request_sequence = 0
@@ -1015,6 +1019,7 @@ class InstallerWindow(QMainWindow):
         for row, component in enumerate(ordered_applications):
             app_id = component["id"]
             installed = self.installed.get(app_id)
+            release_component = self._release_component_for_cpu(component, selected_cpu)
             component_available = selected_cpu in self.available_release_cpus.get(
                 app_id, set()
             )
@@ -1023,8 +1028,10 @@ class InstallerWindow(QMainWindow):
                 and self.release_assets_verified
                 and component_available
             ):
-                available_text = str(component.get("version", "unknown"))
-                status = model.app_status(component, installed, selected_cpu, self.repo)
+                available_text = str(release_component.get("version", "unknown"))
+                status = model.app_status(
+                    release_component, installed, selected_cpu, self.repo
+                )
             elif self.release_verified and self.release_assets_verified:
                 available_text = "Unavailable"
                 status = "Release unavailable"
@@ -1084,7 +1091,12 @@ class InstallerWindow(QMainWindow):
             )
             self.table.setCellWidget(row, 6, action)
 
-            test_status = self.release_test_statuses.get(app_id)
+            release_version = str(release_component.get("version", ""))
+            test_status = self.release_test_statuses_by_version.get(app_id, {}).get(
+                release_version
+            )
+            if test_status is None and release_version == component.get("version"):
+                test_status = self.release_test_statuses.get(app_id)
             test_results = {
                 "pending": "Running",
                 "success": "Passed",
@@ -1174,11 +1186,24 @@ class InstallerWindow(QMainWindow):
             self.release_verified
             and self.release_assets_verified
             and selected_cpu in self.available_release_cpus.get(app_id, set())
-            and model.app_status(component, installed, selected_cpu, self.repo)
+            and model.app_status(
+                self._release_component_for_cpu(component, selected_cpu),
+                installed,
+                selected_cpu,
+                self.repo,
+            )
             != "Up to date"
         ):
             return 1
         return 2
+
+    def _release_component_for_cpu(
+        self, component: dict[str, Any], cpu: str
+    ) -> dict[str, Any]:
+        version = self.available_release_versions.get(component["id"], {}).get(cpu)
+        if version is None or version == component.get("version"):
+            return component
+        return dict(component, version=version)
 
     def _refresh_cpu_callout(self, selected_cpu: str) -> None:
         callout = ""
@@ -1236,7 +1261,12 @@ class InstallerWindow(QMainWindow):
                 app_ids.append(app_id)
             elif operation == "update" and installed is not None:
                 if (
-                    model.app_status(component, installed, selected_cpu, self.repo)
+                    model.app_status(
+                        self._release_component_for_cpu(component, selected_cpu),
+                        installed,
+                        selected_cpu,
+                        self.repo,
+                    )
                     != "Up to date"
                 ):
                     app_ids.append(app_id)
@@ -1462,7 +1492,9 @@ class InstallerWindow(QMainWindow):
             self.release_verified = False
             self.release_assets_verified = False
             self.available_release_cpus = {}
+            self.available_release_versions = {}
             self.release_test_statuses = {}
+            self.release_test_statuses_by_version = {}
             self.release_checking = False
             self.release_check_error = str(error)
             self._log("ERROR", f"Could not prepare release manifest check: {error}")
@@ -1474,7 +1506,9 @@ class InstallerWindow(QMainWindow):
         self.release_verified = False
         self.release_assets_verified = False
         self.available_release_cpus = {}
+        self.available_release_versions = {}
         self.release_test_statuses = {}
+        self.release_test_statuses_by_version = {}
         self.release_checking = True
         self.release_check_error = ""
         if (
@@ -1540,7 +1574,9 @@ class InstallerWindow(QMainWindow):
             self.release_verified = False
             self.release_assets_verified = False
             self.available_release_cpus = {}
+            self.available_release_versions = {}
             self.release_test_statuses = {}
+            self.release_test_statuses_by_version = {}
             self.release_check_error = str(error)
             self._log("ERROR", f"Release manifest check failed: {error}")
         reply.deleteLater()
@@ -1548,6 +1584,11 @@ class InstallerWindow(QMainWindow):
         self.refresh_rows()
 
     def _check_latest_release_assets(self) -> None:
+        self.release_assets_verified = False
+        self.available_release_cpus = {}
+        self.available_release_versions = {}
+        self.release_test_statuses = {}
+        self.release_test_statuses_by_version = {}
         try:
             url = model.github_releases_url(self.repo)
         except ValueError as error:
@@ -1604,11 +1645,20 @@ class InstallerWindow(QMainWindow):
                 follow_up = True
                 return
             pages_payload = json.dumps(self.release_pages).encode("utf-8")
-            self.available_release_cpus = model.decode_github_releases_response(
+            self.available_release_versions = model.decode_github_release_versions(
                 pages_payload, self.manifest
             )
+            self.available_release_cpus = {
+                app_id: set(cpu_versions)
+                for app_id, cpu_versions in self.available_release_versions.items()
+            }
             self.release_test_statuses = model.decode_github_release_test_statuses(
                 pages_payload, self.manifest, self.repo
+            )
+            self.release_test_statuses_by_version = (
+                model.decode_github_release_test_statuses_by_version(
+                    pages_payload, self.manifest, self.repo
+                )
             )
             self.release_assets_verified = True
             self.release_check_error = ""
@@ -1621,7 +1671,9 @@ class InstallerWindow(QMainWindow):
         except (OSError, ValueError, TypeError) as error:
             self.release_assets_verified = False
             self.available_release_cpus = {}
+            self.available_release_versions = {}
             self.release_test_statuses = {}
+            self.release_test_statuses_by_version = {}
             self.release_check_error = str(error)
             self._log("ERROR", f"Release asset check failed: {error}")
         finally:
@@ -2093,7 +2145,12 @@ class InstallerWindow(QMainWindow):
                     install_dir=self.install_dir,
                     data_home=self.data_home,
                 )
-                command = backend.command(app_id, self.cpu_combo.currentText())
+                selected_cpu = self.cpu_combo.currentText()
+                command = backend.command(
+                    app_id,
+                    selected_cpu,
+                    self.available_release_versions.get(app_id, {}).get(selected_cpu),
+                )
             except ValueError as error:
                 self.install_queue_failed.append(app_id)
                 self.install_queue_failure_details[app_id] = str(error)

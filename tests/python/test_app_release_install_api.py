@@ -1071,6 +1071,61 @@ def test_install_app_rolls_back_all_files_for_a_component_on_failure(tmp_path, m
     assert not app_release.install_state_path(data_dir).exists()
 
 
+def test_install_app_falls_back_to_published_version_and_omits_newer_runtime_assets(
+    tmp_path, monkeypatch
+):
+    manifest_value = release_manifest(
+        release_component(
+            "audio-editor",
+            version="v0.0.4",
+            artifact="{app}/audioeditor",
+            runtime_assets=[
+                {
+                    "source": "audioeditor-mue.xml",
+                    "install": "mime/packages/audioeditor-mue.xml",
+                    "introduced_in": "v0.0.4",
+                }
+            ],
+        )
+    )
+    source_dir = tmp_path / "downloads" / "intel13" / "audio-editor"
+    source_dir.mkdir(parents=True)
+    (source_dir / "audio-editor-intel13-audioeditor").write_bytes(b"v0.0.3 binary")
+    calls = []
+
+    def download(component, cpu, selected_manifest, repo, downloads_root):
+        calls.append((component, cpu, selected_manifest, repo, downloads_root))
+        return source_dir
+
+    monkeypatch.setattr(app_release, "download_release", download)
+    install_dir = tmp_path / "bin"
+    data_dir = tmp_path / "data"
+    app_release.install_app(
+        "audio-editor",
+        "intel13",
+        manifest_value,
+        "example/apps",
+        tmp_path / "downloads",
+        install_dir,
+        data_dir,
+        release_version="v0.0.3",
+    )
+
+    assert len(calls) == 1
+    installed_component, cpu, selected_manifest, _, _ = calls[0]
+    assert installed_component["version"] == "v0.0.3"
+    assert installed_component["runtime_assets"] == []
+    assert app_release.release_tag(installed_component, selected_manifest) == "audio-editor-v0.0.3"
+    assert (install_dir / "audioeditor").read_bytes() == b"v0.0.3 binary"
+    assert not (data_dir / "mime/packages/audioeditor-mue.xml").exists()
+    state = json.loads(app_release.install_state_path(data_dir).read_text(encoding="utf-8"))
+    assert state["audio-editor"] == {
+        "version": "v0.0.3",
+        "cpu": "intel13",
+        "repo": "example/apps",
+    }
+
+
 @pytest.mark.parametrize(
     ("case_name", "message"),
     [
