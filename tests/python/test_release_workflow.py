@@ -549,6 +549,23 @@ def test_release_api_creates_new_tag_at_the_built_commit():
     assert '[[ "$(git rev-parse \'FETCH_HEAD^{commit}\')" == "$GITHUB_SHA" ]]' in publish_script
 
 
+def test_release_dependency_caches_do_not_hash_the_workspace_during_cleanup():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+    for job_name in ("build", "test"):
+        cache_steps = [
+            step
+            for step in workflow["jobs"][job_name]["steps"]
+            if step.get("uses", "").startswith("actions/cache@")
+        ]
+        assert cache_steps
+        assert all("hashFiles(" not in json.dumps(step.get("with", {})) for step in cache_steps)
+
+        for cache_name in ("Restore Go module cache", "Restore Cargo registry cache"):
+            step = next(step for step in cache_steps if step.get("name") == cache_name)
+            assert step["with"]["key"].endswith("${{ github.sha }}")
+
+
 def test_only_the_app_workflow_publishes_releases_on_main():
     workflow_dir = WORKFLOW.parent
     tracked_paths = subprocess.run(
