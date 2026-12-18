@@ -264,7 +264,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
             -DCOMMONUI_QML_BUILD_SNAPSHOT_RENDERER=ON
           cmake --build "$NATIVE_BUILD_DIR" --parallel 2 \
-            --target watchersnativeplugin commonui_qml_snapshot_renderer
+            --target watchersnativeplugin commonui_theme_bridge commonui_qml_snapshot_renderer
 
       - name: Compare QML snapshots
         id: compare_snapshots

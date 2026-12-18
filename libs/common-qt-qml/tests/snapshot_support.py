@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 MODULE_DIR = Path(__file__).resolve().parents[1]
@@ -42,3 +43,10 @@ def snapshot_environment() -> dict[str, str]:
         }
     )
     return environment
+
+
+def snapshot_artifact_dir(prefix: str) -> Path:
+    """Create an artifact directory even if the configured temp root was removed."""
+    temporary_root = Path(tempfile.gettempdir())
+    temporary_root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=temporary_root))

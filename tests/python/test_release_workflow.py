@@ -664,8 +664,10 @@ def test_snapshot_render_failures_collect_and_upload_all_comparison_files():
 
     extended = yaml.safe_load((WORKFLOW.parent / "common-qt-ci.yml").read_text(encoding="utf-8"))
     qml_steps = extended["jobs"]["qml-snapshots"]["steps"]
+    qml_build = next(step for step in qml_steps if step.get("name") == "Build the native QML bridge")
     qml_detect = next(step for step in qml_steps if step.get("name") == "Detect QML snapshot failures")
     qml_upload = next(step for step in qml_steps if step.get("name") == "Upload QML snapshot differences")
+    assert "commonui_theme_bridge" in qml_build["run"]
     assert "commonui-snapshot-*" in qml_detect["run"]
     assert "commonui-item-diff-*" in qml_detect["run"]
     assert "-name actual.png" not in qml_detect["run"]

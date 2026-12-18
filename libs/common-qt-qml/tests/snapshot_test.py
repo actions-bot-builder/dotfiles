@@ -28,7 +28,7 @@ from pathlib import Path
 
 from PySide6.QtGui import QImage
 
-from snapshot_support import snapshot_environment, snapshot_renderer
+from snapshot_support import snapshot_artifact_dir, snapshot_environment, snapshot_renderer
 
 MODULE_DIR = Path(__file__).resolve().parent.parent
 APP_ROOT = MODULE_DIR.parents[1]
@@ -199,7 +199,7 @@ def packed(image: QImage) -> array:
 
 
 def save_failure_artifacts(prefix: str, actual: QImage, expected: QImage | None = None) -> Path:
-    artifacts = Path(tempfile.mkdtemp(prefix=prefix))
+    artifacts = snapshot_artifact_dir(prefix)
     actual.save(str(artifacts / "actual.png"), "PNG")
     if expected is not None and not expected.isNull():
         expected.save(str(artifacts / "expected.png"), "PNG")
@@ -209,7 +209,7 @@ def save_failure_artifacts(prefix: str, actual: QImage, expected: QImage | None 
 def save_render_failure_artifacts(
     fixture: Fixture, actual: QImage, diagnostics: str
 ) -> Path:
-    artifacts = Path(tempfile.mkdtemp(prefix=f"commonui-snapshot-{fixture.name}-"))
+    artifacts = snapshot_artifact_dir(f"commonui-snapshot-{fixture.name}-")
     if not actual.isNull():
         actual.save(str(artifacts / "actual.png"), "PNG")
     expected_paths = [SNAPSHOT_DIR / f"commonui-{fixture.name}.png"]
