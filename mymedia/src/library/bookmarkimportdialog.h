@@ -78,6 +78,7 @@ private:
   void refreshCandidates(const QString &targetImdbId = QString());
   std::optional<BookmarkSourceIdentity> selectedSource() const;
   void repopulateList(const QString &targetImdbId = QString());
+  void selectCandidateRow(int row, int scrollPosition);
   void removeImportedCandidate(const QString &imdbId);
   void resetImportInputs();
   void saveIgnoredIds();

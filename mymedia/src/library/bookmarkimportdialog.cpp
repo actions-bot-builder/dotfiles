@@ -10,6 +10,9 @@
 #include <common-qt/dialog_helpers.h>
 
 #include <common-qt/widgets.h>
+#include <QScrollBar>
+
+#include <algorithm>
 
 namespace {
 
@@ -380,6 +383,10 @@ void BookmarkImportDialog::resetDetailsView(const QString &placeholder) {
 }
 
 void BookmarkImportDialog::repopulateList(const QString &targetImdbId) {
+  const int previousRow = m_listWidget ? m_listWidget->currentRow() : -1;
+  const int scrollPosition = (m_listWidget && m_listWidget->verticalScrollBar())
+                                 ? m_listWidget->verticalScrollBar()->value()
+                                 : 0;
   const QString selectedId = !targetImdbId.isEmpty()
                                  ? targetImdbId
                                  : (m_listWidget->currentItem()
@@ -410,12 +417,30 @@ void BookmarkImportDialog::repopulateList(const QString &targetImdbId) {
   }
 
   if (m_listWidget->count() > 0) {
-    m_listWidget->setCurrentRow((targetRow >= 0) ? targetRow : 0);
-    onItemSelectionChanged();
+    const int nextRow =
+        (targetRow >= 0)
+            ? targetRow
+            : ((previousRow >= 0) ? std::min(previousRow, m_listWidget->count() - 1) : 0);
+    selectCandidateRow(nextRow, scrollPosition);
     m_importBtn->setEnabled(true);
   } else {
     resetDetailsView("No pending bookmarks found matching scanned folders with IMDb URLs.");
+    m_listWidget->viewport()->update();
   }
+}
+
+void BookmarkImportDialog::selectCandidateRow(int row, int scrollPosition) {
+  m_listWidget->doItemsLayout();
+  if (QScrollBar *scrollBar = m_listWidget->verticalScrollBar()) {
+    scrollBar->setValue(scrollPosition);
+  }
+  m_listWidget->setCurrentRow(row);
+  if (QItemSelectionModel *selectionModel = m_listWidget->selectionModel()) {
+    selectionModel->select(m_listWidget->model()->index(row, 0),
+                           QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  }
+  onItemSelectionChanged();
+  m_listWidget->viewport()->update();
 }
 
 bool BookmarkImportDialog::isCandidateIgnored(const QString &imdbId) const {
@@ -680,6 +705,10 @@ void BookmarkImportDialog::removeImportedCandidate(const QString &imdbId) {
     return;
   }
 
+  const int scrollPosition = (m_listWidget && m_listWidget->verticalScrollBar())
+                                 ? m_listWidget->verticalScrollBar()->value()
+                                 : 0;
+
   m_isRemoving = true;
   {
     const QSignalBlocker blocker(m_listWidget);
@@ -690,12 +719,8 @@ void BookmarkImportDialog::removeImportedCandidate(const QString &imdbId) {
 
   if (m_listWidget->count() > 0) {
     const int nextRow = std::min(row, m_listWidget->count() - 1);
-    m_listWidget->setCurrentRow(nextRow);
-    m_listWidget->selectionModel()->select(m_listWidget->model()->index(nextRow, 0),
-                                           QItemSelectionModel::ClearAndSelect |
-                                               QItemSelectionModel::Rows);
-    onItemSelectionChanged();
-    m_listWidget->viewport()->update();
+    const QSignalBlocker blocker(m_listWidget);
+    selectCandidateRow(nextRow, scrollPosition);
   } else {
     resetDetailsView("All detected bookmarks have been imported!");
     m_listWidget->viewport()->update();

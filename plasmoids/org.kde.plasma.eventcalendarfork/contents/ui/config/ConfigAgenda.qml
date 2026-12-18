@@ -9,8 +9,6 @@ import "../lib"
 ConfigPage {
 	id: page
 
-	property int indentWidth: 24 * Kirigami.Units.devicePixelRatio
-
 	ConfigCheckBox {
 		configKey: 'widgetShowAgenda'
 		text: i18n("Show agenda")
@@ -24,57 +22,10 @@ ConfigPage {
 			after: i18n(" (0px = <b>System Settings > Fonts > General</b>)")
 		}
 	}
-
 	ConfigSection {
-		RowLayout {
-			ConfigCheckBox {
-				configKey: 'agendaWeatherShowIcon'
-				checked: true
-				text: i18n("Weather Icon")
-			}
-			ConfigSlider {
-				configKey: 'agendaWeatherIconHeight'
-				minimumValue: 12
-				maximumValue: 48
-				stepSize: 1
-				after: '' + value + i18n("px")
-				Layout.fillWidth: false
-			}
-		}
-
-		RowLayout {
-			Text { width: indentWidth } // Indent
-			ConfigCheckBox {
-				configKey: 'showOutlines'
-				text: i18n("Icon Outline")
-			}
-		}
-
 		ConfigCheckBox {
-			configKey: 'agendaWeatherShowText'
-			text: i18n("Weather Text")
-		}
-
-		ConfigRadioButtonGroup {
-			configKey: 'agendaWeatherOnRight'
-			label: i18n("Position:")
-			model: [
-				{ value: false, text: i18n("Left") },
-				{ value: true, text: i18n("Right") },
-			]
-		}
-
-		ColumnLayout {
-			spacing: Kirigami.Units.smallSpacing
-
-			Label {
-				text: i18n("Click Weather:")
-			}
-			Label {
-				Layout.fillWidth: true
-				wrapMode: Text.Wrap
-				text: i18n("Currently opens the city forecast in your browser.")
-			}
+			configKey: 'showOutlines'
+			text: i18n("Event badge outlines")
 		}
 	}
 

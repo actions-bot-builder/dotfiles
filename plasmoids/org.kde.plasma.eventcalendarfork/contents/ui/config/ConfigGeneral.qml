@@ -31,43 +31,6 @@ ConfigPage {
 
 
 
-	//---
-
-	HeaderText {
-		text: i18n("Widgets")
-	}
-
-	Label {
-		Layout.maximumWidth: page.width
-		wrapMode: Text.Wrap
-		text: i18n("Show/Hide widgets above the calendar. Toggle Agenda/Calendar on their respective tabs.")
-	}
-
-	ConfigSection {
-		ConfigCheckBox {
-			configKey: 'widgetShowMeteogram'
-			text: i18n("Meteogram")
-		}
-	}
-
-	ConfigSection {
-		ConfigCheckBox {
-			id: widgetShowTimer
-			configKey: 'widgetShowTimer'
-			text: i18n("Timer")
-		}
-		RowLayout {
-			Text { width: indentWidth } // indent
-			ConfigSound {
-				label: i18n("SFX:")
-				sfxEnabledKey: 'timerSfxEnabled'
-				sfxPathKey: 'timerSfxFilepath'
-				sfxPathDefaultValue: '/usr/share/sounds/freedesktop/stereo/complete.oga'
-				enabled: widgetShowTimer.checked
-			}
-		}
-	}
-
 	HeaderText {
 		text: i18n("Clock")
 	}

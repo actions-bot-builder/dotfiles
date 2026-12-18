@@ -7,7 +7,6 @@
  *   seafoam  Google Calendar and Google Tasks
  *   flamingo iCalendar feeds
  *   blue     Plasma calendars (holidays, local events)
- *   banana   weather
  *
  * This file is also inlined into the widget's local "signed in" page by
  * package/contents/scripts/google_redirect.py, so it must not load any file
@@ -437,18 +436,6 @@ button:disabled {
   padding: 0.875rem 1rem 1rem;
 }
 
-.meteogram {
-  width: 100%;
-  height: auto;
-  margin-bottom: 0.5rem;
-}
-
-.meteogram text {
-  fill: var(--on-dark-soft);
-  font-family: var(--sans);
-  font-size: 9px;
-}
-
 .agenda {
   margin: 0;
   padding: 0;
@@ -475,16 +462,6 @@ button:disabled {
 .agenda-date span {
   display: block;
   color: var(--on-dark-soft);
-}
-
-.agenda-date .temp {
-  margin-top: 0.15rem;
-  font-size: 0.75rem;
-}
-
-.temp .hi {
-  font-style: normal;
-  color: var(--banana);
 }
 
 .agenda-day.is-today .agenda-date b,
@@ -539,11 +516,7 @@ button:disabled {
   --source: var(--blue);
 }
 
-.src-weather {
-  --source: var(--banana);
-}
-
-/* Not a data source: the widget's own clock and timer. */
+/* Not a data source: the widget's own clock. */
 .src-clock {
   --source: #9aa1a8;
 }
@@ -1090,7 +1063,6 @@ div.code-toolbar > .toolbar > .toolbar-item > button:hover {
     border-top: 1px solid var(--popup-line);
   }
 
-  .meteogram,
   .agenda-day:nth-child(n + 3) {
     display: none;
   }

@@ -76,11 +76,14 @@ function isValidDate(d) {
 	}
 }
 
-function renderText(text) {
+function renderText(text, replaceHtmlBreaksWithDash) {
 	if (typeof text === 'undefined') {
 		return ''
 	}
 	var rawText = "" + text
+	if (replaceHtmlBreaksWithDash) {
+		rawText = rawText.replace(/\s*<br\s*\/?>\s*/gi, " — ")
+	}
 	var rUrl = /(https?:\/\/[^\s<]+)/gi
 	var out = ''
 	var lastIndex = 0

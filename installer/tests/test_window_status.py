@@ -674,7 +674,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertIn("download started", window.log.read_all())
                 self.assertIn("simulated release install failure", window.log.read_all())
                 restart_services.assert_called_once_with([first], window.manifest)
-                setup_widgets.assert_called_once_with()
+                setup_widgets.assert_called_once_with(force_restart=False)
             finally:
                 window.close()
 
@@ -1134,6 +1134,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             {"XDG_CONFIG_HOME": str(Path(temporary) / "config")},
         ):
             root = Path(temporary)
+            common_ui_link = APPS_ROOT / "plasmoids" / "common-ui"
+            previous_common_ui_target = (
+                os.readlink(common_ui_link) if common_ui_link.is_symlink() else None
+            )
             window = InstallerWindow(
                 apps_root=APPS_ROOT,
                 data_home=root / "data",
@@ -1147,7 +1151,13 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     "installUpdateAppsAndPlasmoidsButton",
                 )
                 self.assertIsNotNone(button)
-                button.click()
+                with patch.object(
+                    window,
+                    "_restart_plasmashell",
+                    return_value="Restarted Plasma Shell after widget updates.",
+                ) as restart:
+                    button.click()
+                restart.assert_called_once_with()
                 self.assertIn("Plasma widgets", window.statusBar().currentMessage())
                 link = (
                     root
@@ -1164,6 +1174,51 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         / "plasmoids/org.commonui.musicplayer-control"
                     ).resolve(),
                 )
+            finally:
+                window.close()
+                if previous_common_ui_target is None:
+                    if common_ui_link.is_symlink():
+                        common_ui_link.unlink()
+                elif (
+                    common_ui_link.is_symlink()
+                    and os.readlink(common_ui_link) != previous_common_ui_target
+                ):
+                    common_ui_link.unlink()
+                    common_ui_link.symlink_to(
+                        previous_common_ui_target,
+                        target_is_directory=True,
+                    )
+
+    def test_plasmoid_source_update_restarts_plasma_shell(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(
+            os.environ,
+            {"XDG_CONFIG_HOME": str(Path(temporary) / "config")},
+        ):
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                changed = model.PlasmoidSetupResult(
+                    "Plasma widgets: 1 updated, 4 unchanged.", updated=True
+                )
+                with patch(
+                    "commonui_installer.main.model.setup_plasmoids",
+                    return_value=changed,
+                ), patch.object(
+                    window,
+                    "_restart_plasmashell",
+                    return_value="Restarted Plasma Shell after widget updates.",
+                ) as restart:
+                    summary = window._setup_plasmoids_summary()
+
+                restart.assert_called_once_with()
+                self.assertIn("1 updated", summary)
+                self.assertIn("Restarted Plasma Shell", summary)
             finally:
                 window.close()
 

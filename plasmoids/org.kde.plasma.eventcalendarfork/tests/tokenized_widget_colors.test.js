@@ -5,12 +5,7 @@ const test = require('node:test')
 
 const uiRoot = path.join(__dirname, '../contents/ui')
 
-test('widget default colors use shared semantic tokens', () => {
-	const appletConfig = fs.readFileSync(path.join(uiRoot, 'AppletConfig.qml'), 'utf8')
-	assert.match(appletConfig, /meteogramPrecipitationRawColorDefault:\s*UI\.Theme\.info/)
-	assert.match(appletConfig, /meteogramPositiveTempColorDefault:\s*UI\.Theme\.danger/)
-	assert.match(appletConfig, /meteogramNegativeTempColorDefault:\s*UI\.Theme\.accent/)
-
+test('calendar event colors use shared semantic tokens', () => {
 	const plasmaCalendar = fs.readFileSync(
 		path.join(uiRoot, 'calendars/PlasmaCalendarManager.qml'),
 		'utf8'

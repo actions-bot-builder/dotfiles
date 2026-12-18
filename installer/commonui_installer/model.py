@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -1070,6 +1071,86 @@ def _plasmoid_source_roots(apps_root: Path, data_home: Path) -> list[Path]:
     return roots
 
 
+class PlasmoidSetupResult(str):
+    """Summary text and whether widget links changed during setup."""
+
+    updated: bool
+
+    def __new__(cls, message: str, *, updated: bool) -> PlasmoidSetupResult:
+        result = super().__new__(cls, message)
+        result.updated = updated
+        return result
+
+
+PLASMOID_FINGERPRINTS_FILENAME = "plasmoid-fingerprints.json"
+
+
+def _read_plasmoid_fingerprints(data_home: Path) -> dict[str, str]:
+    path = Path(data_home) / CONFIG_DIRECTORY / PLASMOID_FINGERPRINTS_FILENAME
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    if not isinstance(state, dict) or state.get("schema_version") != 1:
+        return {}
+    fingerprints = state.get("plasmoids")
+    if not isinstance(fingerprints, dict):
+        return {}
+    return {
+        name: fingerprint
+        for name, fingerprint in fingerprints.items()
+        if isinstance(name, str)
+        and isinstance(fingerprint, str)
+        and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+    }
+
+
+def _plasmoid_fingerprint(source: Path) -> str:
+    """Hash package paths and contents without following symlinks."""
+    root = Path(source)
+    digest = hashlib.sha256()
+    entries = sorted(root.rglob("*"), key=lambda path: path.relative_to(root).as_posix())
+    for path in entries:
+        relative = path.relative_to(root).as_posix().encode("utf-8", errors="surrogateescape")
+        if path.is_symlink():
+            kind = b"L"
+            payload = os.readlink(path).encode("utf-8", errors="surrogateescape")
+            digest.update(kind)
+            digest.update(len(relative).to_bytes(8, "big"))
+            digest.update(relative)
+            digest.update(len(payload).to_bytes(8, "big"))
+            digest.update(payload)
+        elif path.is_file():
+            digest.update(b"F")
+            digest.update(len(relative).to_bytes(8, "big"))
+            digest.update(relative)
+            file_digest = hashlib.sha256()
+            size = 0
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    size += len(chunk)
+                    file_digest.update(chunk)
+            digest.update(size.to_bytes(8, "big"))
+            digest.update(file_digest.digest())
+        elif path.is_dir():
+            continue
+    return digest.hexdigest()
+
+
+def _current_plasmoid_fingerprints(
+    module: Any, source_roots: Iterable[Path]
+) -> dict[str, str]:
+    fingerprints: dict[str, str] = {}
+    for root in source_roots:
+        for package in module.discover_plasmoid_packages(root):
+            if package.name in fingerprints or package.has_installer:
+                continue
+            fingerprints[package.name] = _plasmoid_fingerprint(package.source)
+    return fingerprints
+
+
 def setup_plasmoids(
     *,
     apps_root: Path,
@@ -1077,7 +1158,7 @@ def setup_plasmoids(
     config_home: Path | None = None,
     dry_run: bool = False,
     replace_foreign_roots: Iterable[Path] = (),
-) -> str:
+) -> PlasmoidSetupResult:
     """Link bundled widget versions first, then packages from the checkout."""
     module = _load_setup_symlinks_module(Path(apps_root))
     source_roots = _plasmoid_source_roots(Path(apps_root), Path(data_home))
@@ -1085,6 +1166,14 @@ def setup_plasmoids(
         repo_root = Path(root)
         if (repo_root / "plasmoids").is_dir() and repo_root not in source_roots:
             source_roots.append(repo_root)
+    previous_fingerprints = _read_plasmoid_fingerprints(Path(data_home))
+    fingerprints = _current_plasmoid_fingerprints(module, source_roots)
+    changed_fingerprints = {
+        name
+        for name, fingerprint in fingerprints.items()
+        if previous_fingerprints.get(name) != fingerprint
+    }
+    changed_fingerprints.update(previous_fingerprints.keys() - fingerprints.keys())
     report = module.setup_symlinks_for_roots(
         source_roots,
         data_home=Path(data_home),
@@ -1097,20 +1186,44 @@ def setup_plasmoids(
     outcomes = [outcome for report in reports for outcome in report.outcomes]
     warnings = [warning for report in reports for warning in report.warnings]
     warnings.extend(outcome.detail for outcome in outcomes if outcome.detail)
-    updated = sum(
-        outcome.status in {
-            "linked",
-            "relinked",
-            "migrated",
-            "installed",
-            "would-link",
-            "would-relink",
-            "would-migrate",
-            "would-install",
-        }
+    changed_statuses = {
+        "linked",
+        "relinked",
+        "migrated",
+        "installed",
+        "would-link",
+        "would-relink",
+        "would-migrate",
+        "would-install",
+    }
+    changed_outcomes = [outcome for outcome in outcomes if outcome.status in changed_statuses]
+    changed_link_names = {
+        outcome.destination.name
+        for outcome in changed_outcomes
+        if outcome.kind == "plasmoid"
+    }
+    content_updates = changed_fingerprints - changed_link_names
+    updated = len(changed_outcomes) + len(content_updates)
+    unchanged = sum(outcome.status == "unchanged" for outcome in outcomes)
+    unchanged -= sum(
+        outcome.kind == "plasmoid"
+        and outcome.status == "unchanged"
+        and outcome.destination.name in changed_fingerprints
         for outcome in outcomes
     )
-    unchanged = sum(outcome.status == "unchanged" for outcome in outcomes)
+    if not dry_run:
+        fingerprint_path = (
+            Path(data_home) / CONFIG_DIRECTORY / PLASMOID_FINGERPRINTS_FILENAME
+        )
+        state = {"schema_version": 1, "plasmoids": fingerprints}
+        try:
+            _atomic_write(
+                fingerprint_path,
+                (json.dumps(state, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+                0o600,
+            )
+        except OSError as error:
+            warnings.append(f"could not save Plasma widget fingerprints: {error}")
     if updated and dry_run:
         message = f"Plasma widgets: {updated} would update, {unchanged} unchanged."
     elif updated:
@@ -1119,7 +1232,7 @@ def setup_plasmoids(
         message = f"Plasma widgets are up to date ({unchanged} unchanged)."
     if warnings:
         message += " " + "; ".join(warnings)
-    return message
+    return PlasmoidSetupResult(message, updated=bool(updated and not dry_run))
 
 
 def write_app_wrapper(

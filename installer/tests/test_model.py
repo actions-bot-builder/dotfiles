@@ -1339,6 +1339,64 @@ class SystemdDropinTests(unittest.TestCase):
 
 
 class PlasmoidSetupTests(unittest.TestCase):
+    def test_setup_plasmoids_detects_source_changes_behind_an_unchanged_link(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            apps_root = root / "apps"
+            (apps_root / "scripts").mkdir(parents=True)
+            (apps_root / "scripts" / "setup_symlinks.py").write_bytes(
+                (APPS_ROOT / "scripts" / "setup_symlinks.py").read_bytes()
+            )
+            package = apps_root / "plasmoids" / "org.example.widget"
+            ui = package / "contents" / "ui"
+            ui.mkdir(parents=True)
+            (package / "metadata.json").write_text(
+                json.dumps({"KPlugin": {"Id": "org.example.widget"}}),
+                encoding="utf-8",
+            )
+            main_qml = ui / "main.qml"
+            main_qml.write_text("Item { property string version: 'old' }\n", encoding="utf-8")
+            data_home = root / "data"
+            config_home = root / "config"
+
+            first = model.setup_plasmoids(
+                apps_root=apps_root,
+                data_home=data_home,
+                config_home=config_home,
+            )
+            self.assertTrue(first.updated)
+            link = data_home / "plasma" / "plasmoids" / "org.example.widget"
+            self.assertTrue(link.is_symlink())
+            original_target = os.readlink(link)
+
+            unchanged = model.setup_plasmoids(
+                apps_root=apps_root,
+                data_home=data_home,
+                config_home=config_home,
+            )
+            self.assertFalse(unchanged.updated)
+            self.assertIn("up to date", unchanged)
+
+            main_qml.write_text("Item { property string version: 'new' }\n", encoding="utf-8")
+            updated = model.setup_plasmoids(
+                apps_root=apps_root,
+                data_home=data_home,
+                config_home=config_home,
+            )
+
+            self.assertTrue(updated.updated)
+            self.assertIn("1 updated", updated)
+            self.assertEqual(os.readlink(link), original_target)
+            self.assertEqual(link.resolve(), package.resolve())
+
+            checked_again = model.setup_plasmoids(
+                apps_root=apps_root,
+                data_home=data_home,
+                config_home=config_home,
+            )
+            self.assertFalse(checked_again.updated)
+            self.assertIn("up to date", checked_again)
+
     def test_setup_plasmoids_links_checkout_widgets_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, preserve_checkout_common_ui_link():
             root = Path(temporary)

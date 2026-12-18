@@ -1,19 +1,10 @@
 import QtQuick
 import "./ErrorType.js" as ErrorType
-import "./weather/WeatherApi.js" as WeatherApi
 import "./lib/GoogleOAuthConfig.js" as GoogleOAuthConfig
 import "./lib/SafeConfig.js" as SafeConfig
 
 Item {
 	readonly property Item popup: root.fullRepresentationItem
-
-	//--- Weather
-	property var dailyWeatherData: { "list": [] }
-	property var hourlyWeatherData: { "list": [] }
-	property var currentWeatherData: null
-	property var lastForecastAt: null
-	property var lastForecastErr: null
-
 
 	//--- Main
 	Component.onCompleted: {
@@ -39,7 +30,6 @@ Item {
 	function updateData() {
 		logger.debug('updateData')
 		logic.updateEvents()
-		logic.updateWeather()
 	}
 
 
@@ -64,102 +54,6 @@ Item {
 	}
 
 
-	//--- Weather
-	function updateWeather(force) {
-		if (WeatherApi.weatherIsSetup(plasmoid.configuration)) {
-			// update every hour
-			var shouldUpdate = false
-			if (lastForecastAt) {
-				var now = new Date()
-				var currentHour = now.getHours()
-				var lastUpdateHour = new Date(lastForecastAt).getHours()
-				var beenOverAnHour = now.valueOf() - lastForecastAt >= 60 * 60 * 1000
-				if (lastUpdateHour != currentHour || beenOverAnHour) {
-					shouldUpdate = true
-				}
-			} else {
-				shouldUpdate = true
-			}
-
-			if (force || shouldUpdate) {
-				updateWeatherTimer.restart()
-			}
-		}
-	}
-	Timer {
-		id: updateWeatherTimer
-		interval: 100
-		onTriggered: logic.deferredUpdateWeather()
-	}
-	function deferredUpdateWeather() {
-		logic.updateDailyWeather()
-
-		if (popup && popup.showMeteogram) {
-			logic.updateHourlyWeather()
-		}
-	}
-
-	function resetWeatherData() {
-		logic.dailyWeatherData = { "list": [] }
-		logic.hourlyWeatherData = { "list": [] }
-		logic.currentWeatherData = null
-	}
-
-	function resetWeatherAndUpdate() {
-		logic.resetWeatherData()
-		logic.updateWeather(true)
-	}
-
-	function handleWeatherError(funcName, err, data, xhr) {
-		logger.log(funcName + '.err', err, xhr && xhr.status, data)
-		if (xhr && xhr.status === 0) { // Error making connection
-			var msg = i18n("Could not connect")
-			var errorMessage = i18n("HTTP Error %1: %2", xhr.status, msg)
-			errorMessage += '\n' + i18n("Will try again soon.")
-			logic.lastForecastErr = errorMessage
-		} else if (xhr && xhr.status == 429) {
-			lastForecastAt = Date.now() // If there's an error, don't bother the API for another hour.
-			var msg = i18n("Weather API limit reached")
-			var errorMessage = i18n("HTTP Error %1: %2", xhr.status, msg)
-			errorMessage += '\n' + i18n("Will try again soon.")
-			logic.lastForecastErr = errorMessage
-		} else {
-			lastForecastAt = Date.now() // If there's an error, don't bother the API for another hour.
-			logic.lastForecastErr = err
-		}
-	}
-
-	function updateDailyWeather() {
-		logger.debug('updateDailyWeather', lastForecastAt, Date.now())
-		WeatherApi.updateDailyWeather(plasmoid.configuration, function(err, data, xhr) {
-			if (err) return handleWeatherError('updateDailyWeather', err, data, xhr)
-			logger.debugJSON('updateDailyWeather.responseSummary', {
-				count: data && data.list ? data.list.length : 0,
-			})
-
-			logic.lastForecastAt = Date.now()
-			logic.lastForecastErr = null
-			logic.dailyWeatherData = data
-			if (popup) popup.updateUI()
-		})
-	}
-
-	function updateHourlyWeather() {
-		logger.debug('updateHourlyWeather', lastForecastAt, Date.now())
-		WeatherApi.updateHourlyWeather(plasmoid.configuration, function(err, data, xhr) {
-			if (err) return handleWeatherError('updateHourlyWeather', err, data, xhr)
-			logger.debugJSON('updateHourlyWeather.responseSummary', {
-				count: data && data.list ? data.list.length : 0,
-			})
-
-			logic.lastForecastAt = Date.now()
-			logic.lastForecastErr = null
-			logic.hourlyWeatherData = data
-			logic.currentWeatherData = data.list[0]
-			if (popup) popup.updateMeteogram()
-		})
-	}
-
 	//---
 	Connections {
 		target: plasmoid.configuration
@@ -173,21 +67,8 @@ Item {
 		function onGoogleActiveAccountIdChanged() { logic.updateEvents() }
 		function onGoogleEventClickActionChanged() { logic.updateEvents() }
 
-		//--- Weather
-		function onWeatherServiceChanged() { logic.resetWeatherAndUpdate() }
-		function onOpenWeatherMapAppIdChanged() { logic.resetWeatherAndUpdate() }
-		function onOpenWeatherMapCityIdChanged() { logic.resetWeatherAndUpdate() }
-		function onWeatherCanadaCityIdChanged() { logic.resetWeatherAndUpdate() }
-		function onWeatherUnitsChanged() { logic.updateWeather(true) }
-		function onWidgetShowMeteogramChanged() {
-			if (plasmoid.configuration.widgetShowMeteogram) {
-				logic.updateHourlyWeather()
-			}
-		}
-
 		//--- UI
 		function onAgendaBreakupMultiDayEventsChanged() { if (popup) popup.updateUI() }
-		function onMeteogramHoursChanged() { if (popup) popup.updateMeteogram() }
 	}
 
 	//---

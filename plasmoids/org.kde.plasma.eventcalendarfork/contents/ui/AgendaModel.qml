@@ -14,10 +14,6 @@ ListModel {
 	property int parseGeneration: 0
 	property int parseChunkSize: 50
 
-	property bool showDailyWeather: false
-	property var lastWeatherData: null
-	property var pendingWeatherData: null
-
 	property int showNextNumDays: 14
 	property bool showAllDaysInMonth: true
 	property bool clipPastEvents: false
@@ -71,13 +67,6 @@ ListModel {
 			date: new Date(dateTime),
 			events: [],
 			tasks: [],
-			showWeather: false,
-			tempLow: 0,
-			tempHigh: 0,
-			weatherIcon: "",
-			weatherText: "",
-			weatherDescription: "",
-			weatherNotes: "",
 		};
 	}
 
@@ -354,11 +343,6 @@ ListModel {
 				// skip
 			}
 			agendaModel.populating = false
-			if (agendaModel.pendingWeatherData) {
-				var weatherData = agendaModel.pendingWeatherData
-				agendaModel.pendingWeatherData = null
-				agendaModel.applyWeatherForecast(weatherData)
-			}
 		}
 
 		function processChunk() {
@@ -409,49 +393,7 @@ ListModel {
 		processChunk()
 	}
 
-	function applyWeatherForecast(data) {
-		if (!(data && data.list)) {
-			return
-		}
-
-		var showWeatherColumn = false
-		for (var j = 0; j < data.list.length; j++) {
-			var forecastItem = data.list[j]
-			var day = new Date(forecastItem.dt * 1000)
-
-			for (var i = 0; i < agendaModel.count; i++) {
-				var agendaItem = agendaModel.get(i)
-				if (Shared.isSameDate(day, agendaItem.date)) {
-					// logger.debug('parseWeatherForecast', day)
-					agendaItem.tempLow = Math.floor(forecastItem.temp.min)
-					agendaItem.tempHigh = Math.ceil(forecastItem.temp.max)
-					agendaModel.setProperty(i, 'tempLow', Math.floor(forecastItem.temp.min))
-					agendaModel.setProperty(i, 'tempHigh', Math.ceil(forecastItem.temp.max))
-					agendaModel.setProperty(i, 'weatherIcon', forecastItem.iconName || 'weather-severe-alert')
-					agendaModel.setProperty(i, 'weatherText', forecastItem.text || '')
-					agendaModel.setProperty(i, 'weatherDescription', forecastItem.description || '')
-					agendaModel.setProperty(i, 'weatherNotes', forecastItem.notes || '')
-					agendaModel.setProperty(i, 'showWeather', true)
-					showWeatherColumn = true
-					break
-				}
-			}
-		}
-		agendaModel.showDailyWeather = showWeatherColumn
-	}
-
-	function parseWeatherForecast(data) {
-		agendaModel.lastWeatherData = data
-		if (agendaModel.populating) {
-			agendaModel.pendingWeatherData = data
-			return
-		}
-		agendaModel.pendingWeatherData = null
-		agendaModel.applyWeatherForecast(data)
-	}
-
 	Component.onCompleted: {
 		parseGCalEvents({ "items": [] })
-		parseWeatherForecast({ "list": [] })
 	}
 }

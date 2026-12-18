@@ -17,7 +17,7 @@ ConfigPage {
 	//---
 	ButtonGroup { id: layoutGroup }
 	RadioButton {
-		text: i18n("Calendar to the left of the Agenda (Two Columns)")
+		text: i18n("Agenda to the left of the Calendar (Two Columns)")
 		ButtonGroup.group: layoutGroup
 		checked: page.configBridge.read("twoColumns", true)
 		onClicked: page.configBridge.write("twoColumns", true)
@@ -51,22 +51,12 @@ ConfigPage {
 
 		//--- Row2
 		ConfigDimension {
-			configKey: 'topRowHeight'
-			suffix: i18n("px")
-			orientation: Qt.Vertical
-			lineColor: syspal.text
-			Layout.column: 0
-			Layout.row: 1
-		}
-
-		//--- Row3
-		ConfigDimension {
 			configKey: 'bottomRowHeight'
 			suffix: i18n("px")
 			orientation: Qt.Vertical
 			lineColor: syspal.text
 			Layout.column: 0
-			Layout.row: 2
+			Layout.row: 1
 		}
 
 		//--- Center
@@ -74,7 +64,7 @@ ConfigPage {
 			Layout.column: 1
 			Layout.row: 1
 			Layout.columnSpan: 2
-			Layout.rowSpan: 2
+			Layout.rowSpan: 1
 
 			implicitWidth: 300 * Kirigami.Units.devicePixelRatio
 			implicitHeight: 300 * Kirigami.Units.devicePixelRatio

@@ -31,7 +31,6 @@ PlasmoidItem {
 	property alias agendaModel: agendaModel
 
 	TimeModel { id: timeModel }
-	TimerModel { id: timerModel }
 	EventModel { id: eventModel }
 	UpcomingEvents { id: upcomingEvents }
 	AgendaModel {
@@ -41,10 +40,6 @@ PlasmoidItem {
 		Component.onCompleted: logger.debug('AgendaModel.onCompleted')
 	}
 	Logic { id: logic }
-
-	FontLoader {
-		source: "../fonts/weathericons-regular-webfont.ttf"
-	}
 
 	function formatClipboardText() {
 		return Qt.formatDateTime(timeModel.currentTime, Qt.locale().dateTimeFormat(Locale.LongFormat))
@@ -157,27 +152,18 @@ PlasmoidItem {
 		eventModel: root.eventModel
 		agendaModel: root.agendaModel
 
-		// If pin is enabled, we need to add some padding around the popup unless
-		// * we're a desktop widget (no need)
-		// * the timer widget is enabled since there's room in the top right
+		// Keep the pin button clear of the calendar at the top-right of the popup.
 		property bool isPinVisible: {
 			// plasmoid.location == PlasmaCore.Types.Floating when using plasmawindowed and when used as a desktop widget.
-			return plasmoid.location != PlasmaCore.Types.Floating // && plasmoid.configuration.widget_show_pin
+			return plasmoid.location != PlasmaCore.Types.Floating
 		}
-		padding: {
-			if (isPinVisible && !(plasmoid.configuration.widgetShowTimer || plasmoid.configuration.widgetShowMeteogram)) {
-				return pinButton.height
-			} else {
-				return 0
-			}
-		}
+		padding: isPinVisible ? pinButton.height : 0
 
 		property bool isExpanded: root.expanded
 		onIsExpandedChanged: {
 			logger.debug('isExpanded', isExpanded)
 			if (isExpanded) {
 				updateToday()
-				logic.updateWeather()
 			}
 		}
 

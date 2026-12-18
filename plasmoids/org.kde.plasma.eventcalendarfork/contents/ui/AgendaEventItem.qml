@@ -114,7 +114,7 @@ LinkRect {
 					id: toolTipDescriptionLabel
 					readonly property bool showProperty: eventDescription.showInTooltip && text
 					visible: showProperty
-					text: Shared.renderText(model.description)
+					text: Shared.renderText(model.description, true)
 					color: eventToolTip.palette.text
 					font: eventToolTip.font
 					wrapMode: Text.Wrap
@@ -207,7 +207,7 @@ LinkRect {
 				id: eventDescription
 				readonly property bool showProperty: plasmoid.configuration.agendaShowEventDescription && text
 				visible: showProperty && !editEventForm.visible
-				text: Shared.renderText(model.description)
+				text: Shared.renderText(model.description, true)
 				color: UI.Theme.text
 				opacity: 0.75
 				font.pointSize: -1

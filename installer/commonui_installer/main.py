@@ -1287,10 +1287,10 @@ class InstallerWindow(QMainWindow):
     def setup_plasmoids(self) -> None:
         self.statusBar().showMessage(self._setup_plasmoids_summary(), 10000)
 
-    def _setup_plasmoids_summary(self) -> str:
+    def _setup_plasmoids_summary(self, *, force_restart: bool = False) -> str:
         self._log("INFO", "Setting up Plasma widgets from installed releases and checkouts")
         try:
-            message = model.setup_plasmoids(
+            result = model.setup_plasmoids(
                 apps_root=self.apps_root,
                 data_home=self.data_home,
                 config_home=model.xdg_config_home(),
@@ -1298,12 +1298,49 @@ class InstallerWindow(QMainWindow):
             )
         except (OSError, ValueError) as error:
             self._log("ERROR", f"Plasma widget setup failed: {error}")
-            return f"Could not set up Plasma widgets: {error}"
-        self._log("INFO", message)
-        return message
+            summary = f"Could not set up Plasma widgets: {error}"
+            if force_restart:
+                summary += " " + self._restart_plasmashell()
+            return summary
+        self._log("INFO", result)
+        summary = str(result)
+        if getattr(result, "updated", False) or force_restart:
+            restart_status = self._restart_plasmashell()
+            summary += " " + restart_status
+        return summary
+
+    def _component_has_plasmoid_bundle(self, app_id: str) -> bool:
+        bundle = self.components.get(app_id, {}).get("plasmoid_bundle")
+        return (
+            isinstance(bundle, dict)
+            and isinstance(bundle.get("install"), str)
+            and bool(bundle["install"])
+        )
+
+    def _restart_plasmashell(self) -> str:
+        process = QProcess(self)
+        process.setProgram("plasmashell")
+        process.setArguments(["--replace"])
+        if process.startDetached():
+            self._log("INFO", "Restarted Plasma Shell after widget updates")
+            return "Plasma Shell restarted."
+        else:
+            message = (
+                "Could not restart Plasma Shell after widget updates: "
+                + process.errorString()
+            )
+            self._log(
+                "ERROR",
+                message,
+            )
+            return message
 
     def install_app(self, app_id: str) -> None:
-        self._start_install_queue([app_id], f"Installing {app_id}")
+        self._start_install_queue(
+            [app_id],
+            f"Installing {app_id}",
+            setup_plasmoids_after=self._component_has_plasmoid_bundle(app_id),
+        )
 
     def install_update_apps_and_plasmoids(self, *_args: Any) -> None:
         app_ids = self._bulk_action_app_ids("install") + self._bulk_action_app_ids("update")
@@ -1494,7 +1531,14 @@ class InstallerWindow(QMainWindow):
             message = f"Installed {succeeded[0]}."
         else:
             message = f"Installed all {len(succeeded)} apps."
-        widget_status = self._setup_plasmoids_summary() if setup_plasmoids_after else ""
+        has_widget_bundle_update = any(
+            self._component_has_plasmoid_bundle(app_id) for app_id in succeeded
+        )
+        widget_status = (
+            self._setup_plasmoids_summary(force_restart=has_widget_bundle_update)
+            if setup_plasmoids_after
+            else ""
+        )
         details = " ".join(
             part for part in (desktop_status, service_status, widget_status) if part
         )

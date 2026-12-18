@@ -16,20 +16,10 @@ KCM.SimpleKCM {
 	property var cfg_debuggingDefault
 	property var cfg_pin
 	property var cfg_pinDefault
-	property var cfg_widgetShowMeteogram
-	property var cfg_widgetShowMeteogramDefault
-	property var cfg_widgetShowTimer
-	property var cfg_widgetShowTimerDefault
 	property var cfg_widgetShowAgenda
 	property var cfg_widgetShowAgendaDefault
 	property var cfg_widgetShowCalendar
 	property var cfg_widgetShowCalendarDefault
-	property var cfg_timerSfxEnabled
-	property var cfg_timerSfxEnabledDefault
-	property var cfg_timerSfxFilepath
-	property var cfg_timerSfxFilepathDefault
-	property var cfg_timerRepeats
-	property var cfg_timerRepeatsDefault
 	property var cfg_clockFontFamily
 	property var cfg_clockFontFamilyDefault
 	property var cfg_clockTimeFormat1
@@ -56,8 +46,6 @@ KCM.SimpleKCM {
 	property var cfg_showOutlinesDefault
 	property var cfg_showBackground
 	property var cfg_showBackgroundDefault
-	property var cfg_topRowHeight
-	property var cfg_topRowHeightDefault
 	property var cfg_bottomRowHeight
 	property var cfg_bottomRowHeightDefault
 	property var cfg_leftColumnWidth
@@ -70,20 +58,10 @@ KCM.SimpleKCM {
 	property var cfg_v72MigrationDefault
 	property var cfg_v71Migration
 	property var cfg_v71MigrationDefault
-	property var cfg_widget_show_meteogram
-	property var cfg_widget_show_meteogramDefault
-	property var cfg_widget_show_timer
-	property var cfg_widget_show_timerDefault
 	property var cfg_widget_show_agenda
 	property var cfg_widget_show_agendaDefault
 	property var cfg_widget_show_calendar
 	property var cfg_widget_show_calendarDefault
-	property var cfg_timer_sfx_enabled
-	property var cfg_timer_sfx_enabledDefault
-	property var cfg_timer_sfx_filepath
-	property var cfg_timer_sfx_filepathDefault
-	property var cfg_timer_repeats
-	property var cfg_timer_repeatsDefault
 	property var cfg_clock_fontfamily
 	property var cfg_clock_fontfamilyDefault
 	property var cfg_clock_timeformat
@@ -142,14 +120,6 @@ KCM.SimpleKCM {
 	property var cfg_month_cell_radiusDefault
 	property var cfg_twoColumns
 	property var cfg_twoColumnsDefault
-	property var cfg_agendaWeatherOnRight
-	property var cfg_agendaWeatherOnRightDefault
-	property var cfg_agendaWeatherShowIcon
-	property var cfg_agendaWeatherShowIconDefault
-	property var cfg_agendaWeatherIconHeight
-	property var cfg_agendaWeatherIconHeightDefault
-	property var cfg_agendaWeatherShowText
-	property var cfg_agendaWeatherShowTextDefault
 	property var cfg_agendaBreakupMultiDayEvents
 	property var cfg_agendaBreakupMultiDayEventsDefault
 	property var cfg_agendaNewEventRememberCalendar
@@ -178,12 +148,6 @@ KCM.SimpleKCM {
 	property var cfg_agenda_newevent_remember_calendarDefault
 	property var cfg_agenda_newevent_last_calendar_id
 	property var cfg_agenda_newevent_last_calendar_idDefault
-	property var cfg_agenda_weather_show_icon
-	property var cfg_agenda_weather_show_iconDefault
-	property var cfg_agenda_weather_icon_height
-	property var cfg_agenda_weather_icon_heightDefault
-	property var cfg_agenda_weather_show_text
-	property var cfg_agenda_weather_show_textDefault
 	property var cfg_agenda_breakup_multiday_events
 	property var cfg_agenda_breakup_multiday_eventsDefault
 	property var cfg_agenda_inProgressColor
@@ -256,54 +220,6 @@ KCM.SimpleKCM {
 	property var cfg_access_tokenDefault
 	property var cfg_events_pollinterval
 	property var cfg_events_pollintervalDefault
-	property var cfg_openWeatherMapAppId
-	property var cfg_openWeatherMapAppIdDefault
-	property var cfg_openWeatherMapCityId
-	property var cfg_openWeatherMapCityIdDefault
-	property var cfg_weatherCanadaCityId
-	property var cfg_weatherCanadaCityIdDefault
-	property var cfg_weatherService
-	property var cfg_weatherServiceDefault
-	property var cfg_weatherUnits
-	property var cfg_weatherUnitsDefault
-	property var cfg_meteogramHours
-	property var cfg_meteogramHoursDefault
-	property var cfg_meteogramTextColor
-	property var cfg_meteogramTextColorDefault
-	property var cfg_meteogramGridColor
-	property var cfg_meteogramGridColorDefault
-	property var cfg_meteogramRainColor
-	property var cfg_meteogramRainColorDefault
-	property var cfg_meteogramPositiveTempColor
-	property var cfg_meteogramPositiveTempColorDefault
-	property var cfg_meteogramNegativeTempColor
-	property var cfg_meteogramNegativeTempColorDefault
-	property var cfg_meteogramIconColor
-	property var cfg_meteogramIconColorDefault
-	property var cfg_weather_app_id
-	property var cfg_weather_app_idDefault
-	property var cfg_weather_city_id
-	property var cfg_weather_city_idDefault
-	property var cfg_weather_canada_city_id
-	property var cfg_weather_canada_city_idDefault
-	property var cfg_weather_service
-	property var cfg_weather_serviceDefault
-	property var cfg_weather_units
-	property var cfg_weather_unitsDefault
-	property var cfg_meteogram_hours
-	property var cfg_meteogram_hoursDefault
-	property var cfg_meteogram_textColor
-	property var cfg_meteogram_textColorDefault
-	property var cfg_meteogram_gridColor
-	property var cfg_meteogram_gridColorDefault
-	property var cfg_meteogram_rainColor
-	property var cfg_meteogram_rainColorDefault
-	property var cfg_meteogram_positiveTempColor
-	property var cfg_meteogram_positiveTempColorDefault
-	property var cfg_meteogram_negativeTempColor
-	property var cfg_meteogram_negativeTempColorDefault
-	property var cfg_meteogram_iconColor
-	property var cfg_meteogram_iconColorDefault
 	// END AUTO CFG PROPS
 
 	property QtObject configBridge: QtObject {

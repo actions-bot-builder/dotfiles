@@ -3,7 +3,7 @@
 .github/workflows/api-sanity.yml	28
 .github/workflows/common-qt-ci.yml	491
 .github/workflows/common-qt-image.yml	68
-.github/workflows/release.yml	667
+.github/workflows/release.yml	677
 .gitignore	38	Build outputs are kept beside the app tree so a standalone clone needs no private root ignore file.
 AGENTS.md	64	Contributor guidance
 CMakeLists.txt	50	CMake configuration
@@ -246,17 +246,18 @@ gitgui/tests/gitquery_test.cpp	724	Tests Git query parsing, matching, history se
 gitgui/tests/snapshot_test.cpp	483	Covers Git snapshot lifecycle, restore behavior, and dialog interactions.
 include/dotfiles/safe_cxx_compat.hpp	7
 installer/.gitignore	4
-installer/README.md	156	CommonUI Apps Installer
+installer/README.md	160	CommonUI Apps Installer
 installer/commonui_installer/__init__.py	1	CommonUI app release installer and launcher.
 installer/commonui_installer/assets/commonui-installer.svg	6
 installer/commonui_installer/installer_logging.py	63	Append-only installer diagnostics shared by the GUI and its process output.
 installer/commonui_installer/launch_app.py	139	Small stdlib-only launcher copied beside generated desktop wrappers.
-installer/commonui_installer/main.py	1583	PySide6 installer and launcher for published app binaries.
-installer/commonui_installer/model.py	1312	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
+installer/commonui_installer/main.py	1635	PySide6 installer and launcher for published app binaries.
+installer/commonui_installer/model.py	1425	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
 installer/commonui_installer/self_update.py	199	Build and install an updated copy of the packaged installer.
-installer/tests/test_model.py	1513	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+51 more)
+installer/tests/test_model.py	1571	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+52 more)
+installer/tests/test_packaging.py	76	defines: InstallerPackagingTests, test_pkgver_changes_when_the_packaging_recipe_changes, package_version
 installer/tests/test_self_update.py	95	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_build_and_install_uses_checked_revision_and_polkit, runner …
-installer/tests/test_window_status.py	1127	defines: InstallerWindowStatusTests, setUpClass, test_installer_has_a_custom_icon, test_installer_log_writes_to_stdout_and_private_file …
+installer/tests/test_window_status.py	1230	defines: InstallerWindowStatusTests, setUpClass, test_installer_has_a_custom_icon, test_installer_log_writes_to_stdout_and_private_file …
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 kanata-viewer/kanata-viewer.desktop	11
@@ -1859,31 +1860,31 @@ plasmoids/org.commonui.musicplayer-taskbar/metadata.json	17
 plasmoids/org.commonui.psssnapshot/contents/ui/main.qml	455
 plasmoids/org.commonui.psssnapshot/metadata.json	1
 plasmoids/org.kde.plasma.eventcalendarfork/README.md	26	Event Calendar
-plasmoids/org.kde.plasma.eventcalendarfork/contents/config/config.qml	105
-plasmoids/org.kde.plasma.eventcalendarfork/contents/config/main.xml	543
+plasmoids/org.kde.plasma.eventcalendarfork/contents/config/config.qml	100
+plasmoids/org.kde.plasma.eventcalendarfork/contents/config/main.xml	403
 plasmoids/org.kde.plasma.eventcalendarfork/contents/icons/Google_Calendar_2020.svg	28
 plasmoids/org.kde.plasma.eventcalendarfork/contents/icons/Google_Tasks_2021.svg	1
 plasmoids/org.kde.plasma.eventcalendarfork/contents/icons/Hangouts_2018.svg	1
 plasmoids/org.kde.plasma.eventcalendarfork/contents/icons/hangouts.svg	1
 plasmoids/org.kde.plasma.eventcalendarfork/contents/images/singlecolumn.svg	1
-plasmoids/org.kde.plasma.eventcalendarfork/contents/images/twocolumns.svg	1
+plasmoids/org.kde.plasma.eventcalendarfork/contents/images/twocolumns.svg	25
 plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/google_redirect.py	226	Script to handle oauth redirects from Google
 plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/icsjson.py	299	defines: debug, date_to_json, stringify, get_event_date, get_event_bounds (+17 more)
 plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/konsolekalendar.py	222	defines: konsolekalendarAdd, isoDate, isoTime, KonsoleKalendarEvent, isoStartDate (+7 more)
 plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/notification.py	211	defines: convertArgs, Canberra, installed, Code, Prop (+10 more)
-plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/oauth_assets/style.css	1124	Plasma Event Calendar website. The page is a Plasma desktop: Breeze window grey with an ink panel along the bottom of the first screen, and the widget's popup …
+plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/oauth_assets/style.css	1096	Plasma Event Calendar website. The page is a Plasma desktop: Breeze window grey with an ink panel along the bottom of the first screen, and the widget's popup …
 plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/oauth_assets/success.html	77
 plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/run_argv.py	79	Execute a non-secret argv payload without shell parsing.
 plasmoids/org.kde.plasma.eventcalendarfork/contents/scripts/secret_store.py	458	Store and retrieve app secrets via Secret Service or KWallet.
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaEventItem.qml	324
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaListItem.qml	307
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaModel.qml	457
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaListItem.qml	211
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaModel.qml	399
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaTaskItem.qml	241
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AgendaView.qml	270
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AppletConfig.qml	90
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/AppletConfig.qml	61
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/CalendarSelector.qml	36
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/ClockView.qml	233	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2013 Martin Klapetek <mklapetek@kde.org> Copyright …
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/ConfigMigration.qml	108
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/ConfigMigration.qml	86
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DateSelector.qml	114
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DateTimeSelector.qml	52
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/DayDelegate.qml	274	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015 Kai Uwe Broulik <kde@privat.broulik.de> This …
@@ -1894,27 +1895,20 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/EditTaskForm.qml	201
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/ErrorType.js	10
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/EventModel.qml	309
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/EventPropertyIcon.qml	19
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/FontIcon.qml	85
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/LinkRect.qml	61
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/LinkText.qml	24
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/LocaleFuncs.js	101
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/Logic.qml	302
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/MeteogramView.qml	526
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/Logic.qml	183
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/MonthView.qml	496	Copyright 2013 Heena Mahour <heena393@gmail.com> Copyright 2013 Sebastian Kügler <sebas@kde.org> Copyright 2015 Kai Uwe Broulik <kde@privat.broulik.de> This …
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NetworkMonitor.qml	83
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NetworkMonitorPlasmaNM.qml	14
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NewEventForm.qml	62
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/NotificationManager.qml	86
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/PopupView.qml	529
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/Shared.js	126
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/PopupView.qml	329
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/Shared.js	129
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeFormatSizeHelper.qml	88
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeModel.qml	102
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimeSelector.qml	160
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimerInputView.qml	89
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimerModel.qml	167
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimerPresetButton.qml	10
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimerTextField.qml	27
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TimerView.qml	323
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/TooltipView.qml	158
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/UpcomingEvents.qml	232
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/badges/DotsBadge.qml	46
@@ -1933,23 +1927,20 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/calendars/PlasmaCalendarM
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/calendars/PlasmaCalendarUtils.js	227
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/code/CalendarColors.js	50
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/code/ColorIdMap.js	148
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/code/DebugFixtures.js	205
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/code/DebugFixtures.js	160
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ColorTextButton.qml	21
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigAgenda.qml	192
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigAgenda.qml	143
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigCalendar.qml	140
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigEvents.qml	131
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigGeneral.qml	355
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigGeneral.qml	318
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigGoogleCalendar.qml	888
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigICal.qml	155
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigLayout.qml	185
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigLayout.qml	175
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigSerializedString.qml	62
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigTimezones.qml	188
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/ConfigWeather.qml	167
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/GoogleLoginManager.qml	684
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/HeaderText.qml	37
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/LockIcon.qml	33
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/OpenWeatherMapCityDialog.qml	197
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/config/WeatherCanadaCityDialog.qml	203
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/configGeneral.qml	49
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/AppletVersion.qml	35
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Async.js	55
@@ -1966,7 +1957,7 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigComboBox.qml	14
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigDimension.qml	112	Version 2
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigFontFamily.qml	24	Version 2
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigNotification.qml	38	Version 4
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigPage.qml	419	Version 4
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigPage.qml	335	Version 4
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigRadioButtonGroup.qml	83	Version 4
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigSection.qml	23
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/ConfigSlider.qml	77	Version 2
@@ -1986,7 +1977,7 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/MessageWidget.qml	181
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Pkce.js	130
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Requests.js	197
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/SafeConfig.js	55
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/main.qml	271
+plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/main.qml	257
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/Button.qml	275
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/CheckBox.qml	83
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/ComboBox.qml	145
@@ -1996,9 +1987,6 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/TextArea.qml	44
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/TextField.qml	230
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/Theme.qml	157
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/ToolTip.qml	49
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/weather/OpenWeatherMap.js	149
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/weather/WeatherApi.js	148
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/weather/WeatherCanada.js	555
 plasmoids/org.kde.plasma.eventcalendarfork/metadata.json	53
 plasmoids/org.kde.plasma.eventcalendarfork/requirements-test.txt	2
 plasmoids/org.kde.plasma.eventcalendarfork/sync-theme.sh	76
@@ -2016,7 +2004,6 @@ plasmoids/org.kde.plasma.eventcalendarfork/tests/google_relog_state.test.js	20
 plasmoids/org.kde.plasma.eventcalendarfork/tests/ical_manager_lifecycle.test.js	47
 plasmoids/org.kde.plasma.eventcalendarfork/tests/icsjson_test.py	167	defines: parse_calendar, IcsJsonTests, test_timezone_aware_values_are_normalized_to_local_naive_time, test_event_filter_uses_half_open_bounds …
 plasmoids/org.kde.plasma.eventcalendarfork/tests/no_deprecated_qt_base64.test.js	18
-plasmoids/org.kde.plasma.eventcalendarfork/tests/no_large_weather_debug_logs.test.js	19
 plasmoids/org.kde.plasma.eventcalendarfork/tests/no_raw_plasma_calendar_debug_logs.test.js	15
 plasmoids/org.kde.plasma.eventcalendarfork/tests/no_sensitive_google_logs.test.js	24
 plasmoids/org.kde.plasma.eventcalendarfork/tests/no_user_config_token_harvesting.test.js	21
@@ -2024,7 +2011,7 @@ plasmoids/org.kde.plasma.eventcalendarfork/tests/plasma_calendar_event_state.tes
 plasmoids/org.kde.plasma.eventcalendarfork/tests/requests_completion.test.js	69
 plasmoids/org.kde.plasma.eventcalendarfork/tests/secret_store_test.py	83	defines: load_secret_store, SecretStoreTests, setUp, test_read_command_does_not_write_secret_to_stdout …
 plasmoids/org.kde.plasma.eventcalendarfork/tests/theme_sync_test.py	75	defines: ThemeSyncTests, test_install_copies_shared_theme_into_the_matching_plasmoid_id
-plasmoids/org.kde.plasma.eventcalendarfork/tests/tokenized_widget_colors.test.js	23
+plasmoids/org.kde.plasma.eventcalendarfork/tests/tokenized_widget_colors.test.js	18
 plasmoids/org.kde.plasma.eventcalendarfork/tests/translation_catalogs.test.js	19
 plasmoids/org.kde.plasma.eventcalendarfork/tests/tst_base64_compat.qml	16
 plasmoids/org.kde.plasma.eventcalendarfork/tests/tst_calendar_manager_parsing.qml	79
@@ -2103,9 +2090,9 @@ rclone-go/dolphin-omnitray-rclone-plugin/sharelinkdialog.h	58	"@brief Creates an
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlaymatcher.cpp	881	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlayplugin.cpp	485	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_rclonelinks.cpp	914	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/go.work.sum	930
+rclone-go/go.work.sum	948
 rclone-go/mytoolbox/.golangci.yml	27
-rclone-go/mytoolbox/Makefile	94	Make configuration
+rclone-go/mytoolbox/Makefile	97	Make configuration
 rclone-go/mytoolbox/backup/doc.go	12	Package backup implements the OmniTray Backup plugin: it watches configured files and copies them to a destination when their comparison key changes. Each …
 rclone-go/mytoolbox/backup/job.go	285	types: JobState, Job, checksumDocument
 rclone-go/mytoolbox/backup/job_test.go	257	funcs: writeChecksumDocument, readChecksumDocument, newChecksumJob, TestSyncCopiesOnlyWhenRootChecksumDiffers, TestSyncReplacesDestinationWithoutUsableChecksum …
@@ -2392,7 +2379,7 @@ scripts/run-cpp-tests.sh	23
 scripts/run-isolated-cpp-test.sh	84	defines: is_within, cleanup
 scripts/safecxx-check.py	380	Run Safe C++ syntax checks for the translation units in a manifest.
 scripts/setup-ram-build-mounts.sh	62
-scripts/setup_symlinks.py	1055	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
+scripts/setup_symlinks.py	1059	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
 scripts/tidy-changed-files.sh	160
 scripts/tidy_autogen_info.py	53	Remove unbuilt version-stamp sources from a Qt AUTOGEN input file.
 soundboard/CMakeLists.txt	70	CMake configuration
@@ -2597,7 +2584,7 @@ tests/python/conftest.py	27	Isolation defaults for the apps-only Python test sui
 tests/python/test_api_sanity_checks.py	41	defines: test_omdb_sanity_uses_the_environment_key_and_redacts_request_errors, fail_with_request_url
 tests/python/test_app_layout.py	32	defines: test_flattened_checkout_named_apps_stays_inside_checkout, test_nested_apps_tree_uses_private_checkout_marker
 tests/python/test_app_release_install_api.py	1030	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
-tests/python/test_app_release_plan.py	2886	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
+tests/python/test_app_release_plan.py	2895	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
 tests/python/test_app_release_status.py	407	defines: test_release_notes_include_a_machine_readable_test_result_and_link, test_updating_the_result_replaces_old_status_without_growing_notes …
 tests/python/test_apps_plasma_metadata.py	59	defines: tracked_metadata_files, test_plasma_metadata_is_valid_and_declared_entrypoints_exist
 tests/python/test_gen_cpp_json_fields.py	271	defines: write_spec, widget_spec, test_member_names_are_the_camel_case_form, test_renders_a_field_per_property, test_renames_and_skips_are_applied (+13 more)
@@ -2607,8 +2594,8 @@ tests/python/test_license_notices_node.py	224	defines: make_workspace, make_pack
 tests/python/test_license_notices_rust.py	177	defines: sample_report, make_runner, run, test_about_config_selects_linux_release_dependencies_and_supported_licenses …
 tests/python/test_mytoolbox_plasmoid_contract.py	45	defines: test_mytoolbox_sections_and_actions_are_visible_in_order, test_mytoolbox_twitch_card_is_a_toggleable_accordion …
 tests/python/test_openapi_postprocessor.py	221	defines: write_client, test_postprocesses_generated_scalar_and_date_defaults, test_postprocessing_is_idempotent …
-tests/python/test_release_workflow.py	736	defines: publish_script, run_publish_script, save, record, test_release_workflow_only_runs_for_release_version_or_manifest_changes (+31 more)
-tests/python/test_setup_symlinks.py	647	defines: create_checkout, create_bundle_root, create_theme_outputs, test_setup_links_all_kinds_and_is_idempotent …
+tests/python/test_release_workflow.py	914	defines: publish_script, record_test_status_script, run_publish_script, save, record (+35 more)
+tests/python/test_setup_symlinks.py	672	defines: create_checkout, create_bundle_root, create_theme_outputs, test_setup_links_all_kinds_and_is_idempotent …
 tests/python/test_snapshot_artifacts.py	74	defines: test_collects_all_comparison_files_and_logs_from_snapshot_failures, test_collection_removes_stale_output_when_no_failures_remain …
 tests/python/test_style_debugger.py	418	Exercise the PySide6 gallery and its bound CommonQt components.
 tests/python/test_style_debugger_snapshots.py	207	Pixel snapshots of every PySide6 gallery tab. Each tab is photographed at one full-size canvas and compared with the same reference files the C++ debugger uses …

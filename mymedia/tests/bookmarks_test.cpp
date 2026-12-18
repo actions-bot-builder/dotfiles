@@ -179,6 +179,8 @@ private slots:
   void bookmarkServiceRejectsUnverifiedOrManagedDeletionTargets();
   void duplicateMediaCandidatesPreserveBookmarkInstances();
   void bookmarkImportDeletesOnlyAfterSuccessfulWatchlistImport();
+  void bookmarkImportDeleteSourceFocusesAdjacentItemAndPreservesScroll();
+  void bookmarkImportDeleteSourceKeepsMultiSourceCandidateSelected();
   void bookmarkOutboxKeepsConfirmedDeletesHidden();
   void bookmarkOutboxRevealsDeleteStillPresentInNewSnapshot();
   void bookmarkOutboxKeepsFailedCreateVisible();
@@ -1199,6 +1201,239 @@ void BookmarksTest::bookmarkImportDeletesOnlyAfterSuccessfulWatchlistImport() {
   QCOMPARE(service.operations().size(), initialOperationCount + 1);
   QCOMPARE(dialog.candidateCount(), 0);
   acceptWarning.stop();
+  bridge->abort();
+}
+
+static QJsonObject makeBridgeBookmarkJson(const QString &id, const QString &parentId,
+                                          const QString &title, const QString &imdbId,
+                                          const QString &folderPath, double dateAddedMs) {
+  return QJsonObject{
+      {QStringLiteral("id"), id},
+      {QStringLiteral("parent_id"), parentId},
+      {QStringLiteral("title"), title},
+      {QStringLiteral("url"), QStringLiteral("https://www.imdb.com/title/%1/").arg(imdbId)},
+      {QStringLiteral("folder_path"), folderPath},
+      {QStringLiteral("date_added_ms"), dateAddedMs},
+      {QStringLiteral("syncing"), true},
+      {QStringLiteral("unmodifiable"), false},
+      {QStringLiteral("unmodifiable_known"), true}};
+}
+
+static bool writeBridgeSnapshot(QLocalSocket *bridge, const QString &profileId, quint64 sessionId,
+                                quint64 revision, const QJsonArray &bookmarks) {
+  const QByteArray snapshot = QJsonDocument(QJsonObject{
+      {QStringLiteral("type"), QStringLiteral("bookmarks_snapshot")},
+      {QStringLiteral("bridge_connected"), true},
+      {QStringLiteral("initialized"), true},
+      {QStringLiteral("profile_id"), profileId},
+      {QStringLiteral("session_id"), static_cast<double>(sessionId)},
+      {QStringLiteral("revision"), static_cast<double>(revision)},
+      {QStringLiteral("bookmarks"), bookmarks},
+      {QStringLiteral("folders"), QJsonArray{}}}).toJson(QJsonDocument::Compact) + '\n';
+  return bridge->write(snapshot) == snapshot.size() && bridge->flush();
+}
+
+void BookmarksTest::bookmarkImportDeleteSourceFocusesAdjacentItemAndPreservesScroll() {
+  QTemporaryDir tempDir;
+  QVERIFY(tempDir.isValid());
+  const QString socketPath = tempDir.filePath(QStringLiteral("watchers-media.sock"));
+  QLocalServer::removeServer(socketPath);
+  QLocalServer bridgeServer;
+  QVERIFY(bridgeServer.listen(socketPath));
+  EnvironmentVariableGuard socketGuard("WATCHERS_MEDIA_SOCK");
+  qputenv("WATCHERS_MEDIA_SOCK", socketPath.toUtf8());
+
+  Config config = configWithWatchlistDir(tempDir.filePath(QStringLiteral("mymedia")));
+  config.bookmarksPath = tempDir.filePath(QStringLiteral("offline-bookmarks.json"));
+  BookmarkService service(config, tempDir.filePath(QStringLiteral("bookmark-outbox.json")),
+                          tempDir.filePath(QStringLiteral("bookmark-profile.json")));
+
+  QTRY_VERIFY_WITH_TIMEOUT(bridgeServer.hasPendingConnections(), 3000);
+  QLocalSocket *bridge = bridgeServer.nextPendingConnection();
+  QVERIFY(bridge);
+  QByteArray bridgeBuffer;
+  QVERIFY(readLocalMessage(bridge, bridgeBuffer, QStringLiteral("hello"), nullptr));
+
+  const QString profileId = QStringLiteral("profile-import-delete-scroll");
+  QJsonArray bookmarks;
+  for (int i = 0; i < 80; ++i) {
+    const QString imdbId = QStringLiteral("tt90%1").arg(i, 5, 10, QLatin1Char('0'));
+    QVERIFY(seedPosterCache(imdbId));
+    bookmarks.append(makeBridgeBookmarkJson(
+        QStringLiteral("bookmark-%1").arg(i), QStringLiteral("anime-folder"),
+        QStringLiteral("Show %1").arg(i, 2, 10, QLatin1Char('0')), imdbId,
+        QStringLiteral("Bookmarks bar / anime"), 1700000000000.0 + i));
+  }
+
+  QVERIFY(writeBridgeSnapshot(bridge, profileId, 102, 1, bookmarks));
+  QTRY_VERIFY_WITH_TIMEOUT(service.hasAuthoritativeSnapshot(), 3000);
+
+  ImdbApi api;
+  BookmarkImportDialog dialog(config.resolvedBookmarksPath(), {QStringLiteral("anime")}, {}, {},
+                              &api, nullptr, &config, {}, nullptr, &service);
+  dialog.show();
+  QApplication::processEvents();
+
+  auto *list = dialog.findChild<QListWidget *>();
+  auto *titleEdit = dialog.findChild<QLineEdit *>(QStringLiteral("bookmarkImportTitle"));
+  auto *deleteSourceBtn =
+      dialog.findChild<QPushButton *>(QStringLiteral("bookmarkImportDeleteSource"));
+  QVERIFY(list);
+  QVERIFY(titleEdit);
+  QVERIFY(deleteSourceBtn);
+  QCOMPARE(list->count(), 80);
+  QTRY_VERIFY_WITH_TIMEOUT(list->verticalScrollBar()->maximum() > 0, 3000);
+
+  const int middleRow = 40;
+  list->setCurrentRow(middleRow);
+  list->scrollToItem(list->item(middleRow), QAbstractItemView::PositionAtCenter);
+  QApplication::processEvents();
+  const int scrollBeforeMiddleDelete = list->verticalScrollBar()->value();
+  QVERIFY(scrollBeforeMiddleDelete > 0);
+  QVERIFY(deleteSourceBtn->isEnabled());
+
+  const QString expectedAdjacentId = list->item(middleRow + 1)->data(Qt::UserRole).toString();
+  const QString expectedAdjacentTitle = list->item(middleRow + 1)->text();
+
+  deleteSourceBtn->click();
+  QApplication::processEvents();
+
+  QCOMPARE(list->count(), 79);
+  QCOMPARE(list->currentRow(), middleRow);
+  QVERIFY(list->currentItem());
+  QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), expectedAdjacentId);
+  QCOMPARE(list->selectedItems(), QList<QListWidgetItem *>{list->item(middleRow)});
+  QCOMPARE(titleEdit->text(), expectedAdjacentTitle);
+  QCOMPARE(list->verticalScrollBar()->value(), scrollBeforeMiddleDelete);
+
+  // When Chrome confirms deletion with an updated snapshot, selection and scroll stay intact.
+  QJsonArray withoutDeleted;
+  for (const QJsonValue &value : bookmarks) {
+    if (value.toObject().value(QStringLiteral("id")).toString() != QStringLiteral("bookmark-39")) {
+      withoutDeleted.append(value);
+    }
+  }
+  QVERIFY(writeBridgeSnapshot(bridge, profileId, 102, 2, withoutDeleted));
+  QTRY_COMPARE_WITH_TIMEOUT(service.snapshotRevision(), quint64(2), 3000);
+  QCOMPARE(list->count(), 79);
+  QCOMPARE(list->currentRow(), middleRow);
+  QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), expectedAdjacentId);
+  QCOMPARE(titleEdit->text(), expectedAdjacentTitle);
+  QCOMPARE(list->verticalScrollBar()->value(), scrollBeforeMiddleDelete);
+
+  // Deleting a second item consecutively continues focusing the next adjacent item in place.
+  const QString expectedSecondAdjacentId =
+      list->item(middleRow + 1)->data(Qt::UserRole).toString();
+  const QString expectedSecondAdjacentTitle = list->item(middleRow + 1)->text();
+  QVERIFY(deleteSourceBtn->isEnabled());
+  deleteSourceBtn->click();
+  QApplication::processEvents();
+  QCOMPARE(list->count(), 78);
+  QCOMPARE(list->currentRow(), middleRow);
+  QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), expectedSecondAdjacentId);
+  QCOMPARE(titleEdit->text(), expectedSecondAdjacentTitle);
+  QCOMPARE(list->verticalScrollBar()->value(), scrollBeforeMiddleDelete);
+
+  // Deleting the last item focuses the previous adjacent item and stays scrolled at the bottom.
+  const int lastRow = list->count() - 1;
+  list->setCurrentRow(lastRow);
+  list->scrollToItem(list->item(lastRow), QAbstractItemView::PositionAtBottom);
+  QApplication::processEvents();
+  QVERIFY(list->verticalScrollBar()->value() > 0);
+  const QString expectedPrevAdjacentId = list->item(lastRow - 1)->data(Qt::UserRole).toString();
+  const QString expectedPrevAdjacentTitle = list->item(lastRow - 1)->text();
+
+  deleteSourceBtn->click();
+  QApplication::processEvents();
+
+  QCOMPARE(list->count(), 77);
+  QCOMPARE(list->currentRow(), lastRow - 1);
+  QVERIFY(list->currentItem());
+  QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), expectedPrevAdjacentId);
+  QCOMPARE(list->selectedItems(), QList<QListWidgetItem *>{list->item(lastRow - 1)});
+  QCOMPARE(titleEdit->text(), expectedPrevAdjacentTitle);
+  QVERIFY(list->verticalScrollBar()->value() > 0);
+  QCOMPARE(list->verticalScrollBar()->value(), list->verticalScrollBar()->maximum());
+
+  bridge->abort();
+}
+
+void BookmarksTest::bookmarkImportDeleteSourceKeepsMultiSourceCandidateSelected() {
+  QTemporaryDir tempDir;
+  QVERIFY(tempDir.isValid());
+  const QString socketPath = tempDir.filePath(QStringLiteral("watchers-media.sock"));
+  QLocalServer::removeServer(socketPath);
+  QLocalServer bridgeServer;
+  QVERIFY(bridgeServer.listen(socketPath));
+  EnvironmentVariableGuard socketGuard("WATCHERS_MEDIA_SOCK");
+  qputenv("WATCHERS_MEDIA_SOCK", socketPath.toUtf8());
+
+  Config config = configWithWatchlistDir(tempDir.filePath(QStringLiteral("mymedia")));
+  config.bookmarksPath = tempDir.filePath(QStringLiteral("offline-bookmarks.json"));
+  BookmarkService service(config, tempDir.filePath(QStringLiteral("bookmark-outbox.json")),
+                          tempDir.filePath(QStringLiteral("bookmark-profile.json")));
+
+  QTRY_VERIFY_WITH_TIMEOUT(bridgeServer.hasPendingConnections(), 3000);
+  QLocalSocket *bridge = bridgeServer.nextPendingConnection();
+  QVERIFY(bridge);
+  QByteArray bridgeBuffer;
+  QVERIFY(readLocalMessage(bridge, bridgeBuffer, QStringLiteral("hello"), nullptr));
+
+  const QString profileId = QStringLiteral("profile-import-multi-source");
+  QJsonArray bookmarks;
+  for (int i = 0; i < 40; ++i) {
+    const QString imdbId = QStringLiteral("tt91%1").arg(i, 5, 10, QLatin1Char('0'));
+    QVERIFY(seedPosterCache(imdbId));
+    bookmarks.append(makeBridgeBookmarkJson(
+        QStringLiteral("bookmark-%1").arg(i), QStringLiteral("anime-folder"),
+        QStringLiteral("Series %1").arg(i, 2, 10, QLatin1Char('0')), imdbId,
+        QStringLiteral("Bookmarks bar / anime"), 1700000000000.0 + i * 2));
+    if (i == 15) {
+      bookmarks.append(makeBridgeBookmarkJson(
+          QStringLiteral("bookmark-15-older"), QStringLiteral("todo-folder"),
+          QStringLiteral("Series 15 duplicate"), imdbId,
+          QStringLiteral("Bookmarks bar / TODO_WATCH"), 1700000000000.0 + i * 2 - 1));
+    }
+  }
+
+  QVERIFY(writeBridgeSnapshot(bridge, profileId, 103, 1, bookmarks));
+  QTRY_VERIFY_WITH_TIMEOUT(service.hasAuthoritativeSnapshot(), 3000);
+
+  ImdbApi api;
+  BookmarkImportDialog dialog(config.resolvedBookmarksPath(),
+                              {QStringLiteral("anime"), QStringLiteral("TODO_WATCH")}, {}, {},
+                              &api, nullptr, &config, {}, nullptr, &service);
+  dialog.show();
+  QApplication::processEvents();
+
+  auto *list = dialog.findChild<QListWidget *>();
+  auto *sourceCombo = dialog.findChild<QComboBox *>(QStringLiteral("bookmarkImportSource"));
+  auto *deleteSourceBtn =
+      dialog.findChild<QPushButton *>(QStringLiteral("bookmarkImportDeleteSource"));
+  QVERIFY(list);
+  QVERIFY(sourceCombo);
+  QVERIFY(deleteSourceBtn);
+  QCOMPARE(list->count(), 40);
+  QTRY_VERIFY_WITH_TIMEOUT(list->verticalScrollBar()->maximum() > 0, 3000);
+
+  const int targetRow = 24;
+  list->setCurrentRow(targetRow);
+  list->scrollToItem(list->item(targetRow), QAbstractItemView::PositionAtCenter);
+  QApplication::processEvents();
+  QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), QStringLiteral("tt9100015"));
+  QCOMPARE(sourceCombo->count(), 2);
+  const int scrollBeforeDelete = list->verticalScrollBar()->value();
+  QVERIFY(scrollBeforeDelete > 0);
+
+  deleteSourceBtn->click();
+  QApplication::processEvents();
+
+  QCOMPARE(list->count(), 40);
+  QCOMPARE(list->currentRow(), targetRow);
+  QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), QStringLiteral("tt9100015"));
+  QCOMPARE(sourceCombo->count(), 1);
+  QCOMPARE(list->verticalScrollBar()->value(), scrollBeforeDelete);
+
   bridge->abort();
 }
 

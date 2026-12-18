@@ -154,5 +154,7 @@ installed bundle when the same widget ID is present. Their `common-ui` links
 are repaired. It uses the same
 guarded `scripts/setup_symlinks.py` API as `make install-plasmoids` and replaces
 existing symlinks for managed widget IDs while refusing to overwrite regular
-files or directories. Install `commonui-sdk` first: these widgets also use its
+files or directories. Widget package contents are fingerprinted, so replacing
+files behind an unchanged system package symlink is reported as an update and
+restarts Plasma Shell. Install `commonui-sdk` first: these widgets also use its
 `Watchers.Native` QML plugin, which is not part of an app's plasmoid bundle.
