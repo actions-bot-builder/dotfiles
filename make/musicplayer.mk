@@ -33,7 +33,11 @@ test:
 # QML has no CTest registration here: the widgets import the desktop's Plasma
 # modules, so their pure helpers and package contract are tested directly.
 test-plasmoids:
-	QT_QPA_PLATFORM=offscreen qmltestrunner $(QML_NATIVE_IMPORT_ARG) -input tests/qml -o -,txt
+	@set -eu; \
+	link=../plasmoids/common-ui; created=0; \
+	if [ ! -e "$$link" ] && [ ! -L "$$link" ]; then ln -s ../libs/common-qt-qml/CommonUi "$$link"; created=1; fi; \
+	trap 'if [ "$$created" = 1 ]; then unlink "$$link"; fi' EXIT; \
+	QT_QPA_PLATFORM=offscreen qmltestrunner $(QML_NATIVE_IMPORT_ARG) -input tests/qml -o -,txt; \
 	python3 tests/check_plasmoids.py
 
 install: app

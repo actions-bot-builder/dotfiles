@@ -230,7 +230,13 @@ def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_pa
 
     assert app_build.main(["set-version", "--app", "common-qt"]) == 0
 
-    updated = json.loads(manifest_file.read_text())
+    serialized = manifest_file.read_text()
+    updated = json.loads(serialized)
+    serialized_lines = serialized.splitlines()
+    for item in updated["components"]:
+        line = next(line for line in serialized_lines if f'"id": "{item["id"]}"' in line)
+        assert line.lstrip().startswith("{ ")
+        assert line.rstrip().endswith(("},", "}"))
     next_version = f"0.0.{app_build.version_sequence('v' + initial_version) + 1}"
     assert (common_qt / "VERSION").read_text().strip() == next_version
     assert f'version = "{next_version}"' in (common_qt / "pyproject.toml").read_text()

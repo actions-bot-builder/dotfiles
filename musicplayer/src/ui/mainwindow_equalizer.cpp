@@ -44,6 +44,7 @@ void MainWindow::updateEqualizerButton() {
     return;
   }
   m_equalizerBtn->setChangesPending(!m_audioEffects.isDefault());
+  m_equalizerBtn->setBypassed(m_audioEffectsBypassed);
   m_equalizerBtn->setChecked(m_equalizerPanel != nullptr);
   if (m_audioEffectsBypassed) {
     m_equalizerBtn->setToolTip(QStringLiteral("Effects bypassed (right-click to restore)"));

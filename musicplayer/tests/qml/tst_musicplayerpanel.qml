@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
 
-import "../../plasmoids/common" as Shared
+import "../../../plasmoids/common" as Shared
 
 // The panel is the single layout behind both widgets. It has no Plasma
 // dependency, so the plain qmltestrunner suite can instantiate it and check

@@ -1,7 +1,7 @@
 import importlib.util
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import stat
 import subprocess
@@ -62,13 +62,15 @@ def install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="mymedia"):
             bundle_name = app_release.APP_BUILD.plasmoid_bundle_asset_name(identifier, cpu)
             with zipfile.ZipFile(release_dir / bundle_name, "w") as archive:
                 for root in bundle["roots"]:
+                    package_name = PurePosixPath(root).name
+                    if package_name == "common":
+                        archive.writestr(f"{root}/fixture.txt", "shared widget data\n")
+                        continue
                     archive.writestr(
-                        f"{root}/com.example.widget/metadata.json",
-                        json.dumps({"KPlugin": {"Id": "com.example.widget"}}),
+                        f"{root}/metadata.json",
+                        json.dumps({"KPlugin": {"Id": package_name}}),
                     )
-                    archive.writestr(
-                        f"{root}/com.example.widget/contents/ui/main.qml", "Item {}\n"
-                    )
+                    archive.writestr(f"{root}/contents/ui/main.qml", "Item {}\n")
                 archive.writestr("libs/common-qt-qml/CommonUi/qmldir", "module CommonUi\n")
 
     gh_log = tmp_path / "gh-release.log"
@@ -200,7 +202,12 @@ def test_install_release_installs_versioned_plasmoid_bundle(tmp_path, monkeypatc
     )
 
     source_root = data_dir / "commonui-apps-launcher" / "plasmoid-sources" / "musicplayer"
-    metadata = source_root / "plasmoids/com.example.widget/metadata.json"
+    bundle = next(
+        component["plasmoid_bundle"]
+        for component in manifest["components"]
+        if component["id"] == "musicplayer"
+    )
+    metadata = source_root / bundle["roots"][0] / "metadata.json"
     common_ui = source_root / "libs/common-qt-qml/CommonUi/qmldir"
     assert metadata.is_file()
     assert common_ui.is_file()

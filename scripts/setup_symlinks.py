@@ -8,7 +8,7 @@ This is the public app-tree replacement for the app-owned parts of the private
   checkout into the user's XDG directories (including the RAM-build slice and
   its drop-ins, plus a link to the RAM-build reaper helper);
 * link metadata-only Plasma widgets into
-  ``$XDG_DATA_HOME/plasma/plasmoids/<package>`` and repair discovered
+  ``$XDG_DATA_HOME/plasma/plasmoids/<package>`` and repair writable
   ``plasmoids/common-ui`` links to ``libs/common-qt-qml/CommonUi``;
 * link generated CommonUI KDE schemes and Zed theme into their XDG data/config
   directories without changing which desktop theme is active;
@@ -147,15 +147,37 @@ def _validate_name(name: str, *, kind: str) -> None:
         raise SetupSymlinkError(f"{kind} name is not a safe single path component: {name!r}")
 
 
+def _is_plasmoid_package_dir(path: Path) -> bool:
+    if path.name in {"common", "common-ui"} or path.name.startswith("."):
+        return False
+    if path.is_symlink() or not path.is_dir():
+        return False
+    return any(
+        candidate.is_file() and not candidate.is_symlink()
+        for candidate in (path / "metadata.json", path / "install.sh")
+    )
+
+
+def _is_plasmoid_root(path: Path) -> bool:
+    return (
+        path.is_dir()
+        and not path.is_symlink()
+        and (
+            (path / "common-ui").is_symlink()
+            or any(_is_plasmoid_package_dir(child) for child in path.iterdir())
+        )
+    )
+
+
 def plasmoid_roots(apps_root: Path) -> list[Path]:
     root = Path(apps_root)
     candidates = [
         path
         for path in root.glob("*/plasmoids")
-        if path.is_dir() and not path.is_symlink()
+        if _is_plasmoid_root(path)
     ]
     direct = root / "plasmoids"
-    if direct.is_dir() and not direct.is_symlink():
+    if _is_plasmoid_root(direct):
         candidates.append(direct)
     return sorted(set(candidates))
 
@@ -312,6 +334,11 @@ def build_link_specs(
             module_dir = Path(common_ui_module)
         if module_dir.is_dir():
             for plasmoid_root in plasmoid_roots(apps_root):
+                # Installed package trees under /usr/lib are read-only. Their
+                # common-ui link is prepared by the package build; setup only
+                # repairs links in writable source checkouts and release bundles.
+                if not os.access(plasmoid_root, os.W_OK):
+                    continue
                 _add_spec(
                     specs,
                     LinkSpec(

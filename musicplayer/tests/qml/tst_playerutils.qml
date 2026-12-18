@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import "../../plasmoids/common/PlayerUtils.js" as PlayerUtils
+import "../../../plasmoids/common/PlayerUtils.js" as PlayerUtils
 
 TestCase {
     name: "MusicPlayerPlasmoidUtils"

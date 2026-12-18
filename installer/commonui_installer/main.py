@@ -1149,7 +1149,7 @@ class InstallerWindow(QMainWindow):
         if not self._release_actions_ready():
             app_status = "App releases are not verified; no app installs or updates were started. "
         else:
-            app_status = "All apps are up to date. "
+            app_status = "No app installs or updates are available for this CPU. "
         self.statusBar().showMessage(
             app_status + self._setup_plasmoids_summary(),
             10000,

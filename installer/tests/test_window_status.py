@@ -438,6 +438,28 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             finally:
                 window.close()
 
+    def test_combined_action_does_not_claim_unavailable_releases_are_up_to_date(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                with patch.object(window, "_release_actions_ready", return_value=True), patch.object(
+                    window, "_setup_plasmoids_summary", return_value="Plasma widgets are up to date."
+                ):
+                    window.install_update_apps_and_plasmoids()
+
+                message = window.statusBar().currentMessage()
+                self.assertIn("No app installs or updates are available for this CPU", message)
+                self.assertNotIn("All apps are up to date", message)
+            finally:
+                window.close()
+
     def test_bulk_install_runs_serially_and_continues_after_an_app_fails(self) -> None:
         class Signal:
             def __init__(self) -> None:

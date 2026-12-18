@@ -136,6 +136,52 @@ def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
     assert before == after
 
 
+def test_ignores_plasmoid_roots_that_only_contain_shared_files(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    stale_root = apps / "musicplayer" / "plasmoids"
+    (stale_root / "common").mkdir(parents=True)
+    (stale_root / "common" / "PlayerBridge.qml").write_text("// shared\n", encoding="utf-8")
+
+    assert stale_root not in setup.plasmoid_roots(apps)
+
+    setup.setup_symlinks(
+        apps,
+        data_home=tmp_path / "data",
+        config_home=tmp_path / "config",
+        kinds=("plasmoids",),
+    )
+    assert not (stale_root / "common-ui").exists()
+
+
+def test_read_only_plasmoid_roots_are_not_mutated(tmp_path: Path, monkeypatch) -> None:
+    apps = create_checkout(tmp_path)
+    readonly_root = apps / "demo" / "plasmoids"
+    original_access = os.access
+
+    def access(path, mode, *args, **kwargs):
+        if Path(path) == readonly_root and mode & os.W_OK:
+            return False
+        return original_access(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(setup.os, "access", access)
+    data = tmp_path / "data"
+    report = setup.setup_symlinks(
+        apps,
+        data_home=data,
+        config_home=tmp_path / "config",
+        kinds=("plasmoids",),
+    )
+
+    package_link = data / "plasma" / "plasmoids" / "com.example.widget"
+    assert package_link.is_symlink()
+    assert package_link.resolve() == (
+        apps / "demo" / "plasmoids" / "com.example.widget"
+    ).resolve()
+    assert not (readonly_root / "common-ui").exists()
+    assert not any(outcome.kind == "common-ui" and outcome.destination.parent == readonly_root
+                   for outcome in report.outcomes)
+
+
 def test_setup_links_ram_build_units_dropins_and_reaper_script(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     units = apps / "systemd" / "user"

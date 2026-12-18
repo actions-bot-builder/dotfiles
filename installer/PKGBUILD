@@ -78,13 +78,15 @@ package() {
   # application binaries remain release-managed per user.
   python - "${app_root}" "${install_root}" <<'PY'
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
 
 root, destination = map(Path, sys.argv[1:])
 manifest = json.loads((root / "release-components.json").read_text(encoding="utf-8"))
-for plasmoid_root in sorted([*root.glob("*/plasmoids"), root / "plasmoids"]):
+plasmoid_roots = sorted({*root.glob("*/plasmoids"), root / "plasmoids"})
+for plasmoid_root in plasmoid_roots:
     if plasmoid_root.is_symlink() or not plasmoid_root.is_dir():
         continue
     target = destination / plasmoid_root.relative_to(root)
@@ -95,6 +97,29 @@ if common_ui.is_dir():
     target = destination / common_ui.relative_to(root)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(common_ui, target, dirs_exist_ok=True)
+    for source_root in plasmoid_roots:
+        if source_root.is_symlink() or not source_root.is_dir():
+            continue
+        has_widget = any(
+            child.is_dir()
+            and not child.is_symlink()
+            and child.name not in {"common", "common-ui"}
+            and not child.name.startswith(".")
+            and any(
+                candidate.is_file() and not candidate.is_symlink()
+                for candidate in (child / "metadata.json", child / "install.sh")
+            )
+            for child in source_root.iterdir()
+        )
+        if not has_widget:
+            continue
+        target_root = destination / source_root.relative_to(root)
+        link = target_root / "common-ui"
+        if link.is_symlink():
+            link.unlink()
+        elif link.exists():
+            continue
+        link.symlink_to(os.path.relpath(target, target_root), target_is_directory=True)
 for component in manifest["components"]:
     if not component.get("release") or component.get("install") != "binary":
         continue

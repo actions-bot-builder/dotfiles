@@ -255,7 +255,7 @@ installer/commonui_installer/model.py	1311	Configuration, release status, and de
 installer/commonui_installer/self_update.py	199	Build and install an updated copy of the packaged installer.
 installer/tests/test_model.py	1513	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+51 more)
 installer/tests/test_self_update.py	95	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_build_and_install_uses_checked_revision_and_polkit, runner …
-installer/tests/test_window_status.py	1038	defines: InstallerWindowStatusTests, setUpClass, test_installer_has_a_custom_icon, test_second_launch_activates_the_primary_and_lock_can_be_reacquired …
+installer/tests/test_window_status.py	1060	defines: InstallerWindowStatusTests, setUpClass, test_installer_has_a_custom_icon, test_second_launch_activates_the_primary_and_lock_can_be_reacquired …
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 kanata-viewer/kanata-viewer.desktop	11
@@ -1296,7 +1296,7 @@ libs/schemas/design-tokens-resolver.schema.json	2181
 libs/schemas/zed-theme-v0.2.0.schema.json	378
 make/common-qt.mk	41	The library and its suites build in the shared superbuild tree (see make/superbuild.mk): those are the same `common-qt-*` targets every app links and the same …
 make/ctest-selection.mk	74	Selective CTest targets shared by every native app Makefile. Include after make/superbuild.mk (it supplies SUPERBUILD_*, ctest_run and the case listing); the …
-make/musicplayer.mk	47	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
+make/musicplayer.mk	51	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 make/native-cpp-apps.mk	18	C++ applications that participate in the shared CMake superbuild. Keep this inventory with the app build support so an apps-only checkout can use it without …
 make/ram-build.mk	463	RAM-backed build configuration for dotfiles native apps. Builds land in memory instead of hammering the SSD with intermediate compiler artifacts. The tree …
 make/refresh-desktop-database.sh	46
@@ -1312,8 +1312,6 @@ musicplayer/SECURITY.md	11	Security policy
 musicplayer/THIRD_PARTY_NOTICES.md	10	Third-party notices
 musicplayer/musicplayer.desktop	11
 musicplayer/musicplayer.svg	66
-musicplayer/plasmoids/common/PlayerBridge.qml	546
-musicplayer/plasmoids/common/PlayerUtils.js	126
 musicplayer/playlist_icons.qrc	9
 musicplayer/resources.qrc	6
 musicplayer/resources/application-exit.svg	4	SPDX-License-Identifier: GPL-3.0-or-later
@@ -1420,11 +1418,11 @@ musicplayer/src/ui/cover_search_dialog.cpp	544	Searches Spotify and the iTunes c
 musicplayer/src/ui/cover_search_dialog.h	110	Searches Spotify and the iTunes catalogue for album art and returns the raw bytes of the selected cover. Both fields are editable and every edit refetches …
 musicplayer/src/ui/cover_thumbs.cpp	377	types: Item, Cache, Entry, Row, Store (+1 more)
 musicplayer/src/ui/cover_thumbs.h	191	types: Item, Cache, Entry, Row, Store (+1 more)
-musicplayer/src/ui/equalizer_button.cpp	12	types: EqualizerButton
-musicplayer/src/ui/equalizer_button.h	17	types: EqualizerButton
+musicplayer/src/ui/equalizer_button.cpp	42	types: EqualizerButton
+musicplayer/src/ui/equalizer_button.h	25	types: EqualizerButton
 musicplayer/src/ui/mainwindow.h	426	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
 musicplayer/src/ui/mainwindow_contextmenu.cpp	148	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
-musicplayer/src/ui/mainwindow_equalizer.cpp	348	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
+musicplayer/src/ui/mainwindow_equalizer.cpp	349	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
 musicplayer/src/ui/mainwindow_events.cpp	169	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
 musicplayer/src/ui/mainwindow_helpers.cpp	86
 musicplayer/src/ui/mainwindow_helpers.h	22
@@ -1467,7 +1465,7 @@ musicplayer/src/ui/volume_popover.h	22	types: VolumePopover
 musicplayer/tests/audio_test.cpp	392
 musicplayer/tests/check_plasmoids.py	184	Structural contract for the musicplayer Plasma widgets. The widgets are QML packages, so most behaviour is covered by the shared qmltestrunner suite. These …
 musicplayer/tests/cover_thumb_test.cpp	441	The store is the whole of the album-art column's budget: what it reads, when it stops asking, and how much RAM it keeps afterwards.
-musicplayer/tests/equalizer_test.cpp	606
+musicplayer/tests/equalizer_test.cpp	616
 musicplayer/tests/filter_test.cpp	382	Model columns, dates, search and hidden-folder visibility.
 musicplayer/tests/play_history_test.cpp	102	types: PlayHistoryEntry, PlayHistory
 musicplayer/tests/play_queue_test.cpp	1319
@@ -1842,6 +1840,8 @@ plasmoids/com.weather-widget/contents/ui/providers/OpenWeatherMap.qml	665	Copyri
 plasmoids/com.weather-widget/metadata.desktop	44
 plasmoids/com.weather-widget/metadata.json	20
 plasmoids/common/MusicPlayerPanel.qml	865
+plasmoids/common/PlayerBridge.qml	546
+plasmoids/common/PlayerUtils.js	126
 plasmoids/org.commonui.diskusage/contents/config/config.qml	10
 plasmoids/org.commonui.diskusage/contents/config/main.xml	13
 plasmoids/org.commonui.diskusage/contents/ui/DiskUsageCard.qml	41
@@ -2111,11 +2111,11 @@ rclone-go/mytoolbox/backup/plugin_test.go	325	types: syncBuffer
 rclone-go/mytoolbox/backup/watcher.go	106
 rclone-go/mytoolbox/boottime_linux.go	13	funcs: bootTime
 rclone-go/mytoolbox/boottime_other.go	10	funcs: bootTime
-rclone-go/mytoolbox/config/config.go	355	types: BackupStrategy, UpdateSource, UpdatePolicy, UpdatesConfig, UpdateItem (+11 more)
+rclone-go/mytoolbox/config/config.go	349	types: BackupStrategy, UpdateSource, UpdatePolicy, UpdatesConfig, UpdateItem (+11 more)
 rclone-go/mytoolbox/config/config_test.go	1207	funcs: TestDefaultConfigPathUsesOnlyAnExplicitSyncRepository, TestLoadDoesNotValidateWatchlistSettings, TestValidateRejectsDuplicateRemotePaths …
 rclone-go/mytoolbox/config/doc.go	2	Package config loads and validates the YAML application configuration for mytoolbox.
-rclone-go/mytoolbox/config/load.go	569	types: yamlConfig, yamlUpdatesConfig, yamlUpdateItem, yamlBackupConfig, yamlBackupJob (+10 more)
-rclone-go/mytoolbox/config/rclone.go	82	funcs: rcloneRemoteFromYAML, InitRcloneConfig
+rclone-go/mytoolbox/config/load.go	555	types: yamlConfig, yamlUpdatesConfig, yamlUpdateItem, yamlBackupConfig, yamlBackupJob (+10 more)
+rclone-go/mytoolbox/config/rclone.go	81	funcs: rcloneRemoteFromYAML, InitRcloneConfig
 rclone-go/mytoolbox/config/telegram_filter.go	110	funcs: NormalizeTelegramChannel
 rclone-go/mytoolbox/config/telegram_filter_test.go	162	funcs: TestLoadParsesTelegramFilterConfig, TestValidateRejectsInvalidTelegramFilterConfig, TestNormalizeTelegramChannel
 rclone-go/mytoolbox/config/validate.go	313	funcs: ValidateQuickActionCommand, firstQuickActionToken, isShellEnvAssignment, isShellBuiltin
@@ -2226,10 +2226,10 @@ rclone-go/omnitray-plugin-api/pluginapi.go	229	types: MenuAction, MenuActionType
 rclone-go/omnitray-plugin-api/pluginapi_test.go	87	types: stubPlugin
 rclone-go/omnitray-rclone-plugin/.golangci.yml	27
 rclone-go/omnitray-rclone-plugin/Makefile	63	Make configuration
-rclone-go/omnitray-rclone-plugin/config/config.go	144	types: AppConfig, IconConfig, RcloneWatcherConfig, RemoteOverrides, RcloneRemoteConfig (+1 more)
+rclone-go/omnitray-rclone-plugin/config/config.go	137	types: AppConfig, IconConfig, RcloneWatcherConfig, RemoteOverrides, RcloneRemoteConfig (+1 more)
 rclone-go/omnitray-rclone-plugin/config/config_test.go	337	funcs: TestDefaultDirs, TestRemoteMarkerPath, TestGetPathID, TestGetRcloneConfigPath, TestGetRcloneConfigPathResolvesSymlink (+10 more)
 rclone-go/omnitray-rclone-plugin/config/doc.go	2	Package config provides rclone plugin configuration types, validation, and path utilities.
-rclone-go/omnitray-rclone-plugin/config/dolphin.go	242	types: PlacesBadge, DolphinRoot, HistoryCapabilities, DolphinRoots
+rclone-go/omnitray-rclone-plugin/config/dolphin.go	232	types: PlacesBadge, DolphinRoot, HistoryCapabilities, DolphinRoots
 rclone-go/omnitray-rclone-plugin/config/links.go	80	types: LinkCapabilities
 rclone-go/omnitray-rclone-plugin/config/links_test.go	187	funcs: TestLinksDir, TestLinkCapabilitiesForBackend, TestRcloneBackendType, TestBuildDolphinRootsExportsShareMetadata …
 rclone-go/omnitray-rclone-plugin/config/paths.go	166	funcs: DefaultLogDir, DefaultShmPath, XDGCacheDir, XDGConfigDir, XDGDataDir (+11 more)
@@ -2353,9 +2353,9 @@ rclone-go/omnitray/tailbuffer.go	58	types: TailBuffer
 rclone-go/omnitray/tailbuffer_test.go	82	funcs: TestTailBuffer, TestTailBufferReset, TestTailBufferThreadSafety, BenchmarkTailBufferWrite1KiB
 rclone-go/omnitray/tray_setup.go	243	types: sniTrayIconController
 rclone-go/omnitray/tray_setup_test.go	80	funcs: TestIsWatcherNameChangeOnlyAcceptsWatcherSignal, TestDefaultSNIRulesSeedIconAndStatus, TestDefaultSNIRulesExposeMenuAsObjectPath
-release-components.json	51
+release-components.json	50
 scripts/app-update.sh	85	defines: finish
-scripts/app_build.py	1398	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
+scripts/app_build.py	1443	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
 scripts/app_layout.py	29	Resolve the repository root for scripts shipped inside the apps tree.
 scripts/app_release.py	490	Download and atomically install versioned app binaries. This is the client-side install tool. To publish an update, edit the component sources and run ``make …
 scripts/app_release_status.py	117	Keep the CI test result and workflow link in a component release's notes.
@@ -2389,7 +2389,7 @@ scripts/run-cpp-tests.sh	23
 scripts/run-isolated-cpp-test.sh	84	defines: is_within, cleanup
 scripts/safecxx-check.py	380	Run Safe C++ syntax checks for the translation units in a manifest.
 scripts/setup-ram-build-mounts.sh	62
-scripts/setup_symlinks.py	957	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
+scripts/setup_symlinks.py	984	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
 scripts/tidy-changed-files.sh	160
 scripts/tidy_autogen_info.py	53	Remove unbuilt version-stamp sources from a Qt AUTOGEN input file.
 soundboard/CMakeLists.txt	70	CMake configuration
@@ -2593,8 +2593,8 @@ tests/cmake/test_version_stamp_prefix.cmake	11	CMake configuration
 tests/python/conftest.py	27	Isolation defaults for the apps-only Python test suite.
 tests/python/test_api_sanity_checks.py	41	defines: test_omdb_sanity_uses_the_environment_key_and_redacts_request_errors, fail_with_request_url
 tests/python/test_app_layout.py	32	defines: test_flattened_checkout_named_apps_stays_inside_checkout, test_nested_apps_tree_uses_private_checkout_marker
-tests/python/test_app_release_install_api.py	991	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
-tests/python/test_app_release_plan.py	2880	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
+tests/python/test_app_release_install_api.py	998	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
+tests/python/test_app_release_plan.py	2886	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
 tests/python/test_app_release_status.py	407	defines: test_release_notes_include_a_machine_readable_test_result_and_link, test_updating_the_result_replaces_old_status_without_growing_notes …
 tests/python/test_apps_plasma_metadata.py	59	defines: tracked_metadata_files, test_plasma_metadata_is_valid_and_declared_entrypoints_exist
 tests/python/test_gen_cpp_json_fields.py	271	defines: write_spec, widget_spec, test_member_names_are_the_camel_case_form, test_renders_a_field_per_property, test_renames_and_skips_are_applied (+13 more)
@@ -2604,7 +2604,7 @@ tests/python/test_license_notices_rust.py	177	defines: sample_report, make_runne
 tests/python/test_mytoolbox_plasmoid_contract.py	45	defines: test_mytoolbox_sections_and_actions_are_visible_in_order, test_mytoolbox_twitch_card_is_a_toggleable_accordion …
 tests/python/test_openapi_postprocessor.py	221	defines: write_client, test_postprocesses_generated_scalar_and_date_defaults, test_postprocessing_is_idempotent …
 tests/python/test_release_workflow.py	735	defines: publish_script, run_publish_script, save, record, test_release_workflow_only_runs_for_release_version_or_manifest_changes (+31 more)
-tests/python/test_setup_symlinks.py	535	defines: create_checkout, create_bundle_root, create_theme_outputs, test_setup_links_all_kinds_and_is_idempotent …
+tests/python/test_setup_symlinks.py	581	defines: create_checkout, create_bundle_root, create_theme_outputs, test_setup_links_all_kinds_and_is_idempotent …
 tests/python/test_snapshot_artifacts.py	74	defines: test_collects_all_comparison_files_and_logs_from_snapshot_failures, test_collection_removes_stale_output_when_no_failures_remain …
 tests/python/test_style_debugger.py	418	Exercise the PySide6 gallery and its bound CommonQt components.
 tests/python/test_style_debugger_snapshots.py	207	Pixel snapshots of every PySide6 gallery tab. Each tab is photographed at one full-size canvas and compared with the same reference files the C++ debugger uses …

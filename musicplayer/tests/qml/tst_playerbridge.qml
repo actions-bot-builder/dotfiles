@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import "../../plasmoids/common" as Shared
+import "../../../plasmoids/common" as Shared
 
 TestCase {
     name: "MusicPlayerPlasmoidBridge"

@@ -613,6 +613,51 @@ def _current_version_file(component: dict[str, Any]) -> str | None:
     return value
 
 
+def _inline_json_object(value: dict[str, Any]) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
+    return "{ " + encoded[1:-1] + " }"
+
+
+def _serialize_manifest(manifest: dict[str, Any]) -> str:
+    """Keep the checked-in manifest's one-component-per-line layout."""
+    lines = ["{"]
+    entries = list(manifest.items())
+    for index, (key, value) in enumerate(entries):
+        comma = "," if index < len(entries) - 1 else ""
+        key_text = json.dumps(key, ensure_ascii=False)
+        if key == "cpu_targets" and isinstance(value, dict):
+            lines.append(f"  {key_text}: {{")
+            targets = list(value.items())
+            for target_index, (target, settings) in enumerate(targets):
+                target_comma = "," if target_index < len(targets) - 1 else ""
+                target_text = json.dumps(target, ensure_ascii=False)
+                if isinstance(settings, dict):
+                    settings_text = _inline_json_object(settings)
+                else:
+                    settings_text = json.dumps(
+                        settings, ensure_ascii=False, separators=(", ", ": ")
+                    )
+                lines.append(f"    {target_text}: {settings_text}{target_comma}")
+            lines.append(f"  }}{comma}")
+        elif key == "components" and isinstance(value, list):
+            lines.append(f"  {key_text}: [")
+            for component_index, component in enumerate(value):
+                component_comma = "," if component_index < len(value) - 1 else ""
+                if isinstance(component, dict):
+                    component_text = _inline_json_object(component)
+                else:
+                    component_text = json.dumps(
+                        component, ensure_ascii=False, separators=(", ", ": ")
+                    )
+                lines.append(f"    {component_text}{component_comma}")
+            lines.append(f"  ]{comma}")
+        else:
+            value_text = json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
+            lines.append(f"  {key_text}: {value_text}{comma}")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def version_file_value(component: dict[str, Any]) -> str:
     """Map the release version to the owning project's version format."""
     if component.get("version_file_format") == "semver-patch":
@@ -1295,7 +1340,7 @@ def _write_version(identifier: str, new_version: str | None) -> None:
                 version_file_value(updated_components[name]) + "\n",
                 encoding="utf-8",
             )
-    MANIFEST_PATH.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+    MANIFEST_PATH.write_text(_serialize_manifest(updated), encoding="utf-8")
     print("Updated release versions: " + ", ".join(
         f"{name}={updated_components[name]['version']}" for name in changed
     ))

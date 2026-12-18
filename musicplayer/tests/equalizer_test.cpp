@@ -29,6 +29,7 @@ namespace EqualizerPresets = CommonUi::EqualizerPresets;
 #include <QFile>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QPixmap>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -559,8 +560,16 @@ auto *pitchBtn =
 
   // Right-click bypasses every effect while keeping the configured values in
   // the open panel, then restores those values on the next right-click.
+  QPixmap activeButton(equalizerBtn->size());
+  activeButton.fill(Qt::transparent);
+  equalizerBtn->render(&activeButton);
   QTest::mouseClick(equalizerBtn, Qt::RightButton);
   QTRY_VERIFY(window.audioEngine()->audioEffects().isDefault());
+  QVERIFY(equalizerBtn->bypassed());
+  QPixmap bypassedButton(equalizerBtn->size());
+  bypassedButton.fill(Qt::transparent);
+  equalizerBtn->render(&bypassedButton);
+  QVERIFY(activeButton.toImage() != bypassedButton.toImage());
   QVERIFY(equalizerBtn->isChecked());
   QCOMPARE(window.findChild<EqualizerPanel *>(), panel);
   QCOMPARE(equalizerBtn->toolTip(), QStringLiteral("Effects bypassed (right-click to restore)"));
@@ -569,6 +578,7 @@ auto *pitchBtn =
   QCOMPARE(panel->effects().pitchPercent, -10);
 
   QTest::mouseClick(equalizerBtn, Qt::RightButton);
+  QVERIFY(!equalizerBtn->bypassed());
   QTRY_COMPARE(window.audioEngine()->audioEffects().gains.first(), setGain);
   QTRY_COMPARE(window.audioEngine()->audioEffects().tempoPercent, 110);
   QTRY_COMPARE(window.audioEngine()->audioEffects().pitchPercent, -10);
