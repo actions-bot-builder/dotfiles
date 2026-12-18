@@ -1,5 +1,4 @@
 #include "core/anilistmodels.h"
-#include "core/annasarchiveresolver.h"
 #include "core/config.h"
 #include "core/contractgate.h"
 #include "core/ipccommand.h"
@@ -97,8 +96,6 @@ private slots:
   void initTestCase() { init(); }
   void normalizesWatchlistApiUrl_data();
   void normalizesWatchlistApiUrl();
-  void annasArchiveSearchUrls_data();
-  void annasArchiveSearchUrls();
   void normalizesTagsForMediaItems();
   void mediaItemExposesProviderUrls();
   void readingSearchUsesWatchlistDaemon();
@@ -378,41 +375,6 @@ void GeneralTest::normalizesWatchlistApiUrl() {
     qputenv("WATCHLIST_API_URL", previousApiUrl);
   }
   QCOMPARE(resolved, expected);
-}
-
-void GeneralTest::annasArchiveSearchUrls_data() {
-  QTest::addColumn<QString>("mirror");
-  QTest::addColumn<QString>("title");
-  QTest::addColumn<QString>("author");
-  QTest::addColumn<QString>("expected");
-
-  QTest::newRow("title-only")
-      << "https://annas-archive.li" << "Example Book" << ""
-      << "https://annas-archive.li/search?q=Example%20Book";
-  QTest::newRow("trailing-slash")
-      << "https://annas-archive.li/" << "Example Novel C" << "Example Author A"
-      << "https://annas-archive.li/"
-         "search?q=Example%20Novel%20C%20Example%20Author%20A";
-  QTest::newRow("default-mirror")
-      << "" << "Example Novel C" << ""
-      << "https://annas-archive.li/search?q=Example%20Novel%20C";
-  QTest::newRow("unicode-and-slashes")
-      << "https://mirror.example///"
-      << QString::fromUtf8("Cien a\xC3\xB1os de soledad") << ""
-      << QString::fromUtf8(
-             "https://mirror.example/search?q=Cien%20a%C3%B1os%20de%20soledad");
-  QTest::newRow("blank-title") << "https://annas-archive.li" << "   " << ""
-                               << "https://annas-archive.li";
-}
-
-void GeneralTest::annasArchiveSearchUrls() {
-  QFETCH(QString, mirror);
-  QFETCH(QString, title);
-  QFETCH(QString, author);
-  QFETCH(QString, expected);
-
-  QCOMPARE(AnnasArchiveResolver::buildSearchUrl(mirror, title, author),
-           expected);
 }
 
 void GeneralTest::normalizesTagsForMediaItems() {

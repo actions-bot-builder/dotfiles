@@ -22,7 +22,6 @@ WatchlistRowMenu *WatchlistWidget::rowMenu() {
   }
   WatchlistRowMenu::Actions actions;
   actions.copySelection = [this]() { copySelectedTitles(); };
-  actions.searchAnnasArchive = [this](const QString &imdbId) { openInAnnasArchive(imdbId); };
   actions.setPoster = [this](const QString &imdbId) { setPosterForItem(imdbId); };
   actions.setKindleIgnored = [this](const QString &imdbId, bool ignored) {
     m_client->setItemKindleIgnored(imdbId, ignored);

@@ -186,12 +186,12 @@ void WatchOrderTest::inlineWatchOrderOvaMarksItselfInsteadOfTheShow() {
   seedOrderRecord(record);
 
   h.loadAndShowAndSelect({anime}, anime.id);
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QVERIFY(table->isVisible());
   QCOMPARE(table->rowCount(), 4);
 
   const auto rowOfNode = [&h](quint64 id) {
-    auto *rows = h.control<QTableWidget>("watchOrderInlineTable");
+    auto *rows = h.showWatchOrderTable();
     for (int row = 0; row < rows->rowCount(); ++row) {
       if (rows->item(row, 0)->data(WatchOrderTable::kEntryIdRole).toULongLong() == id) {
         return row;
@@ -213,7 +213,7 @@ void WatchOrderTest::inlineWatchOrderOvaMarksItselfInsteadOfTheShow() {
   const MediaItem *afterMark = h.model->showById(anime.id);
   QVERIFY(afterMark);
   QVERIFY(!afterMark->isCompleted());
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(watchOrderStatusText(table, rowOfNode(20767), kStatusColumn), QStringLiteral("Not added"));
 }
 
@@ -259,7 +259,7 @@ void WatchOrderTest::watchOrderNotASeasonAndIgnoredDoNotMutateShowOrWarn() {
   seedOrderRecord(record);
 
   h.loadAndShowAndSelect({anime}, anime.id);
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 4);
 
   QVERIFY(activateWatchOrderStatus(table, 2, 4, 0));
@@ -269,13 +269,13 @@ void WatchOrderTest::watchOrderNotASeasonAndIgnoredDoNotMutateShowOrWarn() {
   QVERIFY(afterMark);
   QCOMPARE(afterMark->progress.value_or(0), 1u);
   QVERIFY(!afterMark->isCompleted());
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(watchOrderStatusText(table, 2, 4), QStringLiteral("Not started"));
 
   QVERIFY(activateWatchOrderStatus(table, 2, 4, 1));
   QCoreApplication::processEvents();
   QCOMPARE(h.model->showById(anime.id)->progress.value_or(0), 1u);
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(watchOrderStatusText(table, 2, 4), QStringLiteral("Not started"));
 }
 
@@ -320,7 +320,7 @@ void WatchOrderTest::watchOrderTitleSeasonTagFollowsHeuristicsAndOverride() {
   auto *inlineWidget = h.widget.findChild<InlineWatchOrderWidget *>();
   QVERIFY(inlineWidget);
   const auto rowOfNode = [&h](quint64 id) {
-    auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+    auto *table = h.showWatchOrderTable();
     for (int row = 0; row < table->rowCount(); ++row) {
       if (table->item(row, 0)->data(WatchOrderTable::kEntryIdRole).toULongLong() == id) {
         return row;
@@ -329,7 +329,7 @@ void WatchOrderTest::watchOrderTitleSeasonTagFollowsHeuristicsAndOverride() {
     return -1;
   };
 
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->item(rowOfNode(8101), 0)->data(WatchOrderTable::kSeasonTagRole).toString(),
            QStringLiteral(" [S1]"));
   const int sequelRow = rowOfNode(8102);
@@ -367,7 +367,7 @@ void WatchOrderTest::watchOrderTitleSeasonTagFollowsHeuristicsAndOverride() {
 
   seed(3, true);
   h.loadAndShowAndSelect({anime}, anime.id);
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(table->item(rowOfNode(8102), 0)->data(WatchOrderTable::kSeasonTagRole).toString(),
            QStringLiteral(" [S3]"));
   inlineWidget = h.widget.findChild<InlineWatchOrderWidget *>();
@@ -379,13 +379,13 @@ void WatchOrderTest::watchOrderTitleSeasonTagFollowsHeuristicsAndOverride() {
 
   seed(0, true);
   h.loadAndShowAndSelect({anime}, anime.id);
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QVERIFY(
       table->item(rowOfNode(8102), 0)->data(WatchOrderTable::kSeasonTagRole).toString().isEmpty());
 
   seed(2, false);
   h.loadAndShowAndSelect({anime}, anime.id);
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(table->item(rowOfNode(8102), 0)->data(WatchOrderTable::kSeasonTagRole).toString(),
            QStringLiteral(" [S2]"));
 }
@@ -412,7 +412,7 @@ void WatchOrderTest::inlineWatchOrderSeasonTagElidesAtTheLastFittingCharacter() 
   seedOrderRecord(record);
 
   h.loadAndShowAndSelect({anime}, anime.id);
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QVERIFY(table);
   table->setStyle(&captureStyle);
   table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
@@ -469,7 +469,7 @@ void WatchOrderTest::inlineWatchOrderStatusComboRaisesWatchedSeason() {
   h.loadAndShowAndSelect({anime}, anime.id);
 
   constexpr int kStatusColumn = 4;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QVERIFY(table->isVisible());
   QCOMPARE(table->rowCount(), 2);
   QCOMPARE(watchOrderStatusText(table, 0, kStatusColumn), QStringLiteral("Watched"));
@@ -488,7 +488,7 @@ void WatchOrderTest::inlineWatchOrderStatusComboRaisesWatchedSeason() {
   const MediaItem *afterUnwatch = h.model->showById(anime.id);
   QVERIFY(afterUnwatch);
   QCOMPARE(afterUnwatch->progress.value_or(0), 1u);
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(watchOrderStatusText(table, 1, kStatusColumn), QStringLiteral("Watching"));
 
   QVERIFY(activateWatchOrderStatus(table, 1, kStatusColumn, 0));
@@ -501,7 +501,7 @@ void WatchOrderTest::inlineWatchOrderStatusComboRaisesWatchedSeason() {
   auto *markWatched = h.control<QPushButton>("watchlistMarkWatched");
   QCOMPARE(markWatched->text(), QStringLiteral("Watched (S1)"));
 
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(watchOrderStatusText(table, 0, kStatusColumn), QStringLiteral("Watched"));
   QCOMPARE(watchOrderStatusText(table, 1, kStatusColumn), QStringLiteral("Watching"));
   auto *locked = openWatchOrderStatusEditor(table, 0, kStatusColumn);
@@ -555,7 +555,7 @@ void WatchOrderTest::inlineWatchOrderAiringStatusWinsUntilWatched() {
   h.loadAndShowAndSelect({anime}, anime.id);
 
   constexpr int kStatusColumn = 4;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 1);
   QTRY_COMPARE_WITH_TIMEOUT(watchOrderStatusText(table, 0, kStatusColumn), QStringLiteral("Airing"),
                             5000);
@@ -565,7 +565,7 @@ void WatchOrderTest::inlineWatchOrderAiringStatusWinsUntilWatched() {
   const MediaItem *afterEdit = h.model->showById(anime.id);
   QVERIFY(afterEdit);
   QCOMPARE(afterEdit->progress.value_or(0), 0u);
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(watchOrderStatusText(table, 0, kStatusColumn), QStringLiteral("Airing"));
 
   anime.progress = 2;
@@ -574,7 +574,7 @@ void WatchOrderTest::inlineWatchOrderAiringStatusWinsUntilWatched() {
   record.entries[0].statusText = QStringLiteral("Watched");
   seedOrderRecord(record);
   h.loadAndShowAndSelect({anime}, anime.id);
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 1);
   QCOMPARE(watchOrderStatusText(table, 0, kStatusColumn), QStringLiteral("Watched"));
   auto *lockedCombo = openWatchOrderStatusEditor(table, 0, kStatusColumn);
@@ -602,7 +602,7 @@ void WatchOrderTest::inlineWatchOrderUnchangedRefreshDoesNotRebuildTable() {
   constexpr int kTitleColumn = 0;
   constexpr int kStatusColumn = 4;
   constexpr int kActionsColumn = 5;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 1);
   QVERIFY(table->cellWidget(0, kActionsColumn));
   QVERIFY(table->item(0, kTitleColumn));
@@ -690,7 +690,7 @@ void WatchOrderTest::inlineWatchOrderAiringReplyRefreshesOnlyItsRow() {
   constexpr int kTitleColumn = 0;
   constexpr int kStatusColumn = 4;
   constexpr int kActionsColumn = 5;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 2);
   QCOMPARE(table->item(0, kTitleColumn)->text(), QStringLiteral("Finished Season"));
   QWidget *finishedActionsCell = table->cellWidget(0, kActionsColumn);
@@ -748,7 +748,7 @@ void WatchOrderTest::inlineWatchOrderStatusComboIgnoresRow() {
   h.loadAndShowAndSelect({anime}, anime.id);
 
   constexpr int kStatusColumn = 4;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QVERIFY(table->isVisible());
   QCOMPARE(table->rowCount(), 2);
   auto *combo = openWatchOrderStatusEditor(table, 1, kStatusColumn);
@@ -757,7 +757,7 @@ void WatchOrderTest::inlineWatchOrderStatusComboIgnoresRow() {
   QVERIFY(activateWatchOrderStatus(table, 1, kStatusColumn, 2));
   QCoreApplication::processEvents();
 
-  table = h.control<QTableWidget>("watchOrderInlineTable");
+  table = h.showWatchOrderTable();
   QCOMPARE(watchOrderStatusText(table, 1, kStatusColumn), QStringLiteral("Watching"));
   combo = openWatchOrderStatusEditor(table, 1, kStatusColumn);
   QVERIFY(combo);
@@ -818,7 +818,7 @@ void WatchOrderTest::inlineWatchOrderShowsBothSidesInOneTable() {
   constexpr int kTypeColumn = 1;
   constexpr int kEpisodesColumn = 2;
   constexpr int kStatusColumn = 4;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QVERIFY(table->isVisible());
   QCOMPARE(table->columnCount(), 6);
   QCOMPARE(table->horizontalHeaderItem(kTypeColumn)->text(), QStringLiteral("Type"));
@@ -946,7 +946,7 @@ void WatchOrderTest::inlineWatchOrderAiringSeason() {
   constexpr int kTitleColumn = 0;
   constexpr int kEpisodesColumn = 2;
   constexpr int kStatusColumn = 4;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), seedDaemonStringIds ? 3 : 2);
 
   int seasonTwoRow = -1;
@@ -1029,7 +1029,7 @@ void WatchOrderTest::inlineWatchOrderStatusColoursDistinguishWatchingFromWatched
 
   constexpr int kTitleColumn = 0;
   constexpr int kStatusColumn = 4;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 5);
 
   const auto statusAt = [table](int row) {
@@ -1117,7 +1117,7 @@ void WatchOrderTest::inlineWatchOrderFetchesTheSelectedAnimesOrder() {
 
   h.selectId(other.id);
   h.selectId(show.id);
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 3);
   QCOMPARE(table->item(0, 0)->text(), QStringLiteral("Fetched Order"));
   QCOMPARE(table->item(1, 0)->text(), QStringLiteral("Fetched Order Season 2"));
@@ -1160,7 +1160,7 @@ void WatchOrderTest::inlineWatchOrderFetchesOnCardOpen() {
   h.loadAndShowAndSelect({show}, show.id);
 
   QTRY_COMPARE_WITH_TIMEOUT(h.client->cachedWatchOrder(show.id).entries.size(), 1, 5000);
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QTRY_COMPARE(table->rowCount(), 1);
   QCOMPARE(table->item(0, 0)->text(), QStringLiteral("Open Fetch"));
   QCOMPARE(requests, 1);
@@ -1252,7 +1252,7 @@ void WatchOrderTest::inlineWatchOrderPlayButtonStreamsAssignedSeason() {
   QVERIFY(inlineWidget);
   QSignalSpy spy(inlineWidget, &InlineWatchOrderWidget::playStreamAssignmentRequested);
 
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 2);
   auto *play = table->findChild<QPushButton *>(QStringLiteral("watchOrderInlinePlay_8201"));
   QVERIFY(play);
@@ -1335,7 +1335,7 @@ void WatchOrderTest::watchOrderSideStoryDoesNotFalselyLinkToBaseShow() {
   QVERIFY(h.widget.findChild<QPushButton *>(QStringLiteral("watchOrderInlineAdd_900002")));
   QVERIFY(!h.widget.findChild<QPushButton *>(QStringLiteral("watchOrderInlineView_900002")));
 
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QVERIFY(table);
   QCOMPARE(table->rowCount(), 2);
   QCOMPARE(watchOrderStatusText(table, 1, 4), QStringLiteral("Not added"));
@@ -1424,7 +1424,7 @@ void WatchOrderTest::inlineWatchOrderCellsCopyWithCtrlC() {
 
   h.loadAndShowAndSelect({anime}, anime.id);
 
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 1);
   table->setCurrentCell(0, 0);
   table->setFocus();
@@ -1460,7 +1460,7 @@ void WatchOrderTest::inlineWatchOrderFormatColumnOpensCorrectComboBox() {
 
   constexpr int kFormatColumn = 1;
   constexpr int kStatusColumn = 4;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 1);
 
   QAbstractItemDelegate *formatDelegate = table->itemDelegateForColumn(kFormatColumn);
@@ -1562,7 +1562,7 @@ void WatchOrderTest::inlineWatchOrderFormatColumnPersistsComboChoice() {
   anime.tags = {QStringLiteral("ANIME")};
   h.loadAndShowAndSelect({anime}, anime.id);
 
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 1, 5000);
   constexpr int kFormatColumn = 1;
   QCOMPARE(table->item(0, kFormatColumn)->text(), QStringLiteral("TV"));
@@ -1668,7 +1668,7 @@ void WatchOrderTest::watchOrderTracksOppositeSideOnceFinished() {
 
   constexpr int kStatusColumn = 4;
   auto *check = h.control<QCheckBox>("watchlistTrackWatchOrderSide");
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QVERIFY(check->isVisible());
   QVERIFY(!check->isChecked());
   QCOMPARE(check->text(), QStringLiteral("Track mangas"));
@@ -1727,7 +1727,7 @@ void WatchOrderTest::watchOrderHidesNewBadgeForReleasesBeforeWatchedMark() {
   h.loadAndShowAndSelect({anime}, anime.id);
 
   constexpr int kStatusColumn = 4;
-  auto *table = h.control<QTableWidget>("watchOrderInlineTable");
+  auto *table = h.showWatchOrderTable();
   QCOMPARE(table->rowCount(), 2);
   QCOMPARE(watchOrderStatusText(table, 0, kStatusColumn), QStringLiteral("Watched"));
   QCOMPARE(watchOrderStatusText(table, 1, kStatusColumn), QStringLiteral("NEW ANIME"));

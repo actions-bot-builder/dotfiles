@@ -216,7 +216,6 @@ private slots:
   void openPlaylistFilterPopup();
   void openSeasonWatchedPopup(const MediaItem *s);
   void openSelectedInImdb();
-  void openSelectedInAnnasArchive();
   void toggleSelectedWatched();
   void updateSelectedProgress();
   void toggleSelectedBacklog();
@@ -301,7 +300,6 @@ private:
   /// Same actions as the selected-row slots below, but targeting `imdbId`. The
   /// latest-watched panel has no selection, so its menu cannot go through the
   /// main list's current row.
-  void openInAnnasArchive(const QString &imdbId);
   void setBacklogFor(const QString &imdbId);
   void setIgnoredFor(const QString &imdbId);
   void fullyIgnoreShowFor(const QString &imdbId);

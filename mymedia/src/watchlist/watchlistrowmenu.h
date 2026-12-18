@@ -31,7 +31,6 @@ public:
     /// Copies the current selection rather than one title; used by the list,
     /// whose rows can be multi-selected.
     std::function<void()> copySelection;
-    std::function<void(const QString &imdbId)> searchAnnasArchive;
     std::function<void(const QString &imdbId)> setPoster;
     /// Called after the book was un-ignored, to refresh the review chip.
     std::function<void(const QString &imdbId)> kindleImportRestored;

@@ -1262,8 +1262,6 @@ void WatchlistWidgetTest::detailsExposeMediumSpecificActions() {
   QVERIFY(updateBtn->isVisible());
   QCOMPARE(updateBtn->text(), QStringLiteral("Update progress"));
   QCOMPARE(providerBtn->text(), QStringLiteral("OpenLibrary"));
-  auto *annasBtn = h.control<QPushButton>("watchlistAnnasArchive");
-  QVERIFY(annasBtn->isVisible());
   QVERIFY(!streamBtn->isVisible());
 
   selectId(list, game.id);
@@ -1271,14 +1269,12 @@ void WatchlistWidgetTest::detailsExposeMediumSpecificActions() {
   QVERIFY(updateBtn->isVisible());
   QCOMPARE(updateBtn->text(), QStringLiteral("Set status"));
   QCOMPARE(providerBtn->text(), QStringLiteral("IGDB"));
-  QVERIFY(!annasBtn->isVisible());
   QVERIFY(!streamBtn->isVisible());
 
   selectId(list, series.id);
   QApplication::processEvents();
   QVERIFY(!updateBtn->isVisible());
   QCOMPARE(providerBtn->text(), QStringLiteral("IMDb"));
-  QVERIFY(!annasBtn->isVisible());
   QVERIFY(streamBtn->isVisible());
   QVERIFY(streamBtn->isEnabled());
 }

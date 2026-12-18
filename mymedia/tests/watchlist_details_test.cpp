@@ -1112,7 +1112,7 @@ void WatchlistDetailsTest::hoverHighlightClearsAfterLeavingTheStatusCell() {
 
   h.loadAndShowAndSelect({anime}, anime.id);
   auto *table = qobject_cast<CommonUi::TableWidget *>(
-      h.control<QTableWidget>("watchOrderInlineTable"));
+      h.showWatchOrderTable());
   QVERIFY(table);
   QVERIFY(table->hoverRowHighlight());
 
@@ -1191,7 +1191,7 @@ void WatchlistDetailsTest::hoverOverlayLeavesNoColourBehind() {
 
   h.loadAndShowAndSelect({anime}, anime.id);
   auto *table = qobject_cast<CommonUi::TableWidget *>(
-      h.control<QTableWidget>("watchOrderInlineTable"));
+      h.showWatchOrderTable());
   QVERIFY(table);
   QVERIFY(table->hoverRowHighlight());
 

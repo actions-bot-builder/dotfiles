@@ -1,5 +1,4 @@
 #include "watchlist/watchlistwidget.h"
-#include "core/annasarchiveresolver.h"
 #include "watchlist/itemdetailswidget.h"
 
 #include <common-qt/browser_launcher.h>
@@ -7,8 +6,6 @@
 #include <common-qt/prelude.h>
 #include <common-qt/widgets.h>
 #include <common-qt/ui.h>
-
-#include <QDesktopServices>
 
 void WatchlistWidget::openSeasonWatchedPopup(const MediaItem *s) {
   if (!s || s->isDeleted || m_model->isSessionDeleted(s->id))
@@ -80,23 +77,6 @@ void WatchlistWidget::openSelectedInImdb() {
   if (s && !s->id.isEmpty()) {
     CommonUi::openUrlInBrowser(s->providerUrl());
   }
-}
-
-void WatchlistWidget::openSelectedInAnnasArchive() {
-  openInAnnasArchive(QString());
-}
-
-void WatchlistWidget::openInAnnasArchive(const QString &imdbId) {
-  const MediaItem *s = imdbId.isEmpty() ? detailsItem() : m_model->showById(imdbId);
-  if (!s || !s->isReading()) {
-    return;
-  }
-  const QString url =
-      AnnasArchiveResolver::buildSearchUrl(m_config.annasArchiveMirror, s->title, s->creator);
-  if (url.isEmpty() || CommonUi::externalLaunchSuppressed()) {
-    return;
-  }
-  QDesktopServices::openUrl(QUrl(url));
 }
 
 void WatchlistWidget::toggleSelectedWatched() {

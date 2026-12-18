@@ -520,9 +520,7 @@ void SeriesGraphTest::seriesGraphDialogTakesOverInlinePanelLoad() {
     return requestsWithPrefix(daemon, QStringLiteral("/api/shows/graph"));
   };
 
-  auto *ratingsToggle = h.control<QPushButton>("watchlistShowRatings");
   auto *dialogButton = h.control<QPushButton>("watchlistSeriesGraph");
-  ratingsToggle->click();
   QTRY_COMPARE_WITH_TIMEOUT(graphRequests(), 1, 3000);
 
   dialogButton->click();
@@ -564,13 +562,14 @@ void SeriesGraphTest::inlineSeriesGraphPanelTakesOverDialogLoad() {
     return requestsWithPrefix(daemon, QStringLiteral("/api/shows/graph"));
   };
 
+  QTRY_COMPARE_WITH_TIMEOUT(graphRequests(), 1, 3000);
   h.clickButton("watchlistSeriesGraph");
   QDialog *dialog = h.widget.findChild<QDialog *>();
   QVERIFY(dialog);
-  auto *ratingsToggle = h.control<QPushButton>("watchlistShowRatings");
-  ratingsToggle->click();
-  QTRY_VERIFY_WITH_TIMEOUT(h.widget.findChild<QDialog *>() == nullptr, 3000);
   QTRY_COMPARE_WITH_TIMEOUT(graphRequests(), 2, 5000);
+  dialog->close();
+  QTRY_VERIFY_WITH_TIMEOUT(h.widget.findChild<QDialog *>() == nullptr, 3000);
+  QTRY_COMPARE_WITH_TIMEOUT(graphRequests(), 3, 5000);
 }
 
 void SeriesGraphTest::seriesGraphDialogImdbDisambiguation_data() {

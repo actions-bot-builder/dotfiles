@@ -7,7 +7,6 @@
 #include "watchlist/untrackedmediadialog.h"
 #include "catalogue/addshowdialog.h"
 #include <common-qt/perf_timer.h>
-#include "core/annasarchiveresolver.h"
 #include "library/bookmarkimportdialog.h"
 #include "library/bookmarkservice.h"
 #include "library/kindleimportdialog.h"

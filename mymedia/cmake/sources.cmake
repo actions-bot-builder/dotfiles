@@ -11,7 +11,6 @@ set(MYMEDIA_SOURCES
     src/catalogue/relatedtitlesdialog.cpp
     src/catalogue/relatedtitlesdialog.h
     src/core/anilistmodels.h
-    src/core/annasarchiveresolver.h
     src/core/config.cpp
     src/core/config.h
     src/core/contractgate.cpp
@@ -215,7 +214,6 @@ set(MYMEDIA_CORE_SOURCES
     src/catalogue/relatedtitlesdialog.cpp
     src/catalogue/relatedtitlesdialog.h
     src/core/anilistmodels.h
-    src/core/annasarchiveresolver.h
     src/core/config.cpp
     src/core/config.h
     src/core/contractgate.cpp

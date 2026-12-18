@@ -13,6 +13,8 @@
 
 #include <functional>
 
+class QTableWidget;
+
 /// Test harness owning temporary config, offline client, and WatchlistWidget.
 class WidgetHarness {
 public:
@@ -45,6 +47,9 @@ public:
   void loadAndShowAndSelect(QList<MediaItem> shows, const QString &imdbId, bool show = true);
 
   void selectId(const QString &imdbId);
+
+  /// Switches the details pane to its watch-order table and returns it.
+  QTableWidget *showWatchOrderTable();
 
   /// Finds the button by objectName, asserts it is enabled, and clicks it.
   /// Deliberately does NOT use QTest::mouseClick — some tests assert real

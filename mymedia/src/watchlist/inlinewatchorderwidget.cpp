@@ -38,11 +38,11 @@ InlineWatchOrderWidget::InlineWatchOrderWidget(WatchlistModel *model, QWidget *p
   m_headerRow = header;
   header->addStretch(1);
 
-  m_ratingsToggle = new CommonUi::SmallButton(QStringLiteral("Show ratings"), this);
+  m_ratingsToggle = new CommonUi::SmallButton(QStringLiteral("Show watch order"), this);
   m_ratingsToggle->setObjectName(QStringLiteral("watchlistShowRatings"));
   m_ratingsToggle->setCursor(Qt::PointingHandCursor);
   m_ratingsToggle->setToolTip(
-      QStringLiteral("Replace the watch order with the series' episode ratings heatmap"));
+      QStringLiteral("Replace the ratings heatmap with the watch order"));
   CommonUi::setStyleVariant(m_ratingsToggle, CommonUi::StyleVariant::Muted);
   m_ratingsToggle->hide();
   connect(m_ratingsToggle, &QPushButton::clicked, this,

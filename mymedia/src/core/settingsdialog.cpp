@@ -102,10 +102,6 @@ void SettingsDialog::setupUi() {
   m_booksDirectoryRow->setPlaceholderText("e.g. ~/OneDrive/Books");
   m_booksDirectoryRow->setPath(m_config->resolvedBooksDirectory());
 
-  m_annasArchiveMirrorEdit = new QLineEdit(m_config->annasArchiveMirror, this);
-  m_annasArchiveMirrorEdit->setPlaceholderText("https://annas-archive.li");
-  addField(generalLayout, QStringLiteral("Anna's Archive Mirror:"), m_annasArchiveMirrorEdit);
-
   m_availableTagsEdit = new CommonUi::ResizableTextEdit(
       QStringLiteral("Available Watchlist Tags (one per line):"), QString(), this);
   m_availableTagsEdit->editor()->setObjectName("availableTagsEdit");
@@ -263,7 +259,6 @@ void SettingsDialog::save() {
     m_config->watchlistApiUrl = m_watchlistApiUrlEdit->text().trimmed();
     m_config->omdbApiKey = m_omdbApiKeyEdit->text().trimmed();
     m_config->booksDirectory = m_booksDirectoryRow->path();
-    m_config->annasArchiveMirror = m_annasArchiveMirrorEdit->text().trimmed();
     m_config->kindleHost = m_kindleHostEdit->text().trimmed();
     m_config->kindlePort = m_kindlePortSpin->value();
     m_config->kindleUser = m_kindleUserEdit->text().trimmed();

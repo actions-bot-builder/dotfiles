@@ -143,7 +143,6 @@ signals:
   void openImdbClicked();
   /// A provider rating badge was clicked; the URL names the rating's source.
   void providerRatingClicked(const QString &url);
-  void annasArchiveClicked();
   void seriesGraphClicked();
   void seriesGraphPanelActivated();
   void recommendationsClicked();
@@ -340,7 +339,6 @@ private:
   QPushButton *m_deleteBtn = nullptr;
   QPushButton *m_permanentDeleteBtn = nullptr;
   QPushButton *m_openImdbBtn = nullptr;
-  QPushButton *m_annasArchiveBtn = nullptr;
   CommonUi::SmallButton *m_seriesGraphBtn = nullptr;
   QPushButton *m_recommendationsBtn = nullptr;
   QPushButton *m_relatedBtn = nullptr;

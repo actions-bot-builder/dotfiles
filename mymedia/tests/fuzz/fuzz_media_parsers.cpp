@@ -1,4 +1,3 @@
-#include "core/annasarchiveresolver.h"
 #include "media/historyloader.h"
 #include "core/ipccommand.h"
 #include "library/kindlelibrary.h"
@@ -60,7 +59,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     __builtin_trap();
   }
 
-  Q_UNUSED(AnnasArchiveResolver::buildSearchUrl(firstHalf, secondHalf, input));
   Q_UNUSED(CommonUi::Text::stripHtml(input));
   Q_UNUSED(normalizeTags({firstHalf, secondHalf}));
   return 0;

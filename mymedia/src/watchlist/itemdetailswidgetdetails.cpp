@@ -459,9 +459,9 @@ void ItemDetailsWidget::updateDetails() {
   // The watch order takes the panel's leftover height only when the title has
   // one; otherwise its row (the tracking checkboxes) keeps its own height.
   const bool hasWatchOrder = !isItemDeleted && (isAnime || s->isManga() || s->isNovel());
-  // The row's "Show ratings" toggle swaps the table for the SeriesGraph
-  // heatmap in the same space; a series without a watch order already shows it
-  // there, under the "Force new season tracking" row.
+  // The row's view toggle swaps the table for the SeriesGraph heatmap in the
+  // same space; a series without a watch order already shows it there, under
+  // the "Force new season tracking" row.
   const bool showsRatings = hasWatchOrder && m_inlineWatchOrder->showsRatings();
   const bool showsSeriesGraph = !isItemDeleted && (showsRatings || (s->isTV() && !hasWatchOrder));
   // The dialog button stays usable for any series: the inline panel hides
@@ -489,12 +489,6 @@ void ItemDetailsWidget::updateDetails() {
   m_openImdbBtn->setEnabled(!isItemDeleted);
   m_openImdbBtn->setText(providerName(*s));
   m_openImdbBtn->setToolTip(QStringLiteral("Open this title on %1").arg(providerName(*s)));
-  if (m_annasArchiveBtn) {
-    const bool canSearchAnnas = s->isReading() && !isItemDeleted;
-    m_annasArchiveBtn->setVisible(canSearchAnnas);
-    m_annasArchiveBtn->setEnabled(canSearchAnnas);
-  }
-
   const bool torrentPlayback = m_model->lastPlaybackIsTorrent(s->id);
   const QString recordedHistoryPath = torrentPlayback
                                           ? m_model->lastTorrentPath(s->id)

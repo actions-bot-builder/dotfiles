@@ -77,8 +77,6 @@ void WatchlistWidget::setupDetailsPane() {
           &WatchlistWidget::openSelectedInImdb);
   connect(m_detailsWidget, &ItemDetailsWidget::providerRatingClicked, this,
           [](const QString &url) { CommonUi::openUrlInBrowser(url); });
-  connect(m_detailsWidget, &ItemDetailsWidget::annasArchiveClicked, this,
-          &WatchlistWidget::openSelectedInAnnasArchive);
   connect(m_detailsWidget, &ItemDetailsWidget::seriesGraphClicked, this,
           &WatchlistWidget::openSeriesGraph);
   connect(m_detailsWidget, &ItemDetailsWidget::seriesGraphPanelActivated, this, [this]() {

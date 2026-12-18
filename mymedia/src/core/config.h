@@ -28,7 +28,6 @@ public:
         field("watchlist_dir", &Config::watchlistDir, false),
         field("omdb_api_key", &Config::omdbApiKey, false),
         field("books_directory", &Config::booksDirectory, false),
-        field("annas_archive_mirror", &Config::annasArchiveMirror, false),
         field("kindle_host", &Config::kindleHost, false),
         field("kindle_port", &Config::kindlePort, false),
         field("kindle_user", &Config::kindleUser, false),
@@ -66,7 +65,6 @@ public:
   QString omdbApiKey;
 
   QString booksDirectory;
-  QString annasArchiveMirror;
 
   QString kindleHost;
   int kindlePort = 2222;

@@ -48,7 +48,6 @@ private:
   QLineEdit *m_watchlistApiUrlEdit = nullptr;
   QLineEdit *m_omdbApiKeyEdit = nullptr;
   CommonUi::PathInputRow *m_booksDirectoryRow = nullptr;
-  QLineEdit *m_annasArchiveMirrorEdit = nullptr;
   QLineEdit *m_kindleHostEdit = nullptr;
   QSpinBox *m_kindlePortSpin = nullptr;
   QLineEdit *m_kindleUserEdit = nullptr;

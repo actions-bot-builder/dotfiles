@@ -337,8 +337,6 @@ Config Config::defaults() {
   cfg.booksDirectory = qEnvironmentVariable(
       "MYMEDIA_BOOKS_DIR",
       QDir::homePath() + QStringLiteral("/OneDrive/Books"));
-  cfg.annasArchiveMirror = qEnvironmentVariable(
-      "ANNAS_ARCHIVE_MIRROR", QStringLiteral("https://annas-archive.li"));
   cfg.kindleHost = QStringLiteral("kindle");
   cfg.kindlePort = 2222;
   cfg.kindleUser = QStringLiteral("root");
@@ -375,9 +373,6 @@ void Config::afterLoad() {
   booksDirectory = booksDirectory.trimmed().isEmpty()
                        ? fallback.booksDirectory
                        : booksDirectory.trimmed();
-  annasArchiveMirror = annasArchiveMirror.trimmed().isEmpty()
-                           ? fallback.annasArchiveMirror
-                           : annasArchiveMirror.trimmed();
   kindleHost = kindleHost.trimmed().isEmpty() ? fallback.kindleHost
                                               : kindleHost.trimmed();
   kindleUser = kindleUser.trimmed().isEmpty() ? fallback.kindleUser
@@ -435,10 +430,12 @@ Config Config::load() {
   const bool hasLegacySecrets =
       stored.contains(QStringLiteral("omdb_api_key")) ||
       stored.contains(QStringLiteral("jackett_api_key"));
+  const bool hasRetiredAnnasArchiveSetting =
+      stored.contains(QStringLiteral("annas_archive_mirror"));
   cfg.m_privateKeySnapshotLoaded = true;
   cfg.m_loadedOmdbApiKey = cfg.omdbApiKey.trimmed();
   cfg.m_loadedJackettApiKey = cfg.jackettApiKey.trimmed();
-  if (!existed || hasLegacySecrets) {
+  if (!existed || hasLegacySecrets || hasRetiredAnnasArchiveSetting) {
     // Migrate old JSON values even if a process environment override takes
     // precedence for this run. save() writes these first, then removes them
     // from config.json so a failed private write leaves the old file intact.
@@ -453,8 +450,8 @@ Config Config::load() {
       cfg.m_legacyJackettApiKey = legacyJackettKey;
     }
     if (!cfg.save()) {
-      qWarning().noquote() << "Config: could not persist configuration or "
-                              "migrate private API keys";
+      qWarning().noquote() << "Config: could not persist configuration "
+                              "migrations";
     }
   }
   return cfg;
@@ -494,6 +491,7 @@ bool Config::save() const {
   if (!CommonUi::JsonStore::updateIf(configPath, [](QJsonObject &object) {
         object.remove(QStringLiteral("omdb_api_key"));
         object.remove(QStringLiteral("jackett_api_key"));
+        object.remove(QStringLiteral("annas_archive_mirror"));
         return true;
       })) {
     return false;

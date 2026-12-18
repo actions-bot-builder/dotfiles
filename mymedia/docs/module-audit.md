@@ -53,7 +53,7 @@ consumer.
 | `styles.h` | Theme alias shim used across the app. | `theme.h`, `createTagBadge` | app-side shorthand only |
 | `main.cpp`, `mainwindow.*` | Process bootstrap, tabs, window state, update notice. | `AppBootstrap` pattern, `WindowStateSaver`, `PendingNetworkTracker`, `DotfilesQt::UpdateNotice` | app-specific |
 | `imdbapi.*`, `openlibraryclient.*`, `anilistmodels.h` | Provider clients and wire models. | `ApiErrorInfo`, `QuerySequence`, `NetworkImageCache` | app-specific |
-| `ipccommand.h`, `annasarchiveresolver.h` | IPC payload; Anna's Archive mirror resolution. | — | app-specific |
+| `ipccommand.h` | IPC payload. | — | app-specific |
 
 ### `library/`
 

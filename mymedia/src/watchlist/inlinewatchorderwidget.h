@@ -43,8 +43,7 @@ public:
   /// anime rows, the anime side on manga rows.
   void setTrackedSides(bool trackAnime, bool trackManga);
 
-  /// True while the row's "Show ratings" toggle has replaced the table with
-  /// the owner's SeriesGraph panel.
+  /// True while the owner's SeriesGraph panel is shown in place of the table.
   bool showsRatings() const { return m_showsRatings; }
 
   QMenu *createTableContextMenu(quint64 id);
@@ -52,8 +51,7 @@ public:
 signals:
   void trackedSideToggled(bool track);
 
-  /// The row's "Show ratings" toggle was flipped; the owner swaps the table
-  /// for its SeriesGraph panel (or back).
+  /// The row's view toggle changed; the owner swaps the table and graph panel.
   void ratingsToggled(bool showRatings);
 
   /// A related title that is not in the watchlist was asked to be added: the
@@ -123,7 +121,7 @@ private:
   bool m_trackManga = false;
   bool m_rendering = false;
   bool m_loaded = false;
-  bool m_showsRatings = false;
+  bool m_showsRatings = true;
   WatchOrderRecord m_record;
   QString m_renderKey;
   quint64 m_airingVersion = 0;

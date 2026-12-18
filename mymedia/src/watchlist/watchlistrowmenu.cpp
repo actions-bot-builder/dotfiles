@@ -136,11 +136,6 @@ QMenu *WatchlistRowMenu::build(QListView *view, const QModelIndex &index, bool a
   }
 
   if (hasItem && item.isReading() && !isItemDeleted) {
-    if (m_actions.searchAnnasArchive) {
-      QAction *annasAction = menu->addAction("Search Anna's Archive");
-      connect(annasAction, &QAction::triggered, menu,
-              [this, imdbId]() { m_actions.searchAnnasArchive(imdbId); });
-    }
     if (m_actions.setPoster) {
       QAction *posterAction =
           menu->addAction(CommonUi::Icons::themeIcon({QStringLiteral("image-x-generic")}, QStyle::SP_FileIcon), QStringLiteral("Set poster…"));

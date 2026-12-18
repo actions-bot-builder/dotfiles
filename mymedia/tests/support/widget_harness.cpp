@@ -4,6 +4,7 @@
 #include "support/test_support.h"
 
 #include <QListView>
+#include <QTableWidget>
 #include <QUrl>
 
 WidgetHarness::WidgetHarness(const std::function<void(Config &)> &configure, QWidget *parent,
@@ -47,6 +48,14 @@ void WidgetHarness::loadAndShow(QList<MediaItem> shows, int selectedRow, bool sh
 void WidgetHarness::selectId(const QString &imdbId) {
   TestSupport::selectId(list, imdbId);
   QApplication::processEvents();
+}
+
+QTableWidget *WidgetHarness::showWatchOrderTable() {
+  auto *toggle = control<QPushButton>("watchlistShowRatings");
+  if (toggle->text() == QStringLiteral("Show watch order")) {
+    clickButton("watchlistShowRatings");
+  }
+  return control<QTableWidget>("watchOrderInlineTable");
 }
 
 void WidgetHarness::loadAndShowAndSelect(QList<MediaItem> shows, const QString &imdbId, bool show) {
