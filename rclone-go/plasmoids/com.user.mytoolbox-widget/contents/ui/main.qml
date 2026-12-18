@@ -454,7 +454,7 @@ PlasmoidItem {
                             Text {
                                 visible: root.dotfilesLastSync.length > 0
                                 text: root.dotfilesLastSync.length > 0
-                                    ? "Last sync " + Utils.relativeTimestamp(Utils.parseTimestampMs(root.dotfilesLastSync), root.nowMs)
+                                    ? Utils.relativeTimestamp(Utils.parseTimestampMs(root.dotfilesLastSync), root.nowMs)
                                     : ""
                                 textFormat: Text.PlainText
                                 color: UI.Theme.muted
