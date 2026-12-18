@@ -200,7 +200,7 @@ def test_install_release_installs_versioned_plasmoid_bundle(tmp_path, monkeypatc
     )
 
     source_root = data_dir / "commonui-apps-launcher" / "plasmoid-sources" / "musicplayer"
-    metadata = source_root / "musicplayer/plasmoids/com.example.widget/metadata.json"
+    metadata = source_root / "plasmoids/com.example.widget/metadata.json"
     common_ui = source_root / "libs/common-qt-qml/CommonUi/qmldir"
     assert metadata.is_file()
     assert common_ui.is_file()
@@ -234,7 +234,7 @@ def test_install_release_installs_versioned_plasmoid_bundle(tmp_path, monkeypatc
 
     obsolete_widget = (
         source_root
-        / "musicplayer/plasmoids/com.obsolete.widget/metadata.json"
+        / "plasmoids/com.obsolete.widget/metadata.json"
     )
     obsolete_widget.parent.mkdir(parents=True)
     obsolete_widget.write_text(

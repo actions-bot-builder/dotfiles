@@ -92,16 +92,16 @@ remove the owned build tree.
 ## Runtime links
 
 `make install-symlinks` links this checkout's app launchers, local icons,
-systemd user units, and Plasma widgets into the user's XDG directories;
-`make install-plasmoids` limits it to Plasma widgets and repairs each
-`*/plasmoids/common-ui` link. Both run `scripts/setup_symlinks.py`, which plans
+systemd user units, and Plasma widgets from the central `plasmoids/` directory
+into the user's XDG directories; `make install-plasmoids` limits it to widgets
+and repairs `plasmoids/common-ui`. Both run `scripts/setup_symlinks.py`, which plans
 every link before changing anything, refuses to overwrite non-symlinks or
 foreign symlinks (unless `--replace-foreign-links` is passed), and removes dead
 symlinks that still point into the checkout. `--dry-run` and `--check` report
 without changing anything; the CommonUI Apps Installer exposes the Plasma
-widget setup as **Set up Plasma widgets**. App-owned widgets are also archived in
-their owning component release (`musicplayer` and `mytoolbox`); installing an
-app extracts that versioned bundle under
+widget setup as **Install/update apps and plasmoids**. App-associated widgets
+are also archived from this directory in their owning component release (`musicplayer`
+and `mytoolbox`); installing an app extracts that versioned bundle under
 `$XDG_DATA_HOME/commonui-apps-launcher/plasmoid-sources/<component>`, and the
 installer links those installed bundles in preference to this checkout.
 
@@ -148,9 +148,10 @@ On CachyOS/Arch, install its `commonui-installer` package with
 `make install-commonui-installer`. The installer checks published releases,
 tracks the selected CPU target, and writes per-user launchers. Its repository
 paths can be entered in the UI or passed through `DOTFILES_PRIVATE_REPO`,
-`DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR`. Its **Set up Plasma widgets**
-action links the checkout's Plasma packages through `scripts/setup_symlinks.py`
-with the same guards as `make install-plasmoids`.
+`DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR`. Its **Install/update apps and
+plasmoids** action installs or updates available app releases, then links the
+checkout's Plasma packages through `scripts/setup_symlinks.py` with the same
+guards as `make install-plasmoids`.
 
 Project Makefiles accept their usual compiler and dependency overrides. The
 build helper passes the caller's environment through, so set `CC`, `CXX`,

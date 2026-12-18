@@ -1,0 +1,357 @@
+/*
+ * Copyright 2015  Martin Kotelnik <clearmartin@seznam.cz>
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
+ */
+import QtQuick 2.15
+import QtQuick.Layouts
+import QtCore
+import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
+import QtQuick.Controls
+import org.kde.plasma.components 3.0 as PlasmaComponents
+import org.kde.plasma.plasma5support as Plasma5Support
+import org.kde.kirigami as Kirigami
+import "../../../common-ui" as UI
+import "providers"
+import "../code/data-loader.js" as DataLoader
+import "../code/config-utils.js" as ConfigUtils
+import "../code/icons.js" as IconTools
+import "../code/unit-utils.js" as UnitUtils
+import "../code/timezoneData.js" as TZ
+
+// The widget reads dozens of keys from Plasmoid.configuration, a dynamic
+// KConfig property map that qmllint cannot enumerate at analysis time.
+// qmllint disable missing-property
+PlasmoidItem {
+    id: main
+    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+
+    WeatherCache {
+        id: weatherCache
+        cacheId: cacheData.plasmoidCacheId
+    }
+    Plasma5Support.DataSource {
+        id: dataSource
+        engine: "time"
+        connectedSources: ["Local"]
+        interval: 0
+    }
+    FontLoader {
+        source: "../fonts/weathericons-regular-webfont-2.0.11.ttf"
+    }
+    OpenMeteo {
+        id: omProvider
+    }
+    MetNo {
+        id: metnoProvider
+    }
+    OpenWeatherMap {
+        id: owmProvider
+    }
+    property bool loadingDataComplete: false
+
+    property Component fr: FullRepresentation { }
+    property Component cr: CompactRepresentation { }
+    property Component frInTray: FullRepresentationInTray { }
+    property Component crInTray: CompactRepresentationInTray { }
+
+    compactRepresentation: inTray ? crInTray : cr
+    fullRepresentation: inTray ? frInTray : fr
+
+    preferredRepresentation: inTray ? undefined : onDesktop ? fullRepresentation : compactRepresentation
+
+    property bool vertical: (plasmoid.formFactor === PlasmaCore.Types.Vertical)
+    property bool onDesktop: (plasmoid.location === PlasmaCore.Types.Desktop || plasmoid.location === PlasmaCore.Types.Floating)
+
+    toolTipTextFormat: Text.RichText
+
+    property int mgAxisFontSize: plasmoid.configuration.mgAxisFontSize
+    property int mgPressureFontSize: plasmoid.configuration.mgAxisFontSize
+    property int mgHoursFontSize: plasmoid.configuration.mgHoursFontSize
+    property int mgTrailingZeroesFontSize: plasmoid.configuration.mgTrailingZeroesFontSize
+
+    property int widgetWidthInTray: plasmoid.configuration.widgetWidthInTray
+    property int widgetHeightInTray: plasmoid.configuration.widgetHeightInTray
+    property int hourSpanOm: plasmoid.configuration.hourSpanOm
+    property int widgetWidth: plasmoid.configuration.widgetWidth
+    property int widgetHeight: plasmoid.configuration.widgetHeight
+    property int layoutType: plasmoid.configuration.layoutType
+    property int widgetOrder: plasmoid.configuration.widgetOrder
+    property int desktopMode: plasmoid.configuration.desktopMode
+    property int iconSizeMode: plasmoid.configuration.iconSizeMode
+    property int textSizeMode: plasmoid.configuration.textSizeMode
+    property bool debugLogging: plasmoid.configuration.debugLogging
+    property int inTrayActiveTimeoutSec: plasmoid.configuration.inTrayActiveTimeoutSec
+    property string widgetFontName: (plasmoid.configuration.widgetFontName === "") ? UI.Theme.fontFamily : plasmoid.configuration.widgetFontName
+    property int widgetFontSize: plasmoid.configuration.widgetFontSize
+    property int temperatureType: plasmoid.configuration.temperatureType
+    property int timezoneType: plasmoid.configuration.timezoneType
+    property int pressureType: plasmoid.configuration.pressureType
+    property int windSpeedType: plasmoid.configuration.windSpeedType
+    property int precType: plasmoid.configuration.precType
+    property bool twelveHourClockEnabled: Qt.locale().timeFormat(Locale.ShortFormat).toString().indexOf('AP') > -1
+    property bool env_QML_XHR_ALLOW_FILE_READ: plasmoid.configuration.qml_XHR_ALLOW_FILE_READ
+    property bool inTray: (plasmoid.containment.containmentType === 129) && ((plasmoid.formFactor === 2) || (plasmoid.formFactor === 3))
+    readonly property string placesStr: plasmoid.configuration.places
+
+    property string fullRepresentationAlias
+    property string iconNameStr
+    property string temperatureStr
+    property bool meteogramModelChanged: false
+    property int nextDaysCount
+
+    property var loadingData: ({
+                                   loadingDatainProgress: false,
+                                   loadingDataTimeoutMs: 15000,
+                                   loadingXhrs: [],
+                                   loadingError: false,
+                                   lastloadingStartTime: 0,
+                                   lastloadingSuccessTime: 0,
+                                   failedAttemptCount: 0
+                               })
+    property string lastReloadedText: "⬇ " + i18n("%1 ago", "?? min")
+
+    property var cacheData: ({
+                                 plasmoidCacheId: plasmoid.id,
+                                 cacheKey: "",
+                                 cacheMap: ({})
+                             })
+
+    property var currentPlace: ({
+                                    alias: "",
+                                    identifier: "",
+                                    provider: "",
+                                    providerId:"",
+                                    timezoneID: 0,
+                                    timezoneShortName: "",
+                                    timezoneOffset: 0,
+                                    creditLink: "",
+                                    creditLabel: "",
+                                    cacheID: "",
+                                    nextReload: 0
+                                })
+
+    property int placesCount
+    property var timerData: ({ reloadIntervalMin: 0, reloadIntervalMs: 0, nextReload: 0 })
+    property bool useOnlineWeatherData: true
+
+    property var currentWeatherModel
+    ListModel { id: nextDaysModel }
+    ListModel { id: meteogramModel }
+
+    function dbgprint(msg) { if (debugLogging) print("[kate weatherWidget] " + msg) }
+    function dbgprint2(msg) { if (debugLogging) { console.log("\n\n" + "*".repeat(msg.length + 4) + "\n* " + msg +" *\n" + "*".repeat(msg.length + 4)) } }
+
+    function getLocalTimeZone() { return dataSource.data["Local"]["Timezone Abbreviation"] }
+    function dateNow() { return new Date().getTime() }
+
+    function setCurrentProviderAccordingId(providerId) {
+        currentPlace.providerId = providerId
+        if (providerId === "owm") return owmProvider
+        if (providerId === "metno") return metnoProvider
+        if (providerId === "om") return omProvider
+    }
+
+    function emptyWeatherModel() {
+        return {
+            temperature: -9999, iconName: 0, windDirection: 0, windSpeedMps: 0, pressureHpa: 0, humidity: 0, cloudiness: 0,
+            sunRise: new Date("2000-01-01T00:00:00"), sunSet: new Date("2000-01-01T00:00:00"),
+            sunRiseTime: "0:00", sunSetTime: "0:00", isDay: false,
+            nearFutureWeather: { iconName: null, temperature: null }
+        }
+    }
+
+    function setNextPlace(initial, direction) {
+        if (direction === undefined) direction = "+"
+        currentWeatherModel = emptyWeatherModel()
+        nextDaysModel.clear()
+        meteogramModel.clear()
+
+        var places = ConfigUtils.getPlacesArray()
+        placesCount = places.length
+        var placeIndex = plasmoid.configuration.placeIndex
+        if (!initial) (direction === "+") ? placeIndex++ : placeIndex--
+        if (placeIndex > places.length - 1) placeIndex = 0
+        if (placeIndex < 0 ) placeIndex = places.length - 1
+
+        plasmoid.configuration.placeIndex = placeIndex
+        var placeObject = places[placeIndex]
+
+        currentPlace.identifier = placeObject.placeIdentifier
+        currentPlace.alias = placeObject.placeAlias
+        currentPlace.timezoneID = (placeObject.timezoneID === undefined) ? -1 : parseInt(placeObject.timezoneID)
+        currentPlace.providerId = placeObject.providerId
+        currentPlace.provider = setCurrentProviderAccordingId(placeObject.providerId)
+
+        let tzData = TZ.TZData[currentPlace.timezoneID] || { DSTData: [], TZName: "GMT", Offset: 0 }
+        if (currentPlace.providerId !== "owm") {
+            if (TZ.isDST(tzData.DSTData)){
+                currentPlace.timezoneShortName = tzData.DSTName
+                currentPlace.timezoneOffset = parseInt(tzData.DSTOffset)
+            } else {
+                currentPlace.timezoneShortName = tzData.TZName
+                currentPlace.timezoneOffset = parseInt(tzData.Offset)
+            }
+        }
+
+        fullRepresentationAlias = currentPlace.alias
+        cacheData.cacheKey = DataLoader.generateCacheKey(currentPlace.identifier)
+        currentPlace.cacheID = cacheData.cacheKey
+
+        if (!loadFromCache()) loadDataFromInternet()
+    }
+
+    function loadDataFromInternet() {
+        if (loadingData.loadingDatainProgress) return
+        loadingDataComplete = false
+        loadingData.loadingDatainProgress = true
+        loadingData.lastloadingStartTime = dateNow()
+        currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
+        currentPlace.creditLink = currentPlace.provider.getCreditLink(currentPlace.identifier)
+        currentPlace.creditLabel = currentPlace.provider.getCreditLabel(currentPlace.identifier)
+        loadingData.loadingXhrs = currentPlace.provider.loadDataFromInternet(
+                    dataLoadedFromInternet, reloadDataFailureCallback,
+                    { placeIdentifier: currentPlace.identifier, timezoneID: currentPlace.timezoneID })
+    }
+
+    function dataLoadedFromInternet() {
+        loadingData.lastloadingSuccessTime = dateNow()
+        loadingData.loadingDatainProgress = false
+        currentPlace.nextReload = dateNow() + timerData.reloadIntervalMs
+        loadingData.failedAttemptCount = 0
+        nextDaysCount = nextDaysModel.count
+        updateLastReloadedText()
+        updateCompactItem()
+        refreshTooltipSubText()
+        meteogramModelChanged = !meteogramModelChanged
+        saveToCache()
+    }
+
+    function reloadDataFailureCallback() {
+        loadingData.loadingDatainProgress = false
+        currentPlace.nextReload = dateNow() + 60000
+        loadFromCache()
+    }
+
+    function updateLastReloadedText() {
+        if (loadingData.lastloadingSuccessTime > 0) {
+            lastReloadedText = '⬇ ' + DataLoader.getLastReloadedTimeText(dateNow() - loadingData.lastloadingSuccessTime)
+        }
+    }
+
+    function updateCompactItem(){
+        let icon = currentWeatherModel.iconName
+        iconNameStr = (icon > 0) ? IconTools.getIconCode(icon, currentPlace.providerId, currentWeatherModel.isDay) : '\uf07b'
+        temperatureStr = -200 < currentWeatherModel.temperature && currentWeatherModel.temperature < 200 ? UnitUtils.getTemperatureNumberExt(currentWeatherModel.temperature, temperatureType) : '--'
+    }
+
+    function refreshTooltipSubText() {
+        if (currentWeatherModel === undefined || currentWeatherModel.nearFutureWeather.iconName === null) return
+        var nearFutureWeather = currentWeatherModel.nearFutureWeather
+        var futureWeatherIcon = IconTools.getIconCode(nearFutureWeather.iconName, currentPlace.providerId, (currentWeatherModel.isDay ? 1 : 0))
+        var wind1 = Math.round(currentWeatherModel.windDirection)
+        var subText = "<br /><br /><font style=\"font-family: weathericons;\">" + IconTools.getWindDirectionIconCode(wind1) + "</font> " + wind1 + "\u00B0 @ " + UnitUtils.getWindSpeedText(currentWeatherModel.windSpeedMps, windSpeedType)
+        subText += "<br />" + UnitUtils.getPressureText(currentWeatherModel.pressureHpa, pressureType)
+        subText += "<br />Hum: " + currentWeatherModel.humidity + "% | Cloud: " + currentWeatherModel.cloudiness + "%"
+        toolTipMainText = currentPlace.alias
+        toolTipSubText = lastReloadedText + subText
+    }
+
+    Component.onCompleted: {
+        var configPath = "file://" + StandardPaths.writableLocation(StandardPaths.HomeLocation) + "/weather-widget/config.json";
+        var xhrConfig = new XMLHttpRequest();
+        xhrConfig.open("GET", configPath, false);
+        try {
+            xhrConfig.send();
+            if (xhrConfig.status === 200 || xhrConfig.status === 0) {
+                var json = JSON.parse(xhrConfig.responseText);
+                if (json.places && json.places.length > 0) {
+                    var mappedPlaces = [];
+                    for (var i = 0; i < json.places.length; i++) {
+                        var p = json.places[i];
+                        mappedPlaces.push({
+                            "providerId": "om",
+                            "placeIdentifier": "latitude=" + p.lat + "&longitude=" + p.lon + "&altitude=0",
+                            "placeAlias": p.name,
+                            "timezoneID": 146
+                        });
+                    }
+                    plasmoid.configuration.places = JSON.stringify(mappedPlaces);
+                }
+            }
+        } catch(e) { dbgprint("External config load error: " + e); }
+
+        timerData.reloadIntervalMin = plasmoid.configuration.reloadIntervalMin
+        timerData.reloadIntervalMs = timerData.reloadIntervalMin * 60000
+
+        var cacheContent = weatherCache.readCache()
+        if (cacheContent) {
+            try { cacheData.cacheMap = JSON.parse(cacheContent) } catch (error) {}
+        }
+        cacheData.cacheMap = cacheData.cacheMap || {}
+        setNextPlace(true)
+    }
+
+    function loadFromCache() {
+        if (!cacheData.cacheMap || !cacheData.cacheMap[cacheData.cacheKey]) return false
+        var cached = cacheData.cacheMap[cacheData.cacheKey]
+        currentPlace = JSON.parse(cached[1])
+        currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
+        currentWeatherModel = cached[2]
+        let meteogramModelData = JSON.parse(cached[3])
+        let nextDaysModelData = JSON.parse(cached[4])
+        meteogramModel.clear()
+        for (var i = 0; i < meteogramModelData.length; ++i) {
+            meteogramModelData[i]['from'] = new Date(Date.parse(meteogramModelData[i]['from']))
+            meteogramModelData[i]['to'] = new Date(Date.parse(meteogramModelData[i]['to']))
+            meteogramModel.append(meteogramModelData[i])
+        }
+        nextDaysModel.clear()
+        for (var j = 0; j < nextDaysModelData.length; ++j) nextDaysModel.append(nextDaysModelData[j])
+        updateCompactItem()
+        refreshTooltipSubText()
+        meteogramModelChanged = !meteogramModelChanged
+        return true
+    }
+
+    function saveToCache() {
+        var meteogramModelData = []
+        for (var i = 0; i < meteogramModel.count; ++i) meteogramModelData.push(meteogramModel.get(i))
+        var nextDayModelData = []
+        for (var j = 0; j < nextDaysModel.count; ++j) nextDayModelData.push(nextDaysModel.get(j))
+        currentPlace.provider = ""
+        let contentToCache = {1: JSON.stringify(currentPlace), 2: currentWeatherModel, 3: JSON.stringify(meteogramModelData), 4: JSON.stringify(nextDayModelData)}
+        cacheData.cacheMap[currentPlace.cacheID] = contentToCache
+        weatherCache.writeCache(JSON.stringify(cacheData.cacheMap))
+    }
+
+    Timer {
+        interval: 10000; running: true; repeat: true
+        onTriggered: {
+            updateLastReloadedText()
+            var now = dateNow()
+            if (loadingData.loadingDatainProgress) {
+                if (now > (loadingData.lastloadingStartTime + loadingData.loadingDataTimeoutMs)) {
+                    loadingData.failedAttemptCount++
+                    loadingData.loadingDatainProgress = false
+                    currentPlace.nextReload = now + (30000)
+                    loadingDataComplete = true
+                }
+            } else if (now > currentPlace.nextReload) {
+                loadDataFromInternet()
+            }
+        }
+    }
+}

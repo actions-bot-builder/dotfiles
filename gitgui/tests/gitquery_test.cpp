@@ -577,11 +577,11 @@ void GitQueryTest::untrackedDirectorySymlinkDiffShowsTheLinkTarget() {
   const QString repo = dir.path();
   QVERIFY(initRepo(repo));
 
-  const QString linkPath = repo + QStringLiteral("/apps/musicplayer/plasmoids/common-ui");
-  const QString targetPath = repo + QStringLiteral("/apps/libs/common-qt-qml/CommonUi");
+  const QString linkPath = repo + QStringLiteral("/plasmoids/common-ui");
+  const QString targetPath = repo + QStringLiteral("/libs/common-qt-qml/CommonUi");
   QVERIFY(QDir().mkpath(QFileInfo(linkPath).absolutePath()));
   QVERIFY(QDir().mkpath(targetPath));
-  const QByteArray target = QByteArrayLiteral("../../libs/common-qt-qml/CommonUi");
+  const QByteArray target = QByteArrayLiteral("../libs/common-qt-qml/CommonUi");
   const QByteArray encodedLink = QFile::encodeName(linkPath);
   QVERIFY(::symlink(target.constData(), encodedLink.constData()) == 0);
   QVERIFY(QFileInfo(linkPath).isSymLink());
@@ -593,7 +593,7 @@ void GitQueryTest::untrackedDirectorySymlinkDiffShowsTheLinkTarget() {
   GitItem link;
   bool found = false;
   for (const GitItem &item : changes) {
-    if (item.filePath == QStringLiteral("apps/musicplayer/plasmoids/common-ui")) {
+    if (item.filePath == QStringLiteral("plasmoids/common-ui")) {
       link = item;
       found = true;
       break;
@@ -606,7 +606,7 @@ void GitQueryTest::untrackedDirectorySymlinkDiffShowsTheLinkTarget() {
   QVERIFY2(error.isEmpty(), qPrintable(error));
   QVERIFY(diff.contains(QStringLiteral("new file mode 120000")));
   QVERIFY(diff.contains(QStringLiteral("--- /dev/null")));
-  QVERIFY(diff.contains(QStringLiteral("+../../libs/common-qt-qml/CommonUi")));
+  QVERIFY(diff.contains(QStringLiteral("+../libs/common-qt-qml/CommonUi")));
   QVERIFY(!diff.contains(QStringLiteral("Could not access")));
   QVERIFY(!diff.contains(QStringLiteral("+++ /dev/null")));
 }

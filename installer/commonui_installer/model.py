@@ -1064,7 +1064,10 @@ def _plasmoid_source_roots(apps_root: Path, data_home: Path) -> list[Path]:
                 root = Path(data_home).joinpath(*relative.parts)
                 if root.is_dir() and not root.is_symlink() and root not in roots:
                     roots.append(root)
-    return roots or [Path(apps_root)]
+    checkout_root = Path(apps_root)
+    if checkout_root.is_dir() and checkout_root not in roots:
+        roots.append(checkout_root)
+    return roots
 
 
 def setup_plasmoids(
@@ -1075,7 +1078,7 @@ def setup_plasmoids(
     dry_run: bool = False,
     replace_foreign_roots: Iterable[Path] = (),
 ) -> str:
-    """Link Plasma widgets from installed release bundles or the checkout fallback."""
+    """Link bundled widget versions first, then packages from the checkout."""
     module = _load_setup_symlinks_module(Path(apps_root))
     source_roots = _plasmoid_source_roots(Path(apps_root), Path(data_home))
     for root in replace_foreign_roots:

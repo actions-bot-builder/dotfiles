@@ -127,16 +127,21 @@ This needs `makepkg`, `git`, `pkexec`, and `pacman`; `--skip-release-check`
 skips both the release check and the installer update check. Running from a
 development checkout does not trigger a package update.
 
-**Install all** installs apps that are not installed. **Update all** updates
-installed apps whose release version, repository, or CPU differs from the
-selection. Bulk operations run one app at a time, report failures by app, and
-restart affected services once after the queue finishes. **Set up Plasma
-widgets** links installed app release plasmoid bundles from
+**Install/update apps and plasmoids** installs missing apps, updates installed
+apps whose release version, repository, or CPU differs from the selection,
+then sets up all Plasma widgets. Bulk operations run one app at a time, report
+failures by app, and restart affected services once after the queue finishes.
+New apps and apps with an available update appear above apps that are already
+current. The installer uses a per-user single-instance lock; launching it again
+brings the existing window to the front. Its desktop entry and window share the
+`commonui-installer` icon.
+
+Plasma setup links installed app release plasmoid bundles from
 `${XDG_DATA_HOME:-~/.local/share}/commonui-apps-launcher/plasmoid-sources/`
-into `${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids`; when no installed
-bundle is available it falls back to the checkout's packages. When the private
-repository is configured, its own `plasmoids/` packages are linked alongside
-the app widgets and their `common-ui` link is repaired. It uses the same
+into `${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids`; it also links other
+packages from the checkout's central `plasmoids/` directory, preferring the
+installed bundle when the same widget ID is present. Their `common-ui` links
+are repaired. It uses the same
 guarded `scripts/setup_symlinks.py` API as `make install-plasmoids` and replaces
 existing symlinks for managed widget IDs while refusing to overwrite regular
 files or directories. Install `commonui-sdk` first: these widgets also use its

@@ -10,4 +10,3 @@ Categories=Utility;AudioVideo;Player;
 Keywords=mpv;history;video;media;player;browse;
 StartupNotify=false
 Icon=gnome-mpv
-StartupWMClass=mymedia

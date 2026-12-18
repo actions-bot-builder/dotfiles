@@ -9,10 +9,10 @@ Go 1.27 workspace for the Linux OmniTray runtime and plugins.
 - `omnitray-rclone-plugin`: Rclone bisync watcher, history/cache handling, and plugin.
 
 The MyToolbox Plasma widget that renders this workspace's status lives in
-`plasmoids/com.user.mytoolbox-widget`. The Dolphin integration (overlay icons
+`../plasmoids/com.user.mytoolbox-widget`. The Dolphin integration (overlay icons
 and share-link actions) lives in `dolphin-omnitray-rclone-plugin`.
-`make install-plasmoids` (via `scripts/setup_symlinks.py`) installs the widget
-into the session and links `plasmoids/common-ui` to the shared QML module; the
+`make -C .. install-plasmoids` (via `scripts/setup_symlinks.py`) installs the widget
+into the session and links the top-level `plasmoids/common-ui` to the shared QML module; the
 `mytoolbox` component release also bundles this widget for the installer. The
 Dolphin plugin has its own `make -C dolphin-omnitray-rclone-plugin install`.
 

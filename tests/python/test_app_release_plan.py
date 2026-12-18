@@ -1047,15 +1047,24 @@ def test_app_owned_plasmoids_are_bundled_with_their_component_releases():
     components = app_build._index(spec)
 
     assert components["musicplayer"]["plasmoid_bundle"] == {
-        "roots": ["musicplayer/plasmoids"],
+        "roots": [
+            "plasmoids/org.commonui.musicplayer-control",
+            "plasmoids/org.commonui.musicplayer-taskbar",
+            "plasmoids/common",
+        ],
         "install": "commonui-apps-launcher/plasmoid-sources/musicplayer",
     }
     assert components["mytoolbox"]["plasmoid_bundle"] == {
-        "roots": ["rclone-go/plasmoids"],
+        "roots": ["plasmoids/com.user.mytoolbox-widget"],
         "install": "commonui-apps-launcher/plasmoid-sources/mytoolbox",
     }
     assert "common-qt-qml" in components["mytoolbox"]["depends_on"]
-    for root in ("musicplayer/plasmoids", "rclone-go/plasmoids"):
+    for root in (
+        "plasmoids/org.commonui.musicplayer-control",
+        "plasmoids/org.commonui.musicplayer-taskbar",
+        "plasmoids/common",
+        "plasmoids/com.user.mytoolbox-widget",
+    ):
         assert (app_build.APPS_ROOT / root).is_dir()
 
 

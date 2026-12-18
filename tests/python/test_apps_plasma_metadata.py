@@ -5,8 +5,7 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parents[2]
 METADATA_ROOTS = (
     "kwin-plugins",
-    "musicplayer/plasmoids",
-    "rclone-go/plasmoids",
+    "plasmoids",
 )
 
 def tracked_metadata_files():

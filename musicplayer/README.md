@@ -34,8 +34,9 @@ application minimized. The taskbar popup opens while the window stays minimized.
 Enable **Settings → Desktop → Autostart on login** to launch the regular
 application window at login.
 
-The Plasma packages live under `plasmoids/` and share one panel:
-`common/MusicPlayerPanel.qml` holds the whole layout (album art, the app's
+The Plasma packages live in the repository's top-level `plasmoids/` directory
+and share one panel: `plasmoids/common/MusicPlayerPanel.qml` holds the whole
+layout (album art, the app's
 transport group, song, timestamps, settings and seekable waveform, then the
 playlist pane beside the track table). Both packages only provide their compact
 representation and render that same file, so there is never a second panel to
@@ -50,12 +51,12 @@ keep in sync.
   is the same shared panel.
 
 Use the release binary for the selected CPU target, then install the packages
-from this app's `plasmoids/` directory with KDE's Plasma package tools. In this
-checkout, `make install-plasmoids` (or **Set up Plasma widgets** in the CommonUI
-Apps Installer) links them into the user's Plasma widget directory and repairs
-the shared `common-ui` link. The `musicplayer` component release also carries
-these packages as a versioned plasmoid bundle, which the installer extracts and
-prefers when linking installed apps.
+from the repository's `plasmoids/` directory with KDE's Plasma package tools.
+In this checkout, `make install-plasmoids` or the installer's **Install/update
+apps and plasmoids** action links them into the user's Plasma widget directory
+and repairs the shared `common-ui` link. The `musicplayer` component release also carries
+these packages and their shared panel as a versioned plasmoid bundle, which the
+installer prefers when linking the installed app.
 
 ## Online integrations
 

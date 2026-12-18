@@ -198,8 +198,8 @@ a drag; apply each `scrollRequested(direction, step)` to the view's scrollbar
 and call `stop()` when the drag ends.
 
 The Plasma widgets consume this module directly. The small widgets import
-`"../../../common-ui"` (the nearest `common-ui` link: `plasmoids/common-ui` or
-the app-local one under `*/plasmoids/`) and use `UI.Theme` and the shared
+`"../../../common-ui"` through the central `plasmoids/common-ui` link and use
+`UI.Theme` and the shared
 controls. `plasmoids/eventcalendar` keeps a `theme/` directory for
 its own `UI.*` namespace, but that directory is now a view over this module:
 `theme/Theme.qml` binds every colour and metric to `CommonUi.Theme`, and
@@ -315,11 +315,9 @@ it with the C++ library suite.
 
 - Plasma widgets: `plasmoids/common-ui` is a symlink to this module, so
   `import "../../../common-ui" as UI` inside a widget keeps working and a
-  widget package installed by symlink resolves the same files.
-  The app-owned trees (`musicplayer/plasmoids`, `rclone-go/plasmoids`)
-  carry the same link at `common-ui` pointing through
-  `../../libs/common-qt-qml/CommonUi`. `setup-symlinks.sh` restores a link a
-  checkout lost. Edit components here, never in the link.
+  widget package installed by symlink resolves the same files. The public
+  `make install-plasmoids` target restores a missing link. Edit components
+  here, never in the link.
 - `style-debugger-rust`: adds this directory as a QML import path and uses
   `import CommonUi`.
 - A C++ app: `engine.addImportPath("<checkout>/libs/common-qt-qml")` then

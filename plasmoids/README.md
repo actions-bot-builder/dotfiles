@@ -1,12 +1,13 @@
 # Plasma widgets
 
-Application-owned widgets live beside their app, such as
-`musicplayer/plasmoids/` and `rclone-go/plasmoids/`. Standalone packages live
-here and are linked by `make install-plasmoids` through the same guarded setup
-script. `common-ui` links to `libs/common-qt-qml/CommonUi` for widgets that can
-load that module directly.
+All Plasma widget packages live in this directory, regardless of which app
+owns their behavior. `make install-plasmoids` and the CommonUI Apps Installer
+link these packages through the guarded `scripts/setup_symlinks.py` installer.
+The generated `common-ui` link points to `libs/common-qt-qml/CommonUi` for
+packages that import the shared QML module. Keep app-specific contract tests
+with the owning app.
 
-Event Calendar is a package copied from the maintained ALikesToCode fork, with
-a package-local CommonUI theme for generated design tokens. See its
+The Event Calendar fork follows the maintained ALikesToCode Plasma 6 fork of
+Zren's original widget. See its
 [`README.md`](org.kde.plasma.eventcalendarfork/README.md) for attribution,
 dependencies, and update instructions.

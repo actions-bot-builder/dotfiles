@@ -467,9 +467,9 @@ def test_make_install_plasmoids_target_uses_guarded_setup(tmp_path: Path) -> Non
         )
         assert result.returncode == 0, result.stderr
         for name, relative in (
-            ("org.commonui.musicplayer-control", "musicplayer/plasmoids/org.commonui.musicplayer-control"),
-            ("org.commonui.musicplayer-taskbar", "musicplayer/plasmoids/org.commonui.musicplayer-taskbar"),
-            ("com.user.mytoolbox-widget", "rclone-go/plasmoids/com.user.mytoolbox-widget"),
+            ("org.commonui.musicplayer-control", "plasmoids/org.commonui.musicplayer-control"),
+            ("org.commonui.musicplayer-taskbar", "plasmoids/org.commonui.musicplayer-taskbar"),
+            ("com.user.mytoolbox-widget", "plasmoids/com.user.mytoolbox-widget"),
             (
                 "org.kde.plasma.eventcalendarfork",
                 "plasmoids/org.kde.plasma.eventcalendarfork",

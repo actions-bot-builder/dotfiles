@@ -219,8 +219,6 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
         assert "scripts/collect_snapshot_artifacts.py" in paths
         assert "tests/python/test_snapshot_artifacts.py" in paths
         assert "cliphist-gui/**" in paths
-        assert "musicplayer/plasmoids/**" in paths
-        assert "rclone-go/plasmoids/**" in paths
         assert "plasmoids/**" in paths
         assert "tests/shell/**" in paths
     checks = workflow["jobs"]["checks"]

@@ -3,7 +3,10 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Callable
@@ -16,7 +19,7 @@ from PySide6.QtNetwork import QNetworkReply
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from commonui_installer import model
-from commonui_installer.main import InstallerWindow, parse_args
+from commonui_installer.main import InstallerSingleInstance, InstallerWindow, installer_icon, parse_args
 
 
 APPS_ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +29,57 @@ class InstallerWindowStatusTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.application = QApplication.instance() or QApplication([])
+
+    def test_installer_has_a_custom_icon(self) -> None:
+        self.assertFalse(installer_icon().isNull())
+
+    def test_second_launch_activates_the_primary_and_lock_can_be_reacquired(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kwargs = {
+                "server_name": f"commonui-installer-test-{os.getpid()}",
+                "lock_path": root / "installer.lock",
+            }
+            primary = InstallerSingleInstance(**kwargs)
+            try:
+                self.assertTrue(primary.is_primary)
+                activated: list[str | None] = []
+                primary.set_activation_handler(activated.append)
+                secondary = InstallerSingleInstance(**kwargs)
+                self.assertFalse(secondary.is_primary)
+                script = """
+import sys
+from pathlib import Path
+from commonui_installer.main import InstallerSingleInstance
+instance = InstallerSingleInstance(server_name=sys.argv[1], lock_path=Path(sys.argv[2]))
+if instance.is_primary or not instance.notify_existing(sys.argv[3]):
+    raise SystemExit(1)
+"""
+                notifier = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-c",
+                        script,
+                        kwargs["server_name"],
+                        str(kwargs["lock_path"]),
+                        "mymedia",
+                    ],
+                    env=os.environ.copy(),
+                )
+                while notifier.poll() is None:
+                    self.application.processEvents()
+                    time.sleep(0.01)
+                self.application.processEvents()
+                self.assertEqual(notifier.returncode, 0)
+                self.assertEqual(activated, ["mymedia"])
+            finally:
+                primary.release()
+
+            restarted = InstallerSingleInstance(**kwargs)
+            try:
+                self.assertTrue(restarted.is_primary)
+            finally:
+                restarted.release()
 
     def test_release_refresh_controls_have_outer_margins(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -291,13 +345,96 @@ class InstallerWindowStatusTests(unittest.TestCase):
 
                 self.assertEqual(window._bulk_action_app_ids("install"), app_ids[4:])
                 self.assertEqual(window._bulk_action_app_ids("update"), app_ids[1:4])
-                self.assertTrue(window.install_all_button.isEnabled())
-                self.assertTrue(window.update_all_button.isEnabled())
-                self.assertIn("3 installed apps", window.update_all_button.toolTip())
+                self.assertTrue(window.install_update_button.isEnabled())
+                self.assertIn(
+                    f"Install {len(app_ids[4:])} new apps and update 3 installed apps",
+                    window.install_update_button.toolTip(),
+                )
 
                 window.available_release_cpus.pop(app_ids[1])
                 window.refresh_rows()
                 self.assertEqual(window._bulk_action_app_ids("update"), app_ids[2:4])
+            finally:
+                window.close()
+
+    def test_table_orders_new_apps_then_updates_then_current_apps(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                app_ids = [component["id"] for component in window.applications]
+                selected_cpu = window.cpu_combo.currentText()
+                by_id = {component["id"]: component for component in window.applications}
+                installed = {
+                    app_ids[0]: {
+                        "version": by_id[app_ids[0]]["version"],
+                        "cpu": selected_cpu,
+                        "repo": window.repo,
+                    },
+                    app_ids[1]: {
+                        "version": "v0.0.0",
+                        "cpu": selected_cpu,
+                        "repo": window.repo,
+                    },
+                    app_ids[2]: {
+                        "version": by_id[app_ids[2]]["version"],
+                        "cpu": selected_cpu,
+                        "repo": window.repo,
+                    },
+                }
+                state_path = model.installed_state_path(window.data_home)
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                state_path.write_text(json.dumps(installed), encoding="utf-8")
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_cpus = {
+                    app_id: {selected_cpu} for app_id in app_ids
+                }
+                window.refresh_rows()
+
+                shown_ids = [
+                    window.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+                    for row in range(window.table.rowCount())
+                ]
+                self.assertEqual(
+                    shown_ids,
+                    [*app_ids[3:], app_ids[1], app_ids[0], app_ids[2]],
+                )
+            finally:
+                window.close()
+
+    def test_combined_action_queues_missing_apps_and_updates_before_widget_setup(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                with patch.object(
+                    window,
+                    "_bulk_action_app_ids",
+                    side_effect=lambda operation: {
+                        "install": ["new-app"],
+                        "update": ["old-app"],
+                    }[operation],
+                ), patch.object(window, "_start_install_queue") as start_queue:
+                    window.install_update_apps_and_plasmoids()
+
+                start_queue.assert_called_once_with(
+                    ["new-app", "old-app"],
+                    "Installing and updating apps",
+                    setup_plasmoids_after=True,
+                )
             finally:
                 window.close()
 
@@ -366,10 +503,22 @@ class InstallerWindowStatusTests(unittest.TestCase):
                     "python",
                     app_id,
                 ]
-                with patch.object(window, "sync_desktop_entries", return_value=[]):
-                    window._start_install_queue([first, second], "Test install queue")
+                with patch.object(
+                    window,
+                    "sync_desktop_entries",
+                    return_value=[],
+                ), patch.object(
+                    window,
+                    "_setup_plasmoids_summary",
+                    return_value="Plasma widgets: up to date",
+                ) as setup_widgets:
+                    window._start_install_queue(
+                        [first, second],
+                        "Test install queue",
+                        setup_plasmoids_after=True,
+                    )
                     self.assertEqual(FakeProcess.started, [("python", first)])
-                    self.assertFalse(window.install_all_button.isEnabled())
+                    self.assertFalse(window.install_update_button.isEnabled())
 
                     window.install_process.finished.emit(
                         0, QProcess.ExitStatus.NormalExit
@@ -385,8 +534,10 @@ class InstallerWindowStatusTests(unittest.TestCase):
                 self.assertIsNone(window.install_process)
                 self.assertEqual(window.install_queue, [])
                 self.assertIn("Installed 1 of 2 apps", window.statusBar().currentMessage())
+                self.assertIn("Plasma widgets: up to date", window.statusBar().currentMessage())
                 self.assertIn(second, window.statusBar().currentMessage())
                 restart_services.assert_called_once_with([first], window.manifest)
+                setup_widgets.assert_called_once_with()
             finally:
                 window.close()
 
@@ -840,7 +991,7 @@ class InstallerWindowStatusTests(unittest.TestCase):
             finally:
                 window.close()
 
-    def test_setup_plasmoids_button_links_widgets_into_data_home(self) -> None:
+    def test_combined_install_button_sets_up_widgets_when_apps_need_no_changes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
             os.environ,
             {"XDG_CONFIG_HOME": str(Path(temporary) / "config")},
@@ -854,7 +1005,10 @@ class InstallerWindowStatusTests(unittest.TestCase):
                 check_remote=False,
             )
             try:
-                button = window.findChild(QPushButton, "setupPlasmoidsButton")
+                button = window.findChild(
+                    QPushButton,
+                    "installUpdateAppsAndPlasmoidsButton",
+                )
                 self.assertIsNotNone(button)
                 button.click()
                 self.assertIn("Plasma widgets", window.statusBar().currentMessage())
@@ -870,7 +1024,7 @@ class InstallerWindowStatusTests(unittest.TestCase):
                     link.resolve(),
                     (
                         APPS_ROOT
-                        / "musicplayer/plasmoids/org.commonui.musicplayer-control"
+                        / "plasmoids/org.commonui.musicplayer-control"
                     ).resolve(),
                 )
             finally:

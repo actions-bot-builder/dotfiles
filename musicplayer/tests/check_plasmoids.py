@@ -15,7 +15,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PLASMOIDS = ROOT / "plasmoids"
+PLASMOIDS = ROOT.parent / "plasmoids"
 TASKBAR = PLASMOIDS / "org.commonui.musicplayer-taskbar"
 CONTROL = PLASMOIDS / "org.commonui.musicplayer-control"
 PANEL = PLASMOIDS / "common" / "MusicPlayerPanel.qml"

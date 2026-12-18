@@ -58,6 +58,10 @@ package() {
   install -Dm644 "${app_root}/installer/commonui_installer/self_update.py" \
     "${install_root}/commonui_installer/self_update.py"
   install -Dm755 "${app_root}/installer/commonui_installer/launch_app.py" "${install_root}/commonui_installer/launch_app.py"
+  install -Dm644 "${app_root}/installer/commonui_installer/assets/commonui-installer.svg" \
+    "${install_root}/commonui_installer/assets/commonui-installer.svg"
+  install -Dm644 "${app_root}/installer/commonui_installer/assets/commonui-installer.svg" \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/commonui-installer.svg"
 
   install -Dm644 "${app_root}/installer/PKGBUILD" "${pkgdir}/usr/share/commonui-installer/PKGBUILD"
 
@@ -70,7 +74,8 @@ package() {
       "${pkgdir}/usr/share/commonui-installer/commonui_tokens.py"
   fi
 
-  # Include only desktop templates and matching local icons, not app sources.
+  # Include public widget sources, desktop templates, and matching local icons;
+  # application binaries remain release-managed per user.
   python - "${app_root}" "${install_root}" <<'PY'
 import json
 import shutil
@@ -79,7 +84,7 @@ from pathlib import Path
 
 root, destination = map(Path, sys.argv[1:])
 manifest = json.loads((root / "release-components.json").read_text(encoding="utf-8"))
-for plasmoid_root in sorted(root.glob("*/plasmoids")):
+for plasmoid_root in sorted([*root.glob("*/plasmoids"), root / "plasmoids"]):
     if plasmoid_root.is_symlink() or not plasmoid_root.is_dir():
         continue
     target = destination / plasmoid_root.relative_to(root)
@@ -133,7 +138,7 @@ Type=Application
 Name=CommonUI Apps Installer
 Comment=Install and update optimized app releases
 Exec=commonui-installer
-Icon=system-software-install
+Icon=commonui-installer
 Terminal=false
 Categories=System;Settings;
 DESKTOP

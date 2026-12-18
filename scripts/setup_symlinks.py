@@ -8,8 +8,8 @@ This is the public app-tree replacement for the app-owned parts of the private
   checkout into the user's XDG directories (including the RAM-build slice and
   its drop-ins, plus a link to the RAM-build reaper helper);
 * link metadata-only Plasma widgets into
-  ``$XDG_DATA_HOME/plasma/plasmoids/<package>`` and repair each
-  ``*/plasmoids/common-ui`` link to ``libs/common-qt-qml/CommonUi``;
+  ``$XDG_DATA_HOME/plasma/plasmoids/<package>`` and repair discovered
+  ``plasmoids/common-ui`` links to ``libs/common-qt-qml/CommonUi``;
 * link generated CommonUI KDE schemes and Zed theme into their XDG data/config
   directories without changing which desktop theme is active;
 * migrate legacy Musicplayer widget IDs in Plasma's applet config;
@@ -299,6 +299,7 @@ def build_link_specs(
     config_home: Path,
     kinds: Sequence[str],
     common_ui_module: Path | None = None,
+    include_plasmoid_packages: bool = True,
 ) -> list[LinkSpec]:
     apps_root = Path(apps_root)
     data_home = Path(data_home)
@@ -320,17 +321,18 @@ def build_link_specs(
                         relative_target=True,
                     ),
                 )
-        for package in discover_plasmoid_packages(apps_root):
-            if package.has_installer:
-                continue
-            _add_spec(
-                specs,
-                LinkSpec(
-                    kind="plasmoid",
-                    source=package.source,
-                    destination=data_home / "plasma" / "plasmoids" / package.name,
-                ),
-            )
+        if include_plasmoid_packages:
+            for package in discover_plasmoid_packages(apps_root):
+                if package.has_installer:
+                    continue
+                _add_spec(
+                    specs,
+                    LinkSpec(
+                        kind="plasmoid",
+                        source=package.source,
+                        destination=data_home / "plasma" / "plasmoids" / package.name,
+                    ),
+                )
 
     if "launchers" in kinds:
         for desktop in discover_desktop_entries(apps_root):
@@ -707,12 +709,17 @@ def setup_symlinks_for_roots(
             raise SetupSymlinkError(f"{label} must be an absolute path")
 
     report = SetupReport()
-    packages = [
-        package
-        for apps_root in roots
-        if "plasmoids" in selected
-        for package in discover_plasmoid_packages(apps_root)
-    ]
+    packages: list[PlasmoidPackage] = []
+    package_names: set[str] = set()
+    if "plasmoids" in selected:
+        # Roots are ordered by preference: installed release bundles come
+        # before the checkout, so the first package with an ID wins.
+        for apps_root in roots:
+            for package in discover_plasmoid_packages(apps_root):
+                if package.name in package_names:
+                    continue
+                package_names.add(package.name)
+                packages.append(package)
     for package in packages:
         if package.has_installer and not run_package_installers:
             report.warnings.append(
@@ -735,6 +742,7 @@ def setup_symlinks_for_roots(
             config_home=config_home,
             kinds=selected,
             common_ui_module=common_ui_module,
+            include_plasmoid_packages=False,
         ):
             _add_spec(specs_by_destination, spec)
         if "services" in selected:
@@ -748,6 +756,17 @@ def setup_symlinks_for_roots(
                         destination=bin_home / "ram-build-reaper.sh",
                     ),
                 )
+    for package in packages:
+        if package.has_installer:
+            continue
+        _add_spec(
+            specs_by_destination,
+            LinkSpec(
+                kind="plasmoid",
+                source=package.source,
+                destination=data_home / "plasma" / "plasmoids" / package.name,
+            ),
+        )
     report.outcomes.extend(
         apply_link_specs(
             list(specs_by_destination.values()),

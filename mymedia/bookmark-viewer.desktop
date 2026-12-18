@@ -10,4 +10,3 @@ Categories=Utility;Network;WebBrowser;
 Keywords=bookmark;search;chrome;url;browser;
 StartupNotify=false
 Icon=bookmarks
-StartupWMClass=mymedia

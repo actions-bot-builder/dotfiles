@@ -1351,13 +1351,15 @@ class PlasmoidSetupTests(unittest.TestCase):
             for name, relative in (
                 (
                     "org.commonui.musicplayer-control",
-                    "musicplayer/plasmoids/org.commonui.musicplayer-control",
+                    "plasmoids/org.commonui.musicplayer-control",
                 ),
                 (
                     "org.commonui.musicplayer-taskbar",
-                    "musicplayer/plasmoids/org.commonui.musicplayer-taskbar",
+                    "plasmoids/org.commonui.musicplayer-taskbar",
                 ),
-                ("com.user.mytoolbox-widget", "rclone-go/plasmoids/com.user.mytoolbox-widget"),
+                ("com.user.mytoolbox-widget", "plasmoids/com.user.mytoolbox-widget"),
+                ("org.commonui.diskusage", "plasmoids/org.commonui.diskusage"),
+                ("com.user.bottleneck-widget", "plasmoids/com.user.bottleneck-widget"),
             ):
                 link = root / "data" / "plasma" / "plasmoids" / name
                 self.assertTrue(link.is_symlink(), name)
@@ -1377,7 +1379,7 @@ class PlasmoidSetupTests(unittest.TestCase):
             source_root = (
                 data_home / "commonui-apps-launcher" / "plasmoid-sources" / "musicplayer"
             )
-            package = source_root / "musicplayer" / "plasmoids" / "org.commonui.musicplayer-control"
+            package = source_root / "plasmoids" / "org.commonui.musicplayer-control"
             (package / "contents" / "ui").mkdir(parents=True)
             (package / "metadata.json").write_text(
                 json.dumps({"KPlugin": {"Id": "org.commonui.musicplayer-control"}}),
@@ -1424,11 +1426,14 @@ class PlasmoidSetupTests(unittest.TestCase):
             self.assertIn("Plasma widgets:", message)
             self.assertTrue(destination.is_symlink())
             self.assertEqual(destination.resolve(), package.resolve())
-            self.assertFalse(
-                (data_home / "plasma" / "plasmoids" / "com.user.mytoolbox-widget").exists()
+            mytoolbox = data_home / "plasma" / "plasmoids" / "com.user.mytoolbox-widget"
+            self.assertTrue(mytoolbox.is_symlink())
+            self.assertEqual(
+                mytoolbox.resolve(),
+                (APPS_ROOT / "plasmoids/com.user.mytoolbox-widget").resolve(),
             )
             self.assertEqual(
-                (source_root / "musicplayer" / "plasmoids" / "common-ui").resolve(),
+                (source_root / "plasmoids" / "common-ui").resolve(),
                 common_ui.resolve(),
             )
             self.assertEqual(private_common_ui.resolve(), common_ui.resolve())

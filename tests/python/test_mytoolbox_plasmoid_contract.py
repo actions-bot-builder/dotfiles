@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 APP_ROOT = Path(__file__).resolve().parents[2]
-PLASMOID = APP_ROOT / "rclone-go/plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml"
+PLASMOID = APP_ROOT / "plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml"
 
 
 def test_mytoolbox_sections_and_actions_are_visible_in_order():

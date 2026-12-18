@@ -9,11 +9,13 @@ import json
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from PySide6.QtCore import QProcess, QUrl, Qt
-from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtCore import QLockFile, QProcess, QStandardPaths, QUrl, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPalette
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QApplication,
@@ -79,6 +81,144 @@ def _data_home_from_args(raw: str | None) -> Path:
     return model.xdg_data_home()
 
 
+def installer_icon() -> QIcon:
+    themed = QIcon.fromTheme("commonui-installer")
+    if not themed.isNull():
+        return themed
+    icon_path = Path(__file__).parent / "assets" / "commonui-installer.svg"
+    if icon_path.is_file():
+        return QIcon(str(icon_path))
+    return QIcon.fromTheme("system-software-install")
+
+
+class InstallerSingleInstance:
+    """Keep one installer window per user and forward later launches to it."""
+
+    def __init__(
+        self,
+        *,
+        server_name: str | None = None,
+        lock_path: Path | None = None,
+    ) -> None:
+        uid = os.getuid() if hasattr(os, "getuid") else os.environ.get("USER", "user")
+        self.server_name = server_name or f"commonui-apps-installer-{uid}"
+        if lock_path is None:
+            runtime_dir = QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.RuntimeLocation
+            )
+            lock_dir = (
+                Path(runtime_dir)
+                if runtime_dir
+                else model.xdg_data_home() / model.CONFIG_DIRECTORY
+            )
+            lock_path = lock_dir / "commonui-apps-installer.lock"
+        self.lock_path = Path(lock_path)
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = QLockFile(str(self.lock_path))
+        self.lock.setStaleLockTime(30_000)
+        self.server = QLocalServer()
+        self.is_primary = False
+        self._connection_handler_connected = False
+        self.activation_handler: Callable[[str | None], None] | None = None
+        self._activation_pending = False
+        self._pending_app_id: str | None = None
+        self._buffers: dict[int, bytearray] = {}
+        self.acquire()
+
+    def acquire(self) -> bool:
+        if self.is_primary:
+            return True
+        if not self.lock.tryLock(0):
+            return False
+        QLocalServer.removeServer(self.server_name)
+        self.server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        if not self.server.listen(self.server_name):
+            error = self.server.errorString()
+            self.lock.unlock()
+            raise RuntimeError(f"could not start installer instance server: {error}")
+        if not self._connection_handler_connected:
+            self.server.newConnection.connect(self._accept_connections)
+            self._connection_handler_connected = True
+        self.is_primary = True
+        return True
+
+    def release(self) -> None:
+        if not self.is_primary:
+            return
+        self.server.close()
+        QLocalServer.removeServer(self.server_name)
+        self.lock.unlock()
+        self.is_primary = False
+
+    def notify_existing(self, app_id: str | None = None) -> bool:
+        payload = json.dumps({"app_id": app_id}).encode("utf-8") + b"\n"
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            socket = QLocalSocket()
+            socket.connectToServer(self.server_name, QLocalSocket.OpenModeFlag.WriteOnly)
+            if socket.waitForConnected(200):
+                queued = socket.write(payload)
+                socket.flush()
+                if queued != len(payload):
+                    socket.disconnectFromServer()
+                    return False
+                socket.waitForBytesWritten(500)
+                delivered = socket.bytesToWrite() == 0
+                socket.disconnectFromServer()
+                return delivered
+            socket.abort()
+            time.sleep(0.05)
+        return False
+
+    def set_activation_handler(
+        self, handler: Callable[[str | None], None]
+    ) -> None:
+        self.activation_handler = handler
+        if self._activation_pending:
+            self._activation_pending = False
+            handler(self._pending_app_id)
+            self._pending_app_id = None
+
+    def _accept_connections(self) -> None:
+        while self.server.hasPendingConnections():
+            socket = self.server.nextPendingConnection()
+            if socket is None:
+                continue
+            key = id(socket)
+            self._buffers[key] = bytearray()
+            socket.readyRead.connect(
+                lambda current=socket, current_key=key: self._read_request(
+                    current, current_key
+                )
+            )
+            socket.disconnected.connect(lambda current_key=key: self._buffers.pop(current_key, None))
+            if socket.bytesAvailable():
+                self._read_request(socket, key)
+
+    def _read_request(self, socket: QLocalSocket, key: int) -> None:
+        buffer = self._buffers.get(key)
+        if buffer is None:
+            return
+        buffer.extend(bytes(socket.readAll()))
+        if b"\n" not in buffer:
+            return
+        line, _, _remainder = buffer.partition(b"\n")
+        self._buffers.pop(key, None)
+        try:
+            request = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            request = {}
+        app_id = request.get("app_id") if isinstance(request, dict) else None
+        if not isinstance(app_id, str):
+            app_id = None
+        if self.activation_handler is not None:
+            self.activation_handler(app_id)
+        else:
+            self._activation_pending = True
+            self._pending_app_id = app_id
+        socket.disconnectFromServer()
+
+
 class InstallerWindow(QMainWindow):
     def __init__(
         self,
@@ -92,6 +232,7 @@ class InstallerWindow(QMainWindow):
         check_remote: bool = True,
         initial_app_id: str | None = None,
         restart_args: list[str] | None = None,
+        single_instance: InstallerSingleInstance | None = None,
     ) -> None:
         super().__init__()
         self.apps_root = Path(apps_root)
@@ -105,6 +246,7 @@ class InstallerWindow(QMainWindow):
         self.applications = model.installable_components(self.manifest)
         self.initial_app_id = initial_app_id
         self.restart_args = list(sys.argv[1:] if restart_args is None else restart_args)
+        self.single_instance = single_instance
         if initial_app_id and initial_app_id not in {item["id"] for item in self.applications}:
             raise ValueError(f"unknown installable app: {initial_app_id}")
         self.cpus = [cpu for cpu in self.manifest.get("cpu_targets", {}) if cpu != "native"]
@@ -117,6 +259,7 @@ class InstallerWindow(QMainWindow):
         self.install_queue_total = 0
         self.install_queue_succeeded: list[str] = []
         self.install_queue_failed: list[str] = []
+        self.setup_plasmoids_after_queue = False
         self.state_error = ""
         self.installed: dict[str, dict[str, str]] = {}
         self.release_verified = False
@@ -133,6 +276,7 @@ class InstallerWindow(QMainWindow):
         self.network = QNetworkAccessManager(self)
 
         self.setWindowTitle("CommonUI Apps Installer")
+        self.setWindowIcon(installer_icon())
         self.resize(1060, 620)
         central = QWidget(self)
         outer = QVBoxLayout(central)
@@ -211,23 +355,13 @@ class InstallerWindow(QMainWindow):
         outer.addWidget(self.installer_update_status_label)
 
         bulk_actions = QHBoxLayout()
-        self.install_all_button = QPushButton("Install all")
-        self.install_all_button.setObjectName("installAllButton")
-        self.install_all_button.setToolTip("Install apps that are not installed for the selected CPU.")
-        self.install_all_button.clicked.connect(self.install_all_apps)
-        bulk_actions.addWidget(self.install_all_button)
-        self.update_all_button = QPushButton("Update all")
-        self.update_all_button.setObjectName("updateAllButton")
-        self.update_all_button.setToolTip("Update installed apps that differ from the selected release or CPU.")
-        self.update_all_button.clicked.connect(self.update_all_apps)
-        bulk_actions.addWidget(self.update_all_button)
-        self.setup_plasmoids_button = QPushButton("Set up Plasma widgets")
-        self.setup_plasmoids_button.setObjectName("setupPlasmoidsButton")
-        self.setup_plasmoids_button.setToolTip(
-            "Link installed app widgets and repair their common-ui links."
+        self.install_update_button = QPushButton("Install/update apps and plasmoids")
+        self.install_update_button.setObjectName("installUpdateAppsAndPlasmoidsButton")
+        self.install_update_button.setToolTip(
+            "Install missing apps, update installed apps, then set up all Plasma widgets."
         )
-        self.setup_plasmoids_button.clicked.connect(self.setup_plasmoids)
-        bulk_actions.addWidget(self.setup_plasmoids_button)
+        self.install_update_button.clicked.connect(self.install_update_apps_and_plasmoids)
+        bulk_actions.addWidget(self.install_update_button)
         bulk_actions.addStretch(1)
         outer.addLayout(bulk_actions)
 
@@ -437,7 +571,11 @@ class InstallerWindow(QMainWindow):
             self.initial_app_id = None
         self._load_installed_state()
         self.table.setRowCount(len(self.applications))
-        for row, component in enumerate(self.applications):
+        ordered_applications = sorted(
+            self.applications,
+            key=self._table_priority,
+        )
+        for row, component in enumerate(ordered_applications):
             app_id = component["id"]
             installed = self.installed.get(app_id)
             component_available = selected_cpu in self.available_release_cpus.get(app_id, set())
@@ -553,6 +691,22 @@ class InstallerWindow(QMainWindow):
         )
         self._refresh_bulk_action_buttons()
 
+    def _table_priority(self, component: dict[str, Any]) -> int:
+        """Keep new installs and actionable updates above already-current apps."""
+        app_id = component["id"]
+        installed = self.installed.get(app_id)
+        if installed is None:
+            return 0
+        selected_cpu = self.cpu_combo.currentText()
+        if (
+            self.release_verified
+            and self.release_assets_verified
+            and selected_cpu in self.available_release_cpus.get(app_id, set())
+            and model.app_status(component, installed, selected_cpu, self.repo) != "Up to date"
+        ):
+            return 1
+        return 2
+
     def _refresh_cpu_callout(self, selected_cpu: str) -> None:
         callout = ""
         if not self.cpus:
@@ -610,18 +764,22 @@ class InstallerWindow(QMainWindow):
     def _refresh_bulk_action_buttons(self) -> None:
         install_ids = self._bulk_action_app_ids("install")
         update_ids = self._bulk_action_app_ids("update")
-        self.install_all_button.setEnabled(bool(install_ids))
-        self.install_all_button.setToolTip(
-            f"Install {len(install_ids)} apps that are not installed for {self.cpu_combo.currentText()}."
-            if install_ids
-            else "No installable apps are missing, or releases have not been verified."
+        busy = (
+            self.install_process is not None
+            or bool(self.install_queue)
+            or self.release_checking
+            or self.installer_update_in_progress
         )
-        self.update_all_button.setEnabled(bool(update_ids))
-        self.update_all_button.setToolTip(
-            f"Update {len(update_ids)} installed apps that differ by release, repository, or CPU."
-            if update_ids
-            else "No installed apps need updating, or releases have not been verified."
-        )
+        self.install_update_button.setEnabled(not busy)
+        if install_ids or update_ids:
+            self.install_update_button.setToolTip(
+                f"Install {len(install_ids)} new apps and update {len(update_ids)} installed apps "
+                f"for {self.cpu_combo.currentText()}, then set up all Plasma widgets."
+            )
+        else:
+            self.install_update_button.setToolTip(
+                "Set up all Plasma widgets and install or update apps when verified releases are available."
+            )
 
     def _set_installer_update_status(self, message: str) -> None:
         self.installer_update_status = message
@@ -708,10 +866,14 @@ class InstallerWindow(QMainWindow):
             restart = QProcess(self)
             restart.setProgram("/usr/bin/commonui-installer")
             restart.setArguments(self.restart_args)
+            if self.single_instance is not None:
+                self.single_instance.release()
             restarted, _pid = restart.startDetached()
             if restarted:
                 QApplication.quit()
                 return
+            if self.single_instance is not None:
+                self.single_instance.acquire()
             self._finish_installer_update(
                 process,
                 "The installer update was installed, but the updated GUI could not be restarted.",
@@ -959,36 +1121,47 @@ class InstallerWindow(QMainWindow):
         self.statusBar().showMessage(message, 10000)
 
     def setup_plasmoids(self) -> None:
+        self.statusBar().showMessage(self._setup_plasmoids_summary(), 10000)
+
+    def _setup_plasmoids_summary(self) -> str:
         try:
-            summary = model.setup_plasmoids(
+            return model.setup_plasmoids(
                 apps_root=self.apps_root,
                 data_home=self.data_home,
                 config_home=model.xdg_config_home(),
                 replace_foreign_roots=model.private_checkout_roots(self._private_repo()),
             )
         except (OSError, ValueError) as error:
-            self.statusBar().showMessage(f"Could not set up Plasma widgets: {error}", 10000)
-            return
-        self.statusBar().showMessage(summary, 10000)
+            return f"Could not set up Plasma widgets: {error}"
 
     def install_app(self, app_id: str) -> None:
         self._start_install_queue([app_id], f"Installing {app_id}")
 
-    def install_all_apps(self, *_args: Any) -> None:
-        app_ids = self._bulk_action_app_ids("install")
-        if not app_ids:
-            self.statusBar().showMessage("There are no missing apps to install.", 8000)
+    def install_update_apps_and_plasmoids(self, *_args: Any) -> None:
+        app_ids = self._bulk_action_app_ids("install") + self._bulk_action_app_ids("update")
+        if app_ids:
+            self._start_install_queue(
+                app_ids,
+                "Installing and updating apps",
+                setup_plasmoids_after=True,
+            )
             return
-        self._start_install_queue(app_ids, "Installing all missing apps")
+        if not self._release_actions_ready():
+            app_status = "App releases are not verified; no app installs or updates were started. "
+        else:
+            app_status = "All apps are up to date. "
+        self.statusBar().showMessage(
+            app_status + self._setup_plasmoids_summary(),
+            10000,
+        )
 
-    def update_all_apps(self, *_args: Any) -> None:
-        app_ids = self._bulk_action_app_ids("update")
-        if not app_ids:
-            self.statusBar().showMessage("There are no installed apps that need updating.", 8000)
-            return
-        self._start_install_queue(app_ids, "Updating apps that need an update")
-
-    def _start_install_queue(self, app_ids: list[str], label: str) -> None:
+    def _start_install_queue(
+        self,
+        app_ids: list[str],
+        label: str,
+        *,
+        setup_plasmoids_after: bool = False,
+    ) -> None:
         if self.install_process is not None or self.install_queue:
             return
         if not self._release_actions_ready():
@@ -1004,6 +1177,7 @@ class InstallerWindow(QMainWindow):
         self.install_queue_total = len(app_ids)
         self.install_queue_succeeded = []
         self.install_queue_failed = []
+        self.setup_plasmoids_after_queue = setup_plasmoids_after
         self._start_next_install()
 
     def _start_next_install(self) -> None:
@@ -1088,11 +1262,13 @@ class InstallerWindow(QMainWindow):
         total = self.install_queue_total
         succeeded = list(self.install_queue_succeeded)
         failed = list(self.install_queue_failed)
+        setup_plasmoids_after = self.setup_plasmoids_after_queue
         self.install_queue = []
         self.install_queue_label = ""
         self.install_queue_total = 0
         self.install_queue_succeeded = []
         self.install_queue_failed = []
+        self.setup_plasmoids_after_queue = False
 
         self._load_installed_state()
         service_status = "No app services need restarting."
@@ -1114,8 +1290,23 @@ class InstallerWindow(QMainWindow):
             message = f"Installed {succeeded[0]}."
         else:
             message = f"Installed all {len(succeeded)} apps."
-        details = " ".join(part for part in (desktop_status, service_status) if part)
+        widget_status = self._setup_plasmoids_summary() if setup_plasmoids_after else ""
+        details = " ".join(
+            part for part in (desktop_status, service_status, widget_status) if part
+        )
         self.statusBar().showMessage(" ".join((message, details)).strip(), 15000)
+
+    def activate_existing_instance(self, app_id: str | None = None) -> None:
+        if app_id:
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, 0)
+                if item and item.data(Qt.ItemDataRole.UserRole) == app_id:
+                    self.table.selectRow(row)
+                    self.table.scrollToItem(item)
+                    break
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     def sync_desktop_entries(self) -> list[Path]:
         installed = self.installed or model.read_installed_state(
@@ -1151,6 +1342,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
+        application = QApplication(sys.argv[:1])
+        application.setApplicationName("commonui-installer")
+        application.setApplicationDisplayName("CommonUI Apps Installer")
+        application.setOrganizationName("CommonUI")
+        application.setDesktopFileName("commonui-installer")
+        application.setWindowIcon(installer_icon())
+        single_instance = InstallerSingleInstance()
+        if not single_instance.is_primary:
+            single_instance.notify_existing(args.app)
+            return 0
+
         apps_root = args.apps_root.expanduser() if args.apps_root else default_apps_root()
         manifest_path = args.manifest.expanduser() if args.manifest else apps_root / "release-components.json"
         release_script = args.release_script.expanduser() if args.release_script else apps_root / "scripts" / "app_release.py"
@@ -1158,7 +1360,6 @@ def main(argv: list[str] | None = None) -> int:
         install_dir = args.install_dir.expanduser()
         if not install_dir.is_absolute():
             raise ValueError("--install-dir must be an absolute path")
-        application = QApplication(sys.argv[:1])
         window = InstallerWindow(
             apps_root=apps_root,
             data_home=data_home,
@@ -1168,7 +1369,9 @@ def main(argv: list[str] | None = None) -> int:
             release_script=release_script,
             check_remote=not args.skip_release_check,
             initial_app_id=args.app,
+            single_instance=single_instance,
         )
+        single_instance.set_activation_handler(window.activate_existing_instance)
     except (OSError, RuntimeError, ValueError) as error:
         print(f"commonui-installer: {error}", file=sys.stderr)
         return 2

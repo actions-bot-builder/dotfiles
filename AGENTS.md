@@ -39,7 +39,8 @@ with `cargo test` or the owning Make target.
 | `musicplayer/` | Qt music library and player |
 | `watchers/` | Rust desktop watchers and Spicetify integration |
 | `userscripts/` | IMDb, music-stream, and Watchers Status userscripts plus shared browser libraries |
-| `rclone-go/` | Go OmniTray apps and plugins, Plasma widgets, and Dolphin plugin |
+| `rclone-go/` | Go OmniTray apps and plugins, and Dolphin plugin |
+| `plasmoids/` | All Plasma widget packages; app-specific tests stay with their owning app |
 | `libs/` | Shared Qt, Go, token, schema, and build libraries |
 | `scripts/`, `make/`, `cmake/` | App-owned generators, build helpers, and integration support |
 | `tests/` | App-owned build, API, packaging, and cross-component regression tests |
