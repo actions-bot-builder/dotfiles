@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
-"""Build and version app artifacts and calculate selective release builds."""
+"""Build, test, version, and plan releases for manifest-owned artifacts.
+
+Use ``make version APP=<component>`` to bump a component and automatically
+cascade the patch bump to every transitive release component that depends on
+it. Pass ``VERSION=v0.0.N`` to choose the initiating version explicitly.
+``make release-plan BASE=<git-ref>`` previews the affected tests and artifacts;
+the release workflow publishes newly versioned artifacts from pushes to main.
+``make release-build`` and ``make release-test`` run the selected plan locally.
+
+The supported version/release procedure is documented in the root README and
+the root Makefile. ``app_release.py`` only downloads and installs releases; it
+does not create versions or publish artifacts.
+"""
 
 from __future__ import annotations
 

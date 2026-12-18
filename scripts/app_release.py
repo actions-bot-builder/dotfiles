@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Download and atomically install versioned app binaries."""
+"""Download and atomically install versioned app binaries.
+
+This is the client-side install tool. To publish an update, edit the component
+sources and run ``make version APP=<component>``; the build tool applies the
+required dependent-version cascade. Preview with ``make release-plan
+BASE=<git-ref>``. The GitHub Actions release workflow builds, tests, and
+publishes artifacts from the resulting versioned commit on main.
+"""
 
 from __future__ import annotations
 

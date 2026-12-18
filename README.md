@@ -100,6 +100,37 @@ app extracts that versioned bundle under
 `$XDG_DATA_HOME/commonui-apps-launcher/plasmoid-sources/<component>`, and the
 installer links those installed bundles in preference to this checkout.
 
+## Plasma Event Calendar
+
+The standalone Event Calendar fork is in
+`plasmoids/org.kde.plasma.eventcalendarfork/`. It follows the maintained
+ALikesToCode Plasma 6 fork of Zren's original widget. Run
+`make install-plasmoids` to link it from this checkout. Its CommonUI QML theme
+is copied into the package so it remains self-contained when Plasma copies the
+widget; run `make sync-eventcalendar-theme` after changing CommonUI theme files.
+`make test-eventcalendar` runs the upstream JavaScript and Python regression
+suites, while `make check-eventcalendar-theme` checks generated tokens and the
+package copy. Its Python regression suite needs the packages listed in
+`plasmoids/org.kde.plasma.eventcalendarfork/requirements-test.txt`; set
+`EVENTCALENDAR_PYTHON` if those packages are installed in a separate virtual
+environment.
+
+## Design tokens
+
+`libs/design-tokens` is the source for CommonUI's generated C++, Python, QML,
+Rust, Slint, web, Zed, Chrome, and KDE theme outputs. Run
+`make generate-tokens` to regenerate them and `make install-design-tokens` to
+link the generated Zed theme into `~/.config/zed/themes/` and the generated KDE
+schemes into `XDG_DATA_HOME`. The installer replaces the existing Zed file only
+when its contents match the generated output. It does not activate a desktop
+theme. `make install-plasmoids` links app-owned widgets to the shared `CommonUi`
+QML module. Event Calendar is installed as a copied package by Plasma tooling,
+so its local theme files are synchronized from that same module.
+
+When moving links that still point into the private checkout, run
+`make install-design-tokens SETUP_SYMLINKS_ARGS=--replace-foreign-links` once;
+the normal command is sufficient after that migration.
+
 ## CommonUI installer
 
 Run the PySide6 installer from a source checkout with:
@@ -195,11 +226,11 @@ checks** for packaging, snapshots, sanitizers, Python bindings, and consumers.
 Changes to `libs/common-qt/` also run those checks against the latest available
 image.
 
-Release builds publish once the contract checks and all CPU builds succeed;
-the native test job runs independently so a failing test does not discard the
-built binaries. Each GitHub release records the final test result and links to
-the workflow run, which the CommonUI Apps Installer shows for that exact app
-version. A failed test still leaves the Actions workflow red for investigation.
+Release publication requires the contract checks, selected CPU builds, and
+selected component tests to succeed. When the release plan has no test
+components, that job is skipped and does not block publication. Each GitHub
+release records the final test result and links to the workflow run, which the
+CommonUI Apps Installer shows for that exact app version.
 
 In a private checkout, run this root API directly from the app checkout (or
 `make -C <apps-checkout> ...`); the private dotfiles Makefile no longer

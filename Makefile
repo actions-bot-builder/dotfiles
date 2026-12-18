@@ -1,4 +1,5 @@
 PYTHON ?= python3
+EVENTCALENDAR_PYTHON ?= $(PYTHON)
 APP ?=
 CPU ?= native
 BASE ?=
@@ -21,6 +22,7 @@ include make/native-cpp-apps.mk
 .PHONY: help list build run test version release-plan release-build release-test install-release download-release generate-tokens generate-repo-map check-repo-map \
 	run-commonui-installer install-commonui-installer \
 	install-plasmoids install-symlinks setup-ram-build-mounts clean-ram \
+	install-design-tokens sync-eventcalendar-theme check-eventcalendar-theme test-eventcalendar test-eventcalendar-qml \
 	test-ram-build-dirs test-ram-build-budget test-ram-build-reaper test-ram-build-units \
 	test-ctest-selection test-clean-ram \
 	test-contract-revision test-git-tree-id test-desktop-contracts test-version-stamp-prefix \
@@ -41,10 +43,15 @@ help:
 		'$(APP_MAKE) run-commonui-installer' \
 		'$(APP_MAKE) install-commonui-installer' \
 		'$(APP_MAKE) install-plasmoids' \
+		'$(APP_MAKE) generate-tokens' \
+		'$(APP_MAKE) install-design-tokens' \
+		'$(APP_MAKE) sync-eventcalendar-theme' \
+		'$(APP_MAKE) check-eventcalendar-theme' \
+		'$(APP_MAKE) test-eventcalendar [EVENTCALENDAR_PYTHON=<python>]' \
+		'$(APP_MAKE) test-eventcalendar-qml' \
 		'$(APP_MAKE) install-symlinks' \
 		'$(APP_MAKE) setup-ram-build-mounts' \
-		'$(APP_MAKE) clean-ram' \
-		'$(APP_MAKE) generate-tokens'
+		'$(APP_MAKE) clean-ram'
 
 run-commonui-installer:
 	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.main
@@ -118,6 +125,25 @@ install-release:
 
 generate-tokens:
 	@$(MAKE) -C libs/design-tokens all
+
+# Install the generated Zed theme by link. Existing identical generated copies
+# are upgraded safely; customized themes are left untouched.
+install-design-tokens: generate-tokens
+	@$(PYTHON) scripts/setup_symlinks.py --themes $(SETUP_SYMLINKS_ARGS)
+
+sync-eventcalendar-theme:
+	@./plasmoids/org.kde.plasma.eventcalendarfork/sync-theme.sh
+
+check-eventcalendar-theme:
+	@./scripts/gen-design-tokens.sh --check
+	@./plasmoids/org.kde.plasma.eventcalendarfork/sync-theme.sh --check
+
+test-eventcalendar:
+	@node --test plasmoids/org.kde.plasma.eventcalendarfork/tests/*.test.js
+	@$(EVENTCALENDAR_PYTHON) -m unittest discover -s plasmoids/org.kde.plasma.eventcalendarfork/tests -p '*_test.py' -v
+
+test-eventcalendar-qml:
+	@QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.kde.plasma.eventcalendarfork/tests -o -,txt
 
 generate-repo-map:
 	@$(PYTHON) scripts/gen-repo-map.py
@@ -203,4 +229,4 @@ test-app-integration: test-ram-build-dirs test-ram-build-budget test-ram-build-r
 	test-ram-build-units test-ctest-selection test-clean-ram test-contract-revision \
 	test-git-tree-id test-desktop-contracts \
 	test-install-binary test-install-idempotency test-desktop-database test-app-update \
-	test-build-api test-version-stamp-prefix test-python-contracts
+	test-build-api test-version-stamp-prefix test-python-contracts check-eventcalendar-theme test-eventcalendar test-eventcalendar-qml

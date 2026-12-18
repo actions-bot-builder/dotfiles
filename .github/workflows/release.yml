@@ -23,12 +23,14 @@ on:
       - "scripts/collect_snapshot_artifacts.py"
       - "musicplayer/plasmoids/**"
       - "rclone-go/plasmoids/**"
+      - "plasmoids/**"
       - "tests/python/test_app_release_*.py"
       - "tests/python/test_setup_symlinks.py"
       - "tests/python/test_snapshot_artifacts.py"
       - "tests/python/test_apps_plasma_metadata.py"
       - "tests/python/test_mytoolbox_plasmoid_contract.py"
       - "tests/python/test_release_workflow.py"
+      - "tests/shell/**"
   pull_request:
     branches: [main]
     paths:
@@ -51,12 +53,14 @@ on:
       - "scripts/collect_snapshot_artifacts.py"
       - "musicplayer/plasmoids/**"
       - "rclone-go/plasmoids/**"
+      - "plasmoids/**"
       - "tests/python/test_app_release_*.py"
       - "tests/python/test_setup_symlinks.py"
       - "tests/python/test_snapshot_artifacts.py"
       - "tests/python/test_apps_plasma_metadata.py"
       - "tests/python/test_mytoolbox_plasmoid_contract.py"
       - "tests/python/test_release_workflow.py"
+      - "tests/shell/**"
   workflow_dispatch:
     inputs:
       full_validation:
@@ -73,11 +77,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - name: Install installer test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes libegl1
           python3 -m pip install --disable-pip-version-check PySide6 pytest pyyaml
+      - name: Install Event Calendar regression dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/eventcalendar-tests"
+          "$RUNNER_TEMP/eventcalendar-tests/bin/pip" install --disable-pip-version-check \
+            -r plasmoids/org.kde.plasma.eventcalendarfork/requirements-test.txt
       - name: Test installer and release contracts
         run: |
           python3 libs/common-qt/scripts/check_version.py
@@ -92,6 +103,10 @@ jobs:
             tests/python/test_app_release_plan.py \
             tests/python/test_app_release_status.py \
             tests/python/test_release_workflow.py
+      - name: Test design tokens and Event Calendar
+        run: |
+          make check-eventcalendar-theme
+          make test-eventcalendar EVENTCALENDAR_PYTHON="$RUNNER_TEMP/eventcalendar-tests/bin/python"
 
   plan:
     runs-on: ubuntu-latest
@@ -108,6 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - id: plan
         shell: bash
@@ -219,6 +235,7 @@ jobs:
         run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Ensure the release base commit is available
         env:
@@ -366,6 +383,7 @@ jobs:
         run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Ensure the release base commit is available
         env:
@@ -453,6 +471,9 @@ jobs:
           for component in $COMPONENTS; do
             python3 scripts/app_build.py test --app "$component" --cpu native
           done
+      - name: Test Event Calendar QML
+        if: matrix.name == 'cpp-libs'
+        run: make test-eventcalendar-qml
       - name: Show ccache statistics
         if: ${{ always() && matrix.uses_ccache == 'true' }}
         env:
@@ -487,12 +508,14 @@ jobs:
           include-hidden-files: true
 
   publish:
-    needs: [plan, build, checks]
+    needs: [plan, build, test, checks]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           !contains(github.event.head_commit.message, '[full-validation]') &&
           needs.plan.result == 'success' && needs.checks.result == 'success' &&
-          needs.build.result == 'success' }}
+          needs.build.result == 'success' &&
+          (needs.test.result == 'success' ||
+           (needs.test.result == 'skipped' && needs.plan.outputs.test_components == '[]')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -503,6 +526,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 1
       - uses: actions/download-artifact@v8
         with:
@@ -569,6 +593,14 @@ jobs:
               exit 0
             fi
           fi
+          assert_current_main() {
+            current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
+            if [[ -z "$current_main" || "$current_main" != "$GITHUB_SHA" ]]; then
+              echo "Refusing to publish stale build for $GITHUB_SHA; main is at ${current_main:-unavailable}" >&2
+              return 1
+            fi
+          }
+          assert_current_main
           if [[ "$tag_exists" == true ]]; then
             git fetch --no-tags origin "refs/tags/$tag"
             [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$GITHUB_SHA" ]] ||
@@ -588,6 +620,7 @@ jobs:
           fi
           gh release upload "$tag" release-assets/* --clobber
           verify_release_assets
+          assert_current_main
           gh release edit "$tag" --draft=false
           {
             echo "### $COMPONENT $version"
@@ -613,6 +646,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 1
       - name: Record the test result for this release
         env:

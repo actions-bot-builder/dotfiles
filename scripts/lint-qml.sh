@@ -29,21 +29,24 @@ if [ -d "$common_ui_dir" ] && [ ! -e "$apps_root/rclone-go/plasmoids/common-ui" 
     ln -sfn "../../libs/common-qt-qml/CommonUi" "$apps_root/rclone-go/plasmoids/common-ui"
 fi
 
-# Every in-tree plasmoid root is linted, so a new widget is covered without
-# editing this list. eventcalendar is vendored third-party code with its own
-# upstream lint state and 60 hard-coded colours; patching it here would be
-# overwritten on the next import. common-ui is the module symlink, already
-# covered by common_ui_dir.
+# In-tree application widgets and the maintained standalone Event Calendar
+# fork are linted with CommonUI's package-local token theme. common-ui is the
+# module symlink, already covered by common_ui_dir.
 lint_roots=("$common_ui_dir")
 for plasmoid_root in "$apps_root/musicplayer/plasmoids" "$apps_root/rclone-go/plasmoids"; do
     for plasmoid_dir in "$plasmoid_root"/*; do
         [ -d "$plasmoid_dir" ] || continue
-        case "$(basename "$plasmoid_dir")" in
-            common-ui|eventcalendar) continue ;;
-        esac
+        [ "$(basename "$plasmoid_dir")" = common-ui ] && continue
         lint_roots+=("$plasmoid_dir")
     done
 done
+if [ -d "$repo_root/plasmoids" ]; then
+    for plasmoid_dir in "$repo_root/plasmoids"/*; do
+        [ -d "$plasmoid_dir" ] || continue
+        [ "$(basename "$plasmoid_dir")" = common-ui ] && continue
+        lint_roots+=("$plasmoid_dir")
+    done
+fi
 
 mapfile -d '' qml_files < <(
     find "${lint_roots[@]}" -path '*/build*' -prune -o -name '*.qml' -print0 | sort -z

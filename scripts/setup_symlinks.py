@@ -10,6 +10,8 @@ This is the public app-tree replacement for the app-owned parts of the private
 * link metadata-only Plasma widgets into
   ``$XDG_DATA_HOME/plasma/plasmoids/<package>`` and repair each
   ``*/plasmoids/common-ui`` link to ``libs/common-qt-qml/CommonUi``;
+* link generated CommonUI KDE schemes and Zed theme into their XDG data/config
+  directories without changing which desktop theme is active;
 * migrate legacy Musicplayer widget IDs in Plasma's applet config;
 * remove dead symlinks in the managed runtime directories that pointed into
   this checkout.
@@ -18,7 +20,9 @@ Guards:
 
 * installation is planned before anything is changed, so a conflict leaves all
   managed links untouched;
-* existing regular files and directories are never overwritten or deleted;
+* existing custom regular files and directories are never overwritten or
+  deleted; the generated Zed theme may replace a regular file only when its
+  contents already match the generated theme exactly;
 * symlinks pointing outside this checkout are treated as conflicts unless
   ``--replace-foreign-links`` is passed;
 * an already-correct link is left alone, preserving its timestamp and inode;
@@ -54,7 +58,7 @@ APPS_ROOT = next(
     ),
     SCRIPT_ROOT.parent,
 )
-ALL_KINDS = ("plasmoids", "launchers", "services")
+ALL_KINDS = ("plasmoids", "launchers", "services", "themes")
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 LEGACY_MUSICPLAYER_PLUGIN_RE = re.compile(
     rb"^plugin=[^\r\n]*\.musicplayer-(control|taskbar)[ \t]*$", re.MULTILINE
@@ -79,6 +83,7 @@ class LinkSpec:
     source: Path
     destination: Path
     relative_target: bool = False
+    replace_identical_file: bool = False
 
 
 @dataclass(frozen=True)
@@ -361,6 +366,40 @@ def build_link_specs(
                 ),
             )
 
+    if "themes" in kinds:
+        generated = apps_root / "libs" / "design-tokens" / "generated"
+        theme_files = (
+            (
+                generated / "kde" / "color-schemes" / "CommonUiKanagawaWave.colors",
+                data_home / "color-schemes" / "CommonUiKanagawaWave.colors",
+            ),
+            (
+                generated / "kde" / "plasma" / "desktoptheme" / "CommonUiKanagawaWave",
+                data_home / "plasma" / "desktoptheme" / "CommonUiKanagawaWave",
+            ),
+            (
+                generated / "kde" / "konsole" / "CommonUiKanagawaWave.colorscheme",
+                data_home / "konsole" / "CommonUiKanagawaWave.colorscheme",
+            ),
+        )
+        for source, destination in theme_files:
+            if source.exists():
+                _add_spec(
+                    specs,
+                    LinkSpec(kind="design-theme", source=source, destination=destination),
+                )
+        zed_theme = generated / "zed" / "commonui-kanagawa-wave.json"
+        if zed_theme.is_file():
+            _add_spec(
+                specs,
+                LinkSpec(
+                    kind="zed-theme",
+                    source=zed_theme,
+                    destination=config_home / "zed" / "themes" / zed_theme.name,
+                    replace_identical_file=True,
+                ),
+            )
+
     return list(specs.values())
 
 
@@ -371,12 +410,23 @@ def _expected_target(spec: LinkSpec) -> str:
     return source
 
 
-def _atomic_symlink(target: str, destination: Path) -> None:
+def _atomic_symlink(
+    target: str,
+    destination: Path,
+    *,
+    identical_file_source: Path | None = None,
+) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if os.path.lexists(destination) and not destination.is_symlink():
-        raise SetupSymlinkError(
-            f"refusing to overwrite existing non-symlink at {destination}"
+        identical = (
+            identical_file_source is not None
+            and destination.is_file()
+            and destination.read_bytes() == identical_file_source.read_bytes()
         )
+        if not identical:
+            raise SetupSymlinkError(
+                f"refusing to overwrite existing non-symlink at {destination}"
+            )
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{destination.name}.", dir=destination.parent
     )
@@ -386,9 +436,15 @@ def _atomic_symlink(target: str, destination: Path) -> None:
     try:
         os.symlink(target, temporary)
         if os.path.lexists(destination) and not destination.is_symlink():
-            raise SetupSymlinkError(
-                f"refusing to overwrite existing non-symlink at {destination}"
+            identical = (
+                identical_file_source is not None
+                and destination.is_file()
+                and destination.read_bytes() == identical_file_source.read_bytes()
             )
+            if not identical:
+                raise SetupSymlinkError(
+                    f"refusing to overwrite existing non-symlink at {destination}"
+                )
         os.replace(temporary, destination)
     except BaseException:
         temporary.unlink(missing_ok=True)
@@ -442,7 +498,16 @@ def apply_link_specs(
                 )
         elif os.path.lexists(destination):
             kind = "directory" if destination.is_dir() else "regular file"
-            conflicts.append(f"existing {kind} at {destination}; refusing to overwrite")
+            identical = False
+            if spec.replace_identical_file and destination.is_file() and not destination.is_symlink():
+                try:
+                    identical = destination.read_bytes() == source.read_bytes()
+                except OSError:
+                    identical = False
+            if identical:
+                plans.append((spec, "relink-identical", expected))
+            else:
+                conflicts.append(f"existing {kind} at {destination}; refusing to overwrite")
         else:
             plans.append((spec, "link", expected))
 
@@ -456,10 +521,20 @@ def apply_link_specs(
         if action == "unchanged":
             status = "unchanged"
         elif dry_run:
-            status = "would-link" if action == "link" else "would-relink"
+            status = {
+                "link": "would-link",
+                "relink": "would-relink",
+                "relink-identical": "would-relink-identical-copy",
+            }[action]
         else:
-            _atomic_symlink(target, spec.destination)
-            status = "linked" if action == "link" else "relinked"
+            _atomic_symlink(
+                target,
+                spec.destination,
+                identical_file_source=spec.source if action == "relink-identical" else None,
+            )
+            status = "linked" if action == "link" else (
+                "relinked-identical-copy" if action == "relink-identical" else "relinked"
+            )
         outcomes.append(LinkOutcome(spec.kind, spec.source, spec.destination, status))
     return outcomes
 
@@ -538,6 +613,15 @@ def retire_stale_links(
         )
     if "services" in kinds:
         directories.append(Path(config_home) / "systemd" / "user")
+    if "themes" in kinds:
+        directories.extend(
+            (
+                Path(data_home) / "color-schemes",
+                Path(data_home) / "plasma" / "desktoptheme",
+                Path(data_home) / "konsole",
+                Path(config_home) / "zed" / "themes",
+            )
+        )
 
     outcomes: list[LinkOutcome] = []
     for directory in directories:
@@ -736,6 +820,8 @@ def _summary_line(outcome: LinkOutcome) -> str:
         "relinked": "relinked",
         "would-link": "would link",
         "would-relink": "would relink",
+        "relinked-identical-copy": "linked generated copy",
+        "would-relink-identical-copy": "would link identical generated copy",
         "removed": "removed stale",
         "would-remove": "would remove stale",
         "migrated": "migrated ids",
@@ -749,7 +835,7 @@ def _summary_line(outcome: LinkOutcome) -> str:
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Install app-owned launcher, service and Plasma widget symlinks"
+        description="Install app-owned runtime links, Plasma widgets, and generated themes"
     )
     parser.add_argument(
         "--apps-root",
@@ -775,6 +861,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--services",
         action="store_true",
         help="only install systemd user units",
+    )
+    parser.add_argument(
+        "--themes",
+        action="store_true",
+        help="only install generated CommonUI KDE and Zed themes",
     )
     parser.add_argument(
         "--run-package-installers",
@@ -804,6 +895,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         kinds.append("launchers")
     if args.services:
         kinds.append("services")
+    if args.themes:
+        kinds.append("themes")
     dry_run = bool(args.dry_run or args.check)
     try:
         report = setup_symlinks_for_roots(

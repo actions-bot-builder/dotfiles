@@ -246,14 +246,14 @@ test_install_recipes_never_restart_units_unconditionally() {
 	# restarts this suite exists to prevent. Only the shared helper may name the
 	# verb, and every unit install has to reconcile through it.
 	local offenders
-	offenders="$(grep -rn --include=Makefile --include='*.mk' -- \
-		'systemctl --user restart' "$APPS_ROOT" \
-		| grep -vF "$APPS_ROOT/make/ram-build.mk" || true)"
+	offenders="$(git -C "$APPS_ROOT" grep -n -e 'systemctl --user restart' -- \
+		Makefile ':(glob)**/Makefile' ':(glob)**/*.mk' 2>/dev/null \
+		| grep -vF 'make/ram-build.mk:' || true)"
 	assert_equals "" "$offenders" || return 1
 
 	local reconciled
-	reconciled="$(grep -rl --include=Makefile 'reconcile_user_unit' "$APPS_ROOT" \
-		| wc -l | tr -d ' ')"
+	reconciled="$(git -C "$APPS_ROOT" grep -l -e 'reconcile_user_unit' -- \
+		Makefile ':(glob)**/Makefile' 2>/dev/null | wc -l | tr -d ' ')"
 	[ "$reconciled" -ge 3 ] || {
 		printf '  ✗ expected at least 3 reconciled units, found %s\n' "$reconciled" >&2
 		return 1

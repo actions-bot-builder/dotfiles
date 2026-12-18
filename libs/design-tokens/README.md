@@ -41,16 +41,27 @@ desktop artifacts from the same semantic colors:
 - `konsole/CommonUiKanagawaWave.colorscheme`: the Konsole scheme.
 
 They live in the repository rather than in `external configuration checkout` so
-`gen-design-tokens.sh --check` verifies them in CI. `setup-symlinks.sh` links
-them into `~/.local/share/` and activates them; the widget style and window
-decoration stay stock Breeze.
+`gen-design-tokens.sh --check` verifies them in CI. `make install-design-tokens`
+regenerates the outputs and links them into the corresponding `XDG_DATA_HOME`
+directories. It does not
+change the active Plasma color scheme, desktop theme, widget style, or window
+decoration; choose the generated theme in Plasma System Settings when you want
+to activate it.
 
 ## Zed theme
 
 `--zed-out` defaults to `generated/zed/commonui-kanagawa-wave.json`. It is
-generated and checked with the other app-owned outputs, so an apps-only clone
-does not need a external configuration checkout checkout. The private root Makefile mirrors that
-file into its private Zed configuration for local installs.
+generated and checked with the other outputs. Run `make install-design-tokens`
+to link it into `~/.config/zed/themes/commonui-kanagawa-wave.json`; the setup
+command refuses to replace a different custom file and upgrades an identical
+generated copy to a symlink.
+
+For standalone Plasma widgets that need to survive `kpackagetool` copying the
+package, keep a package-local copy of the `CommonUi` QML files and synchronize
+it from `libs/common-qt-qml/CommonUi`. The Event Calendar fork uses
+`plasmoids/org.kde.plasma.eventcalendarfork/sync-theme.sh`; the
+`make check-eventcalendar-theme` target verifies that its generated `Tokens.qml`
+and shared QML components have not drifted.
 
 ## Chrome theme
 

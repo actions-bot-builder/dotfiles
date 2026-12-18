@@ -73,6 +73,23 @@ def create_bundle_root(tmp_path: Path, component: str, package_id: str) -> Path:
     return root
 
 
+def create_theme_outputs(apps: Path) -> dict[str, Path]:
+    generated = apps / "libs" / "design-tokens" / "generated"
+    color_scheme = generated / "kde" / "color-schemes" / "CommonUiKanagawaWave.colors"
+    color_scheme.parent.mkdir(parents=True)
+    color_scheme.write_text("[Colors:Window]\nBackgroundNormal=1,2,3\n", encoding="utf-8")
+    desktop_theme = generated / "kde" / "plasma" / "desktoptheme" / "CommonUiKanagawaWave"
+    desktop_theme.mkdir(parents=True)
+    (desktop_theme / "metadata.json").write_text("{}\n", encoding="utf-8")
+    konsole = generated / "kde" / "konsole" / "CommonUiKanagawaWave.colorscheme"
+    konsole.parent.mkdir(parents=True)
+    konsole.write_text("[General]\nDescription=CommonUI\n", encoding="utf-8")
+    zed = generated / "zed" / "commonui-kanagawa-wave.json"
+    zed.parent.mkdir(parents=True)
+    zed.write_text('{"name":"CommonUI Kanagawa Wave"}\n', encoding="utf-8")
+    return {"color": color_scheme, "desktop": desktop_theme, "konsole": konsole, "zed": zed}
+
+
 def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     data = tmp_path / "data"
@@ -423,7 +440,59 @@ def test_make_install_plasmoids_target_uses_guarded_setup(tmp_path: Path) -> Non
         ("org.commonui.musicplayer-control", "musicplayer/plasmoids/org.commonui.musicplayer-control"),
         ("org.commonui.musicplayer-taskbar", "musicplayer/plasmoids/org.commonui.musicplayer-taskbar"),
         ("com.user.mytoolbox-widget", "rclone-go/plasmoids/com.user.mytoolbox-widget"),
+        (
+            "org.kde.plasma.eventcalendarfork",
+            "plasmoids/org.kde.plasma.eventcalendarfork",
+        ),
     ):
         link = data / "plasma" / "plasmoids" / name
         assert link.is_symlink(), result.stdout
         assert os.readlink(link) == str(APP_ROOT / relative)
+
+
+def test_generated_kde_and_zed_themes_link_into_xdg_locations(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    outputs = create_theme_outputs(apps)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    existing_zed_copy = config / "zed" / "themes" / outputs["zed"].name
+    existing_zed_copy.parent.mkdir(parents=True)
+    existing_zed_copy.write_bytes(outputs["zed"].read_bytes())
+
+    report = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, kinds=("themes",)
+    )
+
+    expected = (
+        (outputs["color"], data / "color-schemes" / outputs["color"].name),
+        (
+            outputs["desktop"],
+            data / "plasma" / "desktoptheme" / "CommonUiKanagawaWave",
+        ),
+        (outputs["konsole"], data / "konsole" / outputs["konsole"].name),
+        (outputs["zed"], existing_zed_copy),
+    )
+    for source, destination in expected:
+        assert destination.is_symlink()
+        assert destination.resolve() == source.resolve()
+    assert any(outcome.status == "relinked-identical-copy" for outcome in report.outcomes)
+
+    second = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, kinds=("themes",)
+    )
+    assert all(outcome.status == "unchanged" for outcome in second.outcomes)
+
+
+def test_different_zed_theme_prevents_all_generated_theme_links(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    create_theme_outputs(apps)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    custom = config / "zed" / "themes" / "commonui-kanagawa-wave.json"
+    custom.parent.mkdir(parents=True)
+    custom.write_text('{"name":"my custom theme"}\n', encoding="utf-8")
+
+    with pytest.raises(setup.SetupSymlinkError, match="refusing to change runtime links"):
+        setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("themes",))
+    assert custom.read_text(encoding="utf-8") == '{"name":"my custom theme"}\n'
+    assert not (data / "color-schemes" / "CommonUiKanagawaWave.colors").exists()

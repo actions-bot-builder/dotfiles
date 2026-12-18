@@ -274,10 +274,12 @@ test_app_makefiles_use_the_guard() {
 	# A new app that copies its binary with a bare `install` would reintroduce the
 	# writes the guard exists to avoid, so the recipes are pinned too.
 	local offenders guarded
-	offenders="$(grep -rn --include=Makefile 'install -Dm755 \$(APP)' "$APPS_ROOT" || true)"
+	offenders="$(git -C "$APPS_ROOT" grep -nF -e 'install -Dm755 $(APP)' -- \
+		Makefile ':(glob)**/Makefile' 2>/dev/null || true)"
 	assert_equals "" "$offenders" || return 1
 
-	guarded="$(grep -rl --include=Makefile 'call install_binary' "$APPS_ROOT" | wc -l)"
+	guarded="$(git -C "$APPS_ROOT" grep -lF -e 'call install_binary' -- \
+		Makefile ':(glob)**/Makefile' 2>/dev/null | wc -l)"
 	[ "$guarded" -ge 12 ] || {
 		printf 'expected at least 12 guarded installs, found %s\n' "$guarded" >&2
 		return 1
