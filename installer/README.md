@@ -164,4 +164,5 @@ existing symlinks for managed widget IDs while refusing to overwrite regular
 files or directories. Widget package contents are fingerprinted, so replacing
 files behind an unchanged system package symlink is reported as an update and
 restarts Plasma Shell. Install `commonui-sdk` first: these widgets also use its
-`Watchers.Native` QML plugin, which is not part of an app's plasmoid bundle.
+`Watchers.Native` service plugin and lightweight `CommonUi.ThemeBridge` plugin,
+which are not part of an app's plasmoid bundle.

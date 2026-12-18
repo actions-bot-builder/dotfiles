@@ -101,6 +101,12 @@ TestCase {
         signalName: "trackedRequestsWaitFinished"
     }
 
+    function test_installedThemeBridgeLoadsThroughCommonUi() {
+        verify(Theme.runtimeColors !== undefined)
+        verify(Theme.runtimeMetrics !== undefined)
+        verify(typeof Theme.scoreColor === "function")
+    }
+
     function test_installedHighlighterAndColorHistoryTypesLoad() {
         compare(editor.activeSyntaxLanguage, "C++")
         verify(editor.nativeHighlighter.textDocument !== null)

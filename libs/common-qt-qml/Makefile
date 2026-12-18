@@ -10,6 +10,7 @@ NATIVE_BUILD_DIR ?= /tmp/commonui-watchers-native-$(shell id -u)
 NATIVE_BUILD_TESTING ?= ON
 QML_NATIVE_IMPORT_DIR := $(NATIVE_BUILD_DIR)
 QML_NATIVE_INSTALL_PREFIX ?= $(HOME)/.local
+QML_TEST_CONFIG_HOME := $(NATIVE_BUILD_DIR)/test-config
 
 # Reuse the repository's memory-aware job calculation. Direct invocations
 # inherit its safe default too, and never let CMake fall back to every core.
@@ -35,9 +36,9 @@ install-native: build-native
 
 test: build-native snapshot snapshot-items test-native-install
 	@echo "=== Testing the CommonUi QML module ==="
-	@QT_QPA_PLATFORM=offscreen $(QMLTESTRUNNER) -import "$(MODULE_DIR)" \
+	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" QT_QPA_PLATFORM=offscreen $(QMLTESTRUNNER) -import "$(MODULE_DIR)" \
 		-import "$(QML_NATIVE_IMPORT_DIR)" -input "$(MODULE_DIR)/tests" -o -,txt
-	@ctest --test-dir "$(NATIVE_BUILD_DIR)" --output-on-failure
+	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" ctest --test-dir "$(NATIVE_BUILD_DIR)" --output-on-failure
 
 # The CommonQt-header-to-CommonUi matrix the API audit is checked against
 # (docs/common-qt-qml-parity-matrix.md under the app root).
@@ -48,21 +49,21 @@ check-parity-matrix:
 	$(PYTHON) "$(MODULE_DIR)/scripts/gen_parity_matrix.py" --check
 
 test-native-install: build-native
-	@bash "$(MODULE_DIR)/tests/native_install_smoke.sh" "$(MODULE_DIR)" "$(NATIVE_BUILD_DIR)" "$(QMLTESTRUNNER)"
+	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" bash "$(MODULE_DIR)/tests/native_install_smoke.sh" "$(MODULE_DIR)" "$(NATIVE_BUILD_DIR)" "$(QMLTESTRUNNER)"
 
 # The QML render against its committed baseline, plus the palette probe that
 # ties it to the C++ QProxyStyle reference images.
 snapshot: build-native
 	@echo "=== QML snapshot parity ==="
-	@COMMON_UI_NATIVE_IMPORT_PATH="$(QML_NATIVE_IMPORT_DIR)" $(PYTHON) "$(MODULE_DIR)/tests/snapshot_test.py"
+	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" COMMON_UI_NATIVE_IMPORT_PATH="$(QML_NATIVE_IMPORT_DIR)" $(PYTHON) "$(MODULE_DIR)/tests/snapshot_test.py"
 
 # One control per canvas against the C++ style's own render of that control, so
 # each painter is measured on its own instead of inside a whole tab.
 snapshot-items: build-native
 	@echo "=== QML per-item parity ==="
-	@COMMON_UI_NATIVE_IMPORT_PATH="$(QML_NATIVE_IMPORT_DIR)" $(PYTHON) "$(MODULE_DIR)/tests/item_snapshot_test.py"
+	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" COMMON_UI_NATIVE_IMPORT_PATH="$(QML_NATIVE_IMPORT_DIR)" $(PYTHON) "$(MODULE_DIR)/tests/item_snapshot_test.py"
 
 # Only after reviewing the render: this rewrites the baseline image.
 snapshot-update: build-native
-	@COMMON_UI_NATIVE_IMPORT_PATH="$(QML_NATIVE_IMPORT_DIR)" $(PYTHON) \
+	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" COMMON_UI_NATIVE_IMPORT_PATH="$(QML_NATIVE_IMPORT_DIR)" $(PYTHON) \
 		"$(MODULE_DIR)/tests/snapshot_test.py" --update $(FIXTURE)

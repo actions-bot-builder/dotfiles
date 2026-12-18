@@ -16,17 +16,7 @@ Rectangle {
     readonly property color fillColor: {
         // `ScoreBadge` is a QLabel: an unrated badge (score 0) stays on the
         // elevated surface instead of claiming a band.
-        if (!(root.score > 0))
-            return Theme.elevated
-        if (root.score < Tokens.badgeScoreThresholdMid)
-            return Theme.danger
-        if (root.score < Tokens.badgeScoreThresholdHigh)
-            return Theme.orange
-        if (root.score < Tokens.badgeScoreThresholdExcellent)
-            return Theme.scoreHigh
-        if (root.score < Tokens.badgeScoreThresholdExceptional)
-            return Theme.scoreExcellent
-        return Theme.scoreExceptional
+        return Theme.scoreColor(root.score)
     }
 
     // The 9+ band is the only one with a configured ink; below it the theme

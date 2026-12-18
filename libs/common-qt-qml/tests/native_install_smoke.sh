@@ -17,6 +17,12 @@ if [[ -z "$plugin_dir" ]]; then
     exit 1
 fi
 import_root="${plugin_dir%/Watchers/Native}"
+theme_bridge_qmldir="$(find "$install_prefix" -type f \
+    -path '*/CommonUi/ThemeBridge/qmldir' -print -quit)"
+if [[ -z "$theme_bridge_qmldir" ]]; then
+    echo "error: installed CommonUi.ThemeBridge module was not found under $install_prefix" >&2
+    exit 1
+fi
 
 QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" \
     -import "$module_dir" \

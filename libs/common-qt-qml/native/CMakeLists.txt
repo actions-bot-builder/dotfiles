@@ -178,6 +178,31 @@ install(TARGETS watchersnativeplugin
 install(FILES qmldir watchersnativeplugin.qmltypes
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/Watchers/Native")
 
+# Keep the theme bridge separate from Watchers.Native. Theme.qml is used by
+# lightweight controls and plasmoids that should not acquire the media and
+# syntax-highlighting dependencies of the full native service plugin.
+add_library(commonui_theme_bridge MODULE
+    theme_bridge_plugin.cpp
+    NativeTheme.cpp
+    NativeTheme.h
+)
+target_link_libraries(commonui_theme_bridge PRIVATE Qt6::Core Qt6::Gui Qt6::Qml)
+target_compile_features(commonui_theme_bridge PRIVATE cxx_std_20)
+target_compile_options(commonui_theme_bridge PRIVATE -Wall -Wextra -Wpedantic)
+set(THEME_BRIDGE_DIR "${CMAKE_BINARY_DIR}/CommonUi/ThemeBridge")
+set_target_properties(commonui_theme_bridge PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${THEME_BRIDGE_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${THEME_BRIDGE_DIR}"
+)
+file(MAKE_DIRECTORY "${THEME_BRIDGE_DIR}")
+configure_file(theme_bridge_qmldir "${THEME_BRIDGE_DIR}/qmldir" COPYONLY)
+install(TARGETS commonui_theme_bridge
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/CommonUi/ThemeBridge"
+    RUNTIME DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/CommonUi/ThemeBridge")
+install(FILES theme_bridge_qmldir
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/CommonUi/ThemeBridge"
+    RENAME qmldir)
+
 include(CTest)
 if(BUILD_TESTING OR COMMONUI_QML_BUILD_SNAPSHOT_RENDERER)
     add_executable(commonui_qml_snapshot_renderer
@@ -192,6 +217,20 @@ endif()
 
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(commonui_native_theme_test
+        tests/tst_native_theme.cpp
+        NativeTheme.cpp
+        NativeTheme.h
+    )
+    target_include_directories(commonui_native_theme_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(commonui_native_theme_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+    target_compile_features(commonui_native_theme_test PRIVATE cxx_std_20)
+    target_compile_options(commonui_native_theme_test PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME commonui_native_theme_test COMMAND commonui_native_theme_test)
+    set_tests_properties(commonui_native_theme_test PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     add_executable(watchers_native_test
         tests/tst_watcherdata.cpp
         WatcherData.cpp

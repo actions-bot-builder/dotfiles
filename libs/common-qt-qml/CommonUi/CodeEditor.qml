@@ -134,7 +134,7 @@ Flickable {
         height: Math.max(contentHeight, control.height - 2 * Theme.smallPadding)
 
         font.family: Theme.monoFontFamily
-        font.pixelSize: Theme.fontSize
+        font.pixelSize: Theme.codeFontSize
         color: control.enabled ? Theme.text : Theme.dimText
         selectionColor: control.findSelectionPaletteActive
                         ? control.findSelectionColor : control.selectionColor

@@ -4,7 +4,8 @@ This package builds the shared Python and QML UI stack against the Qt, PySide6,
 and Shiboken versions installed on the target machine. It installs:
 
 - the `commonui` Python module, Shiboken widgets, and `qcommonuistyle` plugin;
-- the `CommonUi` QML module and its `Watchers.Native` Qt plugin;
+- the `CommonUi` QML module, its lightweight `CommonUi.ThemeBridge` plugin,
+  and the `Watchers.Native` Qt plugin;
 - the Python Style Debugger as `style-debugger-py`, with a desktop entry.
 
 The C++ app releases continue to link CommonQt statically in each app build.
@@ -48,9 +49,10 @@ Panel {
 }
 ```
 
-`CommonUi` is installed in Qt's system QML import tree. Its native bridge is
-installed as `Watchers.Native` in the same tree. `qt6-webengine` is an optional
-dependency for `CommonUi.FilePreviewPane`'s `QtQuick.Pdf` support.
+`CommonUi` and its theme bridge are installed in Qt's system QML import tree.
+The service bridge is installed as `Watchers.Native` in the same tree.
+`qt6-webengine` is an optional dependency for `CommonUi.FilePreviewPane`'s
+`QtQuick.Pdf` support.
 
 ## Updating the package source version
 

@@ -34,7 +34,8 @@ Item {
     /// Array of objects or a CommonUi.EntityListModel; each column reads
     /// `row[column.role]`. Model-backed rows preserve dynamic role updates.
     property var rows: []
-    property int rowHeight: Theme.controlHeight + 2
+    property int rowHeight: Theme.tableRowHeight > 0
+                            ? Theme.tableRowHeight : Theme.controlHeight + 2
     property int currentIndex: -1
     property int sortColumn: -1
     property int sortOrder: Qt.AscendingOrder

@@ -114,6 +114,12 @@ def theme_colors() -> dict[str, str]:
     ):
         if token_name in token_map:
             colors[name] = token_map[token_name]
+    for name, token_name in re.findall(
+        r'readonly property color (\w+):\s*configuredColor\("[^"]+",\s*Tokens\.(\w+)\)',
+        theme_source,
+    ):
+        if token_name in token_map:
+            colors[name] = token_map[token_name]
     return colors
 
 

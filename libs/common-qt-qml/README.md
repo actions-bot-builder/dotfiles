@@ -67,7 +67,7 @@ Control heights come from the theme font's line height plus the stylesheet's
 
 | Type | C++ counterpart / role |
 |---|---|
-| `Theme` (singleton) | `Palette`, `ColorRole`, `Spacing`, the `@token` scale |
+| `Theme` (singleton) | `Palette`, `ColorRole`, `Spacing`, the `@token` scale, and live `theme.json` overrides |
 | `ColorUtils`, `ImageUtils`, `ModelUtils` | colour parsing/contrast, image crop and fit geometry, and query/selection helpers for QML row arrays |
 The header-by-header mapping, including the C++-only headers and why, is in the
 app-root `docs/common-qt-qml-parity-matrix.md`. From the app root, regenerate it
@@ -387,10 +387,10 @@ These are the parts a QML app cannot reuse as-is. Review them against a real
 port rather than treating them as permanent.
 
 - **`QProxyStyle` painting.** It only paints `QWidget`s, so it cannot style a
-  Qt Quick scene. The QML side reimplements the look in this module from the
-  same `theme.h` values; the two agree because the tokens agree, not because
-  they share paint code. `Theme.qml` is a copy, so a change to `theme.h` must be
-  mirrored by hand.
+  Qt Quick scene. The QML side paints its controls separately, while `Theme`
+  reads the generated design-token defaults and the same live `theme.json`
+  color and metric overrides as the Widgets style. The paint code remains
+  separate because it targets a different scene graph.
 - **`libs/common-qt` C++ components** are `QWidget`s and cannot be embedded in
   Qt Quick. Their visual counterparts are separate QML implementations listed
   above; host-specific behavior still needs a QML or native/Rust bridge.
