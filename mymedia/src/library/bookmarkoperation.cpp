@@ -120,9 +120,10 @@ bool Operation::isValid(QString *error, bool allowMissingProfile,
 }
 
 QJsonObject Operation::toJson() const {
-  QJsonObject json{{QStringLiteral("operation_id"), operationId},
-                   {QStringLiteral("profile_id"), profileId},
-                   {QStringLiteral("action"), actionName(action)}};
+  QJsonObject json = futureFields;
+  json.insert(QStringLiteral("operation_id"), operationId);
+  json.insert(QStringLiteral("profile_id"), profileId);
+  json.insert(QStringLiteral("action"), actionName(action));
   if (!bookmarkId.isEmpty())
     json.insert(QStringLiteral("bookmark_id"), bookmarkId);
   if (!parentId.isEmpty())
@@ -139,7 +140,8 @@ QJsonObject Operation::toJson() const {
 
 std::optional<Operation> Operation::fromJson(const QJsonObject &json, QString *error,
                                              bool allowMissingProfile,
-                                             bool allowLegacyPayload) {
+                                             bool allowLegacyPayload,
+                                             bool preserveFutureFields) {
   const auto fail = [error](const QString &message) -> std::optional<Operation> {
     if (error)
       *error = message;
@@ -152,9 +154,12 @@ std::optional<Operation> Operation::fromJson(const QJsonObject &json, QString *e
       QStringLiteral("operation_id"), QStringLiteral("profile_id"), QStringLiteral("action"),
       QStringLiteral("bookmark_id"), QStringLiteral("parent_id"), QStringLiteral("url"),
       QStringLiteral("title"), QStringLiteral("expected_date_added_ms")};
+  QJsonObject futureFields;
   for (auto it = json.cbegin(); it != json.cend(); ++it) {
-    if (!allowedFields.contains(it.key()))
+    if (!allowedFields.contains(it.key()) && !preserveFutureFields)
       return fail(QStringLiteral("Unknown bookmark operation field '%1'.").arg(it.key()));
+    if (!allowedFields.contains(it.key()))
+      futureFields.insert(it.key(), it.value());
   }
 
   for (const QString &field : {QStringLiteral("operation_id"), QStringLiteral("profile_id"),
@@ -169,6 +174,7 @@ std::optional<Operation> Operation::fromJson(const QJsonObject &json, QString *e
   bool profileIdPresent = false;
   bool actionPresent = false;
   Operation operation;
+  operation.futureFields = futureFields;
   operation.operationId = stringField(json, QStringLiteral("operation_id"), &operationIdPresent);
   operation.profileId = stringField(json, QStringLiteral("profile_id"), &profileIdPresent);
   const QString action = stringField(json, QStringLiteral("action"), &actionPresent);

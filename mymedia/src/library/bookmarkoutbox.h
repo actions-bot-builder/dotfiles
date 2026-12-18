@@ -3,6 +3,7 @@
 #include "library/bookmarkoperation.h"
 
 #include <QList>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
@@ -22,6 +23,8 @@ public:
     quint64 resultSnapshotRevision = 0;
     bool snapshotReconciled = false;
     std::optional<CommonUi::BookmarkItem> resultBookmark;
+    QJsonObject futureFields;
+    QJsonObject resultBookmarkFutureFields;
   };
 
   BookmarkOutbox();

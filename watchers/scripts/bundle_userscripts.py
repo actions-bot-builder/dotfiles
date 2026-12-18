@@ -22,6 +22,9 @@ def main() -> None:
     args = parser.parse_args()
 
     files = sorted(path for path in args.source.glob("*.user.js") if path.is_file())
+    symlinks = [path for path in files if path.is_symlink()]
+    if symlinks:
+        raise ValueError("userscript bundle sources must not be symlinks: " + ", ".join(map(str, symlinks)))
     names = {path.name for path in files}
     if names != EXPECTED:
         missing = ", ".join(sorted(EXPECTED - names))
@@ -31,7 +34,10 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(args.output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path in files:
-            archive.write(path, path.name)
+            info = zipfile.ZipInfo(path.name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = (0o644 & 0xFFFF) << 16
+            archive.writestr(info, path.read_bytes())
     print(args.output)
 
 

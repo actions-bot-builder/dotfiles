@@ -14,8 +14,12 @@ VERSION_RE = re.compile(r"^v0\.0\.(0|[1-9][0-9]*)$")
 COMPONENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 RESULTS = {"pending", "success", "failure", "skipped"}
-MARKER_RE = re.compile(r"(?m)^<!-- commonui-ci-tests:.*?-->\s*$")
-SUMMARY_RE = re.compile(r"(?m)^CI tests:.*(?:\n|$)")
+MARKER_RE = re.compile(r"(?m)^<!-- commonui-ci-tests: [^\r\n]* -->[ \t]*\r?\n?")
+SUMMARY_RE = re.compile(
+    r"(?m)^CI tests: \*\*(?:running|passed|failed|skipped)\*\* — "
+    r"\[open test run\]\(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    r"/actions/runs/[0-9]+\)\.[ \t]*\r?\n?"
+)
 
 
 def validate_run_url(repo: str, url: str) -> None:

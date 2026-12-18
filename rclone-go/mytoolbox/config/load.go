@@ -18,6 +18,7 @@ import (
 
 // yamlConfig is the top-level YAML parsing type.
 type yamlConfig struct {
+	DataRevision        yaml.Node                 `yaml:"data_revision"`
 	Version             uint32                    `yaml:"version"`
 	App                 AppSettings               `yaml:"app"`
 	Icons               map[string]string         `yaml:"icons"`
@@ -30,6 +31,22 @@ type yamlConfig struct {
 	Updates             yamlUpdatesConfig         `yaml:"updates"`
 	GlobalNotifications GlobalNotificationsConfig `yaml:"global_notifications"`
 	QuickActions        []QuickAction             `yaml:"quick_actions"`
+}
+
+const currentConfigDataRevision uint64 = 1
+
+func yamlDataRevision(node yaml.Node) uint64 {
+	if node.Kind == 0 {
+		return 0
+	}
+	if node.Kind != yaml.ScalarNode || node.Tag != "!!int" {
+		return ^uint64(0)
+	}
+	revision, err := strconv.ParseUint(node.Value, 10, 64)
+	if err != nil {
+		return ^uint64(0)
+	}
+	return revision
 }
 
 type yamlUpdatesConfig struct {
@@ -126,11 +143,10 @@ func (c *yamlTwitchChannel) UnmarshalYAML(value *yaml.Node) error {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(options.Content); i += 2 {
 			key := options.Content[i].Value
-			if key != "notify" {
-				return fmt.Errorf("twitch channel %q has unknown option %q", name, key)
-			}
-			if err := options.Content[i+1].Decode(&c.Notify); err != nil {
-				return fmt.Errorf("twitch channel %q notify: %w", name, err)
+			if key == "notify" {
+				if err := options.Content[i+1].Decode(&c.Notify); err != nil {
+					return fmt.Errorf("twitch channel %q notify: %w", name, err)
+				}
 			}
 		}
 	default:
@@ -335,9 +351,12 @@ func Load(path string) (*AppConfig, error) {
 		DotfilesWatcher: cfg.DotfilesWatcher,
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	decoder.KnownFields(true)
 	if err := decoder.Decode(&parsed); err != nil {
 		return nil, fmt.Errorf("failed to parse config.yaml: %w", err)
+	}
+	if revision := yamlDataRevision(parsed.DataRevision); revision > currentConfigDataRevision {
+		slog.Warn("configuration has a newer data revision; loading supported fields only",
+			"data_revision", revision)
 	}
 	for index, remote := range parsed.RcloneWatcher.Remotes {
 		if remote.FileHistory.Enabled && remote.FileHistory.Retention.Set && remote.FileHistory.Retention.Duration <= 0 {

@@ -29,9 +29,15 @@ def install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="mymedia"):
     gh = bin_dir / "gh"
     gh.write_text(
         f"#!{sys.executable}\n"
-        "import os, shutil, sys\n"
+        "import hashlib, json, os, shutil, sys\n"
         "from pathlib import Path\n"
         "args = sys.argv[1:]\n"
+        "if args[:1] == ['api']:\n"
+        "    tag = args[-1].rsplit('/', 1)[-1]\n"
+        "    source = Path(os.environ['GH_RELEASE_ASSETS']) / tag\n"
+        "    assets = [{'name': path.name, 'digest': 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()} for path in sorted(source.iterdir()) if path.is_file()]\n"
+        "    print(json.dumps({'assets': assets}))\n"
+        "    raise SystemExit(0)\n"
         "tag = args[2]\n"
         "options = {args[i]: args[i + 1] for i in range(3, len(args) - 1) if args[i].startswith('--')}\n"
         "Path(os.environ['GH_RELEASE_LOG']).open('a').write(tag + '\\t' + options['--repo'] + '\\n')\n"
@@ -39,7 +45,9 @@ def install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="mymedia"):
         "destination = Path(options['--dir'])\n"
         "destination.mkdir(parents=True, exist_ok=True)\n"
         "for asset in source.glob(options['--pattern']):\n"
-        "    shutil.copyfile(asset, destination / asset.name)\n"
+        "    content = asset.read_bytes()\n"
+        "    if os.environ.get('GH_RELEASE_CORRUPT') == '1': content += b'tampered'\n"
+        "    (destination / asset.name).write_bytes(content)\n"
         "    (destination / asset.name).chmod(0o644)\n",
         encoding="utf-8",
     )
@@ -148,6 +156,7 @@ def test_make_install_release_installs_dependency_and_runtime_assets_without_too
             "repo": "actions-bot-builder/dotfiles",
         }
         assert set(state[identifier]) == {"version", "cpu", "repo"}
+    assert state[app_release.DATA_REVISION_KEY] == app_release.INSTALLED_DATA_REVISION
 
     first_state = state_file.read_bytes()
     first_state_mtime = state_file.stat().st_mtime_ns
@@ -291,7 +300,7 @@ def test_invalid_plasmoid_bundle_is_rejected_before_install_mutates_files(
     assert not app_release.install_state_path(data_dir).exists()
 
 
-def test_install_release_tolerates_missing_plasmoid_bundle_asset(tmp_path, monkeypatch):
+def test_install_release_rejects_missing_plasmoid_bundle_asset(tmp_path, monkeypatch):
     manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
     cpu = "intel13"
     install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="musicplayer")
@@ -306,20 +315,50 @@ def test_install_release_tolerates_missing_plasmoid_bundle_asset(tmp_path, monke
     install_dir = tmp_path / "install"
     data_dir = tmp_path / "data"
 
-    app_release.install_app(
-        "musicplayer",
-        cpu,
-        manifest,
-        "actions-bot-builder/dotfiles",
-        downloads,
-        install_dir,
-        data_dir,
-    )
+    with pytest.raises(ValueError, match="release asset is missing"):
+        app_release.install_app(
+            "musicplayer",
+            cpu,
+            manifest,
+            "actions-bot-builder/dotfiles",
+            downloads,
+            install_dir,
+            data_dir,
+        )
 
-    assert (install_dir / "musicplayer").read_bytes() == b"binary:musicplayer"
+    assert not (install_dir / "musicplayer").exists()
     assert not (
         data_dir / "commonui-apps-launcher" / "plasmoid-sources" / "musicplayer"
     ).exists()
+    assert not app_release.install_state_path(data_dir).exists()
+
+
+def test_install_release_rejects_asset_digest_mismatch_and_keeps_old_files(
+    tmp_path, monkeypatch
+):
+    manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
+    cpu = "intel13"
+    install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="musicplayer")
+    install_dir = tmp_path / "install"
+    install_dir.mkdir()
+    old_binary = install_dir / "musicplayer"
+    old_binary.write_bytes(b"old working binary")
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("GH_RELEASE_CORRUPT", "1")
+
+    with pytest.raises(ValueError, match="SHA-256 digest mismatch"):
+        app_release.install_app(
+            "musicplayer",
+            cpu,
+            manifest,
+            "actions-bot-builder/dotfiles",
+            tmp_path / "downloads",
+            install_dir,
+            data_dir,
+        )
+
+    assert old_binary.read_bytes() == b"old working binary"
+    assert not app_release.install_state_path(data_dir).exists()
 
 
 def test_install_release_keeps_state_unchanged_when_asset_validation_fails(
@@ -677,6 +716,28 @@ def test_install_file_rejects_non_regular_sources(tmp_path, kind, message):
         app_release.install_file(source, destination)
 
 
+def test_install_paths_allow_configured_xdg_root_links_but_reject_nested_links(tmp_path):
+    actual_data_home = tmp_path / "actual-data"
+    actual_data_home.mkdir()
+    data_home = tmp_path / "xdg-data"
+    data_home.symlink_to(actual_data_home, target_is_directory=True)
+    source = tmp_path / "source"
+    source.write_bytes(b"asset")
+
+    configured_target = data_home / "sample-app" / "asset"
+    app_release.install_file(source, configured_target, base_dir=data_home)
+    assert configured_target.read_bytes() == b"asset"
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    nested_link = data_home / "linked-app"
+    nested_link.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ValueError, match="symlinked directory"):
+        app_release.install_file(
+            source, nested_link / "asset", base_dir=data_home
+        )
+
+
 @pytest.mark.parametrize(
     ("existing_content", "existing_mode", "use_symlink", "expected_changed"),
     [
@@ -888,6 +949,7 @@ def test_record_installed_components_preserves_existing_entries_and_is_idempoten
 
     state = json.loads(state_path.read_text(encoding="utf-8"))
     assert state == {
+        "data_revision": app_release.INSTALLED_DATA_REVISION,
         "other-app": {"version": "v0.0.9", "cpu": "intel11", "repo": "old/repo"},
         "app-a": {"version": "v0.0.1", "cpu": "intel13", "repo": "example/apps"},
     }
@@ -956,6 +1018,57 @@ def test_install_app_removes_obsolete_runtime_archive_files(tmp_path, monkeypatc
         "cpu": "intel13",
         "repo": "example/apps",
     }
+
+
+def test_install_app_rolls_back_all_files_for_a_component_on_failure(tmp_path, monkeypatch):
+    manifest_value = release_manifest(
+        release_component(
+            "app-a",
+            runtime_assets=[
+                {"source": "helper.lua", "install": "app-a/helper.lua"}
+            ],
+        )
+    )
+    source_dir = tmp_path / "downloads" / "intel13" / "app-a"
+    source_dir.mkdir(parents=True)
+    (source_dir / "app-a-intel13-app-a").write_bytes(b"new binary")
+    (source_dir / "app-a-intel13-runtime-app-a-helper.lua").write_bytes(b"new helper")
+    install_dir = tmp_path / "bin"
+    install_dir.mkdir()
+    binary = install_dir / "app-a"
+    binary.write_bytes(b"old binary")
+    data_dir = tmp_path / "data"
+    helper = data_dir / "app-a" / "helper.lua"
+    helper.parent.mkdir(parents=True)
+    helper.write_bytes(b"old helper")
+    monkeypatch.setattr(
+        app_release,
+        "download_release",
+        lambda component, cpu, manifest, repo, downloads_root: source_dir,
+    )
+    real_install_file = app_release.install_file
+
+    def fail_runtime(source, destination, **kwargs):
+        if destination == helper:
+            raise OSError("simulated runtime write failure")
+        return real_install_file(source, destination, **kwargs)
+
+    monkeypatch.setattr(app_release, "install_file", fail_runtime)
+
+    with pytest.raises(OSError, match="simulated runtime write failure"):
+        app_release.install_app(
+            "app-a",
+            "intel13",
+            manifest_value,
+            "example/apps",
+            tmp_path / "downloads",
+            install_dir,
+            data_dir,
+        )
+
+    assert binary.read_bytes() == b"old binary"
+    assert helper.read_bytes() == b"old helper"
+    assert not app_release.install_state_path(data_dir).exists()
 
 
 @pytest.mark.parametrize(

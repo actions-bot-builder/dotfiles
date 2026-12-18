@@ -63,14 +63,9 @@ make version APP=common-qt
 ```
 
 For SDK-only packaging or documentation changes, use
-`make version APP=commonui-sdk`. After committing the new version, push the
-matching immutable source tag:
-
-```sh
-git tag -a "commonui-sdk-v$(<commonui-sdk/VERSION)" \
-  -m "CommonUI SDK v$(<commonui-sdk/VERSION)"
-git push origin "commonui-sdk-v$(<commonui-sdk/VERSION)"
-```
+`make version APP=commonui-sdk`. The release workflow checks that the literal
+`pkgver` in `PKGBUILD` matches the version file and creates the immutable
+source tag on the next validated push. Do not create the tag manually.
 
 The SDK version is tracked separately from CPU-specific application release
 versions; it does not add another binary to app releases.

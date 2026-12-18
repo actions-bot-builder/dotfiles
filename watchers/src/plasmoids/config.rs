@@ -8,7 +8,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct MonitorConfig {
     pub interval_secs: u64,
     pub service_grace_secs: u64,
@@ -18,7 +18,7 @@ pub struct MonitorConfig {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Thresholds {
     pub cpu_temp_c: f64,
     pub gpu_temp_c: f64,
@@ -35,7 +35,7 @@ pub struct Thresholds {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct ThresholdOverrides {
     pub cpu_temp_c: Option<f64>,
     pub gpu_temp_c: Option<f64>,
@@ -52,7 +52,6 @@ pub struct ThresholdOverrides {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub struct ServiceConfig {
     pub unit: String,
     pub display: String,
@@ -141,8 +140,8 @@ impl MonitorConfig {
     }
 
     fn parse_for_hostname(text: &str, hostname: &str) -> Result<Self, String> {
-        let mut config: Self = jsonc_parser::parse_to_serde_value(text, &Default::default())
-            .map_err(|err| err.to_string())?;
+        let mut config: Self = serde_json::from_value(crate::data_revision::parse_jsonc(text)?)
+            .map_err(|error| error.to_string())?;
         if let Some(overrides) = config.host_overrides.get(hostname) {
             config.thresholds.apply(overrides);
         }

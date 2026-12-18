@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from commonui_installer import model
 
@@ -122,13 +123,26 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.stat().st_mode & 0o777, 0o600)
             self.assertNotIn("API_KEY", config.read_text(encoding="utf-8"))
 
-    def test_config_rejects_symlinks_and_unknown_fields(self) -> None:
+    def test_config_preserves_unknown_fields_and_rejects_symlinks_and_newer_revisions(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             config = root / "config.json"
-            config.write_text(json.dumps({"DOTFILES_PRIVATE_REPO": "/repo", "TOKEN": "secret"}))
-            with self.assertRaises(ValueError):
-                model.load_config(config)
+            future = {
+                "data_revision": 1,
+                "future_settings": {"theme": "future", "enabled": True},
+                "DOTFILES_PRIVATE_REPO": "/repo",
+            }
+            config.write_text(json.dumps(future))
+            self.assertEqual(model.load_config(config)["DOTFILES_PRIVATE_REPO"], "/repo")
+            model.save_config(config, "/repo", "/sync", "/notes")
+            self.assertEqual(json.loads(config.read_text())["future_settings"], future["future_settings"])
+
+            for bad_revision in (2, "future", -1, 1.5, True):
+                raw = json.dumps({"data_revision": bad_revision, "future": "preserve"})
+                config.write_text(raw)
+                with self.assertRaisesRegex(ValueError, "newer data revision"):
+                    model.save_config(config, "/repo")
+                self.assertEqual(config.read_text(), raw)
             config.unlink()
             target = root / "target.json"
             target.write_text('{"DOTFILES_PRIVATE_REPO":"/repo"}')
@@ -917,6 +931,9 @@ class ReleaseModelTests(unittest.TestCase):
             wrapper = data_home / "commonui-apps-launcher" / "wrappers" / "mymedia-mymedia"
             wrapper_text = wrapper.read_text(encoding="utf-8")
             self.assertIn("MYMEDIA_NEXT_EPISODE_SCRIPT=", wrapper_text)
+            self.assertIn(
+                "DOTFILES_RELEASE_REPO=actions-bot-builder/dotfiles", wrapper_text
+            )
             self.assertNotIn("/private/dotfiles/.env", wrapper_text)
             self.assertEqual(wrapper.stat().st_mode & 0o777, 0o755)
 
@@ -1104,6 +1121,103 @@ class ReleaseModelTests(unittest.TestCase):
                 },
             )
 
+    def test_desktop_sync_keeps_existing_files_when_template_or_icon_reads_fail(self) -> None:
+        manifest = manifest_fixture()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            apps = root / "apps"
+            component_dir = apps / "mymedia"
+            component_dir.mkdir(parents=True)
+            template = component_dir / "mymedia.desktop"
+            template.write_text(
+                "[Desktop Entry]\nName=MyMedia\nExec=mymedia %u\nIcon=television\n",
+                encoding="utf-8",
+            )
+            icon_source = component_dir / "television.svg"
+            icon_source.write_text("<svg/>\n", encoding="utf-8")
+            install_dir = root / "bin"
+            install_dir.mkdir()
+            (install_dir / "mymedia").write_text("binary", encoding="utf-8")
+            data_home = root / "data"
+            installed = {
+                "mymedia": {
+                    "version": "v0.0.2",
+                    "cpu": "intel13",
+                    "repo": model.DEFAULT_REPO,
+                }
+            }
+            launcher_source = (
+                Path(__file__).parents[1]
+                / "commonui_installer"
+                / "launch_app.py"
+            )
+            outputs = model.sync_desktop_entries(
+                manifest=manifest,
+                apps_root=apps,
+                data_home=data_home,
+                install_dir=install_dir,
+                installed=installed,
+                launcher_source=launcher_source,
+            )
+            desktop_output = outputs[0]
+            wrapper = (
+                data_home
+                / model.CONFIG_DIRECTORY
+                / "wrappers"
+                / "mymedia-mymedia"
+            )
+            icon_output = (
+                data_home
+                / "icons/hicolor/scalable/apps/commonui-mymedia-television.svg"
+            )
+            registry = (
+                data_home
+                / model.CONFIG_DIRECTORY
+                / "desktop-icons.json"
+            )
+
+            original_read_text = Path.read_text
+
+            def failing_template_read(path: Path, *args: object, **kwargs: object) -> str:
+                if path == template:
+                    raise OSError("temporary template read failure")
+                return original_read_text(path, *args, **kwargs)
+
+            with patch.object(Path, "read_text", failing_template_read):
+                model.sync_desktop_entries(
+                    manifest=manifest,
+                    apps_root=apps,
+                    data_home=data_home,
+                    install_dir=install_dir,
+                    installed=installed,
+                    launcher_source=launcher_source,
+                )
+            self.assertTrue(desktop_output.is_file())
+            self.assertTrue(wrapper.is_file())
+            self.assertTrue(icon_output.is_file())
+
+            original_atomic_write = model._atomic_write
+
+            def failing_icon_write(path: Path, contents: bytes, mode: int) -> None:
+                if path == icon_output:
+                    raise OSError("temporary icon write failure")
+                original_atomic_write(path, contents, mode)
+
+            with patch.object(model, "_atomic_write", failing_icon_write):
+                model.sync_desktop_entries(
+                    manifest=manifest,
+                    apps_root=apps,
+                    data_home=data_home,
+                    install_dir=install_dir,
+                    installed=installed,
+                    launcher_source=launcher_source,
+                )
+            self.assertTrue(icon_output.is_file())
+            self.assertIn(
+                icon_output.relative_to(data_home).as_posix(),
+                json.loads(registry.read_text(encoding="utf-8"))["icons"],
+            )
+
     def test_existing_release_desktop_templates_generate_launchers(self) -> None:
         apps_root = Path(__file__).resolve().parents[2]
         manifest = model.load_manifest(apps_root / "release-components.json")
@@ -1146,6 +1260,67 @@ class ReleaseModelTests(unittest.TestCase):
 
             wails_wrapper = root / "data" / "commonui-apps-launcher" / "wrappers" / "style-debugger-wails-style-debugger-wails"
             self.assertIn("GSK_RENDERER=cairo", wails_wrapper.read_text(encoding="utf-8"))
+
+    def test_desktop_sync_preserves_launchers_and_icons_for_unknown_future_apps(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data_home = root / "data"
+            desktop = data_home / "applications" / "commonui-future-app-future.desktop"
+            desktop.parent.mkdir(parents=True)
+            desktop.write_text(
+                "[Desktop Entry]\nName=Future App\n"
+                "X-CommonUI-Apps-Launcher=future-app\n",
+                encoding="utf-8",
+            )
+            wrapper = (
+                data_home
+                / model.CONFIG_DIRECTORY
+                / "wrappers"
+                / "future-app-future"
+            )
+            wrapper.parent.mkdir(parents=True)
+            wrapper.write_text(
+                "#!/bin/sh\n# commonui-app-launcher: future-app\n",
+                encoding="utf-8",
+            )
+            icon_relative = (
+                "icons/hicolor/scalable/apps/commonui-future-app-logo.svg"
+            )
+            icon = data_home / icon_relative
+            icon.parent.mkdir(parents=True)
+            icon.write_text("<svg/>\n", encoding="utf-8")
+            registry = data_home / model.CONFIG_DIRECTORY / "desktop-icons.json"
+            registry.write_text(
+                json.dumps({"schema_version": 1, "icons": [icon_relative]}),
+                encoding="utf-8",
+            )
+
+            model.sync_desktop_entries(
+                manifest=manifest_fixture(),
+                apps_root=root / "apps",
+                data_home=data_home,
+                install_dir=root / "bin",
+                installed={
+                    "future-app": {
+                        "version": "v0.0.5",
+                        "cpu": "intel13",
+                        "repo": "example/apps",
+                    }
+                },
+                launcher_source=(
+                    Path(__file__).parents[1]
+                    / "commonui_installer"
+                    / "launch_app.py"
+                ),
+            )
+
+            self.assertTrue(desktop.is_file())
+            self.assertTrue(wrapper.is_file())
+            self.assertTrue(icon.is_file())
+            self.assertEqual(
+                json.loads(registry.read_text(encoding="utf-8"))["icons"],
+                [icon_relative],
+            )
 
 
 class SystemdDropinTests(unittest.TestCase):
@@ -1396,6 +1571,62 @@ class PlasmoidSetupTests(unittest.TestCase):
             )
             self.assertFalse(checked_again.updated)
             self.assertIn("up to date", checked_again)
+
+    def test_setup_plasmoids_preserves_unknown_fingerprints_and_ignores_pycache(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            apps_root = root / "apps"
+            (apps_root / "scripts").mkdir(parents=True)
+            (apps_root / "scripts" / "setup_symlinks.py").write_bytes(
+                (APPS_ROOT / "scripts" / "setup_symlinks.py").read_bytes()
+            )
+            package = apps_root / "plasmoids" / "org.example.widget"
+            ui = package / "contents" / "ui"
+            ui.mkdir(parents=True)
+            (package / "metadata.json").write_text(
+                json.dumps({"KPlugin": {"Id": "org.example.widget"}}),
+                encoding="utf-8",
+            )
+            (ui / "main.qml").write_text("Item {}\n", encoding="utf-8")
+            data_home = root / "data"
+            config_home = root / "config"
+
+            first = model.setup_plasmoids(
+                apps_root=apps_root,
+                data_home=data_home,
+                config_home=config_home,
+            )
+            self.assertTrue(first.updated)
+            registry = (
+                data_home
+                / model.CONFIG_DIRECTORY
+                / model.PLASMOID_FINGERPRINTS_FILENAME
+            )
+            registry.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "future_top": {"keep": True},
+                        "plasmoids": {"org.future.widget": "f" * 64},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            pycache = ui / "__pycache__"
+            pycache.mkdir()
+            (pycache / "helper.cpython-314.pyc").write_bytes(b"bytecode")
+
+            unchanged = model.setup_plasmoids(
+                apps_root=apps_root,
+                data_home=data_home,
+                config_home=config_home,
+            )
+
+            self.assertFalse(unchanged.updated)
+            persisted = json.loads(registry.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["future_top"], {"keep": True})
+            self.assertEqual(persisted["plasmoids"]["org.future.widget"], "f" * 64)
+            self.assertIn("org.example.widget", persisted["plasmoids"])
 
     def test_setup_plasmoids_links_checkout_widgets_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, preserve_checkout_common_ui_link():

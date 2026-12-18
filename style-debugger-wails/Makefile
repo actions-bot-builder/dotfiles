@@ -1,4 +1,5 @@
 APP_NAME := style-debugger-wails
+include ../make/ram-build.mk
 BIN := bin/$(APP_NAME)
 INSTALLDIR ?= $(HOME)/.local/bin
 WAILS3 ?= wails3
@@ -29,18 +30,18 @@ bindings:
 
 dev:
 	@$(MAKE) -C ../libs/design-tokens all
-	($(PNPM) install --frozen-lockfile || $(PNPM) install)
+	$(PNPM) install --frozen-lockfile
 	$(WAILS3) dev -config ./build/config.yml
 
 build:
 	@$(MAKE) -C ../libs/design-tokens all
-	($(PNPM) install --frozen-lockfile || $(PNPM) install)
+	$(PNPM) install --frozen-lockfile
 	$(PNPM) --filter style-debugger-wails-frontend run build
-	CGO_ENABLED=1 $(GO) build -tags production -trimpath -buildvcs=false -ldflags="-w -s" -o $(BIN) .
+	CGO_ENABLED=1 CGO_CFLAGS="$(CFLAGS)" CGO_CXXFLAGS="$(CXXFLAGS)" $(GO) build -tags production -trimpath -buildvcs=false -ldflags="-w -s" -o $(BIN) .
 
 build-purego:
 	@$(MAKE) -C ../libs/design-tokens all
-	($(PNPM) install --frozen-lockfile || $(PNPM) install)
+	$(PNPM) install --frozen-lockfile
 	$(PNPM) --filter style-debugger-wails-frontend run build
 	CGO_ENABLED=0 $(GO) build -tags purego,production -trimpath -buildvcs=false -ldflags="-w -s" -o $(BIN)-purego .
 
@@ -59,19 +60,19 @@ test-go:
 
 test-lib:
 	@$(MAKE) -C ../libs/design-tokens all
-	($(PNPM) install --frozen-lockfile || $(PNPM) install)
+	$(PNPM) install --frozen-lockfile
 	$(PNPM) --filter commonui-svelte run check
 	$(PNPM) --filter commonui-svelte run test
 
 test-frontend:
 	@$(MAKE) -C ../libs/design-tokens all
-	($(PNPM) install --frozen-lockfile || $(PNPM) install)
+	$(PNPM) install --frozen-lockfile
 	$(PNPM) --filter style-debugger-wails-frontend run check
 	$(PNPM) --filter style-debugger-wails-frontend run test
 
 test-e2e:
 	@$(MAKE) -C ../libs/design-tokens all
-	($(PNPM) install --frozen-lockfile || $(PNPM) install)
+	@$(PNPM) install --frozen-lockfile
 	$(PNPM) --filter style-debugger-wails-frontend run test:e2e
 
 # Parity with the C++ style: one control per canvas against the sizes in
@@ -84,7 +85,7 @@ test-e2e:
 # needed. Set CHROME_PATH to pin another executable.
 test-snapshots:
 	@$(MAKE) -C ../libs/design-tokens all
-	@($(PNPM) install --frozen-lockfile || $(PNPM) install)
+	@$(PNPM) install --frozen-lockfile
 	@status=0; \
 	for test in item_snapshot_test gallery_snapshot_test wails_snapshot_test delegate_parity_test; do \
 		$(PYTHON) -s tests/$$test.py || status=1; \
@@ -95,7 +96,7 @@ test-snapshots:
 # review the image before accepting a rewrite.
 update-snapshots:
 	@$(MAKE) -C ../libs/design-tokens all
-	@($(PNPM) install --frozen-lockfile || $(PNPM) install)
+	@$(PNPM) install --frozen-lockfile
 	@WAILS_UPDATE_SNAPSHOTS=1 $(PYTHON) -s tests/wails_snapshot_test.py
 
 lint:
@@ -115,7 +116,7 @@ bench: build
 	wait $$pid 2>/dev/null || true
 
 install: build
-	install -Dm755 $(BIN) $(INSTALLDIR)/$(APP_NAME)
+	$(call install_binary,$(BIN),$(INSTALLDIR)/$(APP_NAME),$(APP_NAME))
 	install -Dm644 $(APP_NAME).desktop $(HOME)/.local/share/applications/$(APP_NAME).desktop
 	install -Dm644 $(APP_NAME).svg $(HOME)/.local/share/icons/hicolor/scalable/apps/$(APP_NAME).svg
 	@command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database $(HOME)/.local/share/applications || true

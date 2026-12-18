@@ -137,6 +137,103 @@ def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
     assert before == after
 
 
+def test_system_unit_tree_is_not_discovered_as_user_service(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    system_unit = apps / "systemd" / "system" / "private.service"
+    system_unit.parent.mkdir(parents=True)
+    system_unit.write_text("[Service]\nExecStart=/bin/true\n", encoding="utf-8")
+
+    units = setup.discover_systemd_units(apps)
+
+    assert system_unit not in units
+    assert apps / "demo" / "demo.service" in units
+
+
+def test_symlinked_plasma_config_is_not_followed_during_migration(tmp_path: Path) -> None:
+    config_home = tmp_path / "config"
+    config_home.mkdir()
+    synced_config = tmp_path / "dotfiles-sync" / "plasma-org.kde.plasma.desktop-appletsrc"
+    synced_config.parent.mkdir()
+    synced_config.write_text("plugin=legacy.musicplayer-control\n", encoding="utf-8")
+    config = config_home / synced_config.name
+    config.symlink_to(synced_config)
+
+    result = setup.migrate_musicplayer_plasmoid_ids(config_home)
+
+    assert result is not None
+    assert result.status == "skipped-symlink"
+    assert "legacy.musicplayer-control" in synced_config.read_text(encoding="utf-8")
+
+
+def test_plasma_config_migration_waits_until_plasmashell_is_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_home = tmp_path / "config"
+    config_home.mkdir()
+    config = config_home / "plasma-org.kde.plasma.desktop-appletsrc"
+    original = b"plugin=org.legacy.musicplayer-control\n"
+    config.write_bytes(original)
+    monkeypatch.setattr(setup, "_plasmashell_is_running", lambda: True)
+
+    result = setup.migrate_musicplayer_plasmoid_ids(config_home)
+
+    assert result is not None
+    assert result.status == "skipped-plasmashell-running"
+    assert config.read_bytes() == original
+    assert not list(config_home.glob(config.name + ".bak-*"))
+
+
+def test_plasma_config_migration_is_locked_backed_up_and_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_home = tmp_path / "config"
+    config_home.mkdir()
+    config = config_home / "plasma-org.kde.plasma.desktop-appletsrc"
+    original = b"plugin=org.legacy.musicplayer-control\n"
+    config.write_bytes(original)
+    monkeypatch.setattr(setup, "_plasmashell_is_running", lambda: False)
+
+    result = setup.migrate_musicplayer_plasmoid_ids(config_home)
+
+    assert result is not None
+    assert result.status == "migrated"
+    assert config.read_bytes() == b"plugin=org.commonui.musicplayer-control\n"
+    backups = list(config_home.glob(config.name + ".bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+    assert setup.migrate_musicplayer_plasmoid_ids(config_home) is None
+
+
+def test_link_batch_rolls_back_prior_links_when_a_later_link_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apps = create_checkout(tmp_path)
+    first_source = apps / "first.source"
+    second_source = apps / "second.source"
+    first_source.write_text("first", encoding="utf-8")
+    second_source.write_text("second", encoding="utf-8")
+    first_destination = tmp_path / "runtime" / "first"
+    second_destination = tmp_path / "runtime" / "second"
+    specs = [
+        setup.LinkSpec("service", first_source, first_destination),
+        setup.LinkSpec("service", second_source, second_destination),
+    ]
+    real_atomic_symlink = setup._atomic_symlink
+
+    def fail_second(target: str, destination: Path, **kwargs: object) -> None:
+        if destination == second_destination:
+            raise OSError("simulated later link failure")
+        real_atomic_symlink(target, destination, **kwargs)
+
+    monkeypatch.setattr(setup, "_atomic_symlink", fail_second)
+
+    with pytest.raises(OSError, match="simulated later link failure"):
+        setup.apply_link_specs(specs, apps)
+
+    assert not first_destination.exists()
+    assert not second_destination.exists()
+
+
 def test_ignores_plasmoid_roots_that_only_contain_shared_files(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     stale_root = apps / "musicplayer" / "plasmoids"

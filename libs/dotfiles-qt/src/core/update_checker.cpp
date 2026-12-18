@@ -6,15 +6,18 @@
 #include <common-qt/prelude.h>
 
 #include <QHash>
+#include <QFileInfo>
 #include <QJsonArray>
+#include <QSet>
 #include <QRegularExpression>
+#include <QStringList>
 #include <QVersionNumber>
 
 namespace DotfilesQt {
 
 namespace {
 
-constexpr const char *kRepoPath = "repos/actions-bot-builder/dotfiles";
+constexpr const char *kDefaultRepoPath = "repos/actions-bot-builder/dotfiles";
 
 /// `gh auth token` is a local process; anything slower than this means it is
 /// waiting on the network, and the check continues unauthenticated instead.
@@ -128,11 +131,71 @@ QString expandReleaseTag(const QString &format, const QString &component,
   return expanded;
 }
 
-bool hasUploadedReleaseAsset(const QJsonObject &release) {
+QString githubRepoPath() {
+  const QString repository = qEnvironmentVariable("DOTFILES_RELEASE_REPO").trimmed();
+  if (!repository.isEmpty()) {
+    static const QRegularExpression safeRepository(
+        QStringLiteral("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"));
+    const QStringList parts = repository.split(QLatin1Char('/'));
+    if (safeRepository.match(repository).hasMatch() && parts.size() == 2 &&
+        parts[0] != QLatin1String(".") && parts[0] != QLatin1String("..") &&
+        parts[1] != QLatin1String(".") && parts[1] != QLatin1String("..")) {
+      return QStringLiteral("repos/%1").arg(repository);
+    }
+  }
+  return QString::fromLatin1(kDefaultRepoPath);
+}
+
+QSet<QString> expectedReleaseAssets(const QJsonObject &component,
+                                    const QJsonObject &cpuTargets) {
+  QSet<QString> expected;
+  const QString identifier = component.value(QStringLiteral("id")).toString();
+  const QJsonArray artifacts = component.value(QStringLiteral("artifacts")).isArray()
+                                   ? component.value(QStringLiteral("artifacts")).toArray()
+                                   : QJsonArray{component.value(QStringLiteral("artifact"))};
+  const QJsonArray runtimeAssets = component.value(QStringLiteral("runtime_assets")).toArray();
+  const QJsonValue bundle = component.value(QStringLiteral("plasmoid_bundle"));
+  for (auto cpu = cpuTargets.begin(); cpu != cpuTargets.end(); ++cpu) {
+    if (cpu.key() == QLatin1String("native")) {
+      continue;
+    }
+    const QString cpuName = cpu.key();
+    const QString prefix = QStringLiteral("%1-%2-").arg(identifier, cpuName);
+    for (const QJsonValue &value : artifacts) {
+      if (value.isString() && !value.toString().isEmpty()) {
+        expected.insert(prefix + QFileInfo(value.toString()).fileName());
+      }
+    }
+    for (const QJsonValue &value : runtimeAssets) {
+      if (!value.isObject()) {
+        continue;
+      }
+      const QJsonObject asset = value.toObject();
+      const QString name = asset.value(QStringLiteral("archive")).toBool()
+                               ? QFileInfo(asset.value(QStringLiteral("source")).toString()).fileName()
+                               : asset.value(QStringLiteral("install")).toString().replace(
+                                     QLatin1Char('/'), QLatin1Char('-'));
+      if (!name.isEmpty()) {
+        expected.insert(prefix + QStringLiteral("runtime-") + name);
+      }
+    }
+    if (bundle.isObject()) {
+      expected.insert(prefix + QStringLiteral("runtime-plasmoids.zip"));
+    }
+  }
+  return expected;
+}
+
+bool hasUploadedReleaseAssets(const QJsonObject &release,
+                              const QSet<QString> &expected) {
+  if (expected.isEmpty()) {
+    return false;
+  }
   const QJsonValue assets = release.value(QStringLiteral("assets"));
   if (!assets.isArray()) {
     return false;
   }
+  QSet<QString> uploaded;
   for (const QJsonValue &value : assets.toArray()) {
     if (!value.isObject()) {
       continue;
@@ -142,10 +205,15 @@ bool hasUploadedReleaseAsset(const QJsonObject &release) {
     const QString state = asset.value(QStringLiteral("state"))
                               .toString(QStringLiteral("uploaded"));
     if (!name.isEmpty() && state == QLatin1String("uploaded")) {
-      return true;
+      uploaded.insert(name);
     }
   }
-  return false;
+  for (const QString &name : expected) {
+    if (!uploaded.contains(name)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 struct BuildStamp {
@@ -459,7 +527,7 @@ void VersionChecker::checkNextScope() {
     publicPath.remove(0, 5);
   }
   const QString treePath = QStringLiteral("%1/git/trees/%2:%3")
-                               .arg(QLatin1String(kRepoPath), ref, publicPath);
+                               .arg(githubRepoPath(), ref, publicPath);
 
   m_client->getJson(
       this, treePath, {},
@@ -527,7 +595,7 @@ void VersionChecker::checkReleaseManifest() {
     return;
   }
   const QString path = QStringLiteral("%1/contents/release-components.json")
-                           .arg(QLatin1String(kRepoPath));
+                           .arg(githubRepoPath());
   m_client->getJson(
       this, path, {},
       [this](bool success, const QJsonDocument &document,
@@ -591,7 +659,10 @@ void VersionChecker::checkReleaseManifest() {
 
         const QJsonArray components =
             manifestObject.value(QStringLiteral("components")).toArray();
+        const QJsonObject cpuTargets =
+            manifestObject.value(QStringLiteral("cpu_targets")).toObject();
         QString latestVersion;
+        QJsonObject releaseComponent;
         for (const QJsonValue &value : components) {
           if (!value.isObject()) {
             continue;
@@ -602,6 +673,7 @@ void VersionChecker::checkReleaseManifest() {
               component.value(QStringLiteral("release")).toBool()) {
             latestVersion =
                 component.value(QStringLiteral("version")).toString();
+            releaseComponent = component;
             break;
           }
         }
@@ -633,21 +705,25 @@ void VersionChecker::checkReleaseManifest() {
           finish(m_result);
           return;
         }
-        checkReleaseTag(latestVersion, tag);
+        checkReleaseTag(latestVersion, tag, releaseComponent, cpuTargets);
       });
 }
 
 void VersionChecker::checkReleaseTag(const QString &latestVersion,
-                                     const QString &tag) {
+                                     const QString &tag,
+                                     const QJsonObject &component,
+                                     const QJsonObject &cpuTargets) {
   if (!m_running || !m_client) {
     return;
   }
   const QString path =
-      QStringLiteral("%1/releases/tags/%2").arg(QLatin1String(kRepoPath), tag);
+      QStringLiteral("%1/releases/tags/%2").arg(githubRepoPath(), tag);
+  const QSet<QString> expected = expectedReleaseAssets(component, cpuTargets);
   m_client->getJson(
       this, path, {},
-      [this, latestVersion, tag](bool success, const QJsonDocument &document,
-                                 const CommonUi::ApiErrorInfo &error) {
+      [this, latestVersion, tag, expected](bool success,
+                                           const QJsonDocument &document,
+                                           const CommonUi::ApiErrorInfo &error) {
         if (!m_running) {
           return;
         }
@@ -656,7 +732,7 @@ void VersionChecker::checkReleaseTag(const QString &latestVersion,
             success && document.isObject() &&
             release.value(QStringLiteral("tag_name")).toString() == tag &&
             !release.value(QStringLiteral("draft")).toBool() &&
-            hasUploadedReleaseAsset(release);
+            hasUploadedReleaseAssets(release, expected);
         if (published) {
           m_result.outdated = true;
           m_result.remoteRevision = latestVersion;
@@ -698,7 +774,7 @@ void VersionChecker::resolveDirection(const VersionScope &scope) {
 
   const QString ref = m_branch.isEmpty() ? QStringLiteral("main") : m_branch;
   const QString comparePath = QStringLiteral("%1/compare/%2...%3")
-                                  .arg(QLatin1String(kRepoPath), head, ref);
+                                  .arg(githubRepoPath(), head, ref);
 
   m_client->getJson(
       this, comparePath, {},

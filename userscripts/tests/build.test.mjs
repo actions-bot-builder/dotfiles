@@ -68,6 +68,36 @@ test("the shared bundler keeps declared dependencies ahead of the entry source",
   assert.ok(bundle.indexOf("second-dependency") < bundle.indexOf("entry-source"));
 });
 
+test("generated dependencies override checked-in files while other dependencies fall back", async t => {
+  const temporary = await mkdtemp(join(tmpdir(), "apps-userscripts-generated-dependency-"));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const sourceDirectory = join(temporary, "source");
+  const dependencyDirectory = join(temporary, "generated");
+  const outputDirectory = join(temporary, "output");
+  await mkdir(join(sourceDirectory, "libs"), { recursive: true });
+  await mkdir(join(dependencyDirectory, "libs"), { recursive: true });
+  await writeFile(join(sourceDirectory, "entry.js"), "// ==UserScript==\n// @version 1.0.0\n// ==/UserScript==\nentry();");
+  await writeFile(join(sourceDirectory, "libs", "watchlist-api.js"), "stale-api();");
+  await writeFile(join(sourceDirectory, "libs", "fallback.js"), "checked-in-dependency();");
+  await writeFile(join(dependencyDirectory, "libs", "watchlist-api.js"), "generated-api();");
+
+  const [output] = await buildEntries({
+    entries: [{
+      name: "generated.user.js",
+      sourceFile: "entry.js",
+      dependencies: ["libs/watchlist-api.js", "libs/fallback.js"]
+    }],
+    sourceDirectory,
+    dependencyDirectory,
+    outputDirectory
+  });
+
+  const bundle = await readFile(output, "utf8");
+  assert.match(bundle, /generated-api\(\);/);
+  assert.match(bundle, /checked-in-dependency\(\);/);
+  assert.doesNotMatch(bundle, /stale-api\(\);/);
+});
+
 test("duplicate entry names fail before any bundle is written", async t => {
   const temporary = await mkdtemp(join(tmpdir(), "apps-userscripts-"));
   t.after(() => rm(temporary, { recursive: true, force: true }));

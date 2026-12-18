@@ -107,6 +107,30 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
     if not isinstance(components, list) or not components:
         raise ValueError("release manifest must define components")
     by_id: dict[str, dict[str, Any]] = {}
+    all_runtime_install_paths: dict[str, str] = {}
+    all_plasmoid_install_paths: dict[str, str] = {}
+
+    def register_install_path(path: str, owner: str, kind: str) -> None:
+        candidate = PurePosixPath(path).parts
+        for existing, existing_owner in {
+            **all_runtime_install_paths,
+            **all_plasmoid_install_paths,
+        }.items():
+            existing_parts = PurePosixPath(existing).parts
+            if (
+                candidate == existing_parts
+                or candidate[: len(existing_parts)] == existing_parts
+                or existing_parts[: len(candidate)] == candidate
+            ):
+                raise ValueError(
+                    f"{owner} {kind} install path {path!r} collides with "
+                    f"{existing_owner} install path {existing!r}"
+                )
+        if kind == "runtime asset":
+            all_runtime_install_paths[path] = owner
+        else:
+            all_plasmoid_install_paths[path] = owner
+
     for component in components:
         identifier = component.get("id")
         if not isinstance(identifier, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", identifier):
@@ -153,6 +177,17 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                 raise ValueError(
                     f"{identifier} version_file must be a safe repository-relative path"
                 )
+        pkgver_file = component.get("pkgver_file")
+        if pkgver_file is not None:
+            if (
+                not isinstance(pkgver_file, str)
+                or not pkgver_file
+                or Path(pkgver_file).is_absolute()
+                or ".." in Path(pkgver_file).parts
+            ):
+                raise ValueError(f"{identifier} pkgver_file must be a safe repository-relative path")
+            if not component.get("version_file"):
+                raise ValueError(f"{identifier} pkgver_file requires version_file")
         if component.get("release") and (not component.get("path") or not component.get("target")):
             raise ValueError(f"release component {identifier} needs path and target")
         if component.get("release"):
@@ -276,8 +311,9 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                     if (
                         not isinstance(value, str)
                         or not value
+                        or "\\" in value
                         or Path(value).is_absolute()
-                        or ".." in Path(value).parts
+                        or any(part in {"", ".", ".."} for part in value.split("/"))
                     ):
                         raise ValueError(f"{identifier} runtime asset {key} must be a safe relative path")
                 source_placeholders = re.findall(r"\{([^{}]+)\}", asset["source"])
@@ -287,10 +323,11 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                     raise ValueError(f"{identifier} runtime asset archive must be a boolean")
                 if asset.get("archive") and not asset.get("env"):
                     raise ValueError(f"{identifier} runtime archive needs an environment variable")
-                install_path = Path(asset["install"]).as_posix()
+                install_path = PurePosixPath(asset["install"]).as_posix()
                 if install_path in runtime_install_paths:
                     raise ValueError(f"{identifier} has duplicate runtime asset install path {install_path!r}")
                 runtime_install_paths.add(install_path)
+                register_install_path(install_path, identifier, "runtime asset")
                 env_name = asset.get("env")
                 if env_name is not None and (
                     not isinstance(env_name, str)
@@ -314,8 +351,9 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                 or not all(
                     isinstance(value, str)
                     and value
+                    and "\\" not in value
                     and not Path(value).is_absolute()
-                    and ".." not in Path(value).parts
+                    and all(part not in {"", ".", ".."} for part in value.split("/"))
                     for value in roots
                 )
             ):
@@ -324,10 +362,14 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
             if (
                 not isinstance(install, str)
                 or not install
+                or "\\" in install
                 or Path(install).is_absolute()
-                or ".." in Path(install).parts
+                or any(part in {"", ".", ".."} for part in install.split("/"))
             ):
                 raise ValueError(f"{identifier} plasmoid_bundle install must be a safe relative path")
+            register_install_path(
+                PurePosixPath(install).as_posix(), identifier, "plasmoid bundle"
+            )
         if component.get("install") == "binary" and not (
             component.get("release") and (component.get("artifact") or component.get("artifacts"))
         ):
@@ -468,6 +510,35 @@ def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str,
     before = _index(base) if base is not None else {}
     after = _index(head)
     roots: set[str] = set()
+    release_contract_fields = (
+        "release",
+        "language",
+        "compile_languages",
+        "path",
+        "target",
+        "build_dir",
+        "version_file",
+        "version_file_format",
+        "artifact",
+        "artifacts",
+        "run_artifact",
+        "install",
+        "install_requires",
+        "depends_on",
+        "pkgver_file",
+        "runtime_assets",
+        "plasmoid_bundle",
+        "env_requirements",
+        "license",
+        "license_files",
+        "rust_license_manifests",
+        "go_license_packages",
+        "go_license_tags",
+        "go_license_cgo",
+        "node_license_package_dir",
+        "test_target",
+        "experimental",
+    )
 
     for identifier, component in after.items():
         old = before.get(identifier)
@@ -483,6 +554,18 @@ def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str,
         elif old.get("plasmoid_bundle") != component.get("plasmoid_bundle"):
             raise ValueError(
                 f"{identifier} plasmoid bundle changed without a version bump"
+            )
+        elif (old.get("release") or component.get("release")) and any(
+            old.get(field) != component.get(field) for field in release_contract_fields
+        ):
+            changed_fields = [
+                field
+                for field in release_contract_fields
+                if old.get(field) != component.get(field)
+            ]
+            raise ValueError(
+                f"{identifier} release metadata changed without a version bump: "
+                + ", ".join(changed_fields)
             )
 
     affected = reverse_dependents(after, roots)
@@ -600,16 +683,25 @@ def _read_manifest_at(revision: str) -> dict[str, Any]:
 
 def _current_version_file(component: dict[str, Any]) -> str | None:
     version_file = component.get("version_file")
-    if not version_file:
-        return None
-    path = APPS_ROOT / version_file
-    value = path.read_text(encoding="utf-8").strip()
     expected = version_file_value(component)
-    if value != expected:
-        raise ValueError(
-            f"{version_file} has {value!r}, but the release manifest expects {expected!r} "
-            f"for {component['version']!r}"
-        )
+    value: str | None = None
+    if version_file:
+        path = APPS_ROOT / version_file
+        value = path.read_text(encoding="utf-8").strip()
+        if value != expected:
+            raise ValueError(
+                f"{version_file} has {value!r}, but the release manifest expects {expected!r} "
+                f"for {component['version']!r}"
+            )
+    pkgver_file = component.get("pkgver_file")
+    if pkgver_file:
+        pkgbuild = (APPS_ROOT / pkgver_file).read_text(encoding="utf-8")
+        matches = list(re.finditer(r"(?m)^pkgver=([A-Za-z0-9._+-]+)\s*$", pkgbuild))
+        if len(matches) != 1 or matches[0].group(1) != expected:
+            raise ValueError(
+                f"{pkgver_file} must contain exactly one literal pkgver={expected!r} "
+                f"for {component['version']!r}"
+            )
     return value
 
 
@@ -788,6 +880,40 @@ def _artifacts_root() -> Path:
     return APPS_ROOT / ".build" / "artifacts"
 
 
+def _publish_staged_directory(staging: Path, destination: Path) -> None:
+    """Replace one component's staged files as a complete, recoverable set."""
+    backup_container: Path | None = None
+    backup: Path | None = None
+    try:
+        if os.path.lexists(destination):
+            if destination.is_symlink() or not destination.is_dir():
+                raise ValueError(f"staged artifact directory must be a regular directory: {destination}")
+            backup_container = Path(
+                tempfile.mkdtemp(prefix=f".{destination.name}-backup-", dir=destination.parent)
+            )
+            backup = backup_container / destination.name
+            os.replace(destination, backup)
+            try:
+                os.replace(staging, destination)
+            except BaseException:
+                os.replace(backup, destination)
+                raise
+            shutil.rmtree(backup_container)
+            backup_container = None
+        else:
+            os.replace(staging, destination)
+        directory_fd = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        if backup_container is not None:
+            if backup is not None and os.path.lexists(backup) and not os.path.lexists(destination):
+                os.replace(backup, destination)
+            shutil.rmtree(backup_container, ignore_errors=True)
+
+
 def _make_arguments(
     component: dict[str, Any], cpu: str, build_root: Path, *, testing: bool = False
 ) -> list[str]:
@@ -840,13 +966,21 @@ def stage_plasmoid_bundle(
     apps_root = APPS_ROOT.resolve()
     entries: dict[str, Path] = {}
     for relative_root in [*bundle["roots"], "libs/common-qt-qml/CommonUi"]:
-        source_root = (APPS_ROOT / relative_root).resolve()
+        raw_source_root = APPS_ROOT / relative_root
+        if raw_source_root.is_symlink():
+            raise ValueError(f"plasmoid bundle source must not be a symlink: {raw_source_root}")
+        source_root = raw_source_root.resolve()
         if not source_root.is_relative_to(apps_root) or not source_root.is_dir():
             raise FileNotFoundError(
                 f"missing plasmoid bundle source for {identifier}: {APPS_ROOT / relative_root}"
             )
         for path in sorted(source_root.rglob("*")):
-            if path.is_symlink() or not path.is_file():
+            relative_inside_root = path.relative_to(source_root)
+            if "tests" in relative_inside_root.parts or "__pycache__" in relative_inside_root.parts:
+                continue
+            if path.is_symlink():
+                raise ValueError(f"plasmoid bundle contains a symlink: {path}")
+            if not path.is_file():
                 continue
             relative = (Path(relative_root) / path.relative_to(source_root)).as_posix()
             entries[relative] = path
@@ -1139,22 +1273,30 @@ def build_component(
     if language == "javascript":
         if identifier != "userscripts":
             raise ValueError(f"no standalone build adapter for {identifier}")
+        generated_dependencies = build_root / "userscripts-generated"
+        generated_dependencies.mkdir(parents=True, exist_ok=True)
+        generated_api = generated_dependencies / "watchlist-api.js"
         subprocess.run(
             [
                 "make",
                 "-C",
                 str(APPS_ROOT / "watchlistd"),
                 "generate-watchlist-userscript-api",
-                f"USERSCRIPT_API_OUTPUT={APPS_ROOT / 'userscripts/libs/watchlist-api.js'}",
+                f"USERSCRIPT_API_OUTPUT={generated_api}",
             ],
             cwd=REPO_ROOT,
             env=env,
             check=True,
         )
-        command = ["node", str(app_dir / "build.mjs")]
+        userscripts_build_root = build_root / "userscripts"
+        userscripts_output = userscripts_build_root / "dist"
+        if userscripts_output.exists():
+            shutil.rmtree(userscripts_output)
+        command = ["node", str(app_dir / "build.mjs"), str(userscripts_output)]
         env["WATCHLIST_OPENAPI_SPEC"] = str(APPS_ROOT / "watchlistd/openapi.yaml")
+        env["USERSCRIPT_DEPENDENCY_DIRECTORY"] = str(generated_dependencies)
         artifact_values = component.get("artifacts", [])
-        artifact_root = app_dir / "dist"
+        artifact_root = userscripts_build_root
         subprocess.run(command, cwd=REPO_ROOT, env=env, check=True)
     else:
         if not os.environ.get("CI") and not _ram_build_disabled():
@@ -1171,41 +1313,67 @@ def build_component(
         artifact_root = None
     artifact_values = [value for value in artifact_values if value]
 
-    staged_directory = _artifacts_root() / cpu / identifier
+    final_staged_directory = _artifacts_root() / cpu / identifier
+    has_staged_output = bool(artifact_values or component.get("plasmoid_bundle"))
+    staged_directory: Path | None = None
+    if has_staged_output:
+        if final_staged_directory.is_symlink():
+            raise ValueError(f"staged artifact directory must not be a symlink: {final_staged_directory}")
+        if os.path.lexists(final_staged_directory) and not final_staged_directory.is_dir():
+            raise ValueError(f"staged artifact directory is not a directory: {final_staged_directory}")
+        final_staged_directory.parent.mkdir(parents=True, exist_ok=True)
+        staged_directory = Path(
+            tempfile.mkdtemp(
+                prefix=f".{identifier}-stage-", dir=final_staged_directory.parent
+            )
+        )
     staged: list[Path] = []
-    if artifact_values:
-        staged_directory.mkdir(parents=True, exist_ok=True)
-    for artifact in artifact_values:
-        if not artifact:
-            continue
-        candidates = {
-            "app": app_dir,
-            "superbuild": superbuild,
-            "cargo": cargo_artifacts,
-            "build": build_root / component.get("build_dir", identifier),
-        }
-        expanded = artifact
-        for key, value in candidates.items():
-            expanded = expanded.replace(f"{{{key}}}", str(value))
-        source = Path(expanded)
-        if not source.is_absolute():
-            source = (artifact_root or REPO_ROOT) / source
-        if not source.is_file():
-            raise FileNotFoundError(f"expected build artifact for {identifier}: {source}")
-        destination = staged_directory / staged_artifact_name(identifier, cpu, source)
-        shutil.copy2(source, destination)
-        staged.append(destination)
+    candidates = {
+        "app": artifact_root if language == "javascript" else app_dir,
+        "superbuild": superbuild,
+        "cargo": cargo_artifacts,
+        "build": build_root / component.get("build_dir", identifier),
+    }
+    try:
+        for artifact in artifact_values:
+            if not artifact:
+                continue
+            expanded = artifact
+            for key, value in candidates.items():
+                expanded = expanded.replace(f"{{{key}}}", str(value))
+            source = Path(expanded)
+            if not source.is_absolute():
+                source = (artifact_root or REPO_ROOT) / source
+            if not source.is_file():
+                raise FileNotFoundError(f"expected build artifact for {identifier}: {source}")
+            assert staged_directory is not None
+            destination = staged_directory / staged_artifact_name(identifier, cpu, source)
+            shutil.copy2(source, destination)
+            staged.append(destination)
+    except BaseException:
+        if staged_directory is not None and staged_directory.exists():
+            shutil.rmtree(staged_directory, ignore_errors=True)
+        raise
 
-    if artifact_values:
-        staged.extend(stage_component_licenses(identifier, cpu, manifest, staged_directory))
-        if include_dependency_notices:
-            staged.extend(stage_rust_license_notices(identifier, cpu, component, staged_directory))
-            staged.extend(stage_go_license_notices(identifier, cpu, component, staged_directory))
-            staged.extend(stage_node_license_notices(identifier, cpu, component, staged_directory))
-        staged.extend(stage_runtime_assets(identifier, cpu, component, staged_directory, candidates))
-    if component.get("plasmoid_bundle"):
-        staged_directory.mkdir(parents=True, exist_ok=True)
-        staged.extend(stage_plasmoid_bundle(identifier, cpu, component, staged_directory))
+    try:
+        if artifact_values:
+            assert staged_directory is not None
+            staged.extend(stage_component_licenses(identifier, cpu, manifest, staged_directory))
+            if include_dependency_notices:
+                staged.extend(stage_rust_license_notices(identifier, cpu, component, staged_directory))
+                staged.extend(stage_go_license_notices(identifier, cpu, component, staged_directory))
+                staged.extend(stage_node_license_notices(identifier, cpu, component, staged_directory))
+            staged.extend(stage_runtime_assets(identifier, cpu, component, staged_directory, candidates))
+        if component.get("plasmoid_bundle"):
+            assert staged_directory is not None
+            staged.extend(stage_plasmoid_bundle(identifier, cpu, component, staged_directory))
+        if staged_directory is not None:
+            _publish_staged_directory(staged_directory, final_staged_directory)
+            staged = [final_staged_directory / path.name for path in staged]
+    except BaseException:
+        if staged_directory is not None and staged_directory.exists():
+            shutil.rmtree(staged_directory, ignore_errors=True)
+        raise
 
     print(f"Built {identifier} {component['version']} for {cpu}:")
     for path in staged:
@@ -1343,6 +1511,25 @@ def _write_version(identifier: str, new_version: str | None) -> None:
                 version_file_value(updated_components[name]) + "\n",
                 encoding="utf-8",
             )
+        pkgver_file = updated_components[name].get("pkgver_file")
+        if pkgver_file:
+            path = APPS_ROOT / pkgver_file
+            contents = path.read_text(encoding="utf-8")
+            expected = version_file_value(updated_components[name])
+            matches = list(
+                re.finditer(r"(?m)^pkgver=[A-Za-z0-9._+-]+\s*$", contents)
+            )
+            if len(matches) != 1:
+                raise ValueError(f"{pkgver_file} must have one literal pkgver assignment")
+            updated_contents, count = re.subn(
+                r"(?m)^pkgver=[A-Za-z0-9._+-]+\s*$",
+                f"pkgver={expected}",
+                contents,
+                count=1,
+            )
+            if count != 1:
+                raise ValueError(f"{pkgver_file} must have one literal pkgver assignment")
+            path.write_text(updated_contents, encoding="utf-8")
     MANIFEST_PATH.write_text(_serialize_manifest(updated), encoding="utf-8")
     print("Updated release versions: " + ", ".join(
         f"{name}={updated_components[name]['version']}" for name in changed
@@ -1353,6 +1540,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("list", help="list buildable release components")
+    subparsers.add_parser("check-version-files", help="verify manifest versions match owned source files")
 
     plan_parser = subparsers.add_parser("plan", help="select version-changed components and dependents")
     plan_parser.add_argument("--base", required=True, help="base Git ref")
@@ -1400,6 +1588,10 @@ def main(argv: list[str] | None = None) -> int:
                 if component.get("target"):
                     category = "release" if component["release"] else "build-only"
                     print(f"{component['id']}\t{category}\t{component['version']}\t{component['language']}")
+            return 0
+        if args.command == "check-version-files":
+            for component in manifest["components"]:
+                _current_version_file(component)
             return 0
         if args.command == "plan":
             result = release_plan(_load_revision_manifest(args.base), _load_revision_manifest(args.head))

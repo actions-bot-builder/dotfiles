@@ -21,7 +21,7 @@ pub const CONFIG_DIR: &str = "watchers";
 const CONFIG_FILE: &str = "disk-io-watcher.json";
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Config {
     /// Mount points whose backing block devices are watched (btrfs and ext4 alike).
     pub mounts: Vec<String>,
@@ -188,8 +188,8 @@ pub fn load() -> Result<Config, String> {
 
 /// JSONC: comments and trailing commas are allowed, and syntax/serde errors carry line/column.
 pub fn parse(text: &str) -> Result<Config, String> {
-    let config: Config = jsonc_parser::parse_to_serde_value(text, &Default::default())
-        .map_err(|err| err.to_string())?;
+    let config: Config = serde_json::from_value(crate::data_revision::parse_jsonc(text)?)
+        .map_err(|error| error.to_string())?;
     config.validate()?;
     Ok(config)
 }

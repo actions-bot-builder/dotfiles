@@ -13,6 +13,8 @@
 
 #include <common-qt/widgets.h>
 #include <common-qt/tag_chip_editor.h>
+#include <QFile>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QElapsedTimer>
 #include <QLocalServer>
@@ -161,6 +163,7 @@ private slots:
   void filtersCaseInsensitivelyAcrossSelectedFields();
   void sortsStablyAndFiltersLargeCollections();
   void bookmarkOperationJsonRoundTrips();
+  void bookmarkOutboxPreservesFutureFieldsWhileAppending();
   void bookmarkOutboxPersistsPendingAndInFlightBatches();
   void bookmarkJournalSharesEventsButOnlyOriginCanDispatch();
   void bookmarkJournalReloadsRemoteEventsAndKeepsHistory();
@@ -241,6 +244,15 @@ void BookmarksTest::bookmarkOperationJsonRoundTrips() {
   QVERIFY(decoded.action == BookmarkBridge::Action::Create);
   QCOMPARE(decoded.url, create.url);
   QCOMPARE(decoded.title, create.title);
+  QJsonObject extendedOperation = create.toJson();
+  extendedOperation.insert(QStringLiteral("future_operation_field"),
+                           QJsonObject{{QStringLiteral("nested"), true}});
+  QVERIFY(!BookmarkBridge::Operation::fromJson(extendedOperation).has_value());
+  const auto persistedOperation = BookmarkBridge::Operation::fromJson(
+      extendedOperation, nullptr, false, false, true);
+  QVERIFY(persistedOperation.has_value());
+  QCOMPARE(persistedOperation->toJson().value(QStringLiteral("future_operation_field")),
+           extendedOperation.value(QStringLiteral("future_operation_field")));
   QVERIFY(!BookmarkBridge::Operation::fromJson(
                QJsonObject{{QStringLiteral("operation_id"), QStringLiteral("bad-action")},
                            {QStringLiteral("profile_id"), QStringLiteral("profile-1")},
@@ -284,6 +296,66 @@ void BookmarksTest::bookmarkOperationJsonRoundTrips() {
   QCOMPARE(result.bookmark.parentId, QStringLiteral("2"));
   QVERIFY(result.bookmark.syncing);
   QCOMPARE(result.bookmark.dateAdded, 1700000000000);
+}
+
+void BookmarksTest::bookmarkOutboxPreservesFutureFieldsWhileAppending() {
+  QTemporaryDir tempDir;
+  QVERIFY(tempDir.isValid());
+  const QString journalDirectory = tempDir.filePath(QStringLiteral("events"));
+  const QString nodeId = QStringLiteral("future-field-node");
+  const QString journalPath = journalDirectory + QLatin1Char('/') + nodeId +
+                              QStringLiteral(".jsonl");
+
+  BookmarkBridge::Operation operation;
+  operation.operationId = QStringLiteral("future-op");
+  operation.profileId = QStringLiteral("profile-1");
+  operation.action = BookmarkBridge::Action::Create;
+  operation.url = QStringLiteral("https://example.com/future");
+  operation.title = QStringLiteral("Future");
+  {
+    BookmarkOutbox outbox(QString(), journalDirectory, nodeId);
+    QVERIFY(outbox.enqueue({operation}));
+  }
+
+  QFile journal(journalPath);
+  QVERIFY(journal.open(QIODevice::ReadOnly));
+  const QByteArray originalLine = journal.readLine().trimmed();
+  journal.close();
+  QJsonObject originalEvent =
+      QJsonDocument::fromJson(originalLine).object();
+  originalEvent.insert(QStringLiteral("future_event_field"),
+                       QJsonObject{{QStringLiteral("preserved"), true}});
+  QJsonArray eventEntries = originalEvent.value(QStringLiteral("entries")).toArray();
+  QJsonObject entry = eventEntries.first().toObject();
+  entry.insert(QStringLiteral("future_entry_field"), QStringLiteral("keep"));
+  QJsonObject operationJson = entry.value(QStringLiteral("operation")).toObject();
+  operationJson.insert(QStringLiteral("future_operation_field"), 17);
+  entry.insert(QStringLiteral("operation"), operationJson);
+  eventEntries[0] = entry;
+  originalEvent.insert(QStringLiteral("entries"), eventEntries);
+  QVERIFY(journal.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  journal.write(QJsonDocument(originalEvent).toJson(QJsonDocument::Compact) + '\n');
+  journal.close();
+
+  BookmarkOutbox outbox(QString(), journalDirectory, nodeId);
+  QVERIFY2(outbox.isUsable(), qPrintable(outbox.lastError()));
+  QVERIFY(outbox.markApplying({operation.operationId}));
+
+  QVERIFY(journal.open(QIODevice::ReadOnly));
+  const QByteArray firstLine = journal.readLine().trimmed();
+  const QJsonObject storedEvent = QJsonDocument::fromJson(firstLine).object();
+  QCOMPARE(storedEvent.value(QStringLiteral("future_event_field")),
+           originalEvent.value(QStringLiteral("future_event_field")));
+  const QJsonObject appendedEvent =
+      QJsonDocument::fromJson(journal.readLine()).object();
+  journal.close();
+  const QJsonObject appendedEntry =
+      appendedEvent.value(QStringLiteral("entries")).toArray().first().toObject();
+  QCOMPARE(appendedEntry.value(QStringLiteral("future_entry_field")).toString(),
+           QStringLiteral("keep"));
+  QCOMPARE(appendedEntry.value(QStringLiteral("operation")).toObject()
+               .value(QStringLiteral("future_operation_field")).toInt(),
+           17);
 }
 
 void BookmarksTest::bookmarkOutboxPersistsPendingAndInFlightBatches() {
@@ -694,6 +766,8 @@ void BookmarksTest::bookmarkOutboxQuarantinesLegacyProfilelessOperations() {
       {QStringLiteral("status"), QStringLiteral("applied")},
       {QStringLiteral("queued_at_ms"), 1002}};
   const QJsonObject root{{QStringLiteral("version"), 1},
+                         {QStringLiteral("future_metadata"),
+                          QJsonObject{{QStringLiteral("preserved"), true}}},
                          {QStringLiteral("operations"),
                           QJsonArray{entry, legacyDelete, legacyAppliedCreate}}};
   QFile file(path);

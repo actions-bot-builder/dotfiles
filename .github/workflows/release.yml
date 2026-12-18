@@ -9,14 +9,28 @@ on:
       - "release-components.json"
       - "**/VERSION"
       - "commonui-sdk/**"
+      - "docs/build-dependencies.md"
+      - "make/**"
+      - "cmake/**"
+      - "LICENSES/about.toml"
+      - "scripts/license-notices-*.py"
       - "installer/**"
       - "everything-search/**"
+      - "audio-editor/**"
       - "cliphist-gui/**"
+      - "mymedia/**"
+      - "osd-overlay/**"
+      - "watchlistd/**"
+      - "watchers/**"
+      - "userscripts/**"
+      - "rclone-go/mytoolbox/**"
+      - "style-debugger-wails/**"
       - "libs/**"
       - "rclone-go/omnitray-rclone-plugin/**"
       - "rclone-go/dolphin-omnitray-rclone-plugin/**"
       - "scripts/run-isolated-cpp-test.sh"
       - "scripts/app_build.py"
+      - "scripts/app-update.sh"
       - "scripts/app_release.py"
       - "scripts/app_release_status.py"
       - "scripts/setup_symlinks.py"
@@ -27,6 +41,7 @@ on:
       - "tests/python/test_snapshot_artifacts.py"
       - "tests/python/test_apps_plasma_metadata.py"
       - "tests/python/test_mytoolbox_plasmoid_contract.py"
+      - "tests/python/test_plasmoid_theme_contract.py"
       - "tests/python/test_release_workflow.py"
       - "tests/shell/**"
   pull_request:
@@ -37,14 +52,28 @@ on:
       - "release-components.json"
       - "**/VERSION"
       - "commonui-sdk/**"
+      - "docs/build-dependencies.md"
+      - "make/**"
+      - "cmake/**"
+      - "LICENSES/about.toml"
+      - "scripts/license-notices-*.py"
       - "installer/**"
       - "everything-search/**"
+      - "audio-editor/**"
       - "cliphist-gui/**"
+      - "mymedia/**"
+      - "osd-overlay/**"
+      - "watchlistd/**"
+      - "watchers/**"
+      - "userscripts/**"
+      - "rclone-go/mytoolbox/**"
+      - "style-debugger-wails/**"
       - "libs/**"
       - "rclone-go/omnitray-rclone-plugin/**"
       - "rclone-go/dolphin-omnitray-rclone-plugin/**"
       - "scripts/run-isolated-cpp-test.sh"
       - "scripts/app_build.py"
+      - "scripts/app-update.sh"
       - "scripts/app_release.py"
       - "scripts/app_release_status.py"
       - "scripts/setup_symlinks.py"
@@ -55,6 +84,7 @@ on:
       - "tests/python/test_snapshot_artifacts.py"
       - "tests/python/test_apps_plasma_metadata.py"
       - "tests/python/test_mytoolbox_plasmoid_contract.py"
+      - "tests/python/test_plasmoid_theme_contract.py"
       - "tests/python/test_release_workflow.py"
       - "tests/shell/**"
   workflow_dispatch:
@@ -67,6 +97,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: app-releases-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -88,6 +122,7 @@ jobs:
       - name: Test installer and release contracts
         run: |
           python3 libs/common-qt/scripts/check_version.py
+          python3 scripts/app_build.py check-version-files
           bash -n commonui-sdk/PKGBUILD
           QT_QPA_PLATFORM=offscreen PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
           PYTHONPATH=installer python3 -m pytest -q \
@@ -117,6 +152,8 @@ jobs:
       versions: ${{ steps.plan.outputs.versions }}
       tags: ${{ steps.plan.outputs.tags }}
       cpus: ${{ steps.plan.outputs.cpus }}
+      commonui_sdk_tag: ${{ steps.plan.outputs.commonui_sdk_tag }}
+      commonui_sdk_pkgver: ${{ steps.plan.outputs.commonui_sdk_pkgver }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -126,6 +163,8 @@ jobs:
         shell: bash
         env:
           BEFORE: ${{ (inputs.full_validation || contains(github.event.head_commit.message, '[full-validation]') || contains(github.event.head_commit.message, '[full-release]')) && 'INITIAL' || github.event.pull_request.base.sha || github.event.before || 'INITIAL' }}
+          GH_TOKEN: ${{ github.token }}
+          RECOVER_RELEASES: ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, '[full-validation]') && 'true' || 'false' }}
         run: |
           set -euo pipefail
           base="$BEFORE"
@@ -140,11 +179,107 @@ jobs:
           base_ref="$base" plan_file="$RUNNER_TEMP/app-release-plan.json" python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           import os
+          import subprocess
           from pathlib import Path
 
           plan = json.loads(Path(os.environ["plan_file"]).read_text())
           manifest = json.loads(Path("release-components.json").read_text())
           by_id = {component["id"]: component for component in manifest["components"]}
+
+          if os.environ.get("RECOVER_RELEASES") == "true":
+              response = subprocess.run(
+                  ["gh", "api", "--paginate", "--slurp",
+                   f"repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=100"],
+                  check=True, capture_output=True, text=True,
+              )
+              release_pages = json.loads(response.stdout)
+              releases = [item for page in release_pages for item in page]
+              by_tag = {
+                  release["tag_name"]: release
+                  for release in releases
+                  if isinstance(release, dict) and isinstance(release.get("tag_name"), str)
+              }
+              recovered = []
+
+              def expected_names(component, cpu):
+                  identifier = component["id"]
+                  names = {
+                      f"{identifier}-{cpu}-{Path(value).name}"
+                      for value in (component.get("artifacts") or [component.get("artifact")])
+                      if value
+                  }
+                  for asset in component.get("runtime_assets", []):
+                      if asset.get("archive"):
+                          path = Path(asset["source"]).name
+                      else:
+                          path = asset["install"].replace("/", "-")
+                      names.add(f"{identifier}-{cpu}-runtime-{path}")
+                  if component.get("plasmoid_bundle"):
+                      names.add(f"{identifier}-{cpu}-runtime-plasmoids.zip")
+                  return names
+
+              for component in manifest["components"]:
+                  if not component.get("release"):
+                      continue
+                  identifier = component["id"]
+                  version = component["version"]
+                  tag = manifest["tag_format"].format(
+                      component=identifier,
+                      version=version,
+                      sequence=version.removeprefix("v0.0."),
+                  )
+                  release = by_tag.get(tag)
+                  if release is None or release.get("draft") is True:
+                      recovered.append(identifier)
+                      continue
+                  expected = set().union(*(
+                      expected_names(component, cpu)
+                      for cpu in manifest["cpu_targets"] if cpu != "native"
+                  ))
+                  actual = {
+                      asset.get("name")
+                      for asset in release.get("assets", [])
+                      if isinstance(asset, dict) and isinstance(asset.get("name"), str)
+                  }
+                  if actual != expected:
+                      raise RuntimeError(
+                          f"published release {tag} has an incomplete or stale asset inventory; "
+                          "published releases are immutable"
+                      )
+
+              for identifier in recovered:
+                  component = by_id[identifier]
+                  if identifier not in plan["build_components"]:
+                      plan["build_components"].append(identifier)
+                      plan["versions"][identifier] = component["version"]
+                      plan["tags"][identifier] = manifest["tag_format"].format(
+                          component=identifier,
+                          version=component["version"],
+                          sequence=component["version"].removeprefix("v0.0."),
+                      )
+                  if component.get("test_target") and identifier not in plan["test_components"]:
+                      plan["test_components"].append(identifier)
+
+          def dependency_order(identifiers):
+              selected = set(identifiers)
+              ordered = []
+              visited = set()
+
+              def visit(identifier):
+                  if identifier in visited:
+                      return
+                  visited.add(identifier)
+                  for dependency in by_id[identifier].get("depends_on", []):
+                      if dependency in selected:
+                          visit(dependency)
+                  ordered.append(identifier)
+
+              for identifier in identifiers:
+                  visit(identifier)
+              return ordered
+
+          plan["build_components"] = dependency_order(plan["build_components"])
+          plan["test_components"] = dependency_order(plan["test_components"])
 
           def component_languages(component):
               return set(component.get("compile_languages") or [component["language"]])
@@ -204,7 +339,58 @@ jobs:
           print("tags=" + json.dumps(plan["tags"], separators=(",", ":")))
           cpus = [name for name in manifest["cpu_targets"] if name != "native"]
           print("cpus=" + json.dumps(cpus, separators=(",", ":")))
+          sdk = by_id.get("commonui-sdk")
+          sdk_tag = (
+              f"commonui-sdk-v{sdk['version'].removeprefix('v')}"
+              if sdk else ""
+          )
+          print("commonui_sdk_tag=" + sdk_tag)
+          print("commonui_sdk_pkgver=" + (sdk["version"].removeprefix("v") if sdk else ""))
           PY
+
+  ensure_commonui_sdk_tag:
+    needs: [plan, checks]
+    if: >-
+      ${{ github.event_name == 'push' &&
+          !contains(github.event.head_commit.message, '[full-validation]') &&
+          needs.plan.result == 'success' && needs.checks.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - name: Ensure the CommonUI SDK source tag exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_TAG: ${{ needs.plan.outputs.commonui_sdk_tag }}
+          SDK_PKGVER: ${{ needs.plan.outputs.commonui_sdk_pkgver }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SDK_TAG" ]]; then
+            echo "No CommonUI SDK component is declared"
+            exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/tags/$SDK_TAG" >/dev/null; then
+            git fetch --no-tags origin "refs/tags/$SDK_TAG"
+            tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+            tagged_version=$(git show "$tag_commit:commonui-sdk/VERSION" | tr -d '\r\n')
+            tagged_pkgver=$(git show "$tag_commit:commonui-sdk/PKGBUILD" | sed -n 's/^pkgver=//p')
+            [[ "$tagged_version" == "$SDK_PKGVER" && "$tagged_pkgver" == "$SDK_PKGVER" ]] || {
+              echo "$SDK_TAG does not contain the declared SDK source version" >&2
+              exit 1
+            }
+            echo "$SDK_TAG exists and contains version $SDK_PKGVER"
+            exit 0
+          else
+            status=$?
+            [[ "$status" == 2 ]] || exit "$status"
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$SDK_TAG" -f "sha=$GITHUB_SHA"
+          echo "Created $SDK_TAG at $GITHUB_SHA"
 
   build:
     needs: plan
@@ -222,16 +408,24 @@ jobs:
       - name: Install app build toolchains and system libraries
         run: |
           sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+          pacman-key --init
+          pacman-key --populate archlinux
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --noconfirm --needed \
             ca-certificates git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers \
             mold ccache sccache sqlite luajit rubberband libzip taglib \
-            mpv qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami libplasma \
+            mpv qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami libplasma layer-shell-qt \
             syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin \
             alsa-lib libpulse gtk4 webkitgtk-6.0 libxkbcommon dbus glib2 xorg-server-xvfb chromium \
             rust go python python-pytest python-yaml pyside6 shiboken6-generator \
             desktop-file-utils systemd shellcheck ripgrep fd yq jre-openjdk-headless nodejs npm pnpm \
             wl-clipboard
+      - name: Record installed runtime package versions
+        run: |
+          {
+            echo '### Build runtime package versions'
+            pacman -Q | awk '$1 ~ /^(glibc|kirigami|libplasma|layer-shell-qt|syntax-highlighting|kwindowsystem|kio|knotifications|kwin|kcmutils|dolphin|gtk4|mpv|alsa-lib|libpulse|systemd)$/ || $1 ~ /^qt6-/ || $1 == "webkitgtk-6.0"'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Prefer Qt 6 tools
         run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
@@ -295,13 +489,13 @@ jobs:
           restore-keys: |
             sccache-release-${{ matrix.cpu }}-${{ runner.os }}-
       - name: Restore cargo-about
-        if: contains(needs.plan.outputs.components, 'everything-search-gui') || contains(needs.plan.outputs.components, 'style-debugger-rust') || contains(needs.plan.outputs.components, 'style-debugger-rust-slint') || contains(needs.plan.outputs.components, 'watchers')
+        if: needs.plan.outputs.build_uses_rust == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/cargo-about
           key: cargo-about-0.9.3-${{ runner.os }}
       - name: Install cargo-about for Rust dependency notices
-        if: contains(needs.plan.outputs.components, 'everything-search-gui') || contains(needs.plan.outputs.components, 'style-debugger-rust') || contains(needs.plan.outputs.components, 'style-debugger-rust-slint') || contains(needs.plan.outputs.components, 'watchers')
+        if: needs.plan.outputs.build_uses_rust == 'true'
         env:
           CARGO_HOME: ${{ github.workspace }}/.cache/cargo
         run: |
@@ -374,12 +568,18 @@ jobs:
             ca-certificates git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers \
             mold ccache sccache sqlite luajit rubberband libzip taglib \
             mpv qt6-base qt6-tools qt6-declarative qt6-multimedia qt6-webengine kirigami libplasma \
-            plasma-workspace plasma5support syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin \
+            plasma-workspace plasma5support syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin layer-shell-qt \
             alsa-lib libpulse gtk4 webkitgtk-6.0 libxkbcommon dbus glib2 xorg-server-xvfb chromium \
             rust go python python-pytest python-yaml pyside6 shiboken6-generator \
             desktop-file-utils noto-fonts ttf-dejavu ttf-liberation systemd shellcheck ripgrep fd yq \
             jre-openjdk-headless nodejs npm pnpm \
             wl-clipboard
+      - name: Record installed runtime package versions
+        run: |
+          {
+            echo '### Test runtime package versions'
+            pacman -Q | awk '$1 ~ /^(glibc|kirigami|libplasma|layer-shell-qt|syntax-highlighting|kwindowsystem|kio|knotifications|kwin|kcmutils|dolphin|gtk4|mpv|alsa-lib|libpulse|systemd)$/ || $1 ~ /^qt6-/ || $1 == "webkitgtk-6.0"'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Prefer Qt 6 tools
         run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
@@ -509,11 +709,12 @@ jobs:
           include-hidden-files: true
 
   publish:
-    needs: [plan, build, test, checks]
+    needs: [plan, build, test, checks, ensure_commonui_sdk_tag]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           !contains(github.event.head_commit.message, '[full-validation]') &&
           needs.plan.result == 'success' && needs.checks.result == 'success' &&
+          needs.ensure_commonui_sdk_tag.result == 'success' &&
           needs.build.result == 'success' &&
           (needs.test.result == 'success' ||
            (needs.test.result == 'skipped' && needs.plan.outputs.test_components == '[]')) }}
@@ -531,34 +732,26 @@ jobs:
           fetch-depth: 1
       - uses: actions/download-artifact@v8
         with:
-          name: app-binaries-intel13
-          path: dist/intel13
-      - uses: actions/download-artifact@v8
-        with:
-          name: app-binaries-intel11
-          path: dist/intel11
-      - uses: actions/download-artifact@v8
-        with:
-          name: app-binaries-amd5700u
-          path: dist/amd5700u
+          pattern: app-binaries-*
+          path: dist
+          merge-multiple: true
       - name: Publish the component release
         env:
           GH_TOKEN: ${{ github.token }}
           COMPONENT: ${{ matrix.component }}
           VERSIONS: ${{ needs.plan.outputs.versions }}
           TAGS: ${{ needs.plan.outputs.tags }}
+          CPU_TARGETS: ${{ needs.plan.outputs.cpus }}
         shell: bash
         run: |
           set -euo pipefail
           version=$(python3 -c 'import json,os; print(json.loads(os.environ["VERSIONS"])[os.environ["COMPONENT"]])')
           tag=$(python3 -c 'import json,os; print(json.loads(os.environ["TAGS"])[os.environ["COMPONENT"]])')
           mkdir -p release-assets
-          for cpu in intel13 intel11 amd5700u; do
-            source="dist/$cpu/$COMPONENT"
-            [[ -d "$source" ]] || { echo "Missing artifacts for $COMPONENT/$cpu" >&2; exit 1; }
-            find "$source" -maxdepth 1 -type f ! -name '*-license-*' \
-              -exec cp -t release-assets -- {} +
-          done
+          source="dist/$COMPONENT"
+          [[ -d "$source" ]] || { echo "Missing artifacts for $COMPONENT" >&2; exit 1; }
+          find "$source" -maxdepth 1 -type f ! -name '*-license-*' \
+            -exec cp -t release-assets -- {} +
           compgen -G 'release-assets/*' >/dev/null || { echo "No release assets for $COMPONENT" >&2; exit 1; }
           test_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           printf 'Built from %s.\n' "$GITHUB_SHA" |
@@ -604,8 +797,18 @@ jobs:
           assert_current_main
           if [[ "$tag_exists" == true ]]; then
             git fetch --no-tags origin "refs/tags/$tag"
-            [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$GITHUB_SHA" ]] ||
-              { echo "$tag already points to a different commit" >&2; exit 1; }
+            tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              if [[ "$draft" == true ]]; then
+                echo "Removing stale draft $tag from $tag_commit before rebuilding it at $GITHUB_SHA"
+                gh release delete "$tag" --yes --cleanup-tag
+                draft=""
+                tag_exists=false
+              else
+                echo "$tag already points to a different commit" >&2
+                exit 1
+              fi
+            fi
           fi
           if [[ -z "$draft" ]]; then
             if [[ "$tag_exists" == true ]]; then
@@ -619,6 +822,16 @@ jobs:
                 --title "$COMPONENT $version" --notes-file "$RUNNER_TEMP/release-notes.md"
             fi
           fi
+          if [[ "$draft" == true ]]; then
+            expected_assets=$(find release-assets -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
+            existing_assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            while IFS= read -r asset_name; do
+              [[ -n "$asset_name" ]] || continue
+              if ! grep -Fxq -- "$asset_name" <<< "$expected_assets"; then
+                gh release delete-asset "$tag" "$asset_name" --yes
+              fi
+            done <<< "$existing_assets"
+          fi
           gh release upload "$tag" release-assets/* --clobber
           verify_release_assets
           assert_current_main
@@ -626,7 +839,7 @@ jobs:
           {
             echo "### $COMPONENT $version"
             echo "Published tag: \`$tag\`"
-            echo "CPU variants: Intel 13th gen, Intel 11th gen, AMD Ryzen 7 5700U."
+            echo "CPU targets: $(python3 -c 'import json,os; print(", ".join(json.loads(os.environ["CPU_TARGETS"])))')"
           } >> "$GITHUB_STEP_SUMMARY"
 
   record_test_status:
@@ -635,8 +848,7 @@ jobs:
       ${{ !cancelled() && github.event_name == 'push' &&
           needs.plan.result == 'success' &&
           needs.publish.result == 'success' &&
-          (needs.test.result == 'success' || needs.test.result == 'failure' ||
-           needs.test.result == 'skipped') }}
+          (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

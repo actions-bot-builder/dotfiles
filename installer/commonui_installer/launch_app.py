@@ -44,7 +44,7 @@ def _config_values(data_home: Path) -> dict[str, str]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError("launcher config is invalid; update it in CommonUI Apps Installer") from error
-    if not isinstance(payload, dict) or not set(payload).issubset(PATH_VARIABLES):
+    if not isinstance(payload, dict):
         raise ValueError("launcher config is invalid; update it in CommonUI Apps Installer")
     values = {name: payload.get(name, "") for name in PATH_VARIABLES}
     if any(not isinstance(value, str) for value in values.values()):

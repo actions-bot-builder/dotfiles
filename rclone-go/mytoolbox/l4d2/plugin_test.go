@@ -2,9 +2,12 @@ package l4d2
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,5 +165,73 @@ func TestWidgetDataPublishesServerMapAndOnlinePlayerCount(t *testing.T) {
 	}
 	if entries[1]["map"] != "custom_campaign" || entries[1]["players"] != 12 || entries[1]["name"] != "Server B" {
 		t.Errorf("unexpected second server entry: %#v", entries[1])
+	}
+}
+
+func TestL4D2PluginExposesMappedAndCustomMapsFromScraper(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true,"servers":[` +
+			`{"hostname":"Official Host | Mod","ip":"192.0.2.10","port":27015,"map":"c1m1_hotel","online_players":7},` +
+			`{"hostname":"Custom Host | Mod","ip":"192.0.2.11","port":27015,"map":"uf1_rooftops","online_players":12}` +
+			`]}`))
+	}))
+	defer srv.Close()
+
+	p := NewL4D2Plugin()
+	p.scraper.markerFile = filepath.Join(t.TempDir(), "l4d2_scraper_test")
+	p.scraper.urls = []string{srv.URL}
+	p.scraper.client = &http.Client{Timeout: time.Second}
+	p.scraper.retryBaseDelay = time.Millisecond
+
+	if err := os.WriteFile(p.scraper.markerFile, []byte{}, 0o644); err != nil {
+		t.Fatalf("failed to create test marker file: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	updateCh := make(chan struct{}, 8)
+	go p.Run(ctx, func() {
+		select {
+		case updateCh <- struct{}{}:
+		default:
+		}
+	})
+
+	deadline := time.After(2 * time.Second)
+	for {
+		p.mu.RLock()
+		ready := p.state.status == scraperStatusOK && len(p.state.servers) == 2
+		p.mu.RUnlock()
+		if ready {
+			break
+		}
+		select {
+		case <-updateCh:
+		case <-deadline:
+			t.Fatal("timed out waiting for scraper OK state in plugin")
+		}
+	}
+
+	root := menuRoot(t, p.MenuItems())
+	var actionLabels []string
+	for _, child := range root.Children {
+		if child != nil && child.Type == pluginapi.MenuItemAction && child.Action.Type == pluginapi.ActionOpenURL {
+			actionLabels = append(actionLabels, child.Label)
+		}
+	}
+	if len(actionLabels) != 2 ||
+		!strings.Contains(actionLabels[0], "Official Host: Dead Center (Hotel) (7 online)") ||
+		!strings.Contains(actionLabels[1], "Custom Host: uf1_rooftops (12 online)") {
+		t.Fatalf("unexpected menu server labels: %#v", actionLabels)
+	}
+
+	entries, ok := p.WidgetData()[widgetKeyL4D2].([]map[string]any)
+	if !ok || len(entries) != 2 {
+		t.Fatalf("unexpected widget entries: %#v", p.WidgetData()[widgetKeyL4D2])
+	}
+	if entries[0]["map"] != "Dead Center (Hotel)" || entries[1]["map"] != "uf1_rooftops" {
+		t.Fatalf("unexpected widget maps: %#v", entries)
 	}
 }

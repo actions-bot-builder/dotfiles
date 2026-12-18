@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -120,7 +121,9 @@ private:
   void beginRequests();
   void checkNextScope();
   void checkReleaseManifest();
-  void checkReleaseTag(const QString &latestVersion, const QString &tag);
+  void checkReleaseTag(const QString &latestVersion, const QString &tag,
+                       const QJsonObject &component,
+                       const QJsonObject &cpuTargets);
   /// Asks origin how the build's HEAD commit relates to it, once per run.
   void resolveDirection(const VersionScope &scope);
   void finish(VersionCheckResult result);

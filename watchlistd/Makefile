@@ -29,10 +29,10 @@ VERSION_LDFLAGS = -X $(VERSION_PKG).GitCommit=$(GIT_COMMIT)$(GIT_DIRTY) \
 	lint vulncheck precheck precheck-advisory precheck-nil test-verbose fmt \
 	check-test-time-sleep deadcode oasdiff-breaking verify-codegen \
 	generate-watchlist-api generate-watchlist-userscript-api
-build: api/gen.go
+build:
 	@mkdir -p "$(dir $(BINARY))"
 	@set -eu; \
-	revision="$$(bash ../scripts/contract-revision.sh --write)"; \
+	revision="$$(bash ../scripts/contract-revision.sh)"; \
 	test -n "$$revision"; \
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w $(VERSION_LDFLAGS) \
 		-X $(VERSION_PKG).ContractRevision=$$revision" \
@@ -132,8 +132,11 @@ fmt:
 generate-watchlist-api:
 	go generate
 
-api/gen.go: openapi.yaml api/oapi-codegen.yaml generate.go
-	go generate -run oapi-codegen generate.go
+# Checked-in generated API sources are consumed by builds as-is. Regenerate
+# deliberately with `make generate-watchlist-api`; checkout mtimes must not
+# trigger a networked generator in a release build.
+api/gen.go:
+	@test -s "$@" || { echo "missing generated API; run make generate-watchlist-api" >&2; exit 1; }
 
 $(USERSCRIPT_API_GENERATOR): $(USERSCRIPT_API_SOURCES) go.mod go.sum
 	@mkdir -p "$(dir $@)"

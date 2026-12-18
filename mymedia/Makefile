@@ -24,12 +24,14 @@ GEN_JSON_FIELDS_H := src/gen/apimodelfields.h
 .PHONY: all app clean run test test-cpp test-watchlist test-core test-asan test-tsan test-fuzz _run-fuzz tidy install install-mpv-script generate-api
 
 $(GEN_CLIENT_H): $(OPENAPI_SPEC) $(GENERATE_OPENAPI_SCRIPT) $(GENERATE_OPENAPI_POSTPROCESS_SCRIPT)
-	@bash $(GENERATE_OPENAPI_SCRIPT)
+	@test -s "$@" || { echo "missing generated Qt API; run make generate-api" >&2; exit 1; }
 
 $(GEN_JSON_FIELDS_H): $(OPENAPI_SPEC) $(GENERATE_JSON_FIELDS_SCRIPT)
-	@python3 $(GENERATE_JSON_FIELDS_SCRIPT)
+	@test -s "$@" || { echo "missing generated JSON fields; run make generate-api" >&2; exit 1; }
 
-generate-api: $(GEN_CLIENT_H) $(GEN_JSON_FIELDS_H)
+generate-api:
+	@OPENAPI_FORCE_GENERATE=1 bash $(GENERATE_OPENAPI_SCRIPT)
+	@python3 $(GENERATE_JSON_FIELDS_SCRIPT)
 
 all: app
 

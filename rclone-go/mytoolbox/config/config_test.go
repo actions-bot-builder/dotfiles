@@ -671,11 +671,6 @@ func TestLoadRejectsMalformedTwitchChannels(t *testing.T) {
 			entry: "    - illojuan: live",
 			want:  "options must be a mapping or empty",
 		},
-		{
-			name:  "unknown option",
-			entry: "    - illojuan:\n        live: true",
-			want:  "unknown option \"live\"",
-		},
 	}
 
 	for _, tc := range tests {
@@ -1030,7 +1025,7 @@ func TestLoadAcceptsDayDurations(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsUnknownFields(t *testing.T) {
+func TestLoadAcceptsUnknownFieldsForForwardCompatibility(t *testing.T) {
 	tmp := t.TempDir()
 	configPath := filepath.Join(tmp, "config.yaml")
 	data := strings.Join([]string{
@@ -1042,17 +1037,50 @@ func TestLoadRejectsUnknownFields(t *testing.T) {
 		"  remotes:",
 		"    - path: /tmp/sync",
 		"      remote: example-remote:sync",
+		"twitch_notifier:",
+		"  channels:",
+		"    - example-channel:",
+		"        notify: true",
+		"        future_option: keep-reading",
 	}, "\n")
 	if err := os.WriteFile(configPath, []byte(data), 0o644); err != nil {
 		t.Fatalf("failed to write config: %v", err)
 	}
 
-	_, err := Load(configPath)
-	if err == nil {
-		t.Fatal("expected unknown field to fail parsing")
+	if _, err := Load(configPath); err != nil {
+		t.Fatalf("unknown synced fields should be ignored by this build: %v", err)
 	}
-	if !strings.Contains(err.Error(), "unexpected_flag") {
-		t.Fatalf("expected unknown-field error, got %v", err)
+}
+
+func TestYamlDataRevisionTreatsInvalidMarkersAsNewer(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want uint64
+	}{
+		{name: "missing", raw: "", want: 0},
+		{name: "legacy", raw: "data_revision: 0", want: 0},
+		{name: "current", raw: "data_revision: 1", want: 1},
+		{name: "future", raw: "data_revision: 2", want: 2},
+		{name: "boolean", raw: "data_revision: true", want: ^uint64(0)},
+		{name: "fractional", raw: "data_revision: 1.5", want: ^uint64(0)},
+		{name: "negative", raw: "data_revision: -1", want: ^uint64(0)},
+		{name: "string", raw: "data_revision: future", want: ^uint64(0)},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var document struct {
+				DataRevision yaml.Node `yaml:"data_revision"`
+			}
+			if test.raw != "" {
+				if err := yaml.Unmarshal([]byte(test.raw), &document); err != nil {
+					t.Fatalf("failed to parse fixture: %v", err)
+				}
+			}
+			if got := yamlDataRevision(document.DataRevision); got != test.want {
+				t.Fatalf("yamlDataRevision() = %d, want %d", got, test.want)
+			}
+		})
 	}
 }
 

@@ -26,7 +26,7 @@ const DATA_DIR: &str = "watchers";
 const CONFIG_FILE: &str = "app-watcher.json";
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Config {
     /// Where app-watcher reads the FocusNotifier state; overridable with FOCUS_WATCHER_STATE_DIR.
     pub state_dir: String,
@@ -62,7 +62,7 @@ pub struct Config {
 
 /// Periodic hydration reminder settings.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct HydrationConfig {
     /// Interval in minutes between hydration reminders.
     pub interval_min: u64,
@@ -115,7 +115,7 @@ impl Default for HydrationConfig {
 /// paused" needs no per-application knowledge: mpv corks its stream on pause and PulseAudio
 /// reports that as a `Changed` event.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct AudioModes {
     /// `false` leaves the mode alone entirely, including while something is playing.
     pub enabled: bool,
@@ -138,7 +138,7 @@ pub struct AudioModes {
 /// "mpv is playing". Listing several fields is how a player is caught whether or not it reports
 /// its PID (`app_name` still says `mpv`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct AudioModeRule {
     /// EasyEffects mode to apply, as defined by `toggle_easyeffects.sh`.
     pub mode: String,
@@ -161,7 +161,7 @@ pub struct AudioModeRule {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Exceptions {
     /// Substrings of the process name that disable mute handling entirely.
     pub pname: Vec<String>,
@@ -418,8 +418,8 @@ pub fn load() -> Result<Config, String> {
 
 /// JSONC: comments and trailing commas are allowed, and syntax/serde errors carry line/column.
 pub fn parse(text: &str) -> Result<Config, String> {
-    let config: Config = jsonc_parser::parse_to_serde_value(text, &Default::default())
-        .map_err(|err| err.to_string())?;
+    let config: Config = serde_json::from_value(crate::data_revision::parse_jsonc(text)?)
+        .map_err(|error| error.to_string())?;
     config.validate()?;
     Ok(config)
 }

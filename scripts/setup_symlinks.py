@@ -36,6 +36,7 @@ conflict or ``--check`` mismatch, 2 invalid arguments.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -296,6 +297,8 @@ def discover_systemd_units(apps_root: Path) -> list[Path]:
             relative = path.relative_to(root)
             if any(part in IGNORED_TREES or part.startswith(".") for part in relative.parts):
                 continue
+            if relative.parts[:2] == ("systemd", "system"):
+                continue
             if path.is_symlink() or not path.is_file():
                 continue
             _validate_name(path.name, kind="systemd unit")
@@ -529,15 +532,55 @@ def _replace_installed_plasmoid_directory(spec: LinkSpec, target: str) -> Path:
         shutil.rmtree(backup, ignore_errors=True)
         raise
     displaced = destination.with_name(f".{destination.name}.commonui-migration-{timestamp}")
-    os.replace(destination, displaced)
     try:
+        os.replace(destination, displaced)
         _atomic_symlink(target, destination)
     except BaseException:
-        os.replace(displaced, destination)
+        if os.path.lexists(displaced) and not os.path.lexists(destination):
+            os.replace(displaced, destination)
         shutil.rmtree(backup, ignore_errors=True)
         raise
     shutil.rmtree(displaced, ignore_errors=True)
     return backup
+
+
+def _snapshot_link_destination(path: Path) -> tuple[str, str | Path | None]:
+    if path.is_symlink():
+        return "symlink", os.readlink(path)
+    if not os.path.lexists(path):
+        return "missing", None
+    if path.is_file():
+        descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.rollback-", dir=path.parent)
+        os.close(descriptor)
+        backup = Path(name)
+        shutil.copy2(path, backup)
+        return "file", backup
+    if path.is_dir():
+        backup = Path(tempfile.mkdtemp(prefix=f".{path.name}.rollback-", dir=path.parent))
+        backup.rmdir()
+        shutil.copytree(path, backup, symlinks=True)
+        return "directory", backup
+    raise SetupSymlinkError(f"cannot preserve unsupported destination type at {path}")
+
+
+def _restore_link_destination(path: Path, snapshot: tuple[str, str | Path | None]) -> None:
+    kind, saved = snapshot
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        path.unlink()
+
+    if kind == "missing":
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "symlink":
+        assert isinstance(saved, str)
+        os.symlink(saved, path)
+    else:
+        assert isinstance(saved, Path)
+        os.replace(saved, path)
 
 
 def apply_link_specs(
@@ -618,37 +661,75 @@ def apply_link_specs(
         )
 
     outcomes: list[LinkOutcome] = []
-    for spec, action, target in plans:
-        if action == "unchanged":
-            status = "unchanged"
-        elif dry_run:
-            status = {
-                "link": "would-link",
-                "relink": "would-relink",
-                "relink-identical": "would-relink-identical-copy",
-                "replace-plasmoid-directory": "would-migrate",
-            }[action]
-            detail = ""
-        else:
-            if action == "replace-plasmoid-directory":
-                backup = _replace_installed_plasmoid_directory(spec, target)
-                status = "migrated"
-                detail = f"preserved the previous widget files at {backup}"
-            else:
-                _atomic_symlink(
-                    target,
-                    spec.destination,
-                    identical_file_source=spec.source if action == "relink-identical" else None,
-                )
-                status = "linked" if action == "link" else (
-                    "relinked-identical-copy" if action == "relink-identical" else "relinked"
-                )
+    rollback: list[tuple[Path, tuple[str, str | Path | None], Path | None]] = []
+    try:
+        for spec, action, target in plans:
+            if action == "unchanged":
+                status = "unchanged"
                 detail = ""
-        if action == "unchanged":
-            detail = ""
-        outcomes.append(
-            LinkOutcome(spec.kind, spec.source, spec.destination, status, detail)
-        )
+            elif dry_run:
+                status = {
+                    "link": "would-link",
+                    "relink": "would-relink",
+                    "relink-identical": "would-relink-identical-copy",
+                    "replace-plasmoid-directory": "would-migrate",
+                }[action]
+                detail = ""
+            else:
+                snapshot = _snapshot_link_destination(spec.destination)
+                migration_backup: Path | None = None
+                try:
+                    if action == "replace-plasmoid-directory":
+                        migration_backup = _replace_installed_plasmoid_directory(spec, target)
+                        status = "migrated"
+                        detail = f"preserved the previous widget files at {migration_backup}"
+                    else:
+                        _atomic_symlink(
+                            target,
+                            spec.destination,
+                            identical_file_source=spec.source if action == "relink-identical" else None,
+                        )
+                        status = "linked" if action == "link" else (
+                            "relinked-identical-copy" if action == "relink-identical" else "relinked"
+                        )
+                        detail = ""
+                except BaseException:
+                    # Let the batch rollback restore this destination along with
+                    # earlier links; preserving the snapshot here also gives the
+                    # caller one consistent place to report rollback failures.
+                    rollback.append((spec.destination, snapshot, migration_backup))
+                    raise
+                rollback.append((spec.destination, snapshot, migration_backup))
+            outcomes.append(
+                LinkOutcome(spec.kind, spec.source, spec.destination, status, detail)
+            )
+    except BaseException as error:
+        rollback_errors: list[str] = []
+        for destination, snapshot, migration_backup in reversed(rollback):
+            try:
+                _restore_link_destination(destination, snapshot)
+                if migration_backup is not None:
+                    shutil.rmtree(migration_backup, ignore_errors=True)
+                if isinstance(snapshot[1], Path):
+                    if snapshot[1].is_dir():
+                        shutil.rmtree(snapshot[1], ignore_errors=True)
+                    else:
+                        snapshot[1].unlink(missing_ok=True)
+            except OSError as rollback_error:
+                rollback_errors.append(f"{destination}: {rollback_error}")
+        if rollback_errors:
+            raise SetupSymlinkError(
+                f"link batch failed ({error}); rollback also failed: "
+                + "; ".join(rollback_errors)
+            ) from error
+        raise
+    else:
+        for _destination, snapshot, _migration_backup in rollback:
+            if isinstance(snapshot[1], Path):
+                if snapshot[1].is_dir():
+                    shutil.rmtree(snapshot[1], ignore_errors=True)
+                else:
+                    snapshot[1].unlink(missing_ok=True)
     return outcomes
 
 
@@ -662,6 +743,11 @@ def _atomic_write_bytes(path: Path, contents: bytes, mode: int) -> None:
             os.fsync(stream.fileno())
         temporary.chmod(mode)
         os.replace(temporary, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
@@ -677,31 +763,119 @@ def _unique_backup(path: Path) -> Path:
     return backup
 
 
+def _prune_musicplayer_config_backups(path: Path, *, keep: int = 10) -> None:
+    pattern = re.compile(re.escape(path.name) + r"\.bak-[0-9]{8}-[0-9]{6}(?:-[0-9]+)?$")
+    backups = sorted(
+        (
+            candidate
+            for candidate in path.parent.iterdir()
+            if pattern.fullmatch(candidate.name)
+            and candidate.is_file()
+            and not candidate.is_symlink()
+        ),
+        key=lambda candidate: (candidate.stat().st_mtime_ns, candidate.name),
+        reverse=True,
+    )
+    for stale in backups[keep:]:
+        stale.unlink()
+
+
+def _plasmashell_is_running() -> bool:
+    process_root = Path("/proc")
+    try:
+        processes = list(process_root.iterdir())
+    except OSError:
+        return False
+    current_uid = os.getuid()
+    for process in processes:
+        if not process.name.isdecimal():
+            continue
+        try:
+            if process.stat().st_uid != current_uid:
+                continue
+            if (process / "comm").read_text(encoding="utf-8").strip() == "plasmashell":
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def migrate_musicplayer_plasmoid_ids(
     config_home: Path, *, dry_run: bool = False
 ) -> LinkOutcome | None:
     config = Path(config_home) / "plasma-org.kde.plasma.desktop-appletsrc"
     if not os.path.lexists(config):
         return None
-    target = config.resolve(strict=False) if config.is_symlink() else config
-    if target.is_symlink() or not target.is_file():
-        return None
-    try:
-        original = target.read_bytes()
-    except OSError:
-        return None
-    updated = LEGACY_MUSICPLAYER_PLUGIN_RE.sub(
-        lambda match: b"plugin=org.commonui.musicplayer-" + match.group(1),
-        original,
-    )
-    if updated == original:
+    if config.is_symlink():
+        return LinkOutcome(
+            "plasma-config",
+            config,
+            config,
+            "skipped-symlink",
+            "left the symlink target untouched; migrate the owning synced config explicitly",
+        )
+    if not config.is_file():
         return None
     if dry_run:
-        return LinkOutcome("plasma-config", target, config, "would-migrate")
-    backup = _unique_backup(target)
-    shutil.copy2(target, backup)
-    _atomic_write_bytes(target, updated, target.stat().st_mode & 0o777)
-    return LinkOutcome("plasma-config", target, config, "migrated")
+        try:
+            original = config.read_bytes()
+        except OSError:
+            return None
+        updated = LEGACY_MUSICPLAYER_PLUGIN_RE.sub(
+            lambda match: b"plugin=org.commonui.musicplayer-" + match.group(1),
+            original,
+        )
+        return (
+            LinkOutcome("plasma-config", config, config, "would-migrate")
+            if updated != original
+            else None
+        )
+    if _plasmashell_is_running():
+        return LinkOutcome(
+            "plasma-config",
+            config,
+            config,
+            "skipped-plasmashell-running",
+            "close Plasma Shell and run setup-symlinks again to migrate applet IDs safely",
+        )
+
+    lock_path = config.with_name(config.name + ".lock")
+    try:
+        lock_fd = os.open(
+            lock_path,
+            os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            if config.is_symlink() or not config.is_file():
+                return None
+            original = config.read_bytes()
+            updated = LEGACY_MUSICPLAYER_PLUGIN_RE.sub(
+                lambda match: b"plugin=org.commonui.musicplayer-" + match.group(1),
+                original,
+            )
+            if updated == original:
+                return None
+            backup = _unique_backup(config)
+            shutil.copy2(config, backup)
+            with backup.open("rb") as backup_file:
+                os.fsync(backup_file.fileno())
+            backup_directory_fd = os.open(
+                backup.parent, os.O_RDONLY | os.O_DIRECTORY
+            )
+            try:
+                os.fsync(backup_directory_fd)
+            finally:
+                os.close(backup_directory_fd)
+            _atomic_write_bytes(config, updated, config.stat().st_mode & 0o777)
+            _prune_musicplayer_config_backups(config)
+            return LinkOutcome("plasma-config", config, config, "migrated")
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+    except OSError:
+        return None
 
 
 def retire_stale_links(

@@ -304,7 +304,7 @@ def test_release_notes_table_driven_body_normalization(body, cleaned_body):
     assert notes.count("commonui-ci-tests:") == 1
 
 
-def test_release_notes_removes_all_previous_markers_and_keeps_extra_body():
+def test_release_notes_removes_markers_but_preserves_user_ci_notes():
     old_marker = (
         '<!-- commonui-ci-tests: {"component":"mymedia","result":"failure",'
         '"schema_version":1,"url":"' + RUN_URL + '","version":"v0.0.2"} -->'
@@ -330,10 +330,10 @@ def test_release_notes_removes_all_previous_markers_and_keeps_extra_body():
     assert "Intro line" in notes
     assert "Middle line" in notes
     assert "Final line" in notes
-    assert "old run" not in notes
-    assert "failure" not in notes
-    assert notes.count("CI tests:") == 1
+    assert "old run" in notes
+    assert notes.count("CI tests:") == 2
     assert notes.count("commonui-ci-tests:") == 1
+    assert old_marker not in notes
     assert notes.endswith(" -->\n")
 
 

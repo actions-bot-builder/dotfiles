@@ -9,6 +9,7 @@
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonDocument>
@@ -100,6 +101,11 @@ private slots:
                  QVariantList({1}));
         QCOMPARE(settings.loadState(QStringLiteral("splitter")).value(QStringLiteral("ratio")).toDouble(),
                  0.35);
+        QFile persistedFile(directory.filePath(QStringLiteral("settings.json")));
+        QVERIFY(persistedFile.open(QIODevice::ReadOnly));
+        const QJsonDocument persisted = QJsonDocument::fromJson(persistedFile.readAll());
+        QVERIFY(persisted.isObject());
+        QCOMPARE(persisted.object().value(QStringLiteral("data_revision")).toInt(), 1);
         QVERIFY(settings.clearState(QStringLiteral("table")));
         QVERIFY(settings.loadState(QStringLiteral("table")).isEmpty());
         QCOMPARE(settings.loadState(QStringLiteral("splitter")).value(QStringLiteral("ratio")).toDouble(),
@@ -132,6 +138,92 @@ private slots:
 
         QVERIFY(!settings.saveUiScalePercent(QStringLiteral("../escape"), 150));
         QCOMPARE(settings.loadUiScalePercent(QStringLiteral("../escape")), 100);
+    }
+
+    void futureSettingsRevisionIsReadableButNeverOverwritten() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString statePath = directory.filePath(QStringLiteral("settings.json"));
+        const QByteArray futureState =
+            R"({"data_revision":2,"table":{"width":240},"future":{"keep":true}})";
+        QFile stateFile(statePath);
+        QVERIFY(stateFile.open(QIODevice::WriteOnly));
+        QCOMPARE(stateFile.write(futureState), qint64(futureState.size()));
+        stateFile.close();
+
+        NativeSettings settings;
+        settings.setFilePathForTesting(statePath);
+        QCOMPARE(settings.loadState(QStringLiteral("table")).value(QStringLiteral("width")).toInt(),
+                 240);
+        QVERIFY(!settings.saveState(QStringLiteral("table"), {{QStringLiteral("width"), 300}}));
+        QVERIFY(!settings.clearState(QStringLiteral("table")));
+        QVERIFY(stateFile.open(QIODevice::ReadOnly));
+        QCOMPARE(stateFile.readAll(), futureState);
+        stateFile.close();
+
+        const QString scalePath = directory.filePath(QStringLiteral("style-debugger/ui.json"));
+        QVERIFY(QDir().mkpath(QFileInfo(scalePath).absolutePath()));
+        const QByteArray futureScale =
+            R"({"data_revision":2,"ui_scale":125,"future_scale":"keep"})";
+        QFile scaleFile(scalePath);
+        QVERIFY(scaleFile.open(QIODevice::WriteOnly));
+        QCOMPARE(scaleFile.write(futureScale), qint64(futureScale.size()));
+        scaleFile.close();
+        settings.setConfigRootForTesting(directory.path());
+
+        QCOMPARE(settings.loadUiScalePercent(QStringLiteral("style-debugger")), 125);
+        QVERIFY(!settings.saveUiScalePercent(QStringLiteral("style-debugger"), 150));
+        QVERIFY(scaleFile.open(QIODevice::ReadOnly));
+        QCOMPARE(scaleFile.readAll(), futureScale);
+    }
+
+    void futureNestedSettingsFieldsSurviveKnownFieldUpdates() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("settings.json"));
+        const QByteArray original =
+            R"({"data_revision":1,"table":{"width":240,"future_nested":{"keep":true}},"future_top":{"keep":true}})";
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(original), qint64(original.size()));
+        file.close();
+
+        NativeSettings settings;
+        settings.setFilePathForTesting(path);
+        QVERIFY(settings.saveState(QStringLiteral("table"),
+                                   {{QStringLiteral("width"), 300}}));
+
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonDocument updated = QJsonDocument::fromJson(file.readAll());
+        QVERIFY(updated.isObject());
+        const QJsonObject root = updated.object();
+        QCOMPARE(root.value(QStringLiteral("table")).toObject()
+                     .value(QStringLiteral("width")).toInt(),
+                 300);
+        QVERIFY(root.value(QStringLiteral("table")).toObject()
+                    .value(QStringLiteral("future_nested")).toObject()
+                    .value(QStringLiteral("keep")).toBool());
+        QVERIFY(root.value(QStringLiteral("future_top")).toObject()
+                    .value(QStringLiteral("keep")).toBool());
+    }
+
+    void corruptSettingsRevisionIsNeverOverwritten() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("settings.json"));
+        const QByteArray corrupt = R"({"data_revision":1.5,"table":{"width":240}})";
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(corrupt), qint64(corrupt.size()));
+        file.close();
+
+        NativeSettings settings;
+        settings.setFilePathForTesting(path);
+        QCOMPARE(settings.loadState(QStringLiteral("table")).value(QStringLiteral("width")).toInt(),
+                 240);
+        QVERIFY(!settings.saveState(QStringLiteral("table"), {{QStringLiteral("width"), 300}}));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), corrupt);
     }
 
     void malformedSettingsAreNotOverwritten() {

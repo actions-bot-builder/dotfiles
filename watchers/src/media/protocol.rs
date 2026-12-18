@@ -214,7 +214,7 @@ pub enum BookmarkAction {
 /// creation timestamp observed when the user acted, so a stale operation cannot
 /// delete a different bookmark that now happens to sit at the same id.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct BookmarkOperation {
     pub operation_id: String,
     pub profile_id: String,

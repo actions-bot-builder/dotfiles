@@ -37,6 +37,7 @@ PATH_VARIABLES = (
 CONFIG_DIRECTORY = "commonui-apps-launcher"
 CONFIG_FILENAME = "config.json"
 INSTALLED_FILENAME = "installed.json"
+CONFIG_DATA_REVISION = 1
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 DESKTOP_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 COMPONENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -150,8 +151,8 @@ def load_config_fields(path: Path) -> dict[str, str]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError("launcher config is unreadable or invalid") from error
-    if not isinstance(payload, dict) or not set(payload).issubset(PATH_VARIABLES):
-        raise ValueError("launcher config may contain only repository paths")
+    if not isinstance(payload, dict):
+        raise ValueError("launcher config must contain an object")
     if any(not isinstance(payload.get(name, ""), str) for name in PATH_VARIABLES):
         raise ValueError("launcher config has an invalid repository path")
     return {name: payload.get(name, "") for name in PATH_VARIABLES}
@@ -180,31 +181,72 @@ def save_config(
         private_repo, sync_repo, zettelkasten_dir
     )
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if path.is_symlink():
-        raise ValueError("launcher config must not be a symlink")
-    payload = (
-        json.dumps(
+    path.parent.chmod(0o700)
+    lock_path = path.with_name(path.name + ".lock")
+    if lock_path.is_symlink():
+        raise ValueError("launcher config lock must not be a symlink")
+    lock_fd = os.open(
+        lock_path,
+        os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        if path.is_symlink():
+            raise ValueError("launcher config must not be a symlink")
+        current: dict[str, Any] = {}
+        if path.exists():
+            if not path.is_file():
+                raise ValueError("launcher config must be a regular file")
+            try:
+                current = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as error:
+                raise ValueError("launcher config is unreadable or invalid") from error
+            if not isinstance(current, dict):
+                raise ValueError("launcher config must contain an object")
+            revision = data_revision(current, "data_revision")
+            if revision > CONFIG_DATA_REVISION:
+                raise ValueError("launcher config has a newer data revision")
+        updated = dict(current)
+        updated.update(
             {
+                "data_revision": CONFIG_DATA_REVISION,
                 PRIVATE_REPO_VARIABLE: private_repo,
                 SYNC_REPO_VARIABLE: sync_repo,
                 ZETTELKASTEN_DIRECTORY_VARIABLE: zettelkasten_dir,
-            },
-            indent=2,
+            }
         )
-        + "\n"
-    ).encode()
-    fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.chmod(0o600)
-        os.replace(temporary, path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+        payload = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode()
+        fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            temporary.chmod(0o600)
+            os.replace(temporary, path)
+            directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
+
+
+def data_revision(document: Mapping[str, Any], key: str = "data_revision") -> int:
+    """Return a conservative revision, treating corrupt markers as future data."""
+    if key not in document:
+        return 0
+    value = document[key]
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return sys.maxsize
+    return value
 
 
 def _parse_dotenv_value(raw: str) -> bool | None:
@@ -540,6 +582,11 @@ def expected_release_assets(component: Mapping[str, Any], cpu: str) -> set[str]:
             )
         if name:
             names.add(f"{identifier}-{cpu}-runtime-{name}")
+    plasmoid_bundle = component.get("plasmoid_bundle")
+    if plasmoid_bundle is not None:
+        if not isinstance(plasmoid_bundle, dict):
+            raise ValueError(f"release manifest has an invalid plasmoid bundle for {identifier}")
+        names.add(f"{identifier}-{cpu}-runtime-plasmoids.zip")
     if not names:
         raise ValueError(f"release manifest has no installable assets for {identifier}")
     return names
@@ -912,9 +959,76 @@ def _atomic_write(path: Path, contents: bytes, mode: int) -> None:
             os.fsync(stream.fileno())
         temporary.chmod(mode)
         os.replace(temporary, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _read_versioned_registry(
+    path: Path, field: str
+) -> tuple[dict[str, Any], Any, bool]:
+    """Read a small state registry without making future or damaged data writable."""
+    path = Path(path)
+    if path.is_symlink():
+        return {}, None, False
+    if not path.exists():
+        return {}, None, True
+    if not path.is_file():
+        return {}, None, False
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}, None, False
+    if not isinstance(document, dict):
+        return {}, None, False
+    revision = data_revision(document, "schema_version")
+    value = document.get(field)
+    return document, value, revision <= 1
+
+
+def _write_versioned_registry(
+    path: Path,
+    field: str,
+    value: Any,
+    *,
+    mode: int = 0o600,
+) -> bool:
+    """Overlay one known registry field while preserving unknown future fields."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock_path = path.with_name(path.name + ".lock")
+    if lock_path.is_symlink():
+        return False
+    lock_fd = os.open(
+        lock_path,
+        os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        document, current, writable = _read_versioned_registry(path, field)
+        if not writable:
+            return False
+        if field in document and type(current) is not type(value):
+            return False
+        if isinstance(current, dict) and isinstance(value, dict):
+            value = {**current, **value}
+        updated = dict(document)
+        updated.update({"schema_version": 1, field: value})
+        _atomic_write(
+            path,
+            (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+            mode,
+        )
+        return True
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
 
 
 USER_SERVICE_UNITS = (
@@ -1211,33 +1325,41 @@ class PlasmoidSetupResult(str):
 PLASMOID_FINGERPRINTS_FILENAME = "plasmoid-fingerprints.json"
 
 
-def _read_plasmoid_fingerprints(data_home: Path) -> dict[str, str]:
+def _read_plasmoid_fingerprints(
+    data_home: Path,
+) -> tuple[dict[str, str], dict[str, Any], bool]:
     path = Path(data_home) / CONFIG_DIRECTORY / PLASMOID_FINGERPRINTS_FILENAME
-    if path.is_symlink() or not path.is_file():
-        return {}
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return {}
-    if not isinstance(state, dict) or state.get("schema_version") != 1:
-        return {}
-    fingerprints = state.get("plasmoids")
+    state, fingerprints, writable = _read_versioned_registry(path, "plasmoids")
     if not isinstance(fingerprints, dict):
-        return {}
-    return {
-        name: fingerprint
-        for name, fingerprint in fingerprints.items()
-        if isinstance(name, str)
-        and isinstance(fingerprint, str)
-        and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
-    }
+        return {}, state, writable and not state
+    return (
+        {
+            name: fingerprint
+            for name, fingerprint in fingerprints.items()
+            if isinstance(name, str)
+            and isinstance(fingerprint, str)
+            and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+        },
+        state,
+        writable,
+    )
 
 
 def _plasmoid_fingerprint(source: Path) -> str:
     """Hash package paths and contents without following symlinks."""
     root = Path(source)
     digest = hashlib.sha256()
-    entries = sorted(root.rglob("*"), key=lambda path: path.relative_to(root).as_posix())
+    ignored_directories = {"__pycache__", ".git", "build", "target", "tests"}
+    entries = sorted(
+        (
+            path
+            for path in root.rglob("*")
+            if not ignored_directories.intersection(path.relative_to(root).parts)
+            and path.suffix.lower() not in {".pyc", ".pyo", ".tmp", ".swp"}
+            and not path.name.endswith("~")
+        ),
+        key=lambda path: path.relative_to(root).as_posix(),
+    )
     for path in entries:
         relative = path.relative_to(root).as_posix().encode("utf-8", errors="surrogateescape")
         if path.is_symlink():
@@ -1298,7 +1420,9 @@ def setup_plasmoids(
         repo_root = Path(root)
         if (repo_root / "plasmoids").is_dir() and repo_root not in source_roots:
             source_roots.append(repo_root)
-    previous_fingerprints = _read_plasmoid_fingerprints(Path(data_home))
+    previous_fingerprints, _fingerprint_state, fingerprints_writable = (
+        _read_plasmoid_fingerprints(Path(data_home))
+    )
     fingerprints = _current_plasmoid_fingerprints(module, source_roots)
     changed_fingerprints = {
         name
@@ -1342,19 +1466,27 @@ def setup_plasmoids(
         and outcome.destination.name in changed_fingerprints
         for outcome in outcomes
     )
-    if not dry_run and not warnings:
+    blocking_warnings = [
+        warning
+        for warning in warnings
+        if "package installer skipped" not in warning
+    ]
+    if not dry_run and not blocking_warnings and fingerprints_writable:
         fingerprint_path = (
             Path(data_home) / CONFIG_DIRECTORY / PLASMOID_FINGERPRINTS_FILENAME
         )
-        state = {"schema_version": 1, "plasmoids": fingerprints}
         try:
-            _atomic_write(
+            written = _write_versioned_registry(
                 fingerprint_path,
-                (json.dumps(state, indent=2, sort_keys=True) + "\n").encode("utf-8"),
-                0o600,
+                "plasmoids",
+                fingerprints,
             )
+            if not written:
+                warnings.append("newer Plasma widget fingerprints were preserved")
         except OSError as error:
             warnings.append(f"could not save Plasma widget fingerprints: {error}")
+    elif not dry_run and not fingerprints_writable:
+        warnings.append("unreadable or newer Plasma widget fingerprints were preserved")
     if updated and dry_run:
         message = f"Plasma widgets: {updated} would update, {unchanged} unchanged."
     elif updated:
@@ -1415,9 +1547,9 @@ def _copy_matching_icon(
     icon_name: str | None,
     data_home: Path,
     app_id: str,
-) -> tuple[str | None, Path | None]:
+) -> tuple[str | None, Path | None, bool]:
     if not icon_name or Path(icon_name).name != icon_name:
-        return None, None
+        return None, None, False
     matches = sorted(
         (
             path
@@ -1429,6 +1561,7 @@ def _copy_matching_icon(
         ),
         key=lambda path: (path.suffix.lower() != ".svg", path.as_posix()),
     )
+    had_error = False
     for source in matches:
         destination_folder = "scalable" if source.suffix.lower() == ".svg" else "256x256"
         target = (
@@ -1442,23 +1575,18 @@ def _copy_matching_icon(
         try:
             _atomic_write(target, source.read_bytes(), 0o644)
         except OSError:
+            had_error = True
             continue
-        return str(target), target
-    return None, None
+        return str(target), target, had_error
+    return None, None, had_error
 
 
-def _desktop_icon_registry(path: Path) -> set[str]:
-    if path.is_symlink() or not path.is_file():
-        return set()
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return set()
-    if not isinstance(state, dict) or state.get("schema_version") != 1:
-        return set()
-    icons = state.get("icons")
+def _desktop_icon_registry(
+    path: Path,
+) -> tuple[set[str], dict[str, Any], bool]:
+    state, icons, writable = _read_versioned_registry(path, "icons")
     if not isinstance(icons, list):
-        return set()
+        return set(), state, writable and not state
     result: set[str] = set()
     for value in icons:
         if not isinstance(value, str):
@@ -1470,7 +1598,7 @@ def _desktop_icon_registry(path: Path) -> set[str]:
             and relative.parts[:2] == ("icons", "hicolor")
         ):
             result.add(relative.as_posix())
-    return result
+    return result, state, writable
 
 
 def sync_desktop_entries(
@@ -1489,12 +1617,16 @@ def sync_desktop_entries(
     desktop_dir = data_home / "applications"
     wrapper_dir = data_home / CONFIG_DIRECTORY / "wrappers"
     icon_registry_path = data_home / CONFIG_DIRECTORY / "desktop-icons.json"
-    previous_icons = _desktop_icon_registry(icon_registry_path)
+    previous_icons, _icon_registry_state, icon_registry_writable = (
+        _desktop_icon_registry(icon_registry_path)
+    )
     current_icons: set[str] = set()
     components = component_index(manifest)
     outputs: list[Path] = []
     expected_desktops: set[Path] = set()
     expected_wrappers: set[Path] = set()
+    failed_app_ids: set[str] = set()
+    icon_failed_app_ids: set[str] = set()
 
     for app_id in sorted(installed):
         component = components.get(app_id)
@@ -1503,9 +1635,11 @@ def sync_desktop_entries(
         component_path = _safe_relative_path(component.get("path", ""), "component")
         component_dir = apps_root.joinpath(*component_path.parts)
         if not component_dir.is_dir():
+            failed_app_ids.add(app_id)
             continue
         for template in sorted(component_dir.glob("*.desktop")):
             if template.is_symlink() or not template.is_file():
+                failed_app_ids.add(app_id)
                 continue
             try:
                 contents = template.read_text(encoding="utf-8")
@@ -1519,16 +1653,33 @@ def sync_desktop_entries(
                         exec_value = stripped[len("Exec=") :]
                         break
                 if exec_value is None:
+                    failed_app_ids.add(app_id)
                     continue
                 executable, _desktop_args, desktop_env = _parse_desktop_exec(exec_value)
+                release_repo = installed[app_id].get("repo", "")
+                repo_parts = release_repo.split("/", 1)
+                if (
+                    REPO_RE.fullmatch(release_repo)
+                    and len(repo_parts) == 2
+                    and all(part not in {".", ".."} for part in repo_parts)
+                ):
+                    desktop_env = [
+                        assignment
+                        for assignment in desktop_env
+                        if not assignment.startswith("DOTFILES_RELEASE_REPO=")
+                    ]
+                    desktop_env.append(f"DOTFILES_RELEASE_REPO={release_repo}")
                 binary = install_dir / _binary_name(component, executable)
                 if not binary.is_file() or binary.is_symlink():
+                    failed_app_ids.add(app_id)
                     continue
                 wrapper_name = f"{app_id}-{template.stem}"
                 wrapper = wrapper_dir / wrapper_name
-                icon_name, icon_path = _copy_matching_icon(
+                icon_name, icon_path, icon_failed = _copy_matching_icon(
                     component_dir, _desktop_icon_name(contents), data_home, app_id
                 )
+                if icon_failed:
+                    icon_failed_app_ids.add(app_id)
                 if icon_path is not None:
                     current_icons.add(icon_path.relative_to(data_home).as_posix())
                 rendered = _rewrite_desktop(
@@ -1552,11 +1703,17 @@ def sync_desktop_entries(
                 outputs.append(desktop_output)
                 expected_desktops.add(desktop_output)
                 expected_wrappers.add(wrapper)
-            except (OSError, ValueError):
+            except (OSError, UnicodeError, ValueError):
+                failed_app_ids.add(app_id)
                 continue
 
-    managed_ids = set(components) | set(installed)
+    # Older installers may see app ids written by a newer release manifest.
+    # Keep their launchers and wrappers until a build that knows the component
+    # can reconcile them.
+    managed_ids = set(components)
     for app_id in managed_ids:
+        if app_id in failed_app_ids:
+            continue
         for stale in desktop_dir.glob(f"commonui-{app_id}-*.desktop"):
             if stale not in expected_desktops and not stale.is_symlink() and stale.is_file():
                 stale.unlink()
@@ -1577,7 +1734,12 @@ def sync_desktop_entries(
             )
         except (OSError, UnicodeDecodeError):
             continue
-        if marker and COMPONENT_ID_RE.fullmatch(marker):
+        if (
+            marker
+            and marker not in failed_app_ids
+            and marker in components
+            and COMPONENT_ID_RE.fullmatch(marker)
+        ):
             stale.unlink()
 
     if wrapper_dir.is_dir() and not wrapper_dir.is_symlink():
@@ -1596,18 +1758,37 @@ def sync_desktop_entries(
                 ),
                 "",
             )
-            if marker and COMPONENT_ID_RE.fullmatch(marker):
+            if (
+                marker
+                and marker not in failed_app_ids
+                and marker in components
+                and COMPONENT_ID_RE.fullmatch(marker)
+            ):
                 stale.unlink()
 
-    for stale_icon in previous_icons - current_icons:
-        target = data_home / Path(stale_icon)
-        if not target.is_symlink() and target.is_file():
-            target.unlink()
-    _atomic_write(
-        icon_registry_path,
-        (json.dumps({"schema_version": 1, "icons": sorted(current_icons)}, indent=2) + "\n").encode(),
-        0o600,
-    )
+    preserved_icon_ids = failed_app_ids | icon_failed_app_ids
+    retained_icons = {
+        icon
+        for icon in previous_icons
+        if any(
+            Path(icon).name.startswith(f"commonui-{app_id}-")
+            for app_id in preserved_icon_ids
+        )
+        or not any(
+            Path(icon).name.startswith(f"commonui-{app_id}-")
+            for app_id in components
+        )
+    }
+    if icon_registry_writable:
+        for stale_icon in previous_icons - current_icons - retained_icons:
+            target = data_home / Path(stale_icon)
+            if not target.is_symlink() and target.is_file():
+                target.unlink()
+        _write_versioned_registry(
+            icon_registry_path,
+            "icons",
+            sorted(current_icons | retained_icons),
+        )
     return outputs
 
 

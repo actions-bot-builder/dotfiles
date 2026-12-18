@@ -28,10 +28,10 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 set(MYMEDIA_CONTRACT_REVISION "unknown")
 set(MYMEDIA_CONTRACT_LOCAL_CHANGES OFF)
 if(EXISTS "${MYMEDIA_WATCHLIST_DIR}/openapi.yaml" AND EXISTS "${MYMEDIA_CONTRACT_SCRIPT}")
-    # --write publishes contract.revision, so a build made ahead of a commit
-    # stays in step with the checkout, and prints the digest it stamped.
+    # Builds stamp the digest in the binary without mutating the checked-in
+    # contract.revision file.
     execute_process(
-        COMMAND bash "${MYMEDIA_CONTRACT_SCRIPT}" --write
+        COMMAND bash "${MYMEDIA_CONTRACT_SCRIPT}"
         OUTPUT_VARIABLE MYMEDIA_CONTRACT_REVISION
         OUTPUT_STRIP_TRAILING_WHITESPACE
         RESULT_VARIABLE MYMEDIA_CONTRACT_RESULT

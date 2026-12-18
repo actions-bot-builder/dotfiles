@@ -139,10 +139,10 @@ func TestParseExtremeStatus(t *testing.T) {
 	if len(servers) != 2 {
 		t.Fatalf("got %d servers, want 2", len(servers))
 	}
-	if got := servers[0]; got.Name != "Example 12vs12" || got.MapName != "c2m4_barns" || got.PlayerCount != 18 {
+	if got := servers[0]; got.Name != "Example 12vs12" || got.MapName != "Dark Carnival (Barns)" || got.PlayerCount != 18 || got.IsMatch {
 		t.Errorf("unexpected parsed server: %+v", got)
 	}
-	if got := servers[1]; got.Name != "Example 8vs8" || got.MapName != "custom_campaign" || got.PlayerCount != 20 {
+	if got := servers[1]; got.Name != "Example 8vs8" || got.MapName != "custom_campaign" || got.PlayerCount != 20 || !got.IsMatch {
 		t.Errorf("unexpected parsed server: %+v", got)
 	}
 }
@@ -152,8 +152,9 @@ func TestScraperPublishesOfficialAndCustomMaps(t *testing.T) {
 
 	jsonPage := `{"ok":true,"servers":[{"hostname":"Example | Shop","ip":"192.0.2.10","port":27015,"map":"c2m4_barns","online_players":18}]}`
 	s, servers := newTestScraper([]string{
-		customMapPage("Custom Server", "custom_campaign"),
+		customMapPage("Custom Server", "uf1_rooftops"),
 		officialMapPage("Official Server"),
+		customMapPage("Cold Stream Server", "c13m1_alpinecreek"),
 		jsonPage,
 	})
 	defer closeTestServers(servers)
@@ -161,17 +162,23 @@ func TestScraperPublishesOfficialAndCustomMaps(t *testing.T) {
 	s.checkServers(t.Context())
 
 	all := s.Servers()
-	if len(all) != 3 {
-		t.Fatalf("got %d online servers, want all 3 feeds", len(all))
+	if len(all) != 4 {
+		t.Fatalf("got %d online servers, want all 4 feeds", len(all))
 	}
-	if got := all[servers[1].URL]; got.MapName != "c1m1_hotel" || got.PlayerCount != 18 {
-		t.Errorf("official map server missing map/player data: %+v", got)
+	if got := all[servers[0].URL]; got.MapName != "uf1_rooftops" || got.PlayerCount != 18 || !got.IsMatch {
+		t.Errorf("custom map server missing expected fields: %+v", got)
 	}
-	if got := all["steam://connect/192.0.2.10:27015"]; got.Name != "Example" || got.MapName != "c2m4_barns" || got.PlayerCount != 18 {
+	if got := all[servers[1].URL]; got.MapName != "Dead Center (Hotel)" || got.PlayerCount != 18 || got.IsMatch {
+		t.Errorf("official map server missing mapped data: %+v", got)
+	}
+	if got := all[servers[2].URL]; got.MapName != "Cold Stream (Alpine Creek)" || got.PlayerCount != 18 || !got.IsMatch {
+		t.Errorf("Cold Stream server should map display name while matching custom filter: %+v", got)
+	}
+	if got := all["steam://connect/192.0.2.10:27015"]; got.Name != "Example" || got.MapName != "Dark Carnival (Barns)" || got.PlayerCount != 18 || got.IsMatch {
 		t.Errorf("eXtreme JSON server missing normalized data: %+v", got)
 	}
-	if len(s.MatchedServers()) != 1 {
-		t.Errorf("custom-map matching should remain limited to custom maps, got %d", len(s.MatchedServers()))
+	if len(s.MatchedServers()) != 2 {
+		t.Errorf("custom-map matching should include custom campaign and Cold Stream, got %d", len(s.MatchedServers()))
 	}
 }
 

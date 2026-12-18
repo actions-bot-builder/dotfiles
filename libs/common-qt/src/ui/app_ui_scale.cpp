@@ -11,6 +11,7 @@ namespace {
 
 constexpr int kMinScalePercent = 75;
 constexpr int kMaxScalePercent = 300;
+constexpr int kUiScaleDataRevision = 1;
 
 }
 QString uiScaleConfigPath(const QString &appName) {
@@ -25,9 +26,10 @@ int loadUiScalePercent(const QString &appName) {
 
 bool saveUiScalePercent(const QString &appName, int percent) {
   const int clamped = std::clamp(percent, kMinScalePercent, kMaxScalePercent);
-  return JsonStore::update(uiScaleConfigPath(appName), [clamped](QJsonObject &object) {
-    object.insert(QStringLiteral("ui_scale"), clamped);
-  });
+  return JsonStore::saveShared(
+      uiScaleConfigPath(appName),
+      {{QStringLiteral("ui_scale"), clamped}},
+      kUiScaleDataRevision);
 }
 
 UiScaleSelector::UiScaleSelector(QWidget *parent) : QWidget(parent) {

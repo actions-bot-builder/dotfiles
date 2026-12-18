@@ -106,6 +106,73 @@ def test_plasmoid_bundle_manifest_changes_require_a_release_version_bump():
     assert app_build.release_plan(base, bumped)["build_components"] == ["app-a"]
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("artifact", "{app}/renamed-app"),
+        ("runtime_assets", [{"source": "helper.js", "install": "app-a/helper.js"}]),
+        ("install_requires", ["dependency"]),
+        ("env_requirements", [{"name": "NEW_SETTING", "required": False}]),
+    ],
+)
+def test_release_metadata_changes_require_a_version_bump(field, value):
+    dependency = {**component("dependency", release=True), "install": "binary"}
+    app = {**component("app-a", release=True), "install": "binary"}
+    base = manifest(dependency, app)
+    changed_app = {**app, field: value}
+    head = manifest(dependency, changed_app)
+
+    with pytest.raises(ValueError, match=rf"release metadata changed without a version bump: .*{field}"):
+        app_build.release_plan(base, head)
+
+    bumped_app = {**changed_app, "version": "v0.0.1"}
+    assert app_build.release_plan(base, manifest(dependency, bumped_app))[
+        "build_components"
+    ] == ["app-a"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("source", "scripts/./helper.js"),
+        ("source", r"scripts\\helper.js"),
+        ("install", "app-a/./helper.js"),
+        ("install", r"app-a\\helper.js"),
+    ],
+)
+def test_runtime_asset_paths_reject_dot_and_backslash_segments(field, value):
+    app = {
+        **component("app-a", release=True),
+        "install": "binary",
+        "runtime_assets": [{"source": "helper.js", "install": "app-a/helper.js"}],
+    }
+    app["runtime_assets"][0][field] = value
+
+    with pytest.raises(ValueError, match=rf"runtime asset {field} must be a safe relative path"):
+        app_build.validate_manifest(manifest(app))
+
+
+def test_runtime_asset_and_plasmoid_install_paths_cannot_overlap():
+    runtime = {
+        **component("app-a", release=True),
+        "install": "binary",
+        "runtime_assets": [
+            {"source": "helper.js", "install": "commonui-apps-launcher/shared"}
+        ],
+    }
+    bundle = {
+        **component("app-b", release=True),
+        "install": "binary",
+        "plasmoid_bundle": {
+            "roots": ["plasmoids/example-widget"],
+            "install": "commonui-apps-launcher/shared/widgets",
+        },
+    }
+
+    with pytest.raises(ValueError, match="collides with app-a install path"):
+        app_build.validate_manifest(manifest(runtime, bundle))
+
+
 def test_source_package_versions_cascade_without_becoming_release_artifacts():
     base = manifest(
         component("common-qt", release=False),
@@ -152,7 +219,10 @@ def test_commonui_sdk_package_is_versioned_without_a_binary_release():
     assert sdk["release"] is False
     assert sdk["bump_on_dependency_change"] is True
     assert app_build._current_version_file(sdk) == sdk["version"].removeprefix("v")
-    assert "tag=${pkgname}-v${pkgver}" in (APP_ROOT / "commonui-sdk/PKGBUILD").read_text()
+    pkgbuild = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text()
+    assert f"pkgver={sdk['version'].removeprefix('v')}" in pkgbuild
+    assert 'pkgver="$(<VERSION)"' not in pkgbuild
+    assert "tag=${pkgname}-v${pkgver}" in pkgbuild
 
 
 def test_planner_rejects_a_stale_versioned_source_package():
@@ -211,6 +281,8 @@ def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_pa
     sdk_version_file = tmp_path / "commonui-sdk/VERSION"
     sdk_version_file.parent.mkdir(parents=True)
     sdk_version_file.write_text("0.0.1\n", encoding="utf-8")
+    sdk_pkgbuild = tmp_path / "commonui-sdk/PKGBUILD"
+    sdk_pkgbuild.write_text("pkgver=0.0.1\npkgrel=1\n", encoding="utf-8")
     state = manifest(
         {**component("common-qt", "v" + initial_version, release=False), "version_file": version_file},
         {**component("app-a", release=True, depends_on=("common-qt",)), "version_file": "VERSION"},
@@ -220,6 +292,7 @@ def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_pa
             "bump_on_dependency_change": True,
             "version_file": "commonui-sdk/VERSION",
             "version_file_format": "semver-patch",
+            "pkgver_file": "commonui-sdk/PKGBUILD",
         },
     )
     manifest_file = tmp_path / "release-components.json"
@@ -243,6 +316,7 @@ def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_pa
     assert f'__version__ = "{next_version}"' in (common_qt / "bindings/python_commonui.py").read_text()
     assert (tmp_path / "VERSION").read_text().strip() == "0.0.1"
     assert sdk_version_file.read_text().strip() == "0.0.2"
+    assert "pkgver=0.0.2" in sdk_pkgbuild.read_text()
     assert app_build._index(updated)["commonui-sdk"]["version"] == "v0.0.2"
     assert app_build.release_plan(state, updated)["versions"] == {"app-a": "v0.0.1"}
     assert updated["components"][2]["version"] == "v0.0.0"

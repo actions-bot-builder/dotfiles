@@ -6,6 +6,11 @@
 #include <common-qt/theme.h>
 
 #include <common-qt/widgets.h>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSet>
@@ -725,10 +730,42 @@ void ThemeTest::themeConfigRoundTripsThroughFile() {
 
   // The per-app UI scale shares the same isolated config root.
   QCOMPARE(CommonUi::loadUiScalePercent(QStringLiteral("theme-test-app")), 100);
+  const QString uiScalePath =
+      CommonUi::uiScaleConfigPath(QStringLiteral("theme-test-app"));
+  QVERIFY(QDir().mkpath(QFileInfo(uiScalePath).path()));
+  QFile uiScaleFile(uiScalePath);
+  QVERIFY(uiScaleFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  uiScaleFile.write(QJsonDocument(QJsonObject{
+      {QStringLiteral("ui_scale"), 100},
+      {QStringLiteral("future_setting"), QJsonObject{{QStringLiteral("enabled"), true}}},
+  }).toJson(QJsonDocument::Compact));
+  uiScaleFile.close();
   QVERIFY(CommonUi::saveUiScalePercent(QStringLiteral("theme-test-app"), 150));
   QCOMPARE(CommonUi::loadUiScalePercent(QStringLiteral("theme-test-app")), 150);
   QVERIFY(CommonUi::saveUiScalePercent(QStringLiteral("theme-test-app"), 130));
   QCOMPARE(CommonUi::loadUiScalePercent(QStringLiteral("theme-test-app")), 130);
+  QVERIFY(uiScaleFile.open(QIODevice::ReadOnly));
+  const QJsonObject uiScaleState =
+      QJsonDocument::fromJson(uiScaleFile.readAll()).object();
+  uiScaleFile.close();
+  QCOMPARE(uiScaleState.value(QStringLiteral("data_revision")).toInt(), 1);
+  QCOMPARE(uiScaleState.value(QStringLiteral("future_setting")).toObject()
+               .value(QStringLiteral("enabled")).toBool(), true);
+
+  const QByteArray futureRevision = QJsonDocument(QJsonObject{
+      {QStringLiteral("data_revision"), 2},
+      {QStringLiteral("ui_scale"), 175},
+      {QStringLiteral("future_setting"), QStringLiteral("keep")},
+  }).toJson(QJsonDocument::Compact);
+  QVERIFY(uiScaleFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  QCOMPARE(uiScaleFile.write(futureRevision),
+           static_cast<qint64>(futureRevision.size()));
+  uiScaleFile.close();
+  QVERIFY(!CommonUi::saveUiScalePercent(QStringLiteral("theme-test-app"), 125));
+  QVERIFY(uiScaleFile.open(QIODevice::ReadOnly));
+  QCOMPARE(uiScaleFile.readAll(), futureRevision);
+  uiScaleFile.close();
+  QCOMPARE(CommonUi::loadUiScalePercent(QStringLiteral("theme-test-app")), 175);
 
   CommonUi::ThemeWatcher watcher;
   QVERIFY(watcher.start());

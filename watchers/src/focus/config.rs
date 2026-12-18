@@ -25,7 +25,7 @@ pub const CONFIG_DIR: &str = "watchers";
 const CONFIG_FILE: &str = "focus-watcher.json";
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Config {
     /// Kanata control port.
     pub kanata_addr: String,
@@ -45,7 +45,7 @@ pub struct Config {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Rule {
     /// Layer name as defined in kanata.kbd (`(deflayer <name> ...)`).
     pub layer: String,
@@ -57,7 +57,7 @@ pub struct Rule {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Warning {
     pub icon: String,
     pub message: String,
@@ -270,8 +270,8 @@ pub fn load() -> Result<Config, String> {
 /// JSONC: `//` and `/* */` comments and trailing commas are allowed, so the rules can be
 /// annotated with which game is which. Syntax and serde errors both carry line/column.
 pub fn parse(text: &str) -> Result<Config, String> {
-    let config: Config = jsonc_parser::parse_to_serde_value(text, &Default::default())
-        .map_err(|err| err.to_string())?;
+    let config: Config = serde_json::from_value(crate::data_revision::parse_jsonc(text)?)
+        .map_err(|error| error.to_string())?;
     config.validate()?;
     Ok(config)
 }

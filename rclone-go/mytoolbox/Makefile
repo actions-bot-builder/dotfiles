@@ -1,7 +1,5 @@
 .PHONY: build build-release test test-race test-verbose test-one clean lint fmt fmt-check vet run dev install watchlistd-api
 
-WATCHLISTD_DIR := ../../watchlistd watchlistd-api
-
 WATCHLISTD_DIR := ../../watchlistd
 
 BIN_NAME := mytoolbox
@@ -35,7 +33,7 @@ setup-debian:
 	sudo apt-get install -y pkg-config libdbus-1-dev libglib2.0-dev
 
 watchlistd-api:
-	@if [ -f "$(WATCHLISTD_DIR)/Makefile" ]; then $(MAKE) -C "$(WATCHLISTD_DIR)" api/gen.go; fi
+	@test -s "$(WATCHLISTD_DIR)/api/gen.go" || { echo "missing watchlistd generated API sources" >&2; exit 1; }
 
 build: watchlistd-api
 	go build -ldflags="$(VERSION_LDFLAGS)" -o $(BUILD_DIR)/$(BIN_NAME) .

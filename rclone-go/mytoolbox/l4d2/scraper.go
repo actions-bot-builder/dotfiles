@@ -51,6 +51,16 @@ type Server struct {
 	IsMatch     bool
 }
 
+func newServer(name, rawMapName string, playerCount int, serverURL string) Server {
+	return Server{
+		Name:        name,
+		MapName:     MapDisplayName(rawMapName),
+		PlayerCount: playerCount,
+		URL:         serverURL,
+		IsMatch:     IsCustomMap(rawMapName),
+	}
+}
+
 // Scraper monitors online L4D2 servers and keeps a separate custom-map match list.
 type Scraper struct {
 	urls       []string
@@ -305,27 +315,7 @@ func (s *Scraper) scrapeURL(ctx context.Context, targetURL string) (servers []Se
 		// as a failure instead of silently reporting an empty server list.
 		return nil, offlineServerRE.MatchString(bodyStr)
 	}
-	return []Server{{
-		Name:        name,
-		MapName:     mapName,
-		PlayerCount: playerCount,
-		URL:         targetURL,
-		IsMatch:     IsCustomMap(mapName),
-	}}, true
-}
-
-func IsCustomMap(mapName string) bool {
-	if mapName == "" {
-		return false
-	}
-	lower := strings.ToLower(mapName)
-	isAlpine := strings.Contains(lower, "c13m") || strings.Contains(lower, "southpine")
-	isCustom := mapName[0] != 'c' || (len(mapName) < 2 || !isDigit(mapName[1]))
-	return isAlpine || isCustom
-}
-
-func isDigit(b byte) bool {
-	return b >= '0' && b <= '9'
+	return []Server{newServer(name, mapName, playerCount, targetURL)}, true
 }
 
 func parseServerFields(body string) (string, string, int, bool) {
@@ -367,13 +357,12 @@ func parseExtremeStatus(body []byte) ([]Server, bool) {
 			continue
 		}
 		address := net.JoinHostPort(ip, strconv.Itoa(entry.Port))
-		servers = append(servers, Server{
-			Name:        name,
-			MapName:     mapName,
-			PlayerCount: entry.OnlinePlayers,
-			URL:         fmt.Sprintf("steam://connect/%s", address),
-			IsMatch:     IsCustomMap(mapName),
-		})
+		servers = append(servers, newServer(
+			name,
+			mapName,
+			entry.OnlinePlayers,
+			fmt.Sprintf("steam://connect/%s", address),
+		))
 	}
 	return servers, true
 }

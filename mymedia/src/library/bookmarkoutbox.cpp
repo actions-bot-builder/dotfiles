@@ -36,21 +36,24 @@ bool readNonNegativeInteger(const QJsonValue &value, qint64 *out) {
   return true;
 }
 
-QJsonObject bookmarkToJson(const CommonUi::BookmarkItem &bookmark) {
-  return {{QStringLiteral("id"), bookmark.id},
-          {QStringLiteral("parent_id"), bookmark.parentId},
-          {QStringLiteral("profile_id"), bookmark.profileId},
-          {QStringLiteral("title"), bookmark.title},
-          {QStringLiteral("url"), bookmark.url},
-          {QStringLiteral("folder_path"), bookmark.folderPath},
-          {QStringLiteral("date_added_ms"), static_cast<double>(bookmark.dateAdded)},
-          {QStringLiteral("date_last_used_ms"), static_cast<double>(bookmark.dateLastUsed)},
-          {QStringLiteral("syncing"), bookmark.syncingKnown ? QJsonValue(bookmark.syncing)
-                                                             : QJsonValue(QJsonValue::Null)},
-          {QStringLiteral("unmodifiable"),
-           bookmark.unmodifiableKnown ? QJsonValue(bookmark.unmodifiable)
-                                      : QJsonValue(QJsonValue::Null)},
-          {QStringLiteral("folder_type"), bookmark.folderType}};
+QJsonObject bookmarkToJson(const CommonUi::BookmarkItem &bookmark,
+                           const QJsonObject &futureFields = {}) {
+  QJsonObject object = futureFields;
+  object.insert(QStringLiteral("id"), bookmark.id);
+  object.insert(QStringLiteral("parent_id"), bookmark.parentId);
+  object.insert(QStringLiteral("profile_id"), bookmark.profileId);
+  object.insert(QStringLiteral("title"), bookmark.title);
+  object.insert(QStringLiteral("url"), bookmark.url);
+  object.insert(QStringLiteral("folder_path"), bookmark.folderPath);
+  object.insert(QStringLiteral("date_added_ms"), static_cast<double>(bookmark.dateAdded));
+  object.insert(QStringLiteral("date_last_used_ms"), static_cast<double>(bookmark.dateLastUsed));
+  object.insert(QStringLiteral("syncing"), bookmark.syncingKnown ? QJsonValue(bookmark.syncing)
+                                                                    : QJsonValue(QJsonValue::Null));
+  object.insert(QStringLiteral("unmodifiable"),
+                bookmark.unmodifiableKnown ? QJsonValue(bookmark.unmodifiable)
+                                           : QJsonValue(QJsonValue::Null));
+  object.insert(QStringLiteral("folder_type"), bookmark.folderType);
+  return object;
 }
 
 CommonUi::BookmarkItem bookmarkFromJson(const QJsonObject &object) {
@@ -78,20 +81,6 @@ CommonUi::BookmarkItem bookmarkFromJson(const QJsonObject &object) {
 }
 
 bool validateBookmarkObject(const QJsonObject &object, QString *error) {
-  static const QSet<QString> allowedFields{
-      QStringLiteral("id"),          QStringLiteral("parent_id"),
-      QStringLiteral("profile_id"),  QStringLiteral("title"),
-      QStringLiteral("url"),         QStringLiteral("folder_path"),
-      QStringLiteral("date_added_ms"), QStringLiteral("date_last_used_ms"),
-      QStringLiteral("syncing"),     QStringLiteral("unmodifiable"),
-      QStringLiteral("folder_type")};
-  for (auto it = object.cbegin(); it != object.cend(); ++it) {
-    if (!allowedFields.contains(it.key())) {
-      if (error)
-        *error = QStringLiteral("Unknown result bookmark field '%1'.").arg(it.key());
-      return false;
-    }
-  }
   for (const QString &field : {QStringLiteral("id"), QStringLiteral("parent_id"),
                                QStringLiteral("profile_id"), QStringLiteral("title"),
                                QStringLiteral("url"), QStringLiteral("folder_path"),
@@ -140,16 +129,18 @@ bool terminalStatus(BookmarkBridge::Status status) {
 }
 
 QJsonObject entryToJson(const BookmarkOutbox::Entry &entry) {
-  QJsonObject object{{QStringLiteral("operation"), entry.operation.toJson()},
-                     {QStringLiteral("status"), BookmarkBridge::statusName(entry.status)},
-                     {QStringLiteral("error"), entry.error},
-                     {QStringLiteral("queued_at_ms"), static_cast<double>(entry.queuedAtMs)},
-                     {QStringLiteral("completed_at_ms"), static_cast<double>(entry.completedAtMs)},
-                     {QStringLiteral("result_snapshot_revision"),
-                      static_cast<double>(entry.resultSnapshotRevision)},
-                     {QStringLiteral("snapshot_reconciled"), entry.snapshotReconciled}};
+  QJsonObject object = entry.futureFields;
+  object.insert(QStringLiteral("operation"), entry.operation.toJson());
+  object.insert(QStringLiteral("status"), BookmarkBridge::statusName(entry.status));
+  object.insert(QStringLiteral("error"), entry.error);
+  object.insert(QStringLiteral("queued_at_ms"), static_cast<double>(entry.queuedAtMs));
+  object.insert(QStringLiteral("completed_at_ms"), static_cast<double>(entry.completedAtMs));
+  object.insert(QStringLiteral("result_snapshot_revision"),
+                static_cast<double>(entry.resultSnapshotRevision));
+  object.insert(QStringLiteral("snapshot_reconciled"), entry.snapshotReconciled);
   if (entry.resultBookmark)
-    object.insert(QStringLiteral("result_bookmark"), bookmarkToJson(*entry.resultBookmark));
+    object.insert(QStringLiteral("result_bookmark"),
+                  bookmarkToJson(*entry.resultBookmark, entry.resultBookmarkFutureFields));
   return object;
 }
 
@@ -160,14 +151,6 @@ bool parseEntry(const QJsonObject &object, const QString &originNodeId, bool leg
       QStringLiteral("error"), QStringLiteral("queued_at_ms"),
       QStringLiteral("completed_at_ms"), QStringLiteral("result_snapshot_revision"),
       QStringLiteral("result_bookmark"), QStringLiteral("snapshot_reconciled")};
-  for (auto it = object.cbegin(); it != object.cend(); ++it) {
-    if (!allowedEntryFields.contains(it.key())) {
-      if (error)
-        *error = QStringLiteral("Bookmark event entry contains an unknown field '%1'.")
-                     .arg(it.key());
-      return false;
-    }
-  }
   if (object.contains(QStringLiteral("error")) &&
       !object.value(QStringLiteral("error")).isString()) {
     if (error)
@@ -197,7 +180,7 @@ bool parseEntry(const QJsonObject &object, const QString &originNodeId, bool leg
   const bool allowMissingProfile = legacySchema || *status == BookmarkBridge::Status::NeedsReview ||
                                    terminalStatus(*status);
   auto operation = BookmarkBridge::Operation::fromJson(
-      operationValue.toObject(), &operationError, allowMissingProfile, legacySchema);
+      operationValue.toObject(), &operationError, allowMissingProfile, legacySchema, true);
   if (!operation) {
     if (error)
       *error = QStringLiteral("Invalid bookmark event operation: %1").arg(operationError);
@@ -237,6 +220,10 @@ bool parseEntry(const QJsonObject &object, const QString &originNodeId, bool leg
   }
   parsed.resultSnapshotRevision = static_cast<quint64>(resultRevision);
   parsed.snapshotReconciled = object.value(QStringLiteral("snapshot_reconciled")).toBool();
+  for (auto it = object.cbegin(); it != object.cend(); ++it) {
+    if (!allowedEntryFields.contains(it.key()))
+      parsed.futureFields.insert(it.key(), it.value());
+  }
   if (object.value(QStringLiteral("result_bookmark")).isObject()) {
     const QJsonObject bookmarkObject = object.value(QStringLiteral("result_bookmark")).toObject();
     QString bookmarkError;
@@ -246,6 +233,16 @@ bool parseEntry(const QJsonObject &object, const QString &originNodeId, bool leg
       return false;
     }
     parsed.resultBookmark = bookmarkFromJson(bookmarkObject);
+    static const QSet<QString> knownBookmarkFields{
+        QStringLiteral("id"), QStringLiteral("parent_id"), QStringLiteral("profile_id"),
+        QStringLiteral("title"), QStringLiteral("url"), QStringLiteral("folder_path"),
+        QStringLiteral("date_added_ms"), QStringLiteral("date_last_used_ms"),
+        QStringLiteral("syncing"), QStringLiteral("unmodifiable"),
+        QStringLiteral("folder_type")};
+    for (auto it = bookmarkObject.cbegin(); it != bookmarkObject.cend(); ++it) {
+      if (!knownBookmarkFields.contains(it.key()))
+        parsed.resultBookmarkFutureFields.insert(it.key(), it.value());
+    }
   } else if (object.contains(QStringLiteral("result_bookmark")) &&
              !object.value(QStringLiteral("result_bookmark")).isNull()) {
     if (error)
@@ -517,13 +514,6 @@ bool BookmarkOutbox::loadLegacyEntries(QList<Entry> *entries, QString *error) co
       *error = QStringLiteral("Legacy bookmark outbox operations are malformed.");
     return false;
   }
-  for (auto it = root.cbegin(); it != root.cend(); ++it) {
-    if (it.key() != QLatin1String("version") && it.key() != QLatin1String("operations")) {
-      if (error)
-        *error = QStringLiteral("Legacy bookmark outbox contains an unknown top-level field.");
-      return false;
-    }
-  }
   QSet<QString> ids;
   for (const QJsonValue &value : operationsValue.toArray()) {
     if (!value.isObject()) {
@@ -609,20 +599,6 @@ bool BookmarkOutbox::readJournal(QList<Entry> *entries, quint64 *localSequence,
         return false;
       }
       const QJsonObject event = document.object();
-      const auto schemaFields = QSet<QString>{QStringLiteral("schema_version"),
-                                               QStringLiteral("event_id"),
-                                               QStringLiteral("node_id"),
-                                               QStringLiteral("sequence"),
-                                               QStringLiteral("lamport"),
-                                               QStringLiteral("timestamp_ms"),
-                                               QStringLiteral("entries")};
-      for (auto it = event.cbegin(); it != event.cend(); ++it) {
-        if (!schemaFields.contains(it.key())) {
-          if (error)
-            *error = QStringLiteral("Bookmark event has an unknown field '%1'.").arg(it.key());
-          return false;
-        }
-      }
       qint64 schemaVersion = 0;
       qint64 sequence = 0;
       qint64 lamport = 0;

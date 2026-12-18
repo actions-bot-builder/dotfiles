@@ -22,7 +22,7 @@ binary audit.
 | `rust` | `rust` | Rust apps and shared code |
 | `qt` | `qt6-base qt6-tools` | Qt Core, Gui, Widgets, Network, DBus, Multimedia, and Qt Test |
 | `qml` | `qt6-declarative qt6-multimedia kirigami` | Qt Quick and QML apps; `kirigami` also supplies KDE QML modules |
-| `kde` | `extra-cmake-modules syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin libplasma` | KF6/KWin/Dolphin plugins and apps using KDE Frameworks |
+| `kde` | `extra-cmake-modules syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin libplasma layer-shell-qt` | KF6/KWin/Dolphin plugins, LayerShellQt, and apps using KDE Frameworks |
 | `media` | `mpv luajit taglib rubberband libzip alsa-lib libpulse sqlite` | Media playback/editing, optional tag support, audio devices, and SQLite search storage |
 | `python` | `python python-pytest python-yaml pyside6 shiboken6` | Python tests, generated bindings, and the Python style debugger |
 | `wails` | `gtk4 webkitgtk-6.0 libxkbcommon` | Wails v3 desktop runtime and frontend bridge |
@@ -63,7 +63,7 @@ and installation details beyond this package matrix.
 | `kwin-thumbnailaside` | `base`, `qt`, `kde`, `integration` | KWin plugin; requires a compatible Plasma/KWin session |
 | `musicplayer` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | Qt Quick, mpv, LuaJIT, TagLib (optional), and the CommonQt QML plugin; README |
 | `mymedia` | `base`, `qt`, `media`, `go`, `integration` | Qt and mpv; installs `watchlistd` as a binary dependency; OMDb key setup is documented in the Watchlistd README |
-| `osd-overlay` | `base`, `qt`, `integration` | Qt runtime; LayerShellQt is optional; README |
+| `osd-overlay` | `base`, `qt`, `kde`, `integration` | Qt and LayerShellQt runtime; README |
 | `pie_menu` | `base`, `qt`, `qml`, `integration` | Qt Multimedia; README |
 | `prompter` | `base`, `qt`, `integration` | Qt runtime; `rg`, `git`, and `wl-clipboard` for optional commands; README |
 | `soundboard` | `base`, `qt`, `qml`, `media`, `integration` | ALSA and PulseAudio-compatible libraries; README |

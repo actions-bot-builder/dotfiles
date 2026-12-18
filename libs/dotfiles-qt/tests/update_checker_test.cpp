@@ -56,13 +56,19 @@ QJsonObject releaseManifest(const QString &component = QStringLiteral("demo-app"
                                 QStringLiteral("{component}-v0.0.{sequence}")) {
   QJsonObject entry{{QStringLiteral("id"), component},
                     {QStringLiteral("release"), true},
-                    {QStringLiteral("version"), version}};
+                    {QStringLiteral("version"), version},
+                    {QStringLiteral("artifact"), QStringLiteral("{app}/demo-app")},
+                    {QStringLiteral("runtime_assets"),
+                     QJsonArray{QJsonObject{
+                         {QStringLiteral("source"), QStringLiteral("scripts/helper.js")},
+                         {QStringLiteral("install"), QStringLiteral("demo-app/helper.js")}}}}};
   return QJsonObject{
       {QStringLiteral("schema_version"), 1},
       {QStringLiteral("tag_format"), tagFormat},
       {QStringLiteral("cpu_targets"),
        QJsonObject{{QStringLiteral("native"), QJsonObject{}},
-                   {QStringLiteral("intel11"), QJsonObject{}}}},
+                   {QStringLiteral("intel11"), QJsonObject{}},
+                   {QStringLiteral("intel13"), QJsonObject{}}}},
       {QStringLiteral("components"), QJsonArray{entry}}};
 }
 
@@ -86,7 +92,13 @@ QByteArray manifestResponse(const QString &component, const QString &version) {
 QJsonObject publishedRelease(
     const QString &tag,
     const QJsonArray &assets = QJsonArray{
-        QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-intel11")},
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-app-intel11-demo-app")},
+                    {QStringLiteral("state"), QStringLiteral("uploaded")}},
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-app-intel13-demo-app")},
+                    {QStringLiteral("state"), QStringLiteral("uploaded")}},
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-app-intel11-runtime-demo-app-helper.js")},
+                    {QStringLiteral("state"), QStringLiteral("uploaded")}},
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-app-intel13-runtime-demo-app-helper.js")},
                     {QStringLiteral("state"), QStringLiteral("uploaded")}}}) {
   return QJsonObject{{QStringLiteral("tag_name"), tag},
                      {QStringLiteral("draft"), false},
@@ -591,9 +603,17 @@ void UpdateCheckerTest::releasePublicationValidation_data() {
 
   addRow("published-uploaded", publishedRelease(tag), true, "is available");
   addRow("published-no-state",
-         publishedRelease(tag, QJsonArray{QJsonObject{
-                                 {QStringLiteral("name"), QStringLiteral("demo")}}}),
+         publishedRelease(tag, QJsonArray{
+             QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-app-intel11-demo-app")}},
+             QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-app-intel13-demo-app")}},
+             QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-app-intel11-runtime-demo-app-helper.js")}},
+             QJsonObject{{QStringLiteral("name"), QStringLiteral("demo-app-intel13-runtime-demo-app-helper.js")}}}),
          true, "is available");
+  addRow("partial-assets",
+         publishedRelease(tag, QJsonArray{QJsonObject{
+             {QStringLiteral("name"), QStringLiteral("demo-app-intel11-demo-app")},
+             {QStringLiteral("state"), QStringLiteral("uploaded")}}}),
+         false, "not published");
   addRow("uploading-asset",
          publishedRelease(
              tag, QJsonArray{QJsonObject{

@@ -44,9 +44,9 @@ def run_publish_script(
 ) -> tuple[subprocess.CompletedProcess[str], dict]:
     (tmp_path / "scripts").mkdir()
     shutil.copy2(APP_ROOT / "scripts/app_release_status.py", tmp_path / "scripts")
+    component_dir = tmp_path / "dist" / "watchers"
+    component_dir.mkdir(parents=True)
     for cpu in ("intel13", "intel11", "amd5700u"):
-        component_dir = tmp_path / "dist" / cpu / "watchers"
-        component_dir.mkdir(parents=True)
         (component_dir / f"watchers-{cpu}-watchers").write_bytes(cpu.encode())
         (component_dir / f"watchers-{cpu}-license-notice.txt").write_text("notice")
 
@@ -127,6 +127,21 @@ if args[:2] == ["release", "create"]:
     save()
     raise SystemExit(0)
 
+if args[:2] == ["release", "delete"]:
+    record()
+    state["release_exists"] = False
+    state["release_assets"] = []
+    if "--cleanup-tag" in args:
+        state["tag_exists"] = False
+    save()
+    raise SystemExit(0)
+
+if args[:2] == ["release", "delete-asset"]:
+    record()
+    state["release_assets"] = [name for name in state["release_assets"] if name != args[3]]
+    save()
+    raise SystemExit(0)
+
 if args[:2] == ["release", "upload"]:
     record()
     state["release_assets"] = sorted(Path(path).name for path in args[3:-1])
@@ -156,6 +171,7 @@ raise SystemExit(f"unexpected gh command: {args}")
         "COMPONENT": "watchers",
         "VERSIONS": json.dumps({"watchers": "v0.0.2"}),
         "TAGS": json.dumps({"watchers": "watchers-v0.0.2"}),
+        "CPU_TARGETS": json.dumps(["intel13", "intel11", "amd5700u"]),
         "GITHUB_SHA": RELEASE_SHA,
         "GITHUB_SERVER_URL": "https://github.com",
         "GITHUB_REPOSITORY": "actions-bot-builder/dotfiles",
@@ -185,6 +201,9 @@ def test_release_workflow_only_runs_for_release_version_or_manifest_changes():
     assert "**/VERSION" in paths
     assert "installer/**" in paths
     assert "everything-search/**" in paths
+    assert "audio-editor/**" in paths
+    assert "watchers/**" in paths
+    assert "style-debugger-wails/**" in paths
     assert "cliphist-gui/**" in paths
     checks = workflow["jobs"]["checks"]
     assert "checks" in workflow["jobs"]["publish"]["needs"]
@@ -317,16 +336,58 @@ def test_search_cli_is_installed_in_release_build_and_test_containers():
         assert " fd " in f" {command} "
 
 
+def test_release_build_and_test_summaries_record_runtime_package_versions():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    for job_name in ("build", "test"):
+        step = next(
+            step
+            for step in workflow["jobs"][job_name]["steps"]
+            if step.get("name") == "Record installed runtime package versions"
+        )
+        assert "pacman -Q" in step["run"]
+        assert "$GITHUB_STEP_SUMMARY" in step["run"]
+        assert "glibc" in step["run"]
+        assert "qt6-" in step["run"]
+
+
 def test_release_jobs_check_out_the_triggering_commit_explicitly():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
-    for job_name in ("checks", "plan", "build", "test", "publish", "record_test_status"):
+    for job_name in (
+        "checks", "plan", "build", "test", "ensure_commonui_sdk_tag",
+        "publish", "record_test_status",
+    ):
         checkout = next(
             step
             for step in workflow["jobs"][job_name]["steps"]
             if step.get("uses", "").startswith("actions/checkout")
         )
         assert checkout.get("with", {}).get("ref") == "${{ github.sha }}", job_name
+
+
+def test_release_jobs_recover_missing_versions_and_use_manifest_cpu_targets():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    concurrency = workflow["concurrency"]
+    assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
+    plan = next(step for step in workflow["jobs"]["plan"]["steps"] if step.get("id") == "plan")
+    assert "RECOVER_RELEASES" in plan["env"]
+    assert "published release" in plan["run"]
+    assert "release.get(\"draft\") is True" in plan["run"]
+    assert 'plan["build_components"] = dependency_order(plan["build_components"])' in plan["run"]
+
+    job = workflow["jobs"]["publish"]
+    assert job["steps"][1]["with"]["pattern"] == "app-binaries-*"
+    publish = publish_script()
+    assert 'CPU_TARGETS: ${{ needs.plan.outputs.cpus }}' in json.dumps(job["steps"])
+    assert "for cpu in intel13 intel11 amd5700u" not in publish
+    assert "ensure_commonui_sdk_tag" in job["needs"]
+
+    sdk = workflow["jobs"]["ensure_commonui_sdk_tag"]
+    assert "github.event_name == 'push'" in sdk["if"]
+    assert "[full-validation]" in sdk["if"]
+    assert "git/refs" in sdk["steps"][-1]["run"]
+    assert 'git show "$tag_commit:commonui-sdk/VERSION"' in sdk["steps"][-1]["run"]
+    assert 'tagged_pkgver=$(git show "$tag_commit:commonui-sdk/PKGBUILD"' in sdk["steps"][-1]["run"]
 
 
 def test_plan_falls_back_to_full_inventory_when_force_pushed_base_is_unavailable():
@@ -387,7 +448,7 @@ def test_source_only_version_changes_still_run_their_selected_tests():
     assert "needs.plan.outputs.test_components == '[]'" in jobs["publish"]["if"]
     assert "test" in jobs["record_test_status"]["needs"]
     test_status_condition = jobs["record_test_status"]["if"]
-    assert "needs.test.result == 'failure'" in test_status_condition
+    assert "needs.test.result == 'failure'" not in test_status_condition
     assert "needs.test.result == 'success'" in test_status_condition
     assert "needs.test.result == 'skipped'" in test_status_condition
     assert "needs.publish.result == 'success'" in test_status_condition
@@ -687,7 +748,7 @@ def test_publisher_keeps_a_release_as_draft_if_main_advances_during_upload(tmp_p
     assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
 
 
-def test_publisher_rejects_a_draft_tag_from_another_commit(tmp_path):
+def test_publisher_replaces_a_stale_draft_tag_from_another_commit(tmp_path):
     result, state = run_publish_script(
         tmp_path,
         release_exists=True,
@@ -696,10 +757,11 @@ def test_publisher_rejects_a_draft_tag_from_another_commit(tmp_path):
         tag_commit="b" * 40,
     )
 
-    assert result.returncode != 0
-    assert "already points to a different commit" in result.stderr
-    assert not any(call[1:3] == ["release", "upload"] for call in state["calls"])
-    assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert ["gh", "release", "delete", "watchers-v0.0.2", "--yes", "--cleanup-tag"] in state["calls"]
+    assert state["created_target"] == RELEASE_SHA
+    assert any(call[1:3] == ["release", "upload"] for call in state["calls"])
 
 
 def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path):
@@ -715,6 +777,29 @@ def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path)
     upload = next(call for call in state["calls"] if call[1:3] == ["release", "upload"])
     assert "--clobber" in upload
     assert any(call[1:3] == ["release", "edit"] for call in state["calls"])
+
+
+def test_publisher_removes_stale_assets_from_an_existing_draft(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=True,
+        release_assets=["watchers-intel13-obsolete", "watchers-intel13-watchers"],
+        tag_exists=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert [
+        "gh",
+        "release",
+        "delete-asset",
+        "watchers-v0.0.2",
+        "watchers-intel13-obsolete",
+        "--yes",
+    ] in state["calls"]
+    assert set(state["release_assets"]) == {
+        f"watchers-{cpu}-watchers" for cpu in ("intel13", "intel11", "amd5700u")
+    }
 
 
 def test_release_assets_omit_license_docs():
@@ -865,6 +950,15 @@ def test_ci_installs_the_package_manager_used_by_the_wails_frontend():
             if step.get("name", "").startswith("Install app")
         )
         assert "nodejs npm pnpm" in install_step["run"]
+
+
+def test_wails_package_installs_are_lockfile_only_and_use_shared_binary_install():
+    makefile = (APP_ROOT / "style-debugger-wails/Makefile").read_text(encoding="utf-8")
+    assert "pnpm install --frozen-lockfile ||" not in makefile
+    assert "$(PNPM) install --frozen-lockfile" in makefile
+    install_target = makefile.split("install: build\n", 1)[1].split("\n\n", 1)[0]
+    assert "$(call install_binary," in install_target
+    assert 'CGO_CFLAGS="$(CFLAGS)" CGO_CXXFLAGS="$(CXXFLAGS)"' in makefile
 
 
 def test_ci_prefers_qt6_tools_for_qml_tests():

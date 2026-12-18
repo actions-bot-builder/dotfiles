@@ -10,9 +10,43 @@
 #include <QStandardPaths>
 #include <QLoggingCategory>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace {
 Q_LOGGING_CATEGORY(logNativeSettings, "commonui.qml.settings")
+
+constexpr int kNativeSettingsDataRevision = 1;
+
+int storedDataRevision(const QJsonObject &root) {
+    const QJsonValue value = root.value(QStringLiteral("data_revision"));
+    if (value.isUndefined()) {
+        return 0;
+    }
+    if (!value.isDouble()) {
+        return std::numeric_limits<int>::max();
+    }
+    const double revision = value.toDouble();
+    if (!std::isfinite(revision) || revision < 0 || std::floor(revision) != revision ||
+        revision >= std::numeric_limits<int>::max()) {
+        return std::numeric_limits<int>::max();
+    }
+    return static_cast<int>(revision);
+}
+
+bool writableRevision(const QJsonObject &root) {
+    const int revision = storedDataRevision(root);
+    if (revision > kNativeSettingsDataRevision) {
+        qCWarning(logNativeSettings)
+            << "Refusing to overwrite settings with newer data revision:" << revision;
+        return false;
+    }
+    return true;
+}
+
+void stampDataRevision(QJsonObject *root) {
+    root->insert(QStringLiteral("data_revision"), kNativeSettingsDataRevision);
+}
 
 QString cleanKey(const QString &key) {
     const QString result = key.trimmed();
@@ -110,7 +144,16 @@ bool NativeSettings::saveState(const QString &key, const QVariantMap &state) {
         qCWarning(logNativeSettings) << "Refusing to overwrite unreadable or malformed settings file:" << path;
         return false;
     }
-    root.insert(stableKey, QJsonObject::fromVariantMap(state));
+    if (!writableRevision(root)) {
+        return false;
+    }
+    QJsonObject storedState = root.value(stableKey).toObject();
+    const QJsonObject updatedState = QJsonObject::fromVariantMap(state);
+    for (auto it = updatedState.constBegin(); it != updatedState.constEnd(); ++it) {
+        storedState.insert(it.key(), it.value());
+    }
+    root.insert(stableKey, storedState);
+    stampDataRevision(&root);
 
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -156,7 +199,11 @@ bool NativeSettings::clearState(const QString &key) {
     if (!root.contains(stableKey)) {
         return true;
     }
+    if (!writableRevision(root)) {
+        return false;
+    }
     root.remove(stableKey);
+    stampDataRevision(&root);
 
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -221,7 +268,11 @@ bool NativeSettings::saveUiScalePercent(const QString &appName, int percent) {
         qCWarning(logNativeSettings) << "Refusing to overwrite unreadable UI scale settings:" << path;
         return false;
     }
+    if (!writableRevision(root)) {
+        return false;
+    }
     root.insert(QStringLiteral("ui_scale"), clampUiScalePercent(percent));
+    stampDataRevision(&root);
 
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {

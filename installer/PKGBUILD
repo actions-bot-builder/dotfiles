@@ -83,6 +83,11 @@ package() {
   for unit in watchlistd/watchlistd.service watchers/watchers.service rclone-go/mytoolbox/mytoolbox.service; do
     install -Dm644 "${app_root}/${unit}" "${pkgdir}/usr/lib/systemd/user/${unit##*/}"
   done
+  for unit in everything-search/everything-search-hdd-indexer.service everything-search/everything-search-hdd-indexer.timer; do
+    install -Dm644 "${app_root}/${unit}" "${pkgdir}/usr/lib/systemd/user/${unit##*/}"
+  done
+  install -Dm644 "${app_root}/audio-editor/audioeditor-mue.xml" \
+    "${pkgdir}/usr/share/mime/packages/audioeditor-mue.xml"
 
   if [[ -f "${app_root}/libs/common-qt/bindings/commonui_tokens.py" ]]; then
     install -Dm644 "${app_root}/libs/common-qt/bindings/commonui_tokens.py" \

@@ -51,8 +51,8 @@ cd "$repo_root" || {
 	finish 1
 }
 
-printf '\n$ git pull\n'
-if ! git pull; then
+printf '\n$ git pull --ff-only\n'
+if ! git pull --ff-only; then
 	printf '\ngit pull failed; stopping before the build.\n'
 	finish 1
 fi

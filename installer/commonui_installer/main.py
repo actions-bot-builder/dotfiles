@@ -302,6 +302,7 @@ class InstallerWindow(QMainWindow):
         self._process_log_buffers: dict[tuple[int, str], bytearray] = {}
         self.install_dir = Path(install_dir)
         self.repo = repo
+        self.manifest_path_is_explicit = manifest_path is not None
         self.manifest_path = (
             Path(manifest_path)
             if manifest_path
@@ -345,6 +346,8 @@ class InstallerWindow(QMainWindow):
         self.release_test_statuses: dict[str, dict[str, str]] = {}
         self.release_pages: list[dict[str, Any]] = []
         self.release_page_urls: set[str] = set()
+        self.manifest_request_sequence = 0
+        self.release_request_sequence = 0
         self.release_checking = False
         self.release_check_error = ""
         self.github_token = ""
@@ -582,6 +585,12 @@ class InstallerWindow(QMainWindow):
             self.install_process is not None
             or self.install_queue
             or self.installer_update_in_progress
+            or self.service_process is not None
+            or (
+                self.plasmashell_restart_process is not None
+                and self.plasmashell_restart_process.state()
+                != QProcess.ProcessState.NotRunning
+            )
         ):
             self.statusBar().showMessage(
                 "Wait for the current package or installer update to finish before closing."
@@ -637,6 +646,11 @@ class InstallerWindow(QMainWindow):
         if cached is not None:
             request.setRawHeader(b"If-None-Match", cached[0].encode("ascii", errors="ignore"))
         return request
+
+    def _github_get(self, url: str, timeout_ms: int) -> QNetworkReply:
+        reply = self.network.get(self._github_request(url, timeout_ms))
+        reply.setProperty("commonui-request-url", url)
+        return reply
 
     def _ensure_github_auth(self) -> bool:
         if self.github_auth_checked:
@@ -707,7 +721,7 @@ class InstallerWindow(QMainWindow):
             QNetworkRequest.Attribute.HttpStatusCodeAttribute
         )
         status_code = int(status_value) if status_value is not None else None
-        url = reply.url().toString()
+        url = reply.property("commonui-request-url") or reply.url().toString()
         if status_code == 304:
             cached = self._github_cached_response(url)
             if cached is None:
@@ -716,7 +730,14 @@ class InstallerWindow(QMainWindow):
         if reply.error() != QNetworkReply.NetworkError.NoError or (
             status_code is not None and status_code >= 400
         ):
-            raise ValueError("GitHub request failed")
+            if status_code == 401 and self.github_token:
+                self.github_token = ""
+                self._log("WARNING", "GitHub rejected the saved CLI token; retrying publicly")
+                self.pending_installer_revision_check = True
+                self.pending_manifest_check = True
+                QTimer.singleShot(0, self._start_pending_github_checks)
+            detail = f"GitHub returned HTTP {status_code}" if status_code is not None else "GitHub request failed"
+            raise ValueError(detail)
         body = bytes(reply.readAll())
         etag = bytes(reply.rawHeader("ETag")).decode("ascii", errors="ignore").strip()
         link = bytes(reply.rawHeader("Link")).decode("utf-8", errors="replace")
@@ -748,7 +769,8 @@ class InstallerWindow(QMainWindow):
         )
         status_code = int(status_value) if status_value is not None else None
         if status_code == 304:
-            cached = self._github_cached_response(reply.url().toString())
+            url = reply.property("commonui-request-url") or reply.url().toString()
+            cached = self._github_cached_response(url)
             return cached[2] if cached is not None else ""
         return bytes(reply.rawHeader("Link")).decode("utf-8", errors="replace")
 
@@ -1249,6 +1271,8 @@ class InstallerWindow(QMainWindow):
             self.statusBar().showMessage(message)
 
     def check_installer_revision(self) -> None:
+        if self.repo != model.DEFAULT_REPO:
+            return
         if self.data_home_isolated or not self_update.is_installed_package(
             self.apps_root
         ):
@@ -1256,8 +1280,7 @@ class InstallerWindow(QMainWindow):
         if not self._ensure_github_auth():
             self.pending_installer_revision_check = True
             return
-        request = self._github_request(self_update.revision_api_url(), 8_000)
-        reply = self.network.get(request)
+        reply = self._github_get(self_update.revision_api_url(), 8_000)
         reply.finished.connect(
             lambda current_reply=reply: self._installer_revision_finished(current_reply)
         )
@@ -1446,6 +1469,8 @@ class InstallerWindow(QMainWindow):
             self.refresh_rows()
             return
         self._log("INFO", f"Checking latest release manifest: {url}")
+        self.manifest_request_sequence += 1
+        sequence = self.manifest_request_sequence
         self.release_verified = False
         self.release_assets_verified = False
         self.available_release_cpus = {}
@@ -1461,13 +1486,19 @@ class InstallerWindow(QMainWindow):
         if not self._ensure_github_auth():
             self.pending_manifest_check = True
             return
-        request = self._github_request(url, 12_000)
-        reply = self.network.get(request)
+        reply = self._github_get(url, 12_000)
         reply.finished.connect(
-            lambda current_reply=reply: self._latest_manifest_finished(current_reply)
+            lambda current_reply=reply, current_sequence=sequence: self._latest_manifest_finished(
+                current_reply, current_sequence
+            )
         )
 
-    def _latest_manifest_finished(self, reply: QNetworkReply) -> None:
+    def _latest_manifest_finished(
+        self, reply: QNetworkReply, sequence: int | None = None
+    ) -> None:
+        if sequence is not None and sequence != self.manifest_request_sequence:
+            reply.deleteLater()
+            return
         try:
             manifest = model.decode_github_manifest_response(
                 self._github_reply_payload(reply)
@@ -1475,7 +1506,9 @@ class InstallerWindow(QMainWindow):
             self.manifest = manifest
             self.components = model.component_index(manifest)
             self.applications = model.installable_components(manifest)
-            self.manifest_path = model.write_manifest_cache(self.data_home, manifest)
+            cached_manifest = model.write_manifest_cache(self.data_home, manifest)
+            if not self.manifest_path_is_explicit:
+                self.manifest_path = cached_manifest
             new_cpus = [
                 cpu for cpu in manifest.get("cpu_targets", {}) if cpu != "native"
             ]
@@ -1525,18 +1558,24 @@ class InstallerWindow(QMainWindow):
             self.refresh_rows()
             return
         self._log("INFO", f"Checking published release assets: {url}")
-        request = self._github_request(url, 12_000)
+        self.release_request_sequence += 1
+        sequence = self.release_request_sequence
         self.release_assets_verified = False
         self.release_pages = []
         self.release_page_urls = {url}
-        reply = self.network.get(request)
+        reply = self._github_get(url, 12_000)
         reply.finished.connect(
-            lambda current_reply=reply: self._latest_release_assets_finished(
-                current_reply
+            lambda current_reply=reply, current_sequence=sequence: self._latest_release_assets_finished(
+                current_reply, current_sequence
             )
         )
 
-    def _latest_release_assets_finished(self, reply: QNetworkReply) -> None:
+    def _latest_release_assets_finished(
+        self, reply: QNetworkReply, sequence: int | None = None
+    ) -> None:
+        if sequence is not None and sequence != self.release_request_sequence:
+            reply.deleteLater()
+            return
         follow_up = False
         try:
             try:
@@ -1561,14 +1600,15 @@ class InstallerWindow(QMainWindow):
                     raise ValueError("GitHub returned too many release pages")
                 self.release_page_urls.add(next_page)
                 reply.deleteLater()
-                self._request_release_page(next_page)
+                self._request_release_page(next_page, sequence)
                 follow_up = True
                 return
+            pages_payload = json.dumps(self.release_pages).encode("utf-8")
             self.available_release_cpus = model.decode_github_releases_response(
-                json.dumps(self.release_pages).encode("utf-8"), self.manifest
+                pages_payload, self.manifest
             )
             self.release_test_statuses = model.decode_github_release_test_statuses(
-                json.dumps(self.release_pages).encode("utf-8"), self.manifest, self.repo
+                pages_payload, self.manifest, self.repo
             )
             self.release_assets_verified = True
             self.release_check_error = ""
@@ -1590,12 +1630,11 @@ class InstallerWindow(QMainWindow):
                 reply.deleteLater()
                 self.refresh_rows()
 
-    def _request_release_page(self, url: str) -> None:
-        request = self._github_request(url, 12_000)
-        reply = self.network.get(request)
+    def _request_release_page(self, url: str, sequence: int | None = None) -> None:
+        reply = self._github_get(url, 12_000)
         reply.finished.connect(
-            lambda current_reply=reply: self._latest_release_assets_finished(
-                current_reply
+            lambda current_reply=reply, current_sequence=sequence: self._latest_release_assets_finished(
+                current_reply, current_sequence
             )
         )
 
@@ -2012,9 +2051,22 @@ class InstallerWindow(QMainWindow):
                 "The public app release helper is missing.",
             )
             return
-        self.install_queue = list(app_ids)
+        selected = list(dict.fromkeys(app_ids))
+        covered_dependencies: set[str] = set()
+        try:
+            for app_id in selected:
+                covered_dependencies.update(model.install_order(app_id, self.manifest)[:-1])
+        except ValueError as error:
+            self.statusBar().showMessage(str(error))
+            return
+        self.install_queue = [
+            app_id for app_id in selected if app_id not in covered_dependencies
+        ]
+        if not self.install_queue:
+            self.statusBar().showMessage("Selected apps are already covered by their dependencies.")
+            return
         self.install_queue_label = label
-        self.install_queue_total = len(app_ids)
+        self.install_queue_total = len(self.install_queue)
         self.install_queue_succeeded = []
         self.install_queue_failed = []
         self.install_queue_failure_details = {}
@@ -2022,7 +2074,7 @@ class InstallerWindow(QMainWindow):
         self._log(
             "INFO",
             f"Starting install queue for CPU {self.cpu_combo.currentText()}: "
-            f"{', '.join(app_ids)}",
+            f"{', '.join(self.install_queue)}",
         )
         self._start_next_install()
 

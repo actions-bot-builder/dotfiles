@@ -38,13 +38,15 @@ struct Operation {
   QString url;
   QString title;
   qint64 expectedDateAddedMs = 0;
+  QJsonObject futureFields;
 
   friend bool operator==(const Operation &, const Operation &) = default;
 
   QJsonObject toJson() const;
   static std::optional<Operation> fromJson(const QJsonObject &json, QString *error = nullptr,
                                            bool allowMissingProfile = false,
-                                           bool allowLegacyPayload = false);
+                                           bool allowLegacyPayload = false,
+                                           bool preserveFutureFields = false);
   bool isValid(QString *error = nullptr, bool allowMissingProfile = false,
                bool allowLegacyCreateIdentity = false) const;
 };

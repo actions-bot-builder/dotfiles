@@ -13,6 +13,7 @@
 mod app;
 mod chrome_cache;
 mod daemon;
+mod data_revision;
 mod diskio;
 mod focus;
 mod hydration;

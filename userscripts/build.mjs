@@ -87,7 +87,14 @@ export async function buildEntries({
   outputDirectory = resolve(outputDirectory);
   standaloneDirectory = resolve(standaloneDirectory);
   const readSource = file => readFile(join(sourceDirectory, file), "utf8");
-  const readDependency = file => readFile(join(dependencyDirectory, file), "utf8");
+  const readDependency = async file => {
+    try {
+      return await readFile(join(dependencyDirectory, file), "utf8");
+    } catch (error) {
+      if (error.code !== "ENOENT" || dependencyDirectory === sourceDirectory) throw error;
+      return readFile(join(sourceDirectory, file), "utf8");
+    }
+  };
   const names = new Set();
   for (const entry of entries) {
     if (!/^[\w.-]+\.js$/.test(entry.name)) throw new Error(`Invalid userscript output name: ${entry.name}`);
@@ -117,10 +124,12 @@ export async function buildEntries({
 
 export async function build({
   sourceDirectory = root,
+  dependencyDirectory = sourceDirectory,
   outputDirectory = join(root, "dist"),
   standaloneDirectory = join(outputDirectory, "standalone")
 } = {}) {
   sourceDirectory = resolve(sourceDirectory);
+  dependencyDirectory = resolve(dependencyDirectory);
   outputDirectory = resolve(outputDirectory);
   const sources = await discoverScripts(join(sourceDirectory, "src"));
   const byName = new Map();
@@ -139,7 +148,13 @@ export async function build({
     sourceFile,
     dependencies: SCRIPT_DEPENDENCIES[name]
   }));
-  const outputs = await buildEntries({ entries, sourceDirectory, outputDirectory, standaloneDirectory });
+  const outputs = await buildEntries({
+    entries,
+    sourceDirectory,
+    dependencyDirectory,
+    outputDirectory,
+    standaloneDirectory
+  });
   console.log(`Built ${outputs.length} app userscript bundles in ${outputDirectory}.`);
   return outputs;
 }
@@ -147,5 +162,8 @@ export async function build({
 const invoked = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
 if (invoked) {
   const outputDirectory = process.argv[2] ? resolve(process.argv[2]) : join(root, "dist");
-  await build({ outputDirectory });
+  const dependencyDirectory = process.env.USERSCRIPT_DEPENDENCY_DIRECTORY
+    ? resolve(process.env.USERSCRIPT_DEPENDENCY_DIRECTORY)
+    : root;
+  await build({ outputDirectory, dependencyDirectory });
 }

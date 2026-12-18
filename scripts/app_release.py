@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +42,15 @@ if SPEC is None or SPEC.loader is None:
     raise RuntimeError(f"cannot load app build helpers from {APP_BUILD_SCRIPT}")
 APP_BUILD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(APP_BUILD)
+
+DATA_REVISION_KEY = "data_revision"
+INSTALLED_DATA_REVISION = 1
+MAX_DATA_REVISION = sys.maxsize
+SERVICE_COMPONENTS = {
+    "watchlistd": "watchlistd.service",
+    "watchers": "watchers.service",
+    "mytoolbox": "mytoolbox.service",
+}
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
@@ -71,6 +82,86 @@ def release_tag(component: dict[str, Any], manifest: dict[str, Any]) -> str:
         version=version,
         sequence=version.removeprefix("v0.0."),
     )
+
+
+def _data_revision(document: dict[str, Any]) -> int:
+    if DATA_REVISION_KEY not in document:
+        return 0
+    value = document[DATA_REVISION_KEY]
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return MAX_DATA_REVISION
+    return value
+
+
+def _release_asset_digests(
+    repo: str, tag: str, expected_assets: set[str]
+) -> dict[str, str]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise ValueError(f"invalid GitHub repository {repo!r}")
+    result = subprocess.run(
+        ["gh", "api", f"repos/{repo}/releases/tags/{tag}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    try:
+        release = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"GitHub returned invalid release metadata for {tag}") from error
+    if not isinstance(release, dict) or not isinstance(release.get("assets"), list):
+        raise ValueError(f"GitHub returned invalid release metadata for {tag}")
+    digests: dict[str, str] = {}
+    for asset in release["assets"]:
+        if not isinstance(asset, dict) or asset.get("name") not in expected_assets:
+            continue
+        name = asset["name"]
+        digest = asset.get("digest")
+        if not isinstance(digest, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None:
+            raise ValueError(f"release asset has no valid SHA-256 digest: {name}")
+        if name in digests:
+            raise ValueError(f"release metadata repeats asset {name}")
+        digests[name] = digest.removeprefix("sha256:")
+    missing = expected_assets - digests.keys()
+    if missing:
+        raise ValueError("release metadata is missing assets: " + ", ".join(sorted(missing)))
+    return digests
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _check_no_symlink_parents(destination: Path, base_dir: Path | None) -> None:
+    if base_dir is None:
+        return
+    # XDG roots and install roots may be user-configured symlinks; app-owned
+    # directories beneath them must still be real directories.
+    try:
+        relative = destination.relative_to(base_dir)
+    except ValueError:
+        return
+    current = base_dir
+    for part in relative.parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f"refusing to write through symlinked directory: {current}")
+
+
+def _files_equal(first: Path, second: Path) -> bool:
+    if first.stat().st_size != second.stat().st_size:
+        return False
+    with first.open("rb") as left, second.open("rb") as right:
+        while True:
+            a = left.read(65536)
+            b = right.read(65536)
+            if a != b:
+                return False
+            if not a:
+                return True
 
 
 def download_release(
@@ -105,22 +196,23 @@ def download_release(
             ],
             check=True,
         )
-        expected_assets = binary_asset_names(component, cpu) + [
+        expected_assets = set(binary_asset_names(component, cpu) + [
             APP_BUILD.runtime_asset_name(identifier, cpu, asset)
             for asset in component.get("runtime_assets", [])
-        ]
+        ])
+        if component.get("plasmoid_bundle"):
+            expected_assets.add(APP_BUILD.plasmoid_bundle_asset_name(identifier, cpu))
         for asset_name in expected_assets:
             asset = staging / asset_name
             if asset.is_symlink() or not asset.is_file():
                 raise ValueError(f"release asset is missing or not a regular file: {asset}")
-        if component.get("plasmoid_bundle"):
-            bundle_asset = staging / APP_BUILD.plasmoid_bundle_asset_name(identifier, cpu)
-            if os.path.lexists(bundle_asset) and (
-                bundle_asset.is_symlink() or not bundle_asset.is_file()
-            ):
-                raise ValueError(
-                    f"release asset is missing or not a regular file: {bundle_asset}"
-                )
+        digests = _release_asset_digests(
+            repo, release_tag(component, manifest), expected_assets
+        )
+        for asset_name, expected_digest in digests.items():
+            asset_path = staging / asset_name
+            if _sha256_file(asset_path) != expected_digest:
+                raise ValueError(f"release asset SHA-256 digest mismatch: {asset_name}")
 
         if backup.exists():
             shutil.rmtree(backup)
@@ -148,12 +240,19 @@ def binary_asset_names(component: dict[str, Any], cpu: str) -> list[str]:
     return [f"{component['id']}-{cpu}-{name}" for name in names]
 
 
-def install_file(source: Path, destination: Path, *, mode: int = 0o755) -> bool:
+def install_file(
+    source: Path,
+    destination: Path,
+    *,
+    mode: int = 0o755,
+    base_dir: Path | None = None,
+) -> bool:
     if source.is_symlink() or not source.is_file():
         raise ValueError(f"release asset is missing or not a regular file: {source}")
+    _check_no_symlink_parents(destination, base_dir)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.is_symlink() and destination.is_file() and destination.stat().st_mode & 0o777 == mode:
-        if source.read_bytes() == destination.read_bytes():
+        if _files_equal(source, destination):
             return False
 
     fd, temporary_name = tempfile.mkstemp(
@@ -163,15 +262,29 @@ def install_file(source: Path, destination: Path, *, mode: int = 0o755) -> bool:
     try:
         with os.fdopen(fd, "wb") as target, source.open("rb") as asset:
             shutil.copyfileobj(asset, target)
+            target.flush()
+            os.fsync(target.fileno())
         temporary.chmod(mode)
         os.replace(temporary, destination)
+        directory_fd = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
     return True
 
 
-def install_bytes(contents: bytes, destination: Path, *, mode: int = 0o644) -> bool:
+def install_bytes(
+    contents: bytes,
+    destination: Path,
+    *,
+    mode: int = 0o644,
+    base_dir: Path | None = None,
+) -> bool:
+    _check_no_symlink_parents(destination, base_dir)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.is_symlink() and destination.is_file() and destination.stat().st_mode & 0o777 == mode:
         if destination.read_bytes() == contents:
@@ -183,8 +296,15 @@ def install_bytes(contents: bytes, destination: Path, *, mode: int = 0o644) -> b
     try:
         with os.fdopen(fd, "wb") as target:
             target.write(contents)
+            target.flush()
+            os.fsync(target.fileno())
         temporary.chmod(mode)
         os.replace(temporary, destination)
+        directory_fd = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
@@ -196,6 +316,7 @@ def install_runtime_tree(
     destination: Path,
     *,
     allow_managed_common_ui_link: bool = False,
+    base_dir: Path | None = None,
 ) -> bool:
     """Replace an app-owned runtime tree atomically, removing obsolete files.
 
@@ -204,6 +325,7 @@ def install_runtime_tree(
     replacing a bundle; all other symlinks remain rejected.
     """
     destination = Path(destination)
+    _check_no_symlink_parents(destination / ".runtime-tree", base_dir)
     if destination.is_symlink():
         raise ValueError(f"runtime bundle destination must not be a symlink: {destination}")
     if os.path.lexists(destination) and not destination.is_dir():
@@ -257,7 +379,11 @@ def install_runtime_tree(
             ):
                 return False
 
-    return _install_runtime_tree(entries, destination)
+    return _install_runtime_tree(
+        entries,
+        destination,
+        allow_managed_common_ui_link=allow_managed_common_ui_link,
+    )
 
 
 def _is_managed_common_ui_link(path: Path, destination: Path) -> bool:
@@ -269,7 +395,12 @@ def _is_managed_common_ui_link(path: Path, destination: Path) -> bool:
     return path.resolve(strict=False) == expected_module.resolve(strict=False)
 
 
-def _install_runtime_tree(entries: list[tuple[Path, bytes]], destination: Path) -> bool:
+def _install_runtime_tree(
+    entries: list[tuple[Path, bytes]],
+    destination: Path,
+    *,
+    allow_managed_common_ui_link: bool = False,
+) -> bool:
     destination.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{destination.name}-", dir=destination.parent))
     backup_container: Path | None = None
@@ -277,9 +408,24 @@ def _install_runtime_tree(entries: list[tuple[Path, bytes]], destination: Path) 
     try:
         for relative, contents in entries:
             target = staging / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(contents)
-            target.chmod(0o644)
+            install_bytes(contents, target, base_dir=staging)
+
+        if allow_managed_common_ui_link:
+            relative_names = [relative for relative, _contents in entries]
+            module_relative = Path("libs/common-qt-qml/CommonUi")
+            if module_relative not in relative_names:
+                raise ValueError("plasmoid bundle is missing the CommonUi QML module")
+            plasmoids_roots = {
+                Path(*relative.parts[: index + 1])
+                for relative in relative_names
+                for index, part in enumerate(relative.parts)
+                if part == "plasmoids"
+            }
+            for plasmoids_root in plasmoids_roots:
+                link = staging / plasmoids_root / "common-ui"
+                link.parent.mkdir(parents=True, exist_ok=True)
+                target = os.path.relpath(staging / module_relative, link.parent)
+                os.symlink(target, link, target_is_directory=True)
 
         if os.path.lexists(destination):
             if destination.is_symlink() or not destination.is_dir():
@@ -291,13 +437,16 @@ def _install_runtime_tree(entries: list[tuple[Path, bytes]], destination: Path) 
             os.replace(destination, backup)
             try:
                 os.replace(staging, destination)
+                _fsync_dir(destination.parent)
             except BaseException:
                 os.replace(backup, destination)
+                _fsync_dir(destination.parent)
                 raise
             shutil.rmtree(backup_container, ignore_errors=True)
             backup_container = None
         else:
             os.replace(staging, destination)
+            _fsync_dir(destination.parent)
         return True
     finally:
         if staging.exists():
@@ -316,34 +465,52 @@ def record_installed_components(
     identifiers: list[str], manifest: dict[str, Any], cpu: str, repo: str, data_home: Path
 ) -> None:
     state_path = install_state_path(data_home)
+    _check_no_symlink_parents(state_path, Path(data_home))
     state_path.parent.mkdir(parents=True, exist_ok=True)
+    if state_path.parent.is_symlink():
+        raise ValueError(f"install state directory must not be a symlink: {state_path.parent}")
     lock_path = state_path.with_name(state_path.name + ".lock")
-    with lock_path.open("a+b") as lock_file:
-        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+    lock_fd = os.open(
+        lock_path,
+        os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
         if state_path.is_symlink():
             raise ValueError(f"install state must not be a symlink: {state_path}")
         if state_path.exists():
             try:
-                current = json.loads(state_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as error:
+                state_fd = os.open(state_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                with os.fdopen(state_fd, "r", encoding="utf-8") as state_file:
+                    current = json.load(state_file)
+            except (OSError, UnicodeError, json.JSONDecodeError) as error:
                 raise ValueError(f"invalid install state JSON: {state_path}") from error
             if not isinstance(current, dict):
                 raise ValueError(f"install state must contain an object: {state_path}")
         else:
             current = {}
+        if _data_revision(current) > INSTALLED_DATA_REVISION:
+            raise ValueError(f"install state has a newer data revision: {state_path}")
 
         components = APP_BUILD._index(manifest)
         updated = dict(current)
+        updated[DATA_REVISION_KEY] = INSTALLED_DATA_REVISION
         for identifier in identifiers:
             try:
                 component = components[identifier]
             except KeyError as error:
                 raise ValueError(f"unknown component {identifier!r}") from error
-            updated[identifier] = {
+            existing = updated.get(identifier, {})
+            if not isinstance(existing, dict):
+                raise ValueError(f"install state entry must contain an object: {identifier}")
+            entry = dict(existing)
+            entry.update({
                 "version": component["version"],
                 "cpu": cpu,
                 "repo": repo,
-            }
+            })
+            updated[identifier] = entry
         if updated == current:
             return
 
@@ -367,6 +534,9 @@ def record_installed_components(
         except BaseException:
             temporary.unlink(missing_ok=True)
             raise
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
 
 
 def download_app(
@@ -390,7 +560,84 @@ def install_app(
     install_dir: Path,
     data_dir: Path,
 ) -> None:
+    data_dir = Path(data_dir)
+    lock_dir = data_dir / "commonui-apps-launcher"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    if lock_dir.is_symlink():
+        raise ValueError(f"install transaction directory must not be a symlink: {lock_dir}")
+    lock_path = lock_dir / "install.lock"
+    if lock_path.is_symlink():
+        raise ValueError(f"install transaction lock must not be a symlink: {lock_path}")
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        _install_app_locked(
+            identifier, cpu, manifest, repo, downloads_root, install_dir, data_dir
+        )
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
+
+
+def _snapshot_install_path(path: Path) -> tuple[str, str | Path | None]:
+    if path.is_symlink():
+        return "symlink", os.readlink(path)
+    if not os.path.lexists(path):
+        return "missing", None
+    if path.is_file():
+        descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.rollback-", dir=path.parent)
+        os.close(descriptor)
+        backup = Path(name)
+        shutil.copy2(path, backup)
+        return "file", backup
+    if path.is_dir():
+        backup = Path(tempfile.mkdtemp(prefix=f".{path.name}.rollback-", dir=path.parent))
+        backup.rmdir()
+        shutil.copytree(path, backup, symlinks=True)
+        return "directory", backup
+    raise ValueError(f"cannot preserve unsupported install destination: {path}")
+
+
+def _restore_install_path(path: Path, snapshot: tuple[str, str | Path | None]) -> None:
+    kind, saved = snapshot
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        path.unlink()
+    if kind == "missing":
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "symlink":
+        assert isinstance(saved, str)
+        os.symlink(saved, path)
+    else:
+        assert isinstance(saved, Path)
+        os.replace(saved, path)
+
+
+def _remove_install_snapshot(snapshot: tuple[str, str | Path | None]) -> None:
+    saved = snapshot[1]
+    if not isinstance(saved, Path) or not os.path.lexists(saved):
+        return
+    if saved.is_dir() and not saved.is_symlink():
+        shutil.rmtree(saved, ignore_errors=True)
+    else:
+        saved.unlink(missing_ok=True)
+
+
+def _install_app_locked(
+    identifier: str,
+    cpu: str,
+    manifest: dict[str, Any],
+    repo: str,
+    downloads_root: Path,
+    install_dir: Path,
+    data_dir: Path,
+) -> None:
     order = APP_BUILD.binary_install_order(identifier, manifest)
+    completed_components: list[str] = []
     prepared: list[
         tuple[
             dict[str, Any],
@@ -421,46 +668,121 @@ def install_app(
         bundle_entries: list[tuple[Path, bytes]] | None = None
         if component.get("plasmoid_bundle"):
             candidate = source_dir / APP_BUILD.plasmoid_bundle_asset_name(component_id, cpu)
-            if os.path.lexists(candidate):
-                if candidate.is_symlink() or not candidate.is_file():
-                    raise ValueError(
-                        f"release asset is missing or not a regular file: {candidate}"
-                    )
-                bundle_entries = APP_BUILD.read_runtime_archive(candidate)
+            if candidate.is_symlink() or not candidate.is_file():
+                raise ValueError(
+                    f"release asset is missing or not a regular file: {candidate}"
+                )
+            bundle_entries = APP_BUILD.read_runtime_archive(candidate)
         prepared.append((component, source_dir, asset_names, runtime_assets, bundle_entries))
 
     for component, source_dir, asset_names, runtime_assets, bundle_entries in prepared:
         component_id = component["id"]
-        for asset_name in asset_names:
-            source = source_dir / asset_name
-            target = install_dir / asset_name.removeprefix(f"{component_id}-{cpu}-")
-            if install_file(source, target):
-                print(f"{component_id}: installed {target}")
-            else:
-                print(f"{component_id}: {target.name} unchanged")
-        for asset, asset_name, archive_entries in runtime_assets:
-            source = source_dir / asset_name
-            if archive_entries is not None:
-                target_dir = data_dir / asset["install"]
-                changed = install_runtime_tree(archive_entries, target_dir)
-                message = "installed" if changed else "unchanged"
-                print(f"{component_id}: runtime archive {message} under {target_dir}")
-            else:
-                target = data_dir / asset["install"]
-                if install_file(source, target, mode=0o644):
-                    print(f"{component_id}: installed runtime asset {target}")
-                else:
-                    print(f"{component_id}: runtime asset {target.name} unchanged")
+        targets = [
+            install_dir / asset_name.removeprefix(f"{component_id}-{cpu}-")
+            for asset_name in asset_names
+        ]
+        targets.extend(data_dir / asset["install"] for asset, _name, _entries in runtime_assets)
         if bundle_entries is not None:
-            target_dir = data_dir / component["plasmoid_bundle"]["install"]
-            changed = install_runtime_tree(
-                bundle_entries,
-                target_dir,
-                allow_managed_common_ui_link=True,
-            )
-            message = "installed" if changed else "unchanged"
-            print(f"{component_id}: plasmoid bundle {message} under {target_dir}")
-    record_installed_components(order, manifest, cpu, repo, data_dir)
+            targets.append(data_dir / component["plasmoid_bundle"]["install"])
+        targets.append(install_state_path(data_dir))
+        unique_targets = list(dict.fromkeys(targets))
+        for target in unique_targets:
+            base = install_dir if target.is_relative_to(install_dir) else data_dir
+            _check_no_symlink_parents(target, base)
+        snapshots: list[tuple[Path, tuple[str, str | Path | None]]] = []
+        try:
+            for target in unique_targets:
+                snapshots.append((target, _snapshot_install_path(target)))
+            for asset_name in asset_names:
+                source = source_dir / asset_name
+                target = install_dir / asset_name.removeprefix(f"{component_id}-{cpu}-")
+                if install_file(source, target, base_dir=install_dir):
+                    print(f"{component_id}: installed {target}")
+                else:
+                    print(f"{component_id}: {target.name} unchanged")
+            for asset, asset_name, archive_entries in runtime_assets:
+                source = source_dir / asset_name
+                if archive_entries is not None:
+                    target_dir = data_dir / asset["install"]
+                    changed = install_runtime_tree(
+                        archive_entries, target_dir, base_dir=data_dir
+                    )
+                    message = "installed" if changed else "unchanged"
+                    print(f"{component_id}: runtime archive {message} under {target_dir}")
+                else:
+                    target = data_dir / asset["install"]
+                    if install_file(source, target, mode=0o644, base_dir=data_dir):
+                        print(f"{component_id}: installed runtime asset {target}")
+                    else:
+                        print(f"{component_id}: runtime asset {target.name} unchanged")
+            if bundle_entries is not None:
+                target_dir = data_dir / component["plasmoid_bundle"]["install"]
+                changed = install_runtime_tree(
+                    bundle_entries,
+                    target_dir,
+                    allow_managed_common_ui_link=True,
+                    base_dir=data_dir,
+                )
+                message = "installed" if changed else "unchanged"
+                print(f"{component_id}: plasmoid bundle {message} under {target_dir}")
+            record_installed_components([component_id], manifest, cpu, repo, data_dir)
+        except BaseException as error:
+            rollback_errors: list[str] = []
+            for target, snapshot in reversed(snapshots):
+                try:
+                    _restore_install_path(target, snapshot)
+                except Exception as rollback_error:
+                    rollback_errors.append(f"{target}: {rollback_error}")
+            for _target, snapshot in snapshots:
+                _remove_install_snapshot(snapshot)
+            completed_units = [
+                SERVICE_COMPONENTS[item]
+                for item in completed_components
+                if item in SERVICE_COMPONENTS
+            ]
+            if completed_units:
+                print(
+                    "Earlier component installs completed before this failure; restart affected "
+                    "user services if they are running: " + ", ".join(completed_units),
+                    file=sys.stderr,
+                )
+            if rollback_errors:
+                raise ValueError(
+                    f"install of {component_id} failed ({error}); rollback also failed: "
+                    + "; ".join(rollback_errors)
+                ) from error
+            raise
+        else:
+            for _target, snapshot in snapshots:
+                _remove_install_snapshot(snapshot)
+            completed_components.append(component_id)
+
+
+def restart_active_services(identifiers: list[str]) -> list[str]:
+    """Restart affected user services that are currently active."""
+    units = list(dict.fromkeys(
+        SERVICE_COMPONENTS[identifier]
+        for identifier in identifiers
+        if identifier in SERVICE_COMPONENTS
+    ))
+    if not units:
+        return []
+    systemctl = shutil.which("systemctl")
+    if systemctl is None:
+        raise ValueError("systemctl is unavailable; restart affected user services manually")
+    active = [
+        unit
+        for unit in units
+        if subprocess.run(
+            [systemctl, "--user", "is-active", "--quiet", unit], check=False
+        ).returncode == 0
+    ]
+    if not active:
+        return []
+    subprocess.run([systemctl, "--user", "daemon-reload"], check=True)
+    for unit in active:
+        subprocess.run([systemctl, "--user", "restart", unit], check=True)
+    return active
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -483,6 +805,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))),
     )
+    subparsers.choices["install"].add_argument(
+        "--restart-services",
+        action="store_true",
+        help="restart affected active systemd user services after installation",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -496,6 +823,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.downloads_root.expanduser(),
             )
         else:
+            order = APP_BUILD.binary_install_order(args.app, manifest)
             install_app(
                 args.app,
                 args.cpu,
@@ -505,6 +833,21 @@ def main(argv: list[str] | None = None) -> int:
                 args.install_dir.expanduser(),
                 args.data_dir.expanduser(),
             )
+            affected_services = [
+                component_id for component_id in order if component_id in SERVICE_COMPONENTS
+            ]
+            if args.restart_services:
+                restarted = restart_active_services(order)
+                if restarted:
+                    print("Restarted active user services: " + ", ".join(restarted))
+                elif affected_services:
+                    print("No affected user service was active")
+            elif affected_services:
+                units = ", ".join(SERVICE_COMPONENTS[item] for item in affected_services)
+                print(
+                    "Restart affected user services if they are running: " + units,
+                    file=sys.stderr,
+                )
     except (OSError, ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
         print(f"app-release: {error}", file=sys.stderr)
         return 2
