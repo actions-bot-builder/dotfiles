@@ -137,6 +137,31 @@ def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
     assert before == after
 
 
+def test_service_setup_links_dotfiles_sync_gate_helper(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    scripts = apps / "scripts"
+    scripts.mkdir()
+    gate = scripts / "dotfiles_sync_gate.py"
+    gate.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    bin_home = tmp_path / "bin"
+
+    report = setup.setup_symlinks(
+        apps,
+        data_home=tmp_path / "data",
+        config_home=tmp_path / "config",
+        bin_home=bin_home,
+        kinds=("services",),
+    )
+
+    destination = bin_home / "dotfiles-sync-gate"
+    assert destination.is_symlink()
+    assert destination.resolve() == gate.resolve()
+    assert any(
+        outcome.destination == destination and outcome.kind == "script"
+        for outcome in report.outcomes
+    )
+
+
 def test_system_unit_tree_is_not_discovered_as_user_service(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     system_unit = apps / "systemd" / "system" / "private.service"

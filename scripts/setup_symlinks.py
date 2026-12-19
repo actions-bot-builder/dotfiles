@@ -1049,6 +1049,16 @@ def setup_symlinks_for_roots(
                         destination=bin_home / "ram-build-reaper.sh",
                     ),
                 )
+            sync_gate = apps_root / "scripts" / "dotfiles_sync_gate.py"
+            if sync_gate.is_file() and not sync_gate.is_symlink():
+                _add_spec(
+                    specs_by_destination,
+                    LinkSpec(
+                        kind="script",
+                        source=sync_gate,
+                        destination=bin_home / "dotfiles-sync-gate",
+                    ),
+                )
     for package in packages:
         if package.has_installer:
             continue

@@ -66,6 +66,7 @@ package() {
   install -Dm755 "${app_root}/scripts/app_release.py" "${install_root}/scripts/app_release.py"
   install -Dm644 "${app_root}/scripts/app_build.py" "${install_root}/scripts/app_build.py"
   install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${install_root}/scripts/dotfiles_sync_gate.py"
+  install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${pkgdir}/usr/bin/dotfiles-sync-gate"
   install -Dm755 "${app_root}/scripts/setup_symlinks.py" "${install_root}/scripts/setup_symlinks.py"
   install -Dm644 "${app_root}/installer/commonui_installer/__init__.py" "${install_root}/commonui_installer/__init__.py"
   install -Dm644 "${app_root}/installer/commonui_installer/main.py" "${install_root}/commonui_installer/main.py"

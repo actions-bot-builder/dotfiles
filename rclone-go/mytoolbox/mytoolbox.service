@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStartPre=/bin/sleep 5
-ExecStartPre=%h/.local/bin/dotfiles-sync-gate --app mytoolbox
+ExecStartPre=/bin/sh -c 'for gate in "%h/.local/bin/dotfiles-sync-gate" /usr/bin/dotfiles-sync-gate; do if [ -x "$gate" ]; then exec "$gate" --app mytoolbox; fi; done; echo "dotfiles-sync gate helper is missing; install or update the app" >&2; exit 127'
 TimeoutStartSec=150
 ExecStart=%h/.local/bin/mytoolbox
 Restart=on-failure

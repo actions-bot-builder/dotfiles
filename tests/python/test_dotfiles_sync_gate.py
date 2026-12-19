@@ -691,7 +691,12 @@ def test_launch_path_configuration_covers_desktop_services_and_dev_targets():
         ("rclone-go/mytoolbox/mytoolbox.service", "mytoolbox"),
     ):
         unit = (REPO_ROOT / relative).read_text(encoding="utf-8")
-        assert f"ExecStartPre=%h/.local/bin/dotfiles-sync-gate --app {app}" in unit
+        exec_pre = next(
+            line for line in unit.splitlines() if line.startswith("ExecStartPre=/bin/sh")
+        )
+        assert "%h/.local/bin/dotfiles-sync-gate" in exec_pre
+        assert "/usr/bin/dotfiles-sync-gate" in exec_pre
+        assert f'--app {app}' in exec_pre
 
     for relative in (
         "mymedia/Makefile",

@@ -64,8 +64,10 @@ shows releases as unverified and keeps install/update actions disabled.
 Saving paths also writes user-only (`0600`) systemd drop-ins for
 `watchlistd.service`, `watchers.service`, and `mytoolbox.service` with only the
 private and sync roots. Those units run `dotfiles-sync-gate --app <id>` as an
-`ExecStartPre` before starting the service; update/reinstall the gated app so
-`~/.local/bin/dotfiles-sync-gate` is installed. The installer reloads the user manager and restarts a
+`ExecStartPre` before starting the service; update/reinstall the gated app or
+run `make install-symlinks` so `~/.local/bin/dotfiles-sync-gate` is installed.
+The packaged installer also ships `/usr/bin/dotfiles-sync-gate` as a fallback
+for system-provided units. The installer reloads the user manager and restarts a
 service only when it is already active, using background processes so the UI
 stays responsive. An isolated `--data-home` run does not write or restart the
 real user services. Empty path values are omitted from drop-ins so earlier

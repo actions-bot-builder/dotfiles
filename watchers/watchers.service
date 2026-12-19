@@ -7,7 +7,7 @@ PartOf=graphical-session.target
 Type=simple
 Environment=CHROME_CACHE_MIN_MB=100
 Environment=CHROME_CACHE_INTERVAL_MINUTES=10
-ExecStartPre=%h/.local/bin/dotfiles-sync-gate --app watchers
+ExecStartPre=/bin/sh -c 'for gate in "%h/.local/bin/dotfiles-sync-gate" /usr/bin/dotfiles-sync-gate; do if [ -x "$gate" ]; then exec "$gate" --app watchers; fi; done; echo "dotfiles-sync gate helper is missing; install or update the app" >&2; exit 127'
 TimeoutStartSec=150
 ExecStart=%h/.local/bin/watchers daemon
 Restart=always
