@@ -3,6 +3,7 @@
 using CommonUi::PlaybackOptions;
 
 #include <common-qt/core.h>
+#include <common-qt/image_utils.h>
 
 #include <common-qt/prelude.h>
 
