@@ -1,11 +1,12 @@
 #include "file_preview_media.h"
 
+#include <common-qt/file_classification.h>
+
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QLabel>
-#include <QMimeDatabase>
 #include <QPalette>
 #include <QProcess>
 #include <QRegularExpression>
@@ -48,56 +49,21 @@ QString nameWithoutPartialSuffix(QString path) {
 
 bool isVideoFile(const QString &path) {
   const QString ext = QFileInfo(nameWithoutPartialSuffix(path)).suffix().toLower();
-  static const QSet<QString> videoExtensions = {
-      QStringLiteral("mp4"),  QStringLiteral("mkv"),  QStringLiteral("avi"),
-      QStringLiteral("mov"),  QStringLiteral("webm"), QStringLiteral("flv"),
-      QStringLiteral("wmv"),  QStringLiteral("m4v"),  QStringLiteral("ts"),
-      QStringLiteral("m2ts"), QStringLiteral("mts"),  QStringLiteral("mpg"),
-      QStringLiteral("mpeg"), QStringLiteral("vob"),  QStringLiteral("ogv"),
-      QStringLiteral("3gp")
-  };
-  return videoExtensions.contains(ext);
+  return FileClassification::isVideoExtension(ext);
 }
 
 bool isAudioFile(const QString &path) {
   const QString ext = QFileInfo(nameWithoutPartialSuffix(path)).suffix().toLower();
-  static const QSet<QString> audioExtensions = {
-      QStringLiteral("mp3"),  QStringLiteral("flac"), QStringLiteral("ogg"),
-      QStringLiteral("opus"), QStringLiteral("oga"),  QStringLiteral("m4a"),
-      QStringLiteral("aac"),  QStringLiteral("wav"),  QStringLiteral("wave"),
-      QStringLiteral("aif"),  QStringLiteral("aiff"), QStringLiteral("wma"),
-      QStringLiteral("ape"),  QStringLiteral("wv"),   QStringLiteral("m4b")
-  };
-  return audioExtensions.contains(ext);
+  return FileClassification::isAudioExtension(ext);
 }
 
 bool sharesVideoAndTextName(const QString &path) {
   const QString ext = QFileInfo(nameWithoutPartialSuffix(path)).suffix().toLower();
-  return ext == QStringLiteral("ts") || ext == QStringLiteral("mts");
+  return FileClassification::sharesVideoAndTextExtension(ext);
 }
 
 bool isTextFile(const QString &path) {
-  // MatchContent ignores the name, so a transport stream resolves to
-  // video/mp2t while TypeScript resolves to a text type even when both are
-  // named .ts or .mts.
-  const QMimeType mime =
-      QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchContent);
-  if (mime.inherits(QStringLiteral("text/plain"))) {
-    return true;
-  }
-
-  // Empty files and data without a magic signature have no text MIME. Read a
-  // small sample instead: a NUL byte marks binary data, which is how an actual
-  // transport stream that the MIME matcher did not recognise is kept as video.
-  if (mime.name() != QLatin1String("application/octet-stream") &&
-      mime.name() != QLatin1String("application/x-zerosize")) {
-    return false;
-  }
-  QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) {
-    return false;
-  }
-  return !file.read(4096).contains('\0');
+  return FileClassification::isTextFile(path);
 }
 
 // Icons are often exported as white paths on a transparent canvas. On the dark

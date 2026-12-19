@@ -12,6 +12,7 @@ set(COMMON_QT_LIB_CORE_SOURCES
     src/core/desktop_launch.cpp
     src/core/extended_selection.cpp
     src/core/file_backup.cpp
+    src/core/file_classification.cpp
     src/core/file_lock.cpp
     src/core/file_scan.cpp
     src/core/git_repository.cpp
@@ -199,6 +200,7 @@ set(COMMON_QT_LIB_CORE_HEADERS
     include/common-qt/desktop_launch.h
     include/common-qt/extended_selection.h
     include/common-qt/file_backup.h
+    include/common-qt/file_classification.h
     include/common-qt/file_lock.h
     include/common-qt/file_mtime_guard.h
     include/common-qt/file_scan.h
@@ -393,6 +395,7 @@ set(COMMON_QT_SOURCES
     src/core/desktop_launch.cpp
     src/core/extended_selection.cpp
     src/core/file_backup.cpp
+    src/core/file_classification.cpp
     src/core/file_lock.cpp
     src/core/file_scan.cpp
     src/core/git_repository.cpp
@@ -597,6 +600,7 @@ set(COMMON_QT_HEADERS
     include/common-qt/extended_selection.h
     include/common-qt/feedback_button.h
     include/common-qt/file_backup.h
+    include/common-qt/file_classification.h
     include/common-qt/file_lock.h
     include/common-qt/file_mtime_guard.h
     include/common-qt/file_preview_audio_provider.h
@@ -733,6 +737,7 @@ set(COMMON_QT_TEST_SUITES
     date_utils_test.cpp
     empty_state_test.cpp
     extended_selection_test.cpp
+    file_classification_test.cpp
     file_preview_pane_test.cpp
     file_tree_model_test.cpp
     file_utils_test.cpp

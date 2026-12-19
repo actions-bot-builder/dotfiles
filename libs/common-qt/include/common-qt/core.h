@@ -11,6 +11,7 @@
 #include <common-qt/chromium_bookmarks.h>
 #include <common-qt/debouncer.h>
 #include <common-qt/file_backup.h>
+#include <common-qt/file_classification.h>
 #include <common-qt/file_lock.h>
 #include <common-qt/file_mtime_guard.h>
 #include <common-qt/file_scan.h>

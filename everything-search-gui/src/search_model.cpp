@@ -1,13 +1,12 @@
 #include "search_model.h"
+#include <common-qt/file_classification.h>
 #include <common-qt/icons.h>
 #include <common-qt/widgets.h>
 
 #include <KSyntaxHighlighting/Definition>
 #include <KSyntaxHighlighting/Repository>
 
-#include <QFile>
 #include <QFileInfo>
-#include <QMimeDatabase>
 #include <QSet>
 
 namespace {
@@ -17,49 +16,8 @@ KSyntaxHighlighting::Repository &syntaxRepository() {
     return repository;
 }
 
-bool isVideoExtension(const QString &ext) {
-    static const QSet<QString> videoExtensions = {
-        QStringLiteral("mp4"),  QStringLiteral("mkv"),  QStringLiteral("avi"),
-        QStringLiteral("mov"),  QStringLiteral("webm"), QStringLiteral("flv"),
-        QStringLiteral("wmv"),  QStringLiteral("m4v"),  QStringLiteral("ts"),
-        QStringLiteral("m2ts"), QStringLiteral("mts"),  QStringLiteral("mpg"),
-        QStringLiteral("mpeg"), QStringLiteral("vob"),  QStringLiteral("ogv"),
-        QStringLiteral("3gp")};
-    return videoExtensions.contains(ext);
-}
-
-/// `.ts` and `.mts` are TypeScript modules and MPEG transport streams. Their
-/// bytes decide which one the row is; every other video extension is
-/// unambiguous and stays cheap to classify.
-bool sharesVideoAndTextExtension(const QString &ext) {
-    return ext == QLatin1String("ts") || ext == QLatin1String("mts");
-}
-
 QString iconCacheKey(const SearchResultItem &item) {
     return QString::number(static_cast<int>(item.kind)) + QLatin1Char(':') + item.fullPath;
-}
-
-bool mimeTypeLooksLikeText(const QString &path) {
-    // MatchContent ignores the name, so a transport stream resolves to
-    // video/mp2t while TypeScript resolves to a text type even when both carry
-    // the same .ts or .mts suffix.
-    const QMimeType mime = QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchContent);
-    if (mime.inherits(QStringLiteral("text/plain"))) {
-        return true;
-    }
-
-    // Empty files and data without a magic signature have no text MIME. A NUL
-    // byte marks binary data; without one the file is still text (an empty
-    // TypeScript file, for example).
-    if (mime.name() != QLatin1String("application/octet-stream") &&
-        mime.name() != QLatin1String("application/x-zerosize")) {
-        return false;
-    }
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return false;
-    }
-    return !file.read(4096).contains('\0');
 }
 
 } // namespace
@@ -348,8 +306,9 @@ QString SearchModel::iconNameForPath(const QString &path, EsFileKind kind) {
     // A shared name such as .ts is source code only when its bytes are text;
     // otherwise it remains a video container. Unambiguous video names need no
     // file read.
-    if (isVideoExtension(ext) &&
-        (!sharesVideoAndTextExtension(ext) || !mimeTypeLooksLikeText(path))) {
+    if (CommonUi::FileClassification::isVideoExtension(ext) &&
+        (!CommonUi::FileClassification::sharesVideoAndTextExtension(ext) ||
+         !CommonUi::FileClassification::isTextFile(path))) {
         return QStringLiteral("video-x-generic");
     }
     if (ext == QLatin1String("zip") || ext == QLatin1String("tar") || ext == QLatin1String("gz") ||

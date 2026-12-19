@@ -41,7 +41,7 @@
 | [`compact_spin_box.h`](api/compact_spin_box.md) | ui | 24 | A QSpinBox in the dense variant: the same value editor and arrow buttons, measured at the SmallButton height so a row of numbers lines up with the buttons … |
 | [`confirm_button.h`](api/confirm_button.md) | ui | 62 | A button for two-step destructive actions. |
 | [`context_menu.h`](api/context_menu.md) | ui | 97 | Adds a pre-wired standard action to `menu`; pointer only for comparison with exec(). |
-| [`core.h`](api/core.md) | core | 33 | — |
+| [`core.h`](api/core.md) | core | 34 | — |
 | [`date_utils.h`](api/date_utils.md) | other | 21 | Current UTC day. Provider dates are UTC, so a local clock must not shift them. |
 | [`debouncer.h`](api/debouncer.md) | core | 25 | — |
 | [`deletable_item_controller.h`](api/deletable_item_controller.md) | ui | 95 | Controller for deleting and restoring items. |
@@ -62,6 +62,7 @@
 | [`extended_selection.h`](api/extended_selection.md) | ui | 51 | Keeps a QAbstractItemView's extended selection in sync with stable string keys. |
 | [`feedback_button.h`](api/feedback_button.md) | ui | 55 | A button that briefly shows feedback after being clicked. |
 | [`file_backup.h`](api/file_backup.md) | core | 21 | Rotating copy-before-overwrite backups. `backup()` stores timestamped copies in a per-app directory and retains only the newest files. |
+| [`file_classification.h`](api/file_classification.md) | core | 20 | Whether `extension` (without a leading dot) identifies a supported video or audio format. Comparisons are case-insensitive. |
 | [`file_lock.h`](api/file_lock.md) | core | 38 | Advisory cross-process lock (`flock(2)` on Unix, `QLockFile` elsewhere). Locking `<file>.lock` serializes read-modify-write operations; callers must check … |
 | [`file_mtime_guard.h`](api/file_mtime_guard.md) | core | 96 | RAII guard that records a file's modification time on construction and restores it on destruction unless dismiss() is called. |
 | [`file_preview_audio_provider.h`](api/file_preview_audio_provider.md) | other | 10 | Factory implemented by the optional common-qt-preview-audio target. |

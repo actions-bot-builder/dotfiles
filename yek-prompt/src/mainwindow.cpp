@@ -56,7 +56,8 @@ PathItemDelegate::extractOptions(const QStyleOptionViewItem &option,
                                   ? QStringLiteral("%1L").arg(totalLines.toULongLong())
                                   : QStringLiteral("-");
     const QString sizeText =
-        formatBytes(index.data(PathListModel::GroupSizeBytesRole).toULongLong());
+        CommonUi::PathUtils::formatBytes(
+            index.data(PathListModel::GroupSizeBytesRole).toULongLong());
     options.trailingText = QString("%1  \u2022  %2").arg(linesText, sizeText);
     options.height = 28;
     options.titlePointSize = 10;
@@ -98,7 +99,8 @@ PathItemDelegate::extractOptions(const QStyleOptionViewItem &option,
   const QString linesText =
       lineCount.isValid() ? QStringLiteral("%1L").arg(lineCount.toULongLong()) : "-";
   const QString sizeText = exists
-                               ? formatBytes(index.data(PathListModel::SizeBytesRole).toULongLong())
+                               ? CommonUi::PathUtils::formatBytes(
+                                     index.data(PathListModel::SizeBytesRole).toULongLong())
                                : QStringLiteral("[missing]");
   options.trailingText = QString("%1  •  %2").arg(linesText, sizeText);
   options.height = 28;
@@ -719,7 +721,7 @@ void MainWindow::updateStatusBar() {
           .arg(selCount)
           .arg(m_model->items().size())
           .arg(selLines)
-          .arg(formatBytes(selSize))
+          .arg(CommonUi::PathUtils::formatBytes(selSize))
           .arg(m_excludedPaths.size()));
 }
 

@@ -2,21 +2,6 @@
 #include <common-qt/core.h>
 #include <common-qt/model_utils.h>
 
-
-#include <common-qt/prelude.h>
-
-QString formatBytes(quint64 bytes) {
-    return CommonUi::PathUtils::formatBytes(bytes);
-}
-
-std::optional<quint64> countFileLines(const QString &path, quint64 sizeBytes) {
-    return CommonUi::FileScan::countTextLines(path, sizeBytes);
-}
-
-QPair<quint64, quint64> scanDirRecursive(const QString &dirPath) {
-    return CommonUi::FileScan::directoryTotals(dirPath);
-}
-
 std::optional<PathItem> inspectPath(const QString &fullPath) {
     QFileInfo fi(fullPath);
     if (!fi.exists()) {
@@ -34,11 +19,11 @@ std::optional<PathItem> inspectPath(const QString &fullPath) {
     }
 
     if (isDir) {
-        auto [size, lines] = scanDirRecursive(fullPath);
+        auto [size, lines] = CommonUi::FileScan::directoryTotals(fullPath);
         return PathItem{fullPath, basename, true, size, lines, true};
     } else {
         quint64 size = static_cast<quint64>(fi.size());
-        auto lines = countFileLines(fullPath, size);
+        auto lines = CommonUi::FileScan::countTextLines(fullPath, size);
         return PathItem{fullPath, basename, false, size, lines, true};
     }
 }

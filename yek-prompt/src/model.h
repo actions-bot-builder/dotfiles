@@ -44,10 +44,7 @@ struct PathGroup {
     }
 };
 
-QString formatBytes(quint64 bytes);
 std::optional<PathItem> inspectPath(const QString &fullPath);
-std::optional<quint64> countFileLines(const QString &path, quint64 sizeBytes);
-QPair<quint64, quint64> scanDirRecursive(const QString &dirPath);
 
 /// Deepest directory all `paths` live in, e.g. {"/repo/src/a.cpp",
 /// "/repo/src/b.cpp"} -> "/repo/src". Files are located through their parent,
