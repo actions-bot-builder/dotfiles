@@ -165,4 +165,6 @@ files or directories. Widget package contents are fingerprinted, so replacing
 files behind an unchanged system package symlink is reported as an update and
 restarts Plasma Shell. Install `commonui-sdk` first: these widgets also use its
 `Watchers.Native` service plugin and lightweight `CommonUi.ThemeBridge` plugin,
-which are not part of an app's plasmoid bundle.
+which are not part of an app's plasmoid bundle. `make install-commonui-installer`
+installs the host-built `commonui-sdk` package first. To install or update only
+the SDK, run `make install-commonui-sdk`.

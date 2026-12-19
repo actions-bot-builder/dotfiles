@@ -427,6 +427,19 @@ def test_installer_package_build_uses_cache_and_refreshes_its_vcs_checkout():
     assert 'install -m644 installer/PKGBUILD "$$cache_dir/PKGBUILD"' in target
     assert 'cd "$$cache_dir"' in target
     assert "makepkg -Csi --needed" in target
+    assert "install-commonui-installer: install-commonui-sdk" in makefile
+
+
+def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins():
+    pkgbuild = (APP_ROOT / "installer/PKGBUILD").read_text(encoding="utf-8")
+    sdk_pkgbuild = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text(encoding="utf-8")
+    sdk_target = (APP_ROOT / "Makefile").read_text(encoding="utf-8").split(
+        "install-commonui-sdk:", 1
+    )[1].split("\n\n", 1)[0]
+
+    assert "commonui-sdk>=0.0.4" in pkgbuild
+    assert "cd commonui-sdk && makepkg -Csi --needed" in sdk_target
+    assert "--target watchersnativeplugin commonui_theme_bridge commonui_helpers" in sdk_pkgbuild
 
 
 def test_installer_package_embeds_its_revision_and_self_update_builder():

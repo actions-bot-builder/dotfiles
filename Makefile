@@ -22,7 +22,7 @@ include make/native-cpp-apps.mk
 
 .DEFAULT_GOAL := help
 .PHONY: help list build run test version release-plan release-build release-test install-release download-release generate-tokens generate-repo-map check-repo-map \
-	run-commonui-installer install-commonui-installer \
+	run-commonui-installer install-commonui-installer install-commonui-sdk \
 	install-plasmoids install-symlinks setup-ram-build-mounts clean-ram \
 	install-design-tokens check-design-tokens test-eventcalendar test-eventcalendar-qml test-plasmoids \
 	test-ram-build-dirs test-ram-build-budget test-ram-build-reaper test-ram-build-units \
@@ -44,6 +44,7 @@ help:
 		'$(APP_MAKE) install-release APP=<component> CPU=<matrix-target> [RELEASE_REPO=owner/repo]' \
 		'$(APP_MAKE) run-commonui-installer' \
 		'$(APP_MAKE) install-commonui-installer' \
+		'$(APP_MAKE) install-commonui-sdk' \
 		'$(APP_MAKE) install-plasmoids' \
 		'$(APP_MAKE) test-plasmoids' \
 		'$(APP_MAKE) generate-tokens' \
@@ -67,7 +68,11 @@ install-symlinks:
 install-plasmoids:
 	@$(PYTHON) scripts/setup_symlinks.py --plasmoids $(SETUP_SYMLINKS_ARGS)
 
-install-commonui-installer:
+install-commonui-sdk:
+	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
+	@cd commonui-sdk && makepkg -Csi --needed
+
+install-commonui-installer: install-commonui-sdk
 	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
 	@set -eu; \
 	cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-installer"; \

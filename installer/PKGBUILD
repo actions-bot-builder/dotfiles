@@ -5,7 +5,7 @@ pkgdesc='Install and launch optimized CommonUI app releases'
 arch=('any')
 url='https://github.com/actions-bot-builder/dotfiles'
 license=('GPL-3.0-or-later' 'Apache-2.0')
-depends=('python' 'pyside6' 'github-cli' 'polkit' 'git')
+depends=('python' 'pyside6' 'github-cli' 'polkit' 'git' 'commonui-sdk>=0.0.4')
 makedepends=('git')
 _commonui_revision_ref='branch=main'
 if [[ -n "${COMMONUI_INSTALLER_REVISION:-}" ]]; then

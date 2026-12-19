@@ -1,6 +1,6 @@
 # Maintainer: actions-bot-builder <358771438+actions-bot-builder@users.noreply.github.com>
 pkgname=commonui-sdk
-pkgver=0.0.3
+pkgver=0.0.4
 pkgrel=1
 pkgdesc='CommonUI Python widgets, Qt style, reusable QML module, and Python gallery'
 arch=('x86_64')
@@ -71,7 +71,7 @@ build() {
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_TESTING=OFF
   cmake --build "${srcdir}/build-common-qt-qml" --parallel "${build_jobs}" \
-    --target watchersnativeplugin commonui_theme_bridge
+    --target watchersnativeplugin commonui_theme_bridge commonui_helpers
 }
 
 package() {
