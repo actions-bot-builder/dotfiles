@@ -148,7 +148,7 @@ TestCase {
             ["/a/b/file.txt", false],
             ["/a/b/other", true]
         ])
-        compare(tree, "|-- file.txt\n`-- other/")
+        compare(tree, "`-- /a/b/\n    |-- file.txt\n    `-- other/")
 
         const patterns = Trees.buildIgnorePatterns(
             ["/root", "/root/sub"],

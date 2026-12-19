@@ -8,11 +8,11 @@ Card {
     id: control
 
     default property alias headerContent: headerExtra.data
-    property var bandFrequencies: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+    property var bandFrequencies: AudioEffects.frequencies()
     property var gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     property real preampDb: 0
     property real tempoPercent: 100
-    property real pitchSemitones: 0
+    property real pitchPercent: 0
     property var presets: []
     property bool showTempo: true
     property bool showPitch: true
@@ -31,7 +31,7 @@ Card {
             gains: gains.slice(),
             preampDb: preampDb,
             tempoPercent: tempoPercent,
-            pitchSemitones: pitchSemitones
+            pitchPercent: pitchPercent
         })
     }
 
@@ -44,8 +44,8 @@ Card {
             preampDb = Number(effects.preampDb)
         if (effects.tempoPercent !== undefined)
             tempoPercent = Number(effects.tempoPercent)
-        if (effects.pitchSemitones !== undefined)
-            pitchSemitones = Number(effects.pitchSemitones)
+        if (effects.pitchPercent !== undefined)
+            pitchPercent = Number(effects.pitchPercent)
         graph.requestPaint()
     }
 
@@ -248,13 +248,13 @@ Card {
         padding: Theme.space8
         background: Rectangle { radius: Theme.smallRadius; color: Theme.elevated; border.color: Theme.border }
         contentItem: ColumnLayout {
-            Label { text: qsTr("Pitch: %1 semitones").arg(control.pitchSemitones.toFixed(1)); textStyle: "section" }
+            Label { text: qsTr("Pitch: %1%" ).arg(control.pitchPercent.toFixed(0)); textStyle: "section" }
             Slider {
                 Layout.fillWidth: true
                 from: -12
                 to: 12
-                value: control.pitchSemitones
-                onMoved: { control.pitchSemitones = value; control.emitEffectsChanged() }
+                value: control.pitchPercent
+                onMoved: { control.pitchPercent = value; control.emitEffectsChanged() }
             }
         }
     }

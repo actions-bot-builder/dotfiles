@@ -95,6 +95,9 @@ TestCase {
         compare(hostWindow.helpPopover.themedHtml("@button-bg"), String(Theme.button))
         compare(hostWindow.helpPopover.themedHtml("@button-hover-bg"), String(Theme.selectionHover))
         compare(hostWindow.helpPopover.themedHtml("@button-bg-extra"), "@button-bg-extra")
+        compare(Theme.resolveTokens("@radius @space-8"),
+                String(Theme.radius) + "px " + String(Theme.space8) + "px")
+        compare(Theme.resolveTokens("@button-bg"), String(Theme.button))
 
         const contentBeforeKeyPress = hostWindow.helpPopover.browser.text
         hostWindow.helpPopover.browser.select(0, 11)

@@ -20,12 +20,25 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick DBus Network Concurrent)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Qml Quick DBus Network Concurrent)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LUAJIT REQUIRED IMPORTED_TARGET luajit)
 # NativeAudioMetadata wraps CommonQt's TagLib-backed reader/writer.
 pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
 find_package(KF6SyntaxHighlighting REQUIRED)
+
+# The utility bridge links only CommonQt's non-media UI/Core groups. Keep it a
+# separate QML plugin so these shared helpers do not pull mpv or LuaJIT into
+# processes which only need colors, paths, dates, text, or tree formatting.
+set(COMMON_QT_BUILD_MEDIA OFF CACHE BOOL "" FORCE)
+set(COMMON_QT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(COMMON_QT_BUILD_STYLE_PLUGIN OFF CACHE BOOL "" FORCE)
+set(COMMON_QT_BUILD_GALLERY OFF CACHE BOOL "" FORCE)
+set(COMMON_QT_BUILD_PYTHON_BINDINGS OFF CACHE BOOL "" FORCE)
+set(COMMON_QT_BUILD_API_DOCS OFF CACHE BOOL "" FORCE)
+set(COMMON_QT_BUILD_SNAPSHOT_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt"
+    "${CMAKE_CURRENT_BINARY_DIR}/common-qt" EXCLUDE_FROM_ALL)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND
    CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 23)
@@ -98,6 +111,12 @@ add_library(watchersnativeplugin MODULE
     NativeVideoFrameExtractor.h
     NativeImageUtils.cpp
     NativeImageUtils.h
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/media/audio_effects.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/audio_effects.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/media/audio_format_info.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/audio_format_info.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/media/equalizer_presets.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/equalizer_presets.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/media/media_artwork.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/media_artwork.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/core/text_utils.cpp"
@@ -201,6 +220,29 @@ install(TARGETS commonui_theme_bridge
     RUNTIME DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/CommonUi/ThemeBridge")
 install(FILES theme_bridge_qmldir
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/CommonUi/ThemeBridge"
+    RENAME qmldir)
+
+add_library(commonui_helpers MODULE
+    helpers_plugin.cpp
+    NativeCommonUiHelpers.cpp
+    NativeCommonUiHelpers.h
+)
+target_link_libraries(commonui_helpers PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml
+    common-qt-ui)
+target_compile_features(commonui_helpers PRIVATE cxx_std_23)
+target_compile_options(commonui_helpers PRIVATE -Wall -Wextra -Wpedantic)
+set(HELPERS_DIR "${CMAKE_BINARY_DIR}/CommonUi/Helpers")
+set_target_properties(commonui_helpers PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${HELPERS_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${HELPERS_DIR}"
+)
+file(MAKE_DIRECTORY "${HELPERS_DIR}")
+configure_file(helpers_qmldir "${HELPERS_DIR}/qmldir" COPYONLY)
+install(TARGETS commonui_helpers
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/CommonUi/Helpers"
+    RUNTIME DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/CommonUi/Helpers")
+install(FILES helpers_qmldir
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt6/qml/CommonUi/Helpers"
     RENAME qmldir)
 
 include(CTest)
@@ -680,9 +722,15 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/audio_format_info.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/media/audio_effects.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/audio_effects.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/media/equalizer_presets.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/equalizer_presets.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/media/media_lua_logic.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/media/media_lua_logic.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/resources/media_lua_logic.qrc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/core/file_lock.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/file_lock.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/core/json_store.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/json_store.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/src/core/process_runner.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt/include/common-qt/process_runner.h"
     )

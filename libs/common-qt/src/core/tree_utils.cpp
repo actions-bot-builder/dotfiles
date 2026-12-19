@@ -35,12 +35,12 @@ struct TreeNode {
 
   /// Collapses a directory whose only child is another directory into one
   /// `a/b/c` segment, which is what makes a deep source tree readable.
-  void compress() {
+  void compress(bool isRoot = false) {
     for (auto it = children.begin(); it != children.end(); ++it) {
       it.value().compress();
     }
 
-    if (!isFile && children.size() == 1) {
+    if (!isRoot && !isFile && children.size() == 1) {
       const QString firstKey = children.firstKey();
       TreeNode childNode = children.take(firstKey);
 
@@ -93,7 +93,7 @@ QString buildAsciiTree(const QList<QPair<QString, bool>> &paths) {
   for (const auto &pair : paths) {
     root.insertPath(pair.first, pair.second);
   }
-  root.compress();
+  root.compress(true);
 
   QStringList lines;
   root.renderLines(QString(), true, true, lines);

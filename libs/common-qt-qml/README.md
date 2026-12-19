@@ -381,6 +381,14 @@ row's evidence column, run with
 | `QTextBrowser` | `Label { textFormat: Text.RichText }` plus `onLinkActivated` |
 | `QTableView`/delegates | `Table` provides sortable rows, in-cell editors, optional hover/divider bands, and persistent column layout; specialized list/tree delegates use `ListView` |
 
+The color, tag, text, date, path, and tree utility facades delegate their
+algorithms to the separately loadable `CommonUi.Helpers` QML plugin. That
+plugin links the shared CommonQt UI/core groups and does not load the media
+stack. `AudioEffects` and `EqualizerPresets` remain backed by
+`Watchers.Native`, which owns media rendering and preset storage. Install
+`CommonUi/Helpers` alongside `CommonUi/ThemeBridge` and `Watchers/Native` when
+deploying this module outside the repository build tree.
+
 ## What does not port to QML
 
 These are the parts a QML app cannot reuse as-is. Review them against a real

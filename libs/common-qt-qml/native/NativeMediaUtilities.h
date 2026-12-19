@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QHash>
+#include <QVariantList>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
@@ -11,12 +12,46 @@
 class NativeMediaUtilities : public QObject {
     Q_OBJECT
     Q_PROPERTY(int pendingRequestCount READ pendingRequestCount NOTIFY pendingRequestCountChanged)
+    Q_PROPERTY(QVariantList bands READ equalizerBands CONSTANT)
+    Q_PROPERTY(double silentGainDb READ silentGainDb CONSTANT)
 
 public:
     explicit NativeMediaUtilities(QObject *parent = nullptr);
     ~NativeMediaUtilities() override;
 
     int pendingRequestCount() const;
+    QVariantList equalizerBands() const;
+    double silentGainDb() const;
+    Q_INVOKABLE QString defaultEqualizerPresetAppId() const;
+    Q_INVOKABLE QString equalizerPresetConfigPath(const QString &appId) const;
+    Q_INVOKABLE QVariantList equalizerPresetsBuiltIn() const;
+    Q_INVOKABLE QVariantList equalizerPresetsCustomFromFile(const QString &path) const;
+    Q_INVOKABLE QVariantList equalizerPresetsAllFromFile(const QString &path) const;
+    Q_INVOKABLE bool equalizerPresetsContainsInFile(const QString &name,
+                                                    const QString &path) const;
+    Q_INVOKABLE bool equalizerPresetsSaveToFile(const QVariantMap &preset,
+                                                const QString &path) const;
+    Q_INVOKABLE QString equalizerExportStatePath(const QString &appId) const;
+    Q_INVOKABLE QString equalizerExportDir(const QString &appId,
+                                           const QString &fallback) const;
+    Q_INVOKABLE bool setEqualizerExportDir(const QString &dir,
+                                           const QString &appId) const;
+
+    Q_INVOKABLE QVariantMap flatEffects() const;
+    Q_INVOKABLE QVariantList frequencies() const;
+    Q_INVOKABLE QVariantList labels() const;
+    Q_INVOKABLE double gainAt(const QVariantMap &effects, int index) const;
+    Q_INVOKABLE double preamp(const QVariantMap &effects) const;
+    Q_INVOKABLE int tempoPercent(const QVariantMap &effects) const;
+    Q_INVOKABLE int pitchPercent(const QVariantMap &effects) const;
+    Q_INVOKABLE bool equalizerIsFlat(const QVariantMap &effects) const;
+    Q_INVOKABLE bool hasPitchOrTempo(const QVariantMap &effects) const;
+    Q_INVOKABLE bool isDefault(const QVariantMap &effects) const;
+    Q_INVOKABLE double pitchScale(const QVariantMap &effects) const;
+    Q_INVOKABLE double tempoScale(const QVariantMap &effects) const;
+    Q_INVOKABLE QString mpvAudioFilter(const QVariantMap &effects,
+                                       bool lowCpuPitch = false) const;
+    Q_INVOKABLE QString renderAudioFilter(const QVariantMap &effects) const;
 
     Q_INVOKABLE QVariantMap parseSeasonEpisode(const QString &fileNameOrPath) const;
     Q_INVOKABLE QString cleanTitle(const QString &rawName) const;

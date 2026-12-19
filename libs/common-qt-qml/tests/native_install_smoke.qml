@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import CommonUi
+import CommonUi.Helpers 1.0 as Helpers
 import Watchers.Native 1.0 as Native
 
 TestCase {
@@ -105,6 +106,15 @@ TestCase {
         verify(Theme.runtimeColors !== undefined)
         verify(Theme.runtimeMetrics !== undefined)
         verify(typeof Theme.scoreColor === "function")
+    }
+
+    function test_installedCommonUiHelpersPluginLoads() {
+        compare(Helpers.Utilities.toHexString(Helpers.Utilities.parseHexColor("#123456")),
+                "#123456")
+        compare(Helpers.Utilities.formatBytes(1024), "1.0 KB")
+        compare(Helpers.Utilities.buildAsciiTree([["/tmp/file.txt", false]]),
+                "`-- /tmp/file.txt")
+        verify(Helpers.Utilities.dayIso("2026-02-30") === "")
     }
 
     function test_installedHighlighterAndColorHistoryTypesLoad() {

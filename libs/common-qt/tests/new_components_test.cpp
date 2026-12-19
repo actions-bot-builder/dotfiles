@@ -248,6 +248,10 @@ void NewComponentsTest::lazyTreeDeletesAndMovesFocus() {
 }
 
 void NewComponentsTest::treeUtilsFormatsAndCompilesPatterns() {
+  const QString single = CommonUi::TreeUtils::buildAsciiTree(
+      {{QStringLiteral("/tmp/file.txt"), false}});
+  QVERIFY(single.contains(QStringLiteral("file.txt")));
+
   const QString tree = CommonUi::TreeUtils::buildAsciiTree(
       {{QStringLiteral("/a/b/file.txt"), false}, {QStringLiteral("/a/b/other"), true}});
   QVERIFY(tree.contains(QStringLiteral("file.txt")));

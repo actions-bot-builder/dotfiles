@@ -1,6 +1,6 @@
 # CommonQt → CommonUi parity matrix
 
-> Generated from `libs/common-qt/API.md` (170 headers) against the current
+> Generated from `libs/common-qt/API.md` (172 headers) against the current
 > `libs/common-qt-qml` tree. Regenerate after adding a bridge or a component.
 
 Statuses: **native** = a `Watchers.Native` type carries the contract; **QML + native** =
@@ -18,8 +18,8 @@ not claim line-by-line identity with the C++ implementation.
 | Native bridge | 24 |
 | QML component | 106 |
 | QML helper module | 4 |
-| C++/widget only | 23 |
-| **Total** | 170 |
+| C++/widget only | 25 |
+| **Total** | 172 |
 
 ## QML components with native bridges (13)
 
@@ -57,7 +57,7 @@ not claim line-by-line identity with the C++ implementation.
 | `file_lock.h` | `NativeFileUtilities` | tst_native_file_utilities.cpp | Nonblocking lock acquisition with held-path reporting. |
 | `file_mtime_guard.h` | `NativeFileUtilities` | tst_native_file_utilities.cpp | Preserved-mtime write options instead of an RAII guard. |
 | `file_scan.h` | `NativeFileUtilities` | tst_native_file_utilities.cpp | `countTextLines`, `directoryTotals`. |
-| `json_store.h` | `NativeJsonStore` | tst_equalizerpresets.qml, tst_native_json_store.cpp, native_install_smoke.qml | Atomic object/array reads and writes as result maps. |
+| `json_store.h` | `NativeJsonStore` | tst_equalizerpresets.qml, tst_native_json_store.cpp, tst_theme_runtime.qml | Atomic object/array reads and writes as result maps. |
 | `logging_network_access_manager.h` | `NativeRestClient` | tst_native_rest_client.cpp | Internal network manager used by the bridge. |
 | `media_artwork.h` | `NativeImageUtils` | tst_imageutils.qml, tst_native_image_utils.cpp, native_install_smoke.qml | `drawRoundedImage` with grayscale, fallback fill and border. |
 | `media_cli_utils.h` | `NativeMediaUtilities` | tst_native_media_utilities.cpp, native_install_smoke.qml | Chapter parsing, audio range filters, and asynchronous audio edits and effect rendering. |
@@ -93,7 +93,7 @@ not claim line-by-line identity with the C++ implementation.
 | `context_menu.h` | `ContextMenuBuilder` | tst_contextmenus.qml, tst_commonui.qml | Pre-wired copy/open/reveal actions. |
 | `debouncer.h` | `Debouncer` | tst_core_helpers.qml, tst_commonui.qml | — |
 | `deletable_item_controller.h` | `DeletableItemController` | tst_deletable_item_controller.qml, tst_commonui.qml | — |
-| `design_tokens.h` | `Tokens` | tst_insetpanel.qml, tst_viewprimitives.qml, tst_commonui.qml | Generated design tokens. |
+| `design_tokens.h` | `Tokens` | tst_insetpanel.qml, tst_theme_runtime.qml, tst_viewprimitives.qml | Generated design tokens. |
 | `dialog_helpers.h` | `MessageDialog / ConfirmationDialog` | tst_sweepcomponents.qml, tst_commonui.qml | Shared message, confirmation and button rows. |
 | `drag_auto_scroller.h` | `DragAutoScroller` | tst_dragautoscroller.qml, tst_commonui.qml | — |
 | `effect_slider_popover.h` | `EffectSliderPopover` | tst_popovercomponents.qml, tst_commonui.qml | — |
@@ -164,7 +164,7 @@ not claim line-by-line identity with the C++ implementation.
 | `standard_list_item_delegate.h` | `ListItem` | tst_viewprimitives.qml, ComponentsFixture.qml, tst_commonui.qml | Presentation roles and the painted row. |
 | `state_history.h` | `StateHistory` | tst_statehistory.qml, tst_commonui.qml | — |
 | `status_controller.h` | `StatusController` | tst_statuscontroller.qml, tst_commonui.qml | — |
-| `style_contract.h` | `Tokens` | tst_insetpanel.qml, tst_viewprimitives.qml, tst_commonui.qml | Dynamic style properties as token bindings. |
+| `style_contract.h` | `Tokens` | tst_insetpanel.qml, tst_theme_runtime.qml, tst_viewprimitives.qml | Dynamic style properties as token bindings. |
 | `tab_widget.h` | `TabBar / TabPane` | ComponentsFixture.qml, ItemFixture.qml, TabsFixture.qml | Tab bar with inset close buttons and content pane. |
 | `table_action_column.h` | `TableActionColumn` | tst_remainingcomponents.qml, tst_commonui.qml | — |
 | `table_widget.h` | `Table` | tst_table_persistence.qml, tst_commonui.qml | Hover row highlight, flexible columns, inline editors. |
@@ -188,7 +188,7 @@ not claim line-by-line identity with the C++ implementation.
 | `tag_names.h` | `TagNames` | tst_utility_parity.qml, tst_commonui.qml | Normalisation and stable case-insensitive sorting. |
 | `tree_utils.h` | `TreeUtils` | tst_utility_parity.qml, tst_commonui.qml | Chain compression and ignore-pattern compilation. |
 
-## C++/widget only (23)
+## C++/widget only (25)
 
 | Header | Reason |
 |---|---|
@@ -198,6 +198,8 @@ not claim line-by-line identity with the C++ implementation.
 | `audio_engine.h` | QWidget-only surface; QML apps use the rewritten CommonUi component instead. |
 | `code.h` | Umbrella header. |
 | `core.h` | Umbrella header. |
+| `file_classification.h` | QWidget-only surface; QML apps use the rewritten CommonUi component instead. |
+| `file_preview_audio_provider.h` | QWidget-only surface; QML apps use the rewritten CommonUi component instead. |
 | `gtest_gui_printers.h` | Test-only diagnostics. |
 | `gtest_printers.h` | Test-only diagnostics. |
 | `heap_footprint.h` | Allocator tuning for one-off loads in C++ processes. |

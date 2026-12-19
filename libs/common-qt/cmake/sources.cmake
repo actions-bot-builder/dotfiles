@@ -736,6 +736,7 @@ set(COMMON_QT_TEST_SUITES
     control_widgets_test.cpp
     date_utils_test.cpp
     empty_state_test.cpp
+    equalizer_presets_test.cpp
     extended_selection_test.cpp
     file_classification_test.cpp
     file_preview_pane_test.cpp

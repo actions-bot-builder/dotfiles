@@ -38,6 +38,7 @@ bundle-runtime:
 	python3 scripts/bundle_runtime.py --output "$(RUNTIME_ARCHIVE)" \
 		--app-qml "$(APP_DIR)/src/qml" \
 		--common-ui-qml "$(COMMON_UI)/CommonUi" \
+		--common-ui-native-module "$(COMMON_UI_NATIVE_BUILD)/CommonUi" \
 		--watchers-module "$(COMMON_UI_NATIVE_BUILD)/Watchers"
 
 lint:

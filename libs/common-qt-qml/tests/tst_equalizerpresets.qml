@@ -51,15 +51,19 @@ TestCase {
         verify(!presets.save({ name: "NumericStrings", preampDb: "1", gains: gains }))
         verify(!presets.save({ name: "NumericGainStrings",
                                gains: ["1", 0, 0, 0, 0, 0, 0, 0, 0, 0] }))
-        compare(presets.readPreset({ name: "StoredStringGain", preamp: 0,
-                                     gains: ["1", 0, 0, 0, 0, 0, 0, 0, 0, 0] }), null)
-
-        // QJsonValue::toDouble() defaults a non-number preamp to zero when
-        // reading a stored object; preserve that behavior.
-        const stored = presets.readPreset({ name: "StoredStringPreamp", preamp: "1",
-                                            gains: gains })
-        verify(stored !== null)
-        compare(stored.preampDb, 0)
+        presets.configFilePath = pathFor("typed")
+        const written = store.writeObjectResult(presets.configFilePath, {
+            presets: [
+                { name: "StoredStringGain", preamp: 0,
+                  gains: ["1", 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+                { name: "StoredStringPreamp", preamp: "1", gains: gains }
+            ]
+        })
+        verify(written.ok)
+        const stored = presets.custom()
+        compare(stored.length, 1)
+        compare(stored[0].name, "StoredStringPreamp")
+        compare(stored[0].preampDb, 0)
     }
 
     function test_writeFailureIsReported() {

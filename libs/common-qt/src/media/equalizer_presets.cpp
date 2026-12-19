@@ -22,6 +22,8 @@ QString downloadStatePath(const QString &appId) {
          JsonStore::hostName() + QStringLiteral("_download.json");
 }
 
+constexpr int kExportStateDataRevision = 1;
+
 QJsonArray gainsToJson(const QList<double> &gains) {
   QJsonArray array;
   for (const double gain : gains) {
@@ -88,8 +90,16 @@ QString configPath(const QString &appId) {
 }
 
 QList<EqualizerPreset> custom(const QString &appId) {
-  const QJsonObject root = JsonStore::read(configPath(appId));
+  return customFromFile(configPath(appId));
+}
+
+QList<EqualizerPreset> customFromFile(const QString &path) {
+  QString error;
+  const QJsonObject root = JsonStore::readObject(path, &error);
   QList<EqualizerPreset> presets;
+  if (!error.isEmpty()) {
+    return presets;
+  }
   const QJsonArray array = root.value(QStringLiteral("presets")).toArray();
   for (const QJsonValue value : array) {
     EqualizerPreset preset;
@@ -101,7 +111,11 @@ QList<EqualizerPreset> custom(const QString &appId) {
 }
 
 QList<EqualizerPreset> all(const QString &appId) {
-  const QList<EqualizerPreset> customs = custom(appId);
+  return allFromFile(configPath(appId));
+}
+
+QList<EqualizerPreset> allFromFile(const QString &path) {
+  const QList<EqualizerPreset> customs = customFromFile(path);
   QList<EqualizerPreset> presets;
   for (const EqualizerPreset &preset : builtIn()) {
     bool shadowed = false;
@@ -120,11 +134,15 @@ QList<EqualizerPreset> all(const QString &appId) {
 }
 
 bool contains(const QString &name, const QString &appId) {
+  return containsInFile(name, configPath(appId));
+}
+
+bool containsInFile(const QString &name, const QString &path) {
   const QString wanted = normalizedName(name);
   if (wanted.isEmpty()) {
     return false;
   }
-  for (const EqualizerPreset &preset : all(appId)) {
+  for (const EqualizerPreset &preset : allFromFile(path)) {
     if (normalizedName(preset.name) == wanted) {
       return true;
     }
@@ -133,6 +151,10 @@ bool contains(const QString &name, const QString &appId) {
 }
 
 bool save(const EqualizerPreset &preset, const QString &appId) {
+  return saveToFile(preset, configPath(appId));
+}
+
+bool saveToFile(const EqualizerPreset &preset, const QString &path) {
   const QString name = preset.name.trimmed();
   if (name.isEmpty() || normalizedName(name) == QLatin1String("default") ||
       preset.gains.size() != equalizerBands().size() || !qIsFinite(preset.preampDb)) {
@@ -144,54 +166,73 @@ bool save(const EqualizerPreset &preset, const QString &appId) {
     }
   }
 
-  QList<EqualizerPreset> presets = custom(appId);
-  bool replaced = false;
-  for (EqualizerPreset &existing : presets) {
-    if (normalizedName(existing.name) == normalizedName(name)) {
-      existing = preset;
-      existing.name = name;
+  return JsonStore::updateIf(path, [&preset, &name](QJsonObject &root) {
+    if (JsonStore::dataRevision(root) > kDataRevision) {
+      return false;
+    }
+
+    QJsonArray array = root.value(QStringLiteral("presets")).toArray();
+    bool replaced = false;
+    for (qsizetype index = 0; index < array.size(); ++index) {
+      if (!array.at(index).isObject()) {
+        continue;
+      }
+      QJsonObject object = array.at(index).toObject();
+      EqualizerPreset existing;
+      if (!readPreset(object, &existing) ||
+          normalizedName(existing.name) != normalizedName(name)) {
+        continue;
+      }
+      object.insert(QStringLiteral("name"), name);
+      object.insert(QStringLiteral("preamp"), preset.preampDb);
+      object.insert(QStringLiteral("gains"), gainsToJson(preset.gains));
+      array.replace(index, object);
       replaced = true;
       break;
     }
-  }
-  if (!replaced) {
-    EqualizerPreset stored = preset;
-    stored.name = name;
-    presets.append(stored);
-  }
-
-  QJsonArray array;
-  for (const EqualizerPreset &stored : presets) {
-    QJsonObject object;
-    object.insert(QStringLiteral("name"), stored.name);
-    object.insert(QStringLiteral("preamp"), stored.preampDb);
-    object.insert(QStringLiteral("gains"), gainsToJson(stored.gains));
-    array.append(object);
-  }
-  QJsonObject root;
-  root.insert(QStringLiteral("presets"), array);
-  return JsonStore::write(configPath(appId), root);
+    if (!replaced) {
+      QJsonObject object;
+      object.insert(QStringLiteral("name"), name);
+      object.insert(QStringLiteral("preamp"), preset.preampDb);
+      object.insert(QStringLiteral("gains"), gainsToJson(preset.gains));
+      array.append(object);
+    }
+    root.insert(QStringLiteral("presets"), array);
+    root.insert(QLatin1String(JsonStore::kDataRevisionKey), kDataRevision);
+    return true;
+  });
 }
 
 QString exportStatePath(const QString &appId) { return downloadStatePath(appId); }
 
-QString exportDir(const QString &appId) {
-  QString stored =
-      JsonStore::read(downloadStatePath(appId)).value(QStringLiteral("export_dir")).toString();
+QString exportDir(const QString &appId, const QString &fallbackDirectory) {
+  QString error;
+  const QJsonObject state = JsonStore::readObject(downloadStatePath(appId), &error);
+  QString stored = error.isEmpty()
+                       ? state.value(QStringLiteral("export_dir")).toString()
+                       : QString();
   if (!stored.isEmpty()) {
     return stored;
+  }
+  if (!fallbackDirectory.isEmpty()) {
+    return fallbackDirectory;
   }
   const QString music = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
   return music.isEmpty() ? QDir::homePath() : music;
 }
 
-void setExportDir(const QString &dir, const QString &appId) {
+bool setExportDir(const QString &dir, const QString &appId) {
   if (dir.isEmpty()) {
-    return;
+    return false;
   }
-  QJsonObject root;
-  root.insert(QStringLiteral("export_dir"), dir);
-  JsonStore::write(downloadStatePath(appId), root);
+  return JsonStore::updateIf(downloadStatePath(appId), [&dir](QJsonObject &root) {
+    if (JsonStore::dataRevision(root) > kExportStateDataRevision) {
+      return false;
+    }
+    root.insert(QStringLiteral("export_dir"), dir);
+    root.insert(QLatin1String(JsonStore::kDataRevisionKey), kExportStateDataRevision);
+    return true;
+  });
 }
 
 } // namespace EqualizerPresets

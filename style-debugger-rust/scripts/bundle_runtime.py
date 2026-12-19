@@ -24,6 +24,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--app-qml", type=Path, required=True)
     parser.add_argument("--common-ui-qml", type=Path, required=True)
+    parser.add_argument("--common-ui-native-module", type=Path, required=True)
     parser.add_argument("--watchers-module", type=Path, required=True)
     args = parser.parse_args()
 
@@ -31,7 +32,27 @@ def main() -> None:
     with zipfile.ZipFile(args.output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         add_tree(archive, args.app_qml, "src/qml")
         add_tree(archive, args.common_ui_qml, "CommonUi")
+        # QML utility singletons live in their own lightweight plugin beside
+        # the source module; ThemeBridge supplies the shared live palette.
+        add_tree(archive, args.common_ui_native_module, "CommonUi")
         add_tree(archive, args.watchers_module, "Watchers")
+
+    with zipfile.ZipFile(args.output) as archive:
+        names = set(archive.namelist())
+        required = {
+            "CommonUi/qmldir",
+            "CommonUi/Helpers/qmldir",
+            "CommonUi/Helpers/libcommonui_helpers.so",
+            "CommonUi/ThemeBridge/qmldir",
+            "CommonUi/ThemeBridge/libcommonui_theme_bridge.so",
+            "Watchers/Native/qmldir",
+            "Watchers/Native/libwatchersnativeplugin.so",
+        }
+        missing = sorted(required - names)
+        if missing:
+            raise FileNotFoundError(
+                "runtime bundle is missing native QML modules: " + ", ".join(missing)
+            )
     print(args.output)
 
 

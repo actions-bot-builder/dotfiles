@@ -132,12 +132,37 @@ QColor accessibleTextColor(const QColor &background) {
   return luminance > 0.179 ? QColor(Qt::black) : QColor(Qt::white);
 }
 
+QColor contrastTextColor(const QColor &background, const QColor &primary,
+                         const QColor &onAccent) {
+  const auto toLinear = [](int value) -> double {
+    const double channel = value / 255.0;
+    return (channel <= 0.04045) ? (channel / 12.92)
+                                : std::pow((channel + 0.055) / 1.055, 2.4);
+  };
+  const auto luminance = [&toLinear](const QColor &color) {
+    return 0.2126 * toLinear(color.red()) + 0.7152 * toLinear(color.green()) +
+           0.0722 * toLinear(color.blue());
+  };
+  const double backgroundLuminance = luminance(background);
+  const auto contrast = [backgroundLuminance, &luminance](const QColor &text) {
+    const double textLuminance = luminance(text);
+    const double high = std::max(backgroundLuminance, textLuminance);
+    const double low = std::min(backgroundLuminance, textLuminance);
+    return (high + 0.05) / (low + 0.05);
+  };
+  return contrast(onAccent) >= contrast(primary) ? onAccent : primary;
+}
+
 QColor lighten(const QColor &color, qreal amount) {
   const qreal clamped = std::clamp(amount, 0.0, 1.0);
   const auto channel = [clamped](int value) {
     return std::min(255, static_cast<int>(value + (255.0 - value) * clamped));
   };
-  return QColor(channel(color.red()), channel(color.green()), channel(color.blue()), color.alpha());
+  QColor result = color;
+  result.setRed(channel(color.red()));
+  result.setGreen(channel(color.green()));
+  result.setBlue(channel(color.blue()));
+  return result;
 }
 
 QColor darken(const QColor &color, qreal amount) {
@@ -145,7 +170,11 @@ QColor darken(const QColor &color, qreal amount) {
   const auto channel = [clamped](int value) {
     return std::max(0, static_cast<int>(value * (1.0 - clamped)));
   };
-  return QColor(channel(color.red()), channel(color.green()), channel(color.blue()), color.alpha());
+  QColor result = color;
+  result.setRed(channel(color.red()));
+  result.setGreen(channel(color.green()));
+  result.setBlue(channel(color.blue()));
+  return result;
 }
 
 }

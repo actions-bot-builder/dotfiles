@@ -110,8 +110,10 @@ The app loads `src/qml/Main.qml` from the source tree and adds
 `../libs/common-qt-qml` as a QML import path. `make run` builds the shared
 `Watchers.Native` service plugin and adds its build directory; `make install`
 also installs that plugin under `~/.local/lib/qt6/qml` so native-backed shared
-controls can resolve it outside the checkout. The gallery remains a test
-harness, not a packaged application.
+controls can resolve it outside the checkout. `make build-release` bundles the
+shared QML module together with its `CommonUi.Helpers`, `CommonUi.ThemeBridge`,
+and `Watchers.Native` plugins so the standalone runtime resolves the same
+native utility and theme APIs.
 
 QML warnings and errors go to stderr, so a headless smoke run is:
 

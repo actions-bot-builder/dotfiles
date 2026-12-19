@@ -34,7 +34,7 @@
 | [`color_field.h`](api/color_field.md) | ui | 51 | Hex entry plus the shared swatch button and a Clear action. The swatch opens the picker and writes the chosen colour back into the field. |
 | [`color_picker.h`](api/color_picker.md) | ui | 33 | The colour dialog every app uses: Qt's full HSV picker with RGB/HSV fields and an optional alpha channel. Picked colours are remembered in … |
 | [`color_swatch_button.h`](api/color_swatch_button.md) | ui | 46 | A button that shows a colour and opens the shared picker when clicked. Invalid colours use the theme's empty "dashed" look. |
-| [`color_utils.h`](api/color_utils.md) | ui | 34 | Hexadecimal colour from clipboard-like text: `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `0xRRGGBB`, or a hex token embedded in a short line of text. Nothing when … |
+| [`color_utils.h`](api/color_utils.md) | ui | 38 | Hexadecimal colour from clipboard-like text: `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `0xRRGGBB`, or a hex token embedded in a short line of text. Nothing when … |
 | [`column_persistence.h`](api/column_persistence.md) | ui | 125 | Remembers a table's column layout per machine. |
 | [`combo_box_delegate.h`](api/combo_box_delegate.md) | ui | 62 | In-place dropdown editor for a table cell. |
 | [`compact_line_edit.h`](api/compact_line_edit.md) | ui | 26 | A QLineEdit in the dense variant: it keeps the standard editor height so it lines up with the combo boxes and fields beside it, while its side padding and … |
@@ -55,7 +55,7 @@
 | [`entity_list_model.h`](api/entity_list_model.md) | ui | 116 | Generic list model with `QList<T>` storage and a filterable item-model view. |
 | [`equalizer_button.h`](api/equalizer_button.md) | media | 17 | Equalizer toggle. Draws the equalizer glyph and, through BadgeButton, re-inks it accent red with a badge while the EQ, pitch or tempo differ from default, so … |
 | [`equalizer_panel.h`](api/equalizer_panel.md) | media | 84 | Shared 10-band equalizer deck: preset menu, preamp slider, interactive frequency curve graph, optional live tempo/pitch popovers and download action, plus … |
-| [`equalizer_presets.h`](api/equalizer_presets.md) | media | 54 | One named equalizer setting. Pitch and tempo are live performance controls, not part of a preset. |
+| [`equalizer_presets.h`](api/equalizer_presets.md) | media | 63 | One named equalizer setting. Pitch and tempo are live performance controls, not part of a preset. |
 | [`error_details_dialog.h`](api/error_details_dialog.md) | ui | 20 | Shows the raw response and a copyable report for a failed API request. |
 | [`error_toast.h`](api/error_toast.md) | ui | 27 | Auto-dismissing notification for failed API requests; click opens details. |
 | [`escape_handler.h`](api/escape_handler.md) | ui | 50 | First Escape of a sequence; returning true means something was dismissed, which restarts the double-press window instead of counting toward the close. May be … |

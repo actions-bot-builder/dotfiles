@@ -2,6 +2,7 @@
 
 #include <common-qt/audio_effects.h>
 #include <common-qt/audio_format_info.h>
+#include <common-qt/equalizer_presets.h>
 #include <common-qt/media_cli_utils.h>
 #include <common-qt/media_filename_parser.h>
 
@@ -78,6 +79,64 @@ CommonUi::AudioEncodeOptions audioEncodeOptionsFromMap(const QVariantMap &values
     options.floatOutput = values.value(QStringLiteral("floatOutput")).toBool();
     options.bitrateKbps = values.value(QStringLiteral("bitrateKbps")).toInt();
     return options;
+}
+
+CommonUi::AudioEffects audioEffectsFromMap(const QVariantMap &values) {
+    CommonUi::AudioEffects effects = CommonUi::AudioEffects::flat();
+    if (values.contains(QStringLiteral("gains"))) {
+        effects.gains.clear();
+        const QVariantList gains = values.value(QStringLiteral("gains")).toList();
+        effects.gains.reserve(gains.size());
+        for (const QVariant &gain : gains) effects.gains.append(gain.toDouble());
+    }
+    if (values.contains(QStringLiteral("preampDb")))
+        effects.preampDb = values.value(QStringLiteral("preampDb")).toDouble();
+    if (values.contains(QStringLiteral("tempoPercent")))
+        effects.tempoPercent = values.value(QStringLiteral("tempoPercent")).toInt();
+    if (values.contains(QStringLiteral("pitchPercent")))
+        effects.pitchPercent = values.value(QStringLiteral("pitchPercent")).toInt();
+    return effects;
+}
+
+QVariantMap effectsToMap(const CommonUi::AudioEffects &effects) {
+    QVariantList gains;
+    gains.reserve(effects.gains.size());
+    for (double gain : effects.gains) gains.append(gain);
+    return {{QStringLiteral("gains"), gains},
+            {QStringLiteral("preampDb"), effects.preampDb},
+            {QStringLiteral("tempoPercent"), effects.tempoPercent},
+            {QStringLiteral("pitchPercent"), effects.pitchPercent}};
+}
+
+QVariantMap presetToMap(const CommonUi::EqualizerPreset &preset) {
+    QVariantList gains;
+    gains.reserve(preset.gains.size());
+    for (double gain : preset.gains) gains.append(gain);
+    return {{QStringLiteral("name"), preset.name},
+            {QStringLiteral("preampDb"), preset.preampDb},
+            {QStringLiteral("gains"), gains}};
+}
+
+QVariantList presetsToList(const QList<CommonUi::EqualizerPreset> &presets) {
+    QVariantList result;
+    result.reserve(presets.size());
+    for (const CommonUi::EqualizerPreset &preset : presets) result.append(presetToMap(preset));
+    return result;
+}
+
+bool variantNumber(const QVariant &value, double *result) {
+    switch (value.metaType().id()) {
+    case QMetaType::Double:
+    case QMetaType::Float:
+    case QMetaType::Int:
+    case QMetaType::UInt:
+    case QMetaType::LongLong:
+    case QMetaType::ULongLong:
+        *result = value.toDouble();
+        return true;
+    default:
+        return false;
+    }
 }
 
 enum class ProcessStage {
@@ -180,6 +239,143 @@ NativeMediaUtilities::~NativeMediaUtilities() {
 
 int NativeMediaUtilities::pendingRequestCount() const {
     return m_requests.size();
+}
+
+QVariantList NativeMediaUtilities::equalizerBands() const {
+    QVariantList result;
+    for (const CommonUi::EqualizerBand &band : CommonUi::equalizerBands()) {
+        result.append(QVariantMap{{QStringLiteral("frequencyHz"), band.frequencyHz},
+                                  {QStringLiteral("label"), QString::fromLatin1(band.label)}});
+    }
+    return result;
+}
+
+double NativeMediaUtilities::silentGainDb() const { return 0.01; }
+
+QString NativeMediaUtilities::defaultEqualizerPresetAppId() const {
+    return CommonUi::EqualizerPresets::defaultAppId();
+}
+
+QString NativeMediaUtilities::equalizerPresetConfigPath(const QString &appId) const {
+    return CommonUi::EqualizerPresets::configPath(
+        appId.isEmpty() ? CommonUi::EqualizerPresets::defaultAppId() : appId);
+}
+
+QVariantList NativeMediaUtilities::equalizerPresetsBuiltIn() const {
+    return presetsToList(CommonUi::EqualizerPresets::builtIn());
+}
+
+QVariantList NativeMediaUtilities::equalizerPresetsCustomFromFile(const QString &path) const {
+    return presetsToList(CommonUi::EqualizerPresets::customFromFile(path));
+}
+
+QVariantList NativeMediaUtilities::equalizerPresetsAllFromFile(const QString &path) const {
+    return presetsToList(CommonUi::EqualizerPresets::allFromFile(path));
+}
+
+bool NativeMediaUtilities::equalizerPresetsContainsInFile(const QString &name,
+                                                          const QString &path) const {
+    return CommonUi::EqualizerPresets::containsInFile(name, path);
+}
+
+bool NativeMediaUtilities::equalizerPresetsSaveToFile(const QVariantMap &values,
+                                                      const QString &path) const {
+    CommonUi::EqualizerPreset preset;
+    preset.name = values.value(QStringLiteral("name")).toString();
+    double preamp = 0;
+    if (values.contains(QStringLiteral("preampDb")) &&
+        !variantNumber(values.value(QStringLiteral("preampDb")), &preamp)) {
+        return false;
+    }
+    preset.preampDb = preamp;
+    const QVariantList gains = values.value(QStringLiteral("gains")).toList();
+    for (const QVariant &gain : gains) {
+        double numeric = 0;
+        if (!variantNumber(gain, &numeric)) return false;
+        preset.gains.append(numeric);
+    }
+    return CommonUi::EqualizerPresets::saveToFile(preset, path);
+}
+
+QString NativeMediaUtilities::equalizerExportStatePath(const QString &appId) const {
+    return CommonUi::EqualizerPresets::exportStatePath(
+        appId.isEmpty() ? CommonUi::EqualizerPresets::defaultAppId() : appId);
+}
+
+QString NativeMediaUtilities::equalizerExportDir(const QString &appId,
+                                                 const QString &fallback) const {
+    return CommonUi::EqualizerPresets::exportDir(
+        appId.isEmpty() ? CommonUi::EqualizerPresets::defaultAppId() : appId, fallback);
+}
+
+bool NativeMediaUtilities::setEqualizerExportDir(const QString &dir,
+                                                 const QString &appId) const {
+    return CommonUi::EqualizerPresets::setExportDir(
+        dir, appId.isEmpty() ? CommonUi::EqualizerPresets::defaultAppId() : appId);
+}
+
+QVariantMap NativeMediaUtilities::flatEffects() const {
+    return effectsToMap(CommonUi::AudioEffects::flat());
+}
+
+QVariantList NativeMediaUtilities::frequencies() const {
+    QVariantList result;
+    for (const CommonUi::EqualizerBand &band : CommonUi::equalizerBands())
+        result.append(band.frequencyHz);
+    return result;
+}
+
+QVariantList NativeMediaUtilities::labels() const {
+    QVariantList result;
+    for (const CommonUi::EqualizerBand &band : CommonUi::equalizerBands())
+        result.append(QString::fromLatin1(band.label));
+    return result;
+}
+
+double NativeMediaUtilities::gainAt(const QVariantMap &values, int index) const {
+    const QVariantList gains = values.value(QStringLiteral("gains")).toList();
+    return index >= 0 && index < gains.size() ? gains.at(index).toDouble() : 0.0;
+}
+
+double NativeMediaUtilities::preamp(const QVariantMap &values) const {
+    return values.value(QStringLiteral("preampDb")).toDouble();
+}
+
+int NativeMediaUtilities::tempoPercent(const QVariantMap &values) const {
+    return values.value(QStringLiteral("tempoPercent"), 100).toInt();
+}
+
+int NativeMediaUtilities::pitchPercent(const QVariantMap &values) const {
+    return values.value(QStringLiteral("pitchPercent")).toInt();
+}
+
+bool NativeMediaUtilities::equalizerIsFlat(const QVariantMap &values) const {
+    return audioEffectsFromMap(values).equalizerIsFlat();
+}
+
+bool NativeMediaUtilities::hasPitchOrTempo(const QVariantMap &values) const {
+    return audioEffectsFromMap(values).hasPitchOrTempo();
+}
+
+bool NativeMediaUtilities::isDefault(const QVariantMap &values) const {
+    return audioEffectsFromMap(values).isDefault();
+}
+
+double NativeMediaUtilities::pitchScale(const QVariantMap &values) const {
+    return audioEffectsFromMap(values).pitchScale();
+}
+
+double NativeMediaUtilities::tempoScale(const QVariantMap &values) const {
+    return audioEffectsFromMap(values).tempoScale();
+}
+
+QString NativeMediaUtilities::mpvAudioFilter(const QVariantMap &values,
+                                             bool lowCpuPitch) const {
+    return CommonUi::mpvAudioFilter(audioEffectsFromMap(values), lowCpuPitch);
+}
+
+QString NativeMediaUtilities::renderAudioFilter(const QVariantMap &values) const {
+    return CommonUi::renderAudioFilter(audioEffectsFromMap(values));
 }
 
 QVariantMap NativeMediaUtilities::parseSeasonEpisode(const QString &fileNameOrPath) const {
@@ -617,21 +813,7 @@ void NativeMediaUtilities::continueAudioRender(int requestId, const QVariantMap 
         return;
     }
     PendingRequest *request = found.value();
-    CommonUi::AudioEffects effects;
-    const QVariantList gains = request->audioEffects.value(QStringLiteral("gains")).toList();
-    effects.gains.reserve(gains.size());
-    for (const QVariant &gain : gains) {
-        effects.gains.append(gain.toDouble());
-    }
-    if (request->audioEffects.contains(QStringLiteral("preampDb"))) {
-        effects.preampDb = request->audioEffects.value(QStringLiteral("preampDb")).toDouble();
-    }
-    if (request->audioEffects.contains(QStringLiteral("tempoPercent"))) {
-        effects.tempoPercent = request->audioEffects.value(QStringLiteral("tempoPercent")).toInt();
-    }
-    if (request->audioEffects.contains(QStringLiteral("pitchPercent"))) {
-        effects.pitchPercent = request->audioEffects.value(QStringLiteral("pitchPercent")).toInt();
-    }
+    const CommonUi::AudioEffects effects = audioEffectsFromMap(request->audioEffects);
 
     CommonUi::AudioEncodeOptions options;
     if (formatInfo.value(QStringLiteral("isValid")).toBool() &&

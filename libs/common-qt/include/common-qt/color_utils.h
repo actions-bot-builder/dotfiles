@@ -26,6 +26,10 @@ QPixmap createColorSquare(const QColor &color, int size = 22, qreal radius = 4.0
 /// Black or white, whichever has the higher WCAG contrast on `background`.
 QColor accessibleTextColor(const QColor &background);
 
+/// Chooses the supplied ink with the higher WCAG contrast on `background`.
+QColor contrastTextColor(const QColor &background, const QColor &primary,
+                         const QColor &onAccent);
+
 /// Moves each channel towards white/black by `amount` (0..1), keeping alpha.
 QColor lighten(const QColor &color, qreal amount);
 QColor darken(const QColor &color, qreal amount);

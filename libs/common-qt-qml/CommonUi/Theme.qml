@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import CommonUi.ThemeBridge 1.0 as ThemeBridge
+import "ThemeAliases.js" as ThemeAliases
 
 // The QML face of the shared theme. Backed by the generated Tokens singleton
 // from `libs/design-tokens`, keeping the semantic Theme.* API stable.
@@ -172,6 +173,109 @@ QtObject {
     readonly property int hintIndent: configuredMetric("hint_indent_px", Tokens.geometryHintIndentPx)
     readonly property int codeFontSize: configuredMetric("code_font_px", Tokens.geometryCodeFontPx)
     readonly property int tableRowHeight: configuredMetric("table_row_height_px", Tokens.geometryTableRowHeightPx)
+
+    // Expand semantic palette tokens in user-authored help HTML. Keeping this
+    // resolver beside the live palette prevents individual popovers from
+    // carrying their own token-to-theme map.
+    function resolveTokens(source) {
+        let output = String(source || "")
+        const aliases = Object.keys(ThemeAliases.aliases)
+        aliases.sort((left, right) => right.length - left.length)
+        for (let index = 0; index < aliases.length; ++index) {
+            const alias = aliases[index]
+            const expression = new RegExp(alias + "(?![a-z0-9-])", "g")
+            output = output.replace(expression, ThemeAliases.canonicalToken(alias))
+        }
+        const colors = [
+            ["@window", window],
+            ["@scrollbar-track", scrollbarTrack],
+            ["@surface", surface],
+            ["@combo-popup-surface", comboPopup],
+            ["@combo-popup-background", comboPopupBackground],
+            ["@alternate-row", alternate],
+            ["@input-surface", inputSurface],
+            ["@input-idle-surface", inputIdle],
+            ["@input-hover-surface", inputHover],
+            ["@button-surface", button],
+            ["@elevated", elevated],
+            ["@raised", raised],
+            ["@pressed", pressed],
+            ["@focused", focused],
+            ["@selection-hover", selectionHover],
+            ["@selection-toggled-hover", selectionToggledHover],
+            ["@selection-inactive", selectionInactive],
+            ["@disk-usage", diskUsage],
+            ["@row-hover", rowHover],
+            ["@selection", selection],
+            ["@border-subtle", borderSubtle],
+            ["@border-hover", borderHover],
+            ["@border", border],
+            ["@table-header-separator", tableHeaderSeparator],
+            ["@pane-tab-border", paneTabBorder],
+            ["@artwork-border", artworkBorder],
+            ["@accent-hover", accentHover],
+            ["@accent-text", accentText],
+            ["@accent", accent],
+            ["@text", text],
+            ["@muted", muted],
+            ["@dim", dimText],
+            ["@on-accent", textOnAccent],
+            ["@success-hover", successHover],
+            ["@success-deep-hover", successDeepHover],
+            ["@success-deep", successDeep],
+            ["@success", success],
+            ["@danger-hover", dangerHover],
+            ["@danger", danger],
+            ["@warning-hover", warningHover],
+            ["@warning-border", warningBorder],
+            ["@warning", warning],
+            ["@orange", orange],
+            ["@cyan", info],
+            ["@teal", teal],
+            ["@violet-deep", violetDeep],
+            ["@violet", violet],
+            ["@rose", rose],
+            ["@score-high", scoreHigh],
+            ["@score-excellent", scoreExcellent],
+            ["@score-exceptional", scoreExceptional],
+            ["@score-excellent-ink", scoreExcellentInk],
+            ["@error-text", errorText],
+            ["@error-surface", dangerSurface]
+        ]
+        const metrics = [
+            ["@tag-tint-amount", "0.30"],
+            ["@radius-lg", String(radius + 1) + "px"],
+            ["@radius-sm", String(Math.max(0, radius - 1)) + "px"],
+            ["@radius-xs", String(Math.max(0, radius - 2)) + "px"],
+            ["@radius", String(radius) + "px"],
+            ["@control-height", String(Math.max(16, controlHeight)) + "px"],
+            ["@control-content-height", String(Math.max(8, controlHeight - 4)) + "px"],
+            ["@font-2xs", String(Math.max(9, fontSize - 3)) + "px"],
+            ["@font-xs", String(Math.max(9, fontSize - 2)) + "px"],
+            ["@font-sm", String(Math.max(9, fontSize - 1)) + "px"],
+            ["@font-base", String(fontSize) + "px"],
+            ["@font-md", String(fontSize + 1) + "px"],
+            ["@font-lg", String(fontSize + 3) + "px"],
+            ["@font-xl", String(fontSize + 7) + "px"],
+            ["@font-2xl", String(fontSize + 11) + "px"],
+            ["@space-2", String(space2) + "px"],
+            ["@space-4", String(space4) + "px"],
+            ["@space-8", String(space8) + "px"],
+            ["@space-12", String(space12) + "px"],
+            ["@space-16", String(space16) + "px"],
+            ["@space-24", String(space24) + "px"],
+            ["@space-32", String(space32) + "px"],
+            ["@space-48", String(space48) + "px"]
+        ]
+
+        const allTokens = colors.concat(metrics)
+        allTokens.sort((left, right) => right[0].length - left[0].length)
+        for (let index = 0; index < allTokens.length; ++index) {
+            const token = allTokens[index]
+            output = output.split(token[0]).join(String(token[1]))
+        }
+        return output
+    }
 
     function scoreColor(score) {
         if (!(score > 0))

@@ -11,6 +11,7 @@ NATIVE_BUILD_TESTING ?= ON
 QML_NATIVE_IMPORT_DIR := $(NATIVE_BUILD_DIR)
 QML_NATIVE_INSTALL_PREFIX ?= $(HOME)/.local
 QML_TEST_CONFIG_HOME := $(NATIVE_BUILD_DIR)/test-config
+QML_TEST_CACHE_HOME := $(NATIVE_BUILD_DIR)/test-cache
 
 # Reuse the repository's memory-aware job calculation. Direct invocations
 # inherit its safe default too, and never let CMake fall back to every core.
@@ -36,9 +37,9 @@ install-native: build-native
 
 test: build-native snapshot snapshot-items test-native-install
 	@echo "=== Testing the CommonUi QML module ==="
-	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" QT_QPA_PLATFORM=offscreen $(QMLTESTRUNNER) -import "$(MODULE_DIR)" \
+	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" XDG_CACHE_HOME="$(QML_TEST_CACHE_HOME)" QT_QPA_PLATFORM=offscreen $(QMLTESTRUNNER) -import "$(MODULE_DIR)" \
 		-import "$(QML_NATIVE_IMPORT_DIR)" -input "$(MODULE_DIR)/tests" -o -,txt
-	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" ctest --test-dir "$(NATIVE_BUILD_DIR)" --output-on-failure
+	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" XDG_CACHE_HOME="$(QML_TEST_CACHE_HOME)" ctest --test-dir "$(NATIVE_BUILD_DIR)" --output-on-failure
 
 # The CommonQt-header-to-CommonUi matrix the API audit is checked against
 # (docs/common-qt-qml-parity-matrix.md under the app root).
