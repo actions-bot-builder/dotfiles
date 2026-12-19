@@ -36,6 +36,8 @@ PATH_VARIABLES = (
     ZETTELKASTEN_DIRECTORY_VARIABLE,
 )
 CONFIG_DIRECTORY = "commonui-apps-launcher"
+GATE_SCRIPT_FILENAME = "dotfiles_sync_gate.py"
+SYNC_DEPENDENT_COMPONENT_IDS = frozenset({"watchlistd"})
 CONFIG_FILENAME = "config.json"
 INSTALLED_FILENAME = "installed.json"
 DEVELOPMENT_BUILD_INFO_APPS = ("mytoolbox", "watchlistd")
@@ -1159,6 +1161,20 @@ def _safe_relative_path(value: str, label: str) -> PurePosixPath:
     return path
 
 
+def component_requires_sync_repo(component: Mapping[str, Any]) -> bool:
+    """Return whether launching this component must pass the dotfiles-sync gate."""
+    if component.get("id") in SYNC_DEPENDENT_COMPONENT_IDS:
+        return True
+    requirements = component.get("env_requirements", [])
+    if not isinstance(requirements, list):
+        return False
+    return any(
+        isinstance(requirement, Mapping)
+        and requirement.get("name") == SYNC_REPO_VARIABLE
+        for requirement in requirements
+    )
+
+
 def runtime_environment(component: Mapping[str, Any], data_home: Path) -> list[tuple[str, Path]]:
     values: list[tuple[str, Path]] = []
     for asset in component.get("runtime_assets", []):
@@ -1206,6 +1222,35 @@ def _parse_desktop_exec(value: str) -> tuple[str, list[str], list[str]]:
     return tokens[index], tokens[index + 1 :], environment
 
 
+def _desktop_command(value: str) -> tuple[str, list[str], list[str]]:
+    executable, arguments, environment = _parse_desktop_exec(value)
+    if Path(executable).name == "dotfiles-sync-gate":
+        if len(arguments) < 4 or arguments[0] != "--app" or arguments[2] != "--":
+            raise ValueError("desktop entry has an invalid dotfiles-sync-gate command")
+        return arguments[3], arguments[4:], environment
+    return executable, arguments, environment
+
+
+def _sync_gate_source(launcher_source: Path, apps_root: Path) -> Path | None:
+    launcher = Path(launcher_source).resolve(strict=False)
+    model_file = Path(__file__).resolve(strict=False)
+    candidates = (
+        launcher.parent / GATE_SCRIPT_FILENAME,
+        launcher.parents[1] / "scripts" / GATE_SCRIPT_FILENAME,
+        launcher.parents[2] / "scripts" / GATE_SCRIPT_FILENAME,
+        model_file.parents[1] / "scripts" / GATE_SCRIPT_FILENAME,
+        model_file.parents[2] / "scripts" / GATE_SCRIPT_FILENAME,
+        Path(apps_root) / "scripts" / GATE_SCRIPT_FILENAME,
+    )
+    for candidate in candidates:
+        try:
+            if not candidate.is_symlink() and candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
 def _binary_name(component: Mapping[str, Any], executable: str) -> str:
     artifact_values = component.get("artifacts") or [component.get("artifact")]
     names = [Path(value).name for value in artifact_values if isinstance(value, str) and value]
@@ -1236,7 +1281,7 @@ def _rewrite_desktop(
         if stripped.startswith("[") and stripped.endswith("]"):
             group = stripped
         if group == "[Desktop Entry]" and stripped.startswith("Exec="):
-            _, arguments, _ = _parse_desktop_exec(stripped[len("Exec=") :])
+            _, arguments, _ = _desktop_command(stripped[len("Exec=") :])
             exec_line = "Exec=" + _desktop_quote(str(wrapper))
             if arguments:
                 exec_line += " " + " ".join(_desktop_exec_argument(argument) for argument in arguments)
@@ -1848,18 +1893,25 @@ def write_app_wrapper(
     data_home: Path,
     runtime_env: list[tuple[str, Path]],
     desktop_env: list[str],
+    require_sync: bool = False,
 ) -> None:
     command = [
         "/usr/bin/env",
         "/usr/bin/python3",
         str(launcher),
-        "--data-home",
-        str(Path(data_home).expanduser().resolve(strict=False)),
-        "--app",
-        app_id,
-        "--binary",
-        str(binary),
     ]
+    if require_sync:
+        command.append("--require-sync")
+    command.extend(
+        [
+            "--data-home",
+            str(Path(data_home).expanduser().resolve(strict=False)),
+            "--app",
+            app_id,
+            "--binary",
+            str(binary),
+        ]
+    )
     for name, value in runtime_env:
         command.extend(("--runtime-env", f"{name}={value}"))
     for assignment in desktop_env:
@@ -1955,6 +2007,13 @@ def sync_desktop_entries(
     apps_root, data_home, install_dir = map(Path, (apps_root, data_home, install_dir))
     launcher = data_home / CONFIG_DIRECTORY / "launch_app.py"
     _atomic_write(launcher, Path(launcher_source).read_bytes(), 0o755)
+    gate_source = _sync_gate_source(launcher_source, apps_root)
+    if gate_source is not None:
+        _atomic_write(
+            data_home / CONFIG_DIRECTORY / GATE_SCRIPT_FILENAME,
+            gate_source.read_bytes(),
+            0o755,
+        )
     desktop_dir = data_home / "applications"
     wrapper_dir = data_home / CONFIG_DIRECTORY / "wrappers"
     icon_registry_path = data_home / CONFIG_DIRECTORY / "desktop-icons.json"
@@ -1996,7 +2055,7 @@ def sync_desktop_entries(
                 if exec_value is None:
                     failed_app_ids.add(app_id)
                     continue
-                executable, _desktop_args, desktop_env = _parse_desktop_exec(exec_value)
+                executable, _desktop_args, desktop_env = _desktop_command(exec_value)
                 release_repo = installed[app_id].get("repo", "")
                 repo_parts = release_repo.split("/", 1)
                 if (
@@ -2034,6 +2093,7 @@ def sync_desktop_entries(
                     data_home=data_home,
                     runtime_env=runtime_environment(component, data_home),
                     desktop_env=desktop_env,
+                    require_sync=component_requires_sync_repo(component),
                 )
                 desktop_output = desktop_dir / f"commonui-{app_id}-{template.name}"
                 # KDE's launcher authorization check requires a desktop file outside

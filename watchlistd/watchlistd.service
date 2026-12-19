@@ -3,6 +3,8 @@ Description=MyMedia watchlist daemon
 After=network.target
 
 [Service]
+ExecStartPre=%h/.local/bin/dotfiles-sync-gate --app watchlistd
+TimeoutStartSec=150
 ExecStart=%h/.local/bin/watchlistd
 Restart=on-failure
 RestartSec=3

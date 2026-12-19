@@ -114,6 +114,15 @@ Places listed in `~/.config/mymedia/marked_folders.json` also get the purple MPV
 make uninstall
 ```
 
+## Shared checkout readiness
+
+Share records under `rclone-links/` live in the shared `dotfiles-sync` checkout.
+The supported MyToolbox/service/desktop launch paths gate startup on a successful
+`dotfiles-sync` sync (`docs/dotfiles-sync-readiness.md`). This Dolphin host
+plugin is loaded by Dolphin and is not itself gated by those launch wrappers;
+the document records that direct-plugin gap and the proposed shared app-side
+readiness hook.
+
 ## Host app responsibilities
 
 This plugin is a generic companion to omnitray-rclone-plugin. The consuming host app is responsible for:

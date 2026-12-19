@@ -97,6 +97,13 @@ define install_binary
 	$(if $(strip $(4)),$(4);)
 endef
 
+# install_sync_gate
+# Install the shared startup readiness gate helper used by app wrappers, units,
+# and development launchers into the per-user bin directory.
+define install_sync_gate
+	$(call install_binary,$(APP_ROOT)/scripts/dotfiles_sync_gate.py,$(HOME)/.local/bin/dotfiles-sync-gate)
+endef
+
 # install_symlink <checkout-file> <runtime-path>
 #
 # Symlink a tracked file (desktop entry, icon, unit, app data) into a runtime

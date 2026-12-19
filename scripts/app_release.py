@@ -51,6 +51,7 @@ SERVICE_COMPONENTS = {
     "watchers": "watchers.service",
     "mytoolbox": "mytoolbox.service",
 }
+GATE_HELPER_NAME = "dotfiles-sync-gate"
 
 
 def _fsync_dir(path: Path) -> None:
@@ -833,6 +834,12 @@ def _install_app_locked(
         )
         if build_info_path is not None:
             targets.append(build_info_path)
+        gate_source: Path | None = None
+        if APP_BUILD.component_requires_sync_repo(component):
+            gate_source = APPS_ROOT / "scripts" / "dotfiles_sync_gate.py"
+            if gate_source.is_symlink() or not gate_source.is_file():
+                raise ValueError(f"dotfiles-sync gate helper is missing: {gate_source}")
+            targets.append(install_dir / GATE_HELPER_NAME)
         targets.append(install_state_path(data_dir))
         unique_targets = list(dict.fromkeys(targets))
         for target in unique_targets:
@@ -876,6 +883,12 @@ def _install_app_locked(
                 print(f"{component_id}: plasmoid bundle {message} under {target_dir}")
             if build_info_path is not None and os.path.lexists(build_info_path):
                 build_info_path.unlink()
+            if gate_source is not None:
+                target = install_dir / GATE_HELPER_NAME
+                if install_file(gate_source, target, base_dir=install_dir):
+                    print(f"{component_id}: installed {target}")
+                else:
+                    print(f"{component_id}: {target.name} unchanged")
             record_installed_components([component_id], manifest, cpu, repo, data_dir)
         except BaseException as error:
             rollback_errors: list[str] = []

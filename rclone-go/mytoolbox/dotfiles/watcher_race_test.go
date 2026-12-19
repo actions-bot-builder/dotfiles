@@ -137,6 +137,21 @@ func TestPerformSyncRearmsDebounceAfterEditDuringSync(t *testing.T) {
 // it pushes after our fetch and before our push, so the push is rejected. The
 // sync must fetch again, rebase and push instead of retrying the same rejection
 // (which cannot succeed) and raising a desktop notification.
+func TestSyncRequiredReportsSuccessAndFailure(t *testing.T) {
+	fixture := newSyncFixture(t, map[string]string{"notes.txt": "shared\n"})
+	fixture.write(t, fixture.repoPath, "notes.txt", "local edit\n")
+
+	w := NewWatcher(fixture.repoPath)
+	require.NoError(t, w.SyncRequired(context.Background()))
+	require.Empty(t, strings.TrimSpace(fixture.git(fixture.repoPath, "status", "--porcelain=v2")))
+	require.Empty(t, strings.TrimSpace(fixture.git(fixture.repoPath, "log", "@{u}..HEAD", "--oneline")))
+
+	fixture.write(t, fixture.repoPath, "notes.txt", "<<<<<<< HEAD\nlocal\n=======\nupstream\n>>>>>>> origin/main\n")
+	err := w.SyncRequired(context.Background())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "merge conflict")
+}
+
 func TestDoSyncRecoversFromConcurrentPush(t *testing.T) {
 	fixture := newSyncFixture(t, map[string]string{"notes.txt": "shared\n"})
 	fixture.write(t, fixture.repoPath, "notes.txt", "local edit\n")

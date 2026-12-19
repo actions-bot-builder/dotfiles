@@ -122,23 +122,20 @@ func main() {
 		slog.Error("Failed to export dolphin roots", "error", err)
 	}
 
-	// Wait for dotfiles-sync to be up to date with remote before starting
-	// the rclone watcher. The dotfiles watcher is already running at this point
-	// (created by the dotfiles plugin), so we can use its watcher to check.
+	dotfilesPlugin := dotfiles.NewDotfilesPlugin(cfg)
+	// A failed or timed-out dotfiles-sync update must never fall through to
+	// normal startup: all apps share this checkout across machines.
 	if cfg.DotfilesWatcher.Enabled && cfg.DotfilesWatcher.RepoPath != "" {
-		dotfilesPlugin := dotfiles.NewDotfilesPlugin(cfg)
-		dfWatcher := dotfilesPlugin.GetWatcher()
-
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-
-		slog.Info("Waiting for dotfiles-sync to be up to date with remote before starting rclone watcher...")
-		upToDate := dfWatcher.WaitForRemoteSync(ctx, 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		slog.Info("Synchronizing dotfiles-sync before starting MyToolbox...")
+		syncErr := dotfilesPlugin.GetWatcher().SyncRequired(ctx)
 		cancel()
-		if upToDate {
-			slog.Info("dotfiles-sync is up to date with remote")
-		} else {
-			slog.Warn("dotfiles-sync did not become up to date within timeout; proceeding anyway")
+		if syncErr != nil {
+			slog.Error("Required dotfiles-sync synchronization failed; refusing to start", "error", syncErr)
+			omnitray.SendNotificationCustom(appDisplayName, fmt.Sprintf("dotfiles-sync synchronization failed: %v\nFix the sync and restart MyToolbox.", syncErr), 2, 0)
+			os.Exit(1)
 		}
+		slog.Info("dotfiles-sync synchronization completed successfully")
 	}
 
 	slog.Info("MyToolbox starting")
@@ -178,7 +175,6 @@ func main() {
 		// NVMe/SSD churn. Falls back to os.TempDir() on non-Linux.
 		WidgetStatusPath(rcloneconfig.DefaultShmPath("mytoolbox-status.json"))
 
-	dotfilesPlugin := dotfiles.NewDotfilesPlugin(cfg)
 	dotfilesPlugin.GetWatcher().SetOnSyncSuccess(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

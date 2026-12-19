@@ -122,6 +122,30 @@ request bodies may still reject unknown fields strictly):
      quarantine).
   4. Preservation of invalid/malformed JSON on write.
 
+## Startup readiness for `dotfiles-sync` consumers
+
+`dotfiles-sync` is one live shared application-data checkout across machines;
+do not copy it into per-machine data directories or change its storage/migration
+policy to work around a launch path. Any app or tool that reads or writes that
+checkout must wait for a successful canonical sync before normal work, and
+failed/timeout/auth/network/conflict/lock syncs must never silently fall through.
+
+Use `scripts/dotfiles_sync_gate.py` (installed as `dotfiles-sync-gate`), which
+owns the host-local coordination marker/coalescing under XDG state and takes
+the established `<repo>/.git/dotfiles-sync.lock` writer lock. Reuse its canonical
+fetch/commit/rebase/push protocol; never add a competing raw `git pull`, reset,
+clean, stash-drop, or competing readiness marker. Launch orchestration must not
+require MyToolbox to be running before the gate can sync.
+
+When adding a new `DOTFILES_SYNC_REPO` consumer, a new launch path (desktop
+template, installer wrapper, systemd unit, Makefile `run`/`install` target, or
+release installer path), update the gate/live inventory and add synthetic tests
+for sync-before-exec, failure blocking/retry, coalescing/lock contention, and
+marker preservation/rejection. Keep the full contract, first-run requirements,
+failure UX, and the explicit direct-binary gap documented in
+`docs/dotfiles-sync-readiness.md`; do not claim direct invocations are protected
+unless the app entrypoint itself implements the shared readiness hook.
+
 ## Shared Qt UI
 
 Qt apps use the shared `QProxyStyle` in `libs/common-qt/src/ui/style/`. Put

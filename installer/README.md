@@ -30,7 +30,21 @@ values from `.env`. Generated wrappers pass configured values for
 `DOTFILES_PRIVATE_REPO`, `DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR` to
 installed apps. Empty installer fields leave values from the desktop session
 intact. The private
-repo and sync repo must be different. `.env` is parsed as data, not shell code,
+repo and sync repo must be different.
+
+`dotfiles-sync` is the same live shared data checkout on every machine; the
+installer never copies it into per-machine app data. Generated launchers for
+sync consumers (`mymedia`, `watchlistd`, `watchers`, `mytoolbox`) run
+`dotfiles_sync_gate.py` before exec'ing the app and fail closed on timeout,
+network/authentication errors, conflicts, or lock failures. The helper uses
+the existing `.git/dotfiles-sync.lock` protocol, coalesces concurrent launches,
+and writes its host-local marker/log under
+`${XDG_STATE_HOME:-~/.local/state}/commonui-apps-launcher/`. Configure an
+existing absolute Git checkout with an upstream branch and non-interactive
+credentials before launching these apps; the error reports the repository path
+and a `dotfiles-sync-gate` retry command. Unrelated apps are not gated. See
+`docs/dotfiles-sync-readiness.md` for the complete contract, launch-path
+inventory, and the documented direct-binary gap. `.env` is parsed as data, not shell code,
 and only variable names and nonempty/empty status are used in the UI. A
 symlinked `.env` is ignored.
 
@@ -49,7 +63,9 @@ shows releases as unverified and keeps install/update actions disabled.
 
 Saving paths also writes user-only (`0600`) systemd drop-ins for
 `watchlistd.service`, `watchers.service`, and `mytoolbox.service` with only the
-private and sync roots. The installer reloads the user manager and restarts a
+private and sync roots. Those units run `dotfiles-sync-gate --app <id>` as an
+`ExecStartPre` before starting the service; update/reinstall the gated app so
+`~/.local/bin/dotfiles-sync-gate` is installed. The installer reloads the user manager and restarts a
 service only when it is already active, using background processes so the UI
 stays responsive. An isolated `--data-home` run does not write or restart the
 real user services. Empty path values are omitted from drop-ins so earlier
@@ -76,8 +92,10 @@ Each generated desktop entry is namespaced `commonui-<app>-<desktop>.desktop`
 under `${XDG_DATA_HOME:-~/.local/share}/applications`. Its wrapper launches
 the release binary from `~/.local/bin`, supplies manifest runtime assets, and
 loads configured repository roots from the installer's data directory without
-changing the app's `XDG_DATA_HOME`. Namespacing lets the
-public release entry coexist with any existing development entry.
+changing the app's `XDG_DATA_HOME`. Sync consumers also run the installed
+`dotfiles-sync-gate` helper before the binary; a missing helper or failed sync
+blocks startup with error, repository path, and retry details. Namespacing lets
+the public release entry coexist with any existing development entry.
 
 ## Tests
 

@@ -2980,6 +2980,53 @@ def test_selected_cli_runs_builds_and_tests_in_plan_order(monkeypatch):
     ]
 
 
+def test_run_component_gates_dotfiles_sync_consumers(monkeypatch):
+    state = manifest(
+        {
+            **component("sync-app", release=True, install="binary"),
+            "env_requirements": [
+                {"name": "DOTFILES_SYNC_REPO", "source": "installer"}
+            ],
+        }
+    )
+    binary = Path("/tmp/stage/sync-app-native-sync-app")
+    calls = []
+
+    monkeypatch.setattr(
+        app_build,
+        "build_component",
+        lambda _identifier, _cpu, _manifest: [binary],
+    )
+    monkeypatch.setenv("DOTFILES_SYNC_REPO", "/tmp/synthetic-sync")
+
+    def fake_run(arguments, *, cwd, env, check):
+        calls.append((arguments, cwd, env, check))
+        return app_build.subprocess.CompletedProcess(arguments, 0)
+
+    monkeypatch.setattr(app_build.subprocess, "run", fake_run)
+
+    assert app_build.run_component("sync-app", "native", state, ["--flag"]) == 0
+    assert len(calls) == 2
+    gate_arguments, _gate_cwd, gate_env, gate_check = calls[0]
+    assert gate_arguments[0] == sys.executable
+    assert gate_arguments[1].endswith("scripts/dotfiles_sync_gate.py")
+    assert gate_arguments[2:] == ["--app", "sync-app"]
+    assert gate_env["DOTFILES_SYNC_REPO"] == "/tmp/synthetic-sync"
+    assert gate_check is False
+    assert calls[1][0] == [str(binary), "--flag"]
+
+    calls.clear()
+
+    def failing_gate(arguments, *, cwd, env, check):
+        calls.append((arguments, cwd, env, check))
+        return app_build.subprocess.CompletedProcess(arguments, 1)
+
+    monkeypatch.setattr(app_build.subprocess, "run", failing_gate)
+    assert app_build.run_component("sync-app", "native", state, []) == 1
+    assert len(calls) == 1
+    assert calls[0][0][1].endswith("scripts/dotfiles_sync_gate.py")
+
+
 def test_run_component_preserves_existing_runtime_environment(monkeypatch):
     state = manifest(
         {

@@ -27,6 +27,21 @@ else
 	changed=1
 fi
 
+GATE_SOURCE="$SCRIPT_DIR/../../scripts/dotfiles_sync_gate.py"
+GATE_DESTINATION="$INSTALL_DIR/dotfiles-sync-gate"
+if [ ! -f "$GATE_SOURCE" ]; then
+	printf 'dotfiles-sync gate helper is missing: %s\n' "$GATE_SOURCE" >&2
+	exit 1
+fi
+mkdir -p "$INSTALL_DIR"
+if [ ! -x "$GATE_DESTINATION" ] || ! cmp -s "$GATE_SOURCE" "$GATE_DESTINATION"; then
+	gate_temporary="$(mktemp "$INSTALL_DIR/.dotfiles-sync-gate.XXXXXX")"
+	trap 'rm -f "$temporary" "$gate_temporary"' EXIT
+	install -m755 "$GATE_SOURCE" "$gate_temporary"
+	mv -fT "$gate_temporary" "$GATE_DESTINATION"
+	printf 'Installed dotfiles-sync-gate to %s\n' "$GATE_DESTINATION"
+fi
+
 python3 "$SCRIPT_DIR/../../scripts/write_build_info.py" \
 	--app-id mytoolbox --install-dir "$INSTALL_DIR"
 

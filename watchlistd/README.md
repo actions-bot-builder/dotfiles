@@ -56,9 +56,20 @@ A copy of the `watchlistd` module alone does not build: `go.mod` has local
 repository checkout, where those modules are present.
 
 Install the binary and user service with `make -C watchlistd install`. The
-target installs `watchlistd.service` and reconciles the user service. The build
-regenerates the Go OpenAPI bindings when their inputs change or the generated
-file is missing.
+target installs `watchlistd.service`, the shared `dotfiles-sync-gate` helper,
+and reconciles the user service. The build regenerates the Go OpenAPI bindings
+when their inputs change or the generated file is missing.
+
+`watchlistd` reads shared configuration/state from the same `dotfiles-sync`
+checkout used on the user's other machines. The installed service runs
+`dotfiles-sync-gate --app watchlistd` as `ExecStartPre`, and release launchers
+use the same gate. It fails closed with the repository path and retry command
+when the checkout is missing, unconfigured, locked, in conflict, or fails a
+network/authentication sync; it never starts against stale data after a
+timeout. Configure `DOTFILES_SYNC_REPO` (installer path or service drop-in) to
+an existing absolute Git worktree with an upstream branch and non-interactive
+credentials. Directly invoking the binary bypasses the service gate unless the
+app-side hook described in `docs/dotfiles-sync-readiness.md` is implemented.
 
 `make install` writes local build provenance beside the installed binary so
 the CommonUI installer can distinguish it from a published release. The marker

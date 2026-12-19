@@ -41,7 +41,7 @@ app: $(GEN_CLIENT_H) $(GEN_JSON_FIELDS_H)
 	$(call superbuild_build,$(SUPERBUILD_APP_TARGET))
 
 run: all
-	$(APP)
+	python3 $(APP_ROOT)/scripts/dotfiles_sync_gate.py --app mymedia -- $(APP)
 
 test-cpp:
 	$(MAKE) test
@@ -89,6 +89,7 @@ tidy: all
 	@clang-tidy -p $(SUPERBUILD_DIR) $$(git ls-files 'src/**/*.cpp' ':!:src/gen/**')
 
 install: app install-mpv-script
+	$(call install_sync_gate)
 	$(call install_binary,$(APP),$(HOME)/.local/bin/mymedia,mymedia)
 	$(call install_symlink,mymedia.desktop,$(HOME)/.local/share/applications/mymedia.desktop)
 	$(call install_symlink,watchlist-viewer.desktop,$(HOME)/.local/share/applications/watchlist-viewer.desktop)

@@ -139,6 +139,9 @@ def test_make_install_release_installs_dependency_and_runtime_assets_without_too
 
     assert (installed_bin / "watchlistd").read_bytes() == b"binary:watchlistd"
     assert (installed_bin / "mymedia").read_bytes() == b"binary:mymedia"
+    gate_helper = installed_bin / "dotfiles-sync-gate"
+    assert gate_helper.read_bytes() == (APPS_ROOT / "scripts/dotfiles_sync_gate.py").read_bytes()
+    assert stat.S_IMODE(gate_helper.stat().st_mode) == 0o755
     assert not dev_marker.exists()
     assert stat.S_IMODE((installed_bin / "watchlistd").stat().st_mode) == 0o755
     assert stat.S_IMODE((installed_bin / "mymedia").stat().st_mode) == 0o755

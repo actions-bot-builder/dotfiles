@@ -508,6 +508,23 @@ def _index(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {component["id"]: component for component in manifest["components"]}
 
 
+SYNC_DEPENDENT_COMPONENT_IDS = frozenset({"watchlistd"})
+
+
+def component_requires_sync_repo(component: dict[str, Any]) -> bool:
+    """Return whether a component launch depends on the shared dotfiles-sync repo."""
+    if component.get("id") in SYNC_DEPENDENT_COMPONENT_IDS:
+        return True
+    requirements = component.get("env_requirements", [])
+    if not isinstance(requirements, list):
+        return False
+    return any(
+        isinstance(requirement, dict)
+        and requirement.get("name") == "DOTFILES_SYNC_REPO"
+        for requirement in requirements
+    )
+
+
 def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str, Any]:
     """Select version-changed components and all their reverse dependents."""
     validate_manifest(head)
@@ -1518,6 +1535,22 @@ def run_component(
                 env[env_name] = str(runtime_directory)
             else:
                 env[env_name] = str(staged_asset)
+        if component_requires_sync_repo(component):
+            gate = SCRIPT_ROOT / "dotfiles_sync_gate.py"
+            if gate.is_symlink() or not gate.is_file():
+                print(
+                    f"dotfiles-sync gate helper is missing: {gate}",
+                    file=sys.stderr,
+                )
+                return 1
+            gate_result = subprocess.run(
+                [sys.executable, str(gate), "--app", identifier],
+                cwd=app_cwd or Path.cwd(),
+                env=env,
+                check=False,
+            )
+            if gate_result.returncode != 0:
+                return gate_result.returncode if gate_result.returncode > 0 else 1
         return subprocess.run(
             arguments, cwd=app_cwd or Path.cwd(), env=env, check=False
         ).returncode

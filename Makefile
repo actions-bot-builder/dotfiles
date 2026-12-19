@@ -230,6 +230,7 @@ test-python-contracts:
 		tests/python/test_app_release_install_api.py \
 		tests/python/test_app_release_plan.py \
 		tests/python/test_api_sanity_checks.py \
+		tests/python/test_dotfiles_sync_gate.py \
 		tests/python/test_license_notices_go.py \
 		tests/python/test_license_notices_node.py \
 		tests/python/test_license_notices_rust.py \

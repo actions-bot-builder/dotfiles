@@ -5,7 +5,7 @@
 .github/workflows/common-qt-image.yml	68
 .github/workflows/release.yml	907
 .gitignore	38	Build outputs are kept beside the app tree so a standalone clone needs no private root ignore file.
-AGENTS.md	148	Contributor guidance
+AGENTS.md	172	Contributor guidance
 CMakeLists.txt	53	CMake configuration
 CMakePresets.json	207
 LICENSES/Apache-2.0.txt	201
@@ -14,9 +14,9 @@ LICENSES/GPL-3.0-only.txt	232
 LICENSES/GPL-3.0-or-later.txt	232
 LICENSES/README.md	20	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
-Makefile	250	Make configuration
-README.md	264	Apps
-TODO.md	383	Common UI and app build review
+Makefile	251	Make configuration
+README.md	275	Apps
+TODO.md	546	Common UI and app build review
 audio-editor/CMakeLists.txt	128	CMake configuration
 audio-editor/Makefile	46	Make configuration
 audio-editor/audioeditor-mue.xml	9
@@ -123,6 +123,7 @@ collectaudit.sh	215	defines: is_binary, emit_file
 commonui-sdk/README.md	102	CommonUI SDK for Arch Linux
 docs/build-dependencies.md	96	Build and runtime dependencies
 docs/common-qt-qml-parity-matrix.md	219	CommonQt → CommonUi parity matrix
+docs/dotfiles-sync-readiness.md	138	`dotfiles-sync` startup readiness
 everything-search-gui/CMakeLists.txt	172	CMake configuration
 everything-search-gui/Makefile	61	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 everything-search-gui/everything-search.desktop	10
@@ -248,17 +249,18 @@ gitgui/tests/gitquery_test.cpp	724	Tests Git query parsing, matching, history se
 gitgui/tests/snapshot_test.cpp	483	Covers Git snapshot lifecycle, restore behavior, and dialog interactions.
 include/dotfiles/safe_cxx_compat.hpp	7
 installer/.gitignore	4
-installer/README.md	183	CommonUI Apps Installer
+installer/README.md	201	CommonUI Apps Installer
 installer/commonui_installer/__init__.py	1	CommonUI app release installer and launcher.
 installer/commonui_installer/assets/commonui-installer.svg	6
 installer/commonui_installer/installer_logging.py	103	Append-only installer diagnostics shared by the GUI and its process output.
-installer/commonui_installer/launch_app.py	154	Small stdlib-only launcher copied beside generated desktop wrappers.
+installer/commonui_installer/launch_app.py	199	Small stdlib-only launcher copied beside generated desktop wrappers.
 installer/commonui_installer/main.py	2633	PySide6 installer and launcher for published app binaries.
-installer/commonui_installer/model.py	2213	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
+installer/commonui_installer/model.py	2273	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
 installer/commonui_installer/self_update.py	667	Build and install an updated copy of the packaged installer.
 installer/tests/test_model.py	2186	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+70 more)
 installer/tests/test_packaging.py	96	defines: InstallerPackagingTests, test_sdk_is_optional_so_older_installers_can_self_update, test_pkgver_changes_when_the_packaging_recipe_changes …
 installer/tests/test_self_update.py	314	defines: SelfUpdateTests, test_missing_build_tools_are_bootstrapped_through_polkit, runner, test_missing_build_tools_explain_unrecoverable_bootstrap …
+installer/tests/test_sync_gate_integration.py	207	defines: SyncGateInstallerTests, test_component_dependency_detection_uses_manifest_and_watchlist_fallback …
 installer/tests/test_window_status.py	1743	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+54 more)
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
@@ -1335,7 +1337,7 @@ make/common-qt.mk	41	The library and its suites build in the shared superbuild t
 make/ctest-selection.mk	74	Selective CTest targets shared by every native app Makefile. Include after make/superbuild.mk (it supplies SUPERBUILD_*, ctest_run and the case listing); the …
 make/musicplayer.mk	53	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 make/native-cpp-apps.mk	18	C++ applications that participate in the shared CMake superbuild. Keep this inventory with the app build support so an apps-only checkout can use it without …
-make/ram-build.mk	464	RAM-backed build configuration for dotfiles native apps. Builds land in memory instead of hammering the SSD with intermediate compiler artifacts. The tree …
+make/ram-build.mk	471	RAM-backed build configuration for dotfiles native apps. Builds land in memory instead of hammering the SSD with intermediate compiler artifacts. The tree …
 make/refresh-desktop-database.sh	46
 make/superbuild.mk	261	One CMake tree for every CMake-based native app in this repository. Each app Makefile used to run its own `cmake -B <app>/build -S .`. Because every app calls …
 musicplayer/.editorconfig	25
@@ -1523,7 +1525,7 @@ musicplayer/tests/track_view_test.cpp	922
 musicplayer/tests/wave_seek_bar_test.cpp	206
 musicplayer/tests/xspf_m3u_test.cpp	235
 mymedia/CMakeLists.txt	261	CMake configuration
-mymedia/Makefile	120	Use the shared superbuild so common-qt is compiled once for all apps.
+mymedia/Makefile	121	Use the shared superbuild so common-qt is compiled once for all apps.
 mymedia/bookmark-viewer.desktop	12
 mymedia/debug-spin-capture.sh	70	defines: sample
 mymedia/docs/bookmark-integration.md	175	MyMedia Chrome bookmark integration
@@ -2077,7 +2079,7 @@ rclone-go/docs/ARCHITECTURE.md	32	Architecture
 rclone-go/docs/PLUGIN_GUIDE.md	29	Plugin Guide
 rclone-go/dolphin-omnitray-rclone-plugin/CMakeLists.txt	165	CMake configuration
 rclone-go/dolphin-omnitray-rclone-plugin/Makefile	135	Make configuration
-rclone-go/dolphin-omnitray-rclone-plugin/README.md	190	dolphin-omnitray-rclone-plugin
+rclone-go/dolphin-omnitray-rclone-plugin/README.md	199	dolphin-omnitray-rclone-plugin
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-conflict.svg	8
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-excluded.svg	6
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-media.svg	6
@@ -2142,8 +2144,8 @@ rclone-go/mytoolbox/dotfiles/plugin.go	344	types: DotfilesPlugin, dotfilesPlugin
 rclone-go/mytoolbox/dotfiles/plugin_test.go	248	funcs: TestDotfilesPluginRunFlushesBeforeReturning, TestDotfilesPluginPersistentPausedIcon, TestDotfilesPluginPausedIconPreservesErrorPrecedence …
 rclone-go/mytoolbox/dotfiles/procgroup_other.go	16	funcs: configureChildProcess
 rclone-go/mytoolbox/dotfiles/procgroup_unix.go	21	funcs: configureChildProcess
-rclone-go/mytoolbox/dotfiles/watcher.go	826	types: DotfilesStatus, Watcher, watcherState
-rclone-go/mytoolbox/dotfiles/watcher_race_test.go	399	types: syncFixture
+rclone-go/mytoolbox/dotfiles/watcher.go	835	types: DotfilesStatus, Watcher, watcherState
+rclone-go/mytoolbox/dotfiles/watcher_race_test.go	414	types: syncFixture
 rclone-go/mytoolbox/dotfiles/watcher_test.go	1173	funcs: TestOutputClassification, TestWatcherPausedState, TestWatcherStartsAndStopsWhilePersistentlyPaused …
 rclone-go/mytoolbox/dotfiles/watchlist_lock_linux.go	18	funcs: lockWatchlistFiles
 rclone-go/mytoolbox/dotfiles/watchlist_lock_linux_test.go	49	funcs: TestWatchlistLockCoversRootAndEventJournal
@@ -2151,18 +2153,18 @@ rclone-go/mytoolbox/dotfiles/watchlist_lock_other.go	7	funcs: lockWatchlistFiles
 rclone-go/mytoolbox/go.mod	332
 rclone-go/mytoolbox/go.sum	1314
 rclone-go/mytoolbox/history_cli.go	85	funcs: runHistoryCommand
-rclone-go/mytoolbox/install.sh	36
+rclone-go/mytoolbox/install.sh	51
 rclone-go/mytoolbox/l4d2/doc.go	2	Package l4d2 implements the L4D2 server scraper plugin.
 rclone-go/mytoolbox/l4d2/maps.go	200	funcs: MapDisplayName, IsCustomMap, IsMappedMap, compareMapNames, isDigit
 rclone-go/mytoolbox/l4d2/maps_test.go	141	funcs: TestMapDisplayNameKnownMaps, TestMapDisplayNameNormalizesCaseAndPreservesUnknown, TestIsMappedMapSeparatesRegularCampaignsFromCustomMaps …
 rclone-go/mytoolbox/l4d2/plugin.go	196	types: L4D2Plugin, l4d2PluginState, L4D2Action
 rclone-go/mytoolbox/l4d2/plugin_test.go	252	funcs: menuRoot, serverURLs, TestL4D2PluginRunPropagatesStateUpdateAndNotifies, TestWidgetDataIncludesCompleteLastCheckTimestamp …
-rclone-go/mytoolbox/l4d2/scraper.go	440	Package l4d2 implements the L4D2 server scraper plugin.
+rclone-go/mytoolbox/l4d2/scraper.go	439	Package l4d2 implements the L4D2 server scraper plugin.
 rclone-go/mytoolbox/l4d2/scraper_test.go	431	funcs: TestCleanHTML, TestIsCustomMap, TestScraperEmitStatusStoresLatestState, newTestScraper, closeTestServers (+13 more)
 rclone-go/mytoolbox/lansync/doc.go	4	Package lansync coordinates rclone bisync locks between machines on the same LAN over UDP broadcasts, so two hosts never run bisync against one remote at the …
 rclone-go/mytoolbox/lansync/manager.go	366	types: Action, BroadcastMsg, intentInfo, remoteLockState, Manager
 rclone-go/mytoolbox/lansync/manager_test.go	279	funcs: TestHandleMsgUpdatesState, TestCheckLockResolvesConflict, TestCompetingHoldersConvergeAfterPartition, TestHeartbeatLoopMaintainsLease …
-rclone-go/mytoolbox/main.go	290	MyToolbox — system tray app for rclone bisync, dotfiles, and Twitch notifications.
+rclone-go/mytoolbox/main.go	286	MyToolbox — system tray app for rclone bisync, dotfiles, and Twitch notifications.
 rclone-go/mytoolbox/main_test.go	196	funcs: TestWakeTriggersOnceAfterSuspend, TestHistoryRestoreCommand, TestParseGlobalCLIArgsPreservesHistoryOptionValues
 rclone-go/mytoolbox/mediaserver/browse.go	158	types: BrowseEntry, BrowseResponse
 rclone-go/mytoolbox/mediaserver/cache_lru_test.go	55	funcs: TestProbeCacheEvictsOnlyTheLeastRecentlyUsedEntry, TestProbeCacheHitRefreshesItsStamp, TestFrameCacheEvictsOneFrameInsteadOfClearing
@@ -2182,7 +2184,7 @@ rclone-go/mytoolbox/mediaserver/throttle_unix.go	22	funcs: pauseProcess, resumeP
 rclone-go/mytoolbox/mediaserver/transcode.go	757	types: AudioTrack, SubtitleTrack, ProbeResult, ffprobeOutput, transcodeRequest (+2 more)
 rclone-go/mytoolbox/mediaserver/ui.html	1407
 rclone-go/mytoolbox/mediaserver/watchlist.go	581	types: RecentWatchItem, RecentWatchResponse, watchlistClient, showWatchMeta
-rclone-go/mytoolbox/mytoolbox.service	22
+rclone-go/mytoolbox/mytoolbox.service	24
 rclone-go/mytoolbox/notifications/doc.go	2	Package notifications fetches one-time critical startup notifications from a GitHub Gist.
 rclone-go/mytoolbox/notifications/notifier.go	314	types: Notifier, gistAPIResponse, gistAPIFile
 rclone-go/mytoolbox/notifications/notifier_test.go	253	funcs: newTestConfig, TestDefaultStatePathUsesXDGDataHomeAndFallback, TestSyncAndNotifyFetchesGistDeduplicatesAndRetriesFailedDeliveries …
@@ -2367,9 +2369,9 @@ rclone-go/omnitray/tray_setup.go	243	types: sniTrayIconController
 rclone-go/omnitray/tray_setup_test.go	80	funcs: TestIsWatcherNameChangeOnlyAcceptsWatcherSignal, TestDefaultSNIRulesSeedIconAndStatus, TestDefaultSNIRulesExposeMenuAsObjectPath
 release-components.json	50
 scripts/app-update.sh	85	defines: finish
-scripts/app_build.py	1758	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
+scripts/app_build.py	1791	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
 scripts/app_layout.py	29	Resolve the repository root for scripts shipped inside the apps tree.
-scripts/app_release.py	1015	Download and atomically install versioned app binaries. This is the client-side install tool. To publish an update, edit the component sources and run ``make …
+scripts/app_release.py	1028	Download and atomically install versioned app binaries. This is the client-side install tool. To publish an update, edit the component sources and run ``make …
 scripts/app_release_status.py	121	Keep the CI test result and workflow link in a component release's notes.
 scripts/build-memory-budget.sh	168	defines: usage, die, require_positive_int, meminfo_mb, compute_budget_mb (+3 more)
 scripts/check-commonui-style.sh	136	defines: fail
@@ -2380,6 +2382,7 @@ scripts/clean-ram.sh	82	defines: log, die
 scripts/collect_snapshot_artifacts.py	76	Collect complete snapshot failure directories for a CI artifact upload.
 scripts/contract-revision.sh	141	defines: fail, hash_stdin
 scripts/cxx-compile-guard.sh	127
+scripts/dotfiles_sync_gate.py	1459	Startup readiness gate for the shared dotfiles-sync checkout. Every data-consuming app launch calls this helper before entering normal operation. It serializes …
 scripts/gen-cmake-sources.py	337	Generate the source inventories of the native C++ apps. Most apps' CMakeLists.txt include a generated `cmake/sources.cmake` next to the app instead of spelling …
 scripts/gen-common-qt-docs.py	16	Compatibility entry point for the CommonQt API documentation generator.
 scripts/gen-cpp-json-fields.py	319	Generate the JSON field tables that map the daemon's wire schemas onto the app's hand-written domain structs. `openapi.yaml` already names every wire field …
@@ -2608,12 +2611,13 @@ tests/cmake/test_version_stamp_prefix.cmake	11	CMake configuration
 tests/python/conftest.py	27	Isolation defaults for the apps-only Python test suite.
 tests/python/test_api_sanity_checks.py	41	defines: test_omdb_sanity_uses_the_environment_key_and_redacts_request_errors, fail_with_request_url
 tests/python/test_app_layout.py	32	defines: test_flattened_checkout_named_apps_stays_inside_checkout, test_nested_apps_tree_uses_private_checkout_marker
-tests/python/test_app_release_install_api.py	1462	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
-tests/python/test_app_release_plan.py	3036	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
+tests/python/test_app_release_install_api.py	1465	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
+tests/python/test_app_release_plan.py	3083	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
 tests/python/test_app_release_status.py	407	defines: test_release_notes_include_a_machine_readable_test_result_and_link, test_updating_the_result_replaces_old_status_without_growing_notes …
 tests/python/test_apps_plasma_metadata.py	59	defines: tracked_metadata_files, test_plasma_metadata_is_valid_and_declared_entrypoints_exist
 tests/python/test_build_info.py	72	defines: test_development_install_writes_private_provenance_sidecar, test_release_channel_requires_clean_main_build_and_removes_dev_marker …
 tests/python/test_commonui_sdk_check.py	63	defines: FakeEngine, __init__, importPathList, _write_modules, test_sdk_probe_reports_all_earlier_shadowing_modules (+1 more)
+tests/python/test_dotfiles_sync_gate.py	715	defines: base_env, run_git, init_repo, update_remote, marker_path (+19 more)
 tests/python/test_gen_cpp_json_fields.py	271	defines: write_spec, widget_spec, test_member_names_are_the_camel_case_form, test_renders_a_field_per_property, test_renames_and_skips_are_applied (+13 more)
 tests/python/test_gen_repo_map.py	39	defines: test_render_escapes_quotes_in_tsv_fields, test_render_does_not_add_a_trailing_tab_for_an_empty_purpose
 tests/python/test_license_notices_go.py	290	defines: package_record, test_generation_command_matches_packages_tags_and_readonly_mode …
@@ -2673,7 +2677,7 @@ userscripts/tests/watchers-music.test.mjs	139
 userscripts/tests/watchlist-api.test.mjs	67
 userscripts/watchers-status.user.js	262	==UserScript== @name Watchers Music Status @namespace https://github.com/actions-bot-builder/dotfiles @version 1.0.0 @description Shows the local Watchers …
 watchers/Cargo.toml	23
-watchers/Makefile	103	Make configuration
+watchers/Makefile	104	Make configuration
 watchers/chrome-media-extension/background.js	1323
 watchers/chrome-media-extension/content.js	637
 watchers/chrome-media-extension/content_main.js	96	Runs in the page's MAIN world to mirror navigator.mediaSession metadata and expose site-registered nexttrack/previoustrack handlers to the isolated script.
@@ -2763,11 +2767,11 @@ watchers/tests/spotify_discovery_test.cjs	126
 watchers/tests/spotify_install_test.cjs	116
 watchers/tests/spotify_libs_test.cjs	63
 watchers/tests/spotify_sync_test.cjs	763
-watchers/watchers.service	16
+watchers/watchers.service	18
 watchers/water-bottle.svg	9	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchlistd/.golangci.yml	106
-watchlistd/Makefile	167	Make configuration
-watchlistd/README.md	175	watchlistd
+watchlistd/Makefile	168	Make configuration
+watchlistd/README.md	186	watchlistd
 watchlistd/anilist/generate.go	3
 watchlistd/anilist/genqlient.yaml	12
 watchlistd/anilist/operations.graphql	175
@@ -3025,7 +3029,7 @@ watchlistd/tvmaze_sweep_test.go	558	funcs: TestCheckAllShowsOrdersCandidatesByLe
 watchlistd/validation.go	196	Validates requests against the generated OpenAPI document and writes the error bodies.
 watchlistd/validation_test.go	38	funcs: TestGeneratedRequestErrorsUseTorrentResponseForTorrentRoutes
 watchlistd/view_state_test.go	119	funcs: appendViewItem, TestViewStateReadsTheStoreWithoutCloning, TestListItemsMarksIgnoredIDsFromTheReadView, TestViewStateRemainsConsistentWhileAppending
-watchlistd/watchlistd.service	12
+watchlistd/watchlistd.service	14
 watchlistd/watchorder_airing.go	343	Picks the airing entry of a franchise and runs the refresh checks that use it.
 watchlistd/watchorder_airing_state.go	222	Persists a watch-order refresh: the merged timeline, the repaired item state, and the airing status written back to linked items.
 watchlistd/watchorder_airing_test.go	29	funcs: TestLatestAiringByFormatKeepsTheStoredRowOnADateTie

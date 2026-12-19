@@ -49,7 +49,14 @@ hidden paths.
 binary runtime dependencies, then launches the staged executable. Arguments can
 be passed with `ARGS='--help'`; the command preserves the caller's environment,
 working directory, and XDG config/data paths, so the app reads the same local
-configuration it would use after installation. You can also launch a staged
+configuration it would use after installation. Components that depend on the
+shared `dotfiles-sync` checkout (`mymedia`, `watchlistd`, `watchers`, and
+`mytoolbox`) run `scripts/dotfiles_sync_gate.py` before the executable; a failed
+or timed-out sync blocks launch with the repository path and retry command.
+`dotfiles-sync` is one live shared data set across the user's machines, not a
+per-machine copy. See `docs/dotfiles-sync-readiness.md` for the readiness
+contract, launch-path coverage, first-run requirements, and the documented
+direct-binary gap. You can also launch a staged
 binary directly, for example
 `.build/artifacts/native/mymedia/mymedia-native-mymedia`. `run` supports
 executable apps marked `install: binary`; plugins and userscript bundles need
@@ -169,7 +176,11 @@ On CachyOS/Arch, install its `commonui-installer` package with
 `make install-commonui-installer`. The installer checks published releases,
 tracks the selected CPU target, and writes per-user launchers. Its repository
 paths can be entered in the UI or passed through `DOTFILES_PRIVATE_REPO`,
-`DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR`. Its **Install/update apps and
+`DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR`. Launchers, services, and install
+targets for `dotfiles-sync` consumers run the shared startup readiness gate
+before app startup; configure the shared checkout before launching them and see
+`docs/dotfiles-sync-readiness.md` for failure/retry behavior and the direct
+launch gap. Its **Install/update apps and
 plasmoids** action installs or updates available app releases, then links the
 checkout's Plasma packages through `scripts/setup_symlinks.py` with the same
 guards as `make install-plasmoids`.

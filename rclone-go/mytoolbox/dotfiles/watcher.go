@@ -543,6 +543,15 @@ func (w *Watcher) performSync(ctx context.Context) {
 	}
 }
 
+// SyncRequired performs one canonical synchronization and reports its result.
+// Startup callers must not continue when this returns an error.
+func (w *Watcher) SyncRequired(ctx context.Context) error {
+	if err := w.doSync(ctx); err != nil {
+		return fmt.Errorf("dotfiles-sync synchronization failed: %w", err)
+	}
+	return nil
+}
+
 func (w *Watcher) doSync(ctx context.Context) error {
 	unlockRepo, err := w.lockRepo(ctx)
 	if err != nil {

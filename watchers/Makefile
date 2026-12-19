@@ -53,6 +53,7 @@ build-userscripts:
 # Installing the daemon runs the suite first: a binary that fails its tests
 # must not replace the one systemd is running.
 install: test build
+	$(call install_sync_gate)
 	$(call install_binary,$(RELEASE_DIR)/$(BIN),$(INSTALL_DIR)/$(BIN),,$(call mark_user_unit_changed,$(BIN).service))
 	$(call install_symlink,$(BIN).service,$(SERVICE_DIR)/$(BIN).service)
 	$(call install_symlink,water-bottle.svg,$(APP_DATA_DIR)/watchers/water-bottle.svg)

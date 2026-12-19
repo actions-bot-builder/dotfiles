@@ -4,7 +4,7 @@ Type=Application
 Name=MPV Browser
 GenericName=Media Player & History Browser
 Comment=Fast MPV history search and media folder navigator
-Exec=mymedia --tab=mpv
+Exec=dotfiles-sync-gate --app mymedia -- mymedia --tab=mpv
 Terminal=false
 Categories=Utility;AudioVideo;Player;
 Keywords=mpv;history;video;media;player;browse;

@@ -6,6 +6,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStartPre=/bin/sleep 5
+ExecStartPre=%h/.local/bin/dotfiles-sync-gate --app mytoolbox
+TimeoutStartSec=150
 ExecStart=%h/.local/bin/mytoolbox
 Restart=on-failure
 RestartSec=10

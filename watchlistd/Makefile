@@ -43,6 +43,7 @@ build:
 		-o "$(BINARY)" ./cmd/watchlistd
 
 install: build
+	$(call install_sync_gate)
 	$(call install_binary,$(BINARY),$(INSTALLDIR)/watchlistd,,$(call mark_user_unit_changed,$(UNIT)))
 	$(call install_symlink,$(UNIT),$(UNIT_DEST))
 	$(call reconcile_user_unit,$(UNIT))

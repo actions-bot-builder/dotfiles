@@ -87,10 +87,10 @@ fmt-check:
 	fi
 
 run: build
-	./$(BIN_NAME)
+	python3 ../../scripts/dotfiles_sync_gate.py --app mytoolbox -- ./$(BIN_NAME)
 
 dev: build
-	SLOG_LEVEL=debug ./$(BIN_NAME) --debug
+	SLOG_LEVEL=debug python3 ../../scripts/dotfiles_sync_gate.py --app mytoolbox -- ./$(BIN_NAME) --debug
 
 clean:
 	go clean ./...
