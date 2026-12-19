@@ -123,11 +123,9 @@ The PKGBUILD fetches the public `actions-bot-builder/dotfiles` main branch,
 installs the Python release manager and desktop templates, and derives its
 package version from the checked out commit. It also stores that full commit
 revision and the PKGBUILD for the installer's self-update. The Make target
-copies the PKGBUILD to `$XDG_CACHE_HOME/commonui-installer` (or `~/.cache`),
-then runs makepkg with `-C` to clear the cached source worktree before
-packaging. This keeps makepkg's generated files and version update out of the
-repository, and the templates and matching SVG are copied from a refreshed
-source checkout.
+uses the same installer and SDK build path as self-update. It resolves the
+current public commit and builds in `$XDG_CACHE_HOME/commonui-installer`
+(or `~/.cache/commonui-installer`), keeping generated files out of the repository.
 Commit and push local source changes before using this remote-source package
 build. The installer regenerates the per-user desktop entries and copies their
 matching SVG icons on startup and after a successful install. The manager reads
@@ -135,10 +133,14 @@ the latest component versions and verifies that each selected CPU release has
 its required assets before enabling Install or Update.
 
 When this packaged GUI starts, it checks the canonical public `main` revision.
-If the package is behind, it builds the checked commit in the user's cache,
-asks for authorization through Polkit to install the package with pacman, then
-restarts the GUI. The existing window stays open if the check or update fails.
-This needs `makepkg`, `git`, `pkexec`, and `pacman`; `--skip-release-check`
+If the package is behind or its native QML modules are missing, it builds the
+checked commit in the user's cache. The updater builds and installs the SDK
+first if its version or QML files need repair. It uses Polkit to authorize
+pacman, then restarts the GUI. The existing window stays open if the check or
+update fails. To bootstrap from an older installer whose updater cannot install
+the SDK, run `make install-commonui-installer` once.
+This supports Arch based x86-64 systems with `base-devel`, `makepkg`, `git`,
+`pkexec`, and `pacman`. The `--skip-release-check` option
 skips both the release check and the installer update check. Running from a
 development checkout does not trigger a package update.
 
@@ -163,8 +165,8 @@ guarded `scripts/setup_symlinks.py` API as `make install-plasmoids` and replaces
 existing symlinks for managed widget IDs while refusing to overwrite regular
 files or directories. Widget package contents are fingerprinted, so replacing
 files behind an unchanged system package symlink is reported as an update and
-restarts Plasma Shell. Install `commonui-sdk` first: these widgets also use its
+restarts Plasma Shell. These widgets use the SDK's
 `Watchers.Native` service plugin and lightweight `CommonUi.ThemeBridge` plugin,
 which are not part of an app's plasmoid bundle. `make install-commonui-installer`
-installs the host-built `commonui-sdk` package first. To install or update only
-the SDK, run `make install-commonui-sdk`.
+installs the host-built `commonui-sdk` package first, including on a fresh
+system. To install or repair only the SDK, run `make install-commonui-sdk`.

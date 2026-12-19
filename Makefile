@@ -72,20 +72,13 @@ install-commonui-sdk:
 	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
 	@set -eu; \
 	cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"; \
-	srcdir="$$cache_dir/src"; \
-	pkgdir="$$cache_dir/pkg"; \
-	mkdir -p "$$srcdir" "$$pkgdir"; \
-	cd commonui-sdk; \
-	makepkg -Csi --needed --srcdir "$$srcdir" --pkgdir "$$pkgdir"
-
-install-commonui-installer: install-commonui-sdk
-	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
-	@set -eu; \
-	cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-installer"; \
 	mkdir -p "$$cache_dir"; \
-	install -m644 installer/PKGBUILD "$$cache_dir/PKGBUILD"; \
+	install -m644 commonui-sdk/PKGBUILD "$$cache_dir/PKGBUILD"; \
 	cd "$$cache_dir"; \
-	makepkg -Csi --needed
+	PKGDEST="$$cache_dir" makepkg -Cfsi
+
+install-commonui-installer:
+	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.self_update --latest
 
 list:
 	@$(PYTHON) $(APP_TOOL) list

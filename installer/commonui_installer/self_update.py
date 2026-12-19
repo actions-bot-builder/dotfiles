@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -21,6 +22,26 @@ INSTALLED_PKGBUILD = Path("/usr/share/commonui-installer/PKGBUILD")
 REVISION_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 RESTART_PROGRAM = "/usr/bin/commonui-installer"
 INSTALLER_GIT_URL = f"https://github.com/{INSTALLER_REPO}.git"
+SDK_QML_ROOT = Path("/usr/lib/qt6/qml")
+SDK_QML_FILES = (
+    "CommonUi/qmldir",
+    "CommonUi/Theme.qml",
+    "CommonUi/ThemeBridge/qmldir",
+    "CommonUi/ThemeBridge/libcommonui_theme_bridge.so",
+    "CommonUi/Helpers/qmldir",
+    "CommonUi/Helpers/libcommonui_helpers.so",
+    "Watchers/Native/qmldir",
+    "Watchers/Native/libwatchersnativeplugin.so",
+)
+
+
+def sdk_runtime_present(qml_root: Path | None = None) -> bool:
+    root = SDK_QML_ROOT if qml_root is None else qml_root
+    try:
+        return all((root / name).is_file() and (root / name).stat().st_size
+                   for name in SDK_QML_FILES)
+    except OSError:
+        return False
 
 
 def revision_api_url() -> str:
@@ -184,6 +205,103 @@ def _target_pkgbuild(
     return recipe.stdout
 
 
+def _ensure_sdk(
+    sdk_recipe: bytes,
+    update_dir: Path,
+    *,
+    makepkg_command: list[str],
+    git: str,
+    pacman: str,
+    pkexec: str,
+    runner: Callable[..., Any],
+    environment: dict[str, str],
+    log: Any,
+) -> bool:
+    version = re.search(rb"(?m)^pkgver=(0\.0\.[0-9]+)$", sdk_recipe)
+    if version is None:
+        raise RuntimeError("the target SDK recipe has no supported version")
+    requirement = "commonui-sdk>=" + version[1].decode("ascii")
+    installed = runner([pacman, "-T", requirement], capture_output=True, check=False)
+    if installed.returncode == 0 and sdk_runtime_present():
+        return False
+    if installed.returncode not in (0, 127):
+        raise RuntimeError("pacman could not check the CommonUI SDK dependency")
+
+    # When a newer SDK needs repair, keep that version rather than downgrading
+    # a package shared by other applications.
+    current = runner([pacman, "-Q", "commonui-sdk"], capture_output=True, text=True, check=False)
+    if installed.returncode == 0 and current.returncode == 0:
+        fields = current.stdout.split()
+        current_version = fields[1].split("-", 1)[0] if len(fields) == 2 else ""
+        if current_version != version[1].decode("ascii"):
+            if not re.fullmatch(r"0\.0\.[0-9]+", current_version):
+                raise RuntimeError(f"cannot identify a published recipe for SDK {current_version}")
+            checkout = update_dir / "recipe-source"
+            tag = f"refs/tags/commonui-sdk-v{current_version}"
+            fetched = runner(
+                [git, "-C", str(checkout), "fetch", "--depth=1", "origin", tag],
+                capture_output=True, check=False,
+            )
+            if fetched.returncode != 0:
+                raise RuntimeError(f"could not fetch the SDK {current_version} source tag")
+            recipe = runner(
+                [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/PKGBUILD"],
+                capture_output=True, check=False,
+            )
+            expected_version = f"pkgver={current_version}".encode("ascii")
+            if recipe.returncode != 0 or expected_version not in recipe.stdout.splitlines():
+                raise RuntimeError(f"could not read the SDK {current_version} recipe")
+            sdk_recipe = recipe.stdout
+
+    sdk_dir = update_dir / "sdk"
+    sdk_dir.mkdir(mode=0o700, exist_ok=True)
+    recipe_path = sdk_dir / "PKGBUILD"
+    if sdk_dir.is_symlink() or recipe_path.is_symlink():
+        raise ValueError("the SDK build directory and recipe must not be symlinks")
+    recipe_path.write_bytes(sdk_recipe)
+    build = runner(
+        [*makepkg_command, "--syncdeps", "--cleanbuild", "--force", "--noconfirm"],
+        cwd=sdk_dir, env=environment, stdout=log, stderr=log, text=True, check=False,
+    )
+    if build.returncode != 0:
+        raise RuntimeError("makepkg could not build CommonUI SDK")
+    package = _built_package(
+        "commonui-sdk", makepkg_command, sdk_dir, environment, runner
+    )
+    install = runner(
+        [pkexec, pacman, "-U", "--noconfirm", str(package)],
+        cwd=sdk_dir, env=environment, stdout=log, stderr=log, text=True, check=False,
+    )
+    if install.returncode != 0:
+        raise RuntimeError("pacman could not install CommonUI SDK")
+    if not sdk_runtime_present():
+        raise RuntimeError("CommonUI SDK installed but its QML modules are still missing")
+    return True
+
+
+def _built_package(
+    name: str, makepkg_command: list[str], cwd: Path, environment: dict[str, str],
+    runner: Callable[..., Any],
+) -> Path:
+    result = runner(
+        [*makepkg_command, "--packagelist"], cwd=cwd, env=environment,
+        capture_output=True, text=True, check=False,
+    )
+    pattern = re.compile(rf"{re.escape(name)}-[0-9].*\.pkg\.tar\.[a-z0-9]+")
+    entries = [Path(line.strip()) for line in result.stdout.splitlines()
+               if pattern.fullmatch(Path(line.strip()).name)]
+    if result.returncode != 0 or len(entries) != 1:
+        raise RuntimeError(f"makepkg did not report exactly one {name} package")
+    try:
+        package = (cwd / entries[0]).resolve(strict=True)
+        package.relative_to(Path(environment["PKGDEST"]).resolve(strict=True))
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"makepkg returned an invalid {name} package path") from error
+    if not package.is_file() or not pattern.fullmatch(package.name):
+        raise RuntimeError(f"makepkg returned an invalid {name} package")
+    return package
+
+
 def build_and_install_update(
     revision: str,
     *,
@@ -242,9 +360,48 @@ def build_and_install_update(
     if log_path.is_symlink():
         raise ValueError(f"installer build log must not be a symlink: {log_path}")
 
+    makepkg_command = [makepkg]
+    dependency_options: list[str] = []
+    sdk_recipe = None
+    if pkgbuild_path is None:
+        checkout = update_dir / "recipe-source"
+        sdk = run(
+            [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/PKGBUILD"],
+            cwd=update_dir, capture_output=True, check=False,
+        )
+        if sdk.returncode != 0 or not sdk.stdout:
+            raise RuntimeError("the requested revision has no CommonUI SDK recipe")
+        sdk_recipe = sdk.stdout
+        config = update_dir / "makepkg.conf"
+        if config.is_symlink():
+            raise ValueError(f"makepkg config must not be a symlink: {config}")
+        config.write_text(
+            'source /etc/makepkg.conf\n'
+            'for config_file in /etc/makepkg.conf.d/*.conf; do\n'
+            '  if [[ -r "$config_file" ]]; then source "$config_file"; fi\n'
+            'done\n'
+            f'PACMAN_AUTH=({shlex.quote(pkexec)})\n'
+            f'PKGDEST={shlex.quote(str(package_dir))}\n',
+            encoding="utf-8",
+        )
+        makepkg_command += ["--config", str(config)]
+        dependency_options = ["--syncdeps"]
+
+    repaired_sdk = False
     with log_path.open("w", encoding="utf-8") as log:
+        if sdk_recipe is not None:
+            try:
+                repaired_sdk = _ensure_sdk(
+                    sdk_recipe, update_dir, makepkg_command=makepkg_command,
+                    git=git, pacman=pacman, pkexec=pkexec, runner=run,
+                    environment=environment, log=log,
+                )
+            except RuntimeError as error:
+                log.flush()
+                detail = _last_log_lines(log_path)
+                raise RuntimeError(f"{error}: {detail}" if detail else str(error)) from error
         build = run(
-            [makepkg, "--cleanbuild", "--force", "--noconfirm"],
+            [*makepkg_command, *dependency_options, "--cleanbuild", "--force", "--noconfirm"],
             cwd=update_dir,
             env=environment,
             stdout=log,
@@ -256,37 +413,9 @@ def build_and_install_update(
         detail = _last_log_lines(log_path)
         raise RuntimeError("makepkg could not build the installer update" + (f": {detail}" if detail else ""))
 
-    package_list = run(
-        [makepkg, "--packagelist"],
-        cwd=update_dir,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
+    package = _built_package(
+        "commonui-installer", makepkg_command, update_dir, environment, run
     )
-    if package_list.returncode != 0:
-        detail = _last_log_lines(log_path)
-        raise RuntimeError("makepkg could not find the installer package" + (f": {detail}" if detail else ""))
-    entries = [line.strip() for line in package_list.stdout.splitlines() if line.strip()]
-    entries = [
-        entry
-        for entry in entries
-        if Path(entry).name.startswith("commonui-installer-")
-        and Path(entry).name.removeprefix("commonui-installer-")[:1].isdigit()
-        and ".pkg.tar." in Path(entry).name
-    ]
-    if len(entries) != 1:
-        raise RuntimeError("makepkg did not report exactly one installer package")
-    package = Path(entries[0]).expanduser()
-    if not package.is_absolute():
-        package = update_dir / package
-    try:
-        package = package.resolve(strict=True)
-        package.relative_to(package_dir.resolve(strict=True))
-    except (OSError, ValueError) as error:
-        raise RuntimeError("makepkg returned an invalid installer package path") from error
-    if not package.name.startswith("commonui-installer-") or ".pkg.tar." not in package.name:
-        raise RuntimeError("makepkg returned a package with an unexpected name")
 
     with log_path.open("a", encoding="utf-8") as log:
         install = run(
@@ -304,6 +433,14 @@ def build_and_install_update(
             "pacman could not install the installer update"
             + (f": {detail}" if detail else "")
         )
+    if repaired_sdk and (systemctl := find_executable("systemctl")):
+        restart = run(
+            [systemctl, "--user", "try-restart", "plasma-plasmashell.service"],
+            capture_output=True, text=True, check=False,
+        )
+        if restart.returncode != 0:
+            print("CommonUI SDK was repaired. Reload Plasma Shell to reload its QML modules.",
+                  file=sys.stderr)
     for cached_revision in update_dir.parent.iterdir():
         if cached_revision == update_dir or cached_revision.is_symlink() or not cached_revision.is_dir():
             continue
@@ -315,6 +452,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--revision")
+    mode.add_argument("--latest", action="store_true", help="install the current public main revision")
     mode.add_argument("--restart-after-pid", type=int)
     parser.add_argument("--restart-start-time")
     parser.add_argument("--restart-arg", action="append", default=[])
@@ -332,8 +470,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.restart_start_time or args.restart_arg:
         parser.error("restart options require --restart-after-pid")
     try:
-        build_and_install_update(args.revision)
-    except (OSError, RuntimeError, ValueError) as error:
+        revision = args.revision
+        if args.latest:
+            result = subprocess.run(
+                ["git", "ls-remote", "--exit-code", INSTALLER_GIT_URL, "refs/heads/main"],
+                capture_output=True, text=True, check=True,
+            )
+            revision = result.stdout.partition("\t")[0]
+        build_and_install_update(revision)
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         print(f"commonui-installer update failed: {error}", file=sys.stderr)
         return 1
     print("commonui-installer update installed")

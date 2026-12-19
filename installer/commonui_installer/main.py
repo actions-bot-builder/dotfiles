@@ -1357,7 +1357,10 @@ class InstallerWindow(QMainWindow):
             )
         else:
             self._log("INFO", f"Latest installer revision: {revision}")
-            if revision != self_update.installed_revision(self.apps_root):
+            if (
+                revision != self_update.installed_revision(self.apps_root)
+                or not self_update.sdk_runtime_present()
+            ):
                 self._start_installer_update(revision)
             else:
                 self._set_installer_update_status("")
@@ -1380,7 +1383,7 @@ class InstallerWindow(QMainWindow):
         ):
             self.pending_installer_revision = revision
             self._set_installer_update_status(
-                "A newer installer revision is available. The current install or service operation will finish first."
+                "Installer maintenance will start after the current operation finishes."
             )
             return
         self.pending_installer_revision = None

@@ -362,13 +362,45 @@ def install_runtime_tree(
     allow_managed_common_ui_link: bool = False,
     base_dir: Path | None = None,
 ) -> bool:
+    destination = Path(destination)
+    _check_no_symlink_parents(destination / ".runtime-tree", base_dir)
+    if destination.is_symlink():
+        raise ValueError(f"runtime bundle destination must not be a symlink: {destination}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = destination.parent / f".{destination.name}.runtime-tree.lock"
+    if lock_path.is_symlink():
+        raise ValueError(f"runtime bundle lock must not be a symlink: {lock_path}")
+    lock_fd = os.open(
+        lock_path,
+        os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        return _install_runtime_tree_entries(
+            entries,
+            destination,
+            allow_managed_common_ui_link=allow_managed_common_ui_link,
+            base_dir=base_dir,
+        )
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
+
+
+def _install_runtime_tree_entries(
+    entries: list[tuple[Path, bytes]],
+    destination: Path,
+    *,
+    allow_managed_common_ui_link: bool = False,
+    base_dir: Path | None = None,
+) -> bool:
     """Replace an app-owned runtime tree atomically, removing obsolete files.
 
     Plasmoid setup adds one relative ``plasmoids/common-ui`` link into the
     release bundle. That managed link is safe to retain while comparing or
     replacing a bundle; all other symlinks remain rejected.
     """
-    destination = Path(destination)
     _check_no_symlink_parents(destination / ".runtime-tree", base_dir)
     if destination.is_symlink():
         raise ValueError(f"runtime bundle destination must not be a symlink: {destination}")
@@ -507,7 +539,12 @@ def _install_runtime_tree(
             shutil.rmtree(staging, ignore_errors=True)
         if backup_container is not None:
             if backup is not None and os.path.lexists(backup) and not os.path.lexists(destination):
-                os.replace(backup, destination)
+                try:
+                    os.replace(backup, destination)
+                except OSError:
+                    # Preserve the old tree in its backup container if another
+                    # writer recreated the destination during rollback.
+                    pass
             if backup is None or not os.path.lexists(backup):
                 shutil.rmtree(backup_container, ignore_errors=True)
 
@@ -606,6 +643,32 @@ def download_app(
     component = require_release_target(identifier, cpu, manifest)
     destination = download_release(component, cpu, manifest, repo, downloads_root)
     print(f"Downloaded {release_tag(component, manifest)} ({cpu}) to {destination}")
+
+
+def _include_installer_common_ui(
+    entries: list[tuple[Path, bytes]],
+) -> list[tuple[Path, bytes]]:
+    """Fill CommonUi into legacy widget bundles using this installer payload."""
+    module_relative = Path("libs/common-qt-qml/CommonUi")
+    module_manifest = module_relative / "qmldir"
+    by_path = {Path(relative): contents for relative, contents in entries}
+    if module_manifest in by_path:
+        return entries
+
+    module_root = APPS_ROOT / module_relative
+    if module_root.is_symlink() or not module_root.is_dir():
+        raise ValueError("installer payload is missing the CommonUi QML module")
+    for path in sorted(module_root.rglob("*")):
+        relative_inside = path.relative_to(module_root)
+        if "tests" in relative_inside.parts or "__pycache__" in relative_inside.parts:
+            continue
+        if path.is_symlink():
+            raise ValueError(f"installer CommonUi QML module contains a symlink: {path}")
+        if path.is_file():
+            by_path.setdefault(module_relative / relative_inside, path.read_bytes())
+    if module_manifest not in by_path:
+        raise ValueError("installer payload is missing the CommonUi QML module manifest")
+    return list(by_path.items())
 
 
 def install_app(
@@ -732,6 +795,7 @@ def _install_app_locked(
                     f"release asset is missing or not a regular file: {candidate}"
                 )
             bundle_entries = APP_BUILD.read_runtime_archive(candidate)
+            bundle_entries = _include_installer_common_ui(bundle_entries)
         prepared.append((component, source_dir, asset_names, runtime_assets, bundle_entries))
 
     for component, source_dir, asset_names, runtime_assets, bundle_entries in prepared:

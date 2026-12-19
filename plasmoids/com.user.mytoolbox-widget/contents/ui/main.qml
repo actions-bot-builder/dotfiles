@@ -531,9 +531,9 @@ PlasmoidItem {
                             }
 
                             Text {
-                                Layout.minimumWidth: UI.Theme.space48 + UI.Theme.space48
-                                Layout.preferredWidth: UI.Theme.space48 + UI.Theme.space48
-                                Layout.maximumWidth: UI.Theme.space48 + UI.Theme.space48
+                                Layout.minimumWidth: UI.Theme.space48 * 3
+                                Layout.preferredWidth: UI.Theme.space48 * 3
+                                Layout.maximumWidth: UI.Theme.space48 * 3
                                 text: "Map"
                                 textFormat: Text.PlainText
                                 color: UI.Theme.muted
@@ -574,9 +574,9 @@ PlasmoidItem {
                                 }
 
                                 Text {
-                                    Layout.minimumWidth: UI.Theme.space48 + UI.Theme.space48
-                                    Layout.preferredWidth: UI.Theme.space48 + UI.Theme.space48
-                                    Layout.maximumWidth: UI.Theme.space48 + UI.Theme.space48
+                                    Layout.minimumWidth: UI.Theme.space48 * 3
+                                    Layout.preferredWidth: UI.Theme.space48 * 3
+                                    Layout.maximumWidth: UI.Theme.space48 * 3
                                     text: modelData.map
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight

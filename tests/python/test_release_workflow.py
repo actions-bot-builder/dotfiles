@@ -431,11 +431,7 @@ def test_installer_package_build_uses_cache_and_refreshes_its_vcs_checkout():
     makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("install-commonui-installer:", 1)[1].split("\n\n", 1)[0]
 
-    assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-installer"' in target
-    assert 'install -m644 installer/PKGBUILD "$$cache_dir/PKGBUILD"' in target
-    assert 'cd "$$cache_dir"' in target
-    assert "makepkg -Csi --needed" in target
-    assert "install-commonui-installer: install-commonui-sdk" in makefile
+    assert "PYTHONPATH=installer $(PYTHON) -m commonui_installer.self_update --latest" in target
 
 
 def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins():
@@ -446,10 +442,8 @@ def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins()
 
     assert "commonui-sdk>=0.0.4" in pkgbuild
     assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"' in sdk_target
-    assert 'srcdir="$$cache_dir/src"' in sdk_target
-    assert 'pkgdir="$$cache_dir/pkg"' in sdk_target
-    assert 'makepkg -Csi --needed --srcdir "$$srcdir" --pkgdir "$$pkgdir"' in sdk_target
-    assert "cd commonui-sdk" in sdk_target
+    assert 'install -m644 commonui-sdk/PKGBUILD "$$cache_dir/PKGBUILD"' in sdk_target
+    assert 'PKGDEST="$$cache_dir" makepkg -Cfsi' in sdk_target
     assert "--target watchersnativeplugin commonui_theme_bridge commonui_helpers" in sdk_pkgbuild
 
 

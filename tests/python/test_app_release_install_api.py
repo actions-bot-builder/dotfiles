@@ -333,6 +333,53 @@ def test_install_release_rejects_missing_plasmoid_bundle_asset(tmp_path, monkeyp
     assert not app_release.install_state_path(data_dir).exists()
 
 
+def test_install_release_fills_commonui_for_legacy_plasmoid_bundle(
+    tmp_path, monkeypatch
+):
+    manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
+    cpu = "intel13"
+    install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="musicplayer")
+    component = app_release.APP_BUILD._index(manifest)["musicplayer"]
+    bundle_asset = (
+        Path(os.environ["GH_RELEASE_ASSETS"])
+        / app_release.release_tag(component, manifest)
+        / app_release.APP_BUILD.plasmoid_bundle_asset_name("musicplayer", cpu)
+    )
+    legacy_asset = bundle_asset.with_suffix(".legacy.zip")
+    with zipfile.ZipFile(bundle_asset) as source, zipfile.ZipFile(
+        legacy_asset, "w", compression=zipfile.ZIP_DEFLATED
+    ) as legacy:
+        for info in source.infolist():
+            if not info.filename.startswith("libs/common-qt-qml/CommonUi/"):
+                legacy.writestr(info, source.read(info.filename))
+    os.replace(legacy_asset, bundle_asset)
+
+    install_dir = tmp_path / "install"
+    data_dir = tmp_path / "data"
+    app_release.install_app(
+        "musicplayer",
+        cpu,
+        manifest,
+        "actions-bot-builder/dotfiles",
+        tmp_path / "downloads",
+        install_dir,
+        data_dir,
+    )
+
+    module = (
+        data_dir
+        / "commonui-apps-launcher/plasmoid-sources/musicplayer"
+        / "libs/common-qt-qml/CommonUi"
+    )
+    assert (module / "qmldir").is_file()
+    assert (module / "Theme.qml").is_file()
+    assert (
+        data_dir
+        / "commonui-apps-launcher/plasmoid-sources/musicplayer"
+        / "plasmoids/common-ui"
+    ).is_symlink()
+
+
 def test_install_release_rejects_asset_digest_mismatch_and_keeps_old_files(
     tmp_path, monkeypatch
 ):
@@ -924,6 +971,47 @@ def test_install_runtime_tree_restores_previous_tree_when_directory_fsync_fails(
     assert not [
         path.name for path in destination.parent.iterdir() if path.name.startswith(".bundle-")
     ]
+
+
+def test_install_runtime_tree_serializes_concurrent_replacements(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    import time
+
+    destination = tmp_path / "runtime"
+    real_install = app_release._install_runtime_tree_entries
+    guard = threading.Lock()
+    active = 0
+    peak_active = 0
+
+    def observed_install(entries, target, **kwargs):
+        nonlocal active, peak_active
+        with guard:
+            active += 1
+            peak_active = max(peak_active, active)
+        try:
+            time.sleep(0.05)
+            return real_install(entries, target, **kwargs)
+        finally:
+            with guard:
+                active -= 1
+
+    monkeypatch.setattr(app_release, "_install_runtime_tree_entries", observed_install)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(
+                app_release.install_runtime_tree,
+                [(Path(f"{name}.txt"), name.encode())],
+                destination,
+            )
+            for name in ("first", "second")
+        ]
+        results = [future.result() for future in futures]
+
+    assert results == [True, True]
+    assert peak_active == 1
+    assert len(list(destination.iterdir())) == 1
+    assert next(destination.iterdir()).read_text() in {"first", "second"}
 
 
 @pytest.mark.parametrize(

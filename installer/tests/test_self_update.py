@@ -28,6 +28,18 @@ class SelfUpdateTests(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 self_update.decode_revision_response(payload)
 
+    def test_fresh_install_resolves_public_main_and_uses_the_same_updater(self) -> None:
+        with patch.object(
+            self_update.subprocess, "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout=f"{REVISION}\trefs/heads/main\n"),
+        ) as git, patch.object(self_update, "build_and_install_update") as install:
+            self.assertEqual(self_update.main(["--latest"]), 0)
+        git.assert_called_once_with(
+            ["git", "ls-remote", "--exit-code", self_update.INSTALLER_GIT_URL, "refs/heads/main"],
+            capture_output=True, text=True, check=True,
+        )
+        install.assert_called_once_with(REVISION)
+
     def test_build_and_install_uses_checked_revision_and_polkit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -90,6 +102,66 @@ class SelfUpdateTests(unittest.TestCase):
                     which=lambda _name: "/usr/bin/tool",
                     effective_uid=1000,
                 )
+
+    def test_self_update_bootstraps_sdk_before_building_installer(self) -> None:
+        for scenario in ("missing-package", "missing-plugin", "healthy"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                qml_root = root / "qml"
+                steps: list[str] = []
+
+                def install_qml_files() -> None:
+                    for relative in self_update.SDK_QML_FILES:
+                        module = qml_root / relative
+                        module.parent.mkdir(parents=True, exist_ok=True)
+                        module.write_bytes(b"fixture")
+
+                if scenario == "healthy":
+                    install_qml_files()
+
+                def runner(command: list[str], **kwargs: Any) -> Any:
+                    program = Path(command[0]).name
+                    if program == "git":
+                        recipe = command[-1]
+                        if recipe == "FETCH_HEAD:commonui-sdk/PKGBUILD":
+                            return subprocess.CompletedProcess(command, 0, stdout=b"pkgver=0.0.4\n")
+                        return subprocess.CompletedProcess(command, 0, stdout=b"pkgname=commonui-installer\n")
+                    if program == "pacman":
+                        if "-T" in command:
+                            status = 127 if scenario == "missing-package" else 0
+                            return subprocess.CompletedProcess(command, status)
+                        return subprocess.CompletedProcess(command, 0, stdout="commonui-sdk 0.0.4-1\n")
+                    if program == "makepkg":
+                        name = "commonui-sdk" if kwargs["cwd"].name == "sdk" else "commonui-installer"
+                        if "--packagelist" in command:
+                            package = Path(kwargs["env"]["PKGDEST"]) / f"{name}-0.0.4-1-x86_64.pkg.tar.zst"
+                            package.write_bytes(b"fixture")
+                            return subprocess.CompletedProcess(command, 0, stdout=f"{package}\n")
+                        self.assertIn("--syncdeps", command)
+                        steps.append(f"build {name}")
+                    if program == "pkexec":
+                        name = "commonui-sdk" if Path(command[-1]).name.startswith("commonui-sdk-") else "commonui-installer"
+                        steps.append(f"install {name}")
+                        if name == "commonui-sdk":
+                            install_qml_files()
+                    if program == "systemctl":
+                        steps.append("restart Plasma")
+                    return subprocess.CompletedProcess(command, 0)
+
+                with patch.object(self_update, "SDK_QML_ROOT", qml_root):
+                    package = self_update.build_and_install_update(
+                        REVISION, cache_home=root, runner=runner,
+                        which=lambda name: f"/usr/bin/{name}", effective_uid=1000,
+                    )
+
+                self.assertTrue(package.is_file())
+                if scenario == "healthy":
+                    self.assertEqual(steps, ["build commonui-installer", "install commonui-installer"])
+                else:
+                    self.assertEqual(steps, [
+                        "build commonui-sdk", "install commonui-sdk",
+                        "build commonui-installer", "install commonui-installer", "restart Plasma",
+                    ])
 
     def test_wait_for_process_exit_tracks_the_original_process_identity(self) -> None:
         with patch.object(

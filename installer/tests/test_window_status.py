@@ -186,7 +186,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 with patch(
                     "commonui_installer.main.self_update.installed_revision",
                     return_value=installed_revision,
-                ), patch.object(window, "_start_installer_update") as start_update:
+                ), patch(
+                    "commonui_installer.main.self_update.sdk_runtime_present",
+                    return_value=True,
+                ) as sdk_present, patch.object(window, "_start_installer_update") as start_update:
                     window._installer_revision_finished(Reply(latest_revision))  # noqa: SLF001
                     start_update.assert_called_once_with(latest_revision)
 
@@ -194,6 +197,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     window._installer_revision_finished(Reply(installed_revision))  # noqa: SLF001
                     start_update.assert_not_called()
                     self.assertEqual(window.installer_update_status, "")
+
+                    sdk_present.return_value = False
+                    window._installer_revision_finished(Reply(installed_revision))
+                    start_update.assert_called_once_with(installed_revision)
             finally:
                 window.close()
 
@@ -983,9 +990,21 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             try:
                 row = 0
                 asset = {"name": "sample-app-intel13-sample-app", "state": "uploaded"}
+                native_asset = {
+                    "name": "sample-app-native-sample-app",
+                    "state": "uploaded",
+                }
                 releases = [
-                    {"tag_name": "sample-app-v0.0.2", "draft": False, "assets": [asset]},
-                    {"tag_name": "sample-app-v0.0.3", "draft": False, "assets": [asset]},
+                    {
+                        "tag_name": "sample-app-v0.0.2",
+                        "draft": False,
+                        "assets": [asset, native_asset],
+                    },
+                    {
+                        "tag_name": "sample-app-v0.0.3",
+                        "draft": False,
+                        "assets": [asset, native_asset],
+                    },
                 ]
                 window.release_verified = True
                 window.release_assets_verified = True
@@ -1080,12 +1099,18 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     {
                         "tag_name": "audio-editor-v0.0.3",
                         "draft": False,
-                        "assets": [{"name": "audio-editor-intel13-audioeditor"}],
+                        "assets": [
+                            {"name": "audio-editor-intel13-audioeditor"},
+                            {"name": "audio-editor-native-audioeditor"},
+                        ],
                     },
                     {
                         "tag_name": "osd-overlay-v0.0.3",
                         "draft": False,
-                        "assets": [{"name": "osd-overlay-intel13-osd-overlay"}],
+                        "assets": [
+                            {"name": "osd-overlay-intel13-osd-overlay"},
+                            {"name": "osd-overlay-native-osd-overlay"},
+                        ],
                     },
                 ]
                 window.release_verified = True
