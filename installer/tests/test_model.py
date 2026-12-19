@@ -979,6 +979,55 @@ class ReleaseModelTests(unittest.TestCase):
         outdated = dict(installed, version="v0.0.1")
         self.assertEqual(model.app_status(component, outdated, "intel11", model.DEFAULT_REPO), "Update available")
 
+    def test_pending_release_message_distinguishes_declared_and_published_versions(self) -> None:
+        component = {"id": "sample-app", "version": "v0.0.9"}
+        message = model.pending_release_message(component, "v0.0.7", "intel13")
+        self.assertIn("v0.0.9 is declared", message)
+        self.assertIn("latest complete published release", message)
+        self.assertIn("v0.0.7", message)
+        self.assertIsNone(
+            model.pending_release_message(component, "v0.0.9", "intel13")
+        )
+        self.assertIsNone(
+            model.pending_release_message(component, "v0.0.10", "intel13")
+        )
+        unavailable = model.pending_release_message(component, None, "intel13")
+        self.assertIn("no complete published release", unavailable)
+        building = model.pending_release_message(
+            component, "v0.0.7", "intel13", build_in_progress=True
+        )
+        self.assertIn("Release build in progress", building)
+        self.assertIn("v0.0.7", building)
+
+    def test_active_release_run_and_job_decoders_match_main_push_and_version(self) -> None:
+        runs = {
+            "workflow_runs": [
+                {"id": 123, "event": "push", "head_branch": "main", "status": "in_progress"},
+                {"id": 456, "event": "workflow_dispatch", "head_branch": "main", "status": "in_progress"},
+                {"id": 789, "event": "push", "head_branch": "main", "status": "completed"},
+                {"id": 321, "event": "push", "head_branch": "feature", "status": "queued"},
+            ]
+        }
+        self.assertEqual(
+            model.decode_active_release_run_ids(json.dumps(runs).encode()),
+            [123],
+        )
+        jobs = {
+            "jobs": [
+                {"name": "Build mytoolbox@9 (intel13)", "status": "in_progress"},
+                {"name": "Publish mytoolbox@v0.0.9", "status": "in_progress"},
+                {"name": "Publish musicplayer@v0.0.8", "status": "in_progress"},
+                {"name": "Test musicplayer@9 (cpp-apps)", "status": "completed"},
+            ]
+        }
+        self.assertEqual(
+            model.decode_active_release_job_versions(
+                json.dumps(jobs).encode(),
+                {"mytoolbox": "v0.0.9", "musicplayer": "v0.0.9"},
+            ),
+            {"mytoolbox": "v0.0.9"},
+        )
+
     def test_release_backend_uses_public_cli_contract_and_fake_runner(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

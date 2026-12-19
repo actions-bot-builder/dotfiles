@@ -70,6 +70,7 @@ option(COMMON_QT_BUILD_TESTS "Build common-qt unit tests" OFF)
 option(COMMON_QT_BUILD_STYLE_PLUGIN "Build the qcommonuistyle Qt style plugin" ON)
 option(COMMON_QT_BUILD_GALLERY "Build the commonui style gallery" OFF)
 option(COMMON_QT_BUILD_PYTHON_BINDINGS "Build the commonui_widgets PySide6 extension" OFF)
+option(COMMON_QT_BUILD_QML_PLUGINS "Build the CommonUi QML runtime plugins in this CMake tree" OFF)
 option(COMMON_QT_BUILD_API_DOCS "Regenerate API.md from headers in this checkout" OFF)
 option(COMMON_QT_BUILD_FUZZERS "Build Clang libFuzzer targets for public input parsers" OFF)
 option(COMMON_QT_BUILD_SNAPSHOT_TESTS
@@ -791,4 +792,12 @@ endif()
 
 if(COMMON_QT_BUILD_PYTHON_BINDINGS)
     add_subdirectory(bindings)
+endif()
+
+# The SDK package builds the Qt Widgets bindings and CommonUi QML plugins
+# together. The QML project can reuse these CommonQt targets instead of
+# configuring and compiling the same libraries in a second CMake tree.
+if(COMMON_QT_BUILD_QML_PLUGINS)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../common-qt-qml/native"
+        "${CMAKE_CURRENT_BINARY_DIR}/common-qt-qml-native")
 endif()

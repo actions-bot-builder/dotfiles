@@ -222,7 +222,12 @@ def test_commonui_sdk_package_is_versioned_without_a_binary_release():
     pkgbuild = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text()
     assert f"pkgver={sdk['version'].removeprefix('v')}" in pkgbuild
     assert 'pkgver="$(<VERSION)"' not in pkgbuild
-    assert "tag=${pkgname}-v${pkgver}" in pkgbuild
+    assert 'local sdk_tag="${pkgname}-v${pkgver}"' in pkgbuild
+    assert 'git -C "${source_root}" ls-remote --exit-code origin "refs/tags/${sdk_tag}"' in pkgbuild
+    assert (
+        '[[ "${source_version}" == "${pkgver}" && '
+        '"${source_pkgver}" == "${pkgver}" ]]'
+    ) in pkgbuild
 
 
 def test_planner_rejects_a_stale_versioned_source_package():

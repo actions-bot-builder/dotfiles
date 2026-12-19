@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import io
+import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +17,22 @@ REVISION = "a" * 40
 
 
 class SelfUpdateTests(unittest.TestCase):
+    def test_build_output_is_streamed_to_terminal_and_log(self) -> None:
+        output = io.StringIO()
+        log = io.StringIO()
+        with patch("sys.stdout", output):
+            result = self_update._run_logged(
+                [sys.executable, "-c", "print('[1/1] compile fixture')"],
+                cwd=Path.cwd(),
+                env=os.environ.copy(),
+                log=log,
+                runner=subprocess.run,
+            )
+
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("[1/1] compile fixture", output.getvalue())
+        self.assertEqual(log.getvalue(), output.getvalue())
+
     def test_revision_response_requires_a_full_commit_hash(self) -> None:
         self.assertEqual(
             self_update.decode_revision_response((f'{{"sha":"{REVISION}"}}').encode()),

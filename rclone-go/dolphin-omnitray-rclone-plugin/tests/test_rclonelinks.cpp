@@ -305,8 +305,10 @@ private Q_SLOTS:
 
     const QList<QAction *> actions = actionsFor({fileA, fileB, ignored});
     QCOMPARE(actions.size(), 2);
-    QCOMPARE(actions.at(0)->text(), QStringLiteral("Ignore selected"));
-    QCOMPARE(actions.at(1)->text(), QStringLiteral("Unignore selected"));
+    QCOMPARE(actions.at(0)->text(),
+             QStringLiteral("Ignore selected for example"));
+    QCOMPARE(actions.at(1)->text(),
+             QStringLiteral("Unignore selected for example"));
     qDeleteAll(actions);
   }
 
@@ -332,7 +334,8 @@ private Q_SLOTS:
 
     const QList<QAction *> actions = actionsFor({folder});
     QCOMPARE(actions.size(), 1);
-    QCOMPARE(actions.first()->text(), QStringLiteral("Ignore selected"));
+    QCOMPARE(actions.first()->text(),
+             QStringLiteral("Ignore selected for example"));
     QTimer::singleShot(0, [] {
       auto *dialog =
           qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
@@ -579,6 +582,150 @@ private Q_SLOTS:
 
     items.at(0)->trigger();
     QCOMPARE(QGuiApplication::clipboard()->text(), entry.url);
+  }
+
+  void realisticConfigShapeMatchesExistingLinkAndIgnoreActions() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString rootPath = dir.filePath(QStringLiteral("PcloudSync"));
+    const QString relativePath =
+        QStringLiteral("3d-print/baseplate-3x4.3mf");
+    const QString filePath = rootPath + QLatin1Char('/') + relativePath;
+    writeTextFile(filePath, "model");
+
+    const QString linksDir = dir.filePath(QStringLiteral("rclone-links"));
+    const QString configPath = dir.filePath(QStringLiteral("config.yaml"));
+    writeTextFile(
+        configPath,
+        "version: 1\n"
+        "\n"
+        "rclone_watcher:\n"
+        "  enabled: true\n"
+        "  min_sync_delay: 10s\n"
+        "  common_args:\n"
+        "    - \"--exclude\"\n"
+        "    - \"*.tmp\"\n"
+        "  remotes:\n"
+        "    - path: \"~/MegaSync\"\n"
+        "      remote: \"mega:sync/\"\n"
+        "      url: \"https://mega.nz/fm/abc\"\n"
+        "      hostnames:\n"
+        "        - \"host-a\"\n"
+        "      args:\n"
+        "        - \"--exclude\"\n"
+        "        - \"*.partial\"\n"
+        "    - path: \"~/PcloudSync\"\n"
+        "      remote: \"pcloud:sync/\"\n"
+        "      # comment between fields\n"
+        "      url: \"https://my.pcloud.com/#/filemanager?folder=123\"\n"
+        "      host_overrides:\n"
+        "        host-a:\n"
+        "          backup_dir_local: \"/tmp/backups\"\n"
+        "    - path: \"~/Dropbox/sync\"\n"
+        "      remote: \"dropbox:sync/\"\n"
+        "      args:\n"
+        "        - \"--exclude\"\n"
+        "        - \"*.bak\"\n"
+        "\n"
+        "twitch_notifier:\n"
+        "  enabled: true\n");
+
+    QJsonObject root = rootEntry(
+        rootPath, QStringLiteral("pcloud"), QStringLiteral("pcloud:sync/"),
+        QStringLiteral("pcloud"),
+        QStringLiteral("https://my.pcloud.com/#/filemanager?folder=123"),
+        false, false);
+    root.insert(QStringLiteral("config_index"), 1);
+    root.insert(QStringLiteral("config_local_path"),
+                QStringLiteral("~/PcloudSync"));
+    root.insert(QStringLiteral("config_remote_path"),
+                QStringLiteral("pcloud:sync/"));
+    writeRootsConfig(linksDir, QJsonArray{root}, configPath);
+
+    RcloneLinkEntry entry;
+    entry.remote = QStringLiteral("pcloud");
+    entry.remoteRoot = QStringLiteral("pcloud:sync/");
+    entry.remotePath = relativePath;
+    entry.target = QStringLiteral("pcloud:sync/") + relativePath;
+    entry.backend = QStringLiteral("pcloud");
+    entry.hostname = QStringLiteral("host-a");
+    entry.localPath = filePath;
+    entry.url = QStringLiteral("https://e.pcloud.link/publink/show?code=abc");
+    entry.createdAt = QStringLiteral("2026-12-03T11:43:18Z");
+    QVERIFY(RcloneLinks::writeEntry(linksDir, entry));
+
+    QList<QAction *> actions = actionsFor({filePath});
+    QCOMPARE(actions.size(), 2);
+    QCOMPARE(actions.at(0)->text(),
+             QStringLiteral("Ignore selected for pcloud"));
+    QAction *share = actions.at(1);
+    QCOMPARE(share->text(), QStringLiteral("Share pcloud link"));
+    QVERIFY(share->menu() != nullptr);
+    const QList<QAction *> menuItems = share->menu()->actions();
+    QCOMPARE(menuItems.size(), 2);
+    QCOMPARE(menuItems.at(0)->text(), QStringLiteral("Copy link"));
+    QCOMPARE(menuItems.at(1)->text(), QStringLiteral("Unlink in browser"));
+    menuItems.at(0)->trigger();
+    QCOMPARE(QGuiApplication::clipboard()->text(), entry.url);
+    qDeleteAll(actions);
+
+    QString error;
+    QVERIFY2(RcloneIgnore::apply(
+                 configPath,
+                 {{1,
+                   QStringLiteral("~/PcloudSync"),
+                   QStringLiteral("pcloud:sync/"),
+                   {relativePath}}},
+                 true, &error),
+             qPrintable(error));
+    QVERIFY(RcloneIgnore::hasRemoteExclude(
+        configPath, 1, QStringLiteral("~/PcloudSync"),
+        QStringLiteral("pcloud:sync/"), relativePath));
+    QVERIFY(!RcloneIgnore::hasRemoteExclude(
+        configPath, 0, QStringLiteral("~/MegaSync"),
+        QStringLiteral("mega:sync/"), relativePath));
+    QVERIFY(!RcloneIgnore::hasRemoteExclude(
+        configPath, 2, QStringLiteral("~/Dropbox/sync"),
+        QStringLiteral("dropbox:sync/"), relativePath));
+
+    QFile editedConfig(configPath);
+    QVERIFY(editedConfig.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString edited = QString::fromUtf8(editedConfig.readAll());
+    QVERIFY2(
+        edited.contains(QStringLiteral(
+            "backup_dir_local: \"/tmp/backups\"\n"
+            "      args:\n"
+            "        - \"--exclude\"\n"
+            "        - \"3d-print/baseplate-3x4.3mf\"\n"
+            "    - path: \"~/Dropbox/sync\"")),
+        qPrintable(edited));
+    QVERIFY(RcloneIgnore::hasRemoteExclude(
+        configPath, 2, QStringLiteral("~/Dropbox/sync"),
+        QStringLiteral("dropbox:sync/"), QStringLiteral("*.bak")));
+
+    actions = actionsFor({filePath});
+    QCOMPARE(actions.size(), 2);
+    QCOMPARE(actions.at(0)->text(),
+             QStringLiteral("Unignore selected for pcloud"));
+    QCOMPARE(actions.at(1)->text(), QStringLiteral("Share pcloud link"));
+    QVERIFY(actions.at(1)->menu() != nullptr);
+    qDeleteAll(actions);
+
+    QVERIFY2(RcloneIgnore::apply(
+                 configPath,
+                 {{1,
+                   QStringLiteral("~/PcloudSync"),
+                   QStringLiteral("pcloud:sync/"),
+                   {relativePath}}},
+                 false, &error),
+             qPrintable(error));
+    QVERIFY(!RcloneIgnore::hasRemoteExclude(
+        configPath, 1, QStringLiteral("~/PcloudSync"),
+        QStringLiteral("pcloud:sync/"), relativePath));
+    QVERIFY(RcloneIgnore::hasRemoteExclude(
+        configPath, 2, QStringLiteral("~/Dropbox/sync"),
+        QStringLiteral("dropbox:sync/"), QStringLiteral("*.bak")));
   }
 
   void existingLinkOffersUnlinkForSupportingBackends() {

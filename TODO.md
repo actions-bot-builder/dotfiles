@@ -101,6 +101,18 @@ status, evidence, and the remaining local and release follow-up.
   installer to update itself even when SDK package resolution would otherwise
   block the update; the new installer then repairs the SDK before changing
   SDK-backed widgets.
+- Self-update build stages and Ninja task counts now reach the invoking
+  terminal, installer log, and GUI status instead of staying hidden in the
+  cache log.
+- The installer adds an information icon on app rows when the release manifest
+  declares a version newer than the latest complete published assets. Its
+  tooltip reports the declared and installable versions, and says when a
+  version-matched App Releases build/test/publish job is active. The workflow
+  includes component/version labels in those job names so the installer does
+  not infer app status from an unrelated global run.
+- The SDK package configures CommonQt and its QML plugins in one CMake tree.
+  QML helpers reuse the existing CommonQt static archives rather than
+  compiling a second CommonQt dependency tree.
 - Added an opt-in experimental shared CommonQt build for local measurement;
   the supported root build forces it off by default. Added the isolated
   four-app benchmark helper and documented why shared linkage is not worth
@@ -118,7 +130,7 @@ status, evidence, and the remaining local and release follow-up.
 - [x] `make -C libs/common-qt-qml check-parity-matrix`: 172 headers current.
 - [x] `make generate-repo-map && make check-repo-map`: 3,093 files current.
 - [x] `cd libs/design-tokens && go test ./...`.
-- [x] `PYTHONPATH=installer python3 -m pytest -q installer/tests`: 90 tests and
+- [x] `PYTHONPATH=installer python3 -m pytest -q installer/tests`: 91 tests and
       69 subtests passed.
 - [x] Reproduced the reported installer CI failure. The row-status test mixed
       an installed `intel13` build with a runner-selected CPU; it now selects
@@ -157,22 +169,55 @@ status, evidence, and the remaining local and release follow-up.
 - [x] Fixed the reported self-update failure where `commonui-sdk-v0.0.5` had
       not yet been published when the installer attempted to build SDK 0.0.5.
       Installer self-update tests cover missing SDK, missing QML plugin,
-      already healthy SDK, and repair of a newer installed SDK. All 7
+      already healthy SDK, and repair of a newer installed SDK. All 8
       self-update tests pass; both installer packaging tests pass; both
       PKGBUILDs pass `bash -n`; and a real `makepkg --nobuild --nodeps` check
       confirmed a matching `main` source can be prepared when the SDK tag is
       absent. `make -n install-commonui-sdk` confirms the local target pins
       `HEAD`.
+- [x] Diagnosed the reported apparent hang: the process was compiling the
+      CommonQt SDK, and its cache log advanced through a 234-task build into a
+      second 213-task CommonQt build while compiler processes remained active.
+      The duplicate tree was the long delay. Added live stdout/log streaming,
+      GUI build-stage/task progress, and regression tests for output relay and
+      status updates, then merged both SDK build graphs.
+- [x] Configured the combined SDK CMake mode and standalone QML CMake mode
+      successfully. The combined Ninja graph has one `common-qt-core` build
+      directory, and `commonui_helpers` links to that tree's CommonQt archives.
 - [x] Confirm a fresh supported CommonQt configure emits
       `-DCOMMON_QT_EXPERIMENTAL_SHARED=OFF` by default.
 - [x] `make generate-repo-map && make check-repo-map` passes for 3,093 files.
 - [x] `make check-design-tokens`, C++ JSON field check, QML parity matrix,
       Python syntax checks, and benchmark shell syntax checks pass.
+- [x] Confirmed why MyToolbox showed a development notice: the installed binary
+      embeds the dirty-tree marker, which bypasses only MyToolbox's own startup
+      version check. The installer uses separate state. Local installed state
+      is v0.0.7/intel13; GitHub's manifest declares v0.0.9, while the newest
+      complete published release for each optimized CPU target is v0.0.7.
+- [x] Added the installer release-status information icon and tooltip, with
+      model and Qt window coverage for pending and actively building releases.
+      The declared version does not change the install action or the
+      published-version comparison.
+- [x] Investigated public App Releases run #68 at commit `48a03fa`. Its checks
+      failed because a release-plan contract still expected the old PKGBUILD
+      `tag=` syntax; the C++ app test failed because MusicPlayer's QML test
+      imported the native build directory but omitted the shared `CommonUi`
+      source module. Updated both contracts/import arguments locally.
+- [x] Relevant Python release/installer suites: 314 passed, 61 subtests passed.
+      MusicPlayer plasmoid QML tests: 40 passed. `make test-ctest-selection`:
+      6/6 passed. Release workflow YAML and changed Python files parse cleanly.
 
 ## Release and desktop follow-up
 
 These actions require a published package/release or the user's desktop and
 remain after local code verification:
+
+- [ ] Re-run the App Releases workflow after the local CI fixes are committed
+      and pushed. The v0.0.9 MyToolbox assets will appear only after the
+      release workflow passes checks, builds, and tests; current published
+      assets stop at v0.0.7. New release runs expose component/version labels
+      so the installer can identify active jobs after these workflow changes
+      land on main.
 
 - [ ] Keep the `commonui-sdk` source tag and package version aligned for each
       release. Tag `commonui-sdk-v0.0.5` was absent during the reported failure;

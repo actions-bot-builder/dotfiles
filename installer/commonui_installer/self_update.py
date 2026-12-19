@@ -161,6 +161,49 @@ def _last_log_lines(path: Path) -> str:
     return "\n".join(output.splitlines()[-8:]).strip()
 
 
+def _progress(log: Any, message: str) -> None:
+    line = f"STATUS: {message}\n"
+    log.write(line)
+    log.flush()
+    sys.stdout.write(line)
+    sys.stdout.flush()
+
+
+def _run_logged(
+    command: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    log: Any,
+    runner: Callable[..., Any],
+) -> Any:
+    """Run a build command while keeping terminal, GUI, and file logs live."""
+    if runner is not subprocess.run:
+        return runner(
+            command, cwd=cwd, env=env, stdout=log, stderr=log,
+            text=True, check=False,
+        )
+
+    with subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    ) as process:
+        if process.stdout is not None:
+            for line in process.stdout:
+                log.write(line)
+                log.flush()
+                sys.stdout.write(line)
+                sys.stdout.flush()
+    return subprocess.CompletedProcess(command, process.returncode)
+
+
 def _target_pkgbuild(
     revision: str,
     update_dir: Path,
@@ -270,23 +313,26 @@ def _ensure_sdk(
     if sdk_dir.is_symlink() or recipe_path.is_symlink():
         raise ValueError("the SDK build directory and recipe must not be symlinks")
     recipe_path.write_bytes(sdk_recipe)
+    sdk_version = version[1].decode("ascii")
+    _progress(log, f"Building CommonUI SDK {sdk_version}; its first native build may take several minutes.")
     sdk_environment = environment.copy()
     if sdk_revision is None:
         sdk_environment.pop("COMMONUI_SDK_REVISION", None)
     else:
         sdk_environment["COMMONUI_SDK_REVISION"] = sdk_revision
-    build = runner(
+    build = _run_logged(
         [*makepkg_command, "--syncdeps", "--cleanbuild", "--force", "--noconfirm"],
-        cwd=sdk_dir, env=sdk_environment, stdout=log, stderr=log, text=True, check=False,
+        cwd=sdk_dir, env=sdk_environment, log=log, runner=runner,
     )
     if build.returncode != 0:
         raise RuntimeError("makepkg could not build CommonUI SDK")
     package = _built_package(
         "commonui-sdk", makepkg_command, sdk_dir, environment, runner
     )
-    install = runner(
+    _progress(log, "Installing the CommonUI SDK package; authorize the pacman request if prompted.")
+    install = _run_logged(
         [pkexec, pacman, "-U", "--noconfirm", str(package)],
-        cwd=sdk_dir, env=environment, stdout=log, stderr=log, text=True, check=False,
+        cwd=sdk_dir, env=environment, log=log, runner=runner,
     )
     if install.returncode != 0:
         raise RuntimeError("pacman could not install CommonUI SDK")
@@ -419,14 +465,13 @@ def build_and_install_update(
                 log.flush()
                 detail = _last_log_lines(log_path)
                 raise RuntimeError(f"{error}: {detail}" if detail else str(error)) from error
-        build = run(
+        _progress(log, "Building the CommonUI installer package.")
+        build = _run_logged(
             [*makepkg_command, *dependency_options, "--cleanbuild", "--force", "--noconfirm"],
             cwd=update_dir,
             env=environment,
-            stdout=log,
-            stderr=log,
-            text=True,
-            check=False,
+            log=log,
+            runner=run,
         )
     if build.returncode != 0:
         detail = _last_log_lines(log_path)
@@ -437,14 +482,13 @@ def build_and_install_update(
     )
 
     with log_path.open("a", encoding="utf-8") as log:
-        install = run(
+        _progress(log, "Installing the CommonUI installer package; authorize the pacman request if prompted.")
+        install = _run_logged(
             [pkexec, pacman, "-U", "--noconfirm", str(package)],
             cwd=update_dir,
             env=environment,
-            stdout=log,
-            stderr=log,
-            text=True,
-            check=False,
+            log=log,
+            runner=run,
         )
     if install.returncode != 0:
         detail = _last_log_lines(log_path)

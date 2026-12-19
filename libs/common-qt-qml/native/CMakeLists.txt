@@ -30,15 +30,19 @@ find_package(KF6SyntaxHighlighting REQUIRED)
 # The utility bridge links only CommonQt's non-media UI/Core groups. Keep it a
 # separate QML plugin so these shared helpers do not pull mpv or LuaJIT into
 # processes which only need colors, paths, dates, text, or tree formatting.
-set(COMMON_QT_BUILD_MEDIA OFF CACHE BOOL "" FORCE)
-set(COMMON_QT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(COMMON_QT_BUILD_STYLE_PLUGIN OFF CACHE BOOL "" FORCE)
-set(COMMON_QT_BUILD_GALLERY OFF CACHE BOOL "" FORCE)
-set(COMMON_QT_BUILD_PYTHON_BINDINGS OFF CACHE BOOL "" FORCE)
-set(COMMON_QT_BUILD_API_DOCS OFF CACHE BOOL "" FORCE)
-set(COMMON_QT_BUILD_SNAPSHOT_TESTS OFF CACHE BOOL "" FORCE)
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt"
-    "${CMAKE_CURRENT_BINARY_DIR}/common-qt" EXCLUDE_FROM_ALL)
+# In SDK packaging builds, CommonQt is already the parent project; reuse those
+# targets rather than configure and compile a duplicate set in another tree.
+if(NOT TARGET common-qt-core)
+    set(COMMON_QT_BUILD_MEDIA OFF CACHE BOOL "" FORCE)
+    set(COMMON_QT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(COMMON_QT_BUILD_STYLE_PLUGIN OFF CACHE BOOL "" FORCE)
+    set(COMMON_QT_BUILD_GALLERY OFF CACHE BOOL "" FORCE)
+    set(COMMON_QT_BUILD_PYTHON_BINDINGS OFF CACHE BOOL "" FORCE)
+    set(COMMON_QT_BUILD_API_DOCS OFF CACHE BOOL "" FORCE)
+    set(COMMON_QT_BUILD_SNAPSHOT_TESTS OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../common-qt"
+        "${CMAKE_CURRENT_BINARY_DIR}/common-qt" EXCLUDE_FROM_ALL)
+endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND
    CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 23)

@@ -537,6 +537,97 @@ def github_releases_url(repo: str, page: int = 1) -> str:
     return f"https://api.github.com/repos/{owner}/{name}/releases?per_page=100&page={page}"
 
 
+def github_release_workflow_runs_url(repo: str) -> str:
+    """Return the public App Releases workflow runs API URL."""
+    if not REPO_RE.fullmatch(repo) or any(part in {".", ".."} for part in repo.split("/", 1)):
+        raise ValueError("repository must use owner/name form")
+    owner, name = repo.split("/", 1)
+    return (
+        f"https://api.github.com/repos/{owner}/{name}/actions/workflows/"
+        "release.yml/runs?branch=main&per_page=20"
+    )
+
+
+def github_release_run_jobs_url(repo: str, run_id: int) -> str:
+    """Return one validated public workflow run's jobs API URL."""
+    if not REPO_RE.fullmatch(repo) or any(part in {".", ".."} for part in repo.split("/", 1)):
+        raise ValueError("repository must use owner/name form")
+    if isinstance(run_id, bool) or not isinstance(run_id, int) or run_id < 1:
+        raise ValueError("workflow run id must be a positive integer")
+    owner, name = repo.split("/", 1)
+    return f"https://api.github.com/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100"
+
+
+def decode_active_release_run_ids(payload: bytes) -> list[int]:
+    """Return active main-branch push runs for the app release workflow."""
+    try:
+        document = json.loads(payload.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError("could not decode App Releases workflow runs") from error
+    runs = document.get("workflow_runs") if isinstance(document, dict) else None
+    if not isinstance(runs, list):
+        raise ValueError("GitHub returned an invalid App Releases workflow run list")
+    active_statuses = {"queued", "in_progress", "waiting", "pending", "requested"}
+    result: list[int] = []
+    for run in runs:
+        if (
+            not isinstance(run, dict)
+            or run.get("event") != "push"
+            or run.get("head_branch") != "main"
+            or run.get("status") not in active_statuses
+        ):
+            continue
+        run_id = run.get("id")
+        if isinstance(run_id, int) and not isinstance(run_id, bool) and run_id > 0:
+            if run_id not in result:
+                result.append(run_id)
+        if len(result) >= 10:
+            break
+    return result
+
+
+def decode_active_release_job_versions(
+    payload: bytes,
+    pending_versions: Mapping[str, str],
+) -> dict[str, str]:
+    """Map pending component versions named by active release workflow jobs."""
+    try:
+        document = json.loads(payload.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError("could not decode App Releases workflow jobs") from error
+    jobs = document.get("jobs") if isinstance(document, dict) else None
+    if not isinstance(jobs, list):
+        raise ValueError("GitHub returned an invalid App Releases job list")
+    markers: dict[str, re.Pattern[str]] = {}
+    for component_id, version in pending_versions.items():
+        if (
+            not isinstance(component_id, str)
+            or not COMPONENT_ID_RE.fullmatch(component_id)
+            or not isinstance(version, str)
+            or re.fullmatch(r"v0\.0\.(0|[1-9][0-9]*)", version) is None
+        ):
+            continue
+        marker = f"{component_id}@{version.removeprefix('v0.0.')}"
+        published_marker = f"{component_id}@{version}"
+        markers[component_id] = re.compile(
+            rf"(?<![A-Za-z0-9_.-])(?:{re.escape(marker)}|"
+            rf"{re.escape(published_marker)})(?![A-Za-z0-9])"
+        )
+    active_statuses = {"queued", "in_progress", "waiting", "pending", "requested"}
+    result: dict[str, str] = {}
+    for job in jobs:
+        if (
+            not isinstance(job, dict)
+            or job.get("status") not in active_statuses
+            or not isinstance(job.get("name"), str)
+        ):
+            continue
+        for component_id, pattern in markers.items():
+            if pattern.search(job["name"]):
+                result[component_id] = pending_versions[component_id]
+    return result
+
+
 def github_next_page_url(link_header: str, repo: str | None = None) -> str | None:
     """Return GitHub's rel=next URL from an HTTP Link header, if present."""
     for entry in link_header.split(","):
@@ -954,6 +1045,49 @@ def app_status(
     if installed["repo"] != repo:
         return "Installed from another repo"
     return "Up to date"
+
+
+def pending_release_message(
+    component: Mapping[str, Any],
+    published_version: str | None,
+    selected_cpu: str,
+    *,
+    build_in_progress: bool = False,
+) -> str | None:
+    """Describe a manifest release that is not yet complete in published assets."""
+    declared = component.get("version")
+    if (
+        not isinstance(declared, str)
+        or re.fullmatch(r"v0\.0\.(0|[1-9][0-9]*)", declared) is None
+    ):
+        return None
+    declared_sequence = int(declared.removeprefix("v0.0."))
+    if published_version is None:
+        if build_in_progress:
+            return (
+                f"Release build in progress: {declared} is being prepared, but no "
+                f"complete published release is available for the {selected_cpu} CPU target yet."
+            )
+        return (
+            f"Release not published: {declared} is declared, but no complete published "
+            f"release is available for the {selected_cpu} CPU target yet."
+        )
+    if re.fullmatch(r"v0\.0\.(0|[1-9][0-9]*)", published_version) is None:
+        return None
+    published_sequence = int(published_version.removeprefix("v0.0."))
+    if declared_sequence <= published_sequence:
+        return None
+    if build_in_progress:
+        return (
+            f"Release build in progress: {declared} is being prepared; the latest "
+            f"complete published release for the {selected_cpu} CPU target is "
+            f"{published_version}."
+        )
+    return (
+        f"New release pending: {declared} is declared; the latest complete published "
+        f"release for the {selected_cpu} CPU target is {published_version}. The newer release "
+        "is not available to install yet."
+    )
 
 
 def _safe_relative_path(value: str, label: str) -> PurePosixPath:

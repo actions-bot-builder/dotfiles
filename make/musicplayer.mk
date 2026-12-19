@@ -8,7 +8,9 @@ BUILD_DIR := $(SUPERBUILD_APP_DIR)
 SUPERBUILD_APP_TARGET := musicplayer
 APP := $(BUILD_DIR)/musicplayer
 QML_NATIVE_IMPORT_DIR ?=
+QML_MODULE_IMPORT_DIR ?= $(APP_ROOT)/libs/common-qt-qml
 QML_NATIVE_IMPORT_ARG := $(if $(QML_NATIVE_IMPORT_DIR),-import "$(QML_NATIVE_IMPORT_DIR)")
+QML_MODULE_IMPORT_ARG := -import "$(QML_MODULE_IMPORT_DIR)"
 
 .PHONY: all app clean run test install test-plasmoids
 
@@ -37,7 +39,7 @@ test-plasmoids:
 	link=../plasmoids/common-ui; created=0; \
 	if [ ! -e "$$link" ] && [ ! -L "$$link" ]; then ln -s ../libs/common-qt-qml/CommonUi "$$link"; created=1; fi; \
 	trap 'if [ "$$created" = 1 ]; then unlink "$$link"; fi' EXIT; \
-	QT_QPA_PLATFORM=offscreen qmltestrunner $(QML_NATIVE_IMPORT_ARG) -input tests/qml -o -,txt; \
+	QT_QPA_PLATFORM=offscreen qmltestrunner $(QML_MODULE_IMPORT_ARG) $(QML_NATIVE_IMPORT_ARG) -input tests/qml -o -,txt; \
 	python3 tests/check_plasmoids.py
 
 install: app

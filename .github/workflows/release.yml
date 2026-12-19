@@ -147,6 +147,7 @@ jobs:
     outputs:
       base: ${{ steps.plan.outputs.base }}
       components: ${{ steps.plan.outputs.components }}
+      build_label: ${{ steps.plan.outputs.build_label }}
       test_components: ${{ steps.plan.outputs.test_components }}
       test_matrix: ${{ steps.plan.outputs.test_matrix }}
       build_uses_go: ${{ steps.plan.outputs.build_uses_go }}
@@ -317,6 +318,10 @@ jobs:
               test_matrix.append({
                   "name": name,
                   "components": " ".join(identifiers),
+                  "release_label": " ".join(
+                      f"{identifier}@{by_id[identifier]['version'].removeprefix('v0.0.')}"
+                      for identifier in identifiers
+                  ),
                   "uses_ccache": "true" if "cpp" in languages else "false",
                   "uses_sccache": "true" if "rust" in languages else "false",
                   "uses_go": "true" if "go" in languages else "false",
@@ -326,6 +331,7 @@ jobs:
               test_matrix = [{
                   "name": "none",
                   "components": "",
+                  "release_label": "",
                   "uses_ccache": "false",
                   "uses_sccache": "false",
                   "uses_go": "false",
@@ -333,6 +339,10 @@ jobs:
 
           print(f"base={os.environ['base_ref']}")
           print("components=" + json.dumps(plan["build_components"], separators=(",", ":")))
+          print("build_label=" + " ".join(
+              f"{identifier}@{by_id[identifier]['version'].removeprefix('v0.0.')}"
+              for identifier in plan["build_components"]
+          ))
           print("test_components=" + json.dumps(plan["test_components"], separators=(",", ":")))
           print("test_matrix=" + json.dumps(test_matrix, separators=(",", ":")))
           print("build_uses_go=" + ("true" if "go" in build_languages else "false"))
@@ -396,6 +406,7 @@ jobs:
 
   build:
     needs: plan
+    name: Build ${{ needs.plan.outputs.build_label }} (${{ matrix.cpu }})
     if: >-
       ${{ (github.event_name == 'push' ||
            (github.event_name == 'workflow_dispatch' && inputs.full_validation)) &&
@@ -545,6 +556,7 @@ jobs:
 
   test:
     needs: plan
+    name: Test ${{ matrix.release_label }} (${{ matrix.name }})
     if: >-
       ${{ (github.event_name == 'push' ||
            (github.event_name == 'workflow_dispatch' && inputs.full_validation)) &&
@@ -713,6 +725,7 @@ jobs:
 
   publish:
     needs: [plan, build, test, checks, ensure_commonui_sdk_tag]
+    name: Publish ${{ matrix.component }}@${{ fromJSON(needs.plan.outputs.versions)[matrix.component] }}
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           !contains(github.event.head_commit.message, '[full-validation]') &&

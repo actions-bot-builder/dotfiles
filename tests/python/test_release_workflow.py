@@ -444,7 +444,10 @@ def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins()
     assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"' in sdk_target
     assert 'install -m644 commonui-sdk/PKGBUILD "$$cache_dir/PKGBUILD"' in sdk_target
     assert 'PKGDEST="$$cache_dir" makepkg -Cfsi' in sdk_target
-    assert "--target watchersnativeplugin commonui_theme_bridge commonui_helpers" in sdk_pkgbuild
+    assert "-DCOMMON_QT_BUILD_QML_PLUGINS=ON" in sdk_pkgbuild
+    assert 'cmake --build "${srcdir}/build-common-qt"' in sdk_pkgbuild
+    assert "watchersnativeplugin commonui_theme_bridge commonui_helpers" in sdk_pkgbuild
+    assert 'cmake --install "${srcdir}/build-common-qt-qml"' not in sdk_pkgbuild
 
 
 def test_installer_package_embeds_its_revision_and_self_update_builder():
@@ -1012,6 +1015,32 @@ def test_musicplayer_qml_tests_install_their_plasma_runtime_modules():
     )
 
     assert "plasma-workspace plasma5support" in install_step["run"]
+
+
+def test_musicplayer_plasmoid_tests_import_the_shared_qml_module():
+    makefile = (APP_ROOT / "make/musicplayer.mk").read_text(encoding="utf-8")
+
+    assert "QML_MODULE_IMPORT_DIR ?= $(APP_ROOT)/libs/common-qt-qml" in makefile
+    assert "$(QML_MODULE_IMPORT_ARG) $(QML_NATIVE_IMPORT_ARG)" in makefile
+
+
+def test_release_jobs_expose_component_versions_for_installer_status():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    plan_script = next(
+        step["run"]
+        for step in workflow["jobs"]["plan"]["steps"]
+        if step.get("id") == "plan"
+    )
+
+    assert workflow["jobs"]["build"]["name"] == (
+        "Build ${{ needs.plan.outputs.build_label }} (${{ matrix.cpu }})"
+    )
+    assert workflow["jobs"]["test"]["name"] == (
+        "Test ${{ matrix.release_label }} (${{ matrix.name }})"
+    )
+    assert "${{ matrix.component }}@${{ fromJSON(needs.plan.outputs.versions)[matrix.component] }}" in workflow["jobs"]["publish"]["name"]
+    assert '"release_label": " ".join(' in plan_script
+    assert 'print("build_label=" + " ".join(' in plan_script
 
 
 def test_ci_installs_the_wails_v3_gtk_and_webkit_backend():

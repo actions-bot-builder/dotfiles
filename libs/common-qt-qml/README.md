@@ -7,6 +7,10 @@ read the same palette, control states, metrics, and live `theme.json`
 overrides. Change the source tokens and contracts, then run
 `make generate-tokens`; do not maintain a second color map in `Theme.qml`.
 
+The native QML project remains configurable on its own. CommonUI SDK packaging
+enables it from the CommonQt project so its helpers reuse the same CMake targets
+and do not compile a second copy of the CommonQt libraries.
+
 Most controls and controllers are ordinary `.qml` files. A few backends that
 need D-Bus, filesystem traversal, network decoding, or video frame extraction
 live in the compiled `Watchers.Native` Qt plugin. `CommonUi` wrappers present

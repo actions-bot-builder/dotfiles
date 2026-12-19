@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QStyle,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -346,6 +347,9 @@ class InstallerWindow(QMainWindow):
         self.release_assets_verified = False
         self.available_release_cpus: dict[str, set[str]] = {}
         self.available_release_versions: dict[str, dict[str, str]] = {}
+        self.release_build_versions: dict[str, str] = {}
+        self.release_build_sequence = 0
+        self.release_build_jobs_remaining = 0
         self.release_test_statuses: dict[str, dict[str, str]] = {}
         self.release_test_statuses_by_version: dict[
             str, dict[str, dict[str, str]]
@@ -819,6 +823,8 @@ class InstallerWindow(QMainWindow):
             buffer[:] = remainder
             message = line.decode("utf-8", errors="replace").rstrip()
             self._log("PROCESS", f"{label} {channel}: {message}")
+            if label == "installer self-update":
+                self._update_installer_build_progress(message)
         if final:
             if buffer:
                 self._log(
@@ -826,6 +832,26 @@ class InstallerWindow(QMainWindow):
                     f"{label} {channel}: {bytes(buffer).decode('utf-8', errors='replace').rstrip()}",
                 )
             self._process_log_buffers.pop(key, None)
+
+    def _update_installer_build_progress(self, message: str) -> None:
+        if message.startswith("STATUS: "):
+            self._set_installer_update_status(message[len("STATUS: "):])
+            return
+        match = re.match(r"^\[(\d+)/(\d+)\] ", message)
+        if match is None:
+            return
+        current = self.installer_update_status.lower()
+        if "commonui qml" in current:
+            stage = "CommonUi QML plugins"
+        elif "commonqt" in current:
+            stage = "CommonQt"
+        elif "commonui sdk" in current:
+            stage = "CommonUI SDK"
+        else:
+            stage = "installer package"
+        self._set_installer_update_status(
+            f"Building {stage}: {match.group(1)}/{match.group(2)} steps"
+        )
 
     def _flush_process_output(self, process: QProcess, label: str) -> None:
         self._capture_process_output(process, label, "stdout", final=True)
@@ -1064,6 +1090,29 @@ class InstallerWindow(QMainWindow):
             status_item = QTableWidgetItem(status)
             if status in {"Update available", "Release unavailable", "Unverified"}:
                 status_item.setForeground(QColor(self.warning_color))
+            pending_release = None
+            if self.release_verified and self.release_assets_verified and selected_cpu:
+                pending_release = model.pending_release_message(
+                    component,
+                    self.available_release_versions.get(app_id, {}).get(selected_cpu),
+                    selected_cpu,
+                    build_in_progress=(
+                        self.release_build_versions.get(app_id)
+                        == component.get("version")
+                    ),
+                )
+            if pending_release:
+                status_item.setIcon(
+                    self.style().standardIcon(
+                        QStyle.StandardPixmap.SP_MessageBoxInformation
+                    )
+                )
+                status_item.setToolTip(pending_release)
+                status_item.setData(
+                    Qt.ItemDataRole.AccessibleDescriptionRole,
+                    pending_release,
+                )
+                self.table.item(row, 1).setToolTip(pending_release)
             self.table.setItem(row, 4, status_item)
 
             requirements_text, has_warning = self._requirements_text(app_id)
@@ -1390,8 +1439,8 @@ class InstallerWindow(QMainWindow):
         self.installer_update_in_progress = True
         self.centralWidget().setEnabled(False)
         self._set_installer_update_status(
-            "Updating the installer: building the latest version. "
-            "You may be asked to authorize installation."
+            "Updating the installer: preparing the CommonUI SDK and building. "
+            "A first SDK build may take several minutes; authorization may be requested."
         )
         self._log("INFO", f"Starting installer self-update to {revision}")
         process = QProcess(self)
@@ -1519,6 +1568,8 @@ class InstallerWindow(QMainWindow):
         self.refresh_rows()
 
     def check_latest_manifest(self, *_args: Any) -> None:
+        self.release_build_sequence += 1
+        self.release_build_versions = {}
         try:
             url = model.github_manifest_url(self.repo)
         except ValueError as error:
@@ -1721,6 +1772,103 @@ class InstallerWindow(QMainWindow):
             if not follow_up:
                 self.release_checking = False
                 reply.deleteLater()
+                self._check_release_build_statuses()
+                self.refresh_rows()
+
+    def _check_release_build_statuses(self) -> None:
+        self.release_build_sequence += 1
+        sequence = self.release_build_sequence
+        self.release_build_versions = {}
+        self.release_build_jobs_remaining = 0
+        if not self.release_assets_verified:
+            return
+        pending_versions: dict[str, str] = {}
+        for component in self.applications:
+            identifier = component["id"]
+            for cpu in self.cpus:
+                if model.pending_release_message(
+                    component,
+                    self.available_release_versions.get(identifier, {}).get(cpu),
+                    cpu,
+                ):
+                    pending_versions[identifier] = str(component.get("version", ""))
+                    break
+        if not pending_versions:
+            return
+        try:
+            url = model.github_release_workflow_runs_url(self.repo)
+        except ValueError as error:
+            self._log("WARNING", f"Could not prepare release build status check: {error}")
+            return
+        reply = self._github_get(url, 8_000)
+        reply.finished.connect(
+            lambda current_reply=reply, current_sequence=sequence, versions=pending_versions:
+            self._release_workflow_runs_finished(
+                current_reply, current_sequence, versions
+            )
+        )
+
+    def _release_workflow_runs_finished(
+        self,
+        reply: QNetworkReply,
+        sequence: int,
+        pending_versions: dict[str, str],
+    ) -> None:
+        if sequence != self.release_build_sequence:
+            reply.deleteLater()
+            return
+        try:
+            run_ids = model.decode_active_release_run_ids(
+                self._github_reply_payload(reply)
+            )
+        except (OSError, ValueError, TypeError) as error:
+            self._log("WARNING", f"Could not check active release builds: {error}")
+            reply.deleteLater()
+            return
+        reply.deleteLater()
+        if not run_ids:
+            self.refresh_rows()
+            return
+        self.release_build_jobs_remaining = len(run_ids)
+        for run_id in run_ids:
+            try:
+                url = model.github_release_run_jobs_url(self.repo, run_id)
+            except ValueError as error:
+                self._log("WARNING", f"Could not prepare release job check: {error}")
+                self.release_build_jobs_remaining -= 1
+                continue
+            jobs_reply = self._github_get(url, 8_000)
+            jobs_reply.finished.connect(
+                lambda current_reply=jobs_reply, current_sequence=sequence,
+                versions=pending_versions: self._release_workflow_jobs_finished(
+                    current_reply, current_sequence, versions
+                )
+            )
+        if self.release_build_jobs_remaining == 0:
+            self.refresh_rows()
+
+    def _release_workflow_jobs_finished(
+        self,
+        reply: QNetworkReply,
+        sequence: int,
+        pending_versions: dict[str, str],
+    ) -> None:
+        if sequence != self.release_build_sequence:
+            reply.deleteLater()
+            return
+        try:
+            active = model.decode_active_release_job_versions(
+                self._github_reply_payload(reply), pending_versions
+            )
+            self.release_build_versions.update(active)
+        except (OSError, ValueError, TypeError) as error:
+            self._log("WARNING", f"Could not check active release jobs: {error}")
+        finally:
+            reply.deleteLater()
+            self.release_build_jobs_remaining = max(
+                0, self.release_build_jobs_remaining - 1
+            )
+            if self.release_build_jobs_remaining == 0:
                 self.refresh_rows()
 
     def _request_release_page(self, url: str, sequence: int | None = None) -> None:

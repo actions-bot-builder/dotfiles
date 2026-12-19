@@ -36,6 +36,8 @@ when it is published. Before the release workflow creates that tag, it can use
 `main` if the checkout's SDK version matches the package version. Update tools
 pin the exact source commit with `COMMONUI_SDK_REVISION`. The root
 `make install-commonui-sdk` target uses the current committed revision. It
+configures CommonQt and its QML plugins in one CMake tree so the QML helpers
+reuse the already-built CommonQt libraries instead of recompiling them. It
 builds with two parallel jobs by default to limit peak memory use. Set
 `COMMONUI_SDK_BUILD_JOBS` to a different positive integer to change that limit.
 After upgrading Qt, PySide6, or Shiboken, rebuild and reinstall the package so

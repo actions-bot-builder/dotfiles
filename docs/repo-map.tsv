@@ -16,7 +16,7 @@ LICENSES/README.md	20	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
 Makefile	250	Make configuration
 README.md	261	Apps
-TODO.md	192	Common UI and app build review
+TODO.md	207	Common UI and app build review
 audio-editor/CMakeLists.txt	128	CMake configuration
 audio-editor/Makefile	46	Make configuration
 audio-editor/audioeditor-mue.xml	9
@@ -120,7 +120,7 @@ cmake/safecxx-checked-files.txt	8
 cmake/safecxx-unsafes.txt	7
 cmake/tsan_clockjoin.c	62	Qt 6.10+ uses pthread_clockjoin_np, which compiler-rt does not intercept (llvm/llvm-project#239326). Route the join through intercepted APIs so TSan observes …
 collectaudit.sh	215	defines: is_binary, emit_file
-commonui-sdk/README.md	92	CommonUI SDK for Arch Linux
+commonui-sdk/README.md	94	CommonUI SDK for Arch Linux
 docs/build-dependencies.md	86	Build and runtime dependencies
 docs/common-qt-qml-parity-matrix.md	219	CommonQt → CommonUi parity matrix
 everything-search-gui/CMakeLists.txt	172	CMake configuration
@@ -253,13 +253,13 @@ installer/commonui_installer/__init__.py	1	CommonUI app release installer and la
 installer/commonui_installer/assets/commonui-installer.svg	6
 installer/commonui_installer/installer_logging.py	103	Append-only installer diagnostics shared by the GUI and its process output.
 installer/commonui_installer/launch_app.py	154	Small stdlib-only launcher copied beside generated desktop wrappers.
-installer/commonui_installer/main.py	2450	PySide6 installer and launcher for published app binaries.
+installer/commonui_installer/main.py	2472	PySide6 installer and launcher for published app binaries.
 installer/commonui_installer/model.py	2017	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
-installer/commonui_installer/self_update.py	508	Build and install an updated copy of the packaged installer.
+installer/commonui_installer/self_update.py	552	Build and install an updated copy of the packaged installer.
 installer/tests/test_model.py	2006	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+62 more)
 installer/tests/test_packaging.py	96	defines: InstallerPackagingTests, test_sdk_is_optional_so_older_installers_can_self_update, test_pkgver_changes_when_the_packaging_recipe_changes …
-installer/tests/test_self_update.py	234	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_fresh_install_resolves_public_main_and_uses_the_same_updater …
-installer/tests/test_window_status.py	1617	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+52 more)
+installer/tests/test_self_update.py	253	defines: SelfUpdateTests, test_build_output_is_streamed_to_terminal_and_log, test_revision_response_requires_a_full_commit_hash …
+installer/tests/test_window_status.py	1628	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+52 more)
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 kanata-viewer/kanata-viewer.desktop	11
@@ -482,8 +482,8 @@ libs/common-qt-qml/CommonUi/icons/memory.svg	6
 libs/common-qt-qml/CommonUi/icons/refresh.svg	4
 libs/common-qt-qml/CommonUi/icons/weather.svg	7
 libs/common-qt-qml/Makefile	83	The suite boots this directory the same way a Plasma widget imports it, builds the native file and D-Bus bridge, and runs its Qt tests. A broken qmldir entry …
-libs/common-qt-qml/README.md	521	CommonQt QML (`CommonUi`)
-libs/common-qt-qml/native/CMakeLists.txt	750	CMake configuration
+libs/common-qt-qml/README.md	525	CommonQt QML (`CommonUi`)
+libs/common-qt-qml/native/CMakeLists.txt	754	CMake configuration
 libs/common-qt-qml/native/NativeAssetCache.cpp	1363	QML-facing bounded image cache backed by asynchronous Qt network requests. The object keeps decoded QImages in LRU caches and exposes completed assets to QML …
 libs/common-qt-qml/native/NativeAssetCache.h	225	QML-facing bounded image cache backed by asynchronous Qt network requests. The object keeps decoded QImages in LRU caches and exposes completed assets to QML …
 libs/common-qt-qml/native/NativeAudioMetadata.cpp	551	types: NativeAudioMetadata
@@ -756,7 +756,7 @@ libs/common-qt/.gitignore	34	Build trees. `build*` also covers the sanitizer and
 libs/common-qt/API.md	180	CommonQt API Reference
 libs/common-qt/BUILDING.md	107	Building CommonUI
 libs/common-qt/CHANGELOG.md	39	Changelog
-libs/common-qt/CMakeLists.txt	794	CMake reads VERSION directly. The Python package metadata keeps a copy verified by scripts/check_version.py.
+libs/common-qt/CMakeLists.txt	803	CMake reads VERSION directly. The Python package metadata keeps a copy verified by scripts/check_version.py.
 libs/common-qt/CODE_OF_CONDUCT.md	52	Code of conduct
 libs/common-qt/CONTRIBUTING.md	125	Contributing to CommonUI
 libs/common-qt/Makefile	200	Make configuration
@@ -2109,7 +2109,7 @@ rclone-go/dolphin-omnitray-rclone-plugin/sharelinkdialog.cpp	205	"@brief Creates
 rclone-go/dolphin-omnitray-rclone-plugin/sharelinkdialog.h	58	"@brief Creates an rclone public link for one tracked file or folder. The dialog mirrors ""rclone link"": optional expiry, the resulting URL in a read-only field …"
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlaymatcher.cpp	881	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlayplugin.cpp	485	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/tests/test_rclonelinks.cpp	914	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/tests/test_rclonelinks.cpp	1056	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/go.work.sum	948
 rclone-go/mytoolbox/.golangci.yml	27
 rclone-go/mytoolbox/Makefile	95	Make configuration

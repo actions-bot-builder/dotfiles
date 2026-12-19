@@ -245,8 +245,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     window._start_installer_update("b" * 40)  # noqa: SLF001
 
                 progress = (
-                    "Updating the installer: building the latest version. "
-                    "You may be asked to authorize installation."
+                    "Updating the installer: preparing the CommonUI SDK and building. "
+                    "A first SDK build may take several minutes; authorization may be requested."
                 )
                 self.assertFalse(window.centralWidget().isEnabled())
                 self.assertFalse(window.installer_update_status_label.isHidden())
@@ -258,6 +258,17 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 window.refresh_rows()
                 self.assertEqual(window.statusBar().currentMessage(), progress)
                 self.assertEqual(window.installer_update_status_label.text(), progress)
+
+                window._update_installer_build_progress(  # noqa: SLF001
+                    "STATUS: Building CommonUI SDK 0.0.5"
+                )
+                window._update_installer_build_progress(  # noqa: SLF001
+                    "[90/234] Building CXX object commonui-style-objects"
+                )
+                self.assertEqual(
+                    window.installer_update_status_label.text(),
+                    "Building CommonUI SDK: 90/234 steps",
+                )
 
                 process = FakeProcess.last_started
                 self.assertIsNotNone(process)
@@ -1169,6 +1180,51 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 window.refresh_rows()
                 self.assertEqual(callout.text(), "")
                 self.assertTrue(callout.isHidden())
+            finally:
+                window.close()
+
+    def test_pending_release_shows_an_info_icon_without_changing_install_status(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=Path(temporary) / "data",
+                install_dir=Path(temporary) / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                app_id = "mytoolbox"
+                selected_cpu = "intel13"
+                component = next(
+                    item for item in window.applications if item["id"] == app_id
+                )
+                component["version"] = "v0.0.9"
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_versions = {
+                    app_id: {selected_cpu: "v0.0.7"}
+                }
+                window.available_release_cpus = {app_id: {selected_cpu}}
+                window.cpu_combo.setCurrentText(selected_cpu)
+                window.refresh_rows()
+
+                row = next(
+                    index
+                    for index in range(window.table.rowCount())
+                    if window.table.item(index, 0).data(Qt.ItemDataRole.UserRole)
+                    == app_id
+                )
+                status_item = window.table.item(row, 4)
+                self.assertEqual(status_item.text(), "Not installed")
+                self.assertFalse(status_item.icon().isNull())
+                self.assertIn("v0.0.9 is declared", status_item.toolTip())
+                self.assertIn("v0.0.7", status_item.toolTip())
+                self.assertEqual(window.table.item(row, 1).text(), "v0.0.7")
+
+                window.release_build_versions = {app_id: "v0.0.9"}
+                window.refresh_rows()
+                status_item = window.table.item(row, 4)
+                self.assertIn("Release build in progress", status_item.toolTip())
             finally:
                 window.close()
 

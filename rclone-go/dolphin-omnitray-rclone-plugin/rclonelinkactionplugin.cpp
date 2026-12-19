@@ -64,6 +64,7 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
   QMap<int, RcloneExcludeEdit> ignoreByRemote;
   QMap<int, RcloneExcludeEdit> unignoreByRemote;
   QSet<QString> selectedPaths;
+  QMap<int, QString> remoteByConfigIndex;
   const bool configEditable = RcloneIgnore::canEdit(editConfigPath);
   int skippedSelections = 0;
   for (const QUrl &url : urls) {
@@ -91,6 +92,11 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
          RcloneHistory::isInternalPath(relativePath, root.historyDir))) {
       ++skippedSelections;
       continue;
+    }
+
+    const QString remoteName = root.remote.trimmed();
+    if (!remoteName.isEmpty()) {
+      remoteByConfigIndex.insert(root.configIndex, remoteName);
     }
 
     const QFileInfo selectedFile(localPath);
@@ -152,9 +158,25 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
          ++it) {
       unignoreEdits.append(it.value());
     }
+    const auto remoteSuffix =
+        [&remoteByConfigIndex](const QVector<RcloneExcludeEdit> &edits) {
+          QStringList remotes;
+          for (const RcloneExcludeEdit &edit : edits) {
+            const QString remote =
+                remoteByConfigIndex.value(edit.configIndex).trimmed();
+            if (!remote.isEmpty() && !remotes.contains(remote)) {
+              remotes.append(remote);
+            }
+          }
+          return remotes.isEmpty()
+                     ? QString()
+                     : QStringLiteral(" for %1")
+                           .arg(remotes.join(QStringLiteral(", ")));
+        };
     if (!ignoreEdits.isEmpty()) {
-      auto *action =
-          new QAction(QStringLiteral("Ignore selected"), parentWidget);
+      auto *action = new QAction(
+          QStringLiteral("Ignore selected%1").arg(remoteSuffix(ignoreEdits)),
+          parentWidget);
       action->setIcon(QIcon::fromTheme(QStringLiteral("view-hidden")));
       action->setToolTip(
           skippedSelections == 0
@@ -170,8 +192,9 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
       result.append(action);
     }
     if (!unignoreEdits.isEmpty()) {
-      auto *action =
-          new QAction(QStringLiteral("Unignore selected"), parentWidget);
+      auto *action = new QAction(
+          QStringLiteral("Unignore selected%1").arg(remoteSuffix(unignoreEdits)),
+          parentWidget);
       action->setIcon(QIcon::fromTheme(QStringLiteral("view-visible")));
       action->setToolTip(
           skippedSelections == 0
