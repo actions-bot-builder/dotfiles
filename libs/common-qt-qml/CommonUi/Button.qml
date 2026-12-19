@@ -56,7 +56,7 @@ T.Button {
 
     readonly property var variantColors: {
         const name = small && variant === "default" ? "compact" : variant
-        return Theme.buttonVariants[name] || Theme.buttonVariants.default
+        return Theme.buttonVariantColors(name, small)
     }
     readonly property color restFill: variantColors.rest
     readonly property color variantHoverFill: variantColors.hover

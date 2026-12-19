@@ -7,14 +7,87 @@ import "ThemeAliases.js" as ThemeAliases
 // The QML face of the shared theme. Backed by the generated Tokens singleton
 // from `libs/design-tokens`, keeping the semantic Theme.* API stable.
 ThemePalette {
-    readonly property var buttonVariants: ThemeBridge.NativeTheme.buttonVariants
-    readonly property var runtimeMetrics: ThemeBridge.NativeTheme.metrics
-    readonly property var runtimeScoreColors: ThemeBridge.NativeTheme.scoreColors
+    readonly property var buttonVariants: ThemeBridge.NativeTheme.buttonVariants || ({})
+    readonly property var runtimeMetrics: ThemeBridge.NativeTheme.metrics || ({})
+    readonly property var runtimeScoreColors: ThemeBridge.NativeTheme.scoreColors || []
 
     function iconUrl(name) { return Qt.resolvedUrl("icons/" + name) }
 
-    function contrast(fill) { return ThemeBridge.NativeTheme.contrast(fill, text, textOnAccent) }
-    function pressedShade(fill) { return ThemeBridge.NativeTheme.pressedShade(fill) }
+    function contrast(fill) {
+        const nativeTheme = ThemeBridge.NativeTheme
+        const primaryContrast = colorContrastRatio(fill, text)
+        const onAccentContrast = colorContrastRatio(fill, textOnAccent)
+        if (nativeTheme && typeof nativeTheme.contrast === "function") {
+            const nativeInk = nativeTheme.contrast(fill, text, textOnAccent)
+            if (colorContrastRatio(fill, nativeInk) >= 4.5)
+                return nativeInk
+        }
+        return primaryContrast >= onAccentContrast ? text : textOnAccent
+    }
+
+    function colorContrastRatio(fill, foreground) {
+        const background = Qt.color(String(fill))
+        const ink = Qt.color(String(foreground))
+        function luminance(color) {
+            function linear(channel) {
+                return channel <= 0.03928 ? channel / 12.92
+                                          : Math.pow((channel + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(color.r) + 0.7152 * linear(color.g)
+                    + 0.0722 * linear(color.b)
+        }
+        const backgroundLuminance = luminance(background)
+        const inkLuminance = luminance(ink)
+        return (Math.max(backgroundLuminance, inkLuminance) + 0.05)
+                / (Math.min(backgroundLuminance, inkLuminance) + 0.05)
+    }
+
+    function pressedShade(fill) {
+        const nativeTheme = ThemeBridge.NativeTheme
+        if (nativeTheme && typeof nativeTheme.pressedShade === "function")
+            return nativeTheme.pressedShade(fill)
+        return Qt.darker(fill, 1.15)
+    }
+
+    // Older CommonUi.ThemeBridge plugins may not expose buttonVariants yet.
+    // Keep controls legible while the installer reports the conflicting SDK
+    // path, using the same semantic token roles as the native theme engine.
+    function buttonVariantFallback(name, small) {
+        const hover = small ? controlButtonCompactHover : controlButtonHover
+        switch (name) {
+        case "primary":
+            return { rest: accent, hover: accentHover, ink: contrast(accent) }
+        case "accent":
+            return { rest: focused, hover: selection, ink: contrast(focused) }
+        case "success":
+            return { rest: success, hover: successHover, ink: contrast(success) }
+        case "warning":
+            return { rest: warning, hover: warningHover, ink: contrast(warning) }
+        case "danger":
+            return { rest: danger, hover: dangerHover, ink: contrast(danger) }
+        case "muted":
+            return { rest: raised, hover: selectionInactive, ink: contrast(raised) }
+        case "flat":
+            return { rest: "transparent", hover: "transparent", ink: text }
+        case "compact":
+        case "default":
+        default:
+            return { rest: controlButtonRest, hover: hover, ink: contrast(controlButtonRest) }
+        }
+    }
+
+    function buttonVariantColors(name, small, nativeVariants) {
+        if (nativeVariants === undefined)
+            nativeVariants = buttonVariants
+        const nativeColors = nativeVariants ? nativeVariants[name] : null
+        if (nativeColors && nativeColors.rest !== undefined
+                && nativeColors.hover !== undefined && nativeColors.ink !== undefined) {
+            const contrastFill = name === "flat" ? window : nativeColors.rest
+            if (colorContrastRatio(contrastFill, nativeColors.ink) >= 4.5)
+                return nativeColors
+        }
+        return buttonVariantFallback(name, small)
+    }
 
     function configuredMetric(name, fallback) {
         const value = runtimeMetrics[name]

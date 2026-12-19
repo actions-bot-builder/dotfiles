@@ -1228,6 +1228,76 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             finally:
                 window.close()
 
+    def test_development_binary_is_identified_separately_from_published_release(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            install_dir = root / "bin"
+            install_dir.mkdir()
+            metadata = install_dir / "mytoolbox.commonui-build-info.json"
+            metadata.write_text(
+                json.dumps(
+                    {
+                        "app_id": "mytoolbox",
+                        "channel": "development",
+                        "commit": "a" * 40 + "-dirty",
+                        "branch": "feature/test",
+                        "dirty": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            data_home = root / "data"
+            state_path = model.installed_state_path(data_home)
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "mytoolbox": {
+                            "version": "v0.0.8",
+                            "cpu": "intel13",
+                            "repo": "actions-bot-builder/dotfiles",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=data_home,
+                install_dir=install_dir,
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                app_id = "mytoolbox"
+                selected_cpu = "intel13"
+                window.release_verified = True
+                window.release_assets_verified = True
+                window.available_release_versions = {
+                    app_id: {selected_cpu: "v0.0.7"}
+                }
+                window.available_release_cpus = {app_id: {selected_cpu}}
+                window.cpu_combo.setCurrentText(selected_cpu)
+                window.refresh_rows()
+
+                row = next(
+                    index
+                    for index in range(window.table.rowCount())
+                    if window.table.item(index, 0).data(Qt.ItemDataRole.UserRole)
+                    == app_id
+                )
+                self.assertEqual(window.table.item(row, 1).text(), "v0.0.7")
+                self.assertEqual(window.table.item(row, 2).text(), "Development")
+                self.assertEqual(window.table.item(row, 3).text(), "local")
+                self.assertEqual(window.table.item(row, 4).text(), "Development build")
+                self.assertIn("feature/test", window.table.item(row, 4).toolTip())
+                action = window.table.cellWidget(row, 6)
+                self.assertEqual(action.text(), "Update")
+                self.assertTrue(action.isEnabled())
+                self.assertIn("replaces this executable", action.toolTip())
+            finally:
+                window.close()
+
     def test_release_test_status_links_to_the_workflow_run(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             window = InstallerWindow(

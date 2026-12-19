@@ -69,6 +69,14 @@ The service bridge is installed as `Watchers.Native` in the same tree.
 `qt6-webengine` is an optional dependency for `CommonUi.FilePreviewPane`'s
 `QtQuick.Pdf` support.
 
+If the installer reports that an earlier QML import path shadows the SDK, a
+previous user-local SDK install is taking precedence over `/usr/lib/qt6/qml`.
+The probe lists every conflicting module directory and leaves those files
+untouched. Back up or move the listed SDK module directories out of the active
+QML import paths, then rerun the probe and Plasma widget setup. Do not copy the
+old plugin binaries over the package-managed SDK; they may have been built
+against another Qt version.
+
 The C++ theme roles and QML palette are generated from the same design-token
 contracts. Widgets in downloaded app bundles record their required SDK version
 in `commonui-sdk.required`; the installer checks that SDK before updating the

@@ -1,5 +1,7 @@
 #include "dotfiles-qt/update_notice.h"
 
+#include <common-qt/design_tokens.h>
+#include <common-qt/icons.h>
 #include <common-qt/json_store.h>
 #include <common-qt/theme.h>
 #include <dotfiles-qt/app_updater.h>
@@ -21,7 +23,7 @@ Q_LOGGING_CATEGORY(lcUpdate, "dotfiles.update")
 
 namespace {
 
-constexpr int kNoticeMargin = 18;
+constexpr int kNoticeMargin = CommonUi::DesignTokens::Spacing::Space12;
 
 QString statePath(const QString &appName) {
   return CommonUi::JsonStore::hostConfigPath(appName,
@@ -32,11 +34,15 @@ QString statePath(const QString &appName) {
 UpdateNotice::UpdateNotice(QString appName, QWidget *parent)
     : CommonUi::SmallButton(parent), m_appName(std::move(appName)) {
   setText(tr("Update available"));
-  setIcon(QIcon::fromTheme("software-update-available",
-                           style()->standardIcon(QStyle::SP_BrowserReload)));
+  const QIcon icon = QIcon::fromTheme(
+      QStringLiteral("software-update-available"),
+      style()->standardIcon(QStyle::SP_BrowserReload));
+  // The gold chip is a light surface: flatten multi-colour theme artwork to
+  // the same WCAG contrast ink the label uses instead of leaving a white glyph.
+  setIcon(CommonUi::Icons::recolored(
+      icon, CommonUi::contrastTextColor(
+                CommonUi::themeColor(CommonUi::ColorRole::Warning))));
   setIconSize(QSize(12, 12));
-  setToolTip(tr("Origin has newer content for this app or its dependencies.\n"
-                "Click to pull, rebuild and reinstall it."));
   CommonUi::setStyleVariant(this, CommonUi::StyleVariant::Gold);
   hide();
   connect(this, &QPushButton::clicked, this, &UpdateNotice::activate);
@@ -127,9 +133,10 @@ void UpdateNotice::anchorToHost() {
   if (!host) {
     return;
   }
+  const int margin = CommonUi::scalePx(kNoticeMargin);
   adjustSize();
-  move(qMax(0, host->width() - width() - kNoticeMargin),
-       qMax(0, host->height() - height() - kNoticeMargin));
+  move(qMax(0, host->width() - width() - margin),
+       qMax(0, host->height() - height() - margin));
   raise();
 }
 

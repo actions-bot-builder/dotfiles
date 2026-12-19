@@ -17,6 +17,16 @@ status, evidence, and the remaining local and release follow-up.
   to the versioned CommonUi SDK and live theme overrides.
 - RAM scenario: four C++ apps open together while idle (MusicPlayer,
   Everything Search, Cliphist, MyMedia), plus active windows and plasmashell.
+- The installer should recover missing supported Arch/CachyOS dependencies
+  itself where it can request authorization, and explain precisely when a
+  prerequisite cannot be bootstrapped.
+- Development installs of apps such as MyToolbox and `watchlistd` must be
+  distinguishable from published releases without hiding release availability
+  or changing the apps' normal runtime behavior. A development build must run
+  the same app code and checks as the published app so it remains a valid test
+  build. Keep provenance outside the executable; do not add development-mode
+  bypasses or change app data/config behavior. The user keeps important app data
+  in `dotfiles-sync`; do not redesign its storage or migration policy here.
 - A dynamic CommonQt shared library was considered for RAM. The measured gain
   was too small to justify its runtime ABI and packaging cost. Keep app
   releases statically linked to CommonQt and document this as project guidance.
@@ -101,6 +111,25 @@ status, evidence, and the remaining local and release follow-up.
   installer to update itself even when SDK package resolution would otherwise
   block the update; the new installer then repairs the SDK before changing
   SDK-backed widgets.
+- Improved the CommonUI SDK probe to list all earlier-path module conflicts
+  together and state that it leaves files untouched. Added troubleshooting
+  guidance. The current host probe finds user-local `ThemeBridge`, `Helpers`,
+  and `Watchers.Native` modules ahead of `/usr/lib/qt6/qml`.
+- The installer distinguishes standard MyToolbox and `watchlistd` development
+  installs through a small, private sidecar written by their `make install`
+  targets. The installer reads that file without executing either installed
+  app. A successful release install removes the sidecar transactionally; a
+  failed release install restores it. Published release availability is shown
+  independently, with the selected release offered as an update.
+- App startup and daemon behavior remain unchanged by development detection.
+  MyToolbox retains its existing dirty-tree/non-main version-check behavior;
+  the installer does not add a new channel-based bypass. The sidecar only
+  describes the build that the normal install target placed on disk.
+- The shared QML Button falls back to semantic design-token colors if an older
+  ThemeBridge lacks button variants or supplies colors without readable text
+  contrast. RAM Snapshot and Disk Usage already provide visible action labels;
+  this fallback keeps those labels readable while the installer reports stale
+  module shadowing.
 - Self-update build stages and Ninja task counts now reach the invoking
   terminal, installer log, and GUI status instead of staying hidden in the
   cache log.
@@ -128,7 +157,7 @@ status, evidence, and the remaining local and release follow-up.
 - [x] `make check-design-tokens`: 19 generated files current.
 - [x] `python3 scripts/gen-cpp-json-fields.py --check`.
 - [x] `make -C libs/common-qt-qml check-parity-matrix`: 172 headers current.
-- [x] `make generate-repo-map && make check-repo-map`: 3,093 files current.
+- [x] `make generate-repo-map && make check-repo-map`: 3,096 files current.
 - [x] `cd libs/design-tokens && go test ./...`.
 - [x] `PYTHONPATH=installer python3 -m pytest -q installer/tests`: 91 tests and
       69 subtests passed.
@@ -136,7 +165,7 @@ status, evidence, and the remaining local and release follow-up.
       an installed `intel13` build with a runner-selected CPU; it now selects
       `intel13` explicitly. The exact CI-style
       `PYTHONPATH=installer QT_QPA_PLATFORM=offscreen python3 -m unittest
-      discover -s installer/tests -v` run passes all 89 tests.
+      discover -s installer/tests -v` now passes all 102 tests.
 - [x] Fixed the native server join action to run `steam` with a quoted
       `steam://connect/<ip>:<port>` argument, matching the Arch KDE behavior
       reported by the user. `make test-plasmoids` passes 42 QML tests and the
@@ -155,7 +184,7 @@ status, evidence, and the remaining local and release follow-up.
 - [x] `make -C libs/common-qt-qml test`: snapshot checks passed, all 50 QML
       items stayed within the C++ visual thresholds, staged install smoke
       passed 22 tests, the theme runtime passed at all three scales (5 tests
-      each), the QML suite passed 516 tests, and CTest passed 23/23.
+      each), the QML suite passed 517 tests, and CTest passed 23/23.
 - [x] `make test-app-integration` after the Steam command and installer CPU
       test changes: exited 0; Event Calendar/CommonUi contracts passed 21 tests.
 - [x] Root production builds passed for MusicPlayer, Everything Search,
@@ -186,7 +215,7 @@ status, evidence, and the remaining local and release follow-up.
       directory, and `commonui_helpers` links to that tree's CommonQt archives.
 - [x] Confirm a fresh supported CommonQt configure emits
       `-DCOMMON_QT_EXPERIMENTAL_SHARED=OFF` by default.
-- [x] `make generate-repo-map && make check-repo-map` passes for 3,093 files.
+- [x] `make generate-repo-map && make check-repo-map` passes for 3,096 files.
 - [x] `make check-design-tokens`, C++ JSON field check, QML parity matrix,
       Python syntax checks, and benchmark shell syntax checks pass.
 - [x] Confirmed why MyToolbox showed a development notice: the installed binary
@@ -206,32 +235,149 @@ status, evidence, and the remaining local and release follow-up.
 - [x] Relevant Python release/installer suites: 314 passed, 61 subtests passed.
       MusicPlayer plasmoid QML tests: 40 passed. `make test-ctest-selection`:
       6/6 passed. Release workflow YAML and changed Python files parse cleanly.
+- [x] CommonUI SDK shadow-path regression tests: 2 passed. The installed SDK
+      probe passes with `QML2_IMPORT_PATH=/usr/lib/qt6/qml`; the default probe
+      on this host reports all three stale user-local plugin modules.
+- [x] Development-build UI, release install-state handling, sidecar security,
+      token-based QML button fallbacks, and missing-SDK bootstrap regressions
+      pass their targeted suites. The installer reads sidecars only and never
+      executes an installed app to inspect it.
+- [x] Confirmed there are no changes to `mytoolbox` or `watchlistd` runtime
+      entry points/version logic for development detection. Their standard
+      `make install` targets write provenance outside the binaries; release
+      installs remove the marker transactionally.
+- [x] Full root `make test`: all 30 component test targets passed.
+- [x] `make test-app-integration` passed with the project's Event Calendar
+      Python dependencies in a temporary venv: RAM/build guards, shell checks,
+      398 Python contracts, plasmoid tests, and Event Calendar/CommonUi QML
+      contracts all passed. A first run stopped only because this host lacked
+      the declared `icalendar` test dependency; no system packages were changed.
+- [x] `make -C libs/common-qt check-docs check-sources`: generated API docs and
+      `cmake/sources.cmake` are current, covering the reported stale-source CI
+      failure.
+
+## Installer reliability gate
+
+Treat the following as release blockers. Local unit tests are useful, but they
+do not prove a first-time install or self-update on a clean CachyOS machine.
+
+- [ ] Audit dependency declarations against every build/install command. In
+      particular compare `commonui-sdk/VERSION`, `commonui-sdk/PKGBUILD`, the
+      installer SDK requirement copied into `/usr/lib/commonui-installer`, and
+      `installer/PKGBUILD`'s `commonui-sdk` optional dependency. The current
+      recipe says `commonui-sdk>=0.0.5` while the SDK version is 0.0.6. Decide
+      whether the installer floor should be 0.0.6 or be generated from one
+      source of truth, and add a contract that fails on drift. Review all SDK
+      `depends`/`makedepends` against the release builder's Arch package list.
+- [ ] Exercise dependency recovery using the packaged installer on a clean
+      CachyOS VM. Cover absent `base-devel`/`makepkg`, `git`, `commonui-sdk`,
+      and at least one SDK `makedepends` package; ensure Polkit authorizes the
+      pacman operations and `makepkg --syncdeps` uses the configured
+      `PACMAN_AUTH=(pkexec)` path. Verify that every required dependency is
+      installed before the SDK/installer builds continue and that the app
+      installs only after dependency setup succeeds.
+- [ ] Cover recovery failures without leaving a half-updated installer or
+      widgets: Polkit cancellation/denial, missing `pkexec` or `pacman`, no
+      network, package mirror failure, pacman lock held, makepkg failure, and
+      SDK package installation failure. The UI and log must identify the
+      failed prerequisite and give a next step. A failed SDK check must leave
+      existing widget links and user data intact.
+- [ ] Review the complete self-update dependency path in
+      `installer/commonui_installer/self_update.py`: bootstrap tools, fetch the
+      exact checked installer revision, select a matching SDK tag or validated
+      matching `main` source, resolve SDK build dependencies, build both
+      packages, install through Polkit, and restart/reload only when required.
+      Test first install, an already-current SDK, an older SDK, a newer SDK
+      without downgrade, a missing tag with matching `main`, and a mismatched
+      tag/recipe/VERSION. Verify temporary cache reuse cannot substitute a
+      different revision and an older installer can reach this recovery path.
+- [ ] Review the “hangs indefinitely” report on slow and silent subprocesses.
+      Current output streaming exposes makepkg lines, but a long quiet step can
+      still look stuck. Add/verify stage heartbeats and bounded waits for
+      network operations; define safe cancellation for a build without killing
+      a pacman transaction mid-write. Ensure the GUI remains responsive, shows
+      which step is active, and leaves a complete log after failure/cancel.
+- [ ] Run the packaged installer smoke matrix from a non-root desktop account:
+      first install with all prerequisites missing, update from the last
+      published installer, repeat update (idempotence), install an SDK-backed
+      app, and recover after an interrupted build. Confirm a release update
+      installs the requested full Git revision and does not depend on private
+      checkout paths or credentials.
+- [ ] Verify package and release ordering from a clean clone: generate/check
+      CommonQt sources and docs; produce release plan; build SDK before
+      SDK-backed app bundles; ensure each bundle contains its required QML
+      module; then validate package dependencies and every selected CPU asset.
+      Preserve regression coverage for the previously observed failures:
+      stale `cmake/sources.cmake`, CPU-mismatched installed status, missing
+      CommonUi QML module in MusicPlayer/MyToolbox bundles, and partial install
+      rollback (including the Rust runtime directory-not-empty failure).
+- [ ] Keep QML module ownership safe during setup. Rehearse SDK upgrade with
+      legacy bundled widgets, foreign symlinks, and user-local modules shadowing
+      `/usr/lib/qt6/qml`. Setup must report conflicts before changing links,
+      preserve user files, and never silently replace foreign symlinks. Do not
+      auto-migrate the current user's local modules.
+- [ ] Keep development detection an external label only. Re-review the diff to
+      confirm `rclone-go/mytoolbox/main.go`, MyToolbox version-check logic,
+      `watchlistd/cmd/watchlistd/main.go`, and watchlistd version logic remain
+      unchanged; normal `make install` must run the same app behavior and data
+      paths as before. Only the sidecar and installer presentation may differ.
+      Confirm release installs clear sidecars transactionally and release
+      availability remains visible while a dev binary is installed.
+- [ ] After local checks pass, push/commit the fixes and inspect the actual
+      App Releases run through build, test, and publish. Confirm the installer
+      recognizes the exact component/version run and offers no release until
+      all required assets for the selected CPU are complete.
 
 ## Release and desktop follow-up
 
 These actions require a published package/release or the user's desktop and
 remain after local code verification:
 
-- [ ] Re-run the App Releases workflow after the local CI fixes are committed
-      and pushed. The v0.0.9 MyToolbox assets will appear only after the
-      release workflow passes checks, builds, and tests; current published
-      assets stop at v0.0.7. New release runs expose component/version labels
-      so the installer can identify active jobs after these workflow changes
-      land on main.
+- [ ] Re-run the App Releases workflow after these local fixes are committed
+      and pushed. The current local release plan selects `watchlistd v0.0.5`,
+      `mymedia v0.0.9`, `musicplayer v0.0.9`, `mytoolbox v0.0.11`,
+      `style-debugger-rust v0.0.7`, `userscripts v0.0.5`, and `watchers v0.0.5`,
+      along with CommonUI SDK v0.0.6. Verify the published assets for
+      each selected CPU target and that the installer reports the
+      version-matched run correctly.
 
-- [ ] Keep the `commonui-sdk` source tag and package version aligned for each
-      release. Tag `commonui-sdk-v0.0.5` was absent during the reported failure;
-      it is now visible at the current main commit. The installer update path
-      no longer depends on the tag appearing before validated source is
-      available.
-- [ ] This host currently has `commonui-sdk 0.0.4-1` and a user-local
-      `CommonUi` QML module that may shadow the system one. Do not remove or
-      replace either automatically. After the SDK package is published, update
-      it deliberately and use the SDK diagnostic to check the effective import
-      path.
+- [x] Bumped `common-qt-qml` to v0.0.4 and the installed CommonUI SDK to
+      v0.0.6 so the button contrast fix reaches systems using the package. The
+      version cascade also advances MusicPlayer, MyToolbox, and the QML style
+      debugger. Local SDK source tags `v0.0.3` through `v0.0.5` are present;
+      self-update can build validated matching `main` during the short period
+      before the v0.0.6 tag is published.
+- [ ] This host's installed `commonui-sdk 0.0.5-2` predates the new v0.0.6
+      button fallback. User-local plugins under
+      `~/.local/lib/qt6/qml/CommonUi/{ThemeBridge,Helpers}` and
+      `~/.local/lib/qt6/qml/Watchers/Native` still precede and differ from the
+      package-managed modules. The SDK probe succeeds when `QML2_IMPORT_PATH`
+      points at `/usr/lib/qt6/qml`. Back up those local module directories
+      outside Qt's import path, rerun the SDK probe, then retry Plasma widget
+      setup. Do not move or replace these user files automatically.
+- [ ] Confirm SDK dependency self-healing on a clean CachyOS test machine with
+      missing `commonui-sdk`, `base-devel`, and one SDK build dependency. The
+      installer probes the required SDK before widget-link changes; self-update
+      repairs or builds the SDK with `makepkg --syncdeps` and Polkit pacman,
+      and now reports missing `pacman` or `pkexec` directly. User-local QML
+      modules that shadow the package remain a manual, reversible migration:
+      back them up outside Qt's import path, then rerun the probe. Do not remove
+      user modules automatically.
+- [ ] Validate the sidecar flow on the development desktop: install each app
+      through its normal `make install` target, verify the installer shows a
+      development build while keeping published release availability visible,
+      then install a release and confirm its marker clears. The app code and
+      service names remain the normal production ones.
 - [ ] Install the downloaded MusicPlayer, Everything Search, Cliphist, and
       MyMedia releases through the CommonUI installer on CachyOS; verify new
       widgets use live theme overrides and the old MusicPlayer bundle remains
       usable through upgrade and rollback.
 - [ ] Observe the four-app idle/active desktop and plasmashell after update.
       Do not claim a plasmashell RAM improvement from the passive sample above.
+
+## Local verification still to record
+
+- [ ] Re-run `make test-app-integration` after the final SDK/app version
+      cascade and capture the process exit code. The latest tool session ended
+      after printing the final Event Calendar/CommonUi QML contract results,
+      but its overall `make` exit status was not recorded in this handoff.

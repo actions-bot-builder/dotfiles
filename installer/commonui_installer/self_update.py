@@ -293,19 +293,63 @@ def _ensure_sdk(
                 [git, "-C", str(checkout), "fetch", "--depth=1", "origin", tag],
                 capture_output=True, check=False,
             )
-            if fetched.returncode != 0:
-                raise RuntimeError(f"could not fetch the SDK {current_version} source tag")
-            recipe = runner(
-                [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/PKGBUILD"],
-                capture_output=True, check=False,
-            )
-            expected_version = f"pkgver={current_version}".encode("ascii")
-            if recipe.returncode != 0 or expected_version not in recipe.stdout.splitlines():
-                raise RuntimeError(f"could not read the SDK {current_version} recipe")
-            sdk_recipe = recipe.stdout
-            # The installer target revision can differ from this installed
-            # SDK's source tag; let the SDK PKGBUILD resolve its matching tag.
-            sdk_revision = None
+            if fetched.returncode == 0:
+                recipe = runner(
+                    [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/PKGBUILD"],
+                    capture_output=True, check=False,
+                )
+                if recipe.returncode != 0 or not isinstance(recipe.stdout, bytes):
+                    raise RuntimeError(f"could not read the SDK {current_version} recipe")
+                sdk_recipe = recipe.stdout
+                version = re.search(rb"(?m)^pkgver=(0\.0\.[0-9]+)$", sdk_recipe)
+                expected_version = f"pkgver={current_version}".encode("ascii")
+                if version is None or expected_version not in sdk_recipe.splitlines():
+                    raise RuntimeError(f"could not read the SDK {current_version} recipe")
+                # The installer target revision can differ from this installed
+                # SDK's source tag; let the SDK PKGBUILD resolve its matching tag.
+                sdk_revision = None
+            else:
+                # A development SDK package may exist before its source tag is
+                # published. Repair it from main only when both the recipe and
+                # VERSION file still match the installed package version.
+                main_ref = "refs/heads/main"
+                fetched_main = runner(
+                    [git, "-C", str(checkout), "fetch", "--depth=1", "origin", main_ref],
+                    capture_output=True, check=False,
+                )
+                if fetched_main.returncode != 0:
+                    raise RuntimeError(
+                        f"could not fetch SDK {current_version} source tag or main"
+                    )
+                main_recipe = runner(
+                    [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/PKGBUILD"],
+                    capture_output=True, check=False,
+                )
+                main_version = runner(
+                    [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/VERSION"],
+                    capture_output=True, check=False,
+                )
+                source_revision = runner(
+                    [git, "-C", str(checkout), "rev-parse", "FETCH_HEAD"],
+                    capture_output=True, text=True, check=False,
+                )
+                expected_version = f"pkgver={current_version}".encode("ascii")
+                if (
+                    main_recipe.returncode != 0
+                    or not isinstance(main_recipe.stdout, bytes)
+                    or expected_version not in main_recipe.stdout.splitlines()
+                    or main_version.returncode != 0
+                    or main_version.stdout.strip() != current_version.encode("ascii")
+                    or source_revision.returncode != 0
+                    or not isinstance(source_revision.stdout, str)
+                    or not REVISION_PATTERN.fullmatch(source_revision.stdout.strip())
+                ):
+                    raise RuntimeError(
+                        f"SDK {current_version} source tag is missing and main does not contain a matching recipe"
+                    )
+                sdk_recipe = main_recipe.stdout
+                version = re.search(rb"(?m)^pkgver=(0\.0\.[0-9]+)$", sdk_recipe)
+                sdk_revision = source_revision.stdout.strip()
 
     sdk_dir = update_dir / "sdk"
     sdk_dir.mkdir(mode=0o700, exist_ok=True)
@@ -364,6 +408,64 @@ def _built_package(
     return package
 
 
+def _ensure_build_tools(
+    *,
+    makepkg: str | None,
+    git: str | None,
+    require_git: bool,
+    pacman: str | None,
+    pkexec: str | None,
+    runner: Callable[..., Any],
+    which: Callable[[str], str | None],
+) -> tuple[str, str | None]:
+    """Install the Arch build prerequisites when Polkit and pacman can do so."""
+    packages: list[str] = []
+    if not makepkg:
+        packages.append("base-devel")
+    if require_git and not git:
+        packages.append("git")
+    if not packages:
+        if not makepkg:
+            raise RuntimeError("makepkg is unavailable")
+        return makepkg, git
+    if not pacman or not pkexec:
+        missing = ", ".join(packages)
+        raise RuntimeError(
+            f"cannot self-heal missing build prerequisites ({missing}): "
+            "pacman and pkexec are both required"
+        )
+
+    print(
+        "STATUS: Installing missing self-update build prerequisites: "
+        + ", ".join(packages),
+        flush=True,
+    )
+    result = runner(
+        [pkexec, pacman, "-S", "--needed", "--noconfirm", *packages],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    for output in (result.stdout, result.stderr):
+        if output:
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", errors="replace")
+            print(output, end="" if output.endswith("\n") else "\n", flush=True)
+    if result.returncode != 0:
+        raise RuntimeError(
+            "pacman could not install missing self-update prerequisites; "
+            "install base-devel and git, then retry"
+        )
+    makepkg = makepkg or which("makepkg")
+    git = git or which("git")
+    if not makepkg or (require_git and not git):
+        raise RuntimeError(
+            "self-update prerequisites were installed, but makepkg or git is "
+            "still unavailable in PATH"
+        )
+    return makepkg, git
+
+
 def build_and_install_update(
     revision: str,
     *,
@@ -382,8 +484,21 @@ def build_and_install_update(
     pkexec = find_executable("pkexec")
     pacman = find_executable("pacman")
     git = find_executable("git")
-    if not makepkg or not pkexec or not pacman or (pkgbuild_path is None and not git):
-        raise RuntimeError("self-update needs makepkg, pkexec, pacman, and git")
+    makepkg, git = _ensure_build_tools(
+        makepkg=makepkg,
+        git=git,
+        require_git=pkgbuild_path is None,
+        pacman=pacman,
+        pkexec=pkexec,
+        runner=run,
+        which=find_executable,
+    )
+    if not pacman:
+        raise RuntimeError("self-update cannot install packages because pacman is unavailable")
+    if not pkexec:
+        raise RuntimeError(
+            "self-update needs pkexec and an authorized Polkit session to install packages"
+        )
     if (os.geteuid() if effective_uid is None else effective_uid) == 0:
         raise RuntimeError("run the installer as your desktop user, not as root")
 

@@ -38,6 +38,7 @@ PATH_VARIABLES = (
 CONFIG_DIRECTORY = "commonui-apps-launcher"
 CONFIG_FILENAME = "config.json"
 INSTALLED_FILENAME = "installed.json"
+DEVELOPMENT_BUILD_INFO_APPS = ("mytoolbox", "watchlistd")
 CONFIG_DATA_REVISION = 1
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 DESKTOP_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -1030,12 +1031,73 @@ def read_installed_state(path: Path) -> dict[str, dict[str, str]]:
     return result
 
 
+def read_development_builds(install_dir: Path) -> dict[str, dict[str, Any]]:
+    """Read installer-written build provenance without executing installed apps."""
+    result: dict[str, dict[str, Any]] = {}
+    for identifier in DEVELOPMENT_BUILD_INFO_APPS:
+        metadata_path = Path(install_dir) / f"{identifier}.commonui-build-info.json"
+        descriptor = -1
+        try:
+            descriptor = os.open(
+                metadata_path,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+            )
+            with os.fdopen(descriptor, "r", encoding="utf-8") as source:
+                descriptor = -1
+                if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                    continue
+                raw_info = source.read(8193)
+            if len(raw_info) > 8192:
+                continue
+            info = json.loads(raw_info)
+        except OSError:
+            continue
+        except (UnicodeError, json.JSONDecodeError, ValueError):
+            continue
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+        if (
+            not isinstance(info, dict)
+            or info.get("app_id") != identifier
+            or info.get("channel") != "development"
+            or not isinstance(info.get("commit"), str)
+            or not info.get("commit")
+            or len(info["commit"]) > 80
+            or not isinstance(info.get("branch"), str)
+            or len(info["branch"]) > 120
+            or not isinstance(info.get("dirty"), bool)
+        ):
+            continue
+        result[identifier] = {
+            "commit": info["commit"],
+            "branch": info["branch"],
+            "dirty": info["dirty"],
+        }
+    return result
+
+
+def development_build_tooltip(info: Mapping[str, Any]) -> str:
+    branch = info.get("branch") if isinstance(info.get("branch"), str) else "unknown branch"
+    commit = info.get("commit") if isinstance(info.get("commit"), str) else "unknown commit"
+    branch = " ".join(branch.split()) or "unknown branch"
+    dirty = info.get("dirty") is True
+    commit = commit.removesuffix("-dirty")
+    short_commit = commit[:12] if commit else "unknown commit"
+    tree = "dirty working tree" if dirty else "clean source tree"
+    return f"Development build from {branch} ({short_commit}, {tree}). Published releases are checked separately."
+
+
 def app_status(
     component: Mapping[str, Any],
     installed: Mapping[str, str] | None,
     selected_cpu: str,
     repo: str,
+    *,
+    development_build: Mapping[str, Any] | None = None,
 ) -> str:
+    if development_build is not None:
+        return "Development build"
     if installed is None:
         return "Not installed"
     if installed["version"] != component.get("version"):

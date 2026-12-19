@@ -20,24 +20,44 @@ def _validate_version(version: str) -> None:
 
 def _verify_module_paths(engine, root: Path, *, strict: bool) -> None:
     import_paths = engine.importPathList()
+    shadowed: list[Path] = []
+    missing: list[str] = []
     for module in SDK_MODULES:
         expected = root / module / "qmldir"
         if not expected.is_file():
             raise ValueError(f"missing SDK module {module} under {root}")
         if not strict:
             continue
+        expected_found = False
         for directory in import_paths:
             if not directory.startswith("/"):
                 continue
             candidate = Path(directory) / module / "qmldir"
             if candidate.is_file():
-                if candidate.resolve() != expected.resolve():
-                    raise ValueError(
-                        f"{candidate} shadows the installed SDK. Check your QML import path."
-                    )
-                break
-        else:
-            raise ValueError(f"missing SDK module {module} from the active QML import path")
+                if candidate.resolve() == expected.resolve():
+                    expected_found = True
+                    break
+                shadowed.append(candidate)
+        if not expected_found:
+            missing.append(module)
+    if shadowed or missing:
+        details = []
+        if shadowed:
+            directories = sorted({str(path.parent) for path in shadowed})
+            details.append(
+                "earlier QML import paths shadow the installed SDK: "
+                + ", ".join(directories)
+            )
+        if missing:
+            details.append(
+                "installed SDK modules are missing from the active QML import path: "
+                + ", ".join(missing)
+            )
+        details.append(
+            "move the conflicting module directories out of earlier QML import paths "
+            "or put the SDK path first, then retry; this check changed no files"
+        )
+        raise ValueError("; ".join(details))
 
 
 def probe(version: str, root: Path, *, strict_import_path: bool = True) -> None:

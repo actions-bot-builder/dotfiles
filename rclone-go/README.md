@@ -16,6 +16,11 @@ into the session and links the top-level `plasmoids/common-ui` to the shared QML
 `mytoolbox` component release also bundles this widget for the installer. The
 Dolphin plugin has its own `make -C dolphin-omnitray-rclone-plugin install`.
 
+MyToolbox `make install` writes local build provenance beside the installed
+binary so the CommonUI installer can distinguish it from a published release.
+The marker is outside the app; development builds run the same app logic as
+the binary built from that source tree.
+
 ## Requirements
 - Go 1.27+
 - Dependencies: `pkg-config`, `libdbus-1-dev`, `libglib2.0-dev` (Debian/Ubuntu) or `pkgconf`, `dbus`, `glib2` (Arch).

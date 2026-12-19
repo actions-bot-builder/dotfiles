@@ -60,6 +60,11 @@ target installs `watchlistd.service` and reconciles the user service. The build
 regenerates the Go OpenAPI bindings when their inputs change or the generated
 file is missing.
 
+`make install` writes local build provenance beside the installed binary so
+the CommonUI installer can distinguish it from a published release. The marker
+is outside the daemon; development builds run the same app logic as the binary
+built from that source tree.
+
 The orphaned-journal maintenance command now lives at
 `watchlistd prune-journal --node <node>`.
 

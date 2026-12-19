@@ -17,6 +17,56 @@ REVISION = "a" * 40
 
 
 class SelfUpdateTests(unittest.TestCase):
+    def test_missing_build_tools_are_bootstrapped_through_polkit(self) -> None:
+        commands: list[list[str]] = []
+
+        def runner(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, stdout="installed\n")
+
+        makepkg, git = self_update._ensure_build_tools(
+            makepkg=None,
+            git=None,
+            require_git=True,
+            pacman="/usr/bin/pacman",
+            pkexec="/usr/bin/pkexec",
+            runner=runner,
+            which=lambda name: f"/usr/bin/{name}",
+        )
+
+        self.assertEqual(makepkg, "/usr/bin/makepkg")
+        self.assertEqual(git, "/usr/bin/git")
+        self.assertEqual(commands, [[
+            "/usr/bin/pkexec", "/usr/bin/pacman", "-S", "--needed",
+            "--noconfirm", "base-devel", "git",
+        ]])
+
+    def test_missing_build_tools_explain_unrecoverable_bootstrap(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "pacman and pkexec are both required"):
+            self_update._ensure_build_tools(
+                makepkg=None,
+                git=None,
+                require_git=True,
+                pacman="/usr/bin/pacman",
+                pkexec=None,
+                runner=subprocess.run,
+                which=lambda _name: None,
+            )
+
+    def test_self_update_reports_missing_polkit_installer(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            pkgbuild = Path(temporary) / "PKGBUILD"
+            pkgbuild.write_text("pkgname=commonui-installer\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "pkexec and an authorized Polkit"):
+                self_update.build_and_install_update(
+                    REVISION,
+                    cache_home=Path(temporary) / "cache",
+                    pkgbuild_path=pkgbuild,
+                    runner=subprocess.run,
+                    which=lambda name: None if name == "pkexec" else f"/usr/bin/{name}",
+                    effective_uid=1000,
+                )
+
     def test_build_output_is_streamed_to_terminal_and_log(self) -> None:
         output = io.StringIO()
         log = io.StringIO()
@@ -124,7 +174,8 @@ class SelfUpdateTests(unittest.TestCase):
 
     def test_self_update_bootstraps_sdk_before_building_installer(self) -> None:
         for scenario in (
-            "missing-package", "missing-plugin", "newer-installed-sdk-repair", "healthy",
+            "missing-package", "missing-plugin", "newer-installed-sdk-repair",
+            "newer-installed-sdk-main-fallback", "healthy",
         ):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -148,6 +199,10 @@ class SelfUpdateTests(unittest.TestCase):
                         recipe = command[-1]
                         if recipe == "refs/tags/commonui-sdk-v0.0.6":
                             newer_sdk_recipe_requested = True
+                            if scenario == "newer-installed-sdk-main-fallback":
+                                return subprocess.CompletedProcess(command, 1, stderr=b"missing tag")
+                        if recipe == "refs/heads/main":
+                            return subprocess.CompletedProcess(command, 0)
                         if recipe == "FETCH_HEAD:commonui-sdk/PKGBUILD":
                             version = (
                                 b"0.0.6\n"
@@ -155,12 +210,16 @@ class SelfUpdateTests(unittest.TestCase):
                                 else b"0.0.5\n"
                             )
                             return subprocess.CompletedProcess(command, 0, stdout=b"pkgver=" + version)
+                        if recipe == "FETCH_HEAD:commonui-sdk/VERSION":
+                            return subprocess.CompletedProcess(command, 0, stdout=b"0.0.6\n")
+                        if recipe == "FETCH_HEAD":
+                            return subprocess.CompletedProcess(command, 0, stdout=REVISION + "\n")
                         return subprocess.CompletedProcess(command, 0, stdout=b"pkgname=commonui-installer\n")
                     if program == "pacman":
                         if "-T" in command:
                             status = 127 if scenario == "missing-package" else 0
                             return subprocess.CompletedProcess(command, status)
-                        version = "0.0.6" if scenario == "newer-installed-sdk-repair" else "0.0.5"
+                        version = "0.0.6" if scenario.startswith("newer-installed-sdk") else "0.0.5"
                         return subprocess.CompletedProcess(command, 0, stdout=f"commonui-sdk {version}-1\n")
                     if program == "makepkg":
                         name = "commonui-sdk" if kwargs["cwd"].name == "sdk" else "commonui-installer"
@@ -182,6 +241,8 @@ class SelfUpdateTests(unittest.TestCase):
                         if name == "commonui-sdk":
                             if scenario == "newer-installed-sdk-repair":
                                 self.assertNotIn("COMMONUI_SDK_REVISION", kwargs["env"])
+                            elif scenario == "newer-installed-sdk-main-fallback":
+                                self.assertEqual(kwargs["env"]["COMMONUI_SDK_REVISION"], REVISION)
                             else:
                                 self.assertEqual(kwargs["env"]["COMMONUI_SDK_REVISION"], REVISION)
                     if program == "pkexec":
@@ -202,7 +263,7 @@ class SelfUpdateTests(unittest.TestCase):
                 self.assertTrue(package.is_file())
                 if scenario == "healthy":
                     self.assertEqual(steps, ["build commonui-installer", "install commonui-installer"])
-                elif scenario == "newer-installed-sdk-repair":
+                elif scenario.startswith("newer-installed-sdk"):
                     self.assertEqual(steps, [
                         "build commonui-sdk", "install commonui-sdk",
                         "build commonui-installer", "install commonui-installer", "restart Plasma",

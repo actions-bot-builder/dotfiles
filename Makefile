@@ -227,6 +227,7 @@ test-version-stamp-prefix:
 test-python-contracts:
 	@$(PYTHON) -s -m pytest -q \
 		tests/python/test_app_layout.py \
+		tests/python/test_build_info.py \
 		tests/python/test_app_release_install_api.py \
 		tests/python/test_app_release_plan.py \
 		tests/python/test_api_sanity_checks.py \

@@ -241,6 +241,32 @@ TestCase {
         button.destroy()
     }
 
+    function test_buttonVariantFallbackKeepsTextReadableWithoutNativeVariantColors() {
+        const fallback = Theme.buttonVariantColors("accent", false, {})
+        compare(fallback.rest.toString(), Theme.focused.toString())
+        compare(fallback.hover.toString(), Theme.selection.toString())
+        compare(fallback.ink.toString(), Theme.text.toString())
+
+        const primaryFallback = Theme.buttonVariantColors("primary", false, {})
+        compare(primaryFallback.rest.toString(), Theme.accent.toString())
+        verify(primaryFallback.ink.toString() !== "#000000")
+
+        const unreadableNativeColors = {
+            accent: { rest: "#000000", hover: "#000000", ink: "#000000" }
+        }
+        const readableFallback = Theme.buttonVariantColors("accent", false, unreadableNativeColors)
+        verify(Theme.colorContrastRatio(readableFallback.rest, readableFallback.ink) >= 4.5)
+        const flatFallback = Theme.buttonVariantColors("flat", false, {
+            flat: { rest: "transparent", hover: "transparent", ink: "#000000" }
+        })
+        verify(Theme.colorContrastRatio(Theme.window, flatFallback.ink) >= 4.5)
+
+        const button = create("import CommonUi\nButton { text: 'Refresh'; variant: 'accent' }")
+        compare(button.text, "Refresh")
+        verify(button.ink.toString() !== "#000000")
+        button.destroy()
+    }
+
     function test_changedButtonUsesTheSharedBadgeTokens() {
         const button = create("import CommonUi\nButton { text: 'Changed'; compact: true; "
                               + "changesPending: true; width: 80; height: 24 }")

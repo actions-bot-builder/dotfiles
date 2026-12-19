@@ -4,8 +4,12 @@
 #include "mock_http_server.h"
 #include "test_environment.h"
 
+#include <common-qt/theme.h>
+
 #include <QCoreApplication>
 #include <QHostAddress>
+#include <QIcon>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -179,6 +183,7 @@ private slots:
   void releaseTagFormatExpansion();
   void newerLocalReleaseDoesNotLookUpLatestTag();
   void updateNoticeAnchorsToHostOnResize();
+  void updateNoticeIconUsesContrastInk();
   void updateNoticeActivationDismissesRevision();
   void attachToCreatesChildAndChecksOnLaunch();
 };
@@ -729,14 +734,44 @@ void UpdateCheckerTest::updateNoticeAnchorsToHostOnResize() {
   notice.show();
   notice.anchorToHost();
   QCoreApplication::processEvents();
-  QCOMPARE(notice.x(), host.width() - notice.width() - 18);
-  QCOMPARE(notice.y(), host.height() - notice.height() - 18);
+  QCOMPARE(notice.x(), host.width() - notice.width() - 12);
+  QCOMPARE(notice.y(), host.height() - notice.height() - 12);
 
   host.resize(640, 480);
   QCoreApplication::processEvents();
-  QCOMPARE(notice.x(), host.width() - notice.width() - 18);
-  QCOMPARE(notice.y(), host.height() - notice.height() - 18);
+  QCOMPARE(notice.x(), host.width() - notice.width() - 12);
+  QCOMPARE(notice.y(), host.height() - notice.height() - 12);
   notice.hide();
+}
+
+void UpdateCheckerTest::updateNoticeIconUsesContrastInk() {
+  QWidget host;
+  DotfilesQt::UpdateNotice notice(QStringLiteral("notice-icon-test"), &host);
+  const QImage image = notice.icon()
+                           .pixmap(notice.iconSize())
+                           .toImage()
+                           .convertToFormat(QImage::Format_ARGB32);
+  QVERIFY(!image.isNull());
+
+  const QColor fill = CommonUi::themeColor(CommonUi::ColorRole::Warning);
+  const QColor ink = CommonUi::contrastTextColor(fill);
+  QVERIFY(ink.lightness() < fill.lightness());
+  int opaquePixels = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      const QColor pixel = image.pixelColor(x, y);
+      if (pixel.alpha() == 0) {
+        continue;
+      }
+      ++opaquePixels;
+      QVERIFY2(pixel.lightness() < ink.lightness() + 16,
+               qPrintable(QStringLiteral("pixel %1,%2 is %3, expected dark ink %4")
+                              .arg(x)
+                              .arg(y)
+                              .arg(pixel.name(), ink.name())));
+    }
+  }
+  QVERIFY(opaquePixels > 0);
 }
 
 void UpdateCheckerTest::updateNoticeActivationDismissesRevision() {

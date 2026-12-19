@@ -16,6 +16,10 @@ GIT_DIRTY := $(shell { git diff --quiet HEAD -- . ../libs/go-common 2>/dev/null 
 	printf -- '-dirty')
 GIT_BRANCH := $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
 VERSION_PKG := github.com/actions-bot-builder/dotfiles/watchlistd/internal/version
+APP_BUILD_CHANNEL ?= development
+export COMMONUI_BUILD_INFO_COMMIT := $(GIT_COMMIT)$(GIT_DIRTY)
+export COMMONUI_BUILD_INFO_BRANCH := $(GIT_BRANCH)
+export COMMONUI_BUILD_INFO_CHANNEL := $(APP_BUILD_CHANNEL)
 CHECKOUT_ROOT := $(shell git rev-parse --show-toplevel 2>/dev/null || echo $(abspath ../..))
 GIT_PREFIX := $(shell git rev-parse --show-prefix 2>/dev/null)
 OASDIFF_SPEC_PATH := $(GIT_PREFIX)openapi.yaml
@@ -42,6 +46,7 @@ install: build
 	$(call install_binary,$(BINARY),$(INSTALLDIR)/watchlistd,,$(call mark_user_unit_changed,$(UNIT)))
 	$(call install_symlink,$(UNIT),$(UNIT_DEST))
 	$(call reconcile_user_unit,$(UNIT))
+	python3 ../scripts/write_build_info.py --app-id watchlistd --install-dir "$(INSTALLDIR)"
 
 # -shuffle=on runs the cases in a random order, so a test that only passes
 # because a previous one left package-level state behind fails here instead of

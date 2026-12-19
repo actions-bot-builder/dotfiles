@@ -826,6 +826,13 @@ def _install_app_locked(
         targets.extend(data_dir / asset["install"] for asset, _name, _entries in runtime_assets)
         if bundle_entries is not None:
             targets.append(data_dir / component["plasmoid_bundle"]["install"])
+        build_info_path = (
+            install_dir / f"{component_id}.commonui-build-info.json"
+            if component_id in {"mytoolbox", "watchlistd"}
+            else None
+        )
+        if build_info_path is not None:
+            targets.append(build_info_path)
         targets.append(install_state_path(data_dir))
         unique_targets = list(dict.fromkeys(targets))
         for target in unique_targets:
@@ -867,6 +874,8 @@ def _install_app_locked(
                 )
                 message = "installed" if changed else "unchanged"
                 print(f"{component_id}: plasmoid bundle {message} under {target_dir}")
+            if build_info_path is not None and os.path.lexists(build_info_path):
+                build_info_path.unlink()
             record_installed_components([component_id], manifest, cpu, repo, data_dir)
         except BaseException as error:
             rollback_errors: list[str] = []

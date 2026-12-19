@@ -14,7 +14,12 @@ ifeq ($(GIT_BRANCH),HEAD)
 GIT_BRANCH := $(or $(GITHUB_REF_NAME),HEAD)
 endif
 VERSION_PKG := github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/version
-VERSION_LDFLAGS := -X $(VERSION_PKG).GitCommit=$(GIT_COMMIT) -X $(VERSION_PKG).GitBranch=$(GIT_BRANCH)
+APP_BUILD_CHANNEL ?= development
+export COMMONUI_BUILD_INFO_COMMIT := $(GIT_COMMIT)
+export COMMONUI_BUILD_INFO_BRANCH := $(GIT_BRANCH)
+export COMMONUI_BUILD_INFO_CHANNEL := $(APP_BUILD_CHANNEL)
+VERSION_LDFLAGS := -X $(VERSION_PKG).GitCommit=$(GIT_COMMIT) \
+	-X $(VERSION_PKG).GitBranch=$(GIT_BRANCH)
 
 all: build
 

@@ -1,7 +1,7 @@
 # Maintainer: actions-bot-builder <358771438+actions-bot-builder@users.noreply.github.com>
 pkgname=commonui-sdk
-pkgver=0.0.5
-pkgrel=2
+pkgver=0.0.6
+pkgrel=1
 pkgdesc='CommonUI Python widgets, Qt style, reusable QML module, and Python gallery'
 arch=('x86_64')
 url='https://github.com/actions-bot-builder/dotfiles'

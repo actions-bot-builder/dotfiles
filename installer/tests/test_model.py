@@ -332,6 +332,137 @@ BAD-NAME=ignored
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
 
 
+class DevelopmentBuildTests(unittest.TestCase):
+    def _write_build_info(self, install_dir: Path, name: str, info: dict) -> Path:
+        install_dir.mkdir(parents=True, exist_ok=True)
+        metadata = install_dir / f"{name}.commonui-build-info.json"
+        metadata.write_text(json.dumps(info), encoding="utf-8")
+        return metadata
+
+    def test_reads_clean_and_dirty_development_build_provenance(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            install_dir = Path(temporary)
+            self._write_build_info(
+                install_dir,
+                "mytoolbox",
+                {
+                    "app_id": "mytoolbox",
+                    "channel": "development",
+                    "commit": "a" * 40 + "-dirty",
+                    "branch": "feature/my-ui",
+                    "dirty": True,
+                },
+            )
+            self._write_build_info(
+                install_dir,
+                "watchlistd",
+                {
+                    "app_id": "watchlistd",
+                    "channel": "development",
+                    "commit": "b" * 40,
+                    "branch": "main",
+                    "dirty": False,
+                },
+            )
+
+            builds = model.read_development_builds(install_dir)
+
+        self.assertEqual(builds["mytoolbox"]["branch"], "feature/my-ui")
+        self.assertTrue(builds["mytoolbox"]["dirty"])
+        self.assertFalse(builds["watchlistd"]["dirty"])
+        tooltip = model.development_build_tooltip(builds["mytoolbox"])
+        self.assertIn("feature/my-ui", tooltip)
+        self.assertIn("dirty working tree", tooltip)
+        self.assertNotIn("/home/", tooltip)
+
+    def test_ignores_release_builds_and_symlinked_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            install_dir = root / "bin"
+            release = self._write_build_info(
+                install_dir,
+                "mytoolbox",
+                {
+                    "app_id": "mytoolbox",
+                    "channel": "release",
+                    "commit": "a" * 40,
+                    "branch": "main",
+                    "dirty": False,
+                },
+            )
+            outside = self._write_build_info(
+                root,
+                "watchlistd",
+                {
+                    "app_id": "watchlistd",
+                    "channel": "development",
+                    "commit": "b" * 40,
+                    "branch": "feature/test",
+                    "dirty": False,
+                },
+            )
+            outside.rename(root / "watchlistd-real.commonui-build-info.json")
+            (install_dir / "watchlistd.commonui-build-info.json").symlink_to(
+                root / "watchlistd-real.commonui-build-info.json"
+            )
+
+            self.assertEqual(model.read_development_builds(install_dir), {})
+            self.assertTrue(release.is_file())
+
+    def test_never_executes_an_installed_application_to_read_build_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            install_dir = root / "bin"
+            install_dir.mkdir()
+            marker = root / "executed"
+            executable = install_dir / "mytoolbox"
+            executable.write_text(
+                f"#!{sys.executable}\nfrom pathlib import Path\n"
+                f"Path({str(marker)!r}).touch()\n",
+                encoding="utf-8",
+            )
+            executable.chmod(0o755)
+            self._write_build_info(
+                install_dir,
+                "mytoolbox",
+                {
+                    "app_id": "mytoolbox",
+                    "channel": "development",
+                    "commit": "a" * 40,
+                    "branch": "main",
+                    "dirty": False,
+                },
+            )
+
+            builds = model.read_development_builds(install_dir)
+
+        self.assertIn("mytoolbox", builds)
+        self.assertFalse(marker.exists())
+
+    def test_development_status_does_not_report_the_old_release_as_current(self) -> None:
+        component = {"id": "mytoolbox", "version": "v0.0.9"}
+        installed = {
+            "version": "v0.0.8",
+            "cpu": "intel13",
+            "repo": model.DEFAULT_REPO,
+        }
+        development = {
+            "commit": "a" * 40,
+            "branch": "feature/test",
+            "dirty": False,
+        }
+        self.assertEqual(
+            model.app_status(
+                component,
+                installed,
+                "intel13",
+                model.DEFAULT_REPO,
+                development_build=development,
+            ),
+            "Development build",
+        )
+
+
 class ReleaseModelTests(unittest.TestCase):
     def test_cpu_target_detection_uses_matching_optimization_or_native_fallback(self) -> None:
         targets = {

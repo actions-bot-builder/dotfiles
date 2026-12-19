@@ -110,6 +110,10 @@ def test_make_install_release_installs_dependency_and_runtime_assets_without_too
     monkeypatch.setenv("XDG_DATA_HOME", str(xdg_data))
     for name in ("INSTALL_DIR", "DATA_DIR", "RELEASE_REPO", "RELEASE_MANIFEST"):
         monkeypatch.delenv(name, raising=False)
+    installed_bin = home / ".local/bin"
+    installed_bin.mkdir(parents=True, exist_ok=True)
+    dev_marker = installed_bin / "watchlistd.commonui-build-info.json"
+    dev_marker.write_text('{"channel":"development"}\n', encoding="utf-8")
 
     make = shutil.which("make", path=os.defpath)
     assert make is not None
@@ -133,9 +137,9 @@ def test_make_install_release_installs_dependency_and_runtime_assets_without_too
     )
     assert result.returncode == 0, result.stderr
 
-    installed_bin = home / ".local/bin"
     assert (installed_bin / "watchlistd").read_bytes() == b"binary:watchlistd"
     assert (installed_bin / "mymedia").read_bytes() == b"binary:mymedia"
+    assert not dev_marker.exists()
     assert stat.S_IMODE((installed_bin / "watchlistd").stat().st_mode) == 0o755
     assert stat.S_IMODE((installed_bin / "mymedia").stat().st_mode) == 0o755
     runtime_paths = [
@@ -1273,6 +1277,62 @@ def test_install_app_rolls_back_all_files_for_a_component_on_failure(tmp_path, m
     assert binary.read_bytes() == b"old binary"
     assert helper.read_bytes() == b"old helper"
     assert not app_release.install_state_path(data_dir).exists()
+
+
+def test_release_install_clears_dev_marker_and_restores_it_on_rollback(tmp_path, monkeypatch):
+    manifest_value = release_manifest(release_component("mytoolbox"))
+    component = manifest_value["components"][0]
+    asset_name = app_release.binary_asset_names(component, "intel13")[0]
+    source_dir = tmp_path / "downloads" / "intel13" / "mytoolbox"
+    source_dir.mkdir(parents=True)
+    (source_dir / asset_name).write_bytes(b"published binary")
+    install_dir = tmp_path / "bin"
+    install_dir.mkdir()
+    marker = install_dir / "mytoolbox.commonui-build-info.json"
+    marker.write_text('{"channel":"development"}\n', encoding="utf-8")
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(
+        app_release,
+        "download_release",
+        lambda component, cpu, manifest, repo, downloads_root: source_dir,
+    )
+
+    app_release.install_app(
+        "mytoolbox",
+        "intel13",
+        manifest_value,
+        "example/apps",
+        tmp_path / "downloads",
+        install_dir,
+        data_dir,
+    )
+    assert not marker.exists()
+    assert (install_dir / "mytoolbox").read_bytes() == b"published binary"
+
+    old_binary = b"previous installed binary"
+    (install_dir / "mytoolbox").write_bytes(old_binary)
+    marker.write_text(
+        '{"channel":"development","commit":"old"}\n', encoding="utf-8"
+    )
+    old_marker = marker.read_bytes()
+
+    def fail_state_write(*args, **kwargs):
+        raise OSError("simulated installed-state write failure")
+
+    monkeypatch.setattr(app_release, "record_installed_components", fail_state_write)
+    with pytest.raises(OSError, match="simulated installed-state write failure"):
+        app_release.install_app(
+            "mytoolbox",
+            "intel13",
+            manifest_value,
+            "example/apps",
+            tmp_path / "downloads",
+            install_dir,
+            data_dir,
+        )
+
+    assert (install_dir / "mytoolbox").read_bytes() == old_binary
+    assert marker.read_bytes() == old_marker
 
 
 def test_install_app_falls_back_to_published_version_and_omits_newer_runtime_assets(

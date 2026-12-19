@@ -343,6 +343,7 @@ class InstallerWindow(QMainWindow):
         self.state_error = ""
         self.config_error = ""
         self.installed: dict[str, dict[str, str]] = {}
+        self.development_builds: dict[str, dict[str, Any]] = {}
         self.release_verified = False
         self.release_assets_verified = False
         self.available_release_cpus: dict[str, set[str]] = {}
@@ -945,6 +946,7 @@ class InstallerWindow(QMainWindow):
         except ValueError as error:
             self.installed = {}
             self.state_error = str(error)
+        self.development_builds = model.read_development_builds(self.install_dir)
 
     def _private_repo(self) -> str:
         try:
@@ -1064,7 +1066,11 @@ class InstallerWindow(QMainWindow):
             ):
                 available_text = str(release_component.get("version", "unknown"))
                 status = model.app_status(
-                    release_component, installed, selected_cpu, self.repo
+                    release_component,
+                    installed,
+                    selected_cpu,
+                    self.repo,
+                    development_build=self.development_builds.get(app_id),
                 )
             elif self.release_verified and self.release_assets_verified:
                 available_text = "Unavailable"
@@ -1075,11 +1081,18 @@ class InstallerWindow(QMainWindow):
             else:
                 available_text = "Unavailable"
                 status = "Unverified"
+            development_build = self.development_builds.get(app_id)
+            if development_build is not None:
+                status = "Development build"
             values = (
                 component.get("name", app_id),
                 available_text,
-                installed.get("version", "—") if installed else "—",
-                installed.get("cpu", "—") if installed else "—",
+                "Development" if app_id in self.development_builds else (
+                    installed.get("version", "—") if installed else "—"
+                ),
+                "local" if development_build is not None else (
+                    installed.get("cpu", "—") if installed else "—"
+                ),
             )
             for column, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
@@ -1090,6 +1103,11 @@ class InstallerWindow(QMainWindow):
             status_item = QTableWidgetItem(status)
             if status in {"Update available", "Release unavailable", "Unverified"}:
                 status_item.setForeground(QColor(self.warning_color))
+            status_tooltips: list[str] = []
+            if development_build is not None:
+                status_tooltips.append(
+                    model.development_build_tooltip(development_build)
+                )
             pending_release = None
             if self.release_verified and self.release_assets_verified and selected_cpu:
                 pending_release = model.pending_release_message(
@@ -1107,12 +1125,14 @@ class InstallerWindow(QMainWindow):
                         QStyle.StandardPixmap.SP_MessageBoxInformation
                     )
                 )
-                status_item.setToolTip(pending_release)
-                status_item.setData(
-                    Qt.ItemDataRole.AccessibleDescriptionRole,
-                    pending_release,
-                )
+                status_tooltips.append(pending_release)
                 self.table.item(row, 1).setToolTip(pending_release)
+            if status_tooltips:
+                tooltip = "\n".join(status_tooltips)
+                status_item.setToolTip(tooltip)
+                status_item.setData(
+                    Qt.ItemDataRole.AccessibleDescriptionRole, tooltip
+                )
             self.table.setItem(row, 4, status_item)
 
             requirements_text, has_warning = self._requirements_text(app_id)
@@ -1129,7 +1149,7 @@ class InstallerWindow(QMainWindow):
                 )
             self.table.setItem(row, 5, requirements)
 
-            if installed is None:
+            if installed is None and development_build is None:
                 action_text = "Install"
             elif status == "Up to date":
                 action_text = "Reinstall"
@@ -1140,6 +1160,11 @@ class InstallerWindow(QMainWindow):
             else:
                 action_text = "Update"
             action = QPushButton(action_text)
+            if status == "Development build":
+                action.setToolTip(
+                    model.development_build_tooltip(development_build)
+                    + " Installing a published release replaces this executable."
+                )
             if action_text == "Reinstall":
                 action.setToolTip("Download and reinstall this app's current release.")
             action.setEnabled(self._release_actions_ready() and component_available)
@@ -1177,7 +1202,11 @@ class InstallerWindow(QMainWindow):
                 )
             self.table.setCellWidget(row, 7, tests_label)
 
-            self.table.item(row, 2).setToolTip(status)
+            self.table.item(row, 2).setToolTip(
+                model.development_build_tooltip(development_build)
+                if development_build is not None
+                else status
+            )
             if status in {"Update available", "Unverified", "Release unavailable"}:
                 self.table.item(row, 1).setToolTip(
                     "No complete published release for the selected CPU target was verified"
@@ -1241,7 +1270,8 @@ class InstallerWindow(QMainWindow):
         """Keep new installs and actionable updates above already-current apps."""
         app_id = component["id"]
         installed = self.installed.get(app_id)
-        if installed is None:
+        development_build = self.development_builds.get(app_id)
+        if installed is None and development_build is None:
             return 0
         selected_cpu = self.cpu_combo.currentText()
         if (
@@ -1253,6 +1283,7 @@ class InstallerWindow(QMainWindow):
                 installed,
                 selected_cpu,
                 self.repo,
+                development_build=development_build,
             )
             != "Up to date"
         ):
@@ -1336,15 +1367,19 @@ class InstallerWindow(QMainWindow):
             if selected_cpu not in self.available_release_cpus.get(app_id, set()):
                 continue
             installed = self.installed.get(app_id)
-            if operation == "install" and installed is None:
+            development_build = self.development_builds.get(app_id)
+            if operation == "install" and installed is None and development_build is None:
                 app_ids.append(app_id)
-            elif operation == "update" and installed is not None:
+            elif operation == "update" and (
+                installed is not None or development_build is not None
+            ):
                 if (
                     model.app_status(
                         self._release_component_for_cpu(component, selected_cpu),
                         installed,
                         selected_cpu,
                         self.repo,
+                        development_build=development_build,
                     )
                     != "Up to date"
                 ):

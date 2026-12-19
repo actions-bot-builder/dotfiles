@@ -521,6 +521,7 @@ jobs:
           BASE: ${{ needs.plan.outputs.base }}
           CPU: ${{ matrix.cpu }}
           COMPONENTS_JSON: ${{ needs.plan.outputs.components }}
+          APP_BUILD_CHANNEL: release
           CI: "true"
           RAM_BUILD: "0"
           # Leave BUILD_JOBS/CMAKE_BUILD_PARALLEL_LEVEL to scripts/build-memory-budget.sh
