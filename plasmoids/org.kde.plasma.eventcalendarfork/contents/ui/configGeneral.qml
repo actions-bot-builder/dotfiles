@@ -3,7 +3,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 Kirigami.FormLayout {
     id: generalPage

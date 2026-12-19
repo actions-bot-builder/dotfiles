@@ -1,26 +1,22 @@
 import QtQuick
 import QtTest
-
-import "../contents/ui/theme" as WidgetTheme
-import CommonUi as Shared
+import "../../common-ui" as Shared
 
 TestCase {
-	name: "WidgetTheme"
+    name: "SharedCommonUi"
 
-	function test_metricsMatchTheSharedTokens() {
-		var names = ["padding", "smallPadding", "spacing", "tightSpacing",
-			"radius", "smallRadius", "cardRadius", "controlHeight",
-			"space2", "space4", "space8", "space12", "space16",
-			"fontSize", "smallFontSize", "titleFontSize"]
-		for (var i = 0; i < names.length; i++)
-			compare(WidgetTheme.Theme[names[i]], Shared.Theme[names[i]], names[i])
-	}
+    function test_sharedThemeProvidesDesignTokens() {
+        verify(Shared.Theme.accent !== undefined)
+        verify(Shared.Theme.padding > 0)
+    }
 
-	function test_paletteMatchesTheSharedTokens() {
-		var names = ["window", "surface", "elevated", "selection", "border",
-			"text", "muted", "dimText", "accent", "accentText", "danger",
-			"warning", "success", "rowHover"]
-		for (var i = 0; i < names.length; i++)
-			compare(WidgetTheme.Theme[names[i]], Shared.Theme[names[i]], names[i])
-	}
+    function test_sharedControlsCompileFromTheLinkedModule() {
+        var controls = ["Button", "CheckBox", "ComboBox", "ScrollBar",
+                        "TextArea", "TextField", "ToolTip"]
+        for (var i = 0; i < controls.length; i++) {
+            var component = Qt.createComponent("../../common-ui/" + controls[i] + ".qml")
+            compare(component.status, Component.Ready,
+                    controls[i] + ": " + component.errorString())
+        }
+    }
 }

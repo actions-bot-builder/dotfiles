@@ -4,7 +4,7 @@ import org.kde.kirigami as Kirigami
 
 import "lib"
 import "Shared.js" as Shared
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 MouseArea {
 	id: popup

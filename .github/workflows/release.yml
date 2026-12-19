@@ -137,7 +137,7 @@ jobs:
             tests/python/test_release_workflow.py
       - name: Test design tokens and Event Calendar
         run: |
-          make check-eventcalendar-theme
+          make check-design-tokens
           make test-eventcalendar EVENTCALENDAR_PYTHON="$RUNNER_TEMP/eventcalendar-tests/bin/python"
 
   plan:

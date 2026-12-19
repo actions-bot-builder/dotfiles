@@ -7,7 +7,7 @@ import org.kde.kirigami as Kirigami
 
 import ".."
 import "../lib"
-import "../theme" as UI
+import "../../../../common-ui" as UI
 
 ConfigPage {
 	id: page

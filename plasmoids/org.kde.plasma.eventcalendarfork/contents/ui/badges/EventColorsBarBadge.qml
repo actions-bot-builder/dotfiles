@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import "../theme" as UI
+import "../../../../common-ui" as UI
 
 Item {
 	id: eventColorsBarColor

@@ -27,7 +27,7 @@ import org.kde.ksvg as KSvg
 import org.kde.plasma.components as PlasmaComponents3
 
 import "./badges"
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 Item {
 	id: daysCalendar

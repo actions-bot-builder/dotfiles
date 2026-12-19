@@ -1,6 +1,6 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
-import "../theme" as UI
+import "../../../../common-ui" as UI
 
 // We need to use this pattern in order to use the SystemPalette colors
 Canvas {

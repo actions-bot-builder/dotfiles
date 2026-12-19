@@ -24,7 +24,7 @@ include make/native-cpp-apps.mk
 .PHONY: help list build run test version release-plan release-build release-test install-release download-release generate-tokens generate-repo-map check-repo-map \
 	run-commonui-installer install-commonui-installer \
 	install-plasmoids install-symlinks setup-ram-build-mounts clean-ram \
-	install-design-tokens sync-eventcalendar-theme check-eventcalendar-theme test-eventcalendar test-eventcalendar-qml test-plasmoids \
+	install-design-tokens check-design-tokens test-eventcalendar test-eventcalendar-qml test-plasmoids \
 	test-ram-build-dirs test-ram-build-budget test-ram-build-reaper test-ram-build-units \
 	test-ctest-selection test-clean-ram \
 	test-contract-revision test-git-tree-id test-desktop-contracts test-version-stamp-prefix \
@@ -48,8 +48,7 @@ help:
 		'$(APP_MAKE) test-plasmoids' \
 		'$(APP_MAKE) generate-tokens' \
 		'$(APP_MAKE) install-design-tokens' \
-		'$(APP_MAKE) sync-eventcalendar-theme' \
-		'$(APP_MAKE) check-eventcalendar-theme' \
+		'$(APP_MAKE) check-design-tokens' \
 		'$(APP_MAKE) test-eventcalendar [EVENTCALENDAR_PYTHON=<python>]' \
 		'$(APP_MAKE) test-eventcalendar-qml' \
 		'$(APP_MAKE) install-symlinks' \
@@ -137,12 +136,8 @@ generate-tokens:
 install-design-tokens: generate-tokens
 	@$(PYTHON) scripts/setup_symlinks.py --themes $(SETUP_SYMLINKS_ARGS)
 
-sync-eventcalendar-theme:
-	@./plasmoids/org.kde.plasma.eventcalendarfork/sync-theme.sh
-
-check-eventcalendar-theme:
+check-design-tokens:
 	@./scripts/gen-design-tokens.sh --check
-	@./plasmoids/org.kde.plasma.eventcalendarfork/sync-theme.sh --check
 
 test-eventcalendar:
 	@node --test plasmoids/org.kde.plasma.eventcalendarfork/tests/*.test.js
@@ -150,7 +145,11 @@ test-eventcalendar:
 
 test-eventcalendar-qml:
 	@$(APP_MAKE) -C libs/common-qt-qml build-native NATIVE_BUILD_DIR="$(EVENTCALENDAR_NATIVE_BUILD_DIR)" NATIVE_BUILD_TESTING=OFF
-	@QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -import "$(EVENTCALENDAR_NATIVE_BUILD_DIR)" -input plasmoids/org.kde.plasma.eventcalendarfork/tests -o -,txt
+	@set -eu; \
+	link=plasmoids/common-ui; created=0; \
+	if [ ! -e "$$link" ]; then ln -s ../libs/common-qt-qml/CommonUi "$$link"; created=1; fi; \
+	trap 'if [ "$$created" = 1 ]; then unlink "$$link"; fi' EXIT; \
+	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -import "$(EVENTCALENDAR_NATIVE_BUILD_DIR)" -input plasmoids/org.kde.plasma.eventcalendarfork/tests -o -,txt
 
 # These helper suites moved with their packages from the private checkout.
 # Their relative CommonUI imports resolve through the central package-root link.
@@ -249,4 +248,4 @@ test-app-integration: test-ram-build-dirs test-ram-build-budget test-ram-build-r
 	test-ram-build-units test-ctest-selection test-clean-ram test-contract-revision \
 	test-git-tree-id test-desktop-contracts \
 	test-install-binary test-install-idempotency test-desktop-database test-app-update \
-	test-build-api test-version-stamp-prefix test-python-contracts test-plasmoids check-eventcalendar-theme test-eventcalendar test-eventcalendar-qml
+	test-build-api test-version-stamp-prefix test-python-contracts test-plasmoids check-design-tokens test-eventcalendar test-eventcalendar-qml

@@ -23,7 +23,7 @@ import org.kde.plasma.workspace.calendar as PlasmaCalendar
 
 import "LocaleFuncs.js" as LocaleFuncs
 import "Shared.js" as Shared
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 MouseArea {
 	id: dayStyle

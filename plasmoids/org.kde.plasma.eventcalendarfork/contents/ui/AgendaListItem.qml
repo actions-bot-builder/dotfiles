@@ -5,7 +5,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
 
 import "Shared.js" as Shared
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 GridLayout {
 	id: agendaListItem

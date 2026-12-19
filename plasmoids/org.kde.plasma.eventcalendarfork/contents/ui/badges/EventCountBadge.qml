@@ -1,7 +1,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
-import "../theme" as UI
+import "../../../../common-ui" as UI
 
 Item {
 	id: eventBadgeCount

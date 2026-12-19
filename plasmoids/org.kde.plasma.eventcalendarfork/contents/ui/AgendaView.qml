@@ -5,7 +5,7 @@ import org.kde.kirigami as Kirigami
 
 import "Shared.js" as Shared
 import "LocaleFuncs.js" as LocaleFuncs
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 Item {
 	id: agendaView

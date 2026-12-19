@@ -30,6 +30,7 @@ Loader {
     anchors.fill: parent
 
     readonly property bool vertical: (Plasmoid.formFactor == PlasmaCore.Types.Vertical)
+    property bool trayMode: false
 
     property int defaultWidgetSize: -1
     property int widgetOrder: main.widgetOrder
@@ -37,7 +38,8 @@ Loader {
     property int temperatureType: plasmoid.configuration.temperatureType
     property bool loadingDataComplete: main.loadingDataComplete
 
-    sourceComponent: layoutType === 2 ? compactItem : widgetOrder === 1 ? compactItemReverse : compactItem
+    sourceComponent: trayMode ? compactItemInTray
+        : layoutType === 2 ? compactItem : widgetOrder === 1 ? compactItemReverse : compactItem
 
     Layout.fillWidth: compactRepresentation.vertical
     Layout.fillHeight: !compactRepresentation.vertical
@@ -54,12 +56,12 @@ Loader {
     Rectangle {
         z: -1
         anchors.fill: parent
-        anchors.margins: 2
+        anchors.margins: trayMode ? 1 : 2
         radius: UI.Theme.smallRadius
         color: compactMouseArea.pressed ? UI.Theme.pressed
             : (main.expanded ? UI.Theme.selection
             : (compactMouseArea.containsMouse ? UI.Theme.elevated : "transparent"))
-        border.width: main.expanded || compactMouseArea.containsMouse ? 1 : 0
+        border.width: !trayMode && (main.expanded || compactMouseArea.containsMouse) ? 1 : 0
         border.color: main.expanded ? UI.Theme.accent : UI.Theme.border
     }
 
@@ -72,16 +74,25 @@ Loader {
 
     Component {
         id: compactItemReverse
-        CompactItemReverse {
+        CompactItem {
             vertical: compactRepresentation.vertical
+            reverseOrder: true
+        }
+    }
+
+    Component {
+        id: compactItemInTray
+        CompactItem {
+            vertical: compactRepresentation.vertical
+            trayMode: true
         }
     }
 
     PlasmaComponents.BusyIndicator {
         id: busyIndicator
         anchors.fill: parent
-        visible: false
-        running: false
+        visible: !trayMode && !loadingDataComplete
+        running: !trayMode && !loadingDataComplete
 
         states: [
             State {
@@ -110,6 +121,8 @@ Loader {
         cursorShape: Qt.PointingHandCursor
 
         onClicked: (mouse)=> {
+            if (trayMode)
+                dbgprint(main.expanded ? "Closing FullRepresentationInTray" : "Opening FullRepresentationInTray")
             if (mouse.button === Qt.MiddleButton) {
                 loadingData.failedAttemptCount = 0
                 main.loadDataFromInternet()
@@ -123,7 +136,7 @@ Loader {
         PlasmaCore.ToolTipArea {
             id: toolTipArea
             anchors.fill: parent
-            active: !main.expanded
+            active: !trayMode && !main.expanded
             interactive: true
             mainText: main.currentPlace.alias
             subText:  main.toolTipSubText

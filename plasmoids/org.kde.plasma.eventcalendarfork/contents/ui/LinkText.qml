@@ -3,7 +3,7 @@ import QtQuick.Controls
 import org.kde.kirigami as Kirigami
 
 import "Shared.js" as Shared
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 Label {
 	function plainText() {

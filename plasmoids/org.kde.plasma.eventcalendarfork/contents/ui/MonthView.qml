@@ -23,7 +23,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.workspace.calendar as PlasmaCalendar
 import org.kde.plasma.core as PlasmaCore
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 PinchArea {
 	id: root

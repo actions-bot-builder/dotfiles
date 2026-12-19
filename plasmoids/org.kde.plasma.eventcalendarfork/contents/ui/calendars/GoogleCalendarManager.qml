@@ -6,7 +6,7 @@ import "../lib"
 import "../lib/Async.js" as Async
 import "../lib/Requests.js" as Requests
 import "../code/CalendarColors.js" as CalendarColors
-import "../theme" as UI
+import "../../../../common-ui" as UI
 
 // import "./GoogleCalendarTests.js" as GoogleCalendarTests
 

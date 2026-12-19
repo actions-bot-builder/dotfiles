@@ -7,7 +7,7 @@ import ".."
 import "../lib"
 import "../lib/GoogleOAuthConfig.js" as GoogleOAuthConfig
 import "../lib/Requests.js" as Requests
-import "../theme" as UI
+import "../../../../common-ui" as UI
 
 ConfigPage {
 	id: page

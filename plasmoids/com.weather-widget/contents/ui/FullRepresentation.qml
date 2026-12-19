@@ -43,26 +43,7 @@ UI.Panel {
     Layout.minimumHeight: implicitHeight
 
     onFullRepresentationAliasChanged: {
-        var t = main.fullRepresentationAlias
-
-        switch (main.timezoneType) {
-            case 0:
-                t += " (" + getLocalTimeZone() + ")"
-                break
-            case 1:
-                t += " (" + i18n("UTC") + ")"
-                break
-            case 2:
-                if (main.currentPlace.timezoneShortName === "") {
-                    main.currentPlace.timezoneShortName = "unknown"
-                }
-                t += " (" + main.currentPlace.timezoneShortName + ")"
-                break
-            default:
-                t += " (" + "TBA" + ")"
-                break
-        }
-        currentLocationText.text = t
+        currentLocationText.text = main.formatFullRepresentationTitle()
     }
 
     Item {
@@ -159,79 +140,16 @@ UI.Panel {
             anchors.left: parent.left
             anchors.leftMargin: -4
             anchors.right: parent.right
-            anchors.bottom: creditText.top
+            anchors.bottom: weatherFooter.top
             anchors.bottomMargin: 64
         }
 
-        /*
-         *
-         * FOOTER
-         *
-         */
-
-        MouseArea {
+        WeatherFooter {
+            id: weatherFooter
             anchors.left: parent.left
-            anchors.bottom: parent.bottom
-
-            width: Math.max(lastReloadedTextComponent.contentWidth, reloadTextComponent.contentWidth)
-            height: Math.max(lastReloadedTextComponent.contentHeight, reloadTextComponent.contentHeight)
-
-            cursorShape: Qt.PointingHandCursor
-
-            Text {
-                id: lastReloadedTextComponent
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                verticalAlignment: Text.AlignBottom
-                color: UI.Theme.muted
-                font.family: UI.Theme.fontFamily
-                font.pixelSize: UI.Theme.smallFontSize
-
-                text: lastReloadedText
-            }
-
-            Text {
-                id: reloadTextComponent
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                verticalAlignment: Text.AlignBottom
-                color: UI.Theme.accent
-                font.family: UI.Theme.fontFamily
-                font.pixelSize: UI.Theme.smallFontSize
-                font.weight: Font.DemiBold
-
-                text: '\u21bb ' + i18n("Reload")
-                visible: false
-            }
-
-            onClicked: {
-                main.loadDataFromInternet()
-            }
-        }
-
-        Text {
-            id: creditText
-
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            verticalAlignment: Text.AlignBottom
-            color: creditMouse.containsMouse ? UI.Theme.accent : UI.Theme.muted
-            font.family: UI.Theme.fontFamily
-            font.pixelSize: UI.Theme.smallFontSize
-            font.underline: creditMouse.containsMouse
-
-            text: currentPlace.creditLabel
-
-            MouseArea {
-                id: creditMouse
-                cursorShape: Qt.PointingHandCursor
-                anchors.fill: parent
-
-                onClicked: {
-                    dbgprint('opening: ', currentPlace.creditLink)
-                    Qt.openUrlExternally(currentPlace.creditLink)
-                }
-            }
+            onReloadRequested: main.loadDataFromInternet()
         }
     }
 }

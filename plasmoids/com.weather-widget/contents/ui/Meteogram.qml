@@ -27,32 +27,36 @@ import "../../../common-ui" as UI
 import "../code/unit-utils.js" as UnitUtils
 import "../code/icons.js" as IconTools
 
-    Item {
+Item {
     id: meteogram
+
+    property bool trayMode: false
 
     property int currentMinTemp: 0
     property int currentMaxTemp: 0
 
-    // The configured size is only the natural size: the representation can hand
-    // this item more or less room, and the drawing area follows what it gets.
-    implicitWidth: main.widgetWidth
-    implicitHeight: main.widgetHeight
+    // Both representations share the same forecast model and graph logic. Only
+    // their natural size and compact graph styling differ.
+    implicitWidth: trayMode ? main.widgetWidthInTray : main.widgetWidth
+    implicitHeight: trayMode ? main.widgetHeightInTray : main.widgetHeight
+    Layout.minimumWidth: trayMode ? 300 : 0
+    Layout.minimumHeight: trayMode ? 200 : 0
 
-    property int widgetWidth: main.widgetWidth
-    property int widgetHeight: main.widgetHeight
+    property int widgetWidth: trayMode ? main.widgetWidthInTray : main.widgetWidth
+    property int widgetHeight: trayMode ? main.widgetHeightInTray : main.widgetHeight
     property int hourSpanOm: main.hourSpanOm
     property int imageWidth: Math.max(1, width - (labelWidth * 2))
-    property int imageHeight: Math.max(1, height - (labelHeight * 1.75) - windarea)
+    property int imageHeight: Math.max(1, height - (labelHeight * 1.75) - (trayMode ? 24 : windarea))
     property int labelWidth: textMetrics.width
     property int labelHeight: textMetrics.height
     property int graphAreaWidth: graphArea.width
     property int graphAreaHeight: graphArea.height
 
-    property int mgAxisFontSize: main.mgAxisFontSize
-    property int mgPressureFontSize: main.mgAxisFontSize
-    property int mgHoursFontSize: main.mgHoursFontSize
+    property int mgAxisFontSize: main.mgAxisFontSize - (trayMode ? 2 : 0)
+    property int mgPressureFontSize: main.mgAxisFontSize - (trayMode ? 2 : 0)
+    property int mgHoursFontSize: main.mgHoursFontSize - (trayMode ? 1 : 0)
     property int mgTrailingZeroesFontSize: main.mgTrailingZeroesFontSize
-    property bool trailingZeroesVisible: plasmoid.configuration.trailingZeroesVisible
+    property bool trailingZeroesVisible: !trayMode && plasmoid.configuration.trailingZeroesVisible
     property bool weeklyForecastVisible: plasmoid.configuration.weeklyForecastVisible
 
     property int windarea: 45
@@ -83,9 +87,8 @@ import "../code/icons.js" as IconTools
     property color rainColor: Qt.rgba(UI.Theme.meter.r, UI.Theme.meter.g, UI.Theme.meter.b, 0.78)
 
 
-    property int precipitationFontPixelSize: 8
+    property int precipitationFontPixelSize: trayMode ? 7 : 8
     property int precipitationHeightMultiplier: 15
-    property int precipitationLabelMargin: 8
 
     property double sampleWidth: graphArea.width / (meteogramModel.count - 1)
 
@@ -102,8 +105,8 @@ import "../code/icons.js" as IconTools
         buildCurves()
     }
 
-    // Resizing a desktop widget moves every sample and both axes, so the curves
-    // and the daily extrema labels have to be laid out again.
+    // Resizing either view moves the samples and axes, so rebuild both curves
+    // and the daily extrema overlay.
     onWidthChanged: rebuildCurvesForResize()
     onHeightChanged: rebuildCurvesForResize()
 
@@ -114,7 +117,7 @@ import "../code/icons.js" as IconTools
 
     onWidgetWidthChanged: {
         if (main.loadingDataComplete === true) {
-            dbgprint2('Widget width changed')
+            dbgprint2(trayMode ? 'Meteogram width in tray changed' : 'Widget width changed')
             loadingData.failedAttemptCount = 0
             main.loadDataFromInternet()
         }
@@ -122,7 +125,7 @@ import "../code/icons.js" as IconTools
 
     onWidgetHeightChanged: {
         if (main.loadingDataComplete === true) {
-            dbgprint2('Widget height changed')
+            dbgprint2(trayMode ? 'Meteogram height in tray changed' : 'Widget height changed')
             loadingData.failedAttemptCount = 0
             main.loadDataFromInternet()
         }
@@ -167,9 +170,9 @@ import "../code/icons.js" as IconTools
         id: graphArea
         width: imageWidth
         height: imageHeight
-        anchors.top: meteogram2.top
-        anchors.topMargin: labelHeight + 21
-        anchors.left: meteogram2.left
+        anchors.top: meteogram.top
+        anchors.topMargin: labelHeight + (trayMode ? 24 : 21)
+        anchors.left: meteogram.left
         anchors.leftMargin: labelWidth
 
         border.color: "transparent"
@@ -180,9 +183,9 @@ import "../code/icons.js" as IconTools
         id: bufferArea
         width: imageWidth
         height: imageHeight + 42
-        anchors.top: meteogram2.top
+        anchors.top: meteogram.top
         anchors.topMargin: labelHeight
-        anchors.left: meteogram2.left
+        anchors.left: meteogram.left
         anchors.leftMargin: labelWidth
 
         border.color: UI.Theme.border
@@ -194,20 +197,24 @@ import "../code/icons.js" as IconTools
         id: horizontalLines
         model: verticalGridModel
         anchors.fill: graphArea
-        anchors.top: graphArea.top
-        height: graphAreaHeight
+        anchors.topMargin: trayMode ? -38 : 0
 
         interactive: false
-        snapMode: ListView.SnapToItem
+        snapMode: trayMode ? ListView.NoSnap : ListView.SnapToItem
         boundsBehavior: Flickable.StopAtBounds
-        displayMarginBeginning: 1
-        displayMarginEnd: 2
+        displayMarginBeginning: trayMode ? 48 : 1
+        displayMarginEnd: trayMode ? 4 : 2
 
-        property double gridItemHeight: imageHeight / (temperatureYGridCount - 1)
+        property double gridItemHeight: graphArea.height / (temperatureYGridCount - 1)
+
+        Component.onCompleted: {
+            if (trayMode)
+                positionViewAtBeginning()
+        }
 
         delegate: Item {
             height: horizontalLines.gridItemHeight
-            width: graphAreaWidth
+            width: graphArea.width
             visible:  num % 2 === 0
 
             Rectangle {
@@ -228,7 +235,9 @@ import "../code/icons.js" as IconTools
                 anchors.leftMargin: -labelWidth - 6
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: mgAxisFontSize
-                color: UI.Theme.text
+                color: trayMode && lineTemp === currentMaxTemp ? UI.Theme.danger
+                    : trayMode && lineTemp === currentMinTemp ? UI.Theme.accent
+                    : UI.Theme.text
             }
             Text {
                 property double windVal: (currentMaxWind / (temperatureYGridCount - 1)) * (temperatureYGridCount - 1 - num)
@@ -258,7 +267,7 @@ import "../code/icons.js" as IconTools
         font.pixelSize: mgAxisFontSize
         color: windColor
         anchors.top: bufferArea.top
-        anchors.topMargin: -3
+        anchors.topMargin: trayMode ? 0 : -3
     }
 
     Text {
@@ -272,7 +281,7 @@ import "../code/icons.js" as IconTools
         font.pixelSize: mgAxisFontSize
         color: UI.Theme.muted
         anchors.top: bufferArea.top
-        anchors.topMargin: -3
+        anchors.topMargin: trayMode ? 0 : -3
     }
 
     ListView {
@@ -280,9 +289,11 @@ import "../code/icons.js" as IconTools
         model: hourGridModel
         property double hourItemWidth: hourGridModel.count === 0 ? 0 : graphArea.width / (hourGridModel.count - 1)
         anchors.fill: bufferArea
+        anchors.leftMargin: trayMode ? 1 : 0
+        anchors.rightMargin: trayMode ? 1 : 0
         interactive: false
         orientation: ListView.Horizontal
-        displayMarginEnd: 1
+        displayMarginEnd: trayMode ? 0 : 1
 
         delegate: Item {
             height: labelHeight
@@ -319,7 +330,7 @@ import "../code/icons.js" as IconTools
                 height: labelHeight
                 width: hourGrid.hourItemWidth
                 anchors.top: verticalLine.bottom
-                anchors.topMargin: 2
+                anchors.topMargin: trayMode ? 1 : 2
                 anchors.horizontalCenter: verticalLine.horizontalCenter
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: mgHoursFontSize
@@ -360,7 +371,7 @@ import "../code/icons.js" as IconTools
             Item {
                 id: humidityAnchor
                 width: parent.width
-                height: 45
+                height: trayMode ? 20 : 45
                 anchors.top: hourText.bottom
                 anchors.left: hourText.left
 
@@ -395,7 +406,7 @@ import "../code/icons.js" as IconTools
                     width: 16
                     height: 16
                     fillMode: Image.PreserveAspectFit
-                    visible: (index % 2 == 1) && (index < hourGridModel.count-1)
+                    visible: !trayMode && (index % 2 == 1) && (index < hourGridModel.count-1)
                     anchors.leftMargin: -9
                     anchors.topMargin: 3
                     anchors.left: parent.left
@@ -404,11 +415,11 @@ import "../code/icons.js" as IconTools
                 Text {
                     id: humidityText
                     text: humidity + "%"
-                    anchors.top: wind.bottom
+                    anchors.top: trayMode ? humidityAnchor.top : wind.bottom
                     anchors.topMargin: 2
                     anchors.horizontalCenter: parent.horizontalCenter
                     font.family: UI.Theme.fontFamily
-                    font.pixelSize: mgTrailingZeroesFontSize + 2
+                    font.pixelSize: mgTrailingZeroesFontSize + (trayMode ? 1 : 2)
                     color: UI.Theme.muted
                     visible: (index % 2 == 1) && (index < hourGridModel.count-1)
                 }
@@ -437,7 +448,9 @@ import "../code/icons.js" as IconTools
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
                 color: UI.Theme.accent
-                visible: (dayBegins && (index < (hourGridModel.count - 10))) || ((index === 0) && (hourFrom < 16))
+                visible: trayMode
+                    ? (dayBegins && (index < (hourGridModel.count - 12))) || ((index === 0) && (hourFrom < 15))
+                    : (dayBegins && (index < (hourGridModel.count - 10))) || ((index === 0) && (hourFrom < 16))
             }
 
             Rectangle {
@@ -465,7 +478,7 @@ import "../code/icons.js" as IconTools
             }
 
             Text {
-                font.pixelSize: 14
+                font.pixelSize: trayMode ? 12 : 14
                 width: parent.width
                 anchors.top: parent.top
                 anchors.topMargin: (temperatureYGridCount - (temperature + temperatureIncrementDegrees)) * temperatureIncrementPixels - font.pixelSize * 2.5 + 32
@@ -475,7 +488,7 @@ import "../code/icons.js" as IconTools
                 font.family: 'weathericons'
                 color: UI.Theme.text
                 text: (differenceHours === 1 && textVisible) || index === hourGridModel.count-1 || index === 0 || iconName === '' ? '' : IconTools.getIconCode(iconName, currentPlace.providerId, timePeriod)
-                visible: iconName != "\uf07b"
+                visible: iconName != "\uf07b" && (!trayMode || (y > 10 && y < graphArea.height))
                 Component.onCompleted: {
                 }
             }
@@ -485,22 +498,31 @@ import "../code/icons.js" as IconTools
             id: precipitationLabelContainer
             anchors.left: hourGrid.left
             anchors.bottom: hourGrid.bottom
-            anchors.bottomMargin: precType === 1 ? precipitationLabelLeft.height - 1 :  precipitationLabelLeft.height - 2
-            visible: false
+            anchors.bottomMargin: trayMode
+                ? (precType === 1 ? precipitationLabelLeft.height + 1 : precipitationLabelLeft.height)
+                : (precType === 1 ? precipitationLabelLeft.height - 1 : precipitationLabelLeft.height - 2)
+            visible: trayMode ? precipitationLabelLeft.visible : false
 
 
             Rectangle {
                 id: precipitationLabelRect
-                width: precipitationLabelLeft.width + 4
-                height: precType === 1 ? precipitationLabelLeft.height - 1 : precipitationLabelLeft.height - 2
+                width: trayMode
+                    ? precipitationLabelLeft.width * (precType === 1 ? 1.8 : 1.3)
+                    : precipitationLabelLeft.width + 4
+                height: precType === 1 ? precipitationLabelLeft.height - 1 : precipitationLabelLeft.height - (trayMode ? 1 : 2)
+                anchors.top: trayMode ? parent.top : undefined
                 color: UI.Theme.meter
             }
 
             Text {
                 id: precipitationLabelLeft
                 text: precType === 1 ? "in" : "mm"
-                anchors.horizontalCenter: precipitationLabelRect.horizontalCenter
-                anchors.verticalCenter: precipitationLabelRect.verticalCenter
+                anchors.horizontalCenter: trayMode ? undefined : precipitationLabelRect.horizontalCenter
+                anchors.verticalCenter: trayMode ? undefined : precipitationLabelRect.verticalCenter
+                anchors.left: trayMode ? precipitationLabelRect.left : undefined
+                anchors.leftMargin: trayMode ? precipitationLabelRect.width / 9 : 0
+                anchors.bottom: trayMode ? precipitationLabelRect.bottom : undefined
+                anchors.bottomMargin: trayMode ? -1 : 0
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: precipitationFontPixelSize
                 color: UI.Theme.text
@@ -522,15 +544,8 @@ import "../code/icons.js" as IconTools
     Item {
         z: 1
         id: canvases
+        anchors.fill: graphArea
         clip: false
-
-        width: imageWidth
-        height: imageHeight
-
-        anchors.top: meteogram2.top
-        anchors.topMargin: labelHeight + 21
-        anchors.left: meteogram2.left
-        anchors.leftMargin: labelWidth
 
         Canvas {
             id: meteogramCanvasWind
@@ -558,7 +573,12 @@ import "../code/icons.js" as IconTools
 
         Canvas {
             id: meteogramCanvasWarmTemp
-            anchors.fill: parent
+            anchors.fill: trayMode ? undefined : parent
+            anchors.top: trayMode ? parent.top : undefined
+            width: trayMode ? parent.width : undefined
+            height: trayMode
+                ? parent.height - temperatureIncrementPixels * (temperatureIncrementDegrees - 1)
+                : undefined
 
             contextType: '2d'
 
@@ -618,6 +638,7 @@ import "../code/icons.js" as IconTools
     Repeater {
         model: dailyExtremaModel
         parent: canvases
+        visible: !trayMode
 
         delegate: Text {
             x: model.xPos - width / 2
@@ -651,21 +672,18 @@ import "../code/icons.js" as IconTools
         hourGridModel.clear()
 
         let offset = 0
-        let localData = dataSource.data["Local"]
-        if (localData !== undefined && localData["timezoneOffset"] !== undefined) {
-            switch (main.timezoneType) {
-                case (0):
-                    offset = localData["timezoneOffset"]
-                    break;
-                case (1):
-                    offset = 0
-                    break;
-                case (2):
-                    offset = currentPlace.timezoneOffset
-                    break;
-            }
-        } else {
-            offset = currentPlace.timezoneOffset
+        const localData = dataSource.data["Local"]
+        switch (main.timezoneType) {
+            case (0):
+                offset = localData && localData["timezoneOffset"] !== undefined
+                    ? localData["timezoneOffset"] : currentPlace.timezoneOffset
+                break;
+            case (1):
+                offset = 0
+                break;
+            case (2):
+                offset = currentPlace.timezoneOffset
+                break;
         }
 
         while (i < meteogramModel.count) {

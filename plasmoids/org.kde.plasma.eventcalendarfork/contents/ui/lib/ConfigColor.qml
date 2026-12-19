@@ -9,7 +9,7 @@ import org.kde.kirigami as Kirigami
 
 import ".."
 import "ConfigUtils.js" as ConfigUtils
-import "../theme" as UI
+import "../../../../common-ui" as UI
 
 RowLayout {
 	id: configColor

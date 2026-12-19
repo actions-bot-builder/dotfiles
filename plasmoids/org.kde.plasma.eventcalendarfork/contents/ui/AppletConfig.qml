@@ -2,7 +2,7 @@ import QtQuick
 
 import "lib"
 import "lib/ColorUtil.js" as ColorUtil
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 QtObject {
 	id: config

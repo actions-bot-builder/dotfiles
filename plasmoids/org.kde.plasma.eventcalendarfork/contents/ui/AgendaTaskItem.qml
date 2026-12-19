@@ -6,7 +6,7 @@ import org.kde.plasma.components as PlasmaComponents3
 
 import "LocaleFuncs.js" as LocaleFuncs
 import "Shared.js" as Shared
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 LinkRect {
 	id: agendaTaskItem

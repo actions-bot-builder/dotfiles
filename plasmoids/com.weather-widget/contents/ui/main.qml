@@ -65,7 +65,7 @@ PlasmoidItem {
     property Component fr: FullRepresentation { }
     property Component cr: CompactRepresentation { }
     property Component frInTray: FullRepresentationInTray { }
-    property Component crInTray: CompactRepresentationInTray { }
+    property Component crInTray: CompactRepresentation { trayMode: true }
 
     compactRepresentation: inTray ? crInTray : cr
     fullRepresentation: inTray ? frInTray : fr
@@ -155,6 +155,28 @@ PlasmoidItem {
     function dbgprint2(msg) { if (debugLogging) { console.log("\n\n" + "*".repeat(msg.length + 4) + "\n* " + msg +" *\n" + "*".repeat(msg.length + 4)) } }
 
     function getLocalTimeZone() { return dataSource.data["Local"]["Timezone Abbreviation"] }
+
+    function formatFullRepresentationTitle() {
+        var title = fullRepresentationAlias
+        switch (timezoneType) {
+            case 0:
+                title += " (" + getLocalTimeZone() + ")"
+                break
+            case 1:
+                title += " (" + i18n("UTC") + ")"
+                break
+            case 2:
+                if (currentPlace.timezoneShortName === "")
+                    currentPlace.timezoneShortName = "unknown"
+                title += " (" + currentPlace.timezoneShortName + ")"
+                break
+            default:
+                title += " (TBA)"
+                break
+        }
+        return title
+    }
+
     function dateNow() { return new Date().getTime() }
 
     function setCurrentProviderAccordingId(providerId) {

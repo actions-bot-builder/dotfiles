@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 
 import "Shared.js" as Shared
-import "./theme" as UI
+import "../../../common-ui" as UI
 
 Loader {
 	id: editTaskForm

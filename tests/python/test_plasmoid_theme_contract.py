@@ -98,13 +98,52 @@ def test_plasmoid_entry_points_follow_the_shared_theme() -> None:
         package = entry.relative_to(PLASMOIDS_ROOT).parts[0]
         if package == "org.kde.plasma.eventcalendarfork":
             popup = (entry.parent / "PopupView.qml").read_text(encoding="utf-8")
-            sync_script = (PLASMOIDS_ROOT / package / "sync-theme.sh").read_text(
-                encoding="utf-8"
-            )
             assert "Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground" in source
             assert "UI.Theme.window" in popup
-            assert "libs/common-qt-qml/CommonUi" in sync_script
+            assert 'import "../../../common-ui" as UI' in popup
+            assert not (PLASMOIDS_ROOT / package / "contents/ui/theme").exists()
         else:
             assert "common-ui" in source, entry
             assert " as UI" in source, entry
             assert "PlasmaCore.Types.NoBackground" in source, entry
+
+
+def test_weather_tray_and_desktop_modes_share_qml_components() -> None:
+    weather_ui = PLASMOIDS_ROOT / "com.weather-widget" / "contents" / "ui"
+    main = (weather_ui / "main.qml").read_text(encoding="utf-8")
+    compact = (weather_ui / "CompactRepresentation.qml").read_text(encoding="utf-8")
+    compact_item = (weather_ui / "CompactItem.qml").read_text(encoding="utf-8")
+    full_tray = (weather_ui / "FullRepresentationInTray.qml").read_text(encoding="utf-8")
+
+    assert "CompactRepresentation { trayMode: true }" in main
+    assert "property bool trayMode" in compact
+    assert "trayMode: true" in compact
+    assert "CompactItem {" in compact
+    assert "reverseOrder: true" in compact
+    assert "property bool trayMode" in compact_item
+    assert "property bool reverseOrder" in compact_item
+    assert "Meteogram {" in full_tray
+    assert "trayMode: true" in full_tray
+    assert "WeatherFooter {" in (weather_ui / "FullRepresentation.qml").read_text(
+        encoding="utf-8"
+    )
+    assert "WeatherFooter {" in full_tray
+    assert "formatFullRepresentationTitle()" in main
+    assert "main.formatFullRepresentationTitle()" in (
+        weather_ui / "FullRepresentation.qml"
+    ).read_text(encoding="utf-8")
+    assert "main.formatFullRepresentationTitle()" in full_tray
+    footer = (weather_ui / "WeatherFooter.qml").read_text(encoding="utf-8")
+    assert "property string creditLabel" in footer
+    assert "property string creditUrl" in footer
+    assert "property bool trayMode" in footer
+    for duplicate in (
+        "CompactRepresentationInTray.qml",
+        "CompactIteminTray.qml",
+        "CompactItemReverse.qml",
+        "MeteogramInTray.qml",
+        "NextDayItem.qml",
+        "NextDayItemInTray.qml",
+        "NextDayPeriodItemInTray.qml",
+    ):
+        assert not (weather_ui / duplicate).exists(), duplicate

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import org.kde.kirigami as Kirigami
-import "../theme" as UI
+import "../../../../common-ui" as UI
 
 Button {
 	id: colorTextButton

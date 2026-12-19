@@ -265,7 +265,7 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
         for step in checks["steps"]
         if "make test-eventcalendar" in step.get("run", "")
     )
-    assert "make check-eventcalendar-theme" in eventcalendar_step
+    assert "make check-design-tokens" in eventcalendar_step
     assert "requirements-test.txt" in next(
         step["run"] for step in checks["steps"]
         if "eventcalendar-tests" in step.get("run", "")
