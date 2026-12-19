@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -437,10 +438,11 @@ def test_installer_package_build_uses_cache_and_refreshes_its_vcs_checkout():
 def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins():
     pkgbuild = (APP_ROOT / "installer/PKGBUILD").read_text(encoding="utf-8")
     sdk_pkgbuild = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text(encoding="utf-8")
+    sdk_version = (APP_ROOT / "commonui-sdk/VERSION").read_text(encoding="ascii").strip()
     makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
     sdk_target = makefile.split("install-commonui-sdk:", 1)[1].split("\n\n", 1)[0]
 
-    assert "commonui-sdk>=0.0.5" in pkgbuild
+    assert f"commonui-sdk>={sdk_version}" in pkgbuild
     assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"' in sdk_target
     assert 'install -m644 commonui-sdk/PKGBUILD "$$cache_dir/PKGBUILD"' in sdk_target
     assert 'PKGDEST="$$cache_dir" makepkg -Cfsi' in sdk_target
@@ -448,6 +450,38 @@ def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins()
     assert 'cmake --build "${srcdir}/build-common-qt"' in sdk_pkgbuild
     assert "watchersnativeplugin commonui_theme_bridge commonui_helpers" in sdk_pkgbuild
     assert 'cmake --install "${srcdir}/build-common-qt-qml"' not in sdk_pkgbuild
+
+
+def test_release_workflow_covers_all_commonui_sdk_recipe_dependencies():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    recipe = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text(encoding="utf-8")
+    packages: list[str] = []
+    for field in ("depends", "makedepends"):
+        match = re.search(rf"(?ms)^{field}=\((.*?)^\)", recipe)
+        assert match is not None, field
+        packages.extend(re.findall(r"'([^']+)'", match.group(1)))
+    assert packages
+    for job_name, step_name in (
+        ("build", "Install app build toolchains and system libraries"),
+        ("test", "Install app test toolchains and system libraries"),
+    ):
+        step = next(
+            item for item in workflow["jobs"][job_name]["steps"]
+            if item.get("name") == step_name
+        )
+        tokens = set(step["run"].split())
+        missing = sorted(package for package in packages if package not in tokens)
+        assert not missing, (job_name, missing)
+
+
+def test_release_checks_run_generated_commonqt_source_and_doc_checks():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    checks = workflow["jobs"]["checks"]
+    test_step = next(
+        step for step in checks["steps"]
+        if "unittest discover -s installer/tests" in step.get("run", "")
+    )
+    assert "make -C libs/common-qt check-docs check-sources" in test_step["run"]
 
 
 def test_installer_package_embeds_its_revision_and_self_update_builder():

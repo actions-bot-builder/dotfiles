@@ -594,8 +594,9 @@ def test_incomplete_release_download_cannot_reuse_stale_cached_assets(
     gh.chmod(0o755)
     monkeypatch.setattr(app_release.shutil, "which", lambda _name: str(gh))
 
-    def incomplete_download(command, *, check):
-        assert check is True
+    def incomplete_download(command, **kwargs):
+        assert kwargs["check"] is True
+        assert kwargs["timeout"] == app_release.GH_DOWNLOAD_TIMEOUT_SECONDS
         stage = Path(command[command.index("--dir") + 1])
         (stage / "sample-app-intel13-sample-app").write_text("new binary", encoding="utf-8")
 
@@ -1282,6 +1283,112 @@ def test_install_app_rolls_back_all_files_for_a_component_on_failure(tmp_path, m
     assert not app_release.install_state_path(data_dir).exists()
 
 
+def test_install_app_rolls_back_dependency_when_dependent_component_fails(
+    tmp_path, monkeypatch
+):
+    manifest_value = release_manifest(
+        release_component("dependency-a"),
+        release_component("app-b", install_requires=["dependency-a"]),
+    )
+    source_root = tmp_path / "downloads" / "intel13"
+    for identifier in ("dependency-a", "app-b"):
+        source_dir = source_root / identifier
+        source_dir.mkdir(parents=True)
+        (source_dir / f"{identifier}-intel13-{identifier}").write_bytes(
+            f"new {identifier}".encode()
+        )
+    install_dir = tmp_path / "bin"
+    install_dir.mkdir()
+    old_dependency = b"old dependency"
+    old_app = b"old app"
+    (install_dir / "dependency-a").write_bytes(old_dependency)
+    (install_dir / "app-b").write_bytes(old_app)
+    data_dir = tmp_path / "data"
+    state_path = app_release.install_state_path(data_dir)
+    state_path.parent.mkdir(parents=True)
+    old_state = b'{"keep": {"version": "v0.0.1"}}\n'
+    state_path.write_bytes(old_state)
+    monkeypatch.setattr(
+        app_release,
+        "download_release",
+        lambda component, cpu, manifest, repo, downloads_root: (
+            source_root / component["id"]
+        ),
+    )
+    real_install_file = app_release.install_file
+
+    def fail_dependent_install(source, destination, **kwargs):
+        if destination == install_dir / "app-b":
+            raise OSError("simulated dependent install failure")
+        return real_install_file(source, destination, **kwargs)
+
+    monkeypatch.setattr(app_release, "install_file", fail_dependent_install)
+
+    with pytest.raises(OSError, match="simulated dependent install failure"):
+        app_release.install_app(
+            "app-b",
+            "intel13",
+            manifest_value,
+            "example/apps",
+            tmp_path / "downloads",
+            install_dir,
+            data_dir,
+        )
+
+    assert (install_dir / "dependency-a").read_bytes() == old_dependency
+    assert (install_dir / "app-b").read_bytes() == old_app
+    assert state_path.read_bytes() == old_state
+    assert not list(install_dir.glob(".*.rollback-*"))
+    assert not list(state_path.parent.glob(".*.rollback-*"))
+
+
+def test_install_app_retains_snapshot_when_restore_fails(tmp_path, monkeypatch):
+    manifest_value = release_manifest(release_component("app-a"))
+    source_dir = tmp_path / "downloads" / "intel13" / "app-a"
+    source_dir.mkdir(parents=True)
+    (source_dir / "app-a-intel13-app-a").write_bytes(b"new binary")
+    install_dir = tmp_path / "bin"
+    install_dir.mkdir()
+    binary = install_dir / "app-a"
+    binary.write_bytes(b"old binary")
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(
+        app_release,
+        "download_release",
+        lambda component, cpu, manifest, repo, downloads_root: source_dir,
+    )
+    real_restore = app_release._restore_install_path
+
+    def fail_one_restore(path, snapshot):
+        if path == binary:
+            raise OSError("simulated restore failure")
+        return real_restore(path, snapshot)
+
+    monkeypatch.setattr(app_release, "_restore_install_path", fail_one_restore)
+    monkeypatch.setattr(
+        app_release,
+        "record_installed_components",
+        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("simulated state failure")),
+    )
+
+    with pytest.raises(ValueError, match="rollback also failed") as raised:
+        app_release.install_app(
+            "app-a",
+            "intel13",
+            manifest_value,
+            "example/apps",
+            tmp_path / "downloads",
+            install_dir,
+            data_dir,
+        )
+
+    message = str(raised.value)
+    backups = list(install_dir.glob(".app-a.rollback-*"))
+    assert backups, message
+    assert str(backups[0]) in message
+    assert backups[0].read_bytes() == b"old binary"
+
+
 def test_release_install_clears_dev_marker_and_restores_it_on_rollback(tmp_path, monkeypatch):
     manifest_value = release_manifest(release_component("mytoolbox"))
     component = manifest_value["components"][0]
@@ -1449,8 +1556,9 @@ def test_download_release_rejects_symlinked_asset_and_cleans_staging(tmp_path, m
     gh.chmod(0o755)
     monkeypatch.setattr(app_release.shutil, "which", lambda _name: str(gh))
 
-    def create_symlinked_asset(command, *, check):
-        assert check is True
+    def create_symlinked_asset(command, **kwargs):
+        assert kwargs["check"] is True
+        assert kwargs["timeout"] == app_release.GH_DOWNLOAD_TIMEOUT_SECONDS
         stage = Path(command[command.index("--dir") + 1])
         (stage / "sample-app-intel13-sample-app").symlink_to(outside)
 

@@ -34,10 +34,10 @@ install commands.
 The release build and test workflow installs the groups above plus
 `ca-certificates`. Its test job adds `qt6-webengine`, `plasma-workspace`,
 `plasma5support`, and the Noto/DejaVu/Liberation test fonts. The SDK package
-recipe additionally declares `qt6-svg`, `qt6-wayland`, `wayland`,
-`shiboken6-generator`, `pkgconf`, and `wayland-protocols`; package builds
-resolve these with `makepkg --syncdeps` rather than relying on the app release
-workflow's package list. The installer package itself declares its runtime and
+recipe additionally declares `qt6-svg`, `qt6-wayland`, `wayland`,`shiboken6`,
+`shiboken6-generator`, `pkgconf`, and `wayland-protocols`; these are included
+in the release workflow package baseline as well, and package builds still
+resolve any missing prerequisites with `makepkg --syncdeps`. The installer package itself declares its runtime and
 build dependencies in `installer/PKGBUILD`.
 
 `base-devel` is supplied by the workflow's `archlinux:base-devel` container.

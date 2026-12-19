@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -11,8 +12,20 @@ APP_ROOT = Path(__file__).resolve().parents[2]
 
 
 class InstallerPackagingTests(unittest.TestCase):
-    def test_sdk_is_optional_so_older_installers_can_self_update(self) -> None:
+    def _sdk_version(self) -> str:
+        version = (APP_ROOT / "commonui-sdk/VERSION").read_text(encoding="ascii").strip()
+        self.assertRegex(version, r"^0\.0\.[1-9][0-9]*$")
+        return version
+
+    def test_sdk_floor_matches_the_single_version_source(self) -> None:
+        version = self._sdk_version()
         pkgbuild = APP_ROOT / "installer/PKGBUILD"
+        sdk_pkgbuild = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text(encoding="utf-8")
+        manifest = json.loads((APP_ROOT / "release-components.json").read_text(encoding="utf-8"))
+        sdk = next(
+            component for component in manifest["components"]
+            if component["id"] == "commonui-sdk"
+        )
         result = subprocess.run(
             [
                 "bash", "-c",
@@ -25,10 +38,17 @@ class InstallerPackagingTests(unittest.TestCase):
             text=True,
         )
         dependencies = result.stdout.splitlines()
-        self.assertNotIn("DEP:commonui-sdk>=0.0.5", dependencies)
+        requirement = f"commonui-sdk>={version}"
+        self.assertNotIn(f"DEP:{requirement}", dependencies)
         self.assertIn(
-            "OPT:commonui-sdk>=0.0.5: shared QML runtime for SDK-backed Plasma widgets",
+            f"OPT:{requirement}: shared QML runtime for SDK-backed Plasma widgets",
             dependencies,
+        )
+        self.assertIn(f"pkgver={version}", sdk_pkgbuild.splitlines())
+        self.assertEqual(sdk["version"], f"v{version}")
+        self.assertIn(
+            'install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${pkgdir}/usr/bin/dotfiles-sync-gate"',
+            pkgbuild.read_text(encoding="utf-8"),
         )
 
     def test_pkgver_changes_when_the_packaging_recipe_changes(self) -> None:

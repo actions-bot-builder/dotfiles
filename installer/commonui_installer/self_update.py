@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import os
 import re
+import selectors
 import shlex
 import shutil
 import signal
@@ -22,6 +24,9 @@ INSTALLED_PKGBUILD = Path("/usr/share/commonui-installer/PKGBUILD")
 REVISION_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 RESTART_PROGRAM = "/usr/bin/commonui-installer"
 INSTALLER_GIT_URL = f"https://github.com/{INSTALLER_REPO}.git"
+NETWORK_TIMEOUT_SECONDS = 120
+METADATA_TIMEOUT_SECONDS = 30
+HEARTBEAT_INTERVAL_SECONDS = 15.0
 SDK_QML_ROOT = Path("/usr/lib/qt6/qml")
 SDK_QML_FILES = (
     "CommonUi/qmldir",
@@ -169,6 +174,30 @@ def _progress(log: Any, message: str) -> None:
     sys.stdout.flush()
 
 
+def _write_log(log: Any, text: str) -> None:
+    if not text:
+        return
+    log.write(text)
+    log.flush()
+    sys.stdout.write(text)
+    sys.stdout.flush()
+
+
+def _stop_process(process: subprocess.Popen[bytes]) -> None:
+    try:
+        process.terminate()
+    except OSError:
+        pass
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            process.kill()
+        except OSError:
+            pass
+        process.wait()
+
+
 def _run_logged(
     command: list[str],
     *,
@@ -176,32 +205,101 @@ def _run_logged(
     env: dict[str, str],
     log: Any,
     runner: Callable[..., Any],
+    timeout: float | None = None,
+    heartbeat_interval: float = HEARTBEAT_INTERVAL_SECONDS,
+    progress: str | None = None,
+    terminate_on_interrupt: bool = True,
 ) -> Any:
-    """Run a build command while keeping terminal, GUI, and file logs live."""
+    """Run a command while streaming logs, heartbeats, timeouts, and cleanup."""
     if runner is not subprocess.run:
-        return runner(
-            command, cwd=cwd, env=env, stdout=log, stderr=log,
-            text=True, check=False,
-        )
+        kwargs: dict[str, Any] = {
+            "cwd": cwd, "env": env, "stdout": log, "stderr": log,
+            "text": True, "check": False,
+        }
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        return runner(command, **kwargs)
 
-    with subprocess.Popen(
+    started = time.monotonic()
+    last_output = started
+    process = subprocess.Popen(
         command,
         cwd=cwd,
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-    ) as process:
+        bufsize=0,
+    )
+    assert process.stdout is not None
+    selector = selectors.DefaultSelector()
+    selector.register(process.stdout, selectors.EVENT_READ)
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    pending = ""
+
+    def emit(text: str) -> None:
+        nonlocal last_output
+        if not text:
+            return
+        _write_log(log, text)
+        last_output = time.monotonic()
+
+    def emit_lines() -> None:
+        nonlocal pending
+        while "\n" in pending:
+            line, pending = pending.split("\n", 1)
+            emit(line + "\n")
+
+    timed_out = False
+    try:
+        while True:
+            now = time.monotonic()
+            if timeout is not None and now - started >= timeout:
+                timed_out = True
+                break
+            wait = 0.25
+            if timeout is not None:
+                wait = min(wait, max(0.0, timeout - (now - started)))
+            if heartbeat_interval > 0:
+                wait = min(wait, max(0.0, last_output + heartbeat_interval - now))
+            events = selector.select(wait)
+            if events:
+                chunk = os.read(process.stdout.fileno(), 65536)
+                if not chunk:
+                    pending += decoder.decode(b"", final=True)
+                    emit(pending)
+                    pending = ""
+                    break
+                pending += decoder.decode(chunk)
+                emit_lines()
+                continue
+            now = time.monotonic()
+            if timeout is not None and now - started >= timeout:
+                timed_out = True
+                break
+            if heartbeat_interval > 0 and now - last_output >= heartbeat_interval:
+                if pending:
+                    emit(pending + "\n")
+                    pending = ""
+                elapsed = int(now - started)
+                label = progress or "Command is still running"
+                emit(f"STATUS: {label} ({elapsed}s elapsed)\n")
+        if timed_out:
+            _stop_process(process)
+            emit(f"STATUS: Command timed out after {timeout:g}s.\n")
+            return subprocess.CompletedProcess(command, 124)
+        return subprocess.CompletedProcess(command, process.wait())
+    except BaseException:
+        if process.poll() is None:
+            if terminate_on_interrupt:
+                _stop_process(process)
+            else:
+                # Package transactions must finish before reporting cancellation.
+                process.wait()
+        raise
+    finally:
+        selector.close()
         if process.stdout is not None:
-            for line in process.stdout:
-                log.write(line)
-                log.flush()
-                sys.stdout.write(line)
-                sys.stdout.flush()
-    return subprocess.CompletedProcess(command, process.returncode)
+            process.stdout.close()
 
 
 def _target_pkgbuild(
@@ -215,18 +313,31 @@ def _target_pkgbuild(
     if checkout.is_symlink():
         raise ValueError(f"installer recipe checkout must not be a symlink: {checkout}")
     checkout.mkdir(mode=0o700, exist_ok=True)
-    commands = (
+    initialized = runner(
         [git, "-C", str(checkout), "init"],
-        [git, "-C", str(checkout), "remote", "remove", "origin"],
+        cwd=update_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=METADATA_TIMEOUT_SECONDS,
     )
-    for command in commands:
-        runner(command, cwd=update_dir, capture_output=True, text=True, check=False)
+    if initialized.returncode != 0:
+        raise RuntimeError("could not initialize the installer recipe checkout")
+    runner(
+        [git, "-C", str(checkout), "remote", "remove", "origin"],
+        cwd=update_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=METADATA_TIMEOUT_SECONDS,
+    )
     remote = runner(
         [git, "-C", str(checkout), "remote", "add", "origin", INSTALLER_GIT_URL],
         cwd=update_dir,
         capture_output=True,
         text=True,
         check=False,
+        timeout=METADATA_TIMEOUT_SECONDS,
     )
     if remote.returncode != 0:
         raise RuntimeError("could not configure the installer recipe checkout")
@@ -236,6 +347,7 @@ def _target_pkgbuild(
         capture_output=True,
         text=True,
         check=False,
+        timeout=NETWORK_TIMEOUT_SECONDS,
     )
     if fetched.returncode != 0:
         detail = fetched.stderr.strip()
@@ -243,12 +355,27 @@ def _target_pkgbuild(
             "could not fetch the installer recipe at the requested revision"
             + (f": {detail}" if detail else "")
         )
+    resolved = runner(
+        [git, "-C", str(checkout), "rev-parse", "FETCH_HEAD"],
+        cwd=update_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=METADATA_TIMEOUT_SECONDS,
+    )
+    if (
+        resolved.returncode != 0
+        or not isinstance(resolved.stdout, str)
+        or resolved.stdout.strip() != revision
+    ):
+        raise RuntimeError("fetched installer recipe revision does not match the requested update")
     recipe = runner(
         [git, "-C", str(checkout), "show", "FETCH_HEAD:installer/PKGBUILD"],
         cwd=update_dir,
         capture_output=True,
         text=False,
         check=False,
+        timeout=METADATA_TIMEOUT_SECONDS,
     )
     if recipe.returncode != 0 or not isinstance(recipe.stdout, bytes) or not recipe.stdout:
         raise RuntimeError("the requested revision has no installer PKGBUILD")
@@ -272,15 +399,24 @@ def _ensure_sdk(
     if version is None:
         raise RuntimeError("the target SDK recipe has no supported version")
     requirement = "commonui-sdk>=" + version[1].decode("ascii")
-    installed = runner([pacman, "-T", requirement], capture_output=True, check=False)
+    installed = runner(
+        [pacman, "-T", requirement],
+        capture_output=True, check=False, timeout=METADATA_TIMEOUT_SECONDS,
+    )
     if installed.returncode == 0 and sdk_runtime_present():
         return False
     if installed.returncode not in (0, 127):
-        raise RuntimeError("pacman could not check the CommonUI SDK dependency")
+        raise RuntimeError(
+            f"pacman could not check the CommonUI SDK dependency {requirement} "
+            f"(exit {installed.returncode})"
+        )
 
     # When a newer SDK needs repair, keep that version rather than downgrading
     # a package shared by other applications.
-    current = runner([pacman, "-Q", "commonui-sdk"], capture_output=True, text=True, check=False)
+    current = runner(
+        [pacman, "-Q", "commonui-sdk"],
+        capture_output=True, text=True, check=False, timeout=METADATA_TIMEOUT_SECONDS,
+    )
     if installed.returncode == 0 and current.returncode == 0:
         fields = current.stdout.split()
         current_version = fields[1].split("-", 1)[0] if len(fields) == 2 else ""
@@ -291,18 +427,28 @@ def _ensure_sdk(
             tag = f"refs/tags/commonui-sdk-v{current_version}"
             fetched = runner(
                 [git, "-C", str(checkout), "fetch", "--depth=1", "origin", tag],
-                capture_output=True, check=False,
+                capture_output=True, check=False, timeout=NETWORK_TIMEOUT_SECONDS,
             )
             if fetched.returncode == 0:
                 recipe = runner(
                     [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/PKGBUILD"],
-                    capture_output=True, check=False,
+                    capture_output=True, check=False, timeout=METADATA_TIMEOUT_SECONDS,
                 )
-                if recipe.returncode != 0 or not isinstance(recipe.stdout, bytes):
+                tag_version = runner(
+                    [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/VERSION"],
+                    capture_output=True, check=False, timeout=METADATA_TIMEOUT_SECONDS,
+                )
+                expected_version = f"pkgver={current_version}".encode("ascii")
+                if (
+                    recipe.returncode != 0
+                    or not isinstance(recipe.stdout, bytes)
+                    or tag_version.returncode != 0
+                    or not isinstance(tag_version.stdout, bytes)
+                    or tag_version.stdout.strip() != current_version.encode("ascii")
+                ):
                     raise RuntimeError(f"could not read the SDK {current_version} recipe")
                 sdk_recipe = recipe.stdout
                 version = re.search(rb"(?m)^pkgver=(0\.0\.[0-9]+)$", sdk_recipe)
-                expected_version = f"pkgver={current_version}".encode("ascii")
                 if version is None or expected_version not in sdk_recipe.splitlines():
                     raise RuntimeError(f"could not read the SDK {current_version} recipe")
                 # The installer target revision can differ from this installed
@@ -315,7 +461,7 @@ def _ensure_sdk(
                 main_ref = "refs/heads/main"
                 fetched_main = runner(
                     [git, "-C", str(checkout), "fetch", "--depth=1", "origin", main_ref],
-                    capture_output=True, check=False,
+                    capture_output=True, check=False, timeout=NETWORK_TIMEOUT_SECONDS,
                 )
                 if fetched_main.returncode != 0:
                     raise RuntimeError(
@@ -323,15 +469,16 @@ def _ensure_sdk(
                     )
                 main_recipe = runner(
                     [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/PKGBUILD"],
-                    capture_output=True, check=False,
+                    capture_output=True, check=False, timeout=METADATA_TIMEOUT_SECONDS,
                 )
                 main_version = runner(
                     [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/VERSION"],
-                    capture_output=True, check=False,
+                    capture_output=True, check=False, timeout=METADATA_TIMEOUT_SECONDS,
                 )
                 source_revision = runner(
                     [git, "-C", str(checkout), "rev-parse", "FETCH_HEAD"],
                     capture_output=True, text=True, check=False,
+                    timeout=METADATA_TIMEOUT_SECONDS,
                 )
                 expected_version = f"pkgver={current_version}".encode("ascii")
                 if (
@@ -339,6 +486,7 @@ def _ensure_sdk(
                     or not isinstance(main_recipe.stdout, bytes)
                     or expected_version not in main_recipe.stdout.splitlines()
                     or main_version.returncode != 0
+                    or not isinstance(main_version.stdout, bytes)
                     or main_version.stdout.strip() != current_version.encode("ascii")
                     or source_revision.returncode != 0
                     or not isinstance(source_revision.stdout, str)
@@ -367,45 +515,77 @@ def _ensure_sdk(
     build = _run_logged(
         [*makepkg_command, "--syncdeps", "--cleanbuild", "--force", "--noconfirm"],
         cwd=sdk_dir, env=sdk_environment, log=log, runner=runner,
+        progress=f"Building CommonUI SDK {sdk_version}",
     )
     if build.returncode != 0:
-        raise RuntimeError("makepkg could not build CommonUI SDK")
+        raise RuntimeError(f"makepkg could not build CommonUI SDK {sdk_version}")
     package = _built_package(
-        "commonui-sdk", makepkg_command, sdk_dir, environment, runner
+        "commonui-sdk", makepkg_command, sdk_dir, environment, runner,
+        expected_version=sdk_version,
     )
     _progress(log, "Installing the CommonUI SDK package; authorize the pacman request if prompted.")
     install = _run_logged(
         [pkexec, pacman, "-U", "--noconfirm", str(package)],
         cwd=sdk_dir, env=environment, log=log, runner=runner,
+        progress="Installing the CommonUI SDK package",
+        terminate_on_interrupt=False,
     )
     if install.returncode != 0:
-        raise RuntimeError("pacman could not install CommonUI SDK")
+        raise RuntimeError(
+            f"pacman could not install CommonUI SDK {sdk_version}; check the pacman error above and retry"
+        )
+    verified = runner(
+        [pacman, "-T", requirement],
+        capture_output=True, check=False, timeout=METADATA_TIMEOUT_SECONDS,
+    )
+    if verified.returncode != 0:
+        raise RuntimeError(
+            f"CommonUI SDK installation did not satisfy {requirement}; "
+            "check the pacman output and install the SDK before retrying"
+        )
     if not sdk_runtime_present():
-        raise RuntimeError("CommonUI SDK installed but its QML modules are still missing")
+        raise RuntimeError(
+            "CommonUI SDK installed but its QML modules are still missing; "
+            "reinstall commonui-sdk and check QML import paths"
+        )
     return True
 
 
 def _built_package(
     name: str, makepkg_command: list[str], cwd: Path, environment: dict[str, str],
-    runner: Callable[..., Any],
+    runner: Callable[..., Any], *, expected_version: str | None = None,
 ) -> Path:
     result = runner(
         [*makepkg_command, "--packagelist"], cwd=cwd, env=environment,
         capture_output=True, text=True, check=False,
+        timeout=METADATA_TIMEOUT_SECONDS,
     )
-    pattern = re.compile(rf"{re.escape(name)}-[0-9].*\.pkg\.tar\.[a-z0-9]+")
+    if expected_version is None:
+        pattern = re.compile(rf"{re.escape(name)}-[0-9].*\.pkg\.tar\.[a-z0-9]+")
+    else:
+        pattern = re.compile(
+            rf"{re.escape(name)}-{re.escape(expected_version)}-[0-9]+-[^/]+"
+            r"\.pkg\.tar\.[a-z0-9]+"
+        )
     entries = [Path(line.strip()) for line in result.stdout.splitlines()
                if pattern.fullmatch(Path(line.strip()).name)]
     if result.returncode != 0 or len(entries) != 1:
-        raise RuntimeError(f"makepkg did not report exactly one {name} package")
+        expected = (
+            f" {name} {expected_version}" if expected_version is not None else f" {name}"
+        )
+        raise RuntimeError(f"makepkg did not report exactly one{expected} package")
     try:
         package = (cwd / entries[0]).resolve(strict=True)
         package.relative_to(Path(environment["PKGDEST"]).resolve(strict=True))
     except (OSError, ValueError) as error:
         raise RuntimeError(f"makepkg returned an invalid {name} package path") from error
-    if not package.is_file() or not pattern.fullmatch(package.name):
+    if package.is_symlink() or not package.is_file() or not pattern.fullmatch(package.name):
         raise RuntimeError(f"makepkg returned an invalid {name} package")
     return package
+
+
+def _missing_base_devel_tools(which: Callable[[str], str | None]) -> list[str]:
+    return [name for name in ("gcc", "g++", "make", "fakeroot") if not which(name)]
 
 
 def _ensure_build_tools(
@@ -422,8 +602,14 @@ def _ensure_build_tools(
     packages: list[str] = []
     if not makepkg:
         packages.append("base-devel")
+    missing_tools = _missing_base_devel_tools(which)
+    if any(name in missing_tools for name in ("gcc", "g++", "make")):
+        packages.append("base-devel")
+    if "fakeroot" in missing_tools:
+        packages.append("fakeroot")
     if require_git and not git:
         packages.append("git")
+    packages = list(dict.fromkeys(packages))
     if not packages:
         if not makepkg:
             raise RuntimeError("makepkg is unavailable")
@@ -445,6 +631,7 @@ def _ensure_build_tools(
         capture_output=True,
         text=True,
         check=False,
+        timeout=NETWORK_TIMEOUT_SECONDS * 10,
     )
     for output in (result.stdout, result.stderr):
         if output:
@@ -453,15 +640,23 @@ def _ensure_build_tools(
             print(output, end="" if output.endswith("\n") else "\n", flush=True)
     if result.returncode != 0:
         raise RuntimeError(
-            "pacman could not install missing self-update prerequisites; "
-            "install base-devel and git, then retry"
+            f"pacman could not install missing self-update prerequisites ({', '.join(packages)}); "
+            "resolve the pacman error above and retry"
         )
     makepkg = makepkg or which("makepkg")
     git = git or which("git")
-    if not makepkg or (require_git and not git):
+    still_missing = _missing_base_devel_tools(which)
+    if not makepkg or (require_git and not git) or still_missing:
+        unavailable = [
+            name for name, value in (
+                ("makepkg", makepkg),
+                ("git", git if require_git else "/path"),
+                *((name, None) for name in still_missing),
+            ) if not value
+        ]
         raise RuntimeError(
-            "self-update prerequisites were installed, but makepkg or git is "
-            "still unavailable in PATH"
+            "self-update prerequisites were installed, but these commands are "
+            "still unavailable in PATH: " + ", ".join(unavailable)
         )
     return makepkg, git
 
@@ -546,9 +741,29 @@ def build_and_install_update(
         sdk = run(
             [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/PKGBUILD"],
             cwd=update_dir, capture_output=True, check=False,
+            timeout=METADATA_TIMEOUT_SECONDS,
         )
-        if sdk.returncode != 0 or not sdk.stdout:
+        if sdk.returncode != 0 or not sdk.stdout or not isinstance(sdk.stdout, bytes):
             raise RuntimeError("the requested revision has no CommonUI SDK recipe")
+        sdk_version_file = run(
+            [git, "-C", str(checkout), "show", "FETCH_HEAD:commonui-sdk/VERSION"],
+            cwd=update_dir, capture_output=True, check=False,
+            timeout=METADATA_TIMEOUT_SECONDS,
+        )
+        if (
+            sdk_version_file.returncode != 0
+            or not isinstance(sdk_version_file.stdout, bytes)
+        ):
+            raise RuntimeError("the requested revision has no CommonUI SDK version file")
+        source_sdk_version = sdk_version_file.stdout.strip().decode("ascii", errors="replace")
+        recipe_sdk_version = re.search(rb"(?m)^pkgver=(0\.0\.[0-9]+)$", sdk.stdout)
+        if (
+            recipe_sdk_version is None
+            or recipe_sdk_version[1].decode("ascii") != source_sdk_version
+        ):
+            raise RuntimeError(
+                "the requested revision has a mismatched CommonUI SDK VERSION and PKGBUILD"
+            )
         sdk_recipe = sdk.stdout
         sdk_revision = revision
         config = update_dir / "makepkg.conf"
@@ -587,6 +802,7 @@ def build_and_install_update(
             env=environment,
             log=log,
             runner=run,
+            progress="Building the CommonUI installer package",
         )
     if build.returncode != 0:
         detail = _last_log_lines(log_path)
@@ -604,6 +820,8 @@ def build_and_install_update(
             env=environment,
             log=log,
             runner=run,
+            progress="Installing the CommonUI installer package",
+            terminate_on_interrupt=False,
         )
     if install.returncode != 0:
         detail = _last_log_lines(log_path)
@@ -647,18 +865,39 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.restart_start_time or args.restart_arg:
         parser.error("restart options require --restart-after-pid")
+    def cancel_update(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    previous_handlers: dict[int, Any] = {}
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            previous_handlers[signum] = signal.signal(signum, cancel_update)
+        except (OSError, ValueError):
+            pass
     try:
         revision = args.revision
         if args.latest:
             result = subprocess.run(
                 ["git", "ls-remote", "--exit-code", INSTALLER_GIT_URL, "refs/heads/main"],
                 capture_output=True, text=True, check=True,
+                timeout=NETWORK_TIMEOUT_SECONDS,
             )
             revision = result.stdout.partition("\t")[0]
         build_and_install_update(revision)
-    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
+    except KeyboardInterrupt:
+        print("commonui-installer update cancelled", file=sys.stderr)
+        return 130
+    except (
+        OSError, RuntimeError, ValueError, subprocess.SubprocessError
+    ) as error:
         print(f"commonui-installer update failed: {error}", file=sys.stderr)
         return 1
+    finally:
+        for signum, handler in previous_handlers.items():
+            try:
+                signal.signal(signum, handler)
+            except (OSError, ValueError):
+                pass
     print("commonui-installer update installed")
     return 0
 

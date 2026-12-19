@@ -265,14 +265,13 @@ status, evidence, and the remaining local and release follow-up.
 Treat the following as release blockers. Local unit tests are useful, but they
 do not prove a first-time install or self-update on a clean CachyOS machine.
 
-- [ ] Audit dependency declarations against every build/install command. In
+- [x] Audit dependency declarations against every build/install command. In
       particular compare `commonui-sdk/VERSION`, `commonui-sdk/PKGBUILD`, the
       installer SDK requirement copied into `/usr/lib/commonui-installer`, and
-      `installer/PKGBUILD`'s `commonui-sdk` optional dependency. The current
-      recipe says `commonui-sdk>=0.0.5` while the SDK version is 0.0.6. Decide
-      whether the installer floor should be 0.0.6 or be generated from one
-      source of truth, and add a contract that fails on drift. Review all SDK
-      `depends`/`makedepends` against the release builder's Arch package list.
+      `installer/PKGBUILD`'s `commonui-sdk` optional dependency. The installer
+      floor now matches the single SDK VERSION source, tests fail on drift, and
+      the release workflow installs every SDK `depends`/`makedepends` package
+      and runs the generated CommonQt source/doc checks.
 - [ ] Exercise dependency recovery using the packaged installer on a clean
       CachyOS VM. Cover absent `base-devel`/`makepkg`, `git`, `commonui-sdk`,
       and at least one SDK `makedepends` package; ensure Polkit authorizes the
@@ -291,16 +290,17 @@ do not prove a first-time install or self-update on a clean CachyOS machine.
       exact checked installer revision, select a matching SDK tag or validated
       matching `main` source, resolve SDK build dependencies, build both
       packages, install through Polkit, and restart/reload only when required.
-      Test first install, an already-current SDK, an older SDK, a newer SDK
-      without downgrade, a missing tag with matching `main`, and a mismatched
-      tag/recipe/VERSION. Verify temporary cache reuse cannot substitute a
-      different revision and an older installer can reach this recovery path.
+      Local implementation and tests cover base-devel/fakeroot detection, an
+      exact fetched revision check, matching SDK tag/main recipe and VERSION
+      validation, first install/current/older/newer SDK paths, SDK install and
+      post-install verification failures, and mismatched revision/recipe/VERSION
+      refusal. Packaged clean-machine validation of an older installer remains.
 - [ ] Review the “hangs indefinitely” report on slow and silent subprocesses.
       Current output streaming exposes makepkg lines, but a long quiet step can
-      still look stuck. Add/verify stage heartbeats and bounded waits for
-      network operations; define safe cancellation for a build without killing
-      a pacman transaction mid-write. Ensure the GUI remains responsive, shows
-      which step is active, and leaves a complete log after failure/cancel.
+      still look stuck. Local code now emits periodic `STATUS:` heartbeats,
+      bounds network metadata/download waits, and handles terminal cancellation
+      without terminating an active pacman transaction; tests cover heartbeats
+      and timeout exit 124. GUI/live-desktop smoke validation remains.
 - [ ] Run the packaged installer smoke matrix from a non-root desktop account:
       first install with all prerequisites missing, update from the last
       published installer, repeat update (idempotence), install an SDK-backed
@@ -311,10 +311,11 @@ do not prove a first-time install or self-update on a clean CachyOS machine.
       CommonQt sources and docs; produce release plan; build SDK before
       SDK-backed app bundles; ensure each bundle contains its required QML
       module; then validate package dependencies and every selected CPU asset.
-      Preserve regression coverage for the previously observed failures:
-      stale `cmake/sources.cmake`, CPU-mismatched installed status, missing
-      CommonUi QML module in MusicPlayer/MyToolbox bundles, and partial install
-      rollback (including the Rust runtime directory-not-empty failure).
+      The release checks job now runs CommonQt source/doc checks and the SDK
+      dependency baseline matches the recipe; multi-component release installs
+      now roll back earlier dependency components together with state, and a
+      failed restore retains its recovery backup. Clean-clone/package smoke
+      validation remains.
 - [ ] Keep QML module ownership safe during setup. Rehearse SDK upgrade with
       legacy bundled widgets, foreign symlinks, and user-local modules shadowing
       `/usr/lib/qt6/qml`. Setup must report conflicts before changing links,

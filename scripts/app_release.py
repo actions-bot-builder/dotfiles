@@ -52,6 +52,9 @@ SERVICE_COMPONENTS = {
     "mytoolbox": "mytoolbox.service",
 }
 GATE_HELPER_NAME = "dotfiles-sync-gate"
+GH_METADATA_TIMEOUT_SECONDS = 60
+GH_DOWNLOAD_TIMEOUT_SECONDS = 900
+SYSTEMCTL_TIMEOUT_SECONDS = 60
 
 
 def _fsync_dir(path: Path) -> None:
@@ -143,12 +146,16 @@ def _release_asset_digests(
 ) -> dict[str, str]:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
         raise ValueError(f"invalid GitHub repository {repo!r}")
-    result = subprocess.run(
-        ["gh", "api", f"repos/{repo}/releases/tags/{tag}"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            ["gh", "api", f"repos/{repo}/releases/tags/{tag}"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=GH_METADATA_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f"GitHub release metadata request timed out for {tag}") from error
     try:
         release = json.loads(result.stdout)
     except json.JSONDecodeError as error:
@@ -226,21 +233,27 @@ def download_release(
     staging = Path(tempfile.mkdtemp(prefix=f".{identifier}-", dir=destination.parent))
     backup = destination.parent / f".{identifier}-previous-{os.getpid()}"
     try:
-        subprocess.run(
-            [
-                "gh",
-                "release",
-                "download",
-                release_tag(component, manifest),
-                "--repo",
-                repo,
-                "--pattern",
-                f"{identifier}-{cpu}-*",
-                "--dir",
-                str(staging),
-            ],
-            check=True,
-        )
+        try:
+            subprocess.run(
+                [
+                    "gh",
+                    "release",
+                    "download",
+                    release_tag(component, manifest),
+                    "--repo",
+                    repo,
+                    "--pattern",
+                    f"{identifier}-{cpu}-*",
+                    "--dir",
+                    str(staging),
+                ],
+                check=True,
+                timeout=GH_DOWNLOAD_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(
+                f"GitHub release download timed out for {release_tag(component, manifest)}"
+            ) from error
         expected_assets = set(binary_asset_names(component, cpu) + [
             APP_BUILD.runtime_asset_name(identifier, cpu, asset)
             for asset in component.get("runtime_assets", [])
@@ -779,7 +792,9 @@ def _install_app_locked(
     data_dir: Path,
 ) -> None:
     order = APP_BUILD.binary_install_order(identifier, manifest)
-    completed_components: list[str] = []
+    snapshots: list[tuple[Path, tuple[str, str | Path | None]]] = []
+    snapped_targets: set[Path] = set()
+    current_component_id = identifier
     prepared: list[
         tuple[
             dict[str, Any],
@@ -845,10 +860,13 @@ def _install_app_locked(
         for target in unique_targets:
             base = install_dir if target.is_relative_to(install_dir) else data_dir
             _check_no_symlink_parents(target, base)
-        snapshots: list[tuple[Path, tuple[str, str | Path | None]]] = []
+        current_component_id = component_id
         try:
             for target in unique_targets:
-                snapshots.append((target, _snapshot_install_path(target)))
+                if target not in snapped_targets:
+                    snapshot = _snapshot_install_path(target)
+                    snapshots.append((target, snapshot))
+                    snapped_targets.add(target)
             for asset_name in asset_names:
                 source = source_dir / asset_name
                 target = install_dir / asset_name.removeprefix(f"{component_id}-{cpu}-")
@@ -896,30 +914,21 @@ def _install_app_locked(
                 try:
                     _restore_install_path(target, snapshot)
                 except Exception as rollback_error:
-                    rollback_errors.append(f"{target}: {rollback_error}")
-            for _target, snapshot in snapshots:
-                _remove_install_snapshot(snapshot)
-            completed_units = [
-                SERVICE_COMPONENTS[item]
-                for item in completed_components
-                if item in SERVICE_COMPONENTS
-            ]
-            if completed_units:
-                print(
-                    "Earlier component installs completed before this failure; restart affected "
-                    "user services if they are running: " + ", ".join(completed_units),
-                    file=sys.stderr,
-                )
+                    detail = f"{target}: {rollback_error}"
+                    saved = snapshot[1]
+                    if isinstance(saved, Path) and os.path.lexists(saved):
+                        detail += f" (recovery backup retained at {saved})"
+                    rollback_errors.append(detail)
+                else:
+                    _remove_install_snapshot(snapshot)
             if rollback_errors:
                 raise ValueError(
-                    f"install of {component_id} failed ({error}); rollback also failed: "
+                    f"install of {current_component_id} failed ({error}); rollback also failed: "
                     + "; ".join(rollback_errors)
                 ) from error
             raise
-        else:
-            for _target, snapshot in snapshots:
-                _remove_install_snapshot(snapshot)
-            completed_components.append(component_id)
+    for _target, snapshot in snapshots:
+        _remove_install_snapshot(snapshot)
 
 
 def restart_active_services(identifiers: list[str]) -> list[str]:
@@ -938,14 +947,24 @@ def restart_active_services(identifiers: list[str]) -> list[str]:
         unit
         for unit in units
         if subprocess.run(
-            [systemctl, "--user", "is-active", "--quiet", unit], check=False
+            [systemctl, "--user", "is-active", "--quiet", unit],
+            check=False,
+            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
         ).returncode == 0
     ]
     if not active:
         return []
-    subprocess.run([systemctl, "--user", "daemon-reload"], check=True)
+    subprocess.run(
+        [systemctl, "--user", "daemon-reload"],
+        check=True,
+        timeout=SYSTEMCTL_TIMEOUT_SECONDS,
+    )
     for unit in active:
-        subprocess.run([systemctl, "--user", "restart", unit], check=True)
+        subprocess.run(
+            [systemctl, "--user", "restart", unit],
+            check=True,
+            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
+        )
     return active
 
 
@@ -1018,7 +1037,10 @@ def main(argv: list[str] | None = None) -> int:
                     "Restart affected user services if they are running: " + units,
                     file=sys.stderr,
                 )
-    except (OSError, ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+    except (
+        OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired,
+        json.JSONDecodeError,
+    ) as error:
         print(f"app-release: {error}", file=sys.stderr)
         return 2
     return 0

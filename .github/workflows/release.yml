@@ -125,6 +125,7 @@ jobs:
         run: |
           python3 libs/common-qt/scripts/check_version.py
           python3 scripts/app_build.py check-version-files
+          make -C libs/common-qt check-docs check-sources
           bash -n commonui-sdk/PKGBUILD
           QT_QPA_PLATFORM=offscreen PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
           PYTHONPATH=installer python3 -m pytest -q \
@@ -427,10 +428,12 @@ jobs:
           pacman -Syu --noconfirm --needed \
             ca-certificates git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers \
             mold ccache sccache sqlite luajit rubberband libzip taglib \
-            mpv qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami libplasma layer-shell-qt \
+            mpv qt6-base qt6-tools qt6-declarative qt6-multimedia qt6-svg qt6-wayland \
+            kirigami libplasma layer-shell-qt \
             syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin \
             alsa-lib libpulse gtk4 webkitgtk-6.0 libxkbcommon dbus glib2 xorg-server-xvfb chromium \
-            rust go python python-pytest python-yaml pyside6 shiboken6-generator \
+            rust go python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator \
+            pkgconf wayland wayland-protocols \
             desktop-file-utils systemd shellcheck ripgrep fd yq jre-openjdk-headless nodejs npm pnpm \
             wl-clipboard
       - name: Record installed runtime package versions
@@ -583,10 +586,12 @@ jobs:
           pacman -Syu --noconfirm --needed \
             ca-certificates git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers \
             mold ccache sccache sqlite luajit rubberband libzip taglib \
-            mpv qt6-base qt6-tools qt6-declarative qt6-multimedia qt6-webengine kirigami libplasma \
+            mpv qt6-base qt6-tools qt6-declarative qt6-multimedia qt6-webengine \
+            qt6-svg qt6-wayland kirigami libplasma \
             plasma-workspace plasma5support syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin layer-shell-qt \
             alsa-lib libpulse gtk4 webkitgtk-6.0 libxkbcommon dbus glib2 xorg-server-xvfb chromium \
-            rust go python python-pytest python-yaml pyside6 shiboken6-generator \
+            rust go python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator \
+            pkgconf wayland wayland-protocols \
             desktop-file-utils noto-fonts ttf-dejavu ttf-liberation systemd shellcheck ripgrep fd yq \
             jre-openjdk-headless nodejs npm pnpm \
             wl-clipboard

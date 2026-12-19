@@ -6,7 +6,7 @@ arch=('any')
 url='https://github.com/actions-bot-builder/dotfiles'
 license=('GPL-3.0-or-later' 'Apache-2.0')
 depends=('python' 'pyside6' 'github-cli' 'polkit' 'git')
-optdepends=('commonui-sdk>=0.0.5: shared QML runtime for SDK-backed Plasma widgets')
+optdepends=('commonui-sdk>=0.0.6: shared QML runtime for SDK-backed Plasma widgets')
 makedepends=('git')
 _commonui_revision_ref='branch=main'
 if [[ -n "${COMMONUI_INSTALLER_REVISION:-}" ]]; then

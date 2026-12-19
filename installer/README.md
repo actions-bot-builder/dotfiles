@@ -108,8 +108,10 @@ PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
 ```
 
 They cover XDG/config handling, dotenv presence parsing, dependency warnings,
-installed state, fake release-runner command construction, desktop wrapper
-generation, and guarded Plasma widget linking. For a GUI construction smoke check without network access:
+installed state, fake release-runner command construction, transactional
+multi-component rollback, self-update revision/SDK validation, build
+heartbeats and timeouts, desktop wrapper generation, and guarded Plasma widget
+linking. For a GUI construction smoke check without network access:
 
 ```sh
 QT_QPA_PLATFORM=offscreen PYTHONPATH=installer python3 - <<'PY'
@@ -163,13 +165,23 @@ version; the updated installer bootstraps the SDK before replacing SDK-backed
 widgets. If an older updater cannot complete that update, run
 `make install-commonui-installer` once.
 This supports x86-64 Arch based systems with `pacman`, `pkexec`, and an active
-Polkit authorization agent. The updater can install `base-devel` and `git` when
-they are missing, then uses `makepkg` to resolve the SDK's declared build
-dependencies. It cannot bootstrap `pacman` or `pkexec`; if authorization is
-denied or a package operation fails, the current installer stays open and
-reports the failure. The `--skip-release-check` option skips both the release
-check and the installer update check. Running from a development checkout does
-not trigger a package update.
+Polkit authorization agent. The updater can install `base-devel`, `fakeroot`,
+and `git` when they are missing (including when `makepkg` is present but the C/C++
+toolchain is not), then uses `makepkg` to resolve the SDK's declared build
+dependencies. It validates that the fetched installer commit matches the
+requested revision, that the target SDK `PKGBUILD` and `VERSION` files agree,
+and that the selected SDK tag matches its recipe before building. Installed SDK
+packages are checked again after installation, including the required QML
+runtime files, before the installer build proceeds. Network metadata and
+download steps have bounded timeouts; long builds emit periodic `STATUS:`
+heartbeats, and terminal cancellation stops a build cleanly while allowing an
+active pacman transaction to finish rather than interrupting it mid-write. It
+cannot bootstrap `pacman` or `pkexec`; if authorization is denied or a package
+operation fails, the current installer stays open and reports the failure.
+A failed SDK installation leaves the existing installer and widgets untouched.
+The `--skip-release-check` option skips both the release check and the
+installer update check. Running from a development checkout does not trigger a
+package update.
 
 **Install/update apps and plasmoids** installs missing apps, updates installed
 apps whose release version, repository, or CPU differs from the selection,
