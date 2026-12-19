@@ -56,12 +56,18 @@ to link it into `~/.config/zed/themes/commonui-kanagawa-wave.json`; the setup
 command refuses to replace a different custom file and upgrades an identical
 generated copy to a symlink.
 
-For standalone Plasma widgets that need to survive `kpackagetool` copying the
-package, keep a package-local copy of the `CommonUi` QML files and synchronize
-it from `libs/common-qt-qml/CommonUi`. The Event Calendar fork uses
-`plasmoids/org.kde.plasma.eventcalendarfork/sync-theme.sh`; the
-`make check-eventcalendar-theme` target verifies that its generated `Tokens.qml`
-and shared QML components have not drifted.
+The generated C++ theme role table and QML `ThemePalette.qml` use the same
+`theme-roles.json` role list. QML controls read the same role values, component
+color mappings, and live `theme.json` overrides as CommonQt's `QProxyStyle`.
+Regenerate and check both sets through `make generate-tokens` and
+`make check-design-tokens`.
+
+Plasma widgets in app releases import the host's `CommonUi` QML module from
+`commonui-sdk`. Their runtime bundle records the minimum SDK version, and the
+CommonUI installer checks that version before replacing installed widgets.
+The source checkout still links `plasmoids/common-ui` to the local module for
+development. Older downloaded bundles that include their own CommonUi files
+remain supported during upgrades.
 
 ## Chrome theme
 

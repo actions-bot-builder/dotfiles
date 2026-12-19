@@ -1,14 +1,11 @@
 # CommonQt QML (`CommonUi`)
 
-The Qt Quick face of the shared style. One QML module, `CommonUi`, carries the
-theme singleton and the controls that the Plasma widgets and the Qt/QML apps
-both use, so a page renders the same palette and metrics as the C++ widgets
-painted by `libs/common-qt`'s `QProxyStyle`.
-
-The colours and metrics are copied from `libs/common-qt/include/common-qt/theme.h`
-(and the `ColorRole` mapping in `src/ui/style/theme_store.cpp`). That header is
-still the single source of truth for the C++ side; when a role changes there,
-change `CommonUi/Theme.qml` with it. Never write a literal colour in a page.
+The Qt Quick face of the shared style. The CommonUi QML module and the CommonQt
+`QProxyStyle` use generated theme roles and component color contracts from
+`libs/design-tokens`. They keep separate painting code for their toolkits and
+read the same palette, control states, metrics, and live `theme.json`
+overrides. Change the source tokens and contracts, then run
+`make generate-tokens`; do not maintain a second color map in `Theme.qml`.
 
 Most controls and controllers are ordinary `.qml` files. A few backends that
 need D-Bus, filesystem traversal, network decoding, or video frame extraction
@@ -242,9 +239,12 @@ module already requires Qt ≥ 6.10 because of `qtbridge`.
 
 ```sh
 make -C libs/common-qt-qml test
+make -C libs/common-qt-qml test-theme
 ```
 
-runs two things. First `tests/snapshot_test.py`: it renders the component,
+The full target runs the visual and native suites. `test-theme` runs live
+theme override checks at scale factors 1.0, 1.25, and 1.5 with isolated config
+directories. The visual suite starts with `tests/snapshot_test.py`: it renders the component,
 tab, and circular-avatar fixtures offscreen and compares each with its
 committed baseline (0.5% pixel budget, 12/255 channel tolerance). The circular
 avatar fixture uses a deterministic SVG at the Twitch avatar's 25px size. It
@@ -252,7 +252,7 @@ also diffs `tests/snapshots/TabsFixture.qml` against the C++
 `libs/common-qt/tests/snapshots/style/tabs.png` (12% budget: the scene is
 cross-language, so text rasterization and the QTabWidget page cannot match
 byte for byte) and probes the palette — every role in `PROBE_ROLES` is read from
-`Theme.qml` and has to appear as painted pixels in both this render and the C++
+`ThemePalette.qml` and has to appear as painted pixels in both this render and the C++
 `tests/snapshots/style-debugger/standard-widgets.png`. That is what keeps
 the QML faces of the theme honest against the `QProxyStyle` painter. The
 components baseline also carries the picker panel and the chrome a dialog is
@@ -387,7 +387,10 @@ plugin links the shared CommonQt UI/core groups and does not load the media
 stack. `AudioEffects` and `EqualizerPresets` remain backed by
 `Watchers.Native`, which owns media rendering and preset storage. Install
 `CommonUi/Helpers` alongside `CommonUi/ThemeBridge` and `Watchers/Native` when
-deploying this module outside the repository build tree.
+deploying this module outside the repository build tree. The `commonui-sdk`
+Arch package installs these modules for released app widgets. Each SDK-based
+widget bundle records its minimum SDK version, which the CommonUI installer
+checks before replacing the installed widget.
 
 ## What does not port to QML
 

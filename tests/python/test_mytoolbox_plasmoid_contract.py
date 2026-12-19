@@ -55,7 +55,8 @@ def test_l4d2_servers_show_players_map_and_name_in_natural_map_order():
     assert "modelData.map" in qml
     assert "modelData.name" in qml
     assert "Utils.normalizeL4D2Servers(parsed.l4d2_servers)" in qml
-    assert "function compareL4D2Servers" in utils
-    assert "function naturalCompare" in utils
+    # Go owns natural order. The QML suite exercises legacy and modern records.
+    assert "function normalizeL4D2Servers" in utils
+    assert "highlight: server.highlight !== false" in utils
     assert qml.index("text: String(modelData.players)") < qml.index("text: modelData.map")
     assert qml.index("text: modelData.map") < qml.index("text: modelData.name")

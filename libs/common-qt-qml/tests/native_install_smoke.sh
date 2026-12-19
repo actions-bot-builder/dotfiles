@@ -23,6 +23,17 @@ if [[ -z "$theme_bridge_qmldir" ]]; then
     echo "error: installed CommonUi.ThemeBridge module was not found under $install_prefix" >&2
     exit 1
 fi
+cp -a "$module_dir/CommonUi/." "$import_root/CommonUi/"
+
+test_home="$install_prefix/home"
+mkdir -p "$test_home"
+sdk_version="$(tr -d '\r\n' < "$module_dir/../../commonui-sdk/VERSION")"
+env -u QML2_IMPORT_PATH -u QML_IMPORT_PATH \
+    HOME="$test_home" XDG_CONFIG_HOME="$test_home/config" \
+    XDG_DATA_HOME="$test_home/data" XDG_CACHE_HOME="$test_home/cache" \
+    QT_QPA_PLATFORM=offscreen python3 \
+    "$module_dir/../../scripts/check_commonui_sdk.py" "$sdk_version" \
+    --qml-root "$import_root" --skip-package-check
 
 QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" \
     -import "$module_dir" \

@@ -5,7 +5,7 @@ pkgdesc='Install and launch optimized CommonUI app releases'
 arch=('any')
 url='https://github.com/actions-bot-builder/dotfiles'
 license=('GPL-3.0-or-later' 'Apache-2.0')
-depends=('python' 'pyside6' 'github-cli' 'polkit' 'git' 'commonui-sdk>=0.0.4')
+depends=('python' 'pyside6' 'github-cli' 'polkit' 'git' 'commonui-sdk>=0.0.5')
 makedepends=('git')
 _commonui_revision_ref='branch=main'
 if [[ -n "${COMMONUI_INSTALLER_REVISION:-}" ]]; then
@@ -112,34 +112,8 @@ for plasmoid_root in plasmoid_roots:
     target = destination / plasmoid_root.relative_to(root)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(plasmoid_root, target, symlinks=True, dirs_exist_ok=True)
-common_ui = root / "libs/common-qt-qml/CommonUi"
-if common_ui.is_dir():
-    target = destination / common_ui.relative_to(root)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(common_ui, target, dirs_exist_ok=True)
-    for source_root in plasmoid_roots:
-        if source_root.is_symlink() or not source_root.is_dir():
-            continue
-        has_widget = any(
-            child.is_dir()
-            and not child.is_symlink()
-            and child.name not in {"common", "common-ui"}
-            and not child.name.startswith(".")
-            and any(
-                candidate.is_file() and not candidate.is_symlink()
-                for candidate in (child / "metadata.json", child / "install.sh")
-            )
-            for child in source_root.iterdir()
-        )
-        if not has_widget:
-            continue
-        target_root = destination / source_root.relative_to(root)
-        link = target_root / "common-ui"
-        if link.is_symlink():
-            link.unlink()
-        elif link.exists():
-            continue
-        link.symlink_to(os.path.relpath(target, target_root), target_is_directory=True)
+shutil.copyfile(root / "commonui-sdk/VERSION", destination / "commonui-sdk.required")
+shutil.copyfile(root / "scripts/check_commonui_sdk.py", destination / "scripts/check_commonui_sdk.py")
 for component in manifest["components"]:
     if not component.get("release") or component.get("install") != "binary":
         continue

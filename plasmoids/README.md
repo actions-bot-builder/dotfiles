@@ -3,9 +3,11 @@
 All Plasma widget packages live in this directory, regardless of which app
 owns their behavior. `make install-plasmoids` and the CommonUI Apps Installer
 link these packages through the guarded `scripts/setup_symlinks.py` installer.
-The generated `common-ui` link points to `libs/common-qt-qml/CommonUi` for
-packages that import the shared QML module. Keep app-specific contract tests
-with the owning app.
+For checkout development, the `common-ui` link points to
+`libs/common-qt-qml/CommonUi`. Downloaded app widget bundles import the
+`commonui-sdk` QML module installed on the host. Their installer checks the
+bundle's required SDK version before replacing widgets. Keep app-specific
+contract tests with the owning app.
 
 The Event Calendar fork follows the maintained ALikesToCode Plasma 6 fork of
 Zren's original widget. See its

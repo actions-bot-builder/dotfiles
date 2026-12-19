@@ -1,17 +1,17 @@
 .pragma library
-.import CommonUi.Helpers 1.0 as Helpers
+.import "Services.js" as Services
 
 // Qt Quick's public shape is JavaScript Date; parsing and formatting use the
 // same UTC-aware CommonQt date helpers as the Widgets applications.
-function today() { return dateFromIso(Helpers.Utilities.todayIso()) }
-function day(value) { return dateFromIso(Helpers.Utilities.dayIso(String(value || ""))) }
+function today() { return dateFromIso(Services.utilities().todayIso()) }
+function day(value) { return dateFromIso(Services.utilities().dayIso(String(value || ""))) }
 function instant(value) {
-    const milliseconds = Helpers.Utilities.instantEpochMilliseconds(String(value || ""))
+    const milliseconds = Services.utilities().instantEpochMilliseconds(String(value || ""))
     return milliseconds === null || milliseconds === undefined
             ? invalidDate() : new Date(Number(milliseconds))
 }
 function dayMonthYear(value) {
-    return Helpers.Utilities.dayMonthYear(String(value === undefined || value === null ? "" : value))
+    return Services.utilities().dayMonthYear(String(value === undefined || value === null ? "" : value))
 }
 function isValid(value) { return value instanceof Date && Number.isFinite(value.getTime()) }
 function invalidDate() { return new Date(NaN) }

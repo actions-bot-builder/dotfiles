@@ -109,6 +109,8 @@ func (p *L4D2Plugin) WidgetData() pluginapi.WidgetData {
 			"name":      srv.Name,
 			"map":       srv.MapName,
 			"players":   srv.PlayerCount,
+			"ip":        srv.IP,
+			"port":      srv.Port,
 			"highlight": srv.Highlight,
 		})
 	}

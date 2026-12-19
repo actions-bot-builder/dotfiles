@@ -5,7 +5,7 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import Watchers.Native 1.0 as Native
 
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 import "MytoolboxUtils.js" as Utils
 
 PlasmoidItem {
@@ -39,6 +39,7 @@ PlasmoidItem {
     property double l4d2LastCheckMs: 0
     readonly property string l4d2LastCheck: l4d2LastCheckMs > 0 ? new Date(l4d2LastCheckMs).toLocaleString() : ""
     property var l4d2Servers: []
+    readonly property var visibleL4D2Servers: Utils.visibleL4D2Servers(root.l4d2Servers)
     property double l4d2Now: Date.now()
 
     readonly property string l4d2RelativeLastCheck: Utils.relativeTimestamp(l4d2LastCheckMs, l4d2Now)
@@ -526,7 +527,7 @@ PlasmoidItem {
                                 horizontalAlignment: Text.AlignRight
                                 color: UI.Theme.muted
                                 font.family: UI.Theme.fontFamily
-                                font.pixelSize: UI.Theme.smallFontSize
+                                font.pixelSize: UI.Theme.smallFontSize - 1
                                 font.weight: Font.DemiBold
                             }
 
@@ -538,7 +539,7 @@ PlasmoidItem {
                                 textFormat: Text.PlainText
                                 color: UI.Theme.muted
                                 font.family: UI.Theme.fontFamily
-                                font.pixelSize: UI.Theme.smallFontSize
+                                font.pixelSize: UI.Theme.smallFontSize - 1
                                 font.weight: Font.DemiBold
                             }
 
@@ -548,18 +549,32 @@ PlasmoidItem {
                                 textFormat: Text.PlainText
                                 color: UI.Theme.muted
                                 font.family: UI.Theme.fontFamily
-                                font.pixelSize: UI.Theme.smallFontSize
+                                font.pixelSize: UI.Theme.smallFontSize - 1
                                 font.weight: Font.DemiBold
                             }
                         }
 
                         Repeater {
-                            model: root.l4d2Servers
+                            model: root.l4d2Enabled ? root.visibleL4D2Servers : null
 
                             delegate: RowLayout {
+                                id: l4d2Row
                                 required property var modelData
                                 Layout.fillWidth: true
                                 spacing: UI.Theme.space8
+
+                                HoverHandler {
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+
+                                TapHandler {
+                                    acceptedButtons: Qt.MiddleButton
+                                    onTapped: {
+                                        const url = Utils.l4d2ConnectUrl(l4d2Row.modelData)
+                                        if (url.length > 0)
+                                            Qt.openUrlExternally(url)
+                                    }
+                                }
 
                                 Text {
                                     Layout.minimumWidth: UI.Theme.space48
@@ -570,7 +585,7 @@ PlasmoidItem {
                                     horizontalAlignment: Text.AlignRight
                                     color: modelData.highlight ? UI.Theme.text : UI.Theme.muted
                                     font.family: UI.Theme.fontFamily
-                                    font.pixelSize: UI.Theme.smallFontSize
+                                    font.pixelSize: UI.Theme.smallFontSize - 1
                                 }
 
                                 Text {
@@ -582,7 +597,7 @@ PlasmoidItem {
                                     elide: Text.ElideRight
                                     color: modelData.highlight ? UI.Theme.text : UI.Theme.muted
                                     font.family: UI.Theme.fontFamily
-                                    font.pixelSize: UI.Theme.smallFontSize
+                                    font.pixelSize: UI.Theme.smallFontSize - 1
                                 }
 
                                 Text {
@@ -592,19 +607,19 @@ PlasmoidItem {
                                     elide: Text.ElideRight
                                     color: modelData.highlight ? UI.Theme.text : UI.Theme.muted
                                     font.family: UI.Theme.fontFamily
-                                    font.pixelSize: UI.Theme.smallFontSize
+                                    font.pixelSize: UI.Theme.smallFontSize - 1
                                 }
                             }
                         }
 
                         Text {
                             Layout.fillWidth: true
-                            visible: root.l4d2Servers.length === 0
+                            visible: root.visibleL4D2Servers.length === 0
                             text: "None"
                             textFormat: Text.PlainText
                             color: UI.Theme.muted
                             font.family: UI.Theme.fontFamily
-                            font.pixelSize: UI.Theme.smallFontSize
+                            font.pixelSize: UI.Theme.smallFontSize - 1
                             font.italic: true
                         }
                     }
@@ -673,7 +688,7 @@ PlasmoidItem {
                                 root.twitchStreams.length, width, avatarDiameter, UI.Theme.space4)
 
                             Repeater {
-                                model: root.twitchStreams
+                                model: root.twitchExpanded ? null : root.twitchStreams
 
                                 delegate: StreamAvatar {
                                     diameter: twitchAvatarRow.avatarDiameter
@@ -698,7 +713,7 @@ PlasmoidItem {
                             spacing: UI.Theme.space6
 
                             Repeater {
-                                model: root.twitchStreams
+                                model: root.twitchExpanded ? root.twitchStreams : null
 
                                 delegate: RowLayout {
                                     id: streamRow
@@ -868,7 +883,7 @@ PlasmoidItem {
                             spacing: 0
 
                             Repeater {
-                                model: root.links
+                                model: root.linksExpanded ? root.links : null
 
                                 delegate: UI.ListRow {
                                     id: linkRow
@@ -985,7 +1000,7 @@ PlasmoidItem {
 
                                     readonly property var st: modelData ? modelData.status || {} : {}
                                     readonly property var conflicts: Utils.asList(st.duplicates)
-                                    readonly property var files: Utils.latestFiles(modelData)
+                                    readonly property var files: filesExpanded ? Utils.latestFiles(modelData) : []
                                     readonly property color statusColor: root.remoteStatusColor(modelData)
                                     readonly property double lastSyncMs: Utils.parseTimestampMs(st.last_sync)
 

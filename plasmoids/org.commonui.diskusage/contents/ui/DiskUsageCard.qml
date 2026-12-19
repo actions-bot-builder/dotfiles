@@ -1,5 +1,5 @@
 import QtQuick
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 import "DiskUsageUtils.js" as DiskUsageUtils
 
 UI.Card {

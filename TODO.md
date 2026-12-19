@@ -1,0 +1,150 @@
+# Common UI and app build review
+
+This is the handoff plan and record for the build/theme/memory work. It includes
+what the user asked for, decisions made during the conversation, implementation
+status, evidence, and the remaining local and release follow-up.
+
+## Goal and user decisions
+
+- Review and improve the pipeline used to build and install daily apps on
+  CachyOS KDE Plasma. Initial review scope: root `Makefile`, `AGENTS.md`,
+  `docs/repo-map.tsv`, `libs/common-qt`, and `libs/common-qt-qml`.
+- Prioritize downloaded app releases and the CommonUI installer.
+- Keep both Qt Widgets and QML. Use `libs/design-tokens` to align theme roles
+  and controls so plasmoids look like the apps. Do not remove this shared
+  token/QML theme work.
+- Preserve the already-installed MusicPlayer plasmoid while new downloads move
+  to the versioned CommonUi SDK and live theme overrides.
+- RAM scenario: four C++ apps open together while idle (MusicPlayer,
+  Everything Search, Cliphist, MyMedia), plus active windows and plasmashell.
+- A dynamic CommonQt shared library was considered for RAM. The measured gain
+  was too small to justify its runtime ABI and packaging cost. Keep app
+  releases statically linked to CommonQt and document this as project guidance.
+  This decision is separate from sharing design tokens and the CommonUi QML
+  module.
+
+## Repository constraints
+
+- The root `Makefile` is the supported build API. Use app/component Make
+  targets.
+- Native Qt tests run through their Make targets; do not invoke Qt test
+  binaries directly. Run cross-component contracts with
+  `make test-app-integration`.
+- Run Go tests from the module. Update generated files only through their
+  generators and run available `--check` modes.
+- Persisted configuration changes must follow `AGENTS.md` versioning,
+  migration, unknown-field-preservation, locking, and malformed-file rules.
+- Fixtures must be synthetic. Do not include personal histories, machine
+  names, credentials, or real user config.
+- The user authorized implementation and verification. Do not publish releases,
+  change installed packages, or restart/alter the live desktop as part of this
+  local work.
+
+## Findings and measurements
+
+- The original app/plasmoid bundles could load several separate CommonUi QML
+  copies. Shared generated tokens and a versioned QML SDK reduce visual drift
+  and duplicated theme sources while preserving old bundles during upgrades.
+- An earlier QML prototype suggested roughly 2.3 MiB lower aggregate PSS when
+  four processes used one shared theme-module instance instead of three
+  copies. Treat that as a prototype observation, separate from the final
+  CommonQt shared-library benchmark above; it was not a controlled release
+  comparison.
+- Five interleaved, isolated runs compared static and versioned shared CommonQt
+  builds for MusicPlayer, Everything Search, Cliphist, and MyMedia. The helper
+  uses fresh XDG homes, `bwrap`, a private D-Bus session, Xvfb, and fails closed
+  without its sandbox.
+- Four apps open together: median PSS was 155,055 KiB static versus 151,692 KiB
+  shared (3,363 KiB, about 3.3 MiB or 2.2% lower with shared linkage). Private
+  dirty memory was 97,784 versus 98,048 KiB, so it rose 264 KiB with shared
+  linkage. The final window became ready at 805 ms static versus 939 ms shared.
+  After resizing, PSS was 155,097 versus 151,597 KiB.
+- When run alone, shared builds used 0.7–1.0 MiB more PSS per app. This small
+  multi-process saving is not worth making release binaries depend on a
+  separately upgraded CommonQt ABI/package. Keep production builds static.
+- The four staged static executables total 31,448,824 bytes; the shared
+  executables plus two required CommonQt DSOs total 25,006,840 bytes (about
+  6.1 MiB smaller before packaging/compression). This disk saving is also small.
+- A passive sample of plasmashell was about 615–621 MiB PSS. It was not a
+  controlled before/after measurement and the live desktop was left untouched.
+- Reproduction steps and full solo-app values are in
+  `libs/common-qt/benchmarks/README.md`. Build scratch/results are under ignored
+  `.build/review/`.
+
+## Implemented
+
+- Generated semantic theme roles and aliases from `libs/design-tokens` for
+  both the CommonQt Widgets path and CommonUi QML palette; shared control/color
+  state rules; alpha-preserving row hover; runtime QML theme tests at 1.0,
+  1.25, and 1.5 scale factors.
+- Migrated shared app/plasmoid controls and theme consumers toward the CommonUi
+  API, including removing the duplicate Event Calendar CommonUi source copy.
+  Added lazy QML helper/service accessors so theme-only imports do not eagerly
+  load optional plugins.
+- Updated MyToolbox's collapsed Twitch/link repeaters to defer delegates and
+  kept its L4D2 server feed normalized across old/new records; it now carries
+  join addresses into the widget's connect action. Regression tests cover the
+  data shape and helpers.
+- Added a versioned CommonUi SDK marker for new widget bundles, a package
+  version floor, install-time SDK probing before replacing widgets, and legacy
+  bundled-module support. Added installer/self-update handling and regression
+  tests for compatibility and safe failure behavior.
+- Added an opt-in experimental shared CommonQt build for local measurement;
+  the supported root build forces it off by default. Added the isolated
+  four-app benchmark helper and documented why shared linkage is not worth
+  adopting.
+- Updated app build/release docs, package dependency notes, release workflow
+  path filters, theme-contract tests, and generated repo-map output.
+- Updated this guidance in `README.md`, `AGENTS.md`, and
+  `commonui-sdk/README.md`: static CommonQt linkage remains the supported
+  release choice; shared design tokens and the QML theme SDK remain in use.
+
+## Verification status
+
+- [x] `make check-design-tokens`: 19 generated files current.
+- [x] `python3 scripts/gen-cpp-json-fields.py --check`.
+- [x] `make -C libs/common-qt-qml check-parity-matrix`: 172 headers current.
+- [x] `make generate-repo-map && make check-repo-map`: 3,093 files current.
+- [x] `cd libs/design-tokens && go test ./...`.
+- [x] `PYTHONPATH=installer python3 -m pytest -q installer/tests`: 89 tests and
+      68 subtests passed.
+- [x] `make -C libs/common-qt test-matching R='theme'`: 1/1 passed after the
+      final C++ theme changes.
+- [x] Benchmark build and five-run comparison completed; results recorded
+      above and in the benchmark README.
+- [x] Release, release-plan, workflow, and setup Python suites:
+      316 passed after updating the bundle idempotency assertion to track the
+      SDK marker.
+- [x] `make -C libs/common-qt-qml test`: snapshot checks passed, all 50 QML
+      items stayed within the C++ visual thresholds, staged install smoke
+      passed 22 tests, the theme runtime passed at all three scales (5 tests
+      each), the QML suite passed 516 tests, and CTest passed 23/23.
+- [x] `make test-app-integration` with the Event Calendar venv configured:
+      exited 0; Event Calendar/CommonUi contracts passed 21 tests.
+- [x] `git diff --check` passes. The full diff/status was inspected; build and
+      benchmark output remains ignored under `.build/review/`, with no host
+      paths or user data in the tracked changes.
+- [x] Confirm a fresh supported CommonQt configure emits
+      `-DCOMMON_QT_EXPERIMENTAL_SHARED=OFF` by default.
+- [x] `make generate-repo-map && make check-repo-map` passes for 3,093 files.
+- [x] `make check-design-tokens`, C++ JSON field check, QML parity matrix,
+      Python syntax checks, and benchmark shell syntax checks pass.
+
+## Release and desktop follow-up
+
+These actions require a published package/release or the user's desktop and
+remain after local code verification:
+
+- [ ] Publish the `commonui-sdk` 0.0.5 package/tag before releasing bundles
+      that require it.
+- [ ] This host currently has `commonui-sdk 0.0.4-1` and a user-local
+      `CommonUi` QML module that may shadow the system one. Do not remove or
+      replace either automatically. After the SDK package is published, update
+      it deliberately and use the SDK diagnostic to check the effective import
+      path.
+- [ ] Install the downloaded MusicPlayer, Everything Search, Cliphist, and
+      MyMedia releases through the CommonUI installer on CachyOS; verify new
+      widgets use live theme overrides and the old MusicPlayer bundle remains
+      usable through upgrade and rollback.
+- [ ] Observe the four-app idle/active desktop and plasmashell after update.
+      Do not claim a plasmashell RAM improvement from the passive sample above.

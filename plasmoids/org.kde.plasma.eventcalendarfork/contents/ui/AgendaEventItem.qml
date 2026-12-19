@@ -6,7 +6,7 @@ import org.kde.plasma.components as PlasmaComponents3
 
 import "LocaleFuncs.js" as LocaleFuncs
 import "Shared.js" as Shared
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 LinkRect {
 	id: agendaEventItem

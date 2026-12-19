@@ -20,7 +20,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as Plasma5Support
 import QtQuick.Layouts
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 UI.Panel {
     id: fullRepresentation
@@ -59,7 +59,7 @@ UI.Panel {
             spacing: UI.Theme.spacing
 
             Image {
-                source: Qt.resolvedUrl("../../../common-ui/icons/weather.svg")
+                source: UI.Theme.iconUrl("weather.svg")
                 Layout.preferredWidth: 18
                 Layout.preferredHeight: 18
                 sourceSize.width: 36

@@ -168,9 +168,9 @@ void drawPaneTabShape(QPainter *painter, const QStyleOptionTab *tab) {
   }
   const qreal radius = std::min<qreal>(scalePx(currentThemeConfig().cornerRadiusPx),
                                        rect.width() / 2.0);
-  const QColor fill = selected ? colour(ColorRole::WindowBackground)
-                               : (hovered ? colour(ColorRole::Selection)
-                                          : colour(ColorRole::Surface));
+  const QColor fill = selected ? colour(ThemeCore::TabsPaneSelectedBg)
+                               : (hovered ? colour(ThemeCore::TabsPaneHoverBg)
+                                          : colour(ThemeCore::TabsPaneIdleBg));
   const QColor stroke = colour(ColorRole::PaneTabBorder);
 
   // The body runs one row past the tab's own rect: the bar has to meet the
@@ -207,12 +207,12 @@ void drawPaneTabShape(QPainter *painter, const QStyleOptionTab *tab) {
 /// that is what makes the caret and the accent underline stand out.
 QColor editorFill(bool hovered, bool focused) {
   if (focused) {
-    return colour(ColorRole::InputSurface);
+    return colour(ThemeCore::InputFocus);
   }
   if (hovered) {
-    return colour(ColorRole::InputHoverSurface);
+    return colour(ThemeCore::InputHover);
   }
-  return colour(ColorRole::InputIdleSurface);
+  return colour(ThemeCore::InputRest);
 }
 
 bool isValidationError(const QWidget *widget) {
@@ -291,9 +291,9 @@ void drawEditorPanel(QPainter *painter, const QRectF &rect, const QStyleOption *
   const bool comboBox = qobject_cast<const QComboBox *>(widget);
   QColor fill = comboBox ? colour(ColorRole::ComboPopupSurface)
                          : editorFill(hover > 0.5, focused);
-  QColor underline = error ? colour(ColorRole::ErrorText) : colour(ColorRole::Border);
+  QColor underline = error ? colour(ThemeCore::InputUnderlineError) : colour(ThemeCore::InputUnderlineRest);
   if (!enabled) {
-    fill = colour(ColorRole::ElevatedSurface);
+    fill = colour(ThemeCore::InputDisabled);
     underline = Qt::transparent;
   } else if (error) {
     fill = tintedSurface(colour(ColorRole::Error), DesignTokens::Input::ErrorTintAmount);
@@ -304,7 +304,7 @@ void drawEditorPanel(QPainter *painter, const QRectF &rect, const QStyleOption *
   roundedRect(painter, rect, fill, Qt::transparent, radius);
   if (focused) {
     drawEditorUnderline(painter, rect,
-                        error ? colour(ColorRole::ErrorText) : colour(ColorRole::Accent),
+                        error ? colour(ThemeCore::InputUnderlineError) : colour(ThemeCore::InputUnderlineFocus),
                         DesignTokens::Input::UnderlineRadius,
                         DesignTokens::Input::UnderlineThicknessFocused);
   } else if (enabled) {
@@ -338,11 +338,11 @@ void drawButtonPanel(QPainter *painter, const QRectF &rect, const QStyleOption *
     fill = mixColor(mixColor(instance, instance.lighter(115), hover),
                     pressedShade(instance), press);
   } else if (!enabled) {
-    fill = colour(ColorRole::WindowBackground);
+    fill = colour(ThemeCore::ButtonDisabled);
   } else if (checked) {
     // Active toggles share the selected surface regardless of their idle
     // variant, so a multi-state control does not change colour between states.
-    fill = colour(ColorRole::Selection);
+    fill = colour(ThemeCore::ButtonSelected);
     const QColor toggle =
         widget ? widget->property(StyleProperties::SegmentToggleColor).value<QColor>() : QColor();
     if (toggle.isValid()) {
@@ -351,11 +351,11 @@ void drawButtonPanel(QPainter *painter, const QRectF &rect, const QStyleOption *
     // A toggled control is still pressable: the pointer brightens it instead
     // of leaving the idle selection colour untouched.
     const QColor hoverFill =
-        toggle.isValid() ? toggle.lighter(120) : colour(ColorRole::ToggledButtonHover);
+        toggle.isValid() ? toggle.lighter(120) : colour(ThemeCore::ButtonSelectedHover);
     fill = mixColor(fill, hoverFill, hover);
   } else {
     const QColor baseFill = restingButtonFill(widget, variants);
-    const QColor hoverFill = groupedSegment ? colour(ColorRole::Selection) : variants.hoverFill;
+    const QColor hoverFill = groupedSegment ? colour(ThemeCore::ButtonSelected) : variants.hoverFill;
     fill = mixColor(baseFill, hoverFill, hover);
     // The held fill is derived from this button's resting colour, not a palette
     // entry per variant: a green presses onto a darker green, a red onto a
@@ -530,14 +530,14 @@ void drawButtonLabel(QPainter *painter, const QRect &content, const QFont &font,
 
 void drawIndicator(QPainter *painter, const QRectF &rect, bool checked, bool indeterminate,
                    bool hovered, qreal radius, const QWidget *widget) {
-  QColor fill = colour(ColorRole::Surface);
-  QColor border = colour(ColorRole::Border);
+  QColor fill = colour(ThemeCore::ChoiceSurface);
+  QColor border = colour(ThemeCore::ChoiceUncheckedBorder);
   if (hovered) {
-    border = colour(ColorRole::Accent);
+    border = colour(ThemeCore::ChoiceCheckedBorder);
   }
   if (checked || indeterminate) {
-    fill = colour(ColorRole::Selection);
-    border = colour(ColorRole::Accent);
+    fill = colour(ThemeCore::ChoiceCheckedFill);
+    border = colour(ThemeCore::ChoiceCheckedBorder);
   }
   roundedRect(painter, rect, fill, border, radius);
   if (indeterminate) {
@@ -690,7 +690,7 @@ void ProxyStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *opt
 
     QColor fill;
     if (selected) {
-      fill = (item->state & QStyle::State_Active) ? colour(ColorRole::Selection)
+      fill = (item->state & QStyle::State_Active) ? colour(ThemeCore::ListRowSelected)
                                                   : colour(ColorRole::InactiveSelection);
     } else if (hovered) {
       fill = rowHoverColor();
@@ -1367,8 +1367,8 @@ void ProxyStyle::drawComplexControl(ComplexControl control, const QStyleOptionCo
     const QRectF track = horizontal ? groove.adjusted(knobRadius, 0, -knobRadius, 0)
                                     : groove.adjusted(0, knobRadius, 0, -knobRadius);
     const qreal railRadius = (horizontal ? track.height() : track.width()) / 2.0;
-    const QColor railColour = colour(ColorRole::BorderSubtle);
-    const QColor fillColour = enabled ? colour(ColorRole::Accent) : colour(ColorRole::DimText);
+    const QColor railColour = colour(ThemeCore::SliderRail);
+    const QColor fillColour = enabled ? colour(ThemeCore::SliderFill) : colour(ThemeCore::SliderDisabled);
     roundedRect(painter, track, railColour, Qt::transparent, railRadius);
     QRectF filled = track;
     if (horizontal) {
@@ -1387,7 +1387,7 @@ void ProxyStyle::drawComplexControl(ComplexControl control, const QStyleOptionCo
     const qreal radius = knobRadius + hovered * scalePx(1);
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
-    painter->setPen(QPen(colour(ColorRole::Surface), DesignTokens::Slider::HandleBorderWidth));
+    painter->setPen(QPen(colour(ThemeCore::SliderHandleBorder), DesignTokens::Slider::HandleBorderWidth));
     painter->setBrush(fillColour);
     painter->drawEllipse(centre, radius, radius);
     painter->restore();

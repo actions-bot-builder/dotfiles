@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 import "../../../common" as Shared
 import "../../../common/PlayerUtils.js" as PlayerUtils
 

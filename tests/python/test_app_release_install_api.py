@@ -22,6 +22,12 @@ SPEC.loader.exec_module(app_release)
 def install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="mymedia"):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    script_root = tmp_path / "scripts"
+    script_root.mkdir()
+    (script_root / "check_commonui_sdk.py").write_text(
+        "import sys\nsys.exit(0)\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(app_release, "SCRIPT_ROOT", script_root)
     python = bin_dir / "python3"
     python.symlink_to(sys.executable)
     git = bin_dir / "git"
@@ -79,7 +85,10 @@ def install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="mymedia"):
                         json.dumps({"KPlugin": {"Id": package_name}}),
                     )
                     archive.writestr(f"{root}/contents/ui/main.qml", "Item {}\n")
-                archive.writestr("libs/common-qt-qml/CommonUi/qmldir", "module CommonUi\n")
+                archive.writestr(
+                    "commonui-sdk.required",
+                    (APPS_ROOT / "commonui-sdk" / "VERSION").read_text(encoding="ascii"),
+                )
 
     gh_log = tmp_path / "gh-release.log"
     monkeypatch.setenv("PATH", str(bin_dir))
@@ -218,15 +227,19 @@ def test_install_release_installs_versioned_plasmoid_bundle(tmp_path, monkeypatc
     )
     metadata = source_root / bundle["roots"][0] / "metadata.json"
     common_ui = source_root / "libs/common-qt-qml/CommonUi/qmldir"
+    sdk_marker = source_root / "commonui-sdk.required"
     assert metadata.is_file()
-    assert common_ui.is_file()
+    assert not common_ui.exists()
+    assert sdk_marker.read_text(encoding="ascii").strip() == (
+        APPS_ROOT / "commonui-sdk" / "VERSION"
+    ).read_text(encoding="ascii").strip()
     assert stat.S_IMODE(metadata.stat().st_mode) == 0o644
     first_mtimes = [
         path.stat().st_mtime_ns
         for path in (
             install_dir / "musicplayer",
             metadata,
-            common_ui,
+            sdk_marker,
         )
     ]
 
@@ -244,7 +257,7 @@ def test_install_release_installs_versioned_plasmoid_bundle(tmp_path, monkeypatc
         for path in (
             install_dir / "musicplayer",
             metadata,
-            common_ui,
+            sdk_marker,
         )
     ] == first_mtimes
 
@@ -350,7 +363,10 @@ def test_install_release_fills_commonui_for_legacy_plasmoid_bundle(
         legacy_asset, "w", compression=zipfile.ZIP_DEFLATED
     ) as legacy:
         for info in source.infolist():
-            if not info.filename.startswith("libs/common-qt-qml/CommonUi/"):
+            if (
+                info.filename != "commonui-sdk.required"
+                and not info.filename.startswith("libs/common-qt-qml/CommonUi/")
+            ):
                 legacy.writestr(info, source.read(info.filename))
     os.replace(legacy_asset, bundle_asset)
 
@@ -378,6 +394,79 @@ def test_install_release_fills_commonui_for_legacy_plasmoid_bundle(
         / "commonui-apps-launcher/plasmoid-sources/musicplayer"
         / "plasmoids/common-ui"
     ).is_symlink()
+
+
+def test_sdk_based_plasmoid_bundle_is_checked_without_embedding_commonui(
+    monkeypatch,
+):
+    calls = []
+
+    def successful_probe(command, **kwargs):
+        calls.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(app_release.subprocess, "run", successful_probe)
+    entries = [
+        (Path("plasmoids/widget/metadata.json"), b'{"KPlugin":{"Id":"widget"}}'),
+        (Path("commonui-sdk.required"), b"0.0.5\n"),
+    ]
+
+    result = app_release._include_installer_common_ui(entries)
+
+    assert result == entries
+    assert len(calls) == 1
+    assert calls[0][0][-1] == "0.0.5"
+    assert calls[0][1]["timeout"] == 30
+
+
+def test_sdk_based_plasmoid_bundle_rejects_a_private_theme_copy():
+    with pytest.raises(ValueError, match="cannot contain a private CommonUi module"):
+        app_release._include_installer_common_ui([
+            (Path("commonui-sdk.required"), b"0.0.5\n"),
+            (Path("libs/common-qt-qml/CommonUi/qmldir"), b"module CommonUi\n"),
+        ])
+
+
+def test_sdk_probe_failure_leaves_existing_app_and_widget_bundle_untouched(
+    tmp_path, monkeypatch
+):
+    manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
+    cpu = "intel13"
+    install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target="musicplayer")
+
+    install_dir = tmp_path / "install"
+    install_dir.mkdir()
+    binary = install_dir / "musicplayer"
+    binary.write_bytes(b"old working MusicPlayer")
+    data_dir = tmp_path / "data"
+    bundle = data_dir / "commonui-apps-launcher/plasmoid-sources/musicplayer"
+    widget = bundle / "plasmoids/org.commonui.musicplayer-control/metadata.json"
+    widget.parent.mkdir(parents=True)
+    widget.write_bytes(b'{"KPlugin":{"Id":"old-widget"}}')
+
+    script_root = tmp_path / "scripts"
+    script_root.mkdir(exist_ok=True)
+    checker = script_root / "check_commonui_sdk.py"
+    checker.write_text(
+        "import sys\nprint('required CommonUI SDK is unavailable', file=sys.stderr)\nsys.exit(1)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(app_release, "SCRIPT_ROOT", script_root)
+
+    with pytest.raises(ValueError, match="required CommonUI SDK is unavailable"):
+        app_release.install_app(
+            "musicplayer",
+            cpu,
+            manifest,
+            "actions-bot-builder/dotfiles",
+            tmp_path / "downloads",
+            install_dir,
+            data_dir,
+        )
+
+    assert binary.read_bytes() == b"old working MusicPlayer"
+    assert widget.read_bytes() == b'{"KPlugin":{"Id":"old-widget"}}'
+    assert not app_release.install_state_path(data_dir).exists()
 
 
 def test_install_release_rejects_asset_digest_mismatch_and_keeps_old_files(
@@ -597,9 +686,9 @@ def release_component(identifier="sample-app", **overrides):
             release_manifest(release_component("sample-app")),
             "sample-app",
             "native",
+            "sample-app",
             None,
-            "unknown release CPU 'native'",
-            id="native-cpu-is-not-published",
+            id="portable-native-release",
         ),
         pytest.param(
             release_manifest(release_component("sample-app")),

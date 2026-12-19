@@ -36,7 +36,7 @@ T.Slider {
         height: control.vertical ? control.availableHeight - 2 * control.handleRadius
                                  : control.railThickness
         radius: control.railThickness / 2
-        color: Theme.borderSubtle
+        color: Theme.controlSliderRail
 
         readonly property real travel: control.vertical ? parent.height : parent.width
 
@@ -50,7 +50,7 @@ T.Slider {
                     : parent.height
             y: control.vertical ? parent.height - height : 0
             radius: parent.radius
-            color: control.enabled ? Theme.accent : Theme.dimText
+            color: control.enabled ? Theme.controlSliderFill : Theme.controlSliderDisabled
         }
     }
 
@@ -63,8 +63,8 @@ T.Slider {
         implicitWidth: 2 * Tokens.sliderHandleRadius
         implicitHeight: 2 * Tokens.sliderHandleRadius
         radius: width / 2
-        color: control.enabled ? Theme.accent : Theme.dimText
+        color: control.enabled ? Theme.controlSliderFill : Theme.controlSliderDisabled
         border.width: Tokens.sliderHandleBorderWidth
-        border.color: Theme.surface
+        border.color: Theme.controlSliderHandleBorder
     }
 }

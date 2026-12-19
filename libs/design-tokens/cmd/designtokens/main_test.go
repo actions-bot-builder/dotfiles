@@ -58,6 +58,73 @@ func TestRepositoryTokensAndContractsAreValid(t *testing.T) {
 	}
 }
 
+func TestThemeRolesUseSharedAliasesAndPreserveRowHoverAlpha(t *testing.T) {
+	root := moduleRoot(t)
+	v, err := NewValidator(filepath.Join(root, "..", "schemas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := ResolveFromFile(filepath.Join(root, "kanagawa-wave.resolver.json"), nil, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliases, err := LoadThemeAliases(filepath.Join(root, "theme-aliases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cpp, qml, err := renderThemeRoles(root, resolved, aliases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(cpp, `ThemeToken{"@accent-hover"`) {
+		t.Fatal("theme alias was generated as a second independent color")
+	}
+	for _, want := range []string{
+		"readonly property color accentHover: borderHover",
+		"readonly property color errorText: dangerHover",
+		"configuredColorWithAlpha(\"row-hover\", Tokens.colorSurfaceRowHover, Tokens.colorSurfaceRowHover.a)",
+		"const value = Qt.color(configuredColor(name, fallback))",
+	} {
+		if !strings.Contains(qml, want) {
+			t.Errorf("QML theme role output is missing %q", want)
+		}
+	}
+}
+
+func TestThemeRoleGeneratorRejectsDuplicateRoleNames(t *testing.T) {
+	root := moduleRoot(t)
+	v, err := NewValidator(filepath.Join(root, "..", "schemas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := ResolveFromFile(filepath.Join(root, "kanagawa-wave.resolver.json"), nil, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliases, err := LoadThemeAliases(filepath.Join(root, "theme-aliases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roleData, err := os.ReadFile(filepath.Join(root, "theme-roles.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicate := append([]byte(nil), roleData[:len(roleData)-2]...)
+	duplicate = append(duplicate, []byte(`,
+  {"name":"accent","token":"semantic.color.accent.primary","qml":"duplicateAccent","role":"","label":""}
+]`)...)
+	tempRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tempRoot, "theme-roles.json"), duplicate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "contracts"), filepath.Join(tempRoot, "contracts")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := renderThemeRoles(tempRoot, resolved, aliases); err == nil {
+		t.Fatal("expected duplicate theme role to fail validation")
+	}
+}
+
 func TestUnreferencedTokenFilesAndColorConsistency(t *testing.T) {
 	v, err := NewValidator(filepath.Join(moduleRoot(t), "..", "schemas"))
 	if err != nil {

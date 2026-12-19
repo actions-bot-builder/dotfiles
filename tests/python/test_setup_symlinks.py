@@ -149,6 +149,40 @@ def test_system_unit_tree_is_not_discovered_as_user_service(tmp_path: Path) -> N
     assert apps / "demo" / "demo.service" in units
 
 
+def test_sdk_probe_timeout_stops_before_creating_plasma_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apps = create_checkout(tmp_path)
+    (apps / "commonui-sdk.required").write_text("0.0.5\n", encoding="ascii")
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+
+    def timeout(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("check_commonui_sdk.py", 30)
+
+    monkeypatch.setattr(setup.subprocess, "run", timeout)
+    with pytest.raises(setup.SetupSymlinkError, match="SDK probe timed out"):
+        setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("plasmoids",))
+
+    assert not (data / "plasma/plasmoids/com.example.widget").exists()
+
+
+def test_dangling_sdk_marker_stops_before_creating_plasma_links(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    (apps / "commonui-sdk.required").symlink_to(tmp_path / "missing-sdk-marker")
+    data = tmp_path / "data"
+
+    with pytest.raises(setup.SetupSymlinkError, match="invalid SDK marker"):
+        setup.setup_symlinks(
+            apps,
+            data_home=data,
+            config_home=tmp_path / "config",
+            kinds=("plasmoids",),
+        )
+
+    assert not (data / "plasma/plasmoids/com.example.widget").exists()
+
+
 def test_symlinked_plasma_config_is_not_followed_during_migration(tmp_path: Path) -> None:
     config_home = tmp_path / "config"
     config_home.mkdir()

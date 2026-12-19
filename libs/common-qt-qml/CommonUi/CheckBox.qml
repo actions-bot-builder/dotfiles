@@ -24,9 +24,9 @@ T.CheckBox {
         x: control.leftPadding
         y: control.topPadding + (control.availableHeight - height) / 2
         radius: Tokens.choiceCheckboxRadius
-        color: control.marked ? Theme.selection : Theme.surface
+        color: control.marked ? Theme.controlChoiceCheckedFill : Theme.controlChoiceSurface
         border.width: 1
-        border.color: control.marked || control.hovered ? Theme.accent : Theme.border
+        border.color: control.marked || control.hovered ? Theme.controlChoiceCheckedBorder : Theme.controlChoiceUncheckedBorder
         opacity: control.enabled ? 1 : 0.55
 
         Canvas {
@@ -76,7 +76,7 @@ T.CheckBox {
         text: control.text
         textFormat: Text.PlainText
         font: control.font
-        color: control.enabled ? Theme.text : Theme.dimText
+        color: control.enabled ? Theme.controlChoiceLabel : Theme.controlChoiceLabelDisabled
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }

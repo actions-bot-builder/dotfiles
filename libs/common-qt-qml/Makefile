@@ -17,7 +17,7 @@ QML_TEST_CACHE_HOME := $(NATIVE_BUILD_DIR)/test-cache
 # inherit its safe default too, and never let CMake fall back to every core.
 include ../../make/ram-build.mk
 
-.PHONY: all test snapshot snapshot-items snapshot-update test-native-install build-native install-native \
+.PHONY: all test test-theme snapshot snapshot-items snapshot-update test-native-install build-native install-native \
 	generate-parity-matrix check-parity-matrix
 
 all: build-native
@@ -35,11 +35,24 @@ build-native:
 install-native: build-native
 	$(CMAKE_BIN) --install "$(NATIVE_BUILD_DIR)" --prefix "$(QML_NATIVE_INSTALL_PREFIX)"
 
-test: build-native snapshot snapshot-items test-native-install
+test: build-native snapshot snapshot-items test-native-install test-theme
 	@echo "=== Testing the CommonUi QML module ==="
 	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" XDG_CACHE_HOME="$(QML_TEST_CACHE_HOME)" QT_QPA_PLATFORM=offscreen $(QMLTESTRUNNER) -import "$(MODULE_DIR)" \
 		-import "$(QML_NATIVE_IMPORT_DIR)" -input "$(MODULE_DIR)/tests" -o -,txt
 	@XDG_CONFIG_HOME="$(QML_TEST_CONFIG_HOME)" XDG_CACHE_HOME="$(QML_TEST_CACHE_HOME)" ctest --test-dir "$(NATIVE_BUILD_DIR)" --output-on-failure
+
+test-theme: build-native
+	@set -eu; \
+	for scale in 1.0 1.25 1.5; do \
+		config_home="$(NATIVE_BUILD_DIR)/theme-test-config-$$scale"; \
+		cache_home="$(NATIVE_BUILD_DIR)/theme-test-cache-$$scale"; \
+		mkdir -p "$$config_home" "$$cache_home"; \
+		echo "=== CommonUi theme runtime at scale $$scale ==="; \
+		XDG_CONFIG_HOME="$$config_home" XDG_CACHE_HOME="$$cache_home" \
+		QT_SCALE_FACTOR="$$scale" QT_QPA_PLATFORM=offscreen $(QMLTESTRUNNER) \
+			-import "$(MODULE_DIR)" -import "$(QML_NATIVE_IMPORT_DIR)" \
+			-input "$(MODULE_DIR)/tests/tst_theme_runtime.qml" -o -,txt; \
+	done
 
 # The CommonQt-header-to-CommonUi matrix the API audit is checked against
 # (docs/common-qt-qml-parity-matrix.md under the app root).

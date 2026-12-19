@@ -19,6 +19,6 @@ geometry:
 
 colors:
   surface: semantic.color.surface.default
-  hover: semantic.color.surface.elevated
+  hover: semantic.color.surface.row-hover
   selected: semantic.color.surface.selection
   artwork-border: component.list.artwork-border

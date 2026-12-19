@@ -31,4 +31,5 @@ if(BUILD_TESTING)
         AUTORCC OFF
     )
     add_test(NAME common-core-audio COMMAND common-core-tests)
+    add_custom_target(common-core-audio-test-build DEPENDS common-core-tests)
 endif()

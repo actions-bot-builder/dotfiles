@@ -2,7 +2,7 @@ import QtQuick
 import org.kde.plasma.components as PlasmaComponents3
 
 import "lib/CalendarSelection.js" as CalendarSelection
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 UI.ComboBox {
 	id: calendarSelector

@@ -6,7 +6,7 @@ import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
 
-import "../common-ui" as UI
+import CommonUi 1.0 as UI
 import "PlayerUtils.js" as PlayerUtils
 
 // The one and only musicplayer panel. The desktop widget and the taskbar popup

@@ -110,12 +110,14 @@ installer links those installed bundles in preference to this checkout.
 The standalone Event Calendar fork is in
 `plasmoids/org.kde.plasma.eventcalendarfork/`. It follows the maintained
 ALikesToCode Plasma 6 fork of Zren's original widget. Run
-`make install-plasmoids` to link it from this checkout. Its CommonUI QML theme
-is copied into the package so it remains self-contained when Plasma copies the
-widget; run `make sync-eventcalendar-theme` after changing CommonUI theme files.
+`make install-plasmoids` to link it from this checkout. Downloaded app widget
+bundles use the CommonUi QML module installed by `commonui-sdk`; run
+`make install-commonui-sdk` to install or repair that module on an Arch based
+system. The Event Calendar package no longer carries a second copy of shared
+theme files.
 `make test-eventcalendar` runs the upstream JavaScript and Python regression
-suites, while `make check-eventcalendar-theme` checks generated tokens and the
-package copy. Its Python regression suite needs the packages listed in
+suites, while its theme contract is generated and checked with
+`make check-design-tokens`. Its Python regression suite needs the packages listed in
 `plasmoids/org.kde.plasma.eventcalendarfork/requirements-test.txt`; set
 `EVENTCALENDAR_PYTHON` if those packages are installed in a separate virtual
 environment.
@@ -128,9 +130,25 @@ Rust, Slint, web, Zed, Chrome, and KDE theme outputs. Run
 link the generated Zed theme into `~/.config/zed/themes/` and the generated KDE
 schemes into `XDG_DATA_HOME`. The installer replaces the existing Zed file only
 when its contents match the generated output. It does not activate a desktop
-theme. `make install-plasmoids` links app-owned widgets to the shared `CommonUi`
-QML module. Event Calendar is installed as a copied package by Plasma tooling,
-so its local theme files are synchronized from that same module.
+theme. `make install-plasmoids` links checkout widgets to the shared `CommonUi`
+QML module. Downloaded app widget bundles carry a minimum SDK version marker,
+and the CommonUI installer checks it before updating those widgets. Older
+bundles that include their own module remain supported during upgrades.
+
+### CommonQt app linkage
+
+Keep downloaded C++ app releases statically linked to CommonQt. In a controlled
+four-app comparison, a shared CommonQt build reduced aggregate PSS by only
+3,363 KiB (about 3.3 MiB); private dirty memory rose by 264 KiB and the last
+window became ready 134 ms later at the median. Single-app PSS was higher with
+shared linkage. That small, workload-specific saving does not justify adding a
+CommonQt runtime ABI and package dependency to release apps. See
+[`libs/common-qt/benchmarks/README.md`](libs/common-qt/benchmarks/README.md) for
+the measurements and reproduction command.
+
+This decision is separate from sharing design tokens and the CommonUi QML
+module. Those remain the source of visual parity between Qt Widgets and
+plasmoids.
 
 When moving links that still point into the private checkout, run
 `make install-design-tokens SETUP_SYMLINKS_ARGS=--replace-foreign-links` once;
@@ -164,8 +182,8 @@ passes the caller's environment through; expose build-time credentials only to
 an app that explicitly documents them. Runtime credentials belong in that
 app's documented environment variables or local configuration.
 
-`CPU=native` builds for the local C++ and Rust host; Go uses its portable
-`GOAMD64=v1` baseline. The release matrix names three x86-64 targets:
+`CPU=native` selects the portable x86-64 release for C++ and Rust and
+`GOAMD64=v1` for Go. The release matrix also includes three optimized targets
 `intel13` (`raptorlake`), `intel11` (`tigerlake`) and `amd5700u` (`znver2`). Go
 uses the compatible `GOAMD64=v3` level for those targets because Go does not
 expose per-microarchitecture tuning. Run a binary only on a CPU that supports

@@ -56,6 +56,7 @@ if(BUILD_TESTING)
                 -DREADELF=${YEK_PROMPT_READELF}
                 -DAPP=$<TARGET_FILE:yek-prompt>
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_runtime_dependencies.cmake)
+        add_custom_target(yek-prompt-runtime-dependencies-test-build DEPENDS yek-prompt)
     endif()
 
     add_executable(yek-prompt-tests

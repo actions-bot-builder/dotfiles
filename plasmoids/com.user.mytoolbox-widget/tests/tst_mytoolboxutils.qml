@@ -202,7 +202,34 @@ TestCase {
         compare(servers.length, 1)
         compare(servers[0].map, "uf1_map")
         compare(servers[0].players, 8)
+        compare(servers[0].ip, "")
+        compare(servers[0].port, 0)
         compare(servers[0].highlight, true)
+    }
+
+    function test_l4d2ServerEntriesKeepAddressAndHideQuietServers() {
+        const servers = Utils.normalizeL4D2Servers([
+            { name: "Active", map: "c1m1_hotel", players: 10, ip: " 192.0.2.10 ", port: 27015 },
+            { name: "Quiet", map: "c1m2_streets", players: 9, ip: "192.0.2.11", port: 27015 },
+            { name: "Bad port", map: "c1m3_mall", players: 12, ip: "192.0.2.12", port: 70000 }
+        ])
+        compare(servers[0].ip, "192.0.2.10")
+        compare(servers[0].port, 27015)
+        compare(servers[2].port, 0)
+
+        const visible = Utils.visibleL4D2Servers(servers)
+        compare(visible.length, 2)
+        compare(visible[0].name, "Active")
+        compare(visible[1].name, "Bad port")
+        compare(Utils.visibleL4D2Servers(null).length, 0)
+    }
+
+    function test_l4d2ConnectUrlLaunchesTheGameAtTheServer() {
+        compare(Utils.l4d2ConnectUrl({ ip: "164.132.201.202", port: 27017 }),
+                "steam://rungameid/550//+connect%20164.132.201.202:27017")
+        compare(Utils.l4d2ConnectUrl({ ip: "192.0.2.10", port: 0 }), "")
+        compare(Utils.l4d2ConnectUrl({ ip: "", port: 27015 }), "")
+        compare(Utils.l4d2ConnectUrl(null), "")
     }
 
     // The collapsed Twitch row: a small gap while the avatars fit, overlapping

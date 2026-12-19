@@ -29,6 +29,53 @@ TestCase {
         tryVerify(() => Theme.surface.toString() === expected)
     }
 
+    Button { id: action; compact: true; variant: "primary" }
+    TextField { id: field; compact: true }
+
+    function test_controlsFollowSharedStateAndGeometry() {
+        const result = store.writeObjectResult(themePath, {
+            colors: { accent: "#111122", text: "#fafafa", "on-accent": "#101010",
+                      "danger-hover": "#edabcd", elevated: "#122345" },
+            corner_radius_px: 9, control_height_px: 35
+        })
+        verify(result.ok, result.error)
+        tryCompare(action, "implicitHeight", 35)
+        compare(field.implicitHeight, 35)
+        compare(action.radius, Theme.smallRadius)
+        compare(field.frameRadius, 9)
+        tryVerify(() => action.restFill.toString() === "#111122")
+        compare(action.ink, Theme.text)
+        action.down = true
+        compare(action.fillColor, Qt.darker(action.restFill, 1.15))
+        compare(action.ink, Theme.contrast(action.fillColor))
+        action.down = false
+        action.checked = true
+        compare(action.fillColor, Theme.selection)
+        action.checked = false
+        action.enabled = false
+        compare(action.fillColor, Theme.window)
+        action.enabled = true
+        field.validation = "error"
+        compare(field.underlineColor.toString(), "#edabcd")
+        field.enabled = false
+        compare(field.fillColor.toString(), "#122345")
+        compare(field.underlineColor.a, 0)
+        field.enabled = true
+        field.validation = "none"
+    }
+
+    function test_rowHoverOverrideKeepsSharedAlpha() {
+        const result = store.writeObjectResult(themePath, {
+            colors: { "row-hover": "#ff123456" }
+        })
+        verify(result.ok, result.error)
+        tryVerify(() => Math.round(Theme.rowHover.r * 255) === 0x12)
+        compare(Math.round(Theme.rowHover.g * 255), 0x34)
+        compare(Math.round(Theme.rowHover.b * 255), 0x56)
+        compare(Math.round(Theme.rowHover.a * 255),
+                Math.round(Tokens.colorSurfaceRowHover.a * 255))
+    }
+
     function test_sharedColorScoreAndMetricOverridesReloadLive() {
         const result = store.writeObjectResult(themePath, {
             colors: {

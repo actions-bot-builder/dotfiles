@@ -19,7 +19,7 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.kirigami as Kirigami
 import Qt5Compat.GraphicalEffects
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 GridLayout {
     id: iconAndText

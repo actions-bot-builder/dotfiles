@@ -1,12 +1,12 @@
 .pragma library
-.import CommonUi.Helpers 1.0 as Helpers
+.import "Services.js" as Services
 
 // Compatibility facade for callers that supply a test home, environment, or
 // canonicalizer. Normal application paths go through CommonQt directly.
 function expandHome(path, homePath) {
     const value = String(path || "")
     if (homePath === undefined)
-        return Helpers.Utilities.expandHome(value)
+        return Services.utilities().expandHome(value)
     const home = String(homePath || "")
     if (value === "~") return home
     if (value.startsWith("~/")) return home + value.slice(1)
@@ -15,7 +15,7 @@ function expandHome(path, homePath) {
 
 function expandUserPath(rawPath, homePath) {
     if (homePath === undefined)
-        return Helpers.Utilities.expandUserPath(String(rawPath || ""))
+        return Services.utilities().expandUserPath(String(rawPath || ""))
     let path = String(rawPath === undefined || rawPath === null ? "" : rawPath).trim()
     if (!path) return ""
     if (/^file:\/\//i.test(path)) path = localFilePath(path)
@@ -24,7 +24,7 @@ function expandUserPath(rawPath, homePath) {
 
 function expand(rawPath, environment, homePath, canonicalizePath) {
     if (environment === undefined && homePath === undefined && canonicalizePath === undefined)
-        return Helpers.Utilities.expandPath(String(rawPath || ""))
+        return Services.utilities().expandPath(String(rawPath || ""))
     const expanded = expandEnvironmentVariables(
         expandUserPath(rawPath, homePath), environment)
     return cleanCanonical(expanded, canonicalizePath)
@@ -32,7 +32,7 @@ function expand(rawPath, environment, homePath, canonicalizePath) {
 
 function toDisplay(absolutePath, homePath) {
     if (homePath === undefined)
-        return Helpers.Utilities.toDisplay(String(absolutePath || ""))
+        return Services.utilities().toDisplay(String(absolutePath || ""))
     const path = String(absolutePath || "").trim()
     const home = String(homePath || "")
     if (!path || !home) return path
@@ -48,15 +48,15 @@ function cleanCanonical(path, canonicalizePath) {
         return canonical === undefined || canonical === null || String(canonical).length === 0
                 ? cleaned : toForwardSeparators(String(canonical))
     }
-    return Helpers.Utilities.cleanCanonical(cleaned) || cleaned
+    return Services.utilities().cleanCanonical(cleaned) || cleaned
 }
 
 function cleanPath(path) {
-    return Helpers.Utilities.cleanPath(String(path || ""))
+    return Services.utilities().cleanPath(String(path || ""))
 }
 
 function formatBytes(bytes) {
-    return Helpers.Utilities.formatBytes(Math.max(0, Math.floor(Number(bytes) || 0)))
+    return Services.utilities().formatBytes(Math.max(0, Math.floor(Number(bytes) || 0)))
 }
 
 function expandEnvironmentVariables(path, environment) {
@@ -67,12 +67,12 @@ function expandEnvironmentVariables(path, environment) {
         if (typeof environment === "function") value = environment(name)
         else if (environment !== undefined && environment !== null)
             value = Object.prototype.hasOwnProperty.call(environment, name) ? environment[name] : ""
-        else value = Helpers.Utilities.environmentVariable(name)
+        else value = Services.utilities().environmentVariable(name)
         return value === undefined || value === null ? "" : String(value)
     })
 }
 
-function defaultHomePath() { return Helpers.Utilities.homePath() }
+function defaultHomePath() { return Services.utilities().homePath() }
 
 function localFilePath(url) {
     const remainder = String(url).slice("file://".length)

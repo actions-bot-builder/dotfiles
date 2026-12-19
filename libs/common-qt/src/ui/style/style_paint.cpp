@@ -72,21 +72,6 @@ void paintSplitterGrip(QPainter &painter, const QRect &rect, Qt::Orientation ori
 
 namespace StylePrivate {
 
-QColor mixColor(const QColor &from, const QColor &to, qreal amount) {
-  const qreal t = std::clamp(amount, 0.0, 1.0);
-  return QColor(qRound(from.red() + t * (to.red() - from.red())),
-                qRound(from.green() + t * (to.green() - from.green())),
-                qRound(from.blue() + t * (to.blue() - from.blue())),
-                qRound(from.alpha() + t * (to.alpha() - from.alpha())));
-}
-
-QColor pressedShade(const QColor &fill) {
-  // Derived from the button's own fill, so a green button presses onto a deeper
-  // green and a pastel accent keeps its hue instead of jumping to a palette
-  // colour that belongs to no variant.
-  return fill.isValid() ? fill.darker(115) : fill;
-}
-
 void roundedRect(QPainter *painter, const QRectF &rect, const QColor &fill, const QColor &stroke,
                  qreal radius, qreal strokeWidth) {
   if (!painter || rect.isEmpty()) {
@@ -473,136 +458,8 @@ bool isCalendarNavigationBar(const QWidget *widget) {
       && qobject_cast<const QCalendarWidget *>(widget->parentWidget());
 }
 
-namespace {
-
-VariantColors baseVariant(bool small) {
-  const auto colour = [](ColorRole role) { return themeColor(role); };
-  VariantColors result;
-  result.fill = colour(ColorRole::ButtonSurface);
-  result.hoverFill = colour(ColorRole::SelectionHover);
-  result.border = colour(ColorRole::Border);
-  result.ink = colour(ColorRole::PrimaryText);
-  if (small) {
-    result.fill = colour(ColorRole::ButtonSurface);
-    result.hoverFill = colour(ColorRole::FocusedSurface);
-    result.border = colour(ColorRole::Border);
-    result.ink = colour(ColorRole::PrimaryText);
-  }
-  return result;
-}
-
-}
-
 VariantColors resolveVariant(std::optional<StyleVariant> variant, bool small) {
-  VariantColors result = baseVariant(small);
-  const auto colour = [](ColorRole role) { return themeColor(role); };
-  const auto set = [&result](const QColor &fill, const QColor &hover, const QColor &ink) {
-    result.fill = fill;
-    result.hoverFill = hover;
-    result.ink = ink;
-  };
-
-  if (!variant) {
-    return result;
-  }
-
-  switch (*variant) {
-  case StyleVariant::Success: {
-    const QColor fill = colour(ColorRole::Success);
-    set(fill, colour(ColorRole::SuccessText), contrastTextColor(fill));
-    break;
-  }
-  case StyleVariant::Danger: {
-    const QColor fill = colour(ColorRole::Error);
-    set(fill, colour(ColorRole::ErrorText), contrastTextColor(fill));
-    break;
-  }
-  case StyleVariant::Error:
-    result.fill = tintedSurface(colour(ColorRole::Error), 0.22);
-    result.hoverFill = tintedSurface(colour(ColorRole::Error), 0.34);
-    result.border = colour(ColorRole::ErrorText);
-    result.ink = colour(ColorRole::ErrorText);
-    break;
-  case StyleVariant::Primary: {
-    const QColor fill = colour(ColorRole::Accent);
-    set(fill, colour(ColorRole::AccentHover), contrastTextColor(fill));
-    break;
-  }
-  case StyleVariant::Accent:
-    result.fill = colour(ColorRole::FocusedSurface);
-    result.hoverFill = colour(ColorRole::Selection);
-    result.border = colour(ColorRole::Accent);
-    result.ink = colour(ColorRole::PrimaryText);
-    break;
-  case StyleVariant::Muted:
-    result.fill = colour(ColorRole::RaisedSurface);
-    result.hoverFill = colour(ColorRole::InactiveSelection);
-    result.border = colour(ColorRole::Border);
-    result.ink = colour(ColorRole::SecondaryText);
-    break;
-  case StyleVariant::PanelButton:
-    result.fill = mixColor(colour(ColorRole::Surface), colour(ColorRole::RaisedSurface), 0.12);
-    result.hoverFill =
-        mixColor(colour(ColorRole::Surface), colour(ColorRole::ElevatedSurface), 0.5);
-    result.border = Qt::transparent;
-    result.ink = colour(ColorRole::SecondaryText);
-    break;
-  case StyleVariant::Gold:
-  case StyleVariant::Warning: {
-    const QColor fill = colour(ColorRole::Warning);
-    result.fill = fill;
-    result.hoverFill = colour(ColorRole::WarningText);
-    result.border = colour(ColorRole::WarningBorder);
-    result.ink = contrastTextColor(fill);
-    break;
-  }
-  case StyleVariant::DarkGreen: {
-    const QColor fill = colour(ColorRole::Success);
-    result.fill = fill;
-    result.hoverFill = colour(ColorRole::SuccessText);
-    result.ink = contrastTextColor(fill);
-    break;
-  }
-  case StyleVariant::Purple:
-    result.fill = colour(ColorRole::VioletDeep);
-    result.hoverFill = colour(ColorRole::Violet);
-    result.ink = colour(ColorRole::PrimaryText);
-    break;
-  case StyleVariant::Blue:
-    result.fill = colour(ColorRole::Selection);
-    result.hoverFill = colour(ColorRole::SelectionHover);
-    result.border = colour(ColorRole::AccentHover);
-    result.ink = colour(ColorRole::PrimaryText);
-    break;
-  case StyleVariant::Pill:
-    result.fill = colour(ColorRole::RaisedSurface);
-    result.hoverFill = colour(ColorRole::Selection);
-    result.border = colour(ColorRole::Border);
-    result.ink = colour(ColorRole::AccentText);
-    break;
-  case StyleVariant::ColorPickerEmpty:
-    result.fill = colour(ColorRole::FocusedSurface);
-    result.hoverFill = colour(ColorRole::Selection);
-    result.border = colour(ColorRole::Border);
-    result.ink = colour(ColorRole::SecondaryText);
-    result.dashed = true;
-    break;
-  case StyleVariant::DashedAdd:
-    result.fill = colour(ColorRole::RaisedSurface);
-    result.hoverFill = colour(ColorRole::FocusedSurface);
-    result.border = Qt::transparent;
-    result.ink = colour(ColorRole::AccentText);
-    break;
-  case StyleVariant::Flat:
-    result.fill = Qt::transparent;
-    result.hoverFill = Qt::transparent;
-    result.border = Qt::transparent;
-    result.transparent = true;
-    break;
-  default:
-    break;
-  }
-  return result;
+  return ThemeCore::buttonVariant(variant, small, themeColor);
 }
 
 QColor variantInk(std::optional<StyleVariant> variant, bool small) {

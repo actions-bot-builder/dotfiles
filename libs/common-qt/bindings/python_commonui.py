@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 # Shiboken stub makes these wildcard exports visible to type checkers too.
 from commonui_widgets import *
 
-__version__ = "0.0.2"
+__version__ = "0.0.3"
 
 VARIANT_PROPERTY = "variant"
 SMALL_BUTTON_PROPERTY = "smallButton"

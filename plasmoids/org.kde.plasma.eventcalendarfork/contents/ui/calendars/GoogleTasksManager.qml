@@ -6,7 +6,7 @@ import "../Shared.js" as Shared
 import "../lib"
 import "../lib/Async.js" as Async
 import "../lib/Requests.js" as Requests
-import "../../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 // import "./GoogleCalendarTests.js" as GoogleCalendarTests
 

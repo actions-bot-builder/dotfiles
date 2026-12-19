@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QObject>
 #include <QVariantList>
 #include <QVariantMap>
@@ -9,6 +10,7 @@ class QTimer;
 
 class NativeTheme final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap buttonVariants READ buttonVariants NOTIFY themeChanged)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY themeChanged)
     Q_PROPERTY(QVariantList scoreColors READ scoreColors NOTIFY themeChanged)
     Q_PROPERTY(QVariantMap metrics READ metrics NOTIFY themeChanged)
@@ -16,6 +18,9 @@ class NativeTheme final : public QObject {
 public:
     explicit NativeTheme(QObject *parent = nullptr);
 
+    QVariantMap buttonVariants() const;
+    Q_INVOKABLE QColor contrast(const QColor &fill, const QColor &text, const QColor &onAccent) const;
+    Q_INVOKABLE QColor pressedShade(const QColor &fill) const;
     QVariantMap colors() const;
     QVariantList scoreColors() const;
     QVariantMap metrics() const;

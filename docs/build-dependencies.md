@@ -46,7 +46,8 @@ and installation details beyond this package matrix.
 | Component | Groups | Runtime notes |
 |---|---|---|
 | `design-tokens` | `go`, `python` | Generator and contract tests |
-| `common-qt` | `base`, `qt`, `media`, `python`, `integration` | Qt shared library, LuaJIT, and libmpv; TagLib support is optional |
+| `common-qt` | `base`, `qt`, `media`, `python`, `integration` | Qt runtime libraries, LuaJIT, and libmpv; TagLib support is optional. Release apps link CommonQt statically |
+| `commonui-sdk` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | Host-built PySide and CommonUi QML modules. The CommonUI installer installs it for app-owned Plasma widgets |
 | `dotfiles-qt` | `base`, `qt`, `integration` | Qt shared library |
 | `common-qt-qml` | `base`, `qt`, `qml`, `kde`, `media`, `integration` | Qt Quick, LuaJIT, TagLib, and KF6 Syntax Highlighting |
 | `common-qt-wails` | `go`, `web`, `wails` | WebKitGTK and GTK runtime |
@@ -61,7 +62,7 @@ and installation details beyond this package matrix.
 | `gitgui` | `base`, `qt`, `kde`, `integration` | Qt and KF6 Syntax Highlighting; README |
 | `kanata-viewer` | `base`, `qt`, `integration` | Qt runtime; README |
 | `kwin-thumbnailaside` | `base`, `qt`, `kde`, `integration` | KWin plugin; requires a compatible Plasma/KWin session |
-| `musicplayer` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | Qt Quick, mpv, LuaJIT, TagLib (optional), and the CommonQt QML plugin; README |
+| `musicplayer` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | Qt Quick, mpv, LuaJIT, TagLib (optional), and the CommonUi QML SDK for its Plasma widgets; README |
 | `mymedia` | `base`, `qt`, `media`, `go`, `integration` | Qt and mpv; installs `watchlistd` as a binary dependency; OMDb key setup is documented in the Watchlistd README |
 | `osd-overlay` | `base`, `qt`, `kde`, `integration` | Qt and LayerShellQt runtime; README |
 | `pie_menu` | `base`, `qt`, `qml`, `integration` | Qt Multimedia; README |

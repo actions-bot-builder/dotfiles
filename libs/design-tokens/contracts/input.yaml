@@ -30,7 +30,7 @@ colors:
   disabled: semantic.color.surface.elevated
   underline-rest: semantic.color.border.default
   underline-focus: semantic.color.accent.primary
-  underline-error: semantic.color.text.error
+  underline-error: semantic.color.accent.danger-hover
 
 rendering:
   border: none

@@ -1,14 +1,18 @@
 pragma Singleton
 
 import QtQuick
-import Watchers.Native 1.0 as Native
 
 // Stable QML face for the shared C++ AudioEffects contract. The native media
 // object also owns asynchronous renders so FFmpeg never blocks the QML thread.
 QtObject {
     id: control
 
-    readonly property Native.NativeMediaUtilities mediaUtilities: Native.NativeMediaUtilities {}
+    readonly property QtObject mediaUtilities: {
+        const component = Qt.createComponent("Watchers.Native", "NativeMediaUtilities")
+        if (component.status !== Component.Ready)
+            throw new Error(component.errorString())
+        return component.createObject(control)
+    }
     readonly property var bands: mediaUtilities.bands
     readonly property real silentGainDb: mediaUtilities.silentGainDb
     readonly property int pendingRenderCount: mediaUtilities.pendingRequestCount

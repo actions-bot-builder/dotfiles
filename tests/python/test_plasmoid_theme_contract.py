@@ -81,7 +81,7 @@ def test_plasmoid_qml_uses_theme_colors_instead_of_literals() -> None:
 
 
 def test_plasmoid_entry_points_follow_the_shared_theme() -> None:
-    shared_theme = (APP_ROOT / "libs/common-qt-qml/CommonUi/Theme.qml").read_text(
+    shared_theme = (APP_ROOT / "libs/common-qt-qml/CommonUi/ThemePalette.qml").read_text(
         encoding="utf-8"
     )
     assert re.search(
@@ -100,10 +100,10 @@ def test_plasmoid_entry_points_follow_the_shared_theme() -> None:
             popup = (entry.parent / "PopupView.qml").read_text(encoding="utf-8")
             assert "Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground" in source
             assert "UI.Theme.window" in popup
-            assert 'import "../../../common-ui" as UI' in popup
+            assert 'import CommonUi 1.0 as UI' in popup
             assert not (PLASMOIDS_ROOT / package / "contents/ui/theme").exists()
         else:
-            assert "common-ui" in source, entry
+            assert "import CommonUi 1.0" in source, entry
             assert " as UI" in source, entry
             assert "PlasmaCore.Types.NoBackground" in source, entry
 

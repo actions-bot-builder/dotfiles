@@ -21,7 +21,7 @@ import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import Qt5Compat.GraphicalEffects
 import org.kde.kirigami as Kirigami
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 
 Loader {

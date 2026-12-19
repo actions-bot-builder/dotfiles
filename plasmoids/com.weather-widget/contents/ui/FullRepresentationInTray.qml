@@ -21,7 +21,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as Plasma5Support
 import QtQuick.Layouts
 import QtQuick.Controls
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 UI.Panel {
     id: fullRepresentationInTray

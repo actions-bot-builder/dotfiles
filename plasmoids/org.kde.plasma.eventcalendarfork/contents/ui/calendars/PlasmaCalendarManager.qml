@@ -6,7 +6,7 @@ import "../lib"
 import "../Shared.js" as Shared
 import "../calendars/PlasmaCalendarEventState.js" as PlasmaCalendarEventState
 import "../calendars/PlasmaCalendarUtils.js" as PlasmaCalendarUtils
-import "../../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 CalendarManager {
 	id: plasmaCalendarManager

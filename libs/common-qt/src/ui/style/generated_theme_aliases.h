@@ -6,13 +6,14 @@
 
 namespace CommonUi::StylePrivate {
 struct ThemeAlias { std::string_view token; std::string_view target; };
-inline constexpr std::array<ThemeAlias, 9> kThemeAliases{{
+inline constexpr std::array<ThemeAlias, 10> kThemeAliases{{
     {"@accent-hover", "@border-hover"},
     {"@button-bg", "@button-surface"},
     {"@button-border", "@border"},
     {"@button-hover-bg", "@selection-hover"},
     {"@button-hover-border", "@border-hover"},
     {"@button-text", "@text"},
+    {"@error-text", "@danger-hover"},
     {"@input-bg", "@surface"},
     {"@input-border", "@border"},
     {"@input-focus-border", "@accent"},

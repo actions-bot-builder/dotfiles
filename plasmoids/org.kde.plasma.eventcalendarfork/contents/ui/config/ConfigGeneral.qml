@@ -6,7 +6,7 @@ import org.kde.kirigami as Kirigami
 import ".."
 import "../lib"
 import "../lib/Requests.js" as Requests
-import "../../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 ConfigPage {
 	id: page

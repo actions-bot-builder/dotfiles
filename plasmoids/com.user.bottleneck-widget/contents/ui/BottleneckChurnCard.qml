@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Layouts
 
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 import "BottleneckUtils.js" as ChurnUtils
 
 UI.Card {

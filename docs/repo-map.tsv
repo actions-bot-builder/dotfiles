@@ -1,12 +1,12 @@
 # path	loc	purpose
 .clang-tidy	17
 .github/workflows/api-sanity.yml	28
-.github/workflows/common-qt-ci.yml	491
+.github/workflows/common-qt-ci.yml	496
 .github/workflows/common-qt-image.yml	68
-.github/workflows/release.yml	678
+.github/workflows/release.yml	893
 .gitignore	38	Build outputs are kept beside the app tree so a standalone clone needs no private root ignore file.
-AGENTS.md	64	Contributor guidance
-CMakeLists.txt	50	CMake configuration
+AGENTS.md	147	Contributor guidance
+CMakeLists.txt	53	CMake configuration
 CMakePresets.json	207
 LICENSES/Apache-2.0.txt	201
 LICENSES/GPL-2.0-or-later.txt	117
@@ -14,9 +14,10 @@ LICENSES/GPL-3.0-only.txt	232
 LICENSES/GPL-3.0-or-later.txt	232
 LICENSES/README.md	20	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
-Makefile	252	Make configuration
-README.md	243	Apps
-audio-editor/CMakeLists.txt	125	CMake configuration
+Makefile	249	Make configuration
+README.md	261	Apps
+TODO.md	150	Common UI and app build review
+audio-editor/CMakeLists.txt	128	CMake configuration
 audio-editor/Makefile	46	Make configuration
 audio-editor/audioeditor-mue.xml	9
 audio-editor/audioeditor.desktop	11
@@ -33,8 +34,8 @@ audio-editor/src/audio/audio_exporter.cpp	479	types: ExportClippingPolicy, Expor
 audio-editor/src/audio/audio_exporter.h	47	types: ExportClippingPolicy, ExportOptions, ExportResult
 audio-editor/src/audio/audio_repair.cpp	642	types: ScanSummary
 audio-editor/src/audio/audio_repair.h	35	types: ScanSummary
-audio-editor/src/audio/audio_source.cpp	146	Immutable decoded stereo float32 PCM audio owned by one or more clips.
-audio-editor/src/audio/audio_source.h	83	Immutable decoded stereo float32 PCM audio owned by one or more clips.
+audio-editor/src/audio/audio_source.cpp	33	Immutable decoded stereo float32 PCM audio owned by one or more clips.
+audio-editor/src/audio/audio_source.h	60	Immutable decoded stereo float32 PCM audio owned by one or more clips.
 audio-editor/src/audio/audio_stretcher.cpp	411	High-quality stereo time-stretching and pitch-shifting backed by Rubber Band R3 (OptionEngineFiner) in two-pass offline mode with preserved formants. Calls run …
 audio-editor/src/audio/audio_stretcher.h	50	High-quality stereo time-stretching and pitch-shifting backed by Rubber Band R3 (OptionEngineFiner) in two-pass offline mode with preserved formants. Calls run …
 audio-editor/src/audio/clip_playback_engine.cpp	507	types: ClipPlaybackEngine, GainReport
@@ -46,8 +47,8 @@ audio-editor/src/audio/tag_metadata.h	12
 audio-editor/src/audio/timeline_command.cpp	29	One undoable timeline operation. Every operation (`TimelineDocument::pushSnapshot`) becomes one of these, so the undo stack doubles as the recordable command …
 audio-editor/src/audio/timeline_command.h	44	One undoable timeline operation. Every operation (`TimelineDocument::pushSnapshot`) becomes one of these, so the undo stack doubles as the recordable command …
 audio-editor/src/audio/timeline_state.h	16	Complete model state of the edited document: one history entry's before/after image and the unit written to a project or session file. Rendered Rubber Band …
-audio-editor/src/audio/track_eq_filter.cpp	104	10-band stereo peaking EQ + preamp matching CommonUi::AudioEffects.
-audio-editor/src/audio/track_eq_filter.h	37	10-band stereo peaking EQ + preamp matching CommonUi::AudioEffects.
+audio-editor/src/audio/track_eq_filter.cpp	30	10-band stereo peaking EQ + preamp matching CommonUi::AudioEffects.
+audio-editor/src/audio/track_eq_filter.h	18	10-band stereo peaking EQ + preamp matching CommonUi::AudioEffects.
 audio-editor/src/debuglog.cpp	14	Debug channel for `audioeditor`: silent unless the app was started with `-d` (or `--debug`), or the environment asks for it …
 audio-editor/src/debuglog.h	12	Debug channel for `audioeditor`: silent unless the app was started with `-d` (or `--debug`), or the environment asks for it …
 audio-editor/src/main.cpp	56
@@ -111,16 +112,17 @@ cmake/CompilerOptions.cmake	143	Target-scoped warning and optimisation policy. N
 cmake/CppCompileGuard.cmake	23	Limit C++ compiler processes across every build tree for this checkout/user. Ninja job pools and Make job counts are local to one build, so parallel builds …
 cmake/ProjectDefaults.cmake	79	Shared project conventions for every native C++ app in this repository. Included first by the root CMakeLists and by each app, so a standalone app build and …
 cmake/PySideBindings.cmake	86	CMake configuration
-cmake/QtApp.cmake	106	Shared Qt application conventions. Everything here is a function: nothing is applied at directory scope, so an app that includes this module never changes how …
+cmake/QtApp.cmake	140	Shared Qt application conventions. Everything here is a function: nothing is applied at directory scope, so an app that includes this module never changes how …
 cmake/Testing.cmake	219	Test-target conventions: Qt Test linkage, CTest registration, the headless platform for widget tests, and the optional sanitizer build. Qt6::Test is linked to …
-cmake/VersionStamp.cmake	227	Stamps one content revision per source scope plus the branch into a target, for DotfilesQt::buildScopes()/buildBranch() in dotfiles-qt/update_checker.h. A …
+cmake/VersionStamp.cmake	246	Stamps one content revision per source scope plus the branch into a target, for DotfilesQt::buildScopes()/buildBranch() in dotfiles-qt/update_checker.h. A …
 cmake/WriteVersionStamp.cmake	107	Writes <target>_version_stamp.cpp for dotfiles_version_stamp(). Runs as a build step so the stamped revisions follow source edits without a reconfigure. cmake …
 cmake/safecxx-checked-files.txt	8
 cmake/safecxx-unsafes.txt	7
 cmake/tsan_clockjoin.c	62	Qt 6.10+ uses pthread_clockjoin_np, which compiler-rt does not intercept (llvm/llvm-project#239326). Route the join through intercepted APIs so TSan observes …
-commonui-sdk/README.md	76	CommonUI SDK for Arch Linux
-docs/build-dependencies.md	85	Build and runtime dependencies
-docs/common-qt-qml-parity-matrix.md	217	CommonQt → CommonUi parity matrix
+collectaudit.sh	215	defines: is_binary, emit_file
+commonui-sdk/README.md	88	CommonUI SDK for Arch Linux
+docs/build-dependencies.md	86	Build and runtime dependencies
+docs/common-qt-qml-parity-matrix.md	219	CommonQt → CommonUi parity matrix
 everything-search-gui/CMakeLists.txt	172	CMake configuration
 everything-search-gui/Makefile	61	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 everything-search-gui/everything-search.desktop	10
@@ -132,7 +134,7 @@ everything-search-gui/src/mainwindow.h	118	types: MainWindow
 everything-search-gui/src/mainwindowsetup.cpp	473	types: MainWindow
 everything-search-gui/src/search_delegate.cpp	180	types: SearchDelegate
 everything-search-gui/src/search_delegate.h	42	types: SearchDelegate
-everything-search-gui/src/search_model.cpp	380	types: SearchResultItem, SearchModel, Column, Roles
+everything-search-gui/src/search_model.cpp	339	types: SearchResultItem, SearchModel, Column, Roles
 everything-search-gui/src/search_model.h	93	types: SearchResultItem, SearchModel, Column, Roles
 everything-search-gui/src/settings_dialog.cpp	194	types: SettingsDialog
 everything-search-gui/src/settings_dialog.h	32	types: SettingsDialog
@@ -246,18 +248,18 @@ gitgui/tests/gitquery_test.cpp	724	Tests Git query parsing, matching, history se
 gitgui/tests/snapshot_test.cpp	483	Covers Git snapshot lifecycle, restore behavior, and dialog interactions.
 include/dotfiles/safe_cxx_compat.hpp	7
 installer/.gitignore	4
-installer/README.md	160	CommonUI Apps Installer
+installer/README.md	176	CommonUI Apps Installer
 installer/commonui_installer/__init__.py	1	CommonUI app release installer and launcher.
 installer/commonui_installer/assets/commonui-installer.svg	6
-installer/commonui_installer/installer_logging.py	63	Append-only installer diagnostics shared by the GUI and its process output.
-installer/commonui_installer/launch_app.py	139	Small stdlib-only launcher copied beside generated desktop wrappers.
-installer/commonui_installer/main.py	1699	PySide6 installer and launcher for published app binaries.
-installer/commonui_installer/model.py	1425	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
-installer/commonui_installer/self_update.py	239	Build and install an updated copy of the packaged installer.
-installer/tests/test_model.py	1571	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+52 more)
+installer/commonui_installer/installer_logging.py	103	Append-only installer diagnostics shared by the GUI and its process output.
+installer/commonui_installer/launch_app.py	154	Small stdlib-only launcher copied beside generated desktop wrappers.
+installer/commonui_installer/main.py	2450	PySide6 installer and launcher for published app binaries.
+installer/commonui_installer/model.py	2017	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
+installer/commonui_installer/self_update.py	496	Build and install an updated copy of the packaged installer.
+installer/tests/test_model.py	2006	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+62 more)
 installer/tests/test_packaging.py	76	defines: InstallerPackagingTests, test_pkgver_changes_when_the_packaging_recipe_changes, package_version
-installer/tests/test_self_update.py	131	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_build_and_install_uses_checked_revision_and_polkit, runner …
-installer/tests/test_window_status.py	1297	defines: InstallerWindowStatusTests, setUpClass, test_installer_has_a_custom_icon, test_installer_log_writes_to_stdout_and_private_file …
+installer/tests/test_self_update.py	203	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_fresh_install_resolves_public_main_and_uses_the_same_updater …
+installer/tests/test_window_status.py	1614	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+52 more)
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 kanata-viewer/kanata-viewer.desktop	11
@@ -306,15 +308,21 @@ kwin-plugins/thumbnailaside/thumbnaillayout.h	21	SPDX-FileCopyrightText: 2026 Co
 kwin-plugins/thumbnailaside/upgrade.sh	30
 kwin-plugins/thumbnailaside/windowpickermodel.cpp	113	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: GPL-3.0-or-later
 kwin-plugins/thumbnailaside/windowpickermodel.h	85	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: GPL-3.0-or-later
+libs/common-core/CMakeLists.txt	35	CMake configuration
+libs/common-core/include/common-core/audio/peak_pyramid.h	36	Multi-resolution peak cache for stereo float32 PCM.
+libs/common-core/include/common-core/audio/stereo_equalizer.h	44	Stateful, ten-band stereo peaking equalizer for interleaved float32 PCM.
+libs/common-core/src/audio/peak_pyramid.cpp	161	Multi-resolution peak cache for stereo float32 PCM.
+libs/common-core/src/audio/stereo_equalizer.cpp	119	Stateful, ten-band stereo peaking equalizer for interleaved float32 PCM.
+libs/common-core/tests/audio_core_test.cpp	142
 libs/common-qt-qml/CommonUi/AlertCard.qml	61
 libs/common-qt-qml/CommonUi/AsyncAssetCache.qml	272
 libs/common-qt-qml/CommonUi/AsyncSearchPicker.qml	628
 libs/common-qt-qml/CommonUi/AsyncSearchPickerDialog.qml	94
-libs/common-qt-qml/CommonUi/AudioEffects.qml	182
+libs/common-qt-qml/CommonUi/AudioEffects.qml	64
 libs/common-qt-qml/CommonUi/AutoSaveBuffer.qml	111
 libs/common-qt-qml/CommonUi/Badge.qml	40
 libs/common-qt-qml/CommonUi/BaseCardDelegate.qml	93
-libs/common-qt-qml/CommonUi/Button.qml	275
+libs/common-qt-qml/CommonUi/Button.qml	229
 libs/common-qt-qml/CommonUi/CalendarWidget.qml	221
 libs/common-qt-qml/CommonUi/Card.qml	33
 libs/common-qt-qml/CommonUi/CardDelegate.qml	186
@@ -330,7 +338,7 @@ libs/common-qt-qml/CommonUi/CodeViewDialog.qml	87
 libs/common-qt-qml/CommonUi/ColorField.qml	69
 libs/common-qt-qml/CommonUi/ColorPickerPopup.qml	685
 libs/common-qt-qml/CommonUi/ColorSwatchButton.qml	61
-libs/common-qt-qml/CommonUi/ColorUtils.qml	181
+libs/common-qt-qml/CommonUi/ColorUtils.qml	82
 libs/common-qt-qml/CommonUi/ComboBox.qml	145
 libs/common-qt-qml/CommonUi/ComboBoxDelegate.qml	145
 libs/common-qt-qml/CommonUi/CommandLinkButton.qml	76
@@ -338,7 +346,7 @@ libs/common-qt-qml/CommonUi/ConfirmButton.qml	78
 libs/common-qt-qml/CommonUi/ConfirmationDialog.qml	9
 libs/common-qt-qml/CommonUi/ContextMenuBuilder.qml	105
 libs/common-qt-qml/CommonUi/DateTimeEdit.qml	199
-libs/common-qt-qml/CommonUi/DateUtils.js	66
+libs/common-qt-qml/CommonUi/DateUtils.js	27
 libs/common-qt-qml/CommonUi/Debouncer.qml	61
 libs/common-qt-qml/CommonUi/DeletableItemController.qml	241
 libs/common-qt-qml/CommonUi/Dial.qml	81
@@ -349,7 +357,7 @@ libs/common-qt-qml/CommonUi/EffectSliderPopover.qml	86
 libs/common-qt-qml/CommonUi/EmptyState.qml	65
 libs/common-qt-qml/CommonUi/EntityListModel.qml	7
 libs/common-qt-qml/CommonUi/EqualizerPanel.qml	261
-libs/common-qt-qml/CommonUi/EqualizerPresets.qml	173
+libs/common-qt-qml/CommonUi/EqualizerPresets.qml	35
 libs/common-qt-qml/CommonUi/ErrorDetailsDialog.qml	91
 libs/common-qt-qml/CommonUi/ErrorToast.qml	88
 libs/common-qt-qml/CommonUi/EscapeHandler.qml	50
@@ -369,6 +377,7 @@ libs/common-qt-qml/CommonUi/GitRepository.qml	6
 libs/common-qt-qml/CommonUi/GroupBox.qml	206
 libs/common-qt-qml/CommonUi/Header.qml	31
 libs/common-qt-qml/CommonUi/HeatmapGrid.qml	149
+libs/common-qt-qml/CommonUi/HelperAccess.qml	6
 libs/common-qt-qml/CommonUi/HistoryCompleter.qml	230
 libs/common-qt-qml/CommonUi/HoverActionController.qml	93
 libs/common-qt-qml/CommonUi/HoverPopover.qml	65
@@ -401,7 +410,7 @@ libs/common-qt-qml/CommonUi/PanelFocusController.qml	161
 libs/common-qt-qml/CommonUi/PathCompleter.qml	171
 libs/common-qt-qml/CommonUi/PathInputRow.qml	151
 libs/common-qt-qml/CommonUi/PathListEditor.qml	325
-libs/common-qt-qml/CommonUi/PathUtils.js	154
+libs/common-qt-qml/CommonUi/PathUtils.js	90
 libs/common-qt-qml/CommonUi/PersistentMenu.qml	97
 libs/common-qt-qml/CommonUi/PopoverCard.qml	89
 libs/common-qt-qml/CommonUi/PreviewDialog.qml	127
@@ -411,11 +420,11 @@ libs/common-qt-qml/CommonUi/RadioButton.qml	49
 libs/common-qt-qml/CommonUi/RecentValues.qml	4
 libs/common-qt-qml/CommonUi/ResizableTextArea.qml	119
 libs/common-qt-qml/CommonUi/RestClient.qml	4
-libs/common-qt-qml/CommonUi/ScoreBadge.qml	100
+libs/common-qt-qml/CommonUi/ScoreBadge.qml	90
 libs/common-qt-qml/CommonUi/ScrollBar.qml	29
 libs/common-qt-qml/CommonUi/SearchField.qml	133
 libs/common-qt-qml/CommonUi/SearchFilterHeader.qml	147
-libs/common-qt-qml/CommonUi/SearchHelpPopover.qml	226
+libs/common-qt-qml/CommonUi/SearchHelpPopover.qml	129
 libs/common-qt-qml/CommonUi/SearchHighlighter.qml	177
 libs/common-qt-qml/CommonUi/SearchListController.qml	271
 libs/common-qt-qml/CommonUi/SearchableItemPicker.qml	243
@@ -424,6 +433,7 @@ libs/common-qt-qml/CommonUi/SegmentedButtonGroup.qml	112
 libs/common-qt-qml/CommonUi/SelectionKeeper.qml	106
 libs/common-qt-qml/CommonUi/SelectionPanel.qml	156
 libs/common-qt-qml/CommonUi/SelectionPopup.qml	73
+libs/common-qt-qml/CommonUi/Services.js	27
 libs/common-qt-qml/CommonUi/SettingsDialog.qml	136
 libs/common-qt-qml/CommonUi/ShortcutHelpDialog.qml	76
 libs/common-qt-qml/CommonUi/ShortcutMap.qml	161
@@ -435,28 +445,29 @@ libs/common-qt-qml/CommonUi/StatusController.qml	125
 libs/common-qt-qml/CommonUi/TabBar.qml	139
 libs/common-qt-qml/CommonUi/TabButton.qml	189
 libs/common-qt-qml/CommonUi/TabPane.qml	135
-libs/common-qt-qml/CommonUi/Table.qml	1107
+libs/common-qt-qml/CommonUi/Table.qml	1108
 libs/common-qt-qml/CommonUi/TableActionColumn.qml	54
 libs/common-qt-qml/CommonUi/TableHeader.qml	60
 libs/common-qt-qml/CommonUi/TagBadge.qml	59
 libs/common-qt-qml/CommonUi/TagChipEditor.qml	388
 libs/common-qt-qml/CommonUi/TagNames.js	36
-libs/common-qt-qml/CommonUi/TagStyle.qml	192
+libs/common-qt-qml/CommonUi/TagStyle.qml	12
 libs/common-qt-qml/CommonUi/TemplateCompleter.qml	317
+libs/common-qt-qml/CommonUi/TextAccess.qml	6
 libs/common-qt-qml/CommonUi/TextArea.qml	44
 libs/common-qt-qml/CommonUi/TextCase.js	18
-libs/common-qt-qml/CommonUi/TextField.qml	230
+libs/common-qt-qml/CommonUi/TextField.qml	228
 libs/common-qt-qml/CommonUi/TextFileCodec.qml	6
 libs/common-qt-qml/CommonUi/TextPopover.qml	153
-libs/common-qt-qml/CommonUi/TextUtils.qml	309
-libs/common-qt-qml/CommonUi/Theme.qml	157
+libs/common-qt-qml/CommonUi/TextUtils.qml	43
+libs/common-qt-qml/CommonUi/Theme.qml	178
 libs/common-qt-qml/CommonUi/TimeEdit.qml	459
 libs/common-qt-qml/CommonUi/Toast.qml	157
 libs/common-qt-qml/CommonUi/ToastStack.qml	110
 libs/common-qt-qml/CommonUi/ToolButton.qml	97
 libs/common-qt-qml/CommonUi/ToolTip.qml	49
 libs/common-qt-qml/CommonUi/TreeList.qml	289
-libs/common-qt-qml/CommonUi/TreeUtils.js	154
+libs/common-qt-qml/CommonUi/TreeUtils.js	15
 libs/common-qt-qml/CommonUi/UiScaleSelector.qml	199
 libs/common-qt-qml/CommonUi/UiSettingsDialog.qml	150
 libs/common-qt-qml/CommonUi/UndoController.qml	258
@@ -470,9 +481,9 @@ libs/common-qt-qml/CommonUi/icons/disk.svg	6
 libs/common-qt-qml/CommonUi/icons/memory.svg	6
 libs/common-qt-qml/CommonUi/icons/refresh.svg	4
 libs/common-qt-qml/CommonUi/icons/weather.svg	7
-libs/common-qt-qml/Makefile	68	The suite boots this directory the same way a Plasma widget imports it, builds the native file and D-Bus bridge, and runs its Qt tests. A broken qmldir entry …
-libs/common-qt-qml/README.md	510	CommonQt QML (`CommonUi`)
-libs/common-qt-qml/native/CMakeLists.txt	663	CMake configuration
+libs/common-qt-qml/Makefile	83	The suite boots this directory the same way a Plasma widget imports it, builds the native file and D-Bus bridge, and runs its Qt tests. A broken qmldir entry …
+libs/common-qt-qml/README.md	521	CommonQt QML (`CommonUi`)
+libs/common-qt-qml/native/CMakeLists.txt	750	CMake configuration
 libs/common-qt-qml/native/NativeAssetCache.cpp	1363	QML-facing bounded image cache backed by asynchronous Qt network requests. The object keeps decoded QImages in LRU caches and exposes completed assets to QML …
 libs/common-qt-qml/native/NativeAssetCache.h	225	QML-facing bounded image cache backed by asynchronous Qt network requests. The object keeps decoded QImages in LRU caches and exposes completed assets to QML …
 libs/common-qt-qml/native/NativeAudioMetadata.cpp	551	types: NativeAudioMetadata
@@ -483,6 +494,8 @@ libs/common-qt-qml/native/NativeClipboard.cpp	319	types: NativeClipboard
 libs/common-qt-qml/native/NativeClipboard.h	22	types: NativeClipboard
 libs/common-qt-qml/native/NativeColorHistory.cpp	220	types: NativeColorHistory
 libs/common-qt-qml/native/NativeColorHistory.h	23	types: NativeColorHistory
+libs/common-qt-qml/native/NativeCommonUiHelpers.cpp	258	types: NativeCommonUiHelpers
+libs/common-qt-qml/native/NativeCommonUiHelpers.h	62	types: NativeCommonUiHelpers
 libs/common-qt-qml/native/NativeEntityListModel.cpp	629	A QML-facing row-map list model with dynamic roles and token filtering. Unlike CommonUi::EntityListModel<T>, this model stores QVariantMap rows and exposes …
 libs/common-qt-qml/native/NativeEntityListModel.h	106	A QML-facing row-map list model with dynamic roles and token filtering. Unlike CommonUi::EntityListModel<T>, this model stores QVariantMap rows and exposes …
 libs/common-qt-qml/native/NativeFileTreeModel.cpp	392	QML-facing adapter for CommonUi::FileTreeModel. The model keeps the same fully-built, multi-root tree and token-filter semantics as the C++ model. JavaScript …
@@ -499,8 +512,8 @@ libs/common-qt-qml/native/NativeJsonStore.cpp	271	QML bridge for CommonUi::JsonS
 libs/common-qt-qml/native/NativeJsonStore.h	68	QML bridge for CommonUi::JsonStore and the persistence behavior used by CommonUi::AppConfigBase. Operations are synchronous, matching JsonStore's small-file …
 libs/common-qt-qml/native/NativeKeySequence.cpp	15	Formats a key event as a portable QKeySequence chord. The QML recorder used to carry its own key-name table; QKeySequence already knows every key name and …
 libs/common-qt-qml/native/NativeKeySequence.h	17	Formats a key event as a portable QKeySequence chord. The QML recorder used to carry its own key-name table; QKeySequence already knows every key name and …
-libs/common-qt-qml/native/NativeMediaUtilities.cpp	947	types: NativeMediaUtilities
-libs/common-qt-qml/native/NativeMediaUtilities.h	81	types: NativeMediaUtilities
+libs/common-qt-qml/native/NativeMediaUtilities.cpp	1129	types: NativeMediaUtilities
+libs/common-qt-qml/native/NativeMediaUtilities.h	116	types: NativeMediaUtilities
 libs/common-qt-qml/native/NativeMprisService.cpp	382	A QML-facing MPRIS2 service. QML hosts publish playback state and connect request signals to their playback engine; the native bridge owns the session-bus …
 libs/common-qt-qml/native/NativeMprisService.h	99	A QML-facing MPRIS2 service. QML hosts publish playback state and connect request signals to their playback engine; the native bridge owns the session-bus …
 libs/common-qt-qml/native/NativePreviewReader.cpp	143	types: NativePreviewReader
@@ -509,7 +522,7 @@ libs/common-qt-qml/native/NativeRecentValues.cpp	78	types: NativeRecentValues
 libs/common-qt-qml/native/NativeRecentValues.h	48	types: NativeRecentValues
 libs/common-qt-qml/native/NativeRestClient.cpp	273	QML-facing asynchronous JSON client backed by CommonUi::RestClient. Request callbacks are scoped to this object's lifetime. Shutdown waits use …
 libs/common-qt-qml/native/NativeRestClient.h	108	QML-facing asynchronous JSON client backed by CommonUi::RestClient. Request callbacks are scoped to this object's lifetime. Shutdown waits use …
-libs/common-qt-qml/native/NativeSettings.cpp	278	types: NativeSettings
+libs/common-qt-qml/native/NativeSettings.cpp	329	types: NativeSettings
 libs/common-qt-qml/native/NativeSettings.h	27	types: NativeSettings
 libs/common-qt-qml/native/NativeShell.cpp	436	types: NativeShell
 libs/common-qt-qml/native/NativeShell.h	47	types: NativeShell
@@ -517,18 +530,21 @@ libs/common-qt-qml/native/NativeTextFileCodec.cpp	153	types: NativeTextFileCodec
 libs/common-qt-qml/native/NativeTextFileCodec.h	64	types: NativeTextFileCodec
 libs/common-qt-qml/native/NativeTextUtils.cpp	47	types: NativeTextUtils
 libs/common-qt-qml/native/NativeTextUtils.h	16	types: NativeTextUtils
+libs/common-qt-qml/native/NativeTheme.cpp	199	types: NativeTheme
+libs/common-qt-qml/native/NativeTheme.h	47	types: NativeTheme
 libs/common-qt-qml/native/NativeVideoFrameExtractor.cpp	62	QML bridge over CommonUi::AsyncVideoFrameExtractor, the same implementation NativeAssetCache uses for its video-thumbnail fallback. Requests supersede each …
 libs/common-qt-qml/native/NativeVideoFrameExtractor.h	34	QML bridge over CommonUi::AsyncVideoFrameExtractor, the same implementation NativeAssetCache uses for its video-thumbnail fallback. Requests supersede each …
 libs/common-qt-qml/native/NativeWaveform.cpp	118	types: NativeWaveform
 libs/common-qt-qml/native/NativeWaveform.h	40	types: NativeWaveform
 libs/common-qt-qml/native/WatcherData.cpp	366	types: WatcherData
 libs/common-qt-qml/native/WatcherData.h	79	types: WatcherData
+libs/common-qt-qml/native/helpers_plugin.cpp	18
 libs/common-qt-qml/native/plugin.cpp	73	Registers the compiled service and model backends consumed by CommonUi QML.
 libs/common-qt-qml/native/tests/qml_snapshot_renderer.cpp	71
 libs/common-qt-qml/native/tests/tst_audio_peaks.cpp	153
 libs/common-qt-qml/native/tests/tst_native_asset_cache.cpp	702	Covers bounded image caching, asynchronous requests, cancellation, and thumbnails.
 libs/common-qt-qml/native/tests/tst_native_audio_metadata.cpp	391
-libs/common-qt-qml/native/tests/tst_native_bridge.cpp	714
+libs/common-qt-qml/native/tests/tst_native_bridge.cpp	806
 libs/common-qt-qml/native/tests/tst_native_color_history.cpp	173
 libs/common-qt-qml/native/tests/tst_native_entity_list_model.cpp	267
 libs/common-qt-qml/native/tests/tst_native_file_tree_model.cpp	236	Exercises the QML callback adapter and the shared file-tree model contract.
@@ -544,17 +560,19 @@ libs/common-qt-qml/native/tests/tst_native_repository_services.cpp	187
 libs/common-qt-qml/native/tests/tst_native_rest_client.cpp	325
 libs/common-qt-qml/native/tests/tst_native_text_file_codec.cpp	153
 libs/common-qt-qml/native/tests/tst_native_text_utils.cpp	64
+libs/common-qt-qml/native/tests/tst_native_theme.cpp	98
 libs/common-qt-qml/native/tests/tst_native_video_frame_extractor.cpp	199
 libs/common-qt-qml/native/tests/tst_qml_audio_parity.cpp	340
 libs/common-qt-qml/native/tests/tst_watcherdata.cpp	259
+libs/common-qt-qml/native/theme_bridge_plugin.cpp	17	types: Palette, TagStyle, ColorRole, ThemeConfig, ThemeConfigChange (+2 more)
 libs/common-qt-qml/native/watchersnativeplugin.qmltypes	1111
 libs/common-qt-qml/scripts/gen_parity_matrix.py	257	Generate docs/common-qt-qml-parity-matrix.md from CommonQt's API index. The per-header mapping below is curated judgement: the name-based default only covers …
 libs/common-qt-qml/tests/fixtures/chromium-bookmarks.json	22
 libs/common-qt-qml/tests/item_snapshot_test.py	326	Per-item parity between the CommonUi QML module and the C++ style. `style-debugger/tests/component_items_snapshot_test.cpp` photographs one control at a time …
-libs/common-qt-qml/tests/native_install_smoke.qml	279
-libs/common-qt-qml/tests/native_install_smoke.sh	25
-libs/common-qt-qml/tests/snapshot_support.py	44	Shared deterministic Qt environment for the QML snapshot harnesses.
-libs/common-qt-qml/tests/snapshot_test.py	385	Snapshot regression test for the CommonUi QML module. Each fixture in `tests/snapshots/` is rendered offscreen and compared with its committed baseline. The …
+libs/common-qt-qml/tests/native_install_smoke.qml	295
+libs/common-qt-qml/tests/native_install_smoke.sh	42
+libs/common-qt-qml/tests/snapshot_support.py	52	Shared deterministic Qt environment for the QML snapshot harnesses.
+libs/common-qt-qml/tests/snapshot_test.py	391	Snapshot regression test for the CommonUi QML module. Each fixture in `tests/snapshots/` is rendered offscreen and compared with its committed baseline. The …
 libs/common-qt-qml/tests/snapshots/CircularAvatarFixture.qml	26
 libs/common-qt-qml/tests/snapshots/ComponentsFixture.qml	176
 libs/common-qt-qml/tests/snapshots/ItemFixture.qml	392
@@ -581,7 +599,7 @@ libs/common-qt-qml/tests/tst_deletable_item_controller.qml	167
 libs/common-qt-qml/tests/tst_dialogbuttonbox.qml	73
 libs/common-qt-qml/tests/tst_dialogshells.qml	233
 libs/common-qt-qml/tests/tst_dragautoscroller.qml	53
-libs/common-qt-qml/tests/tst_equalizerpresets.qml	128
+libs/common-qt-qml/tests/tst_equalizerpresets.qml	132
 libs/common-qt-qml/tests/tst_errortoast.qml	100
 libs/common-qt-qml/tests/tst_escapehandler.qml	68
 libs/common-qt-qml/tests/tst_extendedselection.qml	174
@@ -603,7 +621,7 @@ libs/common-qt-qml/tests/tst_previewdialog.qml	133
 libs/common-qt-qml/tests/tst_remainingcomponents.qml	378
 libs/common-qt-qml/tests/tst_repository_services.qml	50
 libs/common-qt-qml/tests/tst_searchfilterheader.qml	164
-libs/common-qt-qml/tests/tst_searchhelppopover.qml	162
+libs/common-qt-qml/tests/tst_searchhelppopover.qml	168
 libs/common-qt-qml/tests/tst_searchhighlighter.qml	214
 libs/common-qt-qml/tests/tst_searchlistcontroller.qml	166
 libs/common-qt-qml/tests/tst_seekbar.qml	157
@@ -617,6 +635,7 @@ libs/common-qt-qml/tests/tst_sweepcomponents.qml	203
 libs/common-qt-qml/tests/tst_table_persistence.qml	201
 libs/common-qt-qml/tests/tst_tagchipeditor.qml	142
 libs/common-qt-qml/tests/tst_templatecompleter.qml	119
+libs/common-qt-qml/tests/tst_theme_runtime.qml	111
 libs/common-qt-qml/tests/tst_timeedit.qml	108
 libs/common-qt-qml/tests/tst_toolbutton.qml	109
 libs/common-qt-qml/tests/tst_uiscaleselector.qml	116
@@ -734,17 +753,19 @@ libs/common-qt-wails/tsconfig.json	18
 libs/common-qt-wails/vite.config.ts	15
 libs/common-qt/.editorconfig	28	Kept deliberately small: the C++ sources are not machine-formatted (see CONTRIBUTING.md), so this file only pins what every editor gets wrong on its own -- …
 libs/common-qt/.gitignore	34	Build trees. `build*` also covers the sanitizer and lint trees the CI workflows create next to the normal one.
-libs/common-qt/API.md	178	CommonQt API Reference
+libs/common-qt/API.md	180	CommonQt API Reference
 libs/common-qt/BUILDING.md	107	Building CommonUI
 libs/common-qt/CHANGELOG.md	39	Changelog
-libs/common-qt/CMakeLists.txt	728	CMake reads VERSION directly. The Python package metadata keeps a copy verified by scripts/check_version.py.
+libs/common-qt/CMakeLists.txt	794	CMake reads VERSION directly. The Python package metadata keeps a copy verified by scripts/check_version.py.
 libs/common-qt/CODE_OF_CONDUCT.md	52	Code of conduct
 libs/common-qt/CONTRIBUTING.md	125	Contributing to CommonUI
 libs/common-qt/Makefile	200	Make configuration
 libs/common-qt/README.md	245	CommonUI
 libs/common-qt/SECURITY.md	33	Security policy
 libs/common-qt/THIRD_PARTY_NOTICES.md	28	Third-party notices
-libs/common-qt/benchmarks/README.md	60	LruCache hit benchmark
+libs/common-qt/benchmarks/README.md	51	Desktop app memory comparison
+libs/common-qt/benchmarks/build_desktop_memory.sh	43
+libs/common-qt/benchmarks/desktop_memory.py	106	Measure four desktop binaries in fresh, offline X11 sessions on Arch Linux.
 libs/common-qt/benchmarks/lru_cache_bench.cpp	145	Build and run from the repository root: c++ -std=c++23 -O3 -DNDEBUG $(pkg-config --cflags Qt6Core) \ -I include \ benchmarks/lru_cache_bench.cpp \ $(pkg-config …
 libs/common-qt/benchmarks/waveform_peaks_bench.cpp	75	Cost of one waveform: the ffmpeg decode behind AudioPeaks::compute(), which is what a WaveformBar waits for, measured cold and from its own cache. c++ …
 libs/common-qt/bindings/CMakeLists.txt	217	CMake configuration
@@ -804,14 +825,14 @@ libs/common-qt/include/common-qt/code_view_dialog.h	23	Shows formatted, copyable
 libs/common-qt/include/common-qt/color_field.h	51	Hex entry plus the shared swatch button and a Clear action. The swatch opens the picker and writes the chosen colour back into the field.
 libs/common-qt/include/common-qt/color_picker.h	33	types: Options
 libs/common-qt/include/common-qt/color_swatch_button.h	46	"A button that shows a colour and opens the shared picker when clicked. Invalid colours use the theme's empty ""dashed"" look."
-libs/common-qt/include/common-qt/color_utils.h	34
+libs/common-qt/include/common-qt/color_utils.h	38
 libs/common-qt/include/common-qt/column_persistence.h	125	Remembers a table's column layout per machine.
 libs/common-qt/include/common-qt/combo_box_delegate.h	62	In-place dropdown editor for a table cell.
 libs/common-qt/include/common-qt/compact_line_edit.h	26	A QLineEdit in the dense variant: it keeps the standard editor height so it lines up with the combo boxes and fields beside it, while its side padding and …
 libs/common-qt/include/common-qt/compact_spin_box.h	24	A QSpinBox in the dense variant: the same value editor and arrow buttons, measured at the SmallButton height so a row of numbers lines up with the buttons …
 libs/common-qt/include/common-qt/confirm_button.h	62	A button for two-step destructive actions.
 libs/common-qt/include/common-qt/context_menu.h	97	types: StandardFileActions, ContextMenuBuilder
-libs/common-qt/include/common-qt/core.h	39	Umbrella header for common-qt-core (for .cpp files; keep public .h files self-contained).
+libs/common-qt/include/common-qt/core.h	34	Umbrella header for common-qt-core (for .cpp files; keep public .h files self-contained).
 libs/common-qt/include/common-qt/date_utils.h	21
 libs/common-qt/include/common-qt/debouncer.h	25	types: Debouncer
 libs/common-qt/include/common-qt/deletable_item_controller.h	95	Controller for deleting and restoring items.
@@ -824,16 +845,18 @@ libs/common-qt/include/common-qt/empty_state.h	60	Placeholder shown by lists, ta
 libs/common-qt/include/common-qt/entity_list_model.h	116	types: EntityListModel
 libs/common-qt/include/common-qt/equalizer_button.h	17	Equalizer toggle. Draws the equalizer glyph and, through BadgeButton, re-inks it accent red with a badge while the EQ, pitch or tempo differ from default, so …
 libs/common-qt/include/common-qt/equalizer_panel.h	84	Shared 10-band equalizer deck: preset menu, preamp slider, interactive frequency curve graph, optional live tempo/pitch popovers and download action, plus …
-libs/common-qt/include/common-qt/equalizer_presets.h	54	One named equalizer setting. Pitch and tempo are live performance controls, not part of a preset.
+libs/common-qt/include/common-qt/equalizer_presets.h	63	One named equalizer setting. Pitch and tempo are live performance controls, not part of a preset.
 libs/common-qt/include/common-qt/error_details_dialog.h	20	Shows the raw response and a copyable report for a failed API request.
 libs/common-qt/include/common-qt/error_toast.h	27	Auto-dismissing notification for failed API requests; click opens details.
 libs/common-qt/include/common-qt/escape_handler.h	50	types: EscapeHandler, Options
 libs/common-qt/include/common-qt/extended_selection.h	51	Keeps a QAbstractItemView's extended selection in sync with stable string keys.
 libs/common-qt/include/common-qt/feedback_button.h	55	A button that briefly shows feedback after being clicked.
 libs/common-qt/include/common-qt/file_backup.h	21	Rotating copy-before-overwrite backups. `backup()` stores timestamped copies in a per-app directory and retains only the newest files.
+libs/common-qt/include/common-qt/file_classification.h	20
 libs/common-qt/include/common-qt/file_lock.h	38	types: FileLock
 libs/common-qt/include/common-qt/file_mtime_guard.h	96	RAII guard that records a file's modification time on construction and restores it on destruction unless dismiss() is called.
-libs/common-qt/include/common-qt/file_preview_pane.h	120	File preview pane for PDFs, images, and text.
+libs/common-qt/include/common-qt/file_preview_audio_provider.h	10
+libs/common-qt/include/common-qt/file_preview_pane.h	142	File preview pane for PDFs, images, and text.
 libs/common-qt/include/common-qt/file_scan.h	19
 libs/common-qt/include/common-qt/file_tree_model.h	106	A plain, fully built file tree with the standard node roles. Applications override createNode() for extra node state and data() for extra roles.
 libs/common-qt/include/common-qt/filter_pill_bar.h	65	types: FilterPillBar
@@ -861,7 +884,7 @@ libs/common-qt/include/common-qt/issue_log.h	55	Tracks warnings and errors for s
 libs/common-qt/include/common-qt/issues_dialog.h	29	Displays tracked issues with diagnostic details, Copy All, and Dismiss actions.
 libs/common-qt/include/common-qt/item_editor_guard.h	9
 libs/common-qt/include/common-qt/job_queue.h	216	types: DeliveryDispatcher, State
-libs/common-qt/include/common-qt/json_store.h	333	Reader/writer for the small JSON state files under $XDG_CONFIG_HOME/<app> and $XDG_DATA_HOME/<app>. Writes are atomic; reads of missing or invalid files return …
+libs/common-qt/include/common-qt/json_store.h	334	Reader/writer for the small JSON state files under $XDG_CONFIG_HOME/<app> and $XDG_DATA_HOME/<app>. Writes are atomic; reads of missing or invalid files return …
 libs/common-qt/include/common-qt/lazy_file_tree_widget.h	146	Explorer-style file tree with lazy directory loading.
 libs/common-qt/include/common-qt/lazy_reloader.h	32	"Restarts a single-shot timer on every trigger(), so a burst of scroll or resize events yields one reload. The timer's lifetime and the ""already queued"" check …"
 libs/common-qt/include/common-qt/logging_network_access_manager.h	38	QNetworkAccessManager that logs request and response details through the `commonui.network` debug category when enabled.
@@ -938,7 +961,7 @@ libs/common-qt/include/common-qt/text_utils.h	101	types: HighlightSpan, Highligh
 libs/common-qt/include/common-qt/theme.h	573	types: Palette, TagStyle, ColorRole, ThemeConfig, ThemeConfigChange (+2 more)
 libs/common-qt/include/common-qt/thumbnail_manager.h	73	types: ThumbnailTask, ThumbnailManager
 libs/common-qt/include/common-qt/tree_utils.h	36	One entry of a directory listing, for a file explorer.
-libs/common-qt/include/common-qt/ui.h	97	Umbrella header for common-qt-ui (for .cpp files; keep public .h files self-contained).
+libs/common-qt/include/common-qt/ui.h	103	Umbrella header for common-qt-ui (for .cpp files; keep public .h files self-contained).
 libs/common-qt/include/common-qt/undo_controller.h	61	Coordinates the application-data undo stacks of one window.
 libs/common-qt/include/common-qt/undo_toast.h	29	Bottom-of-window notification offering to undo a destructive action.
 libs/common-qt/include/common-qt/unsaved_changes.h	30
@@ -947,7 +970,9 @@ libs/common-qt/include/common-qt/widgets.h	100	Shared Qt Gui/Widgets includes. C
 libs/common-qt/include/common-qt/window_chrome.h	26
 libs/common-qt/licenses/FluentUI-MIT.txt	21
 libs/common-qt/licenses/Material-Icons-Apache-2.0.txt	201
-libs/common-qt/package-smoke/CMakeLists.txt	35	CMake configuration
+libs/common-qt/package-smoke/CMakeLists.txt	36	CMake configuration
+libs/common-qt/package-smoke/core-only/CMakeLists.txt	10	CMake configuration
+libs/common-qt/package-smoke/core-only/main.cpp	10
 libs/common-qt/package-smoke/main.cpp	32	Confirms the installed package exposes its widget API and style plugin.
 libs/common-qt/package-smoke/media_tags_main.cpp	12	Umbrella header for common-qt-media (for .cpp files; keep public .h files self-contained).
 libs/common-qt/plugin/commonuistyle.json	3
@@ -958,7 +983,7 @@ libs/common-qt/resources/media_lua_logic.qrc	5
 libs/common-qt/scripts/check_version.py	131	Keep VERSION and pyproject.toml's version in step. VERSION supplies the CMake project version. This script checks the static copy in pyproject.toml against it …
 libs/common-qt/scripts/gen_api_docs.py	664	Generate a token-dense Markdown digest of the common-qt public headers. The goal is to hand an LLM the *interface* of the library, not its implementation: doc …
 libs/common-qt/scripts/gen_sources.py	129	Generate and validate the source inventory used by the CommonQt build.
-libs/common-qt/scripts/package_smoke.sh	47
+libs/common-qt/scripts/package_smoke.sh	55
 libs/common-qt/scripts/python_bindings_test.sh	36
 libs/common-qt/scripts/release.sh	81	defines: prepare_release_commit
 libs/common-qt/scripts/run_fuzz_smoke.sh	34
@@ -968,15 +993,14 @@ libs/common-qt/scripts/wheel_smoke.sh	56
 libs/common-qt/src/code/async_video_frame_extractor.cpp	131	types: AsyncVideoFrameExtractor
 libs/common-qt/src/code/code_text_edit.cpp	270	Read-only or editable code text view with a left line-number gutter rendered in small, grayed-out theme text. The editor owns its find popup: Ctrl+F while it …
 libs/common-qt/src/code/code_view_dialog.cpp	66	Shows formatted, copyable text with syntax highlighting when available.
-libs/common-qt/src/code/file_preview_audio.cpp	254	Plays one audio file inside the preview pane: album art beside the waveform, or a plain seek slider for recordings long enough that decoding peaks costs more …
+libs/common-qt/src/code/file_preview_audio.cpp	274	Plays one audio file inside the preview pane: album art beside the waveform, or a plain seek slider for recordings long enough that decoding peaks costs more …
 libs/common-qt/src/code/file_preview_audio.h	72	Plays one audio file inside the preview pane: album art beside the waveform, or a plain seek slider for recordings long enough that decoding peaks costs more …
 libs/common-qt/src/code/file_preview_fullscreen_dialog.cpp	308	Fullscreen viewer used by FilePreviewPane: images fit the screen and PDFs page with the arrow keys, PageUp/PageDown, Space and Home/End.
 libs/common-qt/src/code/file_preview_fullscreen_dialog.h	57	Fullscreen viewer used by FilePreviewPane: images fit the screen and PDFs page with the arrow keys, PageUp/PageDown, Space and Home/End.
-libs/common-qt/src/code/file_preview_media.cpp	278
+libs/common-qt/src/code/file_preview_media.cpp	244
 libs/common-qt/src/code/file_preview_media.h	39
-libs/common-qt/src/code/file_preview_pane.cpp	550	File preview pane for PDFs, images, and text.
+libs/common-qt/src/code/file_preview_pane.cpp	590	File preview pane for PDFs, images, and text.
 libs/common-qt/src/code/find_bar.cpp	299	types: FindBar
-libs/common-qt/src/code/lazy_file_tree_widget.cpp	750	Explorer-style file tree with lazy directory loading.
 libs/common-qt/src/code/syntax_format_roles.h	163
 libs/common-qt/src/code/syntax_highlighter.cpp	78	Wrapper over KSyntaxHighlighting that owns its Repository and picks a definition.
 libs/common-qt/src/core/browser_launcher.cpp	35
@@ -987,6 +1011,7 @@ libs/common-qt/src/core/desktop_entry.cpp	219	types: Application, Invocation
 libs/common-qt/src/core/desktop_launch.cpp	130	types: TerminalInvocation
 libs/common-qt/src/core/extended_selection.cpp	132	Keeps a QAbstractItemView's extended selection in sync with stable string keys.
 libs/common-qt/src/core/file_backup.cpp	51	Rotating copy-before-overwrite backups. `backup()` stores timestamped copies in a per-app directory and retains only the newest files.
+libs/common-qt/src/core/file_classification.cpp	80
 libs/common-qt/src/core/file_lock.cpp	94	types: FileLock
 libs/common-qt/src/core/file_scan.cpp	88
 libs/common-qt/src/core/git_repository.cpp	120	Thin, GUI-free wrapper around the git commands the desktop apps need. Synchronous by design: safe from a worker thread. Widget-free, so the sync workflow is …
@@ -1018,7 +1043,7 @@ libs/common-qt/src/media/audio_peaks.cpp	302	RMS and peak columns for one audio 
 libs/common-qt/src/media/effect_slider_popover.cpp	53	"Compact popover for one live performance value: a horizontal slider and its numeric percentage. `signedValue` prints a ""+"" for pitch shifts above zero."
 libs/common-qt/src/media/equalizer_button.cpp	41	Equalizer toggle. Draws the equalizer glyph and, through BadgeButton, re-inks it accent red with a badge while the EQ, pitch or tempo differ from default, so …
 libs/common-qt/src/media/equalizer_panel.cpp	713	Shared 10-band equalizer deck: preset menu, preamp slider, interactive frequency curve graph, optional live tempo/pitch popovers and download action, plus …
-libs/common-qt/src/media/equalizer_presets.cpp	199	One named equalizer setting. Pitch and tempo are live performance controls, not part of a preset.
+libs/common-qt/src/media/equalizer_presets.cpp	240	One named equalizer setting. Pitch and tempo are live performance controls, not part of a preset.
 libs/common-qt/src/media/heatmap_grid_widget.cpp	300	Transposable 2D color-mapped matrix view for ratings, metrics, and activity.
 libs/common-qt/src/media/media_artwork.cpp	60
 libs/common-qt/src/media/media_card.cpp	54	Poster-card shell: the shared card surface with a poster above a caller-filled content column. Subclasses add the title, metadata and actions that belong to …
@@ -1033,7 +1058,7 @@ libs/common-qt/src/media/preview_dialog.cpp	123	types: PreviewDialog
 libs/common-qt/src/media/thumbnail_manager.cpp	275	types: ThumbnailTask, ThumbnailManager
 libs/common-qt/src/media/waveform_bar.cpp	376	types: WaveformBar
 libs/common-qt/src/ui/app_bootstrap.cpp	163	Everything an application's main() repeats around its window: the theme, optional single-instance handover, shutdown signal watcher and event loop.
-libs/common-qt/src/ui/app_ui_scale.cpp	84	types: UiScaleSelector, UiSettingsDialog
+libs/common-qt/src/ui/app_ui_scale.cpp	86	types: UiScaleSelector, UiSettingsDialog
 libs/common-qt/src/ui/badge_button.cpp	43	A compressed (SmallButton) button that can be marked changed: its text and icon re-ink accent red and a small accent-red disc is drawn in the bottom-right …
 libs/common-qt/src/ui/button_group.cpp	226	Row of connected buttons sharing one border.
 libs/common-qt/src/ui/card_delegate.cpp	199	types: CardDrawOptions, BaseCardDelegate
@@ -1041,7 +1066,7 @@ libs/common-qt/src/ui/clipboard.cpp	489	types: CopyMode
 libs/common-qt/src/ui/color_field.cpp	87	Hex entry plus the shared swatch button and a Clear action. The swatch opens the picker and writes the chosen colour back into the field.
 libs/common-qt/src/ui/color_picker.cpp	172	types: Options
 libs/common-qt/src/ui/color_swatch_button.cpp	68	"A button that shows a colour and opens the shared picker when clicked. Invalid colours use the theme's empty ""dashed"" look."
-libs/common-qt/src/ui/color_utils.cpp	151
+libs/common-qt/src/ui/color_utils.cpp	165
 libs/common-qt/src/ui/column_persistence.cpp	616	Remembers a table's column layout per machine.
 libs/common-qt/src/ui/combo_box_delegate.cpp	167	In-place dropdown editor for a table cell.
 libs/common-qt/src/ui/compact_line_edit.cpp	80	A QLineEdit in the dense variant: it keeps the standard editor height so it lines up with the combo boxes and fields beside it, while its side padding and …
@@ -1073,6 +1098,7 @@ libs/common-qt/src/ui/inset_panel.cpp	39	A compact inset surface for related too
 libs/common-qt/src/ui/interactive_card_delegate.cpp	66	Base for card-style delegates that paint their own buttons and hit targets. Subclasses describe the action areas; hover tracking, cursor changes and click …
 libs/common-qt/src/ui/issues_dialog.cpp	158	Displays tracked issues with diagnostic details, Copy All, and Dismiss actions.
 libs/common-qt/src/ui/item_editor_guard.cpp	127
+libs/common-qt/src/ui/lazy_file_tree_widget.cpp	750	Explorer-style file tree with lazy directory loading.
 libs/common-qt/src/ui/master_detail_view.cpp	166	"""Filter + list + preview"" layout with debounced search, list view, splitter, detail pane. Splitter proportions persisted per machine."
 libs/common-qt/src/ui/meter_bar.cpp	222	A thin meter for a bounded quantity: a recessed track, a rounded chunk, and an optional caption above it. QProgressBar cannot be brought in line with the suite …
 libs/common-qt/src/ui/model_utils.cpp	91
@@ -1107,7 +1133,7 @@ libs/common-qt/src/ui/small_button.cpp	24	types: SmallButton
 libs/common-qt/src/ui/splitter.cpp	47	types: GripSplitter
 libs/common-qt/src/ui/standard_list_item_delegate.cpp	352	types: StandardListItemRole, StandardListItemOptions, StandardListItemDelegate
 libs/common-qt/src/ui/status_controller.cpp	98	Drives a status label: temporary coloured messages that revert to a default text, with one timer per label so a burst of updates cannot leave a stale revert …
-libs/common-qt/src/ui/style/client_window_chrome.cpp	1140	Shared client-drawn titlebar, controls and resize frame for themed windows.
+libs/common-qt/src/ui/style/client_window_chrome.cpp	1157	Shared client-drawn titlebar, controls and resize frame for themed windows.
 libs/common-qt/src/ui/style/client_window_chrome.h	12
 libs/common-qt/src/ui/style/proxy_style.cpp	385	The shared application style. Everything the suite looks like lives here instead of in a stylesheet, so the same code renders C++ apps (linked through …
 libs/common-qt/src/ui/style/row_selection_delegate.cpp	264	Paints a highlighted tree row as one bar: rounded at the row's outer ends, square where its columns meet. The stylesheet styles every cell on its own, so a …
@@ -1116,9 +1142,10 @@ libs/common-qt/src/ui/style/style_controls.cpp	1446	Primitive, control and compl
 libs/common-qt/src/ui/style/style_events.cpp	821	Widget polish and event handling for the shared Qt style.
 libs/common-qt/src/ui/style/style_geometry.cpp	682	Size hints and element geometry for the shared Qt style.
 libs/common-qt/src/ui/style/style_internal.h	18
-libs/common-qt/src/ui/style/style_paint.cpp	721	Paint helpers shared by the Qt style and custom widgets.
-libs/common-qt/src/ui/style/style_private.h	176	types: PanelCorners, MenuItemColumns, VariantColors
-libs/common-qt/src/ui/style/theme_store.cpp	1417	types: Palette, TagStyle, ColorRole, ThemeConfig, ThemeConfigChange (+2 more)
+libs/common-qt/src/ui/style/style_paint.cpp	578	Paint helpers shared by the Qt style and custom widgets.
+libs/common-qt/src/ui/style/style_private.h	169	types: PanelCorners, MenuItemColumns
+libs/common-qt/src/ui/style/theme_core.h	225	Value-only theme logic shared by the Widgets style and the QML bridge. This header deliberately requires only Qt Core and Gui.
+libs/common-qt/src/ui/style/theme_store.cpp	1020	types: Palette, TagStyle, ColorRole, ThemeConfig, ThemeConfigChange (+2 more)
 libs/common-qt/src/ui/style/theme_table.cpp	93	types: Palette, TagStyle, ColorRole, ThemeConfig, ThemeConfigChange (+2 more)
 libs/common-qt/src/ui/tab_widget.cpp	497	types: TabBar, TabWidget
 libs/common-qt/src/ui/table_action_column.cpp	85	One button in a table's action column.
@@ -1152,8 +1179,10 @@ libs/common-qt/tests/context_menu_test.cpp	242	types: StandardFileActions, Conte
 libs/common-qt/tests/control_widgets_test.cpp	336	Behaviour of the controls the gallery shows but no suite covered: segment groups, filter pills, the two feedback buttons, the scale stepper, the colour field …
 libs/common-qt/tests/date_utils_test.cpp	91
 libs/common-qt/tests/empty_state_test.cpp	77	Placeholder shown by lists, tables and dialogs when they have no content: an optional icon, a title, a muted explanation and an optional action button. The …
+libs/common-qt/tests/equalizer_presets_test.cpp	168	One named equalizer setting. Pitch and tempo are live performance controls, not part of a preset.
 libs/common-qt/tests/extended_selection_test.cpp	141	Keeps a QAbstractItemView's extended selection in sync with stable string keys.
-libs/common-qt/tests/file_preview_pane_test.cpp	850	File preview pane for PDFs, images, and text.
+libs/common-qt/tests/file_classification_test.cpp	64
+libs/common-qt/tests/file_preview_pane_test.cpp	912	File preview pane for PDFs, images, and text.
 libs/common-qt/tests/file_tree_model_test.cpp	59	A plain, fully built file tree with the standard node roles. Applications override createNode() for extra node state and data() for extra roles.
 libs/common-qt/tests/file_utils_test.cpp	250
 libs/common-qt/tests/filter_pill_bar_test.cpp	68	types: FilterPillBar
@@ -1169,7 +1198,7 @@ libs/common-qt/tests/media_filename_fuzz_test.cpp	709	Umbrella header for common
 libs/common-qt/tests/media_header_panel_test.cpp	181	Media header panel.
 libs/common-qt/tests/meter_bar_test.cpp	198	A thin meter for a bounded quantity: a recessed track, a rounded chunk, and an optional caption above it. QProgressBar cannot be brought in line with the suite …
 libs/common-qt/tests/network_image_cache_test.cpp	470	types: NetworkImageCache
-libs/common-qt/tests/new_components_test.cpp	1034
+libs/common-qt/tests/new_components_test.cpp	1038
 libs/common-qt/tests/notification_test.cpp	147	Neither delivery path is allowed to reach the person running the suite: the CMake environment points D-Bus at a dead socket, and the fallback runs a recording …
 libs/common-qt/tests/path_completer_test.cpp	95	Path completer that reads the filesystem synchronously.
 libs/common-qt/tests/path_input_row_test.cpp	44	"A path line edit with a Browse... button. The dialog is a folder picker by default; give it a name filter (for example `""JSON files (*.json)""`) to pick a file …"
@@ -1200,7 +1229,7 @@ libs/common-qt/tests/table_widget_test.cpp	966	types: TableWidget
 libs/common-qt/tests/tag_names_test.cpp	25	Public tag normalization and stable alphabetical sorting behavior.
 libs/common-qt/tests/test_utils_test.cpp	270	Tests common Qt setup helpers, mock HTTP transport, and network error handling.
 libs/common-qt/tests/text_file_codec_test.cpp	198	types: TextFileCodec
-libs/common-qt/tests/theme_test.cpp	847	types: Palette, TagStyle, ColorRole, ThemeConfig, ThemeConfigChange (+2 more)
+libs/common-qt/tests/theme_test.cpp	908	types: Palette, TagStyle, ColorRole, ThemeConfig, ThemeConfigChange (+2 more)
 libs/common-qt/tests/thumbnail_manager_test.cpp	221	types: ThumbnailTask, ThumbnailManager
 libs/common-qt/tests/timing_helpers_test.cpp	176
 libs/common-qt/tests/ui_helpers_test.cpp	560
@@ -1208,32 +1237,38 @@ libs/common-qt/tests/undo_controller_test.cpp	200	Coordinates the application-da
 libs/common-qt/tests/unsaved_changes_test.cpp	184	Behavior tests for unsaved-change and destructive-action prompts.
 libs/common-qt/tests/window_chrome_test.cpp	380	The client-drawn frame's resize borders. A window's content fills it edge to edge, so these borders are the only place the pointer can start a resize outside …
 libs/design-tokens/Makefile	17	Make configuration
-libs/design-tokens/README.md	90	CommonUI Design Tokens
+libs/design-tokens/README.md	96	CommonUI Design Tokens
 libs/design-tokens/cmd/designtokens/bundle.go	131	funcs: RenderBundle, sortedResolvedPaths, bundleValue, insertBundleToken, addFlatBundleToken
 libs/design-tokens/cmd/designtokens/chrome.go	53	funcs: RenderChromeTheme
 libs/design-tokens/cmd/designtokens/chrome_test.go	78	funcs: TestChromeThemeIsDeterministic, TestChromeThemeManifest, TestChromeThemeRejectsMissingTokens, TestChromeThemeRejectsNilDocument
 libs/design-tokens/cmd/designtokens/generate.go	829	types: OutputTarget
 libs/design-tokens/cmd/designtokens/kde.go	436	types: kdeWriter, kdeEntry, kdeSection, kdeDesktopThemeMetadata, konsolePaletteEntry
-libs/design-tokens/cmd/designtokens/kde_test.go	193	funcs: TestKdeOutputsAreDeterministic, TestKdeColorSchemeMapsSemanticTokens, TestKdeMetadataIsValidJsonAndMatchesFolderId …
-libs/design-tokens/cmd/designtokens/main.go	225	types: stringSliceFlag, Config
-libs/design-tokens/cmd/designtokens/main_test.go	380	funcs: moduleRoot, TestRepositoryTokensAndContractsAreValid, TestUnreferencedTokenFilesAndColorConsistency, TestContractSchemaRejectsUnknownSections …
+libs/design-tokens/cmd/designtokens/kde_test.go	196	funcs: TestKdeOutputsAreDeterministic, TestKdeColorSchemeMapsSemanticTokens, TestKdeMetadataIsValidJsonAndMatchesFolderId …
+libs/design-tokens/cmd/designtokens/main.go	254	types: stringSliceFlag, Config
+libs/design-tokens/cmd/designtokens/main_test.go	447	funcs: moduleRoot, TestRepositoryTokensAndContractsAreValid, TestThemeRolesUseSharedAliasesAndPreserveRowHoverAlpha …
 libs/design-tokens/cmd/designtokens/resolve.go	774	types: ResolvedToken, ResolvedDocument, ColorValue, NumberValue
+libs/design-tokens/cmd/designtokens/theme_aliases.go	92	types: ThemeAlias, themeAliasDocument
+libs/design-tokens/cmd/designtokens/theme_aliases_test.go	36	funcs: TestThemeAliasesGenerateSharedCppAndQmlMaps, TestThemeAliasesRejectCycles
+libs/design-tokens/cmd/designtokens/theme_roles.go	155	types: themeRole
 libs/design-tokens/cmd/designtokens/validate.go	309	types: Validator
 libs/design-tokens/cmd/designtokens/web.go	369	funcs: cssVarName, cssColor, trimFloat, quoteFamilyList, cssDuration (+9 more)
 libs/design-tokens/cmd/designtokens/web_test.go	121	funcs: resolveRepositoryTokens, TestWebCSSResolvesAliasesAndPreservesAlpha, TestWebTSAndDTSAreDeterministic, TestWebCSSRejectsUnsupportedTokenType
 libs/design-tokens/cmd/designtokens/zed.go	697	types: zedThemeFamily, zedTheme, zedPlayerColor, zedHighlightStyle, zedSyntax (+1 more)
-libs/design-tokens/cmd/designtokens/zed_test.go	214	funcs: TestZedThemeResolvesTokensAndMatchesSchema, TestZedThemeReflectsTokenChangesAndRejectsMissingToken, TestZedThemeSchemaRejectsInvalidThemes …
-libs/design-tokens/contracts/button.yaml	42
+libs/design-tokens/cmd/designtokens/zed_test.go	217	funcs: TestZedThemeResolvesTokensAndMatchesSchema, TestZedThemeReflectsTokenChangesAndRejectsMissingToken, TestZedThemeSchemaRejectsInvalidThemes …
+libs/design-tokens/contracts/button.yaml	50
 libs/design-tokens/contracts/choice.yaml	24
 libs/design-tokens/contracts/input.yaml	38
 libs/design-tokens/contracts/list-row.yaml	24
 libs/design-tokens/contracts/meter.yaml	19
+libs/design-tokens/contracts/slider.yaml	6
 libs/design-tokens/contracts/table.yaml	16
 libs/design-tokens/contracts/tabs.yaml	23
 libs/design-tokens/contracts/toast.yaml	18
 libs/design-tokens/go.mod	10
 libs/design-tokens/go.sum	10
 libs/design-tokens/kanagawa-wave.resolver.json	53
+libs/design-tokens/theme-aliases.json	14
+libs/design-tokens/theme-roles.json	56
 libs/design-tokens/tokens/components/badge.tokens.json	51
 libs/design-tokens/tokens/components/button.tokens.json	71
 libs/design-tokens/tokens/components/calendar.tokens.json	28
@@ -1263,17 +1298,17 @@ libs/dotfiles-qt/CMakeLists.txt	41	CMake configuration
 libs/dotfiles-qt/Makefile	23	Make configuration
 libs/dotfiles-qt/include/dotfiles-qt/app_updater.h	45	types: AppUpdateRequest, AppUpdateStart
 libs/dotfiles-qt/include/dotfiles-qt/contract_revision.h	50	types: PublishedContractRevision, CommitOrder
-libs/dotfiles-qt/include/dotfiles-qt/update_checker.h	161	types: VersionScope, VersionCheckResult, VersionChecker
+libs/dotfiles-qt/include/dotfiles-qt/update_checker.h	164	types: VersionScope, VersionCheckResult, VersionChecker
 libs/dotfiles-qt/include/dotfiles-qt/update_log_dialog.h	49	Shows what an app update printed: followed live while the updater runs, and replayed from the log when the app is the relaunched instance. The install step …
 libs/dotfiles-qt/include/dotfiles-qt/update_notice.h	74	"Bottom-right ""update available"" chip. It runs the background check itself and stays hidden unless the checkout or published app release is newer. A source …"
 libs/dotfiles-qt/src/core/app_updater.cpp	111	types: AppUpdateRequest, AppUpdateStart
 libs/dotfiles-qt/src/core/contract_revision.cpp	215	types: PublishedContractRevision, CommitOrder
-libs/dotfiles-qt/src/core/update_checker.cpp	846	types: VersionScope, VersionCheckResult, VersionChecker
+libs/dotfiles-qt/src/core/update_checker.cpp	922	types: VersionScope, VersionCheckResult, VersionChecker
 libs/dotfiles-qt/src/ui/update_log_dialog.cpp	142	Shows what an app update printed: followed live while the updater runs, and replayed from the log when the app is the relaunched instance. The install step …
 libs/dotfiles-qt/src/ui/update_notice.cpp	225	"Bottom-right ""update available"" chip. It runs the background check itself and stays hidden unless the checkout or published app release is newer. A source …"
 libs/dotfiles-qt/tests/app_updater_test.cpp	191	The update chip hands the build to a process the app neither owns nor waits for: the install target stops the app, so the run has to outlive it and its output …
 libs/dotfiles-qt/tests/contract_revision_test.cpp	191	"A value, or an explicit ""unavailable"": the startup gate must never see an empty revision and treat it as a match."
-libs/dotfiles-qt/tests/update_checker_test.cpp	751	The update chip must only appear when origin holds something the build does not. A build carrying uncommitted edits differs from origin without being behind …
+libs/dotfiles-qt/tests/update_checker_test.cpp	771	The update chip must only appear when origin holds something the build does not. A build carrying uncommitted edits differs from origin without being behind …
 libs/go-common/desktopnotify/notify.go	35	Package desktopnotify sends non-blocking, normal-urgency desktop notices.
 libs/go-common/desktopnotify/notify_test.go	49	funcs: TestSendNormalUsesNormalUrgencyAndPassesTextAsArguments, TestSendNormalRejectsIncompletePayload
 libs/go-common/election/election.go	92	Package election decides which node of a small cluster is the master. Every node publishes a claim: a priority, the moment it started claiming, and the last …
@@ -1302,7 +1337,7 @@ make/musicplayer.mk	51	Built in the shared superbuild tree (see make/superbuild.
 make/native-cpp-apps.mk	18	C++ applications that participate in the shared CMake superbuild. Keep this inventory with the app build support so an apps-only checkout can use it without …
 make/ram-build.mk	463	RAM-backed build configuration for dotfiles native apps. Builds land in memory instead of hammering the SSD with intermediate compiler artifacts. The tree …
 make/refresh-desktop-database.sh	46
-make/superbuild.mk	260	One CMake tree for every CMake-based native app in this repository. Each app Makefile used to run its own `cmake -B <app>/build -S .`. Because every app calls …
+make/superbuild.mk	261	One CMake tree for every CMake-based native app in this repository. Each app Makefile used to run its own `cmake -B <app>/build -S .`. Because every app calls …
 musicplayer/.editorconfig	25
 musicplayer/.gitignore	18
 musicplayer/CHANGELOG.md	20	Changelog
@@ -1412,7 +1447,7 @@ musicplayer/src/ui/ab_repeat_widget.h	32	types: AbRepeatWidget
 musicplayer/src/ui/artist_alias_dialog.cpp	125	Chooses the library artist that another artist name should be treated as. The list is built from the library's artist tags (hidden folders included, ignored …
 musicplayer/src/ui/artist_alias_dialog.h	32	Chooses the library artist that another artist name should be treated as. The list is built from the library's artist tags (hidden folders included, ignored …
 musicplayer/src/ui/artist_link_dialog.cpp	543	Search and link Spotify artist profiles, including direct profile URLs.
-musicplayer/src/ui/config.cpp	296	Common shared configuration across all machines
+musicplayer/src/ui/config.cpp	297	Common shared configuration across all machines
 musicplayer/src/ui/config.h	163	Common shared configuration across all machines
 musicplayer/src/ui/cover_art.cpp	232	types: CoverPopover, CoverPreviewHelper
 musicplayer/src/ui/cover_art.h	65	types: CoverPopover, CoverPreviewHelper
@@ -1488,7 +1523,7 @@ musicplayer/tests/track_view_test.cpp	922
 musicplayer/tests/wave_seek_bar_test.cpp	206
 musicplayer/tests/xspf_m3u_test.cpp	235
 mymedia/CMakeLists.txt	261	CMake configuration
-mymedia/Makefile	118	Use the shared superbuild so common-qt is compiled once for all apps.
+mymedia/Makefile	120	Use the shared superbuild so common-qt is compiled once for all apps.
 mymedia/bookmark-viewer.desktop	12
 mymedia/debug-spin-capture.sh	70	defines: sample
 mymedia/docs/bookmark-integration.md	175	MyMedia Chrome bookmark integration
@@ -1540,10 +1575,10 @@ mymedia/src/library/bookmarkimportdialog.h	134	types: BookmarkImportDialog
 mymedia/src/library/bookmarkimportdialogpreview.cpp	116	types: BookmarkImportDialog
 mymedia/src/library/bookmarkmodel.cpp	46	types: BookmarkModel
 mymedia/src/library/bookmarkmodel.h	21	types: BookmarkModel
-mymedia/src/library/bookmarkoperation.cpp	290	types: Status, Operation, Result
-mymedia/src/library/bookmarkoperation.h	68	types: Status, Operation, Result
-mymedia/src/library/bookmarkoutbox.cpp	1478	Materialized view of the shared bookmark event journal. Events are stored by origin machine; only this machine's events are eligible for execution.
-mymedia/src/library/bookmarkoutbox.h	81	Materialized view of the shared bookmark event journal. Events are stored by origin machine; only this machine's events are eligible for execution.
+mymedia/src/library/bookmarkoperation.cpp	296	types: Status, Operation, Result
+mymedia/src/library/bookmarkoperation.h	70	types: Status, Operation, Result
+mymedia/src/library/bookmarkoutbox.cpp	1454	Materialized view of the shared bookmark event journal. Events are stored by origin machine; only this machine's events are eligible for execution.
+mymedia/src/library/bookmarkoutbox.h	84	Materialized view of the shared bookmark event journal. Events are stored by origin machine; only this machine's events are eligible for execution.
 mymedia/src/library/bookmarkservice.cpp	656	Application-owned bookmark state and mutation service shared by the Bookmarks tab and Watchlist import.
 mymedia/src/library/bookmarkservice.h	102	Application-owned bookmark state and mutation service shared by the Bookmarks tab and Watchlist import.
 mymedia/src/library/bookmarkviewerwidget.cpp	722	types: BookmarkViewerWidget
@@ -1576,7 +1611,7 @@ mymedia/src/media/mpvbrowserwidget.cpp	190	types: MpvBrowserWidget
 mymedia/src/media/mpvbrowserwidget.h	109	types: MpvBrowserWidget
 mymedia/src/media/mpvbrowserwidgethistory.cpp	360	types: MpvBrowserWidget
 mymedia/src/media/mpvbrowserwidgetui.cpp	182	types: MpvBrowserWidget
-mymedia/src/media/playbackresolver.cpp	535	IMPORTANT: not worth moving into watchlistd.
+mymedia/src/media/playbackresolver.cpp	536	IMPORTANT: not worth moving into watchlistd.
 mymedia/src/media/playbackresolver.h	77	types: PlaybackPosition, ProbedMedia
 mymedia/src/media/remoteplayback.cpp	150	A title's copy on a LAN peer, resolved from discovery and the peer's own answer; nothing here is configured or persisted.
 mymedia/src/media/remoteplayback.h	57	A title's copy on a LAN peer, resolved from discovery and the peer's own answer; nothing here is configured or persisted.
@@ -1697,7 +1732,7 @@ mymedia/src/watchlist/watchordertable.cpp	201	types: SharedColumns
 mymedia/src/watchlist/watchordertable.h	60	types: SharedColumns
 mymedia/television.svg	75
 mymedia/tests/api_sanity_checks.py	378	Live third-party API sanity checks (`make test-api-sanity`); endpoints may rate-limit.
-mymedia/tests/bookmarks_test.cpp	2164	Bookmark library, viewer and importer behavior, including provider metadata merge.
+mymedia/tests/bookmarks_test.cpp	2238	Bookmark library, viewer and importer behavior, including provider metadata merge.
 mymedia/tests/fixtures/koreader_metadata.epub.lua	39	/mnt/us/documents/Example Book.sdr/metadata.epub.lua
 mymedia/tests/fixtures/koreader_metadata_finished.mobi.lua	21	/mnt/us/documents/Finished Book.sdr/metadata.mobi.lua
 mymedia/tests/fixtures/tvmaze_future_season.json	12
@@ -1754,7 +1789,7 @@ osd-overlay/src/pipe_source.h	53	Reads newline-delimited commands from the named
 osd-overlay/src/quit_signal.cpp	25	Quit request set by the POSIX signal handlers. A signal handler may not call `QCoreApplication::quit()` (it is not async-signal-safe), and waking the event …
 osd-overlay/src/quit_signal.h	15	Quit request set by the POSIX signal handlers. A signal handler may not call `QCoreApplication::quit()` (it is not async-signal-safe), and waking the event …
 osd-overlay/tests/test_media_command.cpp	108
-pie_menu/CMakeLists.txt	58	CMake configuration
+pie_menu/CMakeLists.txt	60	CMake configuration
 pie_menu/Makefile	47	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 pie_menu/pie-menu.desktop	12
 pie_menu/resources.qrc	6
@@ -1781,7 +1816,7 @@ pie_menu/src/timerdialog.cpp	498	types: TimerDialog
 pie_menu/src/timerdialog.h	70	types: TimerDialog
 pie_menu/tests/config_test.cpp	485	types: EditorConfig
 pie_menu/tests/media_menu_test.cpp	360	Umbrella header for common-qt-media (for .cpp files; keep public .h files self-contained).
-plasmoids/README.md	13	Plasma widgets
+plasmoids/README.md	15	Plasma widgets
 plasmoids/com.user.bottleneck-widget/contents/images/bottleneck.svg	5
 plasmoids/com.user.bottleneck-widget/contents/ui/BottleneckChurnCard.qml	122
 plasmoids/com.user.bottleneck-widget/contents/ui/BottleneckUtils.js	65
@@ -1790,11 +1825,11 @@ plasmoids/com.user.bottleneck-widget/metadata.json	11
 plasmoids/com.user.bottleneck-widget/tests/tst_bottleneckchurn.qml	113
 plasmoids/com.user.bottleneck-widget/tests/tst_bottleneckicon.qml	26
 plasmoids/com.user.mytoolbox-widget/contents/images/mytoolbox.svg	6
-plasmoids/com.user.mytoolbox-widget/contents/ui/MytoolboxUtils.js	281
-plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml	1223
+plasmoids/com.user.mytoolbox-widget/contents/ui/MytoolboxUtils.js	307
+plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml	1253
 plasmoids/com.user.mytoolbox-widget/metadata.json	11
 plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxicon.qml	26
-plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml	212
+plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml	253
 plasmoids/com.weather-widget/contents/code/config-utils.js	5
 plasmoids/com.weather-widget/contents/code/data-loader.js	145
 plasmoids/com.weather-widget/contents/code/db/ES.csv	7211
@@ -1816,26 +1851,20 @@ plasmoids/com.weather-widget/contents/images/light2.svg	11
 plasmoids/com.weather-widget/contents/images/light3.svg	11
 plasmoids/com.weather-widget/contents/images/light4.svg	12
 plasmoids/com.weather-widget/contents/images/light5.svg	11
-plasmoids/com.weather-widget/contents/ui/CompactItem.qml	186	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/CompactItemReverse.qml	185	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/CompactIteminTray.qml	181	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/CompactRepresentation.qml	139	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/CompactRepresentationInTray.qml	82	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/FullRepresentation.qml	237	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/FullRepresentationInTray.qml	387	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/Meteogram.qml	881	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/MeteogramInTray.qml	777	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/NextDayItem.qml	124	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/NextDayItemInTray.qml	87	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
+plasmoids/com.weather-widget/contents/ui/CompactItem.qml	262	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
+plasmoids/com.weather-widget/contents/ui/CompactRepresentation.qml	152	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
+plasmoids/com.weather-widget/contents/ui/FullRepresentation.qml	155	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
+plasmoids/com.weather-widget/contents/ui/FullRepresentationInTray.qml	308	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
+plasmoids/com.weather-widget/contents/ui/Meteogram.qml	899	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
 plasmoids/com.weather-widget/contents/ui/NextDayPeriodItem.qml	61	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
-plasmoids/com.weather-widget/contents/ui/NextDayPeriodItemInTray.qml	48	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
 plasmoids/com.weather-widget/contents/ui/WeatherCache.qml	65	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
+plasmoids/com.weather-widget/contents/ui/WeatherFooter.qml	68
 plasmoids/com.weather-widget/contents/ui/config/ConfigAppearance.qml	392
 plasmoids/com.weather-widget/contents/ui/config/ConfigLayout.qml	569
 plasmoids/com.weather-widget/contents/ui/config/ConfigLocation.qml	100
 plasmoids/com.weather-widget/contents/ui/config/ConfigMeteogram.qml	1071
 plasmoids/com.weather-widget/contents/ui/config/ConfigUnits.qml	356
-plasmoids/com.weather-widget/contents/ui/main.qml	357	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
+plasmoids/com.weather-widget/contents/ui/main.qml	379	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
 plasmoids/com.weather-widget/contents/ui/providers/MetNo.qml	414
 plasmoids/com.weather-widget/contents/ui/providers/OpenMeteo.qml	426
 plasmoids/com.weather-widget/contents/ui/providers/OpenWeatherMap.qml	665	Copyright 2015 Martin Kotelnik <clearmartin@seznam.cz> This program is free software; you can redistribute it and/or modify it under the terms of the GNU …
@@ -1849,7 +1878,7 @@ plasmoids/org.commonui.diskusage/contents/config/main.xml	13
 plasmoids/org.commonui.diskusage/contents/ui/DiskUsageCard.qml	41
 plasmoids/org.commonui.diskusage/contents/ui/DiskUsageUtils.js	19
 plasmoids/org.commonui.diskusage/contents/ui/configGeneral.qml	187
-plasmoids/org.commonui.diskusage/contents/ui/main.qml	332
+plasmoids/org.commonui.diskusage/contents/ui/main.qml	330
 plasmoids/org.commonui.diskusage/metadata.json	13
 plasmoids/org.commonui.diskusage/tests/tst_diskusagecard.qml	127
 plasmoids/org.commonui.diskusage/tests/tst_diskusageutils.qml	28
@@ -1857,7 +1886,7 @@ plasmoids/org.commonui.musicplayer-control/contents/ui/main.qml	65
 plasmoids/org.commonui.musicplayer-control/metadata.json	17
 plasmoids/org.commonui.musicplayer-taskbar/contents/ui/main.qml	114
 plasmoids/org.commonui.musicplayer-taskbar/metadata.json	17
-plasmoids/org.commonui.psssnapshot/contents/ui/main.qml	455
+plasmoids/org.commonui.psssnapshot/contents/ui/main.qml	457
 plasmoids/org.commonui.psssnapshot/metadata.json	1
 plasmoids/org.kde.plasma.eventcalendarfork/PRIVACY.md	59	Privacy Policy for Event Calendar
 plasmoids/org.kde.plasma.eventcalendarfork/README.md	26	Event Calendar
@@ -1979,18 +2008,8 @@ plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Pkce.js	130
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/Requests.js	197
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/lib/SafeConfig.js	55
 plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/main.qml	258
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/Button.qml	275
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/CheckBox.qml	83
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/ComboBox.qml	145
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/EditorUnderline.qml	79
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/ScrollBar.qml	29
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/TextArea.qml	44
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/TextField.qml	230
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/Theme.qml	157
-plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme/ToolTip.qml	49
 plasmoids/org.kde.plasma.eventcalendarfork/metadata.json	53
 plasmoids/org.kde.plasma.eventcalendarfork/requirements-test.txt	2
-plasmoids/org.kde.plasma.eventcalendarfork/sync-theme.sh	76
 plasmoids/org.kde.plasma.eventcalendarfork/tests/agenda_notification_handlers.test.js	11
 plasmoids/org.kde.plasma.eventcalendarfork/tests/calendar_parsing_signals.test.js	27
 plasmoids/org.kde.plasma.eventcalendarfork/tests/calendar_selection.test.js	42
@@ -2011,13 +2030,13 @@ plasmoids/org.kde.plasma.eventcalendarfork/tests/no_user_config_token_harvesting
 plasmoids/org.kde.plasma.eventcalendarfork/tests/plasma_calendar_event_state.test.js	25
 plasmoids/org.kde.plasma.eventcalendarfork/tests/requests_completion.test.js	69
 plasmoids/org.kde.plasma.eventcalendarfork/tests/secret_store_test.py	83	defines: load_secret_store, SecretStoreTests, setUp, test_read_command_does_not_write_secret_to_stdout …
-plasmoids/org.kde.plasma.eventcalendarfork/tests/theme_sync_test.py	75	defines: ThemeSyncTests, test_install_copies_shared_theme_into_the_matching_plasmoid_id
+plasmoids/org.kde.plasma.eventcalendarfork/tests/shared_ui_import_test.py	22	defines: SharedUiImportTests, test_widget_imports_the_installed_module, test_package_has_no_copied_common_ui_theme
 plasmoids/org.kde.plasma.eventcalendarfork/tests/tokenized_widget_colors.test.js	18
 plasmoids/org.kde.plasma.eventcalendarfork/tests/translation_catalogs.test.js	19
 plasmoids/org.kde.plasma.eventcalendarfork/tests/tst_base64_compat.qml	16
 plasmoids/org.kde.plasma.eventcalendarfork/tests/tst_calendar_manager_parsing.qml	79
 plasmoids/org.kde.plasma.eventcalendarfork/tests/tst_calendarcolors.qml	48
-plasmoids/org.kde.plasma.eventcalendarfork/tests/tst_theme.qml	26
+plasmoids/org.kde.plasma.eventcalendarfork/tests/tst_theme.qml	22
 plasmoids/org.kde.plasma.eventcalendarfork/tests/tst_tooltip_size.qml	74
 plasmoids/org.kde.plasma.eventcalendarfork/translate/ReadMe.md	58	Install Translations
 plasmoids/org.kde.plasma.eventcalendarfork/translate/build	100
@@ -2057,7 +2076,7 @@ rclone-go/README.md	134	OmniTray Go Workspace
 rclone-go/docs/ARCHITECTURE.md	32	Architecture
 rclone-go/docs/PLUGIN_GUIDE.md	29	Plugin Guide
 rclone-go/dolphin-omnitray-rclone-plugin/CMakeLists.txt	165	CMake configuration
-rclone-go/dolphin-omnitray-rclone-plugin/Makefile	129	Make configuration
+rclone-go/dolphin-omnitray-rclone-plugin/Makefile	136	Make configuration
 rclone-go/dolphin-omnitray-rclone-plugin/README.md	190	dolphin-omnitray-rclone-plugin
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-conflict.svg	8
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-excluded.svg	6
@@ -2075,9 +2094,9 @@ rclone-go/dolphin-omnitray-rclone-plugin/placesicons.h	33	SPDX-License-Identifie
 rclone-go/dolphin-omnitray-rclone-plugin/placesicons.qrc	5
 rclone-go/dolphin-omnitray-rclone-plugin/rclonehistory.cpp	95	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/rclonehistory.h	24	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/rcloneignore.cpp	556	SPDX-License-Identifier: GPL-3.0-or-later
+rclone-go/dolphin-omnitray-rclone-plugin/rcloneignore.cpp	836	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/dolphin-omnitray-rclone-plugin/rcloneignore.h	30	SPDX-License-Identifier: GPL-3.0-or-later
-rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.cpp	338	"@brief Dolphin context-menu entry that shares tracked files through ""rclone link"" and manages links recorded in the dotfiles-sync checkout."
+rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.cpp	346	"@brief Dolphin context-menu entry that shares tracked files through ""rclone link"" and manages links recorded in the dotfiles-sync checkout."
 rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.h	45	"@brief Dolphin context-menu entry that shares tracked files through ""rclone link"" and manages links recorded in the dotfiles-sync checkout."
 rclone-go/dolphin-omnitray-rclone-plugin/rclonelinkactionplugin.json	12
 rclone-go/dolphin-omnitray-rclone-plugin/rclonelinks.cpp	244	SPDX-License-Identifier: GPL-3.0-or-later
@@ -2093,7 +2112,7 @@ rclone-go/dolphin-omnitray-rclone-plugin/tests/test_overlayplugin.cpp	485	SPDX-L
 rclone-go/dolphin-omnitray-rclone-plugin/tests/test_rclonelinks.cpp	914	SPDX-License-Identifier: GPL-3.0-or-later
 rclone-go/go.work.sum	948
 rclone-go/mytoolbox/.golangci.yml	27
-rclone-go/mytoolbox/Makefile	97	Make configuration
+rclone-go/mytoolbox/Makefile	95	Make configuration
 rclone-go/mytoolbox/backup/doc.go	12	Package backup implements the OmniTray Backup plugin: it watches configured files and copies them to a destination when their comparison key changes. Each …
 rclone-go/mytoolbox/backup/job.go	285	types: JobState, Job, checksumDocument
 rclone-go/mytoolbox/backup/job_test.go	257	funcs: writeChecksumDocument, readChecksumDocument, newChecksumJob, TestSyncCopiesOnlyWhenRootChecksumDiffers, TestSyncReplacesDestinationWithoutUsableChecksum …
@@ -2103,9 +2122,9 @@ rclone-go/mytoolbox/backup/watcher.go	106
 rclone-go/mytoolbox/boottime_linux.go	13	funcs: bootTime
 rclone-go/mytoolbox/boottime_other.go	10	funcs: bootTime
 rclone-go/mytoolbox/config/config.go	356	types: BackupStrategy, UpdateSource, UpdatePolicy, UpdatesConfig, UpdateItem (+11 more)
-rclone-go/mytoolbox/config/config_test.go	1279	funcs: TestDefaultConfigPathUsesOnlyAnExplicitSyncRepository, TestLoadDoesNotValidateWatchlistSettings, TestLoadRecordsResolvedConfigPathAndRemoteIndexes …
+rclone-go/mytoolbox/config/config_test.go	1309	funcs: TestDefaultConfigPathUsesOnlyAnExplicitSyncRepository, TestLoadDoesNotValidateWatchlistSettings, TestLoadRecordsResolvedConfigPathAndRemoteIndexes …
 rclone-go/mytoolbox/config/doc.go	2	Package config loads and validates the YAML application configuration for mytoolbox.
-rclone-go/mytoolbox/config/load.go	569	types: yamlConfig, yamlUpdatesConfig, yamlUpdateItem, yamlBackupConfig, yamlBackupJob (+10 more)
+rclone-go/mytoolbox/config/load.go	588	types: yamlConfig, yamlUpdatesConfig, yamlUpdateItem, yamlBackupConfig, yamlBackupJob (+10 more)
 rclone-go/mytoolbox/config/rclone.go	82	funcs: rcloneRemoteFromYAML, InitRcloneConfig
 rclone-go/mytoolbox/config/telegram_filter.go	110	funcs: NormalizeTelegramChannel
 rclone-go/mytoolbox/config/telegram_filter_test.go	162	funcs: TestLoadParsesTelegramFilterConfig, TestValidateRejectsInvalidTelegramFilterConfig, TestNormalizeTelegramChannel
@@ -2134,10 +2153,12 @@ rclone-go/mytoolbox/go.sum	1314
 rclone-go/mytoolbox/history_cli.go	85	funcs: runHistoryCommand
 rclone-go/mytoolbox/install.sh	32
 rclone-go/mytoolbox/l4d2/doc.go	2	Package l4d2 implements the L4D2 server scraper plugin.
-rclone-go/mytoolbox/l4d2/plugin.go	170	types: L4D2Plugin, l4d2PluginState, L4D2Action
-rclone-go/mytoolbox/l4d2/plugin_test.go	166	funcs: menuRoot, serverURLs, TestL4D2PluginRunPropagatesStateUpdateAndNotifies, TestWidgetDataIncludesCompleteLastCheckTimestamp …
-rclone-go/mytoolbox/l4d2/scraper.go	385	Package l4d2 implements the L4D2 server scraper plugin.
-rclone-go/mytoolbox/l4d2/scraper_test.go	399	funcs: TestCleanHTML, TestIsCustomMap, TestScraperEmitStatusStoresLatestState, newTestScraper, closeTestServers (+12 more)
+rclone-go/mytoolbox/l4d2/maps.go	200	funcs: MapDisplayName, IsCustomMap, IsMappedMap, compareMapNames, isDigit
+rclone-go/mytoolbox/l4d2/maps_test.go	141	funcs: TestMapDisplayNameKnownMaps, TestMapDisplayNameNormalizesCaseAndPreservesUnknown, TestIsMappedMapSeparatesRegularCampaignsFromCustomMaps …
+rclone-go/mytoolbox/l4d2/plugin.go	196	types: L4D2Plugin, l4d2PluginState, L4D2Action
+rclone-go/mytoolbox/l4d2/plugin_test.go	252	funcs: menuRoot, serverURLs, TestL4D2PluginRunPropagatesStateUpdateAndNotifies, TestWidgetDataIncludesCompleteLastCheckTimestamp …
+rclone-go/mytoolbox/l4d2/scraper.go	439	Package l4d2 implements the L4D2 server scraper plugin.
+rclone-go/mytoolbox/l4d2/scraper_test.go	431	funcs: TestCleanHTML, TestIsCustomMap, TestScraperEmitStatusStoresLatestState, newTestScraper, closeTestServers (+13 more)
 rclone-go/mytoolbox/lansync/doc.go	4	Package lansync coordinates rclone bisync locks between machines on the same LAN over UDP broadcasts, so two hosts never run bisync against one remote at the …
 rclone-go/mytoolbox/lansync/manager.go	366	types: Action, BroadcastMsg, intentInfo, remoteLockState, Manager
 rclone-go/mytoolbox/lansync/manager_test.go	279	funcs: TestHandleMsgUpdatesState, TestCheckLockResolvesConflict, TestCompetingHoldersConvergeAfterPartition, TestHeartbeatLoopMaintainsLease …
@@ -2346,19 +2367,20 @@ rclone-go/omnitray/tray_setup.go	243	types: sniTrayIconController
 rclone-go/omnitray/tray_setup_test.go	80	funcs: TestIsWatcherNameChangeOnlyAcceptsWatcherSignal, TestDefaultSNIRulesSeedIconAndStatus, TestDefaultSNIRulesExposeMenuAsObjectPath
 release-components.json	50
 scripts/app-update.sh	85	defines: finish
-scripts/app_build.py	1446	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
+scripts/app_build.py	1758	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
 scripts/app_layout.py	29	Resolve the repository root for scripts shipped inside the apps tree.
-scripts/app_release.py	515	Download and atomically install versioned app binaries. This is the client-side install tool. To publish an update, edit the component sources and run ``make …
-scripts/app_release_status.py	117	Keep the CI test result and workflow link in a component release's notes.
+scripts/app_release.py	1006	Download and atomically install versioned app binaries. This is the client-side install tool. To publish an update, edit the component sources and run ``make …
+scripts/app_release_status.py	121	Keep the CI test result and workflow link in a component release's notes.
 scripts/build-memory-budget.sh	168	defines: usage, die, require_positive_int, meminfo_mb, compute_budget_mb (+3 more)
 scripts/check-commonui-style.sh	136	defines: fail
 scripts/check-qml-click-cursors.py	254	"Fail when a clickable QML element offers no pointing cursor. A ``TapHandler`` or a clickable ``MouseArea`` is a page declaring ""this is clickable"". Without a …"
 scripts/check-safecxx-unsafes.py	295	Enforce a per-file ceiling on Safe C++ ``__unsafe`` source occurrences. Comments and string/character literals are ignored. When an intentional new escape …
+scripts/check_commonui_sdk.py	109	Probe the SDK in a disposable process before replacing live Plasma packages.
 scripts/clean-ram.sh	82	defines: log, die
 scripts/collect_snapshot_artifacts.py	76	Collect complete snapshot failure directories for a CI artifact upload.
 scripts/contract-revision.sh	141	defines: fail, hash_stdin
 scripts/cxx-compile-guard.sh	127
-scripts/gen-cmake-sources.py	336	Generate the source inventories of the native C++ apps. Most apps' CMakeLists.txt include a generated `cmake/sources.cmake` next to the app instead of spelling …
+scripts/gen-cmake-sources.py	337	Generate the source inventories of the native C++ apps. Most apps' CMakeLists.txt include a generated `cmake/sources.cmake` next to the app instead of spelling …
 scripts/gen-common-qt-docs.py	16	Compatibility entry point for the CommonQt API documentation generator.
 scripts/gen-cpp-json-fields.py	319	Generate the JSON field tables that map the daemon's wire schemas onto the app's hand-written domain structs. `openapi.yaml` already names every wire field …
 scripts/gen-design-tokens.sh	30
@@ -2380,7 +2402,7 @@ scripts/run-cpp-tests.sh	23
 scripts/run-isolated-cpp-test.sh	84	defines: is_within, cleanup
 scripts/safecxx-check.py	380	Run Safe C++ syntax checks for the translation units in a manifest.
 scripts/setup-ram-build-mounts.sh	62
-scripts/setup_symlinks.py	1059	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
+scripts/setup_symlinks.py	1251	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
 scripts/tidy-changed-files.sh	160
 scripts/tidy_autogen_info.py	53	Remove unbuilt version-stamp sources from a Qt AUTOGEN input file.
 soundboard/CMakeLists.txt	70	CMake configuration
@@ -2450,9 +2472,9 @@ style-debugger-rust-slint/ui/roots.slint	10	slint-kit's build helper compiles on
 style-debugger-rust-slint/ui/snapshot.slint	109	Snapshot host: one gallery page at the C++ gallery's 1200x1000 canvas, with no window chrome, header, tabs or status line. The Python comparator writes these …
 style-debugger-rust-slint/ui/window-chrome.slint	194	Port of `libs/common-qt/src/ui/style/client_window_chrome.cpp`. The C++ chrome draws a frameless window: a rounded frame on the window background, a 24px …
 style-debugger-rust/Cargo.toml	29
-style-debugger-rust/Makefile	74	Make configuration
-style-debugger-rust/README.md	124	Style Debugger (Rust / QML)
-style-debugger-rust/scripts/bundle_runtime.py	39	Bundle the QML files and native module used by the Rust debugger.
+style-debugger-rust/Makefile	75	Make configuration
+style-debugger-rust/README.md	126	Style Debugger (Rust / QML)
+style-debugger-rust/scripts/bundle_runtime.py	60	Bundle the QML files and native module used by the Rust debugger.
 style-debugger-rust/src/backend.rs	36	types: Backend
 style-debugger-rust/src/main.rs	68	! A Rust/QML counterpart of `style-debugger`'s first tab. ! ! The gallery itself is QML (`src/qml/`); this crate starts Qt Quick through ! `qtbridge` and …
 style-debugger-rust/src/qml/CommonComponentsGallery.qml	501
@@ -2477,8 +2499,9 @@ style-debugger-rust/tests/snapshots/standard-widgets.qml	16
 style-debugger-rust/tests/snapshots/stub/style_debugger_rust/Backend.qml	21
 style-debugger-rust/tests/snapshots/theme-contrast.qml	16
 style-debugger-rust/tests/snapshots/views-delegates.qml	16
+style-debugger-rust/tests/test_bundle_runtime.py	85	defines: RuntimeBundleTests, setUp, tearDown, _file, _run_bundler (+2 more)
 style-debugger-rust/tests/tst_galleries.qml	369
-style-debugger-wails/Makefile	131	Make configuration
+style-debugger-wails/Makefile	132	Make configuration
 style-debugger-wails/assets_dev.go	10
 style-debugger-wails/assets_prod.go	16
 style-debugger-wails/benchmarks/memory.sh	32
@@ -2584,8 +2607,8 @@ tests/cmake/test_version_stamp_prefix.cmake	11	CMake configuration
 tests/python/conftest.py	27	Isolation defaults for the apps-only Python test suite.
 tests/python/test_api_sanity_checks.py	41	defines: test_omdb_sanity_uses_the_environment_key_and_redacts_request_errors, fail_with_request_url
 tests/python/test_app_layout.py	32	defines: test_flattened_checkout_named_apps_stays_inside_checkout, test_nested_apps_tree_uses_private_checkout_marker
-tests/python/test_app_release_install_api.py	1030	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
-tests/python/test_app_release_plan.py	2900	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
+tests/python/test_app_release_install_api.py	1402	defines: install_fake_gh, test_make_install_release_installs_dependency_and_runtime_assets_without_toolchains …
+tests/python/test_app_release_plan.py	3031	defines: manifest, component, test_shared_component_version_builds_only_its_transitive_release_dependents …
 tests/python/test_app_release_status.py	407	defines: test_release_notes_include_a_machine_readable_test_result_and_link, test_updating_the_result_replaces_old_status_without_growing_notes …
 tests/python/test_apps_plasma_metadata.py	59	defines: tracked_metadata_files, test_plasma_metadata_is_valid_and_declared_entrypoints_exist
 tests/python/test_gen_cpp_json_fields.py	271	defines: write_spec, widget_spec, test_member_names_are_the_camel_case_form, test_renders_a_field_per_property, test_renames_and_skips_are_applied (+13 more)
@@ -2593,11 +2616,11 @@ tests/python/test_gen_repo_map.py	39	defines: test_render_escapes_quotes_in_tsv_
 tests/python/test_license_notices_go.py	290	defines: package_record, test_generation_command_matches_packages_tags_and_readonly_mode …
 tests/python/test_license_notices_node.py	224	defines: make_workspace, make_package, report_for, test_generation_command_is_production_only, test_collect_includes_full_text_and_exact_offline_fallbacks (+7 …
 tests/python/test_license_notices_rust.py	177	defines: sample_report, make_runner, run, test_about_config_selects_linux_release_dependencies_and_supported_licenses …
-tests/python/test_mytoolbox_plasmoid_contract.py	61	defines: test_mytoolbox_sections_and_actions_are_visible_in_order, test_mytoolbox_twitch_card_is_a_toggleable_accordion …
+tests/python/test_mytoolbox_plasmoid_contract.py	62	defines: test_mytoolbox_sections_and_actions_are_visible_in_order, test_mytoolbox_twitch_card_is_a_toggleable_accordion …
 tests/python/test_openapi_postprocessor.py	221	defines: write_client, test_postprocesses_generated_scalar_and_date_defaults, test_postprocessing_is_idempotent …
-tests/python/test_plasmoid_theme_contract.py	107	defines: strip_qml_comments, _qml_presentation_files, test_plasmoid_qml_uses_theme_colors_instead_of_literals …
-tests/python/test_release_workflow.py	914	defines: publish_script, record_test_status_script, run_publish_script, save, record (+35 more)
-tests/python/test_setup_symlinks.py	672	defines: create_checkout, create_bundle_root, create_theme_outputs, test_setup_links_all_kinds_and_is_idempotent …
+tests/python/test_plasmoid_theme_contract.py	149	defines: strip_qml_comments, _qml_presentation_files, test_plasmoid_qml_uses_theme_colors_instead_of_literals …
+tests/python/test_release_workflow.py	1043	defines: publish_script, record_test_status_script, run_publish_script, save, record (+40 more)
+tests/python/test_setup_symlinks.py	806	defines: create_checkout, create_bundle_root, create_theme_outputs, test_setup_links_all_kinds_and_is_idempotent …
 tests/python/test_snapshot_artifacts.py	74	defines: test_collects_all_comparison_files_and_logs_from_snapshot_failures, test_collection_removes_stale_output_when_no_failures_remain …
 tests/python/test_style_debugger.py	418	Exercise the PySide6 gallery and its bound CommonQt components.
 tests/python/test_style_debugger_snapshots.py	207	Pixel snapshots of every PySide6 gallery tab. Each tab is photographed at one full-size canvas and compared with the same reference files the C++ debugger uses …
@@ -2620,7 +2643,7 @@ tests/shell/test-ram-build-reaper.sh	558	defines: prepare_test_reaper, setup_tes
 tests/shell/test-ram-build-units.sh	88	defines: test_ram_build_unit_files_exist, test_ram_build_mounts_are_no_swap_tmpfs, test_ram_build_units_pass_systemd_analyze, main
 tests/snapshots/style-debugger/items/items.txt	51
 userscripts/README.md	30	Browser userscripts
-userscripts/build.mjs	151
+userscripts/build.mjs	169
 userscripts/libs/api-client.js	35
 userscripts/libs/core-utils.js	38
 userscripts/libs/dom-utils.js	23
@@ -2636,7 +2659,7 @@ userscripts/src/imdb-watchlist.user.js	659	==UserScript== @name IMDb Shared Watc
 userscripts/src/music-stream-saver.user.js	1553	==UserScript== @name SoundCloud & Spotify Feed Filter (Cross-Platform Sync) @namespace http://tampermonkey.net/ @version 5.17 @match https://soundcloud.com/* …
 userscripts/src/watchers-status.user.js	92	==UserScript== @name Watchers Music Status @namespace https://github.com/actions-bot-builder/dotfiles @version 1.0.0 @description Shows the local Watchers …
 userscripts/tests/api-client.test.mjs	87
-userscripts/tests/build.test.mjs	100
+userscripts/tests/build.test.mjs	130
 userscripts/tests/core-dom.test.mjs	160
 userscripts/tests/harness.mjs	145
 userscripts/tests/imdb-watchlist.test.mjs	414
@@ -2664,7 +2687,7 @@ watchers/chrome-media-extension/spotify-downloader.svg	9	SPDX-FileCopyrightText:
 watchers/chrome-media-extension/spotify_download.js	213
 watchers/chrome-media-extension/spotify_download_capture.js	34	Runs at document_start on spotidown.app / ost-songs.app. Captures the #download= / #track= fragment before the page can strip it, so a URL launched from the …
 watchers/io-accounting-setup.sh	108	defines: user_accounting_active
-watchers/scripts/bundle_userscripts.py	39	Package the public userscripts served by the Watchers daemon.
+watchers/scripts/bundle_userscripts.py	45	Package the public userscripts served by the Watchers daemon.
 watchers/spotify/CustomApps/watchers-discovery/icon-active.svg	8	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchers/spotify/CustomApps/watchers-discovery/icon.svg	8	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchers/spotify/CustomApps/watchers-discovery/index.js	545
@@ -2687,6 +2710,7 @@ watchers/src/app/mpris.rs	332	"! MPRIS playback state, used to tell ""paused"" f
 watchers/src/app/pulse.rs	239	! PulseAudio plumbing: context setup, sink-input snapshots and volume math. ! ! Everything goes through the native client library. There is no `pactl` …
 watchers/src/chrome_cache.rs	380	! Periodic cleanup of `/dev/shm/chrome_cache` to prevent tmpfs RAM buildup.
 watchers/src/daemon.rs	52	! Supervisor for the watcher loops. ! ! Each loop is event-driven on its own thread, so the process sleeps at 0% CPU between ! events. Running them together is …
+watchers/src/data_revision.rs	59	! Revision handling for user-editable JSONC configuration shared between PCs.
 watchers/src/diskio/cgroup.rs	409	! cgroup-v2 IO sampling: watched-device resolution and a bounded walk of the systemd tree. ! ! `io.stat` is recursive in v2 (the kernel's rstat flush …
 watchers/src/diskio/churn.rs	339	! Persistent record of the SSD write-churn events this watcher detects. ! ! The watcher raises no desktop notifications; every detection is appended to ! …
 watchers/src/diskio/config.rs	477	! Runtime rules for the SSD write-churn watcher, loaded from ! `~/.config/watchers/disk-io-watcher.json`. ! ! Which mounts are watched, the sustained write …
@@ -2696,7 +2720,7 @@ watchers/src/focus/kanata.rs	27	! Minimal client for Kanata's TCP control port.
 watchers/src/focus/mod.rs	243	! Window-focus watcher for KDE Plasma (`watchers focus`, part of `watchers daemon`). ! ! The FocusNotifier KWin script calls …
 watchers/src/focus/rules.rs	91	! Parsing of the FocusNotifier payload plus the small amount of `/proc` inspection the daemon ! needs. ! ! The decision rules themselves live in `config.rs` …
 watchers/src/hydration.rs	466	! Low-overhead KDE Plasma StatusNotifierItem (SNI) tray reminder for hydration. ! ! Exposes an SNI interface on the session bus without pulling in any GUI …
-watchers/src/main.rs	110	! The desktop watcher stack as a single binary. ! ! Focus, per-app audio, taskbar sync, hydration, diskio, browser media, OpenLinkHub ! profile guarding and …
+watchers/src/main.rs	111	! The desktop watcher stack as a single binary. ! ! Focus, per-app audio, taskbar sync, hydration, diskio, browser media, OpenLinkHub ! profile guarding and …
 watchers/src/media/keyjump_config.rs	414	types: KeyjumpSettings, Shortcut, SettingUpdate, TestDir
 watchers/src/media/mod.rs	1341	! Browser media hub (`watchers media`, part of `watchers daemon`). ! ! Bridges Chrome's Manifest V3 media extension (via Chrome Native Messaging) to a local …
 watchers/src/media/protocol.rs	1049	! Wire protocol and state store for the browser media hub. ! ! Two transports share the same JSON types: ! * Chrome Native Messaging (`stdin` / `stdout` …
@@ -2715,7 +2739,7 @@ watchers/src/plasmoids/export.rs	483	! Secure, atomic JSON publication for watch
 watchers/src/plasmoids/ipc.rs	296	! D-Bus control plane for explicit plasmoid actions.
 watchers/src/plasmoids/mod.rs	70	! Data collectors and IPC shared by the monitoring plasmoids.
 watchers/src/plasmoids/monitor.rs	421	! Native replacement for the bottleneck and service-monitor Python jobs.
-watchers/src/plasmoids/mytoolbox.rs	596	! Event-driven adapter for the existing MyToolbox status files.
+watchers/src/plasmoids/mytoolbox.rs	615	! Event-driven adapter for the existing MyToolbox status files.
 watchers/src/plasmoids/pss.rs	474	! Demand-driven PSS collection using `/proc/<pid>/smaps_rollup`.
 watchers/src/plasmoids/scheduler.rs	553	! Bounded collector workers and request routing for the plasmoid data service.
 watchers/src/plasmoids/smart.rs	435	! Cached SMART probes shared by Disk Usage and Devices & Alerts.
@@ -2739,7 +2763,7 @@ watchers/tests/spotify_sync_test.cjs	763
 watchers/watchers.service	16
 watchers/water-bottle.svg	9	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchlistd/.golangci.yml	106
-watchlistd/Makefile	159	Make configuration
+watchlistd/Makefile	162	Make configuration
 watchlistd/README.md	171	watchlistd
 watchlistd/anilist/generate.go	3
 watchlistd/anilist/genqlient.yaml	12
@@ -3039,20 +3063,21 @@ watchlistd/watchorder_timeline.go	375	Builds the order a selected show's franchi
 watchlistd/watchorder_timeline_test.go	51	funcs: TestLastWatchedMarkedAtOnlyCountsRealUserActions
 watchlistd/watchorder_torrent_status_test.go	84	funcs: markTorrentPlayed, rowStatus, TestRowStatusDoesNotBorrowProgressAcrossMediaKinds, TestTorrentPlaybackCountsAsWatchingInWatchOrderRows
 watchlistd/watchorder_tracking_test.go	39	funcs: TestTrackedSideConfigReadsWatchlistIDs
-yek-prompt/CMakeLists.txt	77	CMake configuration
+yek-prompt/CMakeLists.txt	83	CMake configuration
 yek-prompt/Makefile	41	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 yek-prompt/resources.qrc	6
 yek-prompt/src/config.cpp	39	types: Preset, AppConfig
 yek-prompt/src/config.h	49	types: Preset, AppConfig
 yek-prompt/src/main.cpp	19
-yek-prompt/src/mainwindow.cpp	1797	types: PathItemDelegate, MainWindow
+yek-prompt/src/mainwindow.cpp	1799	types: PathItemDelegate, MainWindow
 yek-prompt/src/mainwindow.h	198	types: PathItemDelegate, MainWindow
 yek-prompt/src/mainwindow_internal.h	7	Selection key prefix for a group header row: selecting the row is a shortcut for selecting every path in the group.
 yek-prompt/src/mainwindowpresets.cpp	294	types: PathItemDelegate, MainWindow
-yek-prompt/src/model.cpp	580	types: SortMode, PathItem, PathGroup, PathListModel, Role (+2 more)
-yek-prompt/src/model.h	176	types: SortMode, PathItem, PathGroup, PathListModel, Role (+2 more)
+yek-prompt/src/model.cpp	565	types: SortMode, PathItem, PathGroup, PathListModel, Role (+2 more)
+yek-prompt/src/model.h	173	types: SortMode, PathItem, PathGroup, PathListModel, Role (+2 more)
 yek-prompt/src/preset_command.h	79	types: PresetCommand
 yek-prompt/src/token_count.h	15
+yek-prompt/tests/check_runtime_dependencies.cmake	14	CMake configuration
 yek-prompt/tests/yek_prompt_test.cpp	505
 yek-prompt/yek-prompt.desktop	12
 yek-prompt/yek-prompt.svg	57

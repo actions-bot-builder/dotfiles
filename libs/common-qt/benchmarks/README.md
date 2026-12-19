@@ -1,60 +1,51 @@
-# LruCache hit benchmark
+# Desktop app memory comparison
 
-From the package root, build and run with:
-
-```sh
-c++ -std=c++23 -O3 -DNDEBUG $(pkg-config --cflags Qt6Core) \
-  -I include \
-  benchmarks/lru_cache_bench.cpp \
-  $(pkg-config --libs Qt6Core) -o /tmp/lru-cache-bench
-/tmp/lru-cache-bench
-```
-
-The benchmark compares the pre-refactor `QHash + QList::removeAll()` baseline,
-a `std::list` plus key-to-iterator candidate, and the current `LruCache`. Each
-cache is preloaded to capacity. The trace runs 1,000,000 all-hit accesses: 80%
-come from a hot set containing one eighth of the keys and 20% are uniform across
-the entire capacity. A fixed seed makes each trace repeatable. Five timed runs
-are sorted and the median is reported; trace creation and cache setup happen
-outside the timed section. Values are `int` and keys are `QString`.
-
-This synthetic trace models repeated access to a hot visible subset. It is not
-a production access trace or a substitute for application profiling.
-
-One run on x86_64 with GCC 16.2.1 and Qt Core 6.12.0 reported these median
-times (ms per 1,000,000 hits):
-
-| Capacity | Prior QList scan | List + iterator candidate | `LruCache` | Prior/current speedup |
-|---:|---:|---:|---:|---:|
-| 200 | 1255.47 | 32.09 | 32.58 | 38.5x |
-| 400 | 2299.96 | 30.30 | 30.51 | 75.4x |
-| 500 | 2767.04 | 30.97 | 31.29 | 88.4x |
-
-# Waveform peak cost for long audio
-
-`waveform_peaks_bench.cpp` times one `AudioPeaks::compute()` — the ffmpeg decode
-behind a `WaveformBar` — cold and again from the peak cache, and reports the
-process's peak resident set. From the package root:
+Run the supported root build and measure the four daily desktop apps in two
+fresh build trees:
 
 ```sh
-c++ -std=c++23 -O2 -DNDEBUG $(pkg-config --cflags Qt6Core) -I include \
-  benchmarks/waveform_peaks_bench.cpp src/media/audio_peaks.cpp \
-  $(pkg-config --libs Qt6Core) -fPIC -o /tmp/waveform-peaks-bench
-/tmp/waveform-peaks-bench /tmp/audiobook.mp3 1200
+libs/common-qt/benchmarks/build_desktop_memory.sh
 ```
 
-Fixtures were generated with ffmpeg (`sine=frequency=220`, mono, 32 kbit/s mp3).
-One run on this machine (i7-13850HX, GCC 16.2.1, Qt Core 6.12.1, ffmpeg 9.1),
-1200 columns:
+The script uses `make build APP=... CPU=native` for MusicPlayer, Everything
+Search, Cliphist, and MyMedia. It makes a static build and an experimental
+versioned shared CommonQt build, then launches both sets inside `bwrap`, a
+private D-Bus session, and Xvfb. The helper has no unsandboxed fallback. It
+uses fresh home/config directories, waits three seconds after all windows are
+visible, then samples `/proc/<pid>/smaps_rollup` and exercises window resizing.
+Five interleaved runs reduce order bias. Build trees, staged binaries, and
+machine-readable results remain in a new directory under `.build/desktop-memory/`.
 
-| Recording | File size | Cold decode | Cached | Peak RSS |
+## Measurement from this review
+
+Five interleaved headless runs gave these median per-process PSS values. KiB is
+reported as read from `smaps_rollup`.
+
+| Processes | Static PSS | Shared PSS | Static private dirty | Shared private dirty |
 |---|---:|---:|---:|---:|
-| 5 minutes | 1.1 MiB | 146 ms | 0 ms | 16 MiB |
-| 2 hours | 27.5 MiB | 2.20 s | 0 ms | 81 MiB |
+| MusicPlayer alone | 58,310 | 59,253 | 32,920 | 33,020 |
+| Everything Search alone | 33,552 | 34,564 | 18,712 | 18,896 |
+| Cliphist alone | 26,579 | 27,556 | 15,692 | 15,796 |
+| MyMedia alone | 55,573 | 56,336 | 31,128 | 31,208 |
+| All four open | 155,055 | 151,692 | 97,784 | 98,048 |
 
-The decode cost grows with duration because ffmpeg must stream the whole file
-(the peaks themselves stay at 1200 columns); the peak data cached on disk is a
-few kilobytes either way. That is why the file preview pane draws a waveform up
-to 20 minutes (about 0.4 s and ~20 MiB) and a plain seek slider past it
-(`FilePreviewAudioPanel::kWaveformLimitMs`). The decode runs on a worker, so the
-trade is one core for a couple of seconds, not a frozen preview.
+With all four open, shared CommonQt saves 3,363 KiB of aggregate PSS, about
+2.2%. Private dirty memory rises by 264 KiB. The latest of the four windows
+appeared at a median of 805 ms for static and 939 ms for shared. After resize,
+aggregate PSS was 155,097 KiB static and 151,597 KiB shared.
+
+For a single open app, shared builds used 0.7–1.0 MiB more PSS. The shared
+build therefore helps only when enough of these apps are open together, and
+the measured saving is small. Keep the supported release builds static. This
+also lets downloaded app versions continue to run across skewed machines
+without requiring a matching CommonQt shared-library package at every upgrade.
+
+For context, the four staged static executables total 31,448,824 bytes. The
+shared executables plus their two required CommonQt libraries total 25,006,840
+bytes, about 6.1 MiB smaller before packaging and compression. That modest disk
+saving does not offset the runtime package and ABI coordination for these
+releases.
+
+The measurement does not include plasmashell or live application data. A
+separate passive sample of the running Plasma session was about 615–621 MiB
+PSS. It was taken on one desktop state and is not a before/after comparison.

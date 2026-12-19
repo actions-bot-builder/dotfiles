@@ -1,6 +1,6 @@
 #pragma once
 
-#include <common-qt/style_contract.h>
+#include "theme_core.h"
 
 #include <QByteArray>
 #include <QColor>
@@ -135,19 +135,12 @@ void installBranchAnimation(QTreeView *view);
 void drawCheckMark(QPainter *painter, const QRectF &rect, const QColor &colour, qreal progress);
 void drawDash(QPainter *painter, const QRectF &rect, const QColor &colour);
 
-QColor mixColor(const QColor &from, const QColor &to, qreal amount);
+using ThemeCore::mixColor;
 /// The fill a button shows while the pointer is held: its own colour, darker.
-QColor pressedShade(const QColor &fill);
+using ThemeCore::pressedShade;
 
 /// Resolved fill/ink for a built-in style variant.
-struct VariantColors {
-  QColor fill;
-  QColor hoverFill;
-  QColor border;
-  QColor ink;
-  bool dashed = false;
-  bool transparent = false;
-};
+using ThemeCore::VariantColors;
 
 /// The fill an un-pressed button shows when no instance colour overrides it: a
 /// borderless button is the flat control surface, everything else its variant's

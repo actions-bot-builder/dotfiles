@@ -81,7 +81,7 @@ CPP_GALLERY = (
 )
 
 # Palette roles that must appear as painted pixels in both the C++ gallery and
-# the QML render. They are read from Theme.qml, not restated here.
+# the QML render. They are read from ThemePalette.qml, not restated here.
 PROBE_ROLES = (
     "window",
     "surface",
@@ -102,7 +102,7 @@ def theme_colors() -> dict[str, str]:
             r'readonly property color (\w+):\s*"(#[0-9a-fA-F]{6,8})"', tokens_source
         )
     }
-    theme_source = (MODULE_DIR / "CommonUi" / "Theme.qml").read_text(encoding="utf-8")
+    theme_source = (MODULE_DIR / "CommonUi" / "ThemePalette.qml").read_text(encoding="utf-8")
     colors = {
         name: value.lower()
         for name, value in re.findall(
@@ -322,7 +322,7 @@ def check_reference(fixture: Fixture, image: QImage) -> int:
 def check_palette() -> int:
     """The QML palette has to be the widget palette.
 
-    Every probe role is read from Theme.qml and required in both the C++ gallery
+    Every probe role is read from ThemePalette.qml and required in both the C++ gallery
     and the components fixture's render.
     """
     failures = 0
@@ -335,7 +335,7 @@ def check_palette() -> int:
     for role in PROBE_ROLES:
         value = roles.get(role)
         if value is None:
-            print(f"FAIL Theme.qml has no colour role '{role}'")
+            print(f"FAIL ThemePalette.qml has no colour role '{role}'")
             failures += 1
             failed = True
             continue

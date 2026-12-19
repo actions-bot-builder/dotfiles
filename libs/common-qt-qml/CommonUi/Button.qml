@@ -20,7 +20,7 @@ T.Button {
     property int segmentPosition: 0
 
     readonly property bool small: compact
-    readonly property int radius: small ? Tokens.buttonRadiusCompact : Tokens.buttonRadius
+    readonly property int radius: small ? Theme.smallRadius : Theme.radius
     readonly property int sidePadding: small ? Tokens.buttonPaddingHorizontalCompact : Tokens.buttonPaddingHorizontal
     readonly property bool hasUrlIcon: control.icon.source.toString().length > 0
     readonly property bool hasIcon: control.icon.name.length > 0 || hasUrlIcon
@@ -35,7 +35,7 @@ T.Button {
 
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
-    font.weight: Font.Normal
+    font.weight: Theme.buttonBold ? Font.Bold : Font.Normal
 
     TextMetrics {
         id: labelMetrics
@@ -46,7 +46,7 @@ T.Button {
 
     // The control height is the theme font's line height plus the stylesheet's
     // 8px + 2px; the dense step is controlHeightPx.
-    implicitHeight: small ? Tokens.buttonHeightCompact : Math.ceil(labelMetrics.height) + 10
+    implicitHeight: small ? Theme.controlHeight : Math.ceil(labelMetrics.height) + 10
     padding: iconOnly ? (small ? Tokens.buttonPaddingHorizontalToolIcon : Theme.smallPadding) : sidePadding
     topPadding: 0
     bottomPadding: 0
@@ -54,78 +54,32 @@ T.Button {
                             contentItem.implicitWidth + leftPadding + rightPadding)
     hoverEnabled: true
 
-    // resolveVariant(): the idle and hover fills, and the ink, per variant.
-    readonly property color restFill: {
-        switch (variant) {
-        case "primary":
-            return Theme.accent
-        case "success":
-            return Theme.success
-        case "warning":
-            return Theme.warning
-        case "danger":
-            return Theme.danger
-        case "muted":
-            return Theme.raised
-        case "accent":
-            return Theme.focused
-        case "flat":
-            return "transparent"
-        default:
-            return Theme.button
-        }
+    readonly property var variantColors: {
+        const name = small && variant === "default" ? "compact" : variant
+        return Theme.buttonVariants[name] || Theme.buttonVariants.default
     }
-
-    readonly property color variantHoverFill: {
-        switch (variant) {
-        case "primary":
-            return Theme.accentHover
-        case "success":
-            return Theme.successHover
-        case "warning":
-            return Theme.warningHover
-        case "danger":
-            return Theme.dangerHover
-        case "muted":
-            return Theme.selectionInactive
-        case "accent":
-            return Theme.selection
-        case "flat":
-            return "transparent"
-        default:
-            return small ? Theme.focused : Theme.selectionHover
-        }
-    }
-
+    readonly property color restFill: variantColors.rest
+    readonly property color variantHoverFill: variantColors.hover
     readonly property color ink: {
-        if (!control.enabled)
+        if (!enabled)
             return Theme.dimText
-        if (control.changesPending)
+        if (changesPending)
             return Theme.danger
-        switch (variant) {
-        case "primary":
-        case "success":
-        case "warning":
-        case "danger":
-            // contrastTextColor() of the pastel fills.
-            return Theme.textOnAccent
-        case "muted":
-            return Theme.muted
-        default:
-            return Theme.text
-        }
+        if (checked)
+            return Theme.contrast(Theme.controlButtonSelected)
+        return down ? Theme.contrast(Theme.pressedShade(restFill)) : variantColors.ink
     }
 
     readonly property color fillColor: {
         if (!control.enabled)
-            return Theme.window
+            return Theme.controlButtonDisabled
         if (control.checked)
-            return control.hovered ? Theme.selectionToggledHover : Theme.selection
+            return control.hovered ? Theme.controlButtonSelectedHover : Theme.controlButtonSelected
         let fill = restFill
         if (control.hovered)
             fill = control.segmentPosition !== 0 ? Theme.selection : variantHoverFill
         if (control.down)
-            fill = Qt.darker(restFill, 1.15)
+            fill = Theme.pressedShade(restFill)
         return fill
     }
 

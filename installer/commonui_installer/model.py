@@ -1521,12 +1521,29 @@ def _plasmoid_fingerprint(source: Path) -> str:
 def _current_plasmoid_fingerprints(
     module: Any, source_roots: Iterable[Path]
 ) -> dict[str, str]:
+    roots = [Path(root) for root in source_roots]
+    sdk_requirements: set[bytes] = set()
+    for root in roots:
+        marker = root / "commonui-sdk.required"
+        if marker.is_symlink():
+            raise ValueError(f"invalid CommonUI SDK marker: {marker}")
+        if marker.is_file():
+            sdk_requirements.add(marker.read_bytes().strip())
+
     fingerprints: dict[str, str] = {}
-    for root in source_roots:
+    for root in roots:
         for package in module.discover_plasmoid_packages(root):
             if package.name in fingerprints or package.has_installer:
                 continue
-            fingerprints[package.name] = _plasmoid_fingerprint(package.source)
+            fingerprint = _plasmoid_fingerprint(package.source)
+            if sdk_requirements:
+                digest = hashlib.sha256(bytes.fromhex(fingerprint))
+                digest.update(b"\0commonui-sdk.required\0")
+                for requirement in sorted(sdk_requirements):
+                    digest.update(len(requirement).to_bytes(8, "big"))
+                    digest.update(requirement)
+                fingerprint = digest.hexdigest()
+            fingerprints[package.name] = fingerprint
     return fingerprints
 
 

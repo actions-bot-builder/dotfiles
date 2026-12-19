@@ -10,6 +10,15 @@ and Shiboken versions installed on the target machine. It installs:
 
 The C++ app releases continue to link CommonQt statically in each app build.
 This package does not replace or update the CommonQt code inside those apps.
+Keep that static linkage: a controlled four-app comparison showed only a
+3,363 KiB aggregate PSS saving with shared CommonQt, alongside 264 KiB more
+private dirty memory and 134 ms slower median readiness for the last window.
+Single-app PSS was higher with shared linkage. The small saving does not
+justify a CommonQt runtime ABI and package dependency. The measurements and
+reproduction steps are in
+[`libs/common-qt/benchmarks/README.md`](../libs/common-qt/benchmarks/README.md).
+This is separate from the shared design-token source and CommonUi QML module,
+which remain in place for theme parity between Widgets and Plasma.
 
 ## Install
 
@@ -53,6 +62,12 @@ Panel {
 The service bridge is installed as `Watchers.Native` in the same tree.
 `qt6-webengine` is an optional dependency for `CommonUi.FilePreviewPane`'s
 `QtQuick.Pdf` support.
+
+The C++ theme roles and QML palette are generated from the same design-token
+contracts. Widgets in downloaded app bundles record their required SDK version
+in `commonui-sdk.required`; the installer checks that SDK before updating the
+widget package. Existing bundles with a private CommonUi copy continue to work
+while they are upgraded.
 
 ## Updating the package source version
 

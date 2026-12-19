@@ -78,8 +78,8 @@ def require_release_target(
         raise ValueError(f"unknown app {identifier!r}") from error
     if not component.get("release"):
         raise ValueError(f"{identifier} has no published release")
-    if cpu not in manifest["cpu_targets"] or cpu == "native":
-        targets = ", ".join(name for name in manifest["cpu_targets"] if name != "native")
+    if cpu not in manifest["cpu_targets"]:
+        targets = ", ".join(manifest["cpu_targets"])
         raise ValueError(f"unknown release CPU {cpu!r}; choose from {targets}")
     return component
 
@@ -486,7 +486,7 @@ def _install_runtime_tree(
             target = staging / relative
             install_bytes(contents, target, base_dir=staging)
 
-        if allow_managed_common_ui_link:
+        if allow_managed_common_ui_link and not (staging / "commonui-sdk.required").is_file():
             relative_names = [relative for relative, _contents in entries]
             module_relative = Path("libs/common-qt-qml/CommonUi")
             if module_relative / "qmldir" not in relative_names:
@@ -652,14 +652,33 @@ def _include_installer_common_ui(
     module_relative = Path("libs/common-qt-qml/CommonUi")
     module_manifest = module_relative / "qmldir"
     by_path = {Path(relative): contents for relative, contents in entries}
+    marker = Path("commonui-sdk.required")
+    if marker in by_path:
+        if any(path.is_relative_to(module_relative) for path in by_path):
+            raise ValueError("SDK-based bundle cannot contain a private CommonUi module")
+        try:
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT_ROOT / "check_commonui_sdk.py"),
+                 by_path[marker].decode("ascii").strip()],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ValueError("CommonUI SDK probe timed out") from error
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or "CommonUI SDK probe failed")
+        return entries
     if module_manifest in by_path:
         return entries
 
     module_root = APPS_ROOT / module_relative
+    if not module_root.exists() and (APPS_ROOT / "commonui-sdk.required").is_file():
+        module_root = Path("/usr/lib/qt6/qml/CommonUi")
     if module_root.is_symlink() or not module_root.is_dir():
         raise ValueError("installer payload is missing the CommonUi QML module")
     for path in sorted(module_root.rglob("*")):
         relative_inside = path.relative_to(module_root)
+        if relative_inside.parts[0] in {"Helpers", "ThemeBridge"}:
+            continue
         if "tests" in relative_inside.parts or "__pycache__" in relative_inside.parts:
             continue
         if path.is_symlink():

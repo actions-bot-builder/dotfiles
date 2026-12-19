@@ -5,9 +5,10 @@ This is a local Plasma 6 fork of [Zren's original Event Calendar](https://github
 Install the checkout package with `make install-plasmoids` from the repository
 root. The package uses its own ID, `org.kde.plasma.eventcalendarfork`, so it can
 coexist with another Event Calendar installation. The package imports its
-controls and design tokens from the shared `CommonUi` module, which is linked
-at `plasmoids/common-ui` by `make install-plasmoids` and bundled with app
-releases.
+controls and design tokens from the shared `CommonUi` module. A checkout
+resolves the module through the `plasmoids/common-ui` link. Downloaded app
+releases use the `commonui-sdk` package installed by the CommonUI installer.
+Older release bundles may include their own module while they are upgraded.
 
 Runtime requirements are Plasma 6, Python 3, and a Secret Service or KWallet
 implementation for Google credentials. iCalendar import additionally needs

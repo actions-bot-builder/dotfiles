@@ -1680,6 +1680,38 @@ class SystemdDropinTests(unittest.TestCase):
 
 
 class PlasmoidSetupTests(unittest.TestCase):
+    def test_setup_fingerprint_tracks_the_required_commonui_sdk_version(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / "plasmoids" / "org.example.widget"
+            package.mkdir(parents=True)
+            (package / "metadata.json").write_text(
+                json.dumps({"KPlugin": {"Id": "org.example.widget"}}),
+                encoding="utf-8",
+            )
+            marker = root / "commonui-sdk.required"
+            marker.write_text("0.0.4\n", encoding="ascii")
+
+            class PackageModule:
+                @staticmethod
+                def discover_plasmoid_packages(_root: Path) -> list[SimpleNamespace]:
+                    return [SimpleNamespace(
+                        name="org.example.widget",
+                        has_installer=False,
+                        source=package,
+                    )]
+
+            before = model._current_plasmoid_fingerprints(PackageModule, [root])
+            marker.write_text("0.0.5\n", encoding="ascii")
+            after = model._current_plasmoid_fingerprints(PackageModule, [root])
+            self.assertNotEqual(before, after)
+
+            marker.unlink()
+            legacy = model._current_plasmoid_fingerprints(PackageModule, [root])
+            self.assertEqual(
+                legacy["org.example.widget"], model._plasmoid_fingerprint(package)
+            )
+
     def test_setup_plasmoids_detects_source_changes_behind_an_unchanged_link(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

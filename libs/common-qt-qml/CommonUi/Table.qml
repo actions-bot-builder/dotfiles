@@ -832,12 +832,12 @@ Item {
 
             width: view.width - (vbar.visible ? vbar.width : 0)
             height: table.rowHeight
-            color: rowIndex % 2 ? Tokens.tableRowAlternateBg : Theme.surface
+            color: rowIndex % 2 ? Theme.tableRowAlternateBg : Theme.controlTableRowEven
 
             Rectangle {
                 objectName: "tableRowHoverBand"
                 anchors.fill: parent
-                color: Theme.rowHover
+                color: Theme.controlTableRowHover
                 visible: table.hoverRowHighlight && hover.hovered
             }
 
@@ -847,7 +847,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 2
                 radius: Theme.xsRadius
-                color: Theme.selection
+                color: Theme.controlTableRowSelected
                 visible: row.rowIndex === table.currentIndex
             }
 

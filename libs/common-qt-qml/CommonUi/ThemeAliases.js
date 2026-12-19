@@ -8,6 +8,7 @@ var aliases = {
     "@button-hover-bg": "@selection-hover",
     "@button-hover-border": "@border-hover",
     "@button-text": "@text",
+    "@error-text": "@danger-hover",
     "@input-bg": "@surface",
     "@input-border": "@border",
     "@input-focus-border": "@accent",

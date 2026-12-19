@@ -149,8 +149,8 @@ func TestWidgetDataPublishesServerMapAndOnlinePlayerCount(t *testing.T) {
 	p.state.servers = map[string]Server{
 		"regular-z": {Name: "Zulu Regular", MapName: "Dead Center (Hotel)", PlayerCount: 7},
 		"regular-a": {Name: "Alpha Regular", MapName: "Dark Carnival (Barns)", PlayerCount: 4},
-		"custom-b":  {Name: "Custom B", MapName: "uf10_map", PlayerCount: 12, Highlight: true},
-		"custom-a":  {Name: "Custom A", MapName: "uf2_map", PlayerCount: 9, Highlight: true},
+		"custom-b":  {Name: "Custom B", MapName: "uf10_map", PlayerCount: 12, IP: "192.0.2.12", Port: 27015, Highlight: true},
+		"custom-a":  {Name: "Custom A", MapName: "uf2_map", PlayerCount: 9, IP: "192.0.2.11", Port: 27016, Highlight: true},
 	}
 	p.mu.Unlock()
 
@@ -162,10 +162,12 @@ func TestWidgetDataPublishesServerMapAndOnlinePlayerCount(t *testing.T) {
 	if len(entries) != 4 {
 		t.Fatalf("got %d server entries, want 4", len(entries))
 	}
-	if entries[0]["map"] != "uf2_map" || entries[0]["players"] != 9 || entries[0]["name"] != "Custom A" || entries[0]["highlight"] != true {
+	if entries[0]["map"] != "uf2_map" || entries[0]["players"] != 9 || entries[0]["name"] != "Custom A" || entries[0]["highlight"] != true ||
+		entries[0]["ip"] != "192.0.2.11" || entries[0]["port"] != 27016 {
 		t.Errorf("unexpected first server entry: %#v", entries[0])
 	}
-	if entries[1]["map"] != "uf10_map" || entries[1]["players"] != 12 || entries[1]["name"] != "Custom B" || entries[1]["highlight"] != true {
+	if entries[1]["map"] != "uf10_map" || entries[1]["players"] != 12 || entries[1]["name"] != "Custom B" || entries[1]["highlight"] != true ||
+		entries[1]["ip"] != "192.0.2.12" || entries[1]["port"] != 27015 {
 		t.Errorf("unexpected second server entry: %#v", entries[1])
 	}
 	if entries[2]["name"] != "Alpha Regular" || entries[2]["highlight"] != false {
@@ -242,5 +244,9 @@ func TestL4D2PluginExposesMappedAndCustomMapsFromScraper(t *testing.T) {
 	if entries[0]["map"] != "uf1_rooftops" || entries[0]["highlight"] != true ||
 		entries[1]["map"] != "Dead Center (Hotel)" || entries[1]["highlight"] != false {
 		t.Fatalf("unexpected widget maps: %#v", entries)
+	}
+	if entries[0]["ip"] != "192.0.2.11" || entries[0]["port"] != 27015 ||
+		entries[1]["ip"] != "192.0.2.10" || entries[1]["port"] != 27015 {
+		t.Fatalf("unexpected widget server addresses: %#v", entries)
 	}
 }

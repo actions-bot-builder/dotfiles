@@ -205,7 +205,7 @@ add_library(commonui_theme_bridge MODULE
     NativeTheme.cpp
     NativeTheme.h
 )
-target_link_libraries(commonui_theme_bridge PRIVATE Qt6::Core Qt6::Gui Qt6::Qml)
+target_link_libraries(commonui_theme_bridge PRIVATE commonui-theme-core Qt6::Qml)
 target_compile_features(commonui_theme_bridge PRIVATE cxx_std_20)
 target_compile_options(commonui_theme_bridge PRIVATE -Wall -Wextra -Wpedantic)
 set(THEME_BRIDGE_DIR "${CMAKE_BINARY_DIR}/CommonUi/ThemeBridge")
@@ -266,7 +266,7 @@ if(BUILD_TESTING)
     )
     target_include_directories(commonui_native_theme_test PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(commonui_native_theme_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+    target_link_libraries(commonui_native_theme_test PRIVATE commonui-theme-core Qt6::Test)
     target_compile_features(commonui_native_theme_test PRIVATE cxx_std_20)
     target_compile_options(commonui_native_theme_test PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME commonui_native_theme_test COMMAND commonui_native_theme_test)

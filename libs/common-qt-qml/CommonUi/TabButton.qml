@@ -29,12 +29,12 @@ QQC.TabButton {
     readonly property bool pane: variant === "pane"
     readonly property color fillColor: {
         if (pane)
-            return checked ? Theme.window : (hovered ? Theme.selection : Theme.surface)
+            return checked ? Theme.controlTabsPaneSelectedBg : (hovered ? Theme.controlTabsPaneHoverBg : Theme.controlTabsPaneIdleBg)
         return checked ? Theme.focused : (hovered ? Theme.elevated : "transparent")
     }
     readonly property color inkColor: {
         if (pane)
-            return checked ? Theme.accent : (hovered ? Theme.text
+            return checked ? Theme.controlTabsPaneSelectedInk : (hovered ? Theme.text
                                                       : mix(Theme.muted, Theme.dimText, 0.35))
         return checked ? Theme.text : mix(Theme.muted, Theme.dimText, 0.35)
     }

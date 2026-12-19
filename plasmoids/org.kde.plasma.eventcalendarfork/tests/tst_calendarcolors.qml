@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 
 import "../contents/ui/code/CalendarColors.js" as CalendarColors
-import "../../common-ui" as WidgetTheme
+import CommonUi 1.0 as WidgetTheme
 
 TestCase {
 	name: "CalendarColors"

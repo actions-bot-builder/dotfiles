@@ -48,10 +48,10 @@ T.TextField {
     }
 
     implicitWidth: 160
-    implicitHeight: compact ? Tokens.geometryControlHeightPx : Math.ceil(labelMetrics.height) + 10
+    implicitHeight: compact ? Theme.controlHeight : Math.ceil(labelMetrics.height) + 10
     readonly property int baseHorizontalPadding: compact ? Tokens.inputPaddingHorizontalCompact
                                                          : Tokens.inputPaddingHorizontal
-    readonly property int actionButtonSize: compact ? Tokens.buttonHeightCompact - Tokens.space4
+    readonly property int actionButtonSize: compact ? Theme.controlHeight - Tokens.space4
                                                     : Tokens.buttonIconSize + Tokens.space4
 
     leftPadding: baseHorizontalPadding + (leadingAction.visible ? leadingAction.width + Tokens.space4 : 0)
@@ -73,24 +73,22 @@ T.TextField {
 
     readonly property color fillColor: {
         if (!control.enabled)
-            return Theme.elevated
+            return Theme.controlInputDisabled
         if (control.invalid)
             return mix(Theme.window, Theme.danger, Tokens.inputErrorTintAmount)
         if (control.activeFocus)
-            return Theme.inputSurface
+            return Theme.controlInputFocus
         if (control.hovered)
-            return Theme.inputHover
-        return Theme.inputIdle
+            return Theme.controlInputHover
+        return Theme.controlInputRest
     }
 
     readonly property color underlineColor: {
         if (!control.enabled)
             return "transparent"
-        if (control.invalid && control.activeFocus)
-            return Theme.dangerHover
-        if (control.activeFocus)
-            return Theme.accent
-        return control.invalid ? Theme.dangerHover : Theme.border
+        if (control.invalid)
+            return Theme.controlInputUnderlineError
+        return control.activeFocus ? Theme.controlInputUnderlineFocus : Theme.controlInputUnderlineRest
     }
 
     /// The fill's corner radius; the underline clips to its own 2.5px radius

@@ -137,6 +137,7 @@ SUPERBUILD_CONFIGURE_STAMP := $(SUPERBUILD_DIR)/.dotfiles-configure-flags
 superbuild_effective_configure_flags = $(strip $(SUPERBUILD_CONFIGURE_FLAGS) \
 	$(if $(filter -DBUILD_TESTING=% -DCOMMON_QT_BUILD_TESTS=%,$(1)),,$(SUPERBUILD_TESTS_FLAG)) \
 	$(1) \
+	$(if $(findstring -DCOMMON_QT_EXPERIMENTAL_SHARED=,$(SUPERBUILD_CONFIGURE_FLAGS) $(1)),,-DCOMMON_QT_EXPERIMENTAL_SHARED=OFF) \
 	$(if $(findstring -DCOMMON_QT_BUILD_PYTHON_BINDINGS=,$(SUPERBUILD_CONFIGURE_FLAGS) $(1)),,-DCOMMON_QT_BUILD_PYTHON_BINDINGS=OFF))
 
 superbuild_configure_key = $(strip \

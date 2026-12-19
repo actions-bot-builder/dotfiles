@@ -3,6 +3,9 @@
 // Pure helpers for the MyToolbox plasmoid. They deliberately avoid Plasma and
 // Qt globals so tests/tst_mytoolboxutils.qml can exercise them directly.
 
+// Only populated servers are listed; quieter ones would bury the active games.
+const L4D2_MIN_PLAYERS = 10;
+
 function relativeTimestamp(timestampMs, nowMs) {
     if (!timestampMs || !isFinite(Number(timestampMs)))
         return "";
@@ -122,19 +125,48 @@ function normalizeL4D2Servers(servers) {
                 name: separator >= 0 ? server.slice(0, separator) : server,
                 map: separator >= 0 ? server.slice(separator + 3) : "",
                 players: 0,
+                ip: "",
+                port: 0,
                 highlight: true
             };
         }
         if (!server || typeof server !== "object" || Array.isArray(server))
             throw new Error("Invalid L4D2 server entry");
         const players = Number(server.players);
+        const rawPort = Number(server.port);
+        const port = isFinite(rawPort) && rawPort > 0 && rawPort <= 65535
+            && Math.floor(rawPort) === rawPort ? rawPort : 0;
         return {
             name: String(server.name || ""),
             map: String(server.map || ""),
             players: isFinite(players) && players >= 0 ? Math.floor(players) : 0,
+            ip: String(server.ip || "").trim(),
+            port: port,
             highlight: server.highlight !== false
         };
     });
+}
+
+function visibleL4D2Servers(servers) {
+    if (!Array.isArray(servers))
+        return [];
+    return servers.filter(function(server) {
+        const players = Number(server && server.players);
+        return isFinite(players) && players >= L4D2_MIN_PLAYERS;
+    });
+}
+
+// Steam can join a game directly, but launching L4D2 with +connect works even
+// when the client associates the connect protocol with another Source game.
+function l4d2ConnectUrl(server) {
+    if (!server)
+        return "";
+    const ip = String(server.ip || "").trim();
+    const port = Number(server.port);
+    if (!ip || !isFinite(port) || port <= 0 || port > 65535 || Math.floor(port) !== port)
+        return "";
+    const host = ip.indexOf(":") >= 0 && ip.charAt(0) !== "[" ? "[" + ip + "]" : ip;
+    return "steam://rungameid/550//+connect%20" + host + ":" + port;
 }
 
 // The collapsed Twitch row spaces its avatars by a small gap and lets them

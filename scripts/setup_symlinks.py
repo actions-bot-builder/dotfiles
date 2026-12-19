@@ -332,7 +332,7 @@ def build_link_specs(
     config_home = Path(config_home)
     specs: dict[Path, LinkSpec] = {}
 
-    if "plasmoids" in kinds:
+    if "plasmoids" in kinds and not (apps_root / "commonui-sdk.required").exists():
         module_dir = apps_root / "libs" / "common-qt-qml" / "CommonUi"
         if not module_dir.is_dir() and common_ui_module is not None:
             module_dir = Path(common_ui_module)
@@ -987,6 +987,24 @@ def setup_symlinks_for_roots(
     packages: list[PlasmoidPackage] = []
     package_names: set[str] = set()
     if "plasmoids" in selected:
+        # Verify SDK-based packages before touching any existing links.
+        requirements = set()
+        for root in roots:
+            marker = root / "commonui-sdk.required"
+            if marker.is_symlink():
+                raise SetupSymlinkError(f"invalid SDK marker: {marker}")
+            if marker.is_file():
+                requirements.add(marker.read_text(encoding="ascii").strip())
+        for version in sorted(requirements):
+            try:
+                probe = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name("check_commonui_sdk.py")), version],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+            except subprocess.TimeoutExpired as error:
+                raise SetupSymlinkError("CommonUI SDK probe timed out") from error
+            if probe.returncode:
+                raise SetupSymlinkError(probe.stderr.strip() or "CommonUI SDK probe failed")
         # Roots are ordered by preference: installed release bundles come
         # before the checkout, so the first package with an ID wins.
         for apps_root in roots:

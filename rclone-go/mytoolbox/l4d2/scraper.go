@@ -28,6 +28,9 @@ var (
 	offlineServerRE = regexp.MustCompile(`(?is)<div id=['"]servername_nrs['"]>\s*.*?\s*</div>`)
 	mapNameRE       = regexp.MustCompile(`(?is)<div class=['"]details_info_ceil['"]>\s*Map:\s*</div>\s*<div class=['"]details_info_ceil['"]>\s*(.*?)\s*</div>`)
 	playerCountRE   = regexp.MustCompile(`(?is)<div class=['"]details_info_ceil['"]>\s*Players?:\s*</div>\s*<div class=['"]details_info_ceil['"]>\s*(\d+)(?:\s*/\s*\d+)?\s*</div>`)
+	gameLinkRE      = regexp.MustCompile(`(?is)href=['"]steam://connect/([^'"]+)['"]`)
+	addressRE       = regexp.MustCompile(`(?is)<div class=['"]details_info_ceil['"]>\s*Address:\s*</div>\s*<div class=['"]details_info_ceil['"]>\s*(.*?)\s*</div>`)
+	portRE          = regexp.MustCompile(`(?is)<div class=['"]details_info_ceil['"]>\s*Connection Port:\s*</div>\s*<div class=['"]details_info_ceil['"]>\s*(\d+)\s*</div>`)
 	htmlTagRE       = regexp.MustCompile(`(?s)<[^>]+>`)
 )
 
@@ -47,16 +50,24 @@ type Server struct {
 	Name        string
 	MapName     string
 	PlayerCount int
+	IP          string
+	Port        int
 	URL         string
 	IsMatch     bool
 	Highlight   bool
 }
 
 func newServer(name, rawMapName string, playerCount int, serverURL string) Server {
+	return newServerWithAddress(name, rawMapName, playerCount, serverURL, "", 0)
+}
+
+func newServerWithAddress(name, rawMapName string, playerCount int, serverURL, ip string, port int) Server {
 	return Server{
 		Name:        name,
 		MapName:     MapDisplayName(rawMapName),
 		PlayerCount: playerCount,
+		IP:          ip,
+		Port:        port,
 		URL:         serverURL,
 		IsMatch:     IsCustomMap(rawMapName),
 		Highlight:   !IsMappedMap(rawMapName),
@@ -92,7 +103,7 @@ func NewScraper() *Scraper {
 		urls: []string{
 			"https://core-ss.org/mon/1",
 			"https://core-ss.org/mon/3",
-			"https://core-ss.org/mon/7",
+			"https://core-ss.org/mon/5",
 			"https://core-ss.org/mon/6",
 			extremeStatusURL,
 		},
@@ -283,7 +294,8 @@ func (s *Scraper) scrapeURL(ctx context.Context, targetURL string) (servers []Se
 		httputil.Header("User-Agent", "Mozilla/5.0"),
 	}
 	if targetURL == extremeStatusURL {
-		headers = append(headers,
+		headers = append(
+			headers,
 			httputil.Header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"),
 			httputil.Header("DNT", "1"),
 			httputil.Header("Sec-Fetch-Dest", "empty"),
@@ -317,7 +329,56 @@ func (s *Scraper) scrapeURL(ctx context.Context, targetURL string) (servers []Se
 		// as a failure instead of silently reporting an empty server list.
 		return nil, offlineServerRE.MatchString(bodyStr)
 	}
-	return []Server{newServer(name, mapName, playerCount, targetURL)}, true
+	ip, port := parseServerAddress(bodyStr)
+	return []Server{newServerWithAddress(name, mapName, playerCount, targetURL, ip, port)}, true
+}
+
+// parseServerAddress extracts the joinable IP and port from a monitor page.
+// The game link is authoritative; the address/port rows are a fallback for
+// pages that omit the link.
+func parseServerAddress(body string) (string, int) {
+	if match := gameLinkRE.FindStringSubmatch(body); len(match) >= 2 {
+		if ip, port, ok := splitHostPort(match[1]); ok {
+			return ip, port
+		}
+	}
+	addressMatch := addressRE.FindStringSubmatch(body)
+	portMatch := portRE.FindStringSubmatch(body)
+	if len(addressMatch) < 2 || len(portMatch) < 2 {
+		return "", 0
+	}
+	address := stripHTMLTags(addressMatch[1])
+	if ip, port, ok := splitHostPort(address); ok {
+		return ip, port
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(portMatch[1]))
+	if err != nil || !validPort(port) {
+		return "", 0
+	}
+	if ip := strings.TrimSpace(address); ip != "" {
+		return ip, port
+	}
+	return "", 0
+}
+
+func splitHostPort(value string) (string, int, bool) {
+	host, portText, err := net.SplitHostPort(strings.TrimSpace(html.UnescapeString(value)))
+	if err != nil {
+		return "", 0, false
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || !validPort(port) {
+		return "", 0, false
+	}
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return "", 0, false
+	}
+	return host, port, true
+}
+
+func validPort(port int) bool {
+	return port > 0 && port <= 65535
 }
 
 func parseServerFields(body string) (string, string, int, bool) {
@@ -359,11 +420,13 @@ func parseExtremeStatus(body []byte) ([]Server, bool) {
 			continue
 		}
 		address := net.JoinHostPort(ip, strconv.Itoa(entry.Port))
-		servers = append(servers, newServer(
+		servers = append(servers, newServerWithAddress(
 			name,
 			mapName,
 			entry.OnlinePlayers,
 			fmt.Sprintf("steam://connect/%s", address),
+			ip,
+			entry.Port,
 		))
 	}
 	return servers, true

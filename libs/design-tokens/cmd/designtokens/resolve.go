@@ -619,7 +619,7 @@ func cloneValue(v any) any {
 	}
 }
 
-func sortedMapKeys(m map[string]any) []string {
+func sortedMapKeys[T any](m map[string]T) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)

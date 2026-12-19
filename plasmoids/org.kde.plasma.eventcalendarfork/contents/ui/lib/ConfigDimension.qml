@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import "../../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 GridLayout {
 	id: configDimension

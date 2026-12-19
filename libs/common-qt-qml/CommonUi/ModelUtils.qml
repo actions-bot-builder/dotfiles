@@ -1,7 +1,7 @@
 pragma Singleton
 
 import QtQuick
-import Watchers.Native 1.0 as Native
+import "Services.js" as Services
 import "TextCase.js" as TextCase
 
 // QML-side counterparts for the value and selection helpers in ModelUtils.
@@ -14,7 +14,7 @@ QtObject {
 
     function searchTokens(query) {
         try {
-            const native = Native.NativeTextUtils
+            const native = Services.textUtils()
             if (native && typeof native.searchTokens === "function")
                 return native.searchTokens(String(query === undefined || query === null ? "" : query))
         } catch (error) {

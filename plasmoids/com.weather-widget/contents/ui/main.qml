@@ -23,7 +23,7 @@ import QtQuick.Controls
 import org.kde.plasma.components 3.0 as PlasmaComponents
 import org.kde.plasma.plasma5support as Plasma5Support
 import org.kde.kirigami as Kirigami
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 import "providers"
 import "../code/data-loader.js" as DataLoader
 import "../code/config-utils.js" as ConfigUtils

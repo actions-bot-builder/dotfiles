@@ -150,21 +150,15 @@ test-eventcalendar:
 test-eventcalendar-qml:
 	@$(APP_MAKE) -C libs/common-qt-qml build-native NATIVE_BUILD_DIR="$(EVENTCALENDAR_NATIVE_BUILD_DIR)" NATIVE_BUILD_TESTING=OFF
 	@set -eu; \
-	link=plasmoids/common-ui; created=0; \
-	if [ ! -e "$$link" ]; then ln -s ../libs/common-qt-qml/CommonUi "$$link"; created=1; fi; \
-	trap 'if [ "$$created" = 1 ]; then unlink "$$link"; fi' EXIT; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -import "$(EVENTCALENDAR_NATIVE_BUILD_DIR)" -input plasmoids/org.kde.plasma.eventcalendarfork/tests -o -,txt
 
 # These helper suites moved with their packages from the private checkout.
-# Their relative CommonUI imports resolve through the central package-root link.
+# Resolve the same URI from the checkout for local tests.
 test-plasmoids:
 	@set -eu; \
-	link=plasmoids/common-ui; created=0; \
-	if [ ! -e "$$link" ]; then ln -s ../libs/common-qt-qml/CommonUi "$$link"; created=1; fi; \
-	trap 'if [ "$$created" = 1 ]; then unlink "$$link"; fi' EXIT; \
-	QT_QPA_PLATFORM=offscreen qmltestrunner -input plasmoids/com.user.bottleneck-widget/tests -o -,txt; \
-	QT_QPA_PLATFORM=offscreen qmltestrunner -input plasmoids/org.commonui.diskusage/tests -o -,txt; \
-	QT_QPA_PLATFORM=offscreen qmltestrunner -input plasmoids/com.user.mytoolbox-widget/tests -o -,txt
+	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.bottleneck-widget/tests -o -,txt; \
+	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.diskusage/tests -o -,txt; \
+	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.mytoolbox-widget/tests -o -,txt
 
 generate-repo-map:
 	@$(PYTHON) scripts/gen-repo-map.py

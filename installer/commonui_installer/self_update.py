@@ -26,6 +26,13 @@ SDK_QML_ROOT = Path("/usr/lib/qt6/qml")
 SDK_QML_FILES = (
     "CommonUi/qmldir",
     "CommonUi/Theme.qml",
+    "CommonUi/ThemePalette.qml",
+    "CommonUi/ThemeAliases.js",
+    "CommonUi/Tokens.qml",
+    "CommonUi/Services.js",
+    "CommonUi/HelperAccess.qml",
+    "CommonUi/TextAccess.qml",
+    "CommonUi/icons/memory.svg",
     "CommonUi/ThemeBridge/qmldir",
     "CommonUi/ThemeBridge/libcommonui_theme_bridge.so",
     "CommonUi/Helpers/qmldir",

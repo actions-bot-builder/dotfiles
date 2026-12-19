@@ -6,7 +6,7 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import Watchers.Native 1.0 as Native
 
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 import "BottleneckUtils.js" as ChurnUtils
 
 PlasmoidItem {

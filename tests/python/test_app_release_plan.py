@@ -1122,7 +1122,7 @@ def test_plasmoid_bundle_rejects_unsafe_paths():
         app_build.validate_manifest(manifest(app))
 
 
-def test_plasmoid_bundle_archives_widgets_and_common_ui(tmp_path, monkeypatch):
+def test_plasmoid_bundle_archives_widgets_and_sdk_requirement(tmp_path, monkeypatch):
     apps = tmp_path / "apps"
     package = apps / "demo" / "plasmoids" / "com.example.widget"
     (package / "contents" / "ui").mkdir(parents=True)
@@ -1134,6 +1134,8 @@ def test_plasmoid_bundle_archives_widgets_and_common_ui(tmp_path, monkeypatch):
     common_ui.mkdir(parents=True)
     (common_ui / "qmldir").write_text("module CommonUi\n", encoding="utf-8")
     (apps / "demo" / "plasmoids" / "common-ui").symlink_to(common_ui)
+    (apps / "commonui-sdk").mkdir()
+    (apps / "commonui-sdk/VERSION").write_text("0.0.5\n")
     monkeypatch.setattr(app_build, "APPS_ROOT", apps)
 
     app = component("demo", release=True, install="binary")
@@ -1151,7 +1153,8 @@ def test_plasmoid_bundle_archives_widgets_and_common_ui(tmp_path, monkeypatch):
     names = {path.as_posix() for path in entries}
     assert "demo/plasmoids/com.example.widget/metadata.json" in names
     assert "demo/plasmoids/com.example.widget/contents/ui/main.qml" in names
-    assert "libs/common-qt-qml/CommonUi/qmldir" in names
+    assert "libs/common-qt-qml/CommonUi/qmldir" not in names
+    assert "commonui-sdk.required" in names
     assert not any("common-ui" in name for name in names)
 
 

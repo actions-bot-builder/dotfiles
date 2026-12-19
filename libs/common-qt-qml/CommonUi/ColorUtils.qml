@@ -1,7 +1,7 @@
 pragma Singleton
 
 import QtQuick
-import CommonUi.Helpers 1.0 as Helpers
+import "Services.js" as Services
 
 // Color math is shared with the Qt Widgets API. Only the small QML swatch
 // component stays here because it belongs to Qt Quick's scene graph.
@@ -9,18 +9,18 @@ QtObject {
     id: root
 
     function parseHexColor(text) {
-        const color = Helpers.Utilities.parseHexColor(text)
+        const color = Services.utilities().parseHexColor(text)
         return color === undefined ? null : color
     }
-    function toHexString(color) { return Helpers.Utilities.toHexString(color) }
+    function toHexString(color) { return Services.utilities().toHexString(color) }
     function accessibleTextColor(background) {
-        return Helpers.Utilities.accessibleTextColor(background)
+        return Services.utilities().accessibleTextColor(background)
     }
     function contrastTextColor(background, primary, onAccent) {
-        return Helpers.Utilities.contrastTextColor(background, primary, onAccent)
+        return Services.utilities().contrastTextColor(background, primary, onAccent)
     }
-    function lighten(color, amount) { return Helpers.Utilities.lighten(color, amount) }
-    function darken(color, amount) { return Helpers.Utilities.darken(color, amount) }
+    function lighten(color, amount) { return Services.utilities().lighten(color, amount) }
+    function darken(color, amount) { return Services.utilities().darken(color, amount) }
 
     function createColorSquare(parent, color, size, radius) {
         if (!parent || color === null || color === undefined)

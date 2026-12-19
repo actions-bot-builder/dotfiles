@@ -222,7 +222,13 @@ common_qt_archive(common-qt-debouncer)
 target_link_libraries(common-qt-debouncer PUBLIC Qt6::Core)
 set_target_properties(common-qt-debouncer PROPERTIES EXPORT_NAME Debouncer)
 
-add_library(common-qt-core STATIC
+# Only benchmark builds opt in. Independent release binaries remain standalone.
+option(COMMON_QT_EXPERIMENTAL_SHARED "Build versioned Core and UI DSOs for local measurement" OFF)
+set(common_qt_linkage STATIC)
+if(COMMON_QT_EXPERIMENTAL_SHARED)
+    set(common_qt_linkage SHARED)
+endif()
+add_library(common-qt-core ${common_qt_linkage}
     ${COMMON_QT_LIB_CORE_SOURCES}
     ${COMMON_QT_LIB_CORE_HEADERS}
 )
@@ -259,6 +265,11 @@ list(FILTER COMMON_QT_LIB_UI_HEADERS EXCLUDE REGEX "/theme\\.h$")
 # plugin loads with an undefined vtable and QStyleFactory::create() fails.
 list(FILTER COMMON_QT_LIB_UI_HEADERS EXCLUDE REGEX "/row_selection_delegate\\.h$")
 
+add_library(commonui-theme-core INTERFACE)
+target_include_directories(commonui-theme-core INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/style")
+target_link_libraries(commonui-theme-core INTERFACE Qt6::Core Qt6::Gui)
+
 add_library(commonui-style-objects OBJECT
     ${COMMONUI_STYLE_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/include/common-qt/proxy_style.h
@@ -271,6 +282,7 @@ set_target_properties(commonui-style-objects PROPERTIES
 target_include_directories(commonui-style-objects PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
+target_link_libraries(commonui-style-objects PRIVATE commonui-theme-core)
 target_link_libraries(commonui-style-objects PUBLIC
     Qt6::Core
     Qt6::Gui
@@ -318,7 +330,7 @@ common_qt_archive(common-qt-inline-completer)
 target_link_libraries(common-qt-inline-completer PUBLIC Qt6::Widgets)
 set_target_properties(common-qt-inline-completer PROPERTIES EXPORT_NAME InlineCompleter)
 
-add_library(common-qt-ui STATIC
+add_library(common-qt-ui ${common_qt_linkage}
     ${COMMON_QT_LIB_UI_SOURCES}
     ${COMMON_QT_LIB_UI_HEADERS}
     ${COMMON_QT_CORE_UI_SUPPORT_SOURCES}
@@ -345,6 +357,12 @@ if(COMMONUI_HAVE_WAYLAND_WINDOW_TILING)
     target_link_libraries(common-qt-ui PRIVATE Qt6::WaylandClient)
 endif()
 set_target_properties(common-qt-ui PROPERTIES EXPORT_NAME UI)
+if(COMMON_QT_EXPERIMENTAL_SHARED)
+    # Pin the complete source version. A patch release can change C++ ABI.
+    set_target_properties(common-qt-core common-qt-ui PROPERTIES
+        VERSION "${PROJECT_VERSION}" SOVERSION "${PROJECT_VERSION}"
+        INSTALL_RPATH "$ORIGIN" BUILD_RPATH_USE_ORIGIN ON)
+endif()
 
 if(COMMON_QT_BUILD_MEDIA)
     list(FILTER COMMON_QT_LIB_MEDIA_SOURCES EXCLUDE REGEX "/audio_metadata_io\\.cpp$")
@@ -516,6 +534,7 @@ if(COMMON_QT_INSTALL_DEVELOPMENT)
             common-qt-ui
             common-qt-code
             EXPORT CommonQtTargets
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
             ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
     if(COMMON_QT_BUILD_MEDIA)
         install(TARGETS common-qt-media common-qt-preview-audio

@@ -1,4 +1,5 @@
 #include "common-qt/color_utils.h"
+#include "style/theme_core.h"
 
 #include <common-qt/widgets.h>
 
@@ -134,23 +135,7 @@ QColor accessibleTextColor(const QColor &background) {
 
 QColor contrastTextColor(const QColor &background, const QColor &primary,
                          const QColor &onAccent) {
-  const auto toLinear = [](int value) -> double {
-    const double channel = value / 255.0;
-    return (channel <= 0.04045) ? (channel / 12.92)
-                                : std::pow((channel + 0.055) / 1.055, 2.4);
-  };
-  const auto luminance = [&toLinear](const QColor &color) {
-    return 0.2126 * toLinear(color.red()) + 0.7152 * toLinear(color.green()) +
-           0.0722 * toLinear(color.blue());
-  };
-  const double backgroundLuminance = luminance(background);
-  const auto contrast = [backgroundLuminance, &luminance](const QColor &text) {
-    const double textLuminance = luminance(text);
-    const double high = std::max(backgroundLuminance, textLuminance);
-    const double low = std::min(backgroundLuminance, textLuminance);
-    return (high + 0.05) / (low + 0.05);
-  };
-  return contrast(onAccent) >= contrast(primary) ? onAccent : primary;
+  return ThemeCore::contrast(background, primary, onAccent);
 }
 
 QColor lighten(const QColor &color, qreal amount) {

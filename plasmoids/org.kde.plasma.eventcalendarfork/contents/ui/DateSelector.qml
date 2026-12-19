@@ -5,7 +5,7 @@ import Qt5Compat.GraphicalEffects as QtGraphicalEffects // TODO Deprecated in Qt
 
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 // Based on:
 // https://github.com/KDE/plasma-framework/blob/master/src/declarativeimports/plasmacomponents3/ComboBox.qml

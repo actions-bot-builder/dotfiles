@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import "../../common-ui" as Shared
+import CommonUi 1.0 as Shared
 
 TestCase {
     name: "SharedCommonUi"
@@ -14,7 +14,7 @@ TestCase {
         var controls = ["Button", "CheckBox", "ComboBox", "ScrollBar",
                         "TextArea", "TextField", "ToolTip"]
         for (var i = 0; i < controls.length; i++) {
-            var component = Qt.createComponent("../../common-ui/" + controls[i] + ".qml")
+            var component = Qt.createComponent("CommonUi", controls[i])
             compare(component.status, Component.Ready,
                     controls[i] + ": " + component.errorString())
         }

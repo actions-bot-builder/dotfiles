@@ -23,7 +23,7 @@ import Qt5Compat.GraphicalEffects
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 import "../code/unit-utils.js" as UnitUtils
 import "../code/icons.js" as IconTools
 

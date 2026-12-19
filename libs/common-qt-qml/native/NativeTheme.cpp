@@ -1,4 +1,5 @@
 #include "NativeTheme.h"
+#include "theme_core.h"
 
 #include <QColor>
 #include <QDebug>
@@ -10,13 +11,9 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QLoggingCategory>
-#include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
-#include <QVector>
 
-#include <algorithm>
-#include <cmath>
 
 namespace {
 Q_LOGGING_CATEGORY(logNativeTheme, "commonui.qml.theme")
@@ -55,82 +52,59 @@ bool readThemeSnapshot(const QString &path, ThemeSnapshot *snapshot, QString *er
         return false;
     }
 
-    // Keep this allow-list aligned with CommonUi::themeColorTokenNames().
-    static const QSet<QString> supportedColorNames{
-        QStringLiteral("window"), QStringLiteral("surface"),
-        QStringLiteral("combo-popup-surface"), QStringLiteral("combo-popup-background"),
-        QStringLiteral("input-surface"), QStringLiteral("elevated"),
-        QStringLiteral("raised"), QStringLiteral("pressed"), QStringLiteral("focused"),
-        QStringLiteral("selection"), QStringLiteral("selection-hover"),
-        QStringLiteral("selection-toggled-hover"), QStringLiteral("selection-inactive"),
-        QStringLiteral("row-hover"), QStringLiteral("alternate-row"),
-        QStringLiteral("disk-usage"), QStringLiteral("border"),
-        QStringLiteral("border-subtle"), QStringLiteral("border-hover"),
-        QStringLiteral("accent"), QStringLiteral("accent-text"), QStringLiteral("text"),
-        QStringLiteral("muted"), QStringLiteral("dim"), QStringLiteral("on-accent"),
-        QStringLiteral("success"), QStringLiteral("success-hover"),
-        QStringLiteral("success-deep"), QStringLiteral("success-deep-hover"),
-        QStringLiteral("danger"), QStringLiteral("danger-hover"),
-        QStringLiteral("warning"), QStringLiteral("warning-hover"),
-        QStringLiteral("warning-border"), QStringLiteral("orange"),
-        QStringLiteral("cyan"), QStringLiteral("teal"), QStringLiteral("violet"),
-        QStringLiteral("violet-deep"), QStringLiteral("rose"),
-        QStringLiteral("score-excellent-ink"), QStringLiteral("error-surface"),
-    };
-    const QJsonObject root = document.object();
-    const QJsonObject storedColors = root.value(QStringLiteral("colors")).toObject();
-    for (auto it = storedColors.constBegin(); it != storedColors.constEnd(); ++it) {
-        if (!supportedColorNames.contains(it.key()) || !it.value().isString()) {
-            continue;
-        }
-        const QColor color(it.value().toString());
-        if (color.isValid()) {
-            snapshot->colors.insert(it.key(), color.name());
-        }
-    }
-
-    QVector<QPair<double, QVariantMap>> scoreStops;
-    const QJsonObject storedScoreColors = root.value(QStringLiteral("score_colors")).toObject();
-    for (auto it = storedScoreColors.constBegin(); it != storedScoreColors.constEnd(); ++it) {
-        bool ok = false;
-        const double threshold = it.key().toDouble(&ok);
-        const QColor color(it.value().toString());
-        if (!ok || !std::isfinite(threshold) || !color.isValid()) {
-            continue;
-        }
-        scoreStops.append({threshold,
-                           {{QStringLiteral("threshold"), threshold},
-                            {QStringLiteral("color"), color.name()}}});
-    }
-    std::stable_sort(scoreStops.begin(), scoreStops.end(), [](const auto &left, const auto &right) {
-        return left.first < right.first;
-    });
-    for (const auto &stop : scoreStops) {
-        snapshot->scoreColors.append(stop.second);
-    }
-
-    const auto readMetric = [&root, snapshot](const QString &name, int minimum, int maximum) {
-        const QJsonValue value = root.value(name);
-        if (!value.isDouble()) {
-            return;
-        }
-        const double number = value.toDouble();
-        if (!std::isfinite(number) || std::floor(number) != number) {
-            return;
-        }
-        snapshot->metrics.insert(
-            name, static_cast<int>(std::clamp(number, static_cast<double>(minimum),
-                                              static_cast<double>(maximum))));
-    };
-    readMetric(QStringLiteral("base_font_px"), 9, 24);
-    readMetric(QStringLiteral("hint_indent_px"), 0, 40);
-    readMetric(QStringLiteral("corner_radius_px"), 0, 24);
-    readMetric(QStringLiteral("control_height_px"), 16, 48);
-    readMetric(QStringLiteral("table_row_height_px"), 0, 64);
-    readMetric(QStringLiteral("code_font_px"), 9, 32);
+    const auto config = CommonUi::ThemeCore::readOverrides(document.object(), &snapshot->metrics);
+    for (auto it = config.colors.cbegin(); it != config.colors.cend(); ++it)
+        snapshot->colors.insert(it.key(), it.value().name());
+    for (auto it = config.scoreColors.cbegin(); it != config.scoreColors.cend(); ++it)
+        snapshot->scoreColors.append(QVariantMap{{QStringLiteral("threshold"), it.key()},
+                                                 {QStringLiteral("color"), it.value().name()}});
     return true;
 }
 } // namespace
+
+QColor NativeTheme::contrast(const QColor &fill, const QColor &text, const QColor &onAccent) const {
+    return CommonUi::ThemeCore::contrast(fill, text, onAccent);
+}
+
+QColor NativeTheme::pressedShade(const QColor &fill) const {
+    return CommonUi::ThemeCore::pressedShade(fill);
+}
+
+// QML holds this value once per engine. No per-button QObject or JS callback
+// is needed to evaluate a variant on every hover frame.
+QVariantMap NativeTheme::buttonVariants() const {
+    using namespace CommonUi;
+    const auto color = [this](ColorRole role) -> QColor {
+        const auto token = ThemeCore::roleToken(role);
+        if (!token)
+            return {};
+        const auto name = role == ColorRole::AccentHover ? "border-hover" : token + 1;
+        const auto it = m_colors.constFind(QString::fromLatin1(name));
+        if (it != m_colors.cend())
+            return QColor(it->toString());
+        for (const auto &entry : ThemeCore::kThemeTokens)
+            if (entry.token.substr(1) == name)
+                return QColor(QString::fromLatin1(entry.hex.data(), entry.hex.size()));
+        return {};
+    };
+    QVariantMap result;
+    const auto add = [&](const char *name, std::optional<StyleVariant> variant, bool small = false) {
+        const auto values = ThemeCore::buttonVariant(variant, small, color);
+        result.insert(QString::fromLatin1(name), QVariantMap{
+            {QStringLiteral("rest"), values.fill}, {QStringLiteral("hover"), values.hoverFill},
+            {QStringLiteral("ink"), values.ink}});
+    };
+    add("default", std::nullopt);
+    add("compact", std::nullopt, true);
+    add("primary", StyleVariant::Primary);
+    add("accent", StyleVariant::Accent);
+    add("success", StyleVariant::Success);
+    add("warning", StyleVariant::Warning);
+    add("danger", StyleVariant::Danger);
+    add("muted", StyleVariant::Muted);
+    add("flat", StyleVariant::Flat);
+    return result;
+}
 
 NativeTheme::NativeTheme(QObject *parent)
     : QObject(parent), m_watcher(new QFileSystemWatcher(this)), m_reloadTimer(new QTimer(this)) {

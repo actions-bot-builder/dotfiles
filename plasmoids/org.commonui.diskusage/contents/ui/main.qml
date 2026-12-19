@@ -5,7 +5,7 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import Watchers.Native 1.0 as Native
 
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 import "DiskUsageUtils.js" as DiskUsageUtils
 
 PlasmoidItem {
@@ -144,9 +144,7 @@ PlasmoidItem {
                 UI.Header {
                     Layout.fillWidth: true
                     title: "Disk Usage"
-                    iconSource: Qt.resolvedUrl(
-                        "../../../common-ui/icons/disk.svg"
-                    )
+                    iconSource: UI.Theme.iconUrl("disk.svg")
                 }
 
                 Rectangle {
@@ -161,7 +159,7 @@ PlasmoidItem {
                     id: refreshButton
                     text: root.busy && root.manualRefresh ? "Refreshing…" : "Refresh"
                     icon.name: "view-refresh"
-                    icon.source: Qt.resolvedUrl("../../../common-ui/icons/refresh.svg")
+                    icon.source: UI.Theme.iconUrl("refresh.svg")
                     variant: "accent"
                     enabled: !(root.busy && root.manualRefresh)
                     onClicked: root.refresh(true)

@@ -52,6 +52,7 @@ private slots:
   void themeMetricsApplyToWidgets();
   void styleVariantsRoundTripByName();
   void styleMetricsAndPaintFollowThemeOverrides();
+  void rowHoverOverrideKeepsSharedAlpha();
   void designTokensExpandFromTheTheme();
   void everyEditableTokenHasDefault();
   void buttonOwnStylesheetKeepsTheThemedInk();
@@ -530,6 +531,20 @@ void ThemeTest::everyEditableTokenHasDefault() {
   QVERIFY2(CommonUi::themeColor(CommonUi::ColorRole::InputSurface)
                != CommonUi::themeColor(CommonUi::ColorRole::Surface),
            "the input surface is the panel surface");
+}
+
+void ThemeTest::rowHoverOverrideKeepsSharedAlpha() {
+  CommonUi::ThemeConfig config = CommonUi::defaultThemeConfig();
+  config.colors.insert(QStringLiteral("row-hover"), QColor(QStringLiteral("#123456")));
+  CommonUi::applyThemeConfig(config);
+
+  const QColor hover = CommonUi::rowHoverColor();
+  QCOMPARE(hover.red(), 0x12);
+  QCOMPARE(hover.green(), 0x34);
+  QCOMPARE(hover.blue(), 0x56);
+  QCOMPARE(hover.alpha(), CommonUi::DesignTokens::Color::SurfaceRowHoverAlpha);
+
+  CommonUi::applyThemeConfig(CommonUi::defaultThemeConfig());
 }
 
 void ThemeTest::designTokensExpandFromTheTheme() {

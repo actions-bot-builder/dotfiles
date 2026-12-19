@@ -49,215 +49,11 @@ bool g_themeConfigLoaded = false;
 /// authoritative registry, so the least recently used entries may be dropped.
 QCache<QString, QString> g_themedStylesheetSources(512);
 
-/// One `@role` token -> the Palette value it expands to. The stylesheet and
-/// every app rule are written in these names, so the palette is the only place
-/// a colour is spelled out.
-struct ThemeToken {
-  std::string_view token;
-  std::string_view hex;
-};
-
-const std::array<ThemeToken, 54> kThemeTokens{{
-    {"@window", Palette::BgWindow},
-    {"@scrollbar-track", Palette::BgScrollbar},
-    {"@surface", Palette::BgDark},
-    {"@combo-popup-surface", Palette::BgComboPopup},
-    {"@combo-popup-background", Palette::BgComboPopupDropdown},
-    {"@alternate-row", Palette::BgAlternateRow},
-    {"@input-surface", Palette::BgInput},
-    {"@input-idle-surface", Palette::BgInputIdle},
-    {"@input-hover-surface", Palette::BgInputHover},
-    {"@button-surface", Palette::BgButton},
-    {"@elevated", Palette::BgHover},
-    {"@raised", Palette::BgRaised},
-    {"@pressed", Palette::BgPressed},
-    {"@focused", Palette::BgFocused},
-    {"@selection-hover", Palette::BgSelectedHover},
-    {"@selection-toggled-hover", Palette::BgSelectedToggleHover},
-    {"@selection-inactive", Palette::BgSelectedInactive},
-    {"@disk-usage", Palette::DiskUsageFill},
-    {"@row-hover", Palette::BgRowHover},
-    {"@selection", Palette::BgSelected},
-    {"@border-subtle", Palette::BorderSubtle},
-    {"@border-hover", Palette::BorderHover},
-    {"@border", Palette::BorderNormal},
-    {"@table-header-separator", Palette::TableHeaderSeparator},
-    {"@pane-tab-border", Palette::PaneTabBorder},
-    {"@artwork-border", Palette::ArtworkBorder},
-    {"@accent-text", Palette::TextAccent},
-    {"@accent", Palette::BorderActive},
-    {"@text", Palette::TextPrimary},
-    {"@muted", Palette::TextMuted},
-    {"@dim", Palette::TextDim},
-    {"@on-accent", Palette::TextOnAccent},
-    {"@success-hover", Palette::AccentGreenHover},
-    {"@success-deep-hover", Palette::AccentGreenDeepHover},
-    {"@success-deep", Palette::AccentGreenDeep},
-    {"@success", Palette::AccentGreen},
-    {"@danger-hover", Palette::AccentRedHover},
-    {"@danger", Palette::AccentRed},
-    {"@warning-hover", Palette::AccentGoldHover},
-    {"@warning-border", Palette::AccentGoldBorder},
-    {"@warning", Palette::AccentGold},
-    {"@orange", Palette::AccentOrange},
-    {"@cyan", Palette::AccentCyan},
-    {"@teal", Palette::AccentTeal},
-    {"@violet-deep", Palette::AccentVioletDeep},
-    {"@violet", Palette::AccentViolet},
-    {"@rose", Palette::AccentRose},
-    {"@score-high", Palette::ScoreHigh},
-    {"@score-excellent", Palette::ScoreExcellent},
-    {"@score-exceptional", Palette::ScoreExceptional},
-    {"@score-excellent-ink", Palette::ScoreExcellentInk},
-    {"@error-text", Palette::ErrorText},
-    {"@error-surface", Palette::ErrorSurface},
-    {"@tag-tint-amount", "0.30"},
-}};
-
-/// Tokens the theme editor exposes. Aliases and derivative values (button
-/// colours, the tag tint amount) are deliberately absent: they follow their
-/// canonical token instead of duplicating an editable entry.
-struct EditorToken {
-  std::string_view name;
-  std::string_view label;
-};
-
-const std::array<EditorToken, 42> kEditorTokens{{
-    {"window", "Window background"},   {"surface", "Surface"},
-    {"combo-popup-surface", "Combo field surface"},
-    {"combo-popup-background", "Combo popup background"},
-    {"input-surface", "Input surface"},
-    {"elevated", "Elevated surface"},   {"raised", "Raised surface"},
-    {"pressed", "Dark palette step"},    {"focused", "Focused surface"},
-    {"selection", "Selection"},        {"selection-hover", "Selection hover"},
-    {"selection-toggled-hover", "Selection toggled hover"},
-    {"selection-inactive", "Selection inactive"}, {"row-hover", "Row hover"},
-    {"alternate-row", "Alternate row"},
-    {"disk-usage", "Disk usage"},
-    {"border", "Border"},              {"border-subtle", "Border subtle"},
-    {"border-hover", "Accent hover"},  {"accent", "Accent"},
-    {"accent-text", "Accent text"},    {"text", "Text"},
-    {"muted", "Muted text"},           {"dim", "Dim text"},
-    {"on-accent", "Text on accent"},    {"success", "Success"},
-    {"success-hover", "Success hover"}, {"success-deep", "Success deep"},
-    {"success-deep-hover", "Success deep hover"},
-    {"danger", "Danger"},              {"danger-hover", "Danger hover"},
-    {"warning", "Warning"},            {"warning-hover", "Warning hover"},
-    {"warning-border", "Warning border"},
-    {"orange", "Orange"},              {"cyan", "Cyan"},
-    {"teal", "Teal"},                  {"violet", "Violet"},
-    {"violet-deep", "Violet deep"},    {"rose", "Rose"},
-    {"score-excellent-ink", "Score excellent ink"},
-    {"error-surface", "Error surface"},
-}};
-
-/// The colour token behind a ColorRole. themeColor() consults the user's
-/// overrides first, so an edited palette reaches every caller.
-const char *roleToken(ColorRole role) {
-  switch (role) {
-  case ColorRole::WindowBackground:
-    return "@window";
-  case ColorRole::Surface:
-    return "@surface";
-  case ColorRole::ElevatedSurface:
-    return "@elevated";
-  case ColorRole::RaisedSurface:
-    return "@raised";
-  case ColorRole::PressedSurface:
-    return "@pressed";
-  case ColorRole::FocusedSurface:
-    return "@focused";
-  case ColorRole::Selection:
-    return "@selection";
-  case ColorRole::SelectionHover:
-    return "@selection-hover";
-  case ColorRole::ToggledButtonHover:
-    return "@selection-toggled-hover";
-  case ColorRole::InactiveSelection:
-    return "@selection-inactive";
-  case ColorRole::DiskUsage:
-    return "@disk-usage";
-  case ColorRole::RowHover:
-    return "@row-hover";
-  case ColorRole::AlternateRow:
-    return "@alternate-row";
-  case ColorRole::PrimaryText:
-    return "@text";
-  case ColorRole::SecondaryText:
-    return "@muted";
-  case ColorRole::DimText:
-    return "@dim";
-  case ColorRole::AccentText:
-    return "@accent-text";
-  case ColorRole::TextOnAccent:
-    return "@on-accent";
-  case ColorRole::Accent:
-    return "@accent";
-  case ColorRole::AccentHover:
-    return "@accent-hover";
-  case ColorRole::Border:
-    return "@border";
-  case ColorRole::BorderSubtle:
-    return "@border-subtle";
-  case ColorRole::TableHeaderSeparator:
-    return "@table-header-separator";
-  case ColorRole::PaneTabBorder:
-    return "@pane-tab-border";
-  case ColorRole::ArtworkBorder:
-    return "@artwork-border";
-  case ColorRole::ScrollbarTrack:
-    return "@scrollbar-track";
-  case ColorRole::Success:
-    return "@success";
-  case ColorRole::SuccessText:
-    return "@success-hover";
-  case ColorRole::Warning:
-    return "@warning";
-  case ColorRole::WarningText:
-    return "@warning-hover";
-  case ColorRole::WarningBorder:
-    return "@warning-border";
-  case ColorRole::Error:
-    return "@danger";
-  case ColorRole::ErrorText:
-    return "@danger-hover";
-  case ColorRole::ErrorSurface:
-    return "@error-surface";
-  case ColorRole::Info:
-    return "@cyan";
-  case ColorRole::Violet:
-    return "@violet";
-  case ColorRole::VioletDeep:
-    return "@violet-deep";
-  case ColorRole::Orange:
-    return "@orange";
-  case ColorRole::Teal:
-    return "@teal";
-  case ColorRole::Rose:
-    return "@rose";
-  case ColorRole::ScoreHigh:
-    return "@score-high";
-  case ColorRole::ScoreExcellent:
-    return "@score-excellent";
-  case ColorRole::ScoreExceptional:
-    return "@score-exceptional";
-  case ColorRole::ScoreExcellentInk:
-    return "@score-excellent-ink";
-  case ColorRole::InputSurface:
-    return "@input-surface";
-  case ColorRole::InputIdleSurface:
-    return "@input-idle-surface";
-  case ColorRole::InputHoverSurface:
-    return "@input-hover-surface";
-  case ColorRole::ButtonSurface:
-    return "@button-surface";
-  case ColorRole::ComboPopupSurface:
-    return "@combo-popup-surface";
-  case ColorRole::ComboPopupBackground:
-    return "@combo-popup-background";
-  }
-  return nullptr;
-}
+using ThemeCore::EditorToken;
+using ThemeCore::kEditorTokens;
+using ThemeCore::kThemeTokens;
+using ThemeCore::roleToken;
+using ThemeCore::ThemeToken;
 
 std::optional<std::string_view> defaultTokenHex(const QString &token) {
   for (const ThemeToken &entry : kThemeTokens) {
@@ -476,53 +272,12 @@ ThemeConfig defaultThemeConfig() {
 }
 
 ThemeConfig themeConfigFromJson(const QJsonObject &stored) {
-  ThemeConfig config = defaultThemeConfig();
-  const QJsonObject colors = stored.value(QStringLiteral("colors")).toObject();
-  for (auto it = colors.begin(); it != colors.end(); ++it) {
-    // Only tokens the editor knows about are accepted: a hand-edited file must
-    // not inject a stylesheet fragment through a colour name.
-    if (!config.colors.contains(it.key())) {
-      continue;
-    }
-    const QColor color(it.value().toString());
-    if (color.isValid()) {
-      config.colors.insert(it.key(), color);
-    }
-  }
-  const QJsonValue scoreColorsValue = stored.value(QStringLiteral("score_colors"));
-  if (scoreColorsValue.isObject()) {
-    QMap<double, QColor> loadedScores;
-    const QJsonObject scoreObject = scoreColorsValue.toObject();
-    for (auto it = scoreObject.begin(); it != scoreObject.end(); ++it) {
-      bool ok = false;
-      const double threshold = it.key().toDouble(&ok);
-      const QColor color(it.value().toString());
-      if (ok && std::isfinite(threshold) && color.isValid()) {
-        loadedScores.insert(threshold, color);
-      }
-    }
-    if (!loadedScores.isEmpty()) {
-      config.scoreColors = loadedScores;
-    }
-  }
-  config.baseFontPx = std::clamp(
-      stored.value(QStringLiteral("base_font_px")).toInt(DesignTokens::Geometry::BaseFontPx),
-      9, 24);
-  config.hintIndentPx = std::clamp(
-      stored.value(QStringLiteral("hint_indent_px")).toInt(DesignTokens::Geometry::HintIndentPx),
-      0, 40);
-  config.cornerRadiusPx = std::clamp(
-      stored.value(QStringLiteral("corner_radius_px")).toInt(DesignTokens::Geometry::CornerRadiusPx),
-      0, 24);
-  config.controlHeightPx = std::clamp(
-      stored.value(QStringLiteral("control_height_px")).toInt(DesignTokens::Geometry::ControlHeightPx),
-      16, 48);
-  config.tableRowHeightPx = std::clamp(
-      stored.value(QStringLiteral("table_row_height_px")).toInt(DesignTokens::Geometry::TableRowHeightPx),
-      0, 64);
-  config.codeFontPx = std::clamp(
-      stored.value(QStringLiteral("code_font_px")).toInt(DesignTokens::Geometry::CodeFontPx),
-      9, 32);
+  ThemeConfig config = ThemeCore::readOverrides(stored);
+  auto defaults = defaultThemeConfig();
+  defaults.colors.insert(config.colors);
+  config.colors = std::move(defaults.colors);
+  if (config.scoreColors.isEmpty())
+    config.scoreColors = std::move(defaults.scoreColors);
   return config;
 }
 
@@ -540,15 +295,9 @@ QJsonObject themeConfigToJson(const ThemeConfig &config) {
   QJsonObject root;
   root.insert(QStringLiteral("colors"), colors);
   root.insert(QStringLiteral("score_colors"), scoreColors);
-  root.insert(QStringLiteral("base_font_px"), std::clamp(config.baseFontPx, 9, 24));
-  root.insert(QStringLiteral("hint_indent_px"), std::clamp(config.hintIndentPx, 0, 40));
-  root.insert(QStringLiteral("corner_radius_px"),
-              std::clamp(config.cornerRadiusPx, 0, 24));
-  root.insert(QStringLiteral("control_height_px"),
-              std::clamp(config.controlHeightPx, 16, 48));
-  root.insert(QStringLiteral("table_row_height_px"),
-              std::clamp(config.tableRowHeightPx, 0, 64));
-  root.insert(QStringLiteral("code_font_px"), std::clamp(config.codeFontPx, 9, 32));
+  for (const auto &metric : ThemeCore::metrics)
+    root.insert(QString::fromLatin1(metric.name),
+                std::clamp(config.*metric.field, metric.minimum, metric.maximum));
   return root;
 }
 
@@ -1058,121 +807,10 @@ QColor themeColor(ColorRole role) {
       return QColor(value);
     }
   }
-  switch (role) {
-  case ColorRole::WindowBackground:
-    return QColor(Palette::BgWindow);
-  case ColorRole::Surface:
-    return QColor(Palette::BgDark);
-  case ColorRole::ElevatedSurface:
-    return QColor(Palette::BgHover);
-  case ColorRole::RaisedSurface:
-    return QColor(Palette::BgRaised);
-  case ColorRole::PressedSurface:
-    return QColor(Palette::BgPressed);
-  case ColorRole::FocusedSurface:
-    return QColor(Palette::BgFocused);
-  case ColorRole::Selection:
-    return QColor(Palette::BgSelected);
-  case ColorRole::SelectionHover:
-    return QColor(Palette::BgSelectedHover);
-  case ColorRole::ToggledButtonHover:
-    return QColor(Palette::BgSelectedToggleHover);
-  case ColorRole::InactiveSelection:
-    return QColor(Palette::BgSelectedInactive);
-  case ColorRole::DiskUsage:
-    return QColor(Palette::DiskUsageFill);
-  case ColorRole::RowHover:
-    return QColor(Palette::BgRowHover);
-  case ColorRole::AlternateRow:
-    return QColor(Palette::BgAlternateRow);
-  case ColorRole::PrimaryText:
-    return QColor(Palette::TextPrimary);
-  case ColorRole::SecondaryText:
-    return QColor(Palette::TextMuted);
-  case ColorRole::DimText:
-    return QColor(Palette::TextDim);
-  case ColorRole::AccentText:
-    return QColor(Palette::TextAccent);
-  case ColorRole::TextOnAccent:
-    return QColor(Palette::TextOnAccent);
-  case ColorRole::Accent:
-    return QColor(Palette::BorderActive);
-  case ColorRole::AccentHover:
-    return QColor(Palette::BorderHover);
-  case ColorRole::Border:
-    return QColor(Palette::BorderNormal);
-  case ColorRole::BorderSubtle:
-    return QColor(Palette::BorderSubtle);
-  case ColorRole::TableHeaderSeparator:
-    return QColor(Palette::TableHeaderSeparator);
-  case ColorRole::PaneTabBorder:
-    return QColor(Palette::PaneTabBorder);
-  case ColorRole::ArtworkBorder:
-    return QColor(Palette::ArtworkBorder);
-  case ColorRole::Success:
-    return QColor(Palette::AccentGreen);
-  case ColorRole::SuccessText:
-    return QColor(Palette::AccentGreenHover);
-  case ColorRole::Warning:
-    return QColor(Palette::AccentGold);
-  case ColorRole::WarningText:
-    return QColor(Palette::AccentGoldHover);
-  case ColorRole::WarningBorder:
-    return QColor(Palette::AccentGoldBorder);
-  case ColorRole::Error:
-    return QColor(Palette::AccentRed);
-  case ColorRole::ErrorText:
-    return QColor(Palette::ErrorText);
-  case ColorRole::ErrorSurface:
-    return QColor(Palette::ErrorSurface);
-  case ColorRole::Info:
-    return QColor(Palette::AccentCyan);
-  case ColorRole::Violet:
-    return QColor(Palette::AccentViolet);
-  case ColorRole::VioletDeep:
-    return QColor(Palette::AccentVioletDeep);
-  case ColorRole::Orange:
-    return QColor(Palette::AccentOrange);
-  case ColorRole::Teal:
-    return QColor(Palette::AccentTeal);
-  case ColorRole::Rose:
-    return QColor(Palette::AccentRose);
-  case ColorRole::ScoreHigh:
-    return QColor(Palette::ScoreHigh);
-  case ColorRole::ScoreExcellent:
-    return QColor(Palette::ScoreExcellent);
-  case ColorRole::ScoreExceptional:
-    return QColor(Palette::ScoreExceptional);
-  case ColorRole::ScoreExcellentInk:
-    return QColor(Palette::ScoreExcellentInk);
-  case ColorRole::InputSurface:
-    return QColor(Palette::BgInput);
-  case ColorRole::InputIdleSurface:
-    return QColor(Palette::BgInputIdle);
-  case ColorRole::InputHoverSurface:
-    return QColor(Palette::BgInputHover);
-  case ColorRole::ButtonSurface:
-    return QColor(Palette::BgButton);
-  case ColorRole::ComboPopupSurface:
-    return QColor(Palette::BgComboPopup);
-  case ColorRole::ComboPopupBackground:
-    return QColor(Palette::BgComboPopupDropdown);
-  case ColorRole::ScrollbarTrack:
-    return QColor(Palette::BgScrollbar);
-  }
   return QColor();
 }
 
 namespace {
-
-double linearChannel(double srgb) {
-  return srgb <= 0.03928 ? srgb / 12.92 : std::pow((srgb + 0.055) / 1.055, 2.4);
-}
-
-double relativeLuminance(const QColor &color) {
-  return 0.2126 * linearChannel(color.redF()) + 0.7152 * linearChannel(color.greenF()) +
-         0.0722 * linearChannel(color.blueF());
-}
 
 QColor mix(const QColor &from, const QColor &to, double factor) {
   return QColor(qRound(from.red() + factor * (to.red() - from.red())),
@@ -1183,7 +821,7 @@ QColor mix(const QColor &from, const QColor &to, double factor) {
 }
 QColor rowHoverColor() {
   // 55%: visible hover band without hiding the row's status ink or dividers.
-  QColor color = themeColor(ColorRole::RowHover);
+  QColor color = themeColor(ThemeCore::TableRowHover);
   color.setAlpha(DesignTokens::Color::SurfaceRowHoverAlpha);
   return color;
 }
@@ -1204,19 +842,8 @@ QString rgbaCss(const QColor &color, int alpha) {
       .arg(std::clamp(alpha, 0, 255));
 }
 QColor contrastTextColor(const QColor &background) {
-  if (!background.isValid()) {
-    return themeColor(ColorRole::PrimaryText);
-  }
-  const QColor primary = themeColor(ColorRole::PrimaryText);
-  const QColor onAccent = themeColor(ColorRole::TextOnAccent);
-  const double backgroundLuminance = relativeLuminance(background);
-  const auto contrastRatio = [backgroundLuminance](const QColor &text) {
-    const double textLuminance = relativeLuminance(text);
-    const double high = std::max(backgroundLuminance, textLuminance);
-    const double low = std::min(backgroundLuminance, textLuminance);
-    return (high + 0.05) / (low + 0.05);
-  };
-  return contrastRatio(onAccent) >= contrastRatio(primary) ? onAccent : primary;
+  return ThemeCore::contrast(background, themeColor(ColorRole::PrimaryText),
+                             themeColor(ColorRole::TextOnAccent));
 }
 
 QColor interpolateColorRamp(double value, const QVector<QPair<double, QColor>> &stops) {

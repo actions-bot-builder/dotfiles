@@ -1,12 +1,12 @@
 .pragma library
-.import Watchers.Native 1.0 as Native
+.import "Services.js" as Services
 
 // QString::toCaseFolded() maps final sigma and long s beyond lowercase. The
 // native text bridge implements the full mapping; the JavaScript fallback
 // mirrors its common special cases.
 function caseFold(value) {
     try {
-        const native = Native.NativeTextUtils
+        const native = Services.textUtils()
         if (native && typeof native.caseFold === "function")
             return native.caseFold(String(value))
     } catch (error) {

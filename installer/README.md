@@ -169,4 +169,8 @@ restarts Plasma Shell. These widgets use the SDK's
 `Watchers.Native` service plugin and lightweight `CommonUi.ThemeBridge` plugin,
 which are not part of an app's plasmoid bundle. `make install-commonui-installer`
 installs the host-built `commonui-sdk` package first, including on a fresh
-system. To install or repair only the SDK, run `make install-commonui-sdk`.
+system. SDK-marked bundles are checked against the installed package and active
+QML import path before a bundle is replaced. A stale local module that would
+shadow the SDK stops the update with a diagnostic and leaves the current widget
+bundle in place. To install or repair only the SDK, run
+`make install-commonui-sdk`.

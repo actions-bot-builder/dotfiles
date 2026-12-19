@@ -139,11 +139,36 @@ func TestParseExtremeStatus(t *testing.T) {
 	if len(servers) != 2 {
 		t.Fatalf("got %d servers, want 2", len(servers))
 	}
-	if got := servers[0]; got.Name != "Example 12vs12" || got.MapName != "Dark Carnival (Barns)" || got.PlayerCount != 18 || got.IsMatch {
+	if got := servers[0]; got.Name != "Example 12vs12" || got.MapName != "Dark Carnival (Barns)" || got.PlayerCount != 18 || got.IP != "192.0.2.10" || got.Port != 27015 || got.IsMatch {
 		t.Errorf("unexpected parsed server: %+v", got)
 	}
-	if got := servers[1]; got.Name != "Example 8vs8" || got.MapName != "custom_campaign" || got.PlayerCount != 20 || !got.IsMatch {
+	if got := servers[1]; got.Name != "Example 8vs8" || got.MapName != "custom_campaign" || got.PlayerCount != 20 || got.IP != "192.0.2.11" || got.Port != 27015 || !got.IsMatch {
 		t.Errorf("unexpected parsed server: %+v", got)
+	}
+}
+
+func TestParseServerAddressFromMonitorPage(t *testing.T) {
+	body := `<html><body>` +
+		`<div class="details_info_ceil">Address:</div>` +
+		`<div class="details_info_ceil">164.132.201.202</div>` +
+		`<div class="details_info_ceil">Connection Port:</div>` +
+		`<div class="details_info_ceil">27017</div>` +
+		`<a id="gamelink" href="steam://connect/164.132.201.202:27017">GAME LINK</a>` +
+		`</body></html>`
+	ip, port := parseServerAddress(body)
+	if ip != "164.132.201.202" || port != 27017 {
+		t.Fatalf("parseServerAddress() = %q, %d, want 164.132.201.202, 27017", ip, port)
+	}
+
+	fallback := `<html><body>` +
+		`<div class="details_info_ceil">Address:</div>` +
+		`<div class="details_info_ceil">192.0.2.20</div>` +
+		`<div class="details_info_ceil">Connection Port:</div>` +
+		`<div class="details_info_ceil">27016</div>` +
+		`</body></html>`
+	ip, port = parseServerAddress(fallback)
+	if ip != "192.0.2.20" || port != 27016 {
+		t.Fatalf("parseServerAddress(fallback) = %q, %d, want 192.0.2.20, 27016", ip, port)
 	}
 }
 

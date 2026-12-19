@@ -181,6 +181,10 @@ func run(cfg Config) error {
 	if err != nil {
 		return err
 	}
+	rolesCpp, rolesQml, err := renderThemeRoles(filepath.Dir(cfg.ResolverPath), resolved, aliases)
+	if err != nil {
+		return err
+	}
 	if cfg.ValidateOnly {
 		fmt.Printf("ok: validated %d tokens against DTCG 2025.10 schemas\n", len(resolved.Tokens))
 		return nil
@@ -195,6 +199,8 @@ func run(cfg Config) error {
 	}
 
 	outputs := []OutputTarget{
+		{Path: filepath.Join(filepath.Dir(cfg.ThemeAliasesCppOut), "generated_theme_roles.h"), Content: rolesCpp},
+		{Path: filepath.Join(filepath.Dir(cfg.QmlOut), "ThemePalette.qml"), Content: rolesQml},
 		{Path: cfg.CppOut, Content: RenderCpp(resolved)},
 		{Path: cfg.QmlOut, Content: RenderQml(resolved)},
 		{Path: cfg.ThemeAliasesCppOut, Content: RenderThemeAliasesCpp(aliases)},

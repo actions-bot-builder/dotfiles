@@ -440,7 +440,7 @@ def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins()
     makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
     sdk_target = makefile.split("install-commonui-sdk:", 1)[1].split("\n\n", 1)[0]
 
-    assert "commonui-sdk>=0.0.4" in pkgbuild
+    assert "commonui-sdk>=0.0.5" in pkgbuild
     assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"' in sdk_target
     assert 'install -m644 commonui-sdk/PKGBUILD "$$cache_dir/PKGBUILD"' in sdk_target
     assert 'PKGDEST="$$cache_dir" makepkg -Cfsi' in sdk_target

@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 
-import "../../../common-ui" as UI
+import CommonUi 1.0 as UI
 
 PlasmoidItem {
     id: root
@@ -26,6 +26,8 @@ PlasmoidItem {
     readonly property bool hasError: status.length > 0 || clipboardError.length > 0
     readonly property int swapPercent: root.swapTotalKib > 0
         ? Math.round(root.swapUsedKib * 100 / root.swapTotalKib) : 0
+    readonly property color swapColor: root.swapPercent > 90 ? UI.Theme.danger
+        : (root.swapPercent > 60 ? UI.Theme.warning : UI.Theme.accent)
     // Numeric column shared by the header and each row's memory values.
     readonly property int valueColumnWidth: UI.Theme.space48 + UI.Theme.space8
     property string status: ""
@@ -167,7 +169,7 @@ PlasmoidItem {
                 sourceSize.width: 44
                 sourceSize.height: 44
                 fillMode: Image.PreserveAspectFit
-                source: Qt.resolvedUrl("../../../common-ui/icons/memory.svg")
+                source: UI.Theme.iconUrl("memory.svg")
             }
         }
     }
@@ -190,14 +192,14 @@ PlasmoidItem {
                 UI.Header {
                     Layout.fillWidth: true
                     title: "RAM Snapshot"
-                    iconSource: Qt.resolvedUrl("../../../common-ui/icons/memory.svg")
+                    iconSource: UI.Theme.iconUrl("memory.svg")
                 }
 
                 UI.Button {
                     id: snapshotBtn
                     text: "Snapshot"
                     icon.name: "edit-copy"
-                    icon.source: Qt.resolvedUrl("../../../common-ui/icons/copy.svg")
+                    icon.source: UI.Theme.iconUrl("copy.svg")
                     variant: "accent"
                     enabled: root.rows.length > 0
                     onClicked: root.copySnapshot()
@@ -247,7 +249,7 @@ PlasmoidItem {
                         }
                         Text {
                             text: root.swapPercent + "%"
-                            color: UI.Theme.accent
+                            color: root.swapColor
                             font.family: UI.Theme.fontFamily
                             font.pixelSize: UI.Theme.xxlFontSize
                             font.weight: Font.DemiBold

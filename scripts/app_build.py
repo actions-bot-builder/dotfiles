@@ -1040,13 +1040,13 @@ def stage_plasmoid_bundle(
     component: dict[str, Any],
     staged_directory: Path,
 ) -> list[Path]:
-    """Stage the component's Plasma widget tree and the shared CommonUi QML module."""
+    """Stage the component's Plasma widget tree and its minimum SDK version."""
     bundle = component.get("plasmoid_bundle")
     if not isinstance(bundle, dict):
         return []
     apps_root = APPS_ROOT.resolve()
     entries: dict[str, Path] = {}
-    for relative_root in [*bundle["roots"], "libs/common-qt-qml/CommonUi"]:
+    for relative_root in bundle["roots"]:
         raw_source_root = APPS_ROOT / relative_root
         if raw_source_root.is_symlink():
             raise ValueError(f"plasmoid bundle source must not be a symlink: {raw_source_root}")
@@ -1066,9 +1066,7 @@ def stage_plasmoid_bundle(
                     and path.parent.name == "plasmoids"
                     and path.resolve(strict=False) == common_ui.resolve(strict=False)
                 ):
-                    # Checkouts may provide this convenience link; archives
-                    # carry the module once at its canonical path, and the
-                    # installer recreates the managed relative link.
+                    # Ignore legacy development links.
                     continue
                 raise ValueError(f"plasmoid bundle contains a symlink: {path}")
             if not path.is_file():
@@ -1077,6 +1075,7 @@ def stage_plasmoid_bundle(
             entries[relative] = path
     if not entries:
         raise FileNotFoundError(f"plasmoid bundle for {identifier} contains no files")
+    entries["commonui-sdk.required"] = apps_root / "commonui-sdk/VERSION"
     destination = staged_directory / plasmoid_bundle_asset_name(identifier, cpu)
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in sorted(entries):

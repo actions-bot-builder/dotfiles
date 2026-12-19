@@ -13,9 +13,9 @@ Rectangle {
     property bool clickable: true
     /// Row fill when it is neither selected, hovered nor alternating.
     property color baseColor: "transparent"
-    property color selectedColor: Theme.selection
+    property color selectedColor: Theme.controlListRowSelected
     property color alternateColor: Theme.tableRowAlternateBg
-    property color hoverColor: Theme.rowHover
+    property color hoverColor: Theme.controlListRowHover
     /// A disabled row keeps its fill but takes no pointer and emits no click.
     property bool interactive: true
 

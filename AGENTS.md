@@ -130,6 +130,17 @@ is in `libs/common-qt-qml/`. Use `style-debugger/` and `style-debugger-py/` for
 visual review. See `libs/common-qt/API.md` and the app-specific API shards for
 shared component contracts.
 
+Release C++ apps link CommonQt statically. Keep this as the supported default:
+the measured shared-library build saved about 3.3 MiB of aggregate PSS with the
+four usual apps open, while private dirty memory rose and window readiness was
+slower. A shared CommonQt library adds a runtime ABI and packaging dependency
+for a small, workload-specific saving. The experiment and its measurements are
+documented in `libs/common-qt/benchmarks/README.md`; repeat a controlled
+benchmark and show a material benefit before proposing shared linkage again.
+This guidance concerns C++ CommonQt binary linkage. It does not undo the shared
+design-token source or installed CommonUi QML module, which serve theme parity
+across Widgets and Plasma.
+
 Generated outputs must be changed through their owning sources. Common sources
 and commands include `scripts/gen-design-tokens.sh`,
 `scripts/gen-repo-map.py`, and `scripts/gen-cpp-json-fields.py`; run each
