@@ -30,8 +30,9 @@ function(dotfiles_version_stamp_git_prefix repo_root apps_root output_variable)
 endfunction()
 
 function(dotfiles_version_stamp target)
-  cmake_parse_arguments(ARG "" "RELEASE_COMPONENT" "SCOPES;COMMON_QT_GROUPS" ${ARGN})
-  if(NOT ARG_SCOPES AND NOT ARG_COMMON_QT_GROUPS)
+  cmake_parse_arguments(ARG "" "RELEASE_COMPONENT"
+      "SCOPES;COMMON_QT_GROUPS;COMMON_CORE_GROUPS" ${ARGN})
+  if(NOT ARG_SCOPES AND NOT ARG_COMMON_QT_GROUPS AND NOT ARG_COMMON_CORE_GROUPS)
     return()
   endif()
 
@@ -136,6 +137,24 @@ function(dotfiles_version_stamp target)
     endforeach()
     if(root_rc EQUAL 0)
       list(APPEND git_scopes "${git_scope_prefix}libs/common-qt")
+    endif()
+  endif()
+
+  if(ARG_COMMON_CORE_GROUPS)
+    if(NOT DOTFILES_COMMON_CORE_DIR)
+      message(FATAL_ERROR
+          "dotfiles_version_stamp(${target}): COMMON_CORE_GROUPS needs "
+          "dotfiles_add_common_core() first")
+    endif()
+    foreach(group IN LISTS ARG_COMMON_CORE_GROUPS)
+      if(NOT group STREQUAL "core")
+        message(FATAL_ERROR
+            "dotfiles_version_stamp(${target}): unknown common-core group "
+            "'${group}' (expected core)")
+      endif()
+    endforeach()
+    if(root_rc EQUAL 0)
+      list(APPEND git_scopes "${git_scope_prefix}libs/common-core")
     endif()
   endif()
 

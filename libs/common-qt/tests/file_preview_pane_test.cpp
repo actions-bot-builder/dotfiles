@@ -1,14 +1,15 @@
 #include <common-qt/feedback_button.h>
+#include <common-qt/file_preview_audio_provider.h>
 #include <common-qt/file_preview_pane.h>
 #include <common-qt/lazy_file_tree_widget.h>
 #include <common-qt/theme.h>
 
-#include <common-qt/widgets.h>
 #include <QImageReader>
 #include <QProcess>
 #include <QSlider>
 #include <QStandardPaths>
 #include <QtTest>
+#include <common-qt/widgets.h>
 
 #ifdef HAVE_KF6_SYNTAX_HIGHLIGHTING
 #include <KSyntaxHighlighting/SyntaxHighlighter>
@@ -26,6 +27,7 @@ private slots:
   void showsAnImage();
   void showsAVideo();
   void showsAudioWithWaveform();
+  void audioPreviewCanBeAbsent();
   void showsAlbumArtBesideTheWaveform();
   void longAudioUsesSeekSlider();
   void showsShortSizesForFolderEntries();
@@ -156,7 +158,8 @@ void FilePreviewPaneTest::showsTextDirectly() {
 
   QApplication::clipboard()->clear();
   pane.copyButton()->click();
-  QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("plain text body"));
+  QCOMPARE(QApplication::clipboard()->text(),
+           QStringLiteral("plain text body"));
 }
 
 void FilePreviewPaneTest::showsFolderPlaceholder() {
@@ -195,7 +198,8 @@ void FilePreviewPaneTest::showsFolderContentsAsATree() {
   pane.showDirectory(root);
   auto *tree = pane.directoryTree();
   QVERIFY(tree);
-  auto *stack = pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
   QVERIFY(stack);
   QCOMPARE(stack->currentWidget(), static_cast<QWidget *>(tree));
   QCOMPARE(tree->rootPaths(), QStringList({QDir::cleanPath(root)}));
@@ -225,7 +229,8 @@ void FilePreviewPaneTest::showsFolderContentsAsATree() {
   // A single left click on a folder row expands it.
   const QRect folderRect = tree->visualItemRect(folderItem);
   QVERIFY(folderRect.isValid());
-  QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, folderRect.center());
+  QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier,
+                    folderRect.center());
   QTRY_VERIFY(folderItem->isExpanded());
   QCOMPARE(folderItem->childCount(), 1);
   QCOMPARE(folderItem->child(0)->text(0), QStringLiteral("nested.txt"));
@@ -246,13 +251,14 @@ void FilePreviewPaneTest::showsAVideo() {
   QVERIFY(fakeFfmpeg.open(QIODevice::WriteOnly));
   fakeFfmpeg.write("#!/bin/sh\nexec cat \"$ASYNC_VIDEO_FRAME_FIXTURE\"\n");
   fakeFfmpeg.close();
-  QVERIFY(fakeFfmpeg.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner |
-                                    QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther |
-                                    QFile::ExeOther));
+  QVERIFY(fakeFfmpeg.setPermissions(
+      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner |
+      QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther));
 
   const QByteArray oldPath = qgetenv("PATH");
   const QByteArray oldFixture = qgetenv("ASYNC_VIDEO_FRAME_FIXTURE");
-  const bool hadFixture = qEnvironmentVariableIsSet("ASYNC_VIDEO_FRAME_FIXTURE");
+  const bool hadFixture =
+      qEnvironmentVariableIsSet("ASYNC_VIDEO_FRAME_FIXTURE");
   auto restoreEnvironment = qScopeGuard([&]() {
     qputenv("PATH", oldPath);
     if (hadFixture) {
@@ -279,8 +285,10 @@ void FilePreviewPaneTest::showsAVideo() {
   QCOMPARE(pane.currentFilePath(), videoPath);
   QVERIFY(pane.copyButton()->isHidden());
 
-  auto *stack = pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
-  auto *scroll = pane.findChild<QWidget *>(QStringLiteral("previewImageScroll"));
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  auto *scroll =
+      pane.findChild<QWidget *>(QStringLiteral("previewImageScroll"));
   QVERIFY(stack);
   QVERIFY(scroll);
   QTRY_COMPARE_WITH_TIMEOUT(stack->currentWidget(), scroll, 5000);
@@ -295,6 +303,7 @@ void FilePreviewPaneTest::showsAudioWithWaveform() {
   QVERIFY(!path.isEmpty());
 
   CommonUi::FilePreviewPane pane;
+  pane.setAudioPreviewFactory(CommonUi::createFilePreviewAudioBinding);
   pane.resize(400, 300);
   pane.show();
   QVERIFY(QTest::qWaitForWindowExposed(&pane));
@@ -302,13 +311,17 @@ void FilePreviewPaneTest::showsAudioWithWaveform() {
   pane.showFile(path);
   QCOMPARE(pane.currentFilePath(), path);
 
-  auto *stack = pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
   QVERIFY(stack);
-  QCOMPARE(stack->currentWidget()->objectName(), QStringLiteral("previewAudioPanel"));
+  QCOMPARE(stack->currentWidget()->objectName(),
+           QStringLiteral("previewAudioPanel"));
   QVERIFY(pane.copyButton()->isHidden());
 
-  auto *waveform = pane.findChild<QWidget *>(QStringLiteral("previewAudioWaveform"));
-  auto *slider = pane.findChild<QWidget *>(QStringLiteral("previewAudioSeekSlider"));
+  auto *waveform =
+      pane.findChild<QWidget *>(QStringLiteral("previewAudioWaveform"));
+  auto *slider =
+      pane.findChild<QWidget *>(QStringLiteral("previewAudioSeekSlider"));
   auto *art = pane.findChild<QWidget *>(QStringLiteral("previewAudioArt"));
   QVERIFY(waveform);
   QVERIFY(slider);
@@ -316,6 +329,27 @@ void FilePreviewPaneTest::showsAudioWithWaveform() {
   QVERIFY(!waveform->isHidden());
   QVERIFY(slider->isHidden());
   QVERIFY(art->isHidden());
+}
+
+void FilePreviewPaneTest::audioPreviewCanBeAbsent() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = writeWav(dir, 8000);
+  QVERIFY(!path.isEmpty());
+
+  CommonUi::FilePreviewPane pane;
+  pane.showFile(path);
+  QCOMPARE(pane.currentFilePath(), path);
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  QVERIFY(stack);
+  QCOMPARE(stack->currentWidget()->objectName(),
+           QStringLiteral("previewMessage"));
+  auto *message = qobject_cast<QLabel *>(stack->currentWidget());
+  QVERIFY(message);
+  QCOMPARE(message->text(),
+           QStringLiteral("Audio preview is not enabled in this build."));
+  QVERIFY(!pane.findChild<QWidget *>(QStringLiteral("previewAudioWaveform")));
 }
 
 // A file that carries a cover shows it beside the waveform instead of alone.
@@ -359,12 +393,14 @@ void FilePreviewPaneTest::showsAlbumArtBesideTheWaveform() {
                 QStringLiteral("-metadata:s:v"),
                 QStringLiteral("comment=Cover (front)"),
                 path});
-  if (!ffmpeg.waitForFinished(15000) || ffmpeg.exitStatus() != QProcess::NormalExit ||
-      ffmpeg.exitCode() != 0 || !QFileInfo::exists(path)) {
+  if (!ffmpeg.waitForFinished(15000) ||
+      ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0 ||
+      !QFileInfo::exists(path)) {
     QSKIP("ffmpeg cannot tag an mp3 here");
   }
 
   CommonUi::FilePreviewPane pane;
+  pane.setAudioPreviewFactory(CommonUi::createFilePreviewAudioBinding);
   pane.resize(420, 320);
   pane.show();
   QVERIFY(QTest::qWaitForWindowExposed(&pane));
@@ -372,8 +408,10 @@ void FilePreviewPaneTest::showsAlbumArtBesideTheWaveform() {
   pane.showFile(path);
   QCOMPARE(pane.currentFilePath(), path);
 
-  auto *waveform = pane.findChild<QWidget *>(QStringLiteral("previewAudioWaveform"));
-  auto *art = qobject_cast<QLabel *>(pane.findChild<QWidget *>(QStringLiteral("previewAudioArt")));
+  auto *waveform =
+      pane.findChild<QWidget *>(QStringLiteral("previewAudioWaveform"));
+  auto *art = qobject_cast<QLabel *>(
+      pane.findChild<QWidget *>(QStringLiteral("previewAudioArt")));
   QVERIFY(waveform);
   QVERIFY(art);
   QVERIFY(!waveform->isHidden());
@@ -390,14 +428,17 @@ void FilePreviewPaneTest::longAudioUsesSeekSlider() {
   QVERIFY(!path.isEmpty());
 
   CommonUi::FilePreviewPane pane;
+  pane.setAudioPreviewFactory(CommonUi::createFilePreviewAudioBinding);
   pane.resize(400, 320);
   pane.show();
   QVERIFY(QTest::qWaitForWindowExposed(&pane));
 
   pane.showAudio(path, 2 * 60 * 60 * 1000);
 
-  auto *waveform = pane.findChild<QWidget *>(QStringLiteral("previewAudioWaveform"));
-  auto *slider = qobject_cast<QSlider *>(pane.findChild<QWidget *>(QStringLiteral("previewAudioSeekSlider")));
+  auto *waveform =
+      pane.findChild<QWidget *>(QStringLiteral("previewAudioWaveform"));
+  auto *slider = qobject_cast<QSlider *>(
+      pane.findChild<QWidget *>(QStringLiteral("previewAudioSeekSlider")));
   QVERIFY(waveform);
   QVERIFY(slider);
   QVERIFY(waveform->isHidden());
@@ -448,7 +489,8 @@ void FilePreviewPaneTest::showsShortSizesForFolderEntries() {
   QVERIFY(fileItem);
   QVERIFY(folderItem);
   QCOMPARE(fileItem->text(1), QStringLiteral("3 B"));
-  QTRY_COMPARE_WITH_TIMEOUT(folderItem->text(1), QStringLiteral("1.0 KiB"), 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(folderItem->text(1), QStringLiteral("1.0 KiB"),
+                            5000);
   QTRY_COMPARE_WITH_TIMEOUT(rootItem->text(1), QStringLiteral("1.0 KiB"), 5000);
 
   folderItem->setExpanded(true);
@@ -491,7 +533,8 @@ void FilePreviewPaneTest::showsTypeScriptSharedExtensionAsText() {
   QCOMPARE(pane.currentFilePath(), path);
 
   auto *text = pane.findChild<QPlainTextEdit *>(QStringLiteral("previewText"));
-  auto *stack = pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
   QVERIFY(text);
   QVERIFY(stack);
   QCOMPARE(stack->currentWidget(), static_cast<QWidget *>(text));
@@ -499,7 +542,8 @@ void FilePreviewPaneTest::showsTypeScriptSharedExtensionAsText() {
   QVERIFY(pane.copyButton()->isVisible());
 
 #ifdef HAVE_KF6_SYNTAX_HIGHLIGHTING
-  auto *highlighter = text->document()->findChild<KSyntaxHighlighting::SyntaxHighlighter *>();
+  auto *highlighter =
+      text->document()->findChild<KSyntaxHighlighting::SyntaxHighlighter *>();
   QVERIFY(highlighter);
   QCOMPARE(highlighter->definition().name(), QStringLiteral("TypeScript"));
 #endif
@@ -530,7 +574,8 @@ void FilePreviewPaneTest::showsTransportStreamSharedExtensionAsVideo() {
   QCOMPARE(pane.currentFilePath(), path);
 
   auto *message = pane.findChild<QLabel *>(QStringLiteral("previewMessage"));
-  auto *stack = pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
   QVERIFY(message);
   QVERIFY(stack);
   QCOMPARE(stack->currentWidget(), static_cast<QWidget *>(message));
@@ -548,8 +593,10 @@ void FilePreviewPaneTest::showsAnImage() {
   image.fill(Qt::red);
   pane.showImage(QPixmap::fromImage(image));
 
-  auto *stack = pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
-  auto *scroll = pane.findChild<QWidget *>(QStringLiteral("previewImageScroll"));
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  auto *scroll =
+      pane.findChild<QWidget *>(QStringLiteral("previewImageScroll"));
   QVERIFY(stack);
   QVERIFY(scroll);
   QCOMPARE(stack->currentWidget(), scroll);
@@ -560,22 +607,26 @@ void FilePreviewPaneTest::svgPreviewBackgroundContrastsWithItsInk() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
 
-  const auto writeSvg = [&dir](const QString &name, const QByteArray &pathData) {
+  const auto writeSvg = [&dir](const QString &name,
+                               const QByteArray &pathData) {
     const QString path = dir.filePath(name);
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
       return QString();
     }
-    file.write(QByteArray("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" "
+    file.write(QByteArray("<svg xmlns=\"http://www.w3.org/2000/svg\" "
+                          "width=\"32\" height=\"32\" "
                           "viewBox=\"0 0 32 32\">") +
                pathData + QByteArray("</svg>"));
     return path;
   };
 
-  const QString whiteSvg = writeSvg(QStringLiteral("white.svg"),
-                                    QByteArray("<path fill=\"#ffffff\" d=\"M4 4h24v24H4z\"/>"));
-  const QString darkSvg = writeSvg(QStringLiteral("dark.svg"),
-                                   QByteArray("<path fill=\"#000000\" d=\"M4 4h24v24H4z\"/>"));
+  const QString whiteSvg =
+      writeSvg(QStringLiteral("white.svg"),
+               QByteArray("<path fill=\"#ffffff\" d=\"M4 4h24v24H4z\"/>"));
+  const QString darkSvg =
+      writeSvg(QStringLiteral("dark.svg"),
+               QByteArray("<path fill=\"#000000\" d=\"M4 4h24v24H4z\"/>"));
   QVERIFY(!whiteSvg.isEmpty());
   QVERIFY(!darkSvg.isEmpty());
   if (!QImageReader(whiteSvg).canRead() || !QImageReader(darkSvg).canRead()) {
@@ -603,8 +654,8 @@ void FilePreviewPaneTest::svgPreviewBackgroundContrastsWithItsInk() {
   const QPixmap shot = pane.grab();
   const qreal dpr = shot.devicePixelRatio();
   const QPoint sample = label->mapTo(&pane, QPoint(2, 2));
-  const QColor pixel =
-      shot.toImage().pixelColor(QPoint(qRound(sample.x() * dpr), qRound(sample.y() * dpr)));
+  const QColor pixel = shot.toImage().pixelColor(
+      QPoint(qRound(sample.x() * dpr), qRound(sample.y() * dpr)));
   QCOMPARE(pixel, QColor(Qt::white));
 }
 
@@ -615,7 +666,8 @@ void FilePreviewPaneTest::clearReturnsToThePlaceholder() {
   pane.clear();
 
   auto *message = pane.findChild<QLabel *>(QStringLiteral("previewMessage"));
-  auto *stack = pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
   QVERIFY(message);
   QVERIFY(stack);
   QCOMPARE(message->text(), QStringLiteral("Nothing selected"));
@@ -627,7 +679,8 @@ void FilePreviewPaneTest::opensFullTextOnAnA4PageAndClosesWithSpace() {
   CommonUi::FilePreviewPane pane;
   pane.showText(QStringLiteral("short preview"));
 
-  const QString fullText = QStringLiteral("first line\nsecond line with spaces\nthird line");
+  const QString fullText =
+      QStringLiteral("first line\nsecond line with spaces\nthird line");
   pane.openFullscreen(fullText);
 
   QPointer<QDialog> dialog;
@@ -636,7 +689,8 @@ void FilePreviewPaneTest::opensFullTextOnAnA4PageAndClosesWithSpace() {
         for (QWidget *widget : QApplication::topLevelWidgets()) {
           auto *candidate = qobject_cast<QDialog *>(widget);
           if (candidate && candidate->isVisible() &&
-              candidate->findChild<QPlainTextEdit *>(QStringLiteral("fullscreenText"))) {
+              candidate->findChild<QPlainTextEdit *>(
+                  QStringLiteral("fullscreenText"))) {
             return candidate;
           }
         }
@@ -644,11 +698,13 @@ void FilePreviewPaneTest::opensFullTextOnAnA4PageAndClosesWithSpace() {
       }()),
       1000);
 
-  auto *text = dialog->findChild<QPlainTextEdit *>(QStringLiteral("fullscreenText"));
+  auto *text =
+      dialog->findChild<QPlainTextEdit *>(QStringLiteral("fullscreenText"));
   QVERIFY(text);
   QCOMPARE(text->toPlainText(), fullText);
 
-  auto *page = dialog->findChild<QWidget *>(QStringLiteral("fullscreenTextPage"));
+  auto *page =
+      dialog->findChild<QWidget *>(QStringLiteral("fullscreenTextPage"));
   QVERIFY(page);
   const QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
   if (!screen) {
@@ -657,7 +713,8 @@ void FilePreviewPaneTest::opensFullTextOnAnA4PageAndClosesWithSpace() {
   QVERIFY(screen);
   const QSize screenSize = screen->availableGeometry().size();
   QVERIFY(screenSize.height() - page->height() >= 100);
-  QVERIFY(std::abs(page->height() / static_cast<double>(page->width()) - 1.414213562) < 0.01);
+  QVERIFY(std::abs(page->height() / static_cast<double>(page->width()) -
+                   1.414213562) < 0.01);
 
   QTest::keyClick(text, Qt::Key_Space);
   QTRY_VERIFY(!dialog || !dialog->isVisible());
@@ -677,7 +734,8 @@ void FilePreviewPaneTest::innerWidgetsShowThePanelSurface() {
   QApplication::processEvents();
 
   auto *header = pane.findChild<QWidget *>(QStringLiteral("previewHeader"));
-  auto *stack = pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
+  auto *stack =
+      pane.findChild<QStackedWidget *>(QStringLiteral("previewStack"));
   QVERIFY(header);
   QVERIFY(stack);
   QVERIFY(header->height() > 0);
@@ -686,11 +744,13 @@ void FilePreviewPaneTest::innerWidgetsShowThePanelSurface() {
   const QImage image = shot.toImage();
   const qreal dpr = shot.devicePixelRatio();
   const auto colorAt = [&image, dpr](const QPoint &point) {
-    return image.pixelColor(QPoint(qRound(point.x() * dpr), qRound(point.y() * dpr)));
+    return image.pixelColor(
+        QPoint(qRound(point.x() * dpr), qRound(point.y() * dpr)));
   };
 
   const QColor surface = CommonUi::themeColor(CommonUi::ColorRole::Surface);
-  const QPoint headerPoint = header->mapTo(&pane, QPoint(4, header->height() / 2));
+  const QPoint headerPoint =
+      header->mapTo(&pane, QPoint(4, header->height() / 2));
   QCOMPARE(colorAt(headerPoint), surface);
 
   const QPoint placeholderPoint =
@@ -719,7 +779,8 @@ void FilePreviewPaneTest::contentsDrawNoSecondBorder() {
     const QImage image = shot.toImage();
     const qreal dpr = shot.devicePixelRatio();
     const auto colorAt = [&image, dpr](const QPoint &point) {
-      return image.pixelColor(QPoint(qRound(point.x() * dpr), qRound(point.y() * dpr)));
+      return image.pixelColor(
+          QPoint(qRound(point.x() * dpr), qRound(point.y() * dpr)));
     };
     const QRect rect(inner->mapTo(&pane, QPoint(0, 0)), inner->size());
     for (int x = rect.left() + 8; x < rect.right() - 8; x += 13) {
@@ -734,7 +795,8 @@ void FilePreviewPaneTest::contentsDrawNoSecondBorder() {
   };
 
   const QPixmap paneShot = pane.grab();
-  QVERIFY(paneShot.toImage().pixelColor(QPoint(paneShot.width() / 2, 0)) != border);
+  QVERIFY(paneShot.toImage().pixelColor(QPoint(paneShot.width() / 2, 0)) !=
+          border);
 
   pane.showText(QStringLiteral("plain text body"));
   QApplication::processEvents();

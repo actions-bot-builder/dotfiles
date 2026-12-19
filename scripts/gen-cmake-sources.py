@@ -121,6 +121,7 @@ COMMON_QT_HEADER_ONLY_GROUPS = {
         "code",
     },
     "media": {
+        "file_preview_audio_provider",
         "media",
     },
 }

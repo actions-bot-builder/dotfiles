@@ -44,4 +44,12 @@ fi
 	-DCOMMON_QT_PACKAGE_PREFIX="$prefix"
 "$cmake_bin" --build "$tmpdir/consumer" --target commonqt-package-smoke-run
 
-echo "ok: an installed CommonQt builds and runs a consumer"
+# A Core-only consumer must not make CMake discover Gui, Widgets, mpv, or
+# LuaJIT just because those optional targets were built into the same package.
+"$cmake_bin" -S package-smoke/core-only -B "$tmpdir/core-consumer" \
+	-DCMAKE_PREFIX_PATH="$prefix" \
+	-DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=TRUE
+"$cmake_bin" --build "$tmpdir/core-consumer"
+ctest --test-dir "$tmpdir/core-consumer" --output-on-failure --no-tests=error
+
+echo "ok: installed CommonQt builds media and Core-only consumers"

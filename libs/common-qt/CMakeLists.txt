@@ -40,11 +40,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/CompileJobPool.cmake")
 endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network DBus)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(LUAJIT REQUIRED IMPORTED_TARGET luajit)
-# Audio playback (AudioEngine) and the preview pane's player are libmpv-backed.
-pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
-pkg_check_modules(TAGLIB QUIET IMPORTED_TARGET taglib)
+option(COMMON_QT_BUILD_MEDIA "Build audio and media helpers that require LuaJIT/mpv" ON)
+if(COMMON_QT_BUILD_MEDIA)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LUAJIT REQUIRED IMPORTED_TARGET luajit)
+    pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+    pkg_check_modules(TAGLIB QUIET IMPORTED_TARGET taglib)
+else()
+    set(TAGLIB_FOUND FALSE)
+endif()
 find_package(KF6WindowSystem QUIET)
 find_package(KF6SyntaxHighlighting QUIET)
 
@@ -124,10 +128,8 @@ if(NOT KF6SyntaxHighlighting_FOUND)
         "include/common-qt/syntax_highlighter.h")
 endif()
 
-# Every group exposes the same Qt usage requirements the old monolithic target
-# did. That keeps standalone apps that relied on the transitive Qt modules
-# building unchanged; the compile-time difference is only which common-qt
-# archive gets rebuilt.
+# Groups expose Qt Core by default. UI and media modules are attached only to
+# the targets whose public headers and implementation require them.
 function(common_qt_default_options target)
     target_compile_features(${target} PUBLIC cxx_std_${DOTFILES_CXX_STANDARD})
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -185,14 +187,30 @@ endfunction()
 
 function(common_qt_group target)
     common_qt_archive(${target})
-    target_link_libraries(${target} PUBLIC
-        Qt6::Core
-        Qt6::Gui
-        Qt6::Widgets
-        Qt6::Network
-        Qt6::DBus
-    )
+    target_link_libraries(${target} PUBLIC Qt6::Core)
 endfunction()
+
+# These helpers are UI services that were historically placed in `core` even
+# though their public APIs expose Qt Gui/Widgets types. Keep the generated
+# inventory authoritative while compiling them with the UI target instead.
+set(COMMON_QT_CORE_UI_SUPPORT_SOURCES
+    src/core/browser_launcher.cpp
+    src/core/extended_selection.cpp
+    src/core/image_utils.cpp
+    src/core/issue_log.cpp
+    src/core/reorder_mime.cpp
+    src/core/text_utils.cpp
+)
+set(COMMON_QT_CORE_UI_SUPPORT_HEADERS
+    include/common-qt/browser_launcher.h
+    include/common-qt/extended_selection.h
+    include/common-qt/image_utils.h
+    include/common-qt/issue_log.h
+    include/common-qt/reorder_mime.h
+    include/common-qt/text_utils.h
+)
+list(REMOVE_ITEM COMMON_QT_LIB_CORE_SOURCES ${COMMON_QT_CORE_UI_SUPPORT_SOURCES})
+list(REMOVE_ITEM COMMON_QT_LIB_CORE_HEADERS ${COMMON_QT_CORE_UI_SUPPORT_HEADERS})
 
 list(FILTER COMMON_QT_LIB_CORE_SOURCES EXCLUDE REGEX "/debouncer\\.cpp$")
 list(FILTER COMMON_QT_LIB_CORE_HEADERS EXCLUDE REGEX "/debouncer\\.h$")
@@ -209,6 +227,7 @@ add_library(common-qt-core STATIC
     ${COMMON_QT_LIB_CORE_HEADERS}
 )
 common_qt_group(common-qt-core)
+target_link_libraries(common-qt-core PUBLIC Qt6::Network Qt6::DBus)
 target_link_libraries(common-qt-core PUBLIC common-qt-debouncer)
 set_target_properties(common-qt-core PROPERTIES EXPORT_NAME Core)
 
@@ -302,9 +321,12 @@ set_target_properties(common-qt-inline-completer PROPERTIES EXPORT_NAME InlineCo
 add_library(common-qt-ui STATIC
     ${COMMON_QT_LIB_UI_SOURCES}
     ${COMMON_QT_LIB_UI_HEADERS}
+    ${COMMON_QT_CORE_UI_SUPPORT_SOURCES}
+    ${COMMON_QT_CORE_UI_SUPPORT_HEADERS}
     $<TARGET_OBJECTS:commonui-style-objects>
 )
 common_qt_group(common-qt-ui)
+target_link_libraries(common-qt-ui PUBLIC Qt6::Gui Qt6::Widgets Qt6::Network)
 target_link_libraries(common-qt-ui PUBLIC
     common-qt-core common-qt-search-line-edit common-qt-inline-completer)
 if(KF6WindowSystem_FOUND)
@@ -324,50 +346,69 @@ if(COMMONUI_HAVE_WAYLAND_WINDOW_TILING)
 endif()
 set_target_properties(common-qt-ui PROPERTIES EXPORT_NAME UI)
 
-list(FILTER COMMON_QT_LIB_MEDIA_SOURCES EXCLUDE REGEX "/audio_metadata_io\\.cpp$")
-list(FILTER COMMON_QT_LIB_MEDIA_HEADERS EXCLUDE REGEX "/audio_metadata_io\\.h$")
+if(COMMON_QT_BUILD_MEDIA)
+    list(FILTER COMMON_QT_LIB_MEDIA_SOURCES EXCLUDE REGEX "/audio_metadata_io\\.cpp$")
+    list(FILTER COMMON_QT_LIB_MEDIA_HEADERS EXCLUDE REGEX "/audio_metadata_io\\.h$")
+    list(REMOVE_ITEM COMMON_QT_LIB_MEDIA_HEADERS
+        "include/common-qt/file_preview_audio_provider.h")
 
-add_library(common-qt-media STATIC
-    ${COMMON_QT_LIB_MEDIA_SOURCES}
-    ${COMMON_QT_LIB_MEDIA_HEADERS}
-)
-common_qt_group(common-qt-media)
-target_link_libraries(common-qt-media PUBLIC
-    common-qt-ui
-    common-qt-core
-    PkgConfig::LUAJIT
-    PkgConfig::MPV)
-target_sources(common-qt-media PRIVATE resources/media_lua_logic.qrc)
-set_target_properties(common-qt-media PROPERTIES EXPORT_NAME Media)
-
-if(TARGET PkgConfig::TAGLIB)
-    add_library(common-qt-media-tags STATIC
-        src/media/audio_metadata_io.cpp
-        include/common-qt/audio_metadata_io.h
+    add_library(common-qt-media STATIC
+        ${COMMON_QT_LIB_MEDIA_SOURCES}
+        ${COMMON_QT_LIB_MEDIA_HEADERS}
     )
-    common_qt_group(common-qt-media-tags)
-    target_link_libraries(common-qt-media-tags PUBLIC common-qt-media PkgConfig::TAGLIB)
-    set_target_properties(common-qt-media-tags PROPERTIES EXPORT_NAME MediaTags)
+    common_qt_group(common-qt-media)
+    target_link_libraries(common-qt-media PUBLIC
+        common-qt-ui
+        common-qt-core
+        PkgConfig::LUAJIT
+        PkgConfig::MPV)
+    target_sources(common-qt-media PRIVATE resources/media_lua_logic.qrc)
+    set_target_properties(common-qt-media PROPERTIES EXPORT_NAME Media)
+
+    if(TARGET PkgConfig::TAGLIB)
+        add_library(common-qt-media-tags STATIC
+            src/media/audio_metadata_io.cpp
+            include/common-qt/audio_metadata_io.h
+        )
+        common_qt_group(common-qt-media-tags)
+        target_link_libraries(common-qt-media-tags PUBLIC common-qt-media PkgConfig::TAGLIB)
+        set_target_properties(common-qt-media-tags PROPERTIES EXPORT_NAME MediaTags)
+    endif()
 endif()
 
-# Defined after the media archive: the preview pane embeds an audio player and
-# reads embedded artwork through MediaTags when TagLib is available.
+# The audio widget is a separate opt-in library. The general code group can
+# preview text, images, video and folders without linking the media stack.
+list(FILTER COMMON_QT_LIB_CODE_SOURCES EXCLUDE REGEX "/file_preview_audio\\.cpp$")
+list(FILTER COMMON_QT_LIB_CODE_SOURCES EXCLUDE REGEX "/file_preview_audio\\.h$")
+
 add_library(common-qt-code STATIC
     ${COMMON_QT_LIB_CODE_SOURCES}
     ${COMMON_QT_LIB_CODE_HEADERS}
 )
 common_qt_group(common-qt-code)
-target_link_libraries(common-qt-code PUBLIC common-qt-ui common-qt-core common-qt-media)
+target_link_libraries(common-qt-code PUBLIC common-qt-ui common-qt-core)
 if(KF6SyntaxHighlighting_FOUND)
     target_compile_definitions(common-qt-code PRIVATE COMMON_QT_HAS_SYNTAX_HIGHLIGHTING)
     target_compile_definitions(common-qt-code PUBLIC HAVE_KF6_SYNTAX_HIGHLIGHTING)
     target_link_libraries(common-qt-code PUBLIC KF6::SyntaxHighlighting)
 endif()
-if(TARGET common-qt-media-tags)
-    target_link_libraries(common-qt-code PRIVATE common-qt-media-tags)
-    target_compile_definitions(common-qt-code PRIVATE COMMON_QT_HAS_MEDIA_TAGS)
-endif()
 set_target_properties(common-qt-code PROPERTIES EXPORT_NAME Code)
+
+if(COMMON_QT_BUILD_MEDIA)
+    add_library(common-qt-preview-audio STATIC
+        src/code/file_preview_audio.cpp
+        src/code/file_preview_audio.h
+        include/common-qt/file_preview_audio_provider.h
+    )
+    common_qt_group(common-qt-preview-audio)
+    target_link_libraries(common-qt-preview-audio PUBLIC
+        common-qt-code common-qt-media common-qt-ui)
+    if(TARGET common-qt-media-tags)
+        target_link_libraries(common-qt-preview-audio PRIVATE common-qt-media-tags)
+        target_compile_definitions(common-qt-preview-audio PRIVATE COMMON_QT_HAS_MEDIA_TAGS)
+    endif()
+    set_target_properties(common-qt-preview-audio PROPERTIES EXPORT_NAME PreviewAudio)
+endif()
 
 # Keep the resource in the UI archive, where icons.cpp calls
 # Q_INIT_RESOURCE(custom_icons). The qrc aliases preserve :/icons/<file>.svg.
@@ -376,12 +417,12 @@ target_sources(common-qt-ui PRIVATE icons/custom_icons.qrc)
 # The whole library for tests and for callers that do not care which group a
 # symbol comes from. Apps should link the groups they actually use instead.
 add_library(common-qt INTERFACE)
-target_link_libraries(common-qt INTERFACE
-    common-qt-media
-    common-qt-code
-    common-qt-ui
-    common-qt-core
-)
+target_link_libraries(common-qt INTERFACE common-qt-code common-qt-ui common-qt-core)
+if(COMMON_QT_BUILD_MEDIA)
+    target_link_libraries(common-qt INTERFACE
+        $<BUILD_INTERFACE:common-qt-media>
+        $<BUILD_INTERFACE:common-qt-preview-audio>)
+endif()
 target_include_directories(common-qt INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
@@ -474,9 +515,13 @@ if(COMMON_QT_INSTALL_DEVELOPMENT)
             common-qt-inline-completer
             common-qt-ui
             common-qt-code
-            common-qt-media
             EXPORT CommonQtTargets
             ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    if(COMMON_QT_BUILD_MEDIA)
+        install(TARGETS common-qt-media common-qt-preview-audio
+                EXPORT CommonQtTargets
+                ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    endif()
     if(TARGET common-qt-media-tags)
         install(TARGETS common-qt-media-tags
                 EXPORT CommonQtTargets
@@ -514,8 +559,10 @@ add_custom_target(common-qt-all DEPENDS
     common-qt-core
     common-qt-ui
     common-qt-code
-    common-qt-media
 )
+if(COMMON_QT_BUILD_MEDIA)
+    add_dependencies(common-qt-all common-qt-media common-qt-preview-audio)
+endif()
 if(COMMON_QT_BUILD_STYLE_PLUGIN)
     add_dependencies(common-qt-all commonui-style-plugin)
 endif()

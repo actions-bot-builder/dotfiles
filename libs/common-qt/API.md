@@ -22,7 +22,7 @@
 | [`audio_peaks.h`](api/audio_peaks.md) | media | 34 | RMS and peak columns for one audio file, each value in [0, 1]. |
 | [`auto_save_buffer.h`](api/auto_save_buffer.md) | core | 119 | Debounced writer for in-place text edits (notes, titles, tags). Call flushNow() on selection change, window close, SIGTERM. Keyed so commit targets correct … |
 | [`badge_button.h`](api/badge_button.md) | ui | 26 | A compressed (SmallButton) button that can be marked changed: its text and icon re-ink accent red and a small accent-red disc is drawn in the bottom-right … |
-| [`browser_launcher.h`](api/browser_launcher.md) | core | 20 | True when external programs must not start: unit-test mode, CI, or an offscreen Qt platform session. |
+| [`browser_launcher.h`](api/browser_launcher.md) | ui | 20 | True when external programs must not start: unit-test mode, CI, or an offscreen Qt platform session. |
 | [`button_group.h`](api/button_group.md) | ui | 67 | Row of connected buttons sharing one border. |
 | [`card_action.h`](api/card_action.md) | ui | 20 | One clickable/hoverable region inside a delegate-painted item. Shared by the card delegate and the standard list item delegate so the latter does not have to … |
 | [`card_delegate.h`](api/card_delegate.md) | ui | 59 | Draws a compact rounded text badge inside a card. |
@@ -41,7 +41,7 @@
 | [`compact_spin_box.h`](api/compact_spin_box.md) | ui | 24 | A QSpinBox in the dense variant: the same value editor and arrow buttons, measured at the SmallButton height so a row of numbers lines up with the buttons … |
 | [`confirm_button.h`](api/confirm_button.md) | ui | 62 | A button for two-step destructive actions. |
 | [`context_menu.h`](api/context_menu.md) | ui | 97 | Adds a pre-wired standard action to `menu`; pointer only for comparison with exec(). |
-| [`core.h`](api/core.md) | core | 39 | — |
+| [`core.h`](api/core.md) | core | 33 | — |
 | [`date_utils.h`](api/date_utils.md) | other | 21 | Current UTC day. Provider dates are UTC, so a local clock must not shift them. |
 | [`debouncer.h`](api/debouncer.md) | core | 25 | — |
 | [`deletable_item_controller.h`](api/deletable_item_controller.md) | ui | 95 | Controller for deleting and restoring items. |
@@ -59,12 +59,13 @@
 | [`error_details_dialog.h`](api/error_details_dialog.md) | ui | 20 | Shows the raw response and a copyable report for a failed API request. |
 | [`error_toast.h`](api/error_toast.md) | ui | 27 | Auto-dismissing notification for failed API requests; click opens details. |
 | [`escape_handler.h`](api/escape_handler.md) | ui | 50 | First Escape of a sequence; returning true means something was dismissed, which restarts the double-press window instead of counting toward the close. May be … |
-| [`extended_selection.h`](api/extended_selection.md) | core | 51 | Keeps a QAbstractItemView's extended selection in sync with stable string keys. |
+| [`extended_selection.h`](api/extended_selection.md) | ui | 51 | Keeps a QAbstractItemView's extended selection in sync with stable string keys. |
 | [`feedback_button.h`](api/feedback_button.md) | ui | 55 | A button that briefly shows feedback after being clicked. |
 | [`file_backup.h`](api/file_backup.md) | core | 21 | Rotating copy-before-overwrite backups. `backup()` stores timestamped copies in a per-app directory and retains only the newest files. |
 | [`file_lock.h`](api/file_lock.md) | core | 38 | Advisory cross-process lock (`flock(2)` on Unix, `QLockFile` elsewhere). Locking `<file>.lock` serializes read-modify-write operations; callers must check … |
 | [`file_mtime_guard.h`](api/file_mtime_guard.md) | core | 96 | RAII guard that records a file's modification time on construction and restores it on destruction unless dismiss() is called. |
-| [`file_preview_pane.h`](api/file_preview_pane.md) | code | 120 | File preview pane for PDFs, images, and text. |
+| [`file_preview_audio_provider.h`](api/file_preview_audio_provider.md) | other | 10 | Factory implemented by the optional common-qt-preview-audio target. |
+| [`file_preview_pane.h`](api/file_preview_pane.md) | code | 142 | File preview pane for PDFs, images, and text. |
 | [`file_scan.h`](api/file_scan.md) | core | 19 | Lines in a text file, or std::nullopt when it is larger than `maxSizeBytes`, unreadable, or contains NUL bytes in its first block. |
 | [`file_tree_model.h`](api/file_tree_model.md) | ui | 106 | A plain, fully built file tree with the standard node roles. Applications override createNode() for extra node state and data() for extra roles. |
 | [`filter_pill_bar.h`](api/filter_pill_bar.md) | ui | 65 | Row of theme-styled filter pills with one selected at a time and optional count badges. |
@@ -81,18 +82,18 @@
 | [`hover_action_controller.h`](api/hover_action_controller.md) | ui | 54 | One delayed-hover gesture. `watch()` starts the delay on Enter, restarts it on MouseMove and cancels it on Leave; delegates that already track hover can drive … |
 | [`hover_popover.h`](api/hover_popover.md) | ui | 35 | — |
 | [`icons.h`](api/icons.md) | ui | 53 | Re-inks a monochrome pixmap with `ink`, keeping its antialiased alpha. Returns `source` unchanged when either input is null/invalid. |
-| [`image_utils.h`](api/image_utils.md) | core | 25 | The largest centered square in `image`, capped at `sidePx`. This crops but does not resize the image. |
+| [`image_utils.h`](api/image_utils.md) | ui | 25 | The largest centered square in `image`, capped at `sidePx`. This crops but does not resize the image. |
 | [`in_app_toast.h`](api/in_app_toast.md) | ui | 74 | A non-modal notification rendered inside a host window and dismissed after a short delay. Repeated neutral posts update the existing neutral toast; stacked … |
 | [`ini_document.h`](api/ini_document.md) | other | 48 | Minimal ordered `[section]` / `key=value` document for `.conf` files that want ini-shaped sections without QSettings' rewriting and platform stores. Values are … |
 | [`inline_completer.h`](api/inline_completer.md) | ui | 82 | Inline ghost-text autocompletion for any QLineEdit (regular or compact). Attach to a QLineEdit and supply a custom Provider callback (or a static prefix … |
 | [`inline_label_edit.h`](api/inline_label_edit.md) | ui | 54 | A label that turns into a line edit on demand: Enter commits, Escape cancels, losing focus commits. |
 | [`inset_panel.h`](api/inset_panel.md) | ui | 28 | A compact inset surface for related toolbar controls. The panel supplies the shared horizontal insets, vertical alignment and spacing used by short groups such … |
 | [`interactive_card_delegate.h`](api/interactive_card_delegate.md) | ui | 62 | Base for card-style delegates that paint their own buttons and hit targets. Subclasses describe the action areas; hover tracking, cursor changes and click … |
-| [`issue_log.h`](api/issue_log.md) | core | 55 | Tracks warnings and errors for status indicators and diagnostics. |
+| [`issue_log.h`](api/issue_log.md) | ui | 55 | Tracks warnings and errors for status indicators and diagnostics. |
 | [`issues_dialog.h`](api/issues_dialog.md) | ui | 29 | Displays tracked issues with diagnostic details, Copy All, and Dismiss actions. |
 | [`item_editor_guard.h`](api/item_editor_guard.md) | ui | 9 | — |
 | [`job_queue.h`](api/job_queue.md) | core | 216 | Runs background job generations on a private thread pool. Starting a new generation cancels the previous one; stale results are dropped. |
-| [`json_store.h`](api/json_store.md) | core | 333 | Reader/writer for the small JSON state files under $XDG_CONFIG_HOME/<app> and $XDG_DATA_HOME/<app>. Writes are atomic; reads of missing or invalid files return … |
+| [`json_store.h`](api/json_store.md) | core | 334 | Reader/writer for the small JSON state files under $XDG_CONFIG_HOME/<app> and $XDG_DATA_HOME/<app>. Writes are atomic; reads of missing or invalid files return … |
 | [`lazy_file_tree_widget.h`](api/lazy_file_tree_widget.md) | code | 146 | Explorer-style file tree with lazy directory loading. |
 | [`lazy_reloader.h`](api/lazy_reloader.md) | core | 32 | Restarts a single-shot timer on every trigger(), so a burst of scroll or resize events yields one reload. The timer's lifetime and the "already queued" check … |
 | [`logging_network_access_manager.h`](api/logging_network_access_manager.md) | core | 38 | QNetworkAccessManager that logs request and response details through the `commonui.network` debug category when enabled. |
@@ -128,7 +129,7 @@
 | [`qt_queued_callable.h`](api/qt_queued_callable.md) | other | 32 | — |
 | [`query_sequence.h`](api/query_sequence.md) | core | 23 | Drops replies superseded by a newer request: take a token via `next()` before starting the request, check `isCurrent()` in the reply handler -- a slow first … |
 | [`recent_values.h`](api/recent_values.md) | core | 49 | Newest-first, capped list of values a user has entered, persisted as a JSON array. Values are trimmed; empty entries are dropped. `remember()` moves an … |
-| [`reorder_mime.h`](api/reorder_mime.md) | core | 32 | The MIME payload of an internal reorder drag: one stable model key per line under a private MIME type. Models use it instead of hand-rolling a QDataStream, so … |
+| [`reorder_mime.h`](api/reorder_mime.md) | ui | 32 | The MIME payload of an internal reorder drag: one stable model key per line under a private MIME type. Models use it instead of hand-rolling a QDataStream, so … |
 | [`resizable_text_edit.h`](api/resizable_text_edit.md) | ui | 84 | When true the editor takes the parent layout's leftover vertical space instead of keeping the fixed height from setEditorHeight(). The drag handle then adjusts … |
 | [`rest_client.h`](api/rest_client.md) | core | 64 | Thin JSON-over-HTTP client with a base URL, default headers and a transfer timeout. Failures are reported through a single ApiErrorInfo. Callbacks are guarded … |
 | [`row_selection_delegate.h`](api/row_selection_delegate.md) | ui | 62 | Paints a highlighted tree row as one bar: rounded at the row's outer ends, square where its columns meet. The stylesheet styles every cell on its own, so a … |
@@ -165,11 +166,11 @@
 | [`template_completer.h`](api/template_completer.md) | ui | 361 | Autocompletes template variables (e.g. `{watched}`, `{latest}`) in a QLineEdit. Triggered on demand via Ctrl+Space. Variable names can be provided with or … |
 | [`text_file_codec.h`](api/text_file_codec.md) | core | 72 | Preserves a text file's encoding, BOM, and per-line endings across edits. Invalid UTF-8 is decoded as Latin-1; unrepresentable edits switch the output to … |
 | [`text_popover.h`](api/text_popover.md) | ui | 121 | Themed text hover popover with auto-fitting dimensions, screen boundary clamping, scroll area, and soft frame borders. |
-| [`text_utils.h`](api/text_utils.md) | core | 101 | One thing to paint highlighted: a literal word or, when `regex` is set, a regular expression. `caseSensitive` applies to literal terms; a regex carries its own … |
+| [`text_utils.h`](api/text_utils.md) | ui | 101 | One thing to paint highlighted: a literal word or, when `regex` is set, a regular expression. `caseSensitive` applies to literal terms; a regex carries its own … |
 | [`theme.h`](api/theme.md) | ui | 573 | The shared theme: a soft, azure-leaning Kanagawa Wave variant. This struct is backed by the DTCG-generated DesignTokens constants as the compile-time defaults … |
 | [`thumbnail_manager.h`](api/thumbnail_manager.md) | media | 73 | RAM the decoded thumbnails may occupy, least recently used evicted first. A non-positive budget keeps the cache unbounded. |
 | [`tree_utils.h`](api/tree_utils.md) | core | 36 | One entry of a directory listing, for a file explorer. |
-| [`ui.h`](api/ui.md) | ui | 97 | — |
+| [`ui.h`](api/ui.md) | ui | 103 | — |
 | [`undo_controller.h`](api/undo_controller.md) | ui | 61 | Coordinates the application-data undo stacks of one window. |
 | [`undo_toast.h`](api/undo_toast.md) | ui | 29 | Bottom-of-window notification offering to undo a destructive action. |
 | [`unsaved_changes.h`](api/unsaved_changes.md) | ui | 30 | What the user chose when asked about unsaved edits. |

@@ -29,6 +29,9 @@ endif()
 if(DOTFILES_ENABLE_LTO)
     set(COMMON_QT_ENABLE_LTO ON)
 endif()
+add_subdirectory(libs/common-core)
+set_property(GLOBAL PROPERTY DOTFILES_COMMON_CORE_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/libs/common-core")
 add_subdirectory(libs/common-qt)
 set_property(GLOBAL PROPERTY DOTFILES_COMMON_QT_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/libs/common-qt")

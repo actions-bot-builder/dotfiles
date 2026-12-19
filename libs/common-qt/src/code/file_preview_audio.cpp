@@ -1,6 +1,7 @@
 #include "file_preview_audio.h"
 
 #include <common-qt/audio_engine.h>
+#include <common-qt/file_preview_audio_provider.h>
 #include <common-qt/small_button.h>
 #include <common-qt/text_utils.h>
 #include <common-qt/theme.h>
@@ -32,7 +33,8 @@ QImage readEmbeddedArtwork(const QString &path) {
   if (!ok || metadata.frontCover().isEmpty()) {
     return QImage();
   }
-  return AudioMetadataUtils::thumbnailFromPicture(metadata.frontCover(), kArtworkSide * 2);
+  return AudioMetadataUtils::thumbnailFromPicture(metadata.frontCover(),
+                                                  kArtworkSide * 2);
 #else
   Q_UNUSED(path);
   return QImage();
@@ -56,14 +58,15 @@ QString clockText(qint64 positionMs, qint64 durationMs) {
   if (durationMs <= 0) {
     return Text::formatClockSeconds(positionSec);
   }
-  return QStringLiteral("%1 / %2")
-      .arg(Text::formatClockSeconds(positionSec),
-           Text::formatClockSeconds((durationMs + 500) / 1000));
+  return QStringLiteral("%1 / %2").arg(
+      Text::formatClockSeconds(positionSec),
+      Text::formatClockSeconds((durationMs + 500) / 1000));
 }
 
 } // namespace
 
-FilePreviewAudioPanel::FilePreviewAudioPanel(QWidget *parent) : QWidget(parent) {
+FilePreviewAudioPanel::FilePreviewAudioPanel(QWidget *parent)
+    : QWidget(parent) {
   auto *row = new QHBoxLayout(this);
   row->setContentsMargins(0, 0, 0, 0);
   row->setSpacing(8);
@@ -116,11 +119,11 @@ FilePreviewAudioPanel::FilePreviewAudioPanel(QWidget *parent) : QWidget(parent) 
     }
     engine->togglePause();
   });
-  connect(m_waveform, &WaveformBar::seekRequested, this, [this](qint64 positionMs) {
-    seekTo(positionMs);
-  });
+  connect(m_waveform, &WaveformBar::seekRequested, this,
+          [this](qint64 positionMs) { seekTo(positionMs); });
   connect(m_seek, &QSlider::sliderMoved, this, [this](int seconds) {
-    m_timeLabel->setText(clockText(static_cast<qint64>(seconds) * 1000, m_durationMs));
+    m_timeLabel->setText(
+        clockText(static_cast<qint64>(seconds) * 1000, m_durationMs));
   });
   connect(m_seek, &QSlider::sliderReleased, this,
           [this]() { seekTo(static_cast<qint64>(m_seek->value()) * 1000); });
@@ -141,7 +144,8 @@ AudioEngine *FilePreviewAudioPanel::ensureEngine() {
   if (m_engine) {
     return m_engine;
   }
-  m_engine = new AudioEngine(this, {200, false, QStringLiteral("common-qt-preview")});
+  m_engine =
+      new AudioEngine(this, {200, false, QStringLiteral("common-qt-preview")});
   connect(m_engine, &AudioEngine::positionChanged, this,
           [this](qint64 positionMs) { updatePosition(positionMs); });
   connect(m_engine, &AudioEngine::durationChanged, this,
@@ -155,7 +159,8 @@ void FilePreviewAudioPanel::setArtworkProvider(ArtworkProvider provider) {
   m_artworkProvider = std::move(provider);
 }
 
-void FilePreviewAudioPanel::showAudio(const QString &filePath, qint64 durationMs) {
+void FilePreviewAudioPanel::showAudio(const QString &filePath,
+                                      qint64 durationMs) {
   m_path = filePath;
   m_durationMs = durationMs < 0 ? readDurationMs(filePath) : durationMs;
 
@@ -209,7 +214,8 @@ void FilePreviewAudioPanel::applyDuration(qint64 durationMs) {
     m_waveform->setAudioFile(QString());
     m_waveform->hide();
     m_updatingSeek = true;
-    m_seek->setValue(static_cast<int>((m_engine ? m_engine->positionMs() : 0) / 1000));
+    m_seek->setValue(
+        static_cast<int>((m_engine ? m_engine->positionMs() : 0) / 1000));
     m_updatingSeek = false;
     m_seek->show();
   }
@@ -234,12 +240,15 @@ void FilePreviewAudioPanel::seekTo(qint64 positionMs) {
 }
 
 void FilePreviewAudioPanel::updateTransport() {
-  const PlaybackState state = m_engine ? m_engine->state() : PlaybackState::Stopped;
-  m_playButton->setText(state == PlaybackState::Playing ? tr("Pause") : tr("Play"));
+  const PlaybackState state =
+      m_engine ? m_engine->state() : PlaybackState::Stopped;
+  m_playButton->setText(state == PlaybackState::Playing ? tr("Pause")
+                                                        : tr("Play"));
 }
 
 void FilePreviewAudioPanel::showArtwork(const QString &path) {
-  const QImage art = m_artworkProvider ? m_artworkProvider(path) : readEmbeddedArtwork(path);
+  const QImage art =
+      m_artworkProvider ? m_artworkProvider(path) : readEmbeddedArtwork(path);
   if (art.isNull()) {
     m_art->clear();
     m_art->hide();
@@ -249,6 +258,17 @@ void FilePreviewAudioPanel::showArtwork(const QString &path) {
                                                   Qt::KeepAspectRatio,
                                                   Qt::SmoothTransformation));
   m_art->show();
+}
+
+FilePreviewAudioBinding createFilePreviewAudioBinding(QWidget *parent) {
+  auto *panel = new FilePreviewAudioPanel(parent);
+  return {
+      panel,
+      [panel](const QString &path, qint64 durationMs) {
+        panel->showAudio(path, durationMs);
+      },
+      [panel]() { panel->stop(); },
+  };
 }
 
 } // namespace CommonUi

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <QColor>
 #include <QDateTime>
 #include <QHash>
 #include <QJsonArray>
@@ -14,6 +13,8 @@
 #include <optional>
 #include <tuple>
 #include <type_traits>
+
+class QColor;
 
 namespace CommonUi {
 
@@ -141,7 +142,7 @@ template <typename T> T decode(const QJsonValue &value) {
   } else if constexpr (std::is_same_v<T, QDateTime>) {
     return QDateTime::fromString(value.toString(), Qt::ISODate);
   } else if constexpr (std::is_same_v<T, QColor>) {
-    return QColor(value.toString());
+    return T(value.toString());
   } else if constexpr (std::is_same_v<T, QStringList>) {
     QStringList result;
     const QJsonArray array = value.toArray();

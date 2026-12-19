@@ -33,7 +33,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
 if(STYLE_DEBUGGER_USE_INSTALLED_COMMONQT)
     # No version pin: the package is compatible within a minor series, so a
     # version here would break this gallery on every bump for no benefit.
-    find_package(CommonQt CONFIG REQUIRED)
+    find_package(CommonQt CONFIG REQUIRED COMPONENTS Core UI Code Media PreviewAudio)
     set(STYLE_DEBUGGER_COMMON_QT_LIBRARIES
         CommonQt::Media
         CommonQt::Code
@@ -41,7 +41,7 @@ if(STYLE_DEBUGGER_USE_INSTALLED_COMMONQT)
         CommonQt::Core)
     set(STYLE_DEBUGGER_DOTFILES_LIBRARIES "")
 else()
-    dotfiles_add_common_qt()
+    dotfiles_add_common_qt(MEDIA)
     dotfiles_add_dotfiles_qt()
     set(STYLE_DEBUGGER_COMMON_QT_LIBRARIES
         common-qt-media

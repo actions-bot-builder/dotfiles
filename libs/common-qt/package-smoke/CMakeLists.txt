@@ -6,10 +6,11 @@ if(NOT COMMON_QT_PACKAGE_PREFIX)
     message(FATAL_ERROR "Pass -DCOMMON_QT_PACKAGE_PREFIX=<staged install prefix>")
 endif()
 
-find_package(CommonQt CONFIG REQUIRED)
+find_package(CommonQt CONFIG REQUIRED COMPONENTS Core UI Code Media PreviewAudio)
 
 add_executable(commonqt-package-smoke main.cpp)
-target_link_libraries(commonqt-package-smoke PRIVATE CommonQt::CommonQt)
+target_link_libraries(commonqt-package-smoke PRIVATE
+    CommonQt::CommonQt CommonQt::Media CommonQt::PreviewAudio)
 
 if(TARGET CommonQt::MediaTags)
     add_executable(commonqt-media-tags-smoke media_tags_main.cpp)

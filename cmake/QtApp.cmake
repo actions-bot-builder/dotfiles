@@ -38,6 +38,7 @@ function(dotfiles_add_dotfiles_qt)
 endfunction ()
 
 function(dotfiles_add_common_qt)
+  cmake_parse_arguments(ARG "MEDIA" "" "" ${ARGN})
   # Publish the resolved library directory for dotfiles_version_stamp(); the
   # superbuild adds libs/common-qt before the apps, so the target branch is the
   # usual one there.
@@ -60,6 +61,11 @@ function(dotfiles_add_common_qt)
   foreach (_candidate IN LISTS _candidates)
     if (EXISTS "${_candidate}/CMakeLists.txt")
       get_filename_component(_resolved "${_candidate}" ABSOLUTE)
+      if(ARG_MEDIA)
+        set(COMMON_QT_BUILD_MEDIA ON)
+      else()
+        set(COMMON_QT_BUILD_MEDIA OFF)
+      endif()
       message(STATUS "common-qt: ${_resolved}")
       add_subdirectory("${_resolved}" "${CMAKE_BINARY_DIR}/common-qt")
       set_property(GLOBAL PROPERTY DOTFILES_COMMON_QT_DIR "${_resolved}")
@@ -71,6 +77,34 @@ function(dotfiles_add_common_qt)
   message(FATAL_ERROR
       "common-qt was not found next to this project. Pass "
       "-DCOMMON_QT_SOURCE_DIR=<path to libs/common-qt>.")
+endfunction ()
+
+# Makes libs/common-core available as the Qt-free `CommonCore::Core` target.
+# It is a sibling of common-qt so std-only consumers do not inherit Qt usage
+# requirements from the target itself.
+function(dotfiles_add_common_core)
+  if (TARGET common-core)
+    get_property(_known_dir GLOBAL PROPERTY DOTFILES_COMMON_CORE_DIR)
+    if (_known_dir)
+      set(DOTFILES_COMMON_CORE_DIR "${_known_dir}" PARENT_SCOPE)
+    endif ()
+    return()
+  endif ()
+
+  set(_candidates
+      "${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-core"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../dotfiles/libs/common-core")
+  foreach (_candidate IN LISTS _candidates)
+    if (EXISTS "${_candidate}/CMakeLists.txt")
+      get_filename_component(_resolved "${_candidate}" ABSOLUTE)
+      add_subdirectory("${_resolved}" "${CMAKE_BINARY_DIR}/common-core")
+      set_property(GLOBAL PROPERTY DOTFILES_COMMON_CORE_DIR "${_resolved}")
+      set(DOTFILES_COMMON_CORE_DIR "${_resolved}" PARENT_SCOPE)
+      return()
+    endif ()
+  endforeach ()
+
+  message(FATAL_ERROR "common-core was not found next to this project.")
 endfunction ()
 
 # add_executable() plus the repository conventions: Qt Widgets linkage, the

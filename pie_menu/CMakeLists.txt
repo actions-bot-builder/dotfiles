@@ -50,9 +50,11 @@ if(BUILD_TESTING)
     set_tests_properties(pie_menu-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
-    dotfiles_add_qt_test(pie_menu-media-tests
-        SOURCES tests/media_menu_test.cpp
-        LIBRARIES pie_menu-core common-qt-media
-        TIMEOUT 180
-    )
+    if(TARGET common-qt-media)
+        dotfiles_add_qt_test(pie_menu-media-tests
+            SOURCES tests/media_menu_test.cpp
+            LIBRARIES pie_menu-core common-qt-media
+            TIMEOUT 180
+        )
+    endif()
 endif()

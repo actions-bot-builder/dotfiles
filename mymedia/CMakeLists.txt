@@ -9,7 +9,7 @@ include(AppSources)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Test)
 
-dotfiles_add_common_qt()
+dotfiles_add_common_qt(MEDIA)
 dotfiles_load_app_sources(mymedia MYMEDIA)
 
 # --- Shared watchlist data contract ------------------------------------------

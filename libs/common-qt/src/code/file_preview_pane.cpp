@@ -1,6 +1,5 @@
 #include <common-qt/file_preview_pane.h>
 
-#include "file_preview_audio.h"
 #include "file_preview_fullscreen_dialog.h"
 #include "file_preview_media.h"
 
@@ -45,17 +44,20 @@ FilePreviewPane::FilePreviewPane(QWidget *parent) : QFrame(parent) {
   m_pathLabel->setObjectName(QStringLiteral("previewPathLabel"));
   m_pathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
   setTextStyle(m_pathLabel, TextStyles::Section);
-  m_pathLabel->setContentsMargins(scalePx(2), scalePx(2), scalePx(2), scalePx(2));
+  m_pathLabel->setContentsMargins(scalePx(2), scalePx(2), scalePx(2),
+                                  scalePx(2));
   m_pathLabel->installEventFilter(this);
   headerLayout->addWidget(m_pathLabel, 1);
 
-  m_copyButton = new FeedbackButton(tr("Copy text"), tr("Copied!"), 1500, m_header);
+  m_copyButton =
+      new FeedbackButton(tr("Copy text"), tr("Copied!"), 1500, m_header);
   m_copyButton->setObjectName(QStringLiteral("previewCopyButton"));
   m_copyButton->setCursor(Qt::PointingHandCursor);
   // A dense control beside the path, not a full-size button.
   setStyleVariant(m_copyButton, StyleVariant::Compact);
   m_copyButton->hide();
-  connect(m_copyButton, &QPushButton::clicked, this, &FilePreviewPane::copyContents);
+  connect(m_copyButton, &QPushButton::clicked, this,
+          &FilePreviewPane::copyContents);
   headerLayout->addWidget(m_copyButton);
 
   layout->addWidget(m_header);
@@ -115,10 +117,6 @@ FilePreviewPane::FilePreviewPane(QWidget *parent) : QFrame(parent) {
           [](const QString &path) { ShellActions::openFile(path); });
   m_stack->addWidget(m_directoryTree);
 
-  m_audioPanel = new FilePreviewAudioPanel(m_stack);
-  m_audioPanel->setObjectName(QStringLiteral("previewAudioPanel"));
-  m_stack->addWidget(m_audioPanel);
-
   layout->addWidget(m_stack, 1);
 
   clear();
@@ -130,15 +128,25 @@ FilePreviewPane::~FilePreviewPane() {
   }
 }
 
-QPushButton *FilePreviewPane::copyButton() const {
-  return m_copyButton;
-}
+QPushButton *FilePreviewPane::copyButton() const { return m_copyButton; }
 
 void FilePreviewPane::setPlaceholderText(const QString &text) {
   m_placeholderText = text;
   if (m_stack->currentWidget() == m_messageLabel && m_currentPath.isEmpty()) {
     m_messageLabel->setText(text);
   }
+}
+
+void FilePreviewPane::setAudioPreviewFactory(AudioPreviewFactory factory) {
+  if (m_audioWidget) {
+    stopAudioPreview();
+    m_stack->removeWidget(m_audioWidget);
+    m_audioWidget->deleteLater();
+    m_audioWidget = nullptr;
+    m_showAudio = {};
+    m_stopAudio = {};
+  }
+  m_audioPreviewFactory = std::move(factory);
 }
 
 void FilePreviewPane::setLineNumbersVisible(bool visible) {
@@ -152,9 +160,7 @@ void FilePreviewPane::setHeaderVisible(bool visible) {
   m_header->setVisible(visible);
 }
 
-bool FilePreviewPane::headerVisible() const {
-  return !m_header->isHidden();
-}
+bool FilePreviewPane::headerVisible() const { return !m_header->isHidden(); }
 
 void FilePreviewPane::setTextSampleLimit(int bytes) {
   m_textSampleLimit = qMax(0, bytes);
@@ -164,7 +170,7 @@ void FilePreviewPane::clear() {
   if (m_videoExtractor) {
     m_videoExtractor->cancel();
   }
-  m_audioPanel->stop();
+  stopAudioPreview();
   m_currentPath.clear();
   m_currentPixmap = QPixmap();
   m_textSyntaxDefinition.clear();
@@ -182,6 +188,12 @@ void FilePreviewPane::resetCopyButton() {
   if (m_copyButton) {
     m_copyButton->reset();
     m_copyButton->setToolTip(QString());
+  }
+}
+
+void FilePreviewPane::stopAudioPreview() {
+  if (m_stopAudio) {
+    m_stopAudio();
   }
 }
 
@@ -225,15 +237,32 @@ void FilePreviewPane::showAudio(const QString &filePath, qint64 durationMs) {
   m_pathLabel->setText(QFileInfo(filePath).fileName());
   m_pathLabel->setToolTip(filePath);
   resetCopyButton();
-  m_audioPanel->showAudio(filePath, durationMs);
-  m_stack->setCurrentWidget(m_audioPanel);
+  if (!m_audioWidget && m_audioPreviewFactory) {
+    FilePreviewAudioBinding binding = m_audioPreviewFactory(m_stack);
+    if (binding.widget && binding.showAudio && binding.stop) {
+      m_audioWidget = binding.widget;
+      m_showAudio = std::move(binding.showAudio);
+      m_stopAudio = std::move(binding.stop);
+      m_audioWidget->setObjectName(QStringLiteral("previewAudioPanel"));
+      m_stack->addWidget(m_audioWidget);
+    } else if (binding.widget) {
+      binding.widget->deleteLater();
+    }
+  }
+  if (!m_audioWidget || !m_showAudio) {
+    m_messageLabel->setText(tr("Audio preview is not enabled in this build."));
+    m_stack->setCurrentWidget(m_messageLabel);
+    return;
+  }
+  m_showAudio(filePath, durationMs);
+  m_stack->setCurrentWidget(m_audioWidget);
 }
 
 void FilePreviewPane::showDirectory(const QString &path) {
   if (m_videoExtractor) {
     m_videoExtractor->cancel();
   }
-  m_audioPanel->stop();
+  stopAudioPreview();
   m_currentPath = path;
   m_currentPixmap = QPixmap();
   m_isImageOrPdf = false;
@@ -258,18 +287,19 @@ void FilePreviewPane::showMessage(const QString &message) {
   if (m_videoExtractor) {
     m_videoExtractor->cancel();
   }
-  m_audioPanel->stop();
+  stopAudioPreview();
   m_isImageOrPdf = false;
   m_copyButton->hide();
   m_messageLabel->setText(message);
   m_stack->setCurrentWidget(m_messageLabel);
 }
 
-void FilePreviewPane::showText(const QString &text, const QString &syntaxDefinition) {
+void FilePreviewPane::showText(const QString &text,
+                               const QString &syntaxDefinition) {
   if (m_videoExtractor) {
     m_videoExtractor->cancel();
   }
-  m_audioPanel->stop();
+  stopAudioPreview();
   m_currentPath.clear();
   m_pathLabel->clear();
   m_pathLabel->setToolTip(QString());
@@ -277,7 +307,8 @@ void FilePreviewPane::showText(const QString &text, const QString &syntaxDefinit
   applyText(text, syntaxDefinition);
 }
 
-void FilePreviewPane::applyText(const QString &text, const QString &syntaxDefinition,
+void FilePreviewPane::applyText(const QString &text,
+                                const QString &syntaxDefinition,
                                 const QString &filePath) {
   m_isImageOrPdf = false;
   m_currentPixmap = QPixmap();
@@ -310,7 +341,7 @@ void FilePreviewPane::showImage(const QPixmap &pixmap) {
   if (m_videoExtractor) {
     m_videoExtractor->cancel();
   }
-  m_audioPanel->stop();
+  stopAudioPreview();
   m_isImageOrPdf = true;
   m_currentPixmap = pixmap;
   m_copyButton->hide();
@@ -383,7 +414,10 @@ void FilePreviewPane::showImagePreview(const QString &path) {
   m_stack->setCurrentWidget(m_messageLabel);
 
   AsyncTask<QImage>::run(
-      this, [path](const auto &) { return readImageForDisplay(path, QSize(2048, 2048)); },
+      this,
+      [path](const auto &) {
+        return readImageForDisplay(path, QSize(2048, 2048));
+      },
       [this, path](const QImage &image) {
         if (m_currentPath != path) {
           return;
@@ -435,8 +469,8 @@ void FilePreviewPane::updateImageDisplay() {
     return;
   }
 
-  m_imageLabel->setPixmap(
-      m_currentPixmap.scaled(available, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+  m_imageLabel->setPixmap(m_currentPixmap.scaled(available, Qt::KeepAspectRatio,
+                                                 Qt::SmoothTransformation));
 }
 
 void FilePreviewPane::resizeEvent(QResizeEvent *event) {
@@ -446,7 +480,8 @@ void FilePreviewPane::resizeEvent(QResizeEvent *event) {
   }
 }
 
-void FilePreviewPane::openFullscreen(const QString &overrideText, const QString &syntaxDefinition) {
+void FilePreviewPane::openFullscreen(const QString &overrideText,
+                                     const QString &syntaxDefinition) {
   auto *dialog = new FilePreviewFullscreenDialog(this);
   dialog->setLineNumbersVisible(m_lineNumbersVisible);
 
@@ -463,7 +498,8 @@ void FilePreviewPane::openFullscreen(const QString &overrideText, const QString 
       return;
     }
   } else {
-    const QString text = overrideText.isEmpty() ? m_textView->toPlainText() : overrideText;
+    const QString text =
+        overrideText.isEmpty() ? m_textView->toPlainText() : overrideText;
     if (text.isEmpty()) {
       dialog->deleteLater();
       return;
@@ -471,9 +507,10 @@ void FilePreviewPane::openFullscreen(const QString &overrideText, const QString 
     // Reuse the file-name language only when the dialog shows the pane's own
     // buffer. An override is a different text, so let it auto-detect unless
     // the caller named a definition.
-    const QString definition = !syntaxDefinition.isEmpty()
-                                   ? syntaxDefinition
-                                   : (overrideText.isEmpty() ? m_textSyntaxDefinition : QString());
+    const QString definition =
+        !syntaxDefinition.isEmpty()
+            ? syntaxDefinition
+            : (overrideText.isEmpty() ? m_textSyntaxDefinition : QString());
     dialog->showText(text, definition);
   }
 
@@ -484,13 +521,15 @@ bool FilePreviewPane::eventFilter(QObject *watched, QEvent *event) {
   if (watched == m_pathLabel) {
     if (event->type() == QEvent::ShortcutOverride) {
       auto *keyEvent = static_cast<QKeyEvent *>(event);
-      if (keyEvent->matches(QKeySequence::Copy) && m_pathLabel->hasSelectedText()) {
+      if (keyEvent->matches(QKeySequence::Copy) &&
+          m_pathLabel->hasSelectedText()) {
         event->accept();
         return true;
       }
     } else if (event->type() == QEvent::KeyPress) {
       auto *keyEvent = static_cast<QKeyEvent *>(event);
-      if (keyEvent->matches(QKeySequence::Copy) && m_pathLabel->hasSelectedText()) {
+      if (keyEvent->matches(QKeySequence::Copy) &&
+          m_pathLabel->hasSelectedText()) {
         Clipboard::copyText(m_pathLabel->selectedText());
         event->accept();
         return true;
@@ -529,7 +568,8 @@ void FilePreviewPane::copyContents() {
       return;
     }
     const QByteArray bytes = file.read(limit + 1);
-    if (file.error() != QFileDevice::NoError || bytes.size() > limit || !file.atEnd()) {
+    if (file.error() != QFileDevice::NoError || bytes.size() > limit ||
+        !file.atEnd()) {
       reportCopyFailure(tr("File exceeds the %1 byte copy limit").arg(limit));
       return;
     }
@@ -547,4 +587,4 @@ void FilePreviewPane::reportCopyFailure(const QString &reason) {
   m_copyButton->setToolTip(reason);
 }
 
-}
+} // namespace CommonUi

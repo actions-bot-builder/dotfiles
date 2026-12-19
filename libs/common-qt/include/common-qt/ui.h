@@ -5,6 +5,7 @@
 #include <common-qt/widgets.h>
 
 #include <common-qt/app_bootstrap.h>
+#include <common-qt/browser_launcher.h>
 #include <common-qt/app_ui_scale.h>
 #include <common-qt/async_search_picker_dialog.h>
 #include <common-qt/badge_button.h>
@@ -31,6 +32,7 @@
 #include <common-qt/error_details_dialog.h>
 #include <common-qt/error_toast.h>
 #include <common-qt/escape_handler.h>
+#include <common-qt/extended_selection.h>
 #include <common-qt/feedback_button.h>
 #include <common-qt/file_tree_model.h>
 #include <common-qt/filter_pill_bar.h>
@@ -41,12 +43,14 @@
 #include <common-qt/hover_action_controller.h>
 #include <common-qt/hover_popover.h>
 #include <common-qt/icons.h>
+#include <common-qt/image_utils.h>
 #include <common-qt/in_app_toast.h>
 #include <common-qt/inline_completer.h>
 #include <common-qt/inline_label_edit.h>
 #include <common-qt/inset_panel.h>
 #include <common-qt/interactive_card_delegate.h>
 #include <common-qt/issues_dialog.h>
+#include <common-qt/issue_log.h>
 #include <common-qt/item_editor_guard.h>
 #include <common-qt/master_detail_view.h>
 #include <common-qt/model_utils.h>
@@ -63,6 +67,7 @@
 #include <common-qt/popover_card.h>
 #include <common-qt/resizable_text_edit.h>
 #include <common-qt/row_selection_delegate.h>
+#include <common-qt/reorder_mime.h>
 #include <common-qt/score_badge.h>
 #include <common-qt/search_bar.h>
 #include <common-qt/search_filter_header.h>
@@ -92,6 +97,7 @@
 #include <common-qt/text_popover.h>
 #include <common-qt/style_contract.h>
 #include <common-qt/theme.h>
+#include <common-qt/text_utils.h>
 #include <common-qt/undo_controller.h>
 #include <common-qt/undo_toast.h>
 #include <common-qt/unsaved_changes.h>

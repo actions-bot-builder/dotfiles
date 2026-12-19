@@ -2,6 +2,7 @@
 
 #include "tag_metadata.h"
 
+#include <common-core/audio/peak_pyramid.h>
 #include <common-qt/audio_format_info.h>
 
 #include <QString>
@@ -12,32 +13,8 @@
 #include <memory>
 #include <vector>
 
-struct PeakSample {
-  float minL = 0.0f;
-  float maxL = 0.0f;
-  float minR = 0.0f;
-  float maxR = 0.0f;
-};
-
-/// Multi-resolution peak cache so waveform painting stays fast from full-track
-/// overview down to sample-level zoom.
-class PeakPyramid {
-public:
-  static constexpr std::array<int, 3> kLevelBucketSizes = {64, 512, 4096};
-
-  void build(const float *interleavedStereo, qint64 frameCount,
-             float *absolutePeak = nullptr);
-
-  /// Aggregates peak extrema over `[startFrame, endFrame)` using the coarsest
-  /// mipmap level whose bucket fits within the requested span.
-  PeakSample queryRange(const float *interleavedStereo, qint64 totalFrames,
-                        qint64 startFrame, qint64 endFrame) const;
-
-  bool isEmpty() const { return m_levels[0].empty(); }
-
-private:
-  std::array<std::vector<PeakSample>, 3> m_levels;
-};
+using PeakSample = CommonCore::PeakSample;
+using PeakPyramid = CommonCore::PeakPyramid;
 
 /// Immutable decoded stereo float32 PCM audio owned by one or more clips.
 struct AudioSource {
@@ -71,13 +48,13 @@ struct AudioSource {
   }
 
   double durationSeconds() const {
-    return sampleRate > 0 ? static_cast<double>(totalFrames()) / sampleRate : 0.0;
+    return sampleRate > 0 ? static_cast<double>(totalFrames()) / sampleRate
+                          : 0.0;
   }
 
-  static std::shared_ptr<AudioSource> fromInterleaved(const QString &filePath,
-                                                      const QString &displayName,
-                                                      int sampleRate,
-                                                      std::vector<float> interleavedStereo,
-                                                      TrackMetadata metadata = {},
-                                                      CommonUi::AudioFormatInfo originalFormat = {});
+  static std::shared_ptr<AudioSource>
+  fromInterleaved(const QString &filePath, const QString &displayName,
+                  int sampleRate, std::vector<float> interleavedStereo,
+                  TrackMetadata metadata = {},
+                  CommonUi::AudioFormatInfo originalFormat = {});
 };
