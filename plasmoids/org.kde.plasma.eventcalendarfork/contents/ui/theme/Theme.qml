@@ -1,82 +1,97 @@
 pragma Singleton
 
 import QtQuick
+import CommonUi.ThemeBridge 1.0 as ThemeBridge
 
 // The QML face of the shared theme. Backed by the generated Tokens singleton
 // from `libs/design-tokens`, keeping the semantic Theme.* API stable.
 QtObject {
+    readonly property var runtimeColors: ThemeBridge.NativeTheme.colors
+    readonly property var runtimeMetrics: ThemeBridge.NativeTheme.metrics
+    readonly property var runtimeScoreColors: ThemeBridge.NativeTheme.scoreColors
+
+    function configuredColor(name, fallback) {
+        const value = runtimeColors[name]
+        return value === undefined ? fallback : value
+    }
+
+    function configuredMetric(name, fallback) {
+        const value = runtimeMetrics[name]
+        return value === undefined ? fallback : Number(value)
+    }
+
     // Surfaces: reach for a role name, not a hex value, from page code.
-    readonly property color window: Tokens.colorSurfaceWindow
-    readonly property color surface: Tokens.colorSurfaceDefault
-    readonly property color alternate: Tokens.colorSurfaceAlternateRow
-    readonly property color elevated: Tokens.colorSurfaceElevated
-    readonly property color raised: Tokens.colorSurfaceRaised
-    readonly property color pressed: Tokens.colorSurfacePressed
+    readonly property color window: configuredColor("window", Tokens.colorSurfaceWindow)
+    readonly property color surface: configuredColor("surface", Tokens.colorSurfaceDefault)
+    readonly property color alternate: configuredColor("alternate-row", Tokens.colorSurfaceAlternateRow)
+    readonly property color elevated: configuredColor("elevated", Tokens.colorSurfaceElevated)
+    readonly property color raised: configuredColor("raised", Tokens.colorSurfaceRaised)
+    readonly property color pressed: configuredColor("pressed", Tokens.colorSurfacePressed)
     readonly property color button: Tokens.colorSurfaceButton
-    readonly property color focused: Tokens.colorSurfaceFocused
-    readonly property color selection: Tokens.colorSurfaceSelection
-    readonly property color selectionHover: Tokens.colorSurfaceSelectionHover
-    readonly property color selectionToggledHover: Tokens.colorSurfaceSelectionToggledHover
-    readonly property color selectionInactive: Tokens.colorSurfaceSelectionInactive
-    readonly property color diskUsage: Tokens.colorSurfaceDiskUsage
+    readonly property color focused: configuredColor("focused", Tokens.colorSurfaceFocused)
+    readonly property color selection: configuredColor("selection", Tokens.colorSurfaceSelection)
+    readonly property color selectionHover: configuredColor("selection-hover", Tokens.colorSurfaceSelectionHover)
+    readonly property color selectionToggledHover: configuredColor("selection-toggled-hover", Tokens.colorSurfaceSelectionToggledHover)
+    readonly property color selectionInactive: configuredColor("selection-inactive", Tokens.colorSurfaceSelectionInactive)
+    readonly property color diskUsage: configuredColor("disk-usage", Tokens.colorSurfaceDiskUsage)
     // Translucent band painted over a row's own fill, so it stays readable
     // over status colours and alternate rows.
-    readonly property color rowHover: Tokens.colorSurfaceRowHover
-    readonly property color comboPopup: Tokens.colorSurfaceComboPopup
-    readonly property color comboPopupBackground: Tokens.colorSurfaceComboPopupBackground
+    readonly property color rowHover: configuredColor("row-hover", Tokens.colorSurfaceRowHover)
+    readonly property color comboPopup: configuredColor("combo-popup-surface", Tokens.colorSurfaceComboPopup)
+    readonly property color comboPopupBackground: configuredColor("combo-popup-background", Tokens.colorSurfaceComboPopupBackground)
     readonly property color scrollbarTrack: Tokens.colorSurfaceScrollbarTrack
 
     // Inputs have their own idle/hover/focused fill, distinct from buttons.
-    readonly property color inputSurface: Tokens.colorSurfaceInput
+    readonly property color inputSurface: configuredColor("input-surface", Tokens.colorSurfaceInput)
     readonly property color inputIdle: Tokens.colorSurfaceInputIdle
     readonly property color inputHover: Tokens.colorSurfaceInputHover
     readonly property color inputFocus: Tokens.colorSurfacePressed
 
     // Borders
-    readonly property color border: Tokens.colorBorderDefault
-    readonly property color borderSubtle: Tokens.colorBorderSubtle
-    readonly property color borderHover: Tokens.colorBorderHover
-    readonly property color borderActive: Tokens.colorBorderActive
+    readonly property color border: configuredColor("border", Tokens.colorBorderDefault)
+    readonly property color borderSubtle: configuredColor("border-subtle", Tokens.colorBorderSubtle)
+    readonly property color borderHover: configuredColor("border-hover", Tokens.colorBorderHover)
+    readonly property color borderActive: configuredColor("accent", Tokens.colorBorderActive)
     readonly property color tableHeaderSeparator: Tokens.colorBorderTableHeaderSeparator
     // Table faces: page code reads these through Theme, never through Tokens,
     // so runtime theme.json overrides and scaling stay authoritative.
-    readonly property color tableHeaderBg: Tokens.tableHeaderBg
-    readonly property color tableHeaderBorder: Tokens.tableHeaderBorder
-    readonly property color tableRowAlternateBg: Tokens.tableRowAlternateBg
+    readonly property color tableHeaderBg: configuredColor("elevated", Tokens.tableHeaderBg)
+    readonly property color tableHeaderBorder: configuredColor("border-subtle", Tokens.tableHeaderBorder)
+    readonly property color tableRowAlternateBg: configuredColor("alternate-row", Tokens.tableRowAlternateBg)
     readonly property int tableHeaderHeight: Tokens.tableHeaderHeight
     readonly property int tableCellInsetHorizontal: Tokens.tableCellInsetHorizontal
     readonly property color paneTabBorder: Tokens.colorBorderPaneTab
     readonly property color artworkBorder: Tokens.colorBorderArtwork
 
     // Ink
-    readonly property color text: Tokens.colorTextPrimary
-    readonly property color muted: Tokens.colorTextSecondary
-    readonly property color dimText: Tokens.colorTextDim
-    readonly property color accentText: Tokens.colorTextAccent
+    readonly property color text: configuredColor("text", Tokens.colorTextPrimary)
+    readonly property color muted: configuredColor("muted", Tokens.colorTextSecondary)
+    readonly property color dimText: configuredColor("dim", Tokens.colorTextDim)
+    readonly property color accentText: configuredColor("accent-text", Tokens.colorTextAccent)
     // Ink for text drawn on a pastel accent fill.
-    readonly property color textOnAccent: Tokens.colorTextOnAccent
+    readonly property color textOnAccent: configuredColor("on-accent", Tokens.colorTextOnAccent)
 
     // Accents
-    readonly property color accent: Tokens.colorAccentPrimary
-    readonly property color accentHover: Tokens.colorAccentHover
-    readonly property color success: Tokens.colorAccentSuccess
-    readonly property color successHover: Tokens.colorAccentSuccessHover
-    readonly property color successDeep: Tokens.colorAccentSuccessDeep
-    readonly property color successDeepHover: Tokens.colorAccentSuccessDeepHover
-    readonly property color warning: Tokens.colorAccentWarning
-    readonly property color warningHover: Tokens.colorAccentWarningHover
-    readonly property color warningBorder: Tokens.colorBorderWarning
-    readonly property color danger: Tokens.colorAccentDanger
-    readonly property color dangerHover: Tokens.colorAccentDangerHover
-    readonly property color dangerSurface: Tokens.colorSurfaceError
-    readonly property color errorText: Tokens.colorTextError
-    readonly property color info: Tokens.colorAccentInfo
-    readonly property color orange: Tokens.colorAccentOrange
-    readonly property color teal: Tokens.colorAccentTeal
-    readonly property color violet: Tokens.colorAccentViolet
-    readonly property color violetDeep: Tokens.colorAccentVioletDeep
-    readonly property color rose: Tokens.colorAccentRose
-    readonly property color meter: Tokens.colorBorderDefault
+    readonly property color accent: configuredColor("accent", Tokens.colorAccentPrimary)
+    readonly property color accentHover: configuredColor("border-hover", Tokens.colorAccentHover)
+    readonly property color success: configuredColor("success", Tokens.colorAccentSuccess)
+    readonly property color successHover: configuredColor("success-hover", Tokens.colorAccentSuccessHover)
+    readonly property color successDeep: configuredColor("success-deep", Tokens.colorAccentSuccessDeep)
+    readonly property color successDeepHover: configuredColor("success-deep-hover", Tokens.colorAccentSuccessDeepHover)
+    readonly property color warning: configuredColor("warning", Tokens.colorAccentWarning)
+    readonly property color warningHover: configuredColor("warning-hover", Tokens.colorAccentWarningHover)
+    readonly property color warningBorder: configuredColor("warning-border", Tokens.colorBorderWarning)
+    readonly property color danger: configuredColor("danger", Tokens.colorAccentDanger)
+    readonly property color dangerHover: configuredColor("danger-hover", Tokens.colorAccentDangerHover)
+    readonly property color dangerSurface: configuredColor("error-surface", Tokens.colorSurfaceError)
+    readonly property color errorText: configuredColor("danger-hover", Tokens.colorTextError)
+    readonly property color info: configuredColor("cyan", Tokens.colorAccentInfo)
+    readonly property color orange: configuredColor("orange", Tokens.colorAccentOrange)
+    readonly property color teal: configuredColor("teal", Tokens.colorAccentTeal)
+    readonly property color violet: configuredColor("violet", Tokens.colorAccentViolet)
+    readonly property color violetDeep: configuredColor("violet-deep", Tokens.colorAccentVioletDeep)
+    readonly property color rose: configuredColor("rose", Tokens.colorAccentRose)
+    readonly property color meter: configuredColor("border", Tokens.colorBorderDefault)
 
     // Tinted panels behind warning/success ink.
     readonly property color successSurface: Tokens.colorSurfaceSuccess
@@ -86,10 +101,10 @@ QtObject {
     readonly property color scoreHigh: Tokens.colorScoreHigh
     readonly property color scoreExcellent: Tokens.colorScoreExcellent
     readonly property color scoreExceptional: Tokens.colorScoreExceptional
-    readonly property color scoreExcellentInk: Tokens.colorScoreExcellentInk
+    readonly property color scoreExcellentInk: configuredColor("score-excellent-ink", Tokens.colorScoreExcellentInk)
 
-    readonly property color scrollbarHandle: Tokens.scrollbarHandleColor
-    readonly property color scrollbarHandleHover: Tokens.scrollbarHandleHoverColor
+    readonly property color scrollbarHandle: configuredColor("border", Tokens.scrollbarHandleColor)
+    readonly property color scrollbarHandleHover: configuredColor("border-hover", Tokens.scrollbarHandleHoverColor)
 
     // Typography. The font stack matches the C++ apps' bundled UI font.
     readonly property string fontFamily: {
@@ -110,14 +125,14 @@ QtObject {
     }
 
     // Radii: `radius` is the shared corner, the rest derive from it.
-    readonly property int radius: Tokens.geometryRadiusBase
-    readonly property int smallRadius: Tokens.geometryRadiusSm
-    readonly property int xsRadius: Tokens.geometryRadiusXs
+    readonly property int radius: configuredMetric("corner_radius_px", Tokens.geometryRadiusBase)
+    readonly property int smallRadius: Math.max(0, radius - 1)
+    readonly property int xsRadius: Math.max(0, radius - 2)
     readonly property int cardRadius: Tokens.geometryRadiusCard
-    readonly property int lgRadius: Tokens.radiusXl
+    readonly property int lgRadius: radius + 1
 
     // Metrics
-    readonly property int controlHeight: Tokens.geometryControlHeightPx
+    readonly property int controlHeight: configuredMetric("control_height_px", Tokens.geometryControlHeightPx)
     readonly property int borderWidth: Tokens.geometryBorderWidth
     // Card accent stripe width, shared by Card and the panels that indent
     // their content around it.
@@ -126,7 +141,7 @@ QtObject {
     readonly property int listRowHeightCompact: Tokens.listRowHeightCompact
     readonly property int listRowHeightMedium: Tokens.listRowHeightMedium
     readonly property int listRowHeightDefault: Tokens.listRowHeightDefault
-    readonly property int controlContentHeight: Tokens.space16
+    readonly property int controlContentHeight: Math.max(8, controlHeight - 4)
     readonly property int padding: Tokens.space12
     readonly property int smallPadding: Tokens.space8
     readonly property int spacing: Tokens.space8
@@ -144,14 +159,40 @@ QtObject {
     readonly property int space48: Tokens.space48
 
     // Type scale
-    readonly property int xxsFontSize: Tokens.fontSize2xs
-    readonly property int xsFontSize: Tokens.fontSizeXs
-    readonly property int smallFontSize: Tokens.fontSizeXs
-    readonly property int smFontSize: Tokens.fontSizeSm
-    readonly property int fontSize: Tokens.fontSizeBase
-    readonly property int mdFontSize: Tokens.fontSizeMd
-    readonly property int titleFontSize: Tokens.fontSizeTitle
-    readonly property int lgFontSize: Tokens.fontSizeLg
-    readonly property int xlFontSize: Tokens.fontSizeXl
-    readonly property int xxlFontSize: Tokens.fontSize2xl
+    readonly property int fontSize: configuredMetric("base_font_px", Tokens.geometryBaseFontPx)
+    readonly property int xxsFontSize: Math.max(9, fontSize - 3)
+    readonly property int xsFontSize: Math.max(9, fontSize - 2)
+    readonly property int smallFontSize: xsFontSize
+    readonly property int smFontSize: Math.max(9, fontSize - 1)
+    readonly property int mdFontSize: fontSize + 1
+    readonly property int titleFontSize: fontSize + 2
+    readonly property int lgFontSize: fontSize + 3
+    readonly property int xlFontSize: fontSize + 7
+    readonly property int xxlFontSize: fontSize + 11
+    readonly property int hintIndent: configuredMetric("hint_indent_px", Tokens.geometryHintIndentPx)
+    readonly property int codeFontSize: configuredMetric("code_font_px", Tokens.geometryCodeFontPx)
+    readonly property int tableRowHeight: configuredMetric("table_row_height_px", Tokens.geometryTableRowHeightPx)
+
+    function scoreColor(score) {
+        if (!(score > 0))
+            return elevated
+        if (runtimeScoreColors.length > 0) {
+            if (score <= Number(runtimeScoreColors[0].threshold))
+                return runtimeScoreColors[0].color
+            for (let index = 1; index < runtimeScoreColors.length; ++index) {
+                if (score < Number(runtimeScoreColors[index].threshold))
+                    return runtimeScoreColors[index - 1].color
+            }
+            return runtimeScoreColors[runtimeScoreColors.length - 1].color
+        }
+        if (score < Tokens.badgeScoreThresholdMid)
+            return danger
+        if (score < Tokens.badgeScoreThresholdHigh)
+            return orange
+        if (score < Tokens.badgeScoreThresholdExcellent)
+            return scoreHigh
+        if (score < Tokens.badgeScoreThresholdExceptional)
+            return scoreExcellent
+        return scoreExceptional
+    }
 }
