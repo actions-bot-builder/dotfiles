@@ -142,10 +142,14 @@ can update itself even when the SDK package is absent or below the required
 version; the updated installer bootstraps the SDK before replacing SDK-backed
 widgets. If an older updater cannot complete that update, run
 `make install-commonui-installer` once.
-This supports Arch based x86-64 systems with `base-devel`, `makepkg`, `git`,
-`pkexec`, and `pacman`. The `--skip-release-check` option
-skips both the release check and the installer update check. Running from a
-development checkout does not trigger a package update.
+This supports x86-64 Arch based systems with `pacman`, `pkexec`, and an active
+Polkit authorization agent. The updater can install `base-devel` and `git` when
+they are missing, then uses `makepkg` to resolve the SDK's declared build
+dependencies. It cannot bootstrap `pacman` or `pkexec`; if authorization is
+denied or a package operation fails, the current installer stays open and
+reports the failure. The `--skip-release-check` option skips both the release
+check and the installer update check. Running from a development checkout does
+not trigger a package update.
 
 **Install/update apps and plasmoids** installs missing apps, updates installed
 apps whose release version, repository, or CPU differs from the selection,

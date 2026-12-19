@@ -247,9 +247,8 @@ fn watch_and_reload() -> Result<(), String> {
         .to_path_buf();
     let mut inotify = Inotify::init().map_err(|err| format!("could not start inotify: {err}"))?;
     wait_for_watch(&inotify, &dir)?;
-    // The directory may only have been created after config::init() (setup-symlinks.sh
-    // starts the service in phase 1 and links ~/.config/watchers/disk-io-watcher.json in phase 2), so
-    // load the rules now that a watch exists instead of waiting for the first edit.
+    // The config directory may be created after config::init(). Watch it first,
+    // then load the rules now instead of waiting for the first file edit.
     reload_into(&path);
     let mut buffer = [0u8; 4096];
     loop {

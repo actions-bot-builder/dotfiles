@@ -49,9 +49,8 @@ build: build-plugin
 build-plugin: configure
 	cmake --build "$(BUILD_DIR)" --parallel $(BUILD_JOBS) --target $(PLUGIN_NAME) $(LINK_PLUGIN_NAME)
 
-# Install the already-built plugin into /usr without elevating.
-# install-scripts/system-setup.sh runs this as root after building as the checkout
-# owner, so setup-symlinks.sh never needs sudo for the plugin.
+# Install the already-built plugin into /usr without elevating. The caller must
+# build as the checkout owner first, then invoke this target as root.
 install-root:
 	cmake --install $(BUILD_DIR) --prefix $(SYSTEM_PREFIX)
 	gtk-update-icon-cache "$(DESTDIR)$(SYSTEM_PREFIX)/share/icons/hicolor" 2>/dev/null || true

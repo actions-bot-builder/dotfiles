@@ -100,7 +100,7 @@ endef
 # install_symlink <checkout-file> <runtime-path>
 #
 # Symlink a tracked file (desktop entry, icon, unit, app data) into a runtime
-# path, so checkout edits are live without re-running setup-symlinks.sh or the
+# path, so checkout edits are live without re-running `make install-symlinks` or the
 # app install. Binaries are deliberately not linked this way: they live in RAM
 # build trees that `clean-ram` deletes; install_binary copies those.
 #
@@ -195,10 +195,11 @@ ifeq ($(origin RAM_BUILD_USER),undefined)
   RAM_BUILD_USER := $(shell id -un)
 endif
 
-# Go's build cache stays in RAM on every developer host, including machines
-# whose C++ and Rust build trees remain on disk. setup-symlinks.sh also writes
-# this default with `go env -w`, so commands started by IDEs use it without
-# inheriting a shell or Make environment. CI keeps its existing cache behavior.
+# Go's build cache defaults to the shared /tmp/ram-cache path on developer
+# hosts, including machines whose C++ and Rust build trees remain on disk. It
+# is RAM-backed when the optional cache mount is set up. Make exports this path
+# to repository Go commands; standalone IDE builds need to set GOCACHE
+# separately if they should share it. CI keeps its existing cache behavior.
 ifeq ($(filter-out 0 false no,$(CI)),)
   RAM_GO_CACHE_DIR ?= /tmp/ram-cache/$(RAM_BUILD_USER)-$(RAM_BUILD_PROJECT)/go-build
   GOCACHE ?= $(RAM_GO_CACHE_DIR)

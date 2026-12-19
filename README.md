@@ -112,9 +112,12 @@ The standalone Event Calendar fork is in
 ALikesToCode Plasma 6 fork of Zren's original widget. Run
 `make install-plasmoids` to link it from this checkout. Downloaded app widget
 bundles use the CommonUi QML module installed by `commonui-sdk`; run
-`make install-commonui-sdk` to install or repair that module on an Arch based
-system. The Event Calendar package no longer carries a second copy of shared
-theme files.
+`make install-commonui-sdk` to build and install or repair that module from
+this checkout on an Arch based system. This direct target requires `makepkg`
+and uses the host's configured pacman authorization for dependencies and
+installation. The packaged CommonUI installer can bootstrap supported build
+dependencies while it self-updates. The Event Calendar package no longer
+carries a second copy of shared theme files.
 `make test-eventcalendar` runs the upstream JavaScript and Python regression
 suites, while its theme contract is generated and checked with
 `make check-design-tokens`. Its Python regression suite needs the packages listed in
@@ -227,8 +230,9 @@ checkout; this API builds the app tree as a whole rather than publishing those
 modules as separate Go releases.
 [The build and runtime dependency matrix](docs/build-dependencies.md) maps each
 component to its Arch/CachyOS package groups and links the app-specific notes.
-The release workflow installs a common package superset, but builds only the
-selected components and their dependencies. Native staged ELF artifacts were
+The release workflow uses a shared package baseline for build and test jobs,
+with additional packages for tests, but builds only the selected components
+and their reverse dependencies. Native staged ELF artifacts were
 checked for unresolved shared libraries on CachyOS; repeat the check for the
 release CPU matrix before publication. See
 [`.github/workflows/release.yml`](.github/workflows/release.yml) for the CI
@@ -256,6 +260,5 @@ components, that job is skipped and does not block publication. Each GitHub
 release records the final test result and links to the workflow run, which the
 CommonUI Apps Installer shows for that exact app version.
 
-In a private checkout, run this root API directly from the app checkout (or
-`make -C <apps-checkout> ...`); the private dotfiles Makefile no longer
-re-exports these commands.
+Run the build API from this repository's root. Component Makefiles provide
+additional local targets for development.

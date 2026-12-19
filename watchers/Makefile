@@ -67,8 +67,8 @@ install: test build
 spotify-libs:
 	@bash $(SPOTIFY_LIBS)
 
-# Link the source files only. setup-symlinks.sh uses this lightweight target so
-# ordinary dotfile syncing never reapplies the Spotify client patch.
+# Link the source files only. This target does not apply the patched Spotify
+# client; use install-spotify when the client needs setup or recovery.
 link-spotify: spotify-libs
 	@bash $(SPOTIFY_INSTALL)
 
@@ -93,9 +93,8 @@ spotify-doctor:
 spotify-uninstall:
 	@bash $(SPOTIFY_MANAGE) uninstall
 
-# One-time system setup for the diskio watcher, also run by setup-symlinks.sh. The script is
-# idempotent: drop-ins are compared before writing, managers reload only after a change, and
-# running slices are switched over only while accounting is off. Verify: watchers diskio once
+# Enable IO accounting in the current user manager after the system defaults
+# have been installed with `sudo bash io-accounting-setup.sh --system`.
 install-io-accounting:
 	@bash $(IO_ACCOUNTING_SETUP)
 

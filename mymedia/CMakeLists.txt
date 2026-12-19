@@ -104,7 +104,7 @@ target_link_libraries(mymedia PRIVATE mymedia-core)
 
 install(TARGETS mymedia DESTINATION bin)
 
-# Desktop entries are symlinked by setup-symlinks.sh and `make install`.
+# Desktop entries are linked by `scripts/setup_symlinks.py` and `make install`.
 # Do not install copies here; that would replace the links.
 
 # Test targets exist only in a BUILD_TESTING=ON tree (see cmake/Testing.cmake).

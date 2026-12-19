@@ -5,7 +5,7 @@
 .github/workflows/common-qt-image.yml	68
 .github/workflows/release.yml	907
 .gitignore	38	Build outputs are kept beside the app tree so a standalone clone needs no private root ignore file.
-AGENTS.md	147	Contributor guidance
+AGENTS.md	148	Contributor guidance
 CMakeLists.txt	53	CMake configuration
 CMakePresets.json	207
 LICENSES/Apache-2.0.txt	201
@@ -14,9 +14,9 @@ LICENSES/GPL-3.0-only.txt	232
 LICENSES/GPL-3.0-or-later.txt	232
 LICENSES/README.md	20	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
-Makefile	251	Make configuration
-README.md	261	Apps
-TODO.md	295	Common UI and app build review
+Makefile	250	Make configuration
+README.md	264	Apps
+TODO.md	383	Common UI and app build review
 audio-editor/CMakeLists.txt	128	CMake configuration
 audio-editor/Makefile	46	Make configuration
 audio-editor/audioeditor-mue.xml	9
@@ -121,7 +121,7 @@ cmake/safecxx-unsafes.txt	7
 cmake/tsan_clockjoin.c	62	Qt 6.10+ uses pthread_clockjoin_np, which compiler-rt does not intercept (llvm/llvm-project#239326). Route the join through intercepted APIs so TSan observes …
 collectaudit.sh	215	defines: is_binary, emit_file
 commonui-sdk/README.md	102	CommonUI SDK for Arch Linux
-docs/build-dependencies.md	86	Build and runtime dependencies
+docs/build-dependencies.md	96	Build and runtime dependencies
 docs/common-qt-qml-parity-matrix.md	219	CommonQt → CommonUi parity matrix
 everything-search-gui/CMakeLists.txt	172	CMake configuration
 everything-search-gui/Makefile	61	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
@@ -248,7 +248,7 @@ gitgui/tests/gitquery_test.cpp	724	Tests Git query parsing, matching, history se
 gitgui/tests/snapshot_test.cpp	483	Covers Git snapshot lifecycle, restore behavior, and dialog interactions.
 include/dotfiles/safe_cxx_compat.hpp	7
 installer/.gitignore	4
-installer/README.md	179	CommonUI Apps Installer
+installer/README.md	183	CommonUI Apps Installer
 installer/commonui_installer/__init__.py	1	CommonUI app release installer and launcher.
 installer/commonui_installer/assets/commonui-installer.svg	6
 installer/commonui_installer/installer_logging.py	103	Append-only installer diagnostics shared by the GUI and its process output.
@@ -283,10 +283,10 @@ kanata-viewer/src/styles.h	65	types: KeyColorScheme
 kanata-viewer/tests/kanata_viewer_test.cpp	176
 kanata-viewer/tests/mainwindow_test.cpp	93	types: MainWindow, LastEffectKind, LastEffect
 kwin-plugins/thumbnailaside/CMakeLists.txt	115	CMake configuration
-kwin-plugins/thumbnailaside/Makefile	45	Make configuration
-kwin-plugins/thumbnailaside/README.md	109	Pinned Thumbnails for KWin
+kwin-plugins/thumbnailaside/Makefile	41	Make configuration
+kwin-plugins/thumbnailaside/README.md	108	Pinned Thumbnails for KWin
 kwin-plugins/thumbnailaside/benchmarks/benchmark.sh	51
-kwin-plugins/thumbnailaside/install.sh	154
+kwin-plugins/thumbnailaside/install.sh	167
 kwin-plugins/thumbnailaside/main.cpp	15	SPDX-FileCopyrightText: 2021 Vlad Zahorodnii <vlad.zahorodnii@kde.org> SPDX-License-Identifier: GPL-3.0-or-later
 kwin-plugins/thumbnailaside/metadata.json	16
 kwin-plugins/thumbnailaside/pinnedthumbnaildbus.cpp	54	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: GPL-3.0-or-later
@@ -305,7 +305,7 @@ kwin-plugins/thumbnailaside/thumbnailaside_config.ui	138
 kwin-plugins/thumbnailaside/thumbnailasideconfig.kcfgc	5
 kwin-plugins/thumbnailaside/thumbnaillayout.cpp	71	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: GPL-3.0-or-later
 kwin-plugins/thumbnailaside/thumbnaillayout.h	21	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: GPL-3.0-or-later
-kwin-plugins/thumbnailaside/upgrade.sh	30
+kwin-plugins/thumbnailaside/upgrade.sh	5
 kwin-plugins/thumbnailaside/windowpickermodel.cpp	113	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: GPL-3.0-or-later
 kwin-plugins/thumbnailaside/windowpickermodel.h	85	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: GPL-3.0-or-later
 libs/common-core/CMakeLists.txt	35	CMake configuration
@@ -1335,7 +1335,7 @@ make/common-qt.mk	41	The library and its suites build in the shared superbuild t
 make/ctest-selection.mk	74	Selective CTest targets shared by every native app Makefile. Include after make/superbuild.mk (it supplies SUPERBUILD_*, ctest_run and the case listing); the …
 make/musicplayer.mk	53	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 make/native-cpp-apps.mk	18	C++ applications that participate in the shared CMake superbuild. Keep this inventory with the app build support so an apps-only checkout can use it without …
-make/ram-build.mk	463	RAM-backed build configuration for dotfiles native apps. Builds land in memory instead of hammering the SSD with intermediate compiler artifacts. The tree …
+make/ram-build.mk	464	RAM-backed build configuration for dotfiles native apps. Builds land in memory instead of hammering the SSD with intermediate compiler artifacts. The tree …
 make/refresh-desktop-database.sh	46
 make/superbuild.mk	261	One CMake tree for every CMake-based native app in this repository. Each app Makefile used to run its own `cmake -B <app>/build -S .`. Because every app calls …
 musicplayer/.editorconfig	25
@@ -1344,7 +1344,7 @@ musicplayer/CHANGELOG.md	20	Changelog
 musicplayer/CMakeLists.txt	160	CMake configuration
 musicplayer/CONTRIBUTING.md	28	Contributing
 musicplayer/Makefile	50	Make configuration
-musicplayer/README.md	98	Musicplayer
+musicplayer/README.md	99	Musicplayer
 musicplayer/SECURITY.md	11	Security policy
 musicplayer/THIRD_PARTY_NOTICES.md	10	Third-party notices
 musicplayer/musicplayer.desktop	11
@@ -1527,8 +1527,8 @@ mymedia/Makefile	120	Use the shared superbuild so common-qt is compiled once for
 mymedia/bookmark-viewer.desktop	12
 mymedia/debug-spin-capture.sh	70	defines: sample
 mymedia/docs/bookmark-integration.md	175	MyMedia Chrome bookmark integration
-mymedia/docs/module-audit.md	175	mymedia module audit
-mymedia/docs/refactor-checklist.md	163	mymedia refactor checklist
+mymedia/docs/module-audit.md	184	mymedia module audit
+mymedia/docs/refactor-checklist.md	167	mymedia refactor checklist
 mymedia/mpv-browser.desktop	12
 mymedia/mymedia.desktop	12
 mymedia/openapitools.json	7
@@ -2076,7 +2076,7 @@ rclone-go/README.md	139	OmniTray Go Workspace
 rclone-go/docs/ARCHITECTURE.md	32	Architecture
 rclone-go/docs/PLUGIN_GUIDE.md	29	Plugin Guide
 rclone-go/dolphin-omnitray-rclone-plugin/CMakeLists.txt	165	CMake configuration
-rclone-go/dolphin-omnitray-rclone-plugin/Makefile	136	Make configuration
+rclone-go/dolphin-omnitray-rclone-plugin/Makefile	135	Make configuration
 rclone-go/dolphin-omnitray-rclone-plugin/README.md	190	dolphin-omnitray-rclone-plugin
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-conflict.svg	8
 rclone-go/dolphin-omnitray-rclone-plugin/emblems/omnitray-rclone-emblem-excluded.svg	6
@@ -2673,7 +2673,7 @@ userscripts/tests/watchers-music.test.mjs	139
 userscripts/tests/watchlist-api.test.mjs	67
 userscripts/watchers-status.user.js	262	==UserScript== @name Watchers Music Status @namespace https://github.com/actions-bot-builder/dotfiles @version 1.0.0 @description Shows the local Watchers …
 watchers/Cargo.toml	23
-watchers/Makefile	104	Make configuration
+watchers/Makefile	103	Make configuration
 watchers/chrome-media-extension/background.js	1323
 watchers/chrome-media-extension/content.js	637
 watchers/chrome-media-extension/content_main.js	96	Runs in the page's MAIN world to mirror navigator.mediaSession metadata and expose site-registered nexttrack/previoustrack handlers to the isolated script.
@@ -2689,7 +2689,7 @@ watchers/chrome-media-extension/popup.js	354
 watchers/chrome-media-extension/spotify-downloader.svg	9	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchers/chrome-media-extension/spotify_download.js	213
 watchers/chrome-media-extension/spotify_download_capture.js	34	Runs at document_start on spotidown.app / ost-songs.app. Captures the #download= / #track= fragment before the page can strip it, so a URL launched from the …
-watchers/io-accounting-setup.sh	108	defines: user_accounting_active
+watchers/io-accounting-setup.sh	104	defines: info, warn, error, user_accounting_active
 watchers/scripts/bundle_userscripts.py	45	Package the public userscripts served by the Watchers daemon.
 watchers/spotify/CustomApps/watchers-discovery/icon-active.svg	8	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchers/spotify/CustomApps/watchers-discovery/icon.svg	8	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
@@ -2716,8 +2716,8 @@ watchers/src/daemon.rs	52	! Supervisor for the watcher loops. ! ! Each loop is e
 watchers/src/data_revision.rs	59	! Revision handling for user-editable JSONC configuration shared between PCs.
 watchers/src/diskio/cgroup.rs	409	! cgroup-v2 IO sampling: watched-device resolution and a bounded walk of the systemd tree. ! ! `io.stat` is recursive in v2 (the kernel's rstat flush …
 watchers/src/diskio/churn.rs	339	! Persistent record of the SSD write-churn events this watcher detects. ! ! The watcher raises no desktop notifications; every detection is appended to ! …
-watchers/src/diskio/config.rs	477	! Runtime rules for the SSD write-churn watcher, loaded from ! `~/.config/watchers/disk-io-watcher.json`. ! ! Which mounts are watched, the sustained write …
-watchers/src/diskio/mod.rs	698	! SSD write-churn watcher (`watchers diskio`, part of `watchers daemon`). ! ! Records a churn event when one application writes to the watched SSD filesystems …
+watchers/src/diskio/config.rs	476	! Runtime rules for the SSD write-churn watcher, loaded from ! `~/.config/watchers/disk-io-watcher.json`. ! ! Which mounts are watched, the sustained write …
+watchers/src/diskio/mod.rs	700	! SSD write-churn watcher (`watchers diskio`, part of `watchers daemon`). ! ! Records a churn event when one application writes to the watched SSD filesystems …
 watchers/src/focus/config.rs	599	! Runtime rules for the focus daemon, loaded from `~/.config/watchers/focus-watcher.json`. ! ! Which Kanata layer a window maps to, and which focus …
 watchers/src/focus/kanata.rs	27	! Minimal client for Kanata's TCP control port.
 watchers/src/focus/mod.rs	243	! Window-focus watcher for KDE Plasma (`watchers focus`, part of `watchers daemon`). ! ! The FocusNotifier KWin script calls …
@@ -2767,7 +2767,7 @@ watchers/watchers.service	16
 watchers/water-bottle.svg	9	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchlistd/.golangci.yml	106
 watchlistd/Makefile	167	Make configuration
-watchlistd/README.md	176	watchlistd
+watchlistd/README.md	175	watchlistd
 watchlistd/anilist/generate.go	3
 watchlistd/anilist/genqlient.yaml	12
 watchlistd/anilist/operations.graphql	175

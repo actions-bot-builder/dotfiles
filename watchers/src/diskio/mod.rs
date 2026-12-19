@@ -23,9 +23,10 @@
 //! cgroupfs walk plus one `io.stat` read per unit, never a /proc scan.
 //!
 //! Requirements and caveats:
-//! * The io controller must be enabled (systemd: `DefaultIOAccounting=yes`, installed by
-//!   `make -C watchers install-io-accounting`). The daemon enables `+io` wherever it has
-//!   write permission and logs once when accounting is still off.
+//! * The io controller must be enabled. Install systemd's `DefaultIOAccounting=yes` drop-ins
+//!   with `sudo bash watchers/io-accounting-setup.sh --system`, then run
+//!   `make -C watchers install-io-accounting` for the user manager. The daemon enables `+io`
+//!   wherever it has write permission and logs once when accounting is still off.
 //! * `io.stat` is keyed by the request queue's whole disk, not by the partition a filesystem
 //!   is mounted from. A mount on `/dev/nvme0n1p2` is therefore matched against the
 //!   `nvme0n1` counter. Partitions on the same physical disk share that counter, so writes
@@ -83,7 +84,8 @@ Commands:
   once              print per-app write totals (cumulative since each app started)
 
 Rules live in ~/.config/watchers/disk-io-watcher.json (JSONC, reloaded on save).
-Requires cgroup-v2 IO accounting: make -C watchers install-io-accounting"
+Requires cgroup-v2 IO accounting: sudo bash watchers/io-accounting-setup.sh --system; then
+  make -C watchers install-io-accounting"
     );
 }
 
@@ -283,7 +285,7 @@ fn run_once() -> Result<(), String> {
             if !any_io && !samples.is_empty() && !accounting_warned {
                 accounting_warned = true;
                 eprintln!(
-                    "watchers diskio: the cgroup io controller is disabled, so per-app writes are invisible; run: make -C watchers install-io-accounting (then re-login)"
+                    "watchers diskio: cgroup io accounting is disabled, so per-app writes are invisible; install the system defaults with 'sudo bash watchers/io-accounting-setup.sh --system', then run 'make -C watchers install-io-accounting' (a re-login may be needed)"
                 );
             }
         }

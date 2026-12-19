@@ -3,15 +3,14 @@ CMAKE ?= cmake
 include ../../make/ram-build.mk
 
 BUILD_DIR ?= $(call ram_build_dir,$(REPO_ROOT)/dotfiles-apps,kwin-plugins-thumbnailaside)
-INSTALL_SCRIPT := $(REPO_ROOT)/install-scripts/system-setup.sh
 DURATION_SECONDS ?= 60
 
-.PHONY: all app build-release test test-layout test-picker lint install benchmark clean
+.PHONY: all app build-release test test-layout test-picker install benchmark clean
 
 all: app
 
 app:
-	$(call cmake_configure,$(BUILD_DIR),$(CURDIR),-DBUILD_TESTING=OFF)
+	$(call cmake_configure,$(BUILD_DIR),$(CURDIR),-DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_LIBDIR=lib)
 	$(CMAKE) --build $(BUILD_DIR) --parallel $(BUILD_JOBS)
 
 build-release: CMAKE_BUILD_TYPE := Release
@@ -28,11 +27,8 @@ test-layout:
 test-picker:
 	$(MAKE) test ARGS="-R ^tst_pickeroverlay$$"
 
-lint:
-	$(MAKE) -C $(REPO_ROOT) lint-cpp
-
-install:
-	sudo bash "$(INSTALL_SCRIPT)" --kwin-plugins-only
+install: app
+	THUMBNAILASIDE_BUILD_DIR="$(BUILD_DIR)" THUMBNAILASIDE_USE_EXISTING_BUILD=1 bash "$(CURDIR)/install.sh"
 
 benchmark:
 	bash benchmarks/benchmark.sh $(DURATION_SECONDS)

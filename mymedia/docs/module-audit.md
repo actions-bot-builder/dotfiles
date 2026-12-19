@@ -126,13 +126,21 @@ working and the full set before handing back.
 
 Cross-cutting checks:
 
+The checked entries below preserve results from the original module audit.
+Some aggregate target names in that record have since moved; use current target
+names from the owning Makefiles for new work.
+
 - [x] `make -C libs/common-qt test` (53 C++ suites and Python widget bindings, including pixel/snapshot tests)
 - [x] `make -C libs/common-qt package-smoke` (staged install, public header and style-plugin consumer)
 - [x] `make -C libs/dotfiles-qt test` (3 moved repository-support suites)
 - [x] `make -C style-debugger test` (gallery, showcase, theme editor)
 - [x] `make -C style-debugger-py test` (Python bindings and gallery snapshot)
 - [x] `make -C mymedia test` (18 QtTest targets plus the configured domain GTest; 19 entries)
-- [x] `make lint-cpp` (`check-cmake-sources`, `check-docs-common-qt`, JSON inventory, and repo map)
+- [x] Generated CMake source list, CommonQt API docs, C++ JSON field inventory,
+      and repository map (the historical aggregate `make lint-cpp`; current
+      checks are `make -C libs/common-qt check-sources check-docs`,
+      `python3 scripts/gen-cpp-json-fields.py --check`, and
+      `make check-repo-map`)
 - [x] `make -C watchlistd test-race`, `make -C watchlistd fmt`, `go vet ./...`, and `golangci-lint run ./...`
 - [x] `make -C watchlistd test` (passed as the final verification)
 
@@ -142,7 +150,8 @@ When a module gains a shared base:
 - [ ] Delete the app-local copy (no forwarding shim).
 - [ ] Add a style snapshot if it paints; update `update-snapshots` once reviewed.
 - [ ] Add it to the `style-debugger` and `style-debugger-py` galleries in the same tab.
-- [ ] Run `make generate-cmake-sources` and `make docs-common-qt`.
+- [ ] Run `make -C libs/common-qt generate-sources` and
+      `make -C libs/common-qt docs`.
 
 ## Test-quality pass
 

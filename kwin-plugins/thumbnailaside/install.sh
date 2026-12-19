@@ -2,8 +2,17 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="$SCRIPT_DIR/build"
+BUILD_DIR="${THUMBNAILASIDE_BUILD_DIR:-$SCRIPT_DIR/build}"
 EFFECT_ID="thumbnailasidefork"
+
+if [[ "${THUMBNAILASIDE_USE_EXISTING_BUILD:-0}" == "1" ]]; then
+	configured_source="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null || true)"
+	if [[ ! -f "$BUILD_DIR/CMakeCache.txt" || -z "$configured_source" ]] || \
+		[[ "$(realpath -m "$configured_source")" != "$(realpath -m "$SCRIPT_DIR")" ]]; then
+		echo "ERROR: expected a configured build for $SCRIPT_DIR at $BUILD_DIR" >&2
+		exit 1
+	fi
+fi
 
 echo "==> Unloading effect if currently loaded..."
 qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect "$EFFECT_ID" 2>/dev/null || true
@@ -23,17 +32,21 @@ sed -i '/^ToggleAllThumbnails=/d' ~/.config/kglobalshortcutsrc 2>/dev/null || tr
 # Tell KGlobalAccel to drop orphaned entries from its in-memory state
 qdbus6 org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.cleanUp 2>/dev/null || true
 
-echo "==> Configuring..."
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR"
-cd "$BUILD_DIR"
-cmake -G "Unix Makefiles" .. -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_LIBDIR=lib
+if [[ "${THUMBNAILASIDE_USE_EXISTING_BUILD:-0}" == "1" ]]; then
+	:
+else
+	echo "==> Configuring..."
+	rm -rf "$BUILD_DIR"
+	mkdir -p "$BUILD_DIR"
+	cmake -S "$SCRIPT_DIR" -B "$BUILD_DIR" -G Ninja \
+		-DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_LIBDIR=lib -DBUILD_TESTING=OFF
 
-echo "==> Building..."
-make -j"$(nproc)"
+	echo "==> Building..."
+	cmake --build "$BUILD_DIR" --parallel "${BUILD_JOBS:-$(nproc)}"
+fi
 
 echo "==> Installing..."
-sudo make install
+sudo cmake --install "$BUILD_DIR" --prefix /usr
 
 echo "==> Enabling effect persistently..."
 kwriteconfig6 --file kwinrc --group Plugins --key "${EFFECT_ID}Enabled" true

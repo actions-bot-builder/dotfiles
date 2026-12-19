@@ -2,8 +2,8 @@
 # Refresh the XDG desktop database after a launcher install.
 #
 # update-desktop-database prints a parse error for every dangling symlink under
-# the applications directory (and still exits 0). setup-symlinks.sh links
-# launchers into this checkout, so an app that moved or was renamed leaves
+# the applications directory (and still exits 0). scripts/setup_symlinks.py
+# links launchers into this checkout, so an app that moved or was renamed leaves
 # dangling links behind and makes every `make install` look broken. Remove the
 # links that point into the checkout but no longer resolve, then refresh the
 # database. Links owned by the user (pointing elsewhere) are left untouched.

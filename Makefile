@@ -69,7 +69,7 @@ install-plasmoids:
 	@$(PYTHON) scripts/setup_symlinks.py --plasmoids $(SETUP_SYMLINKS_ARGS)
 
 install-commonui-sdk:
-	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
+	@command -v makepkg >/dev/null 2>&1 || { echo 'makepkg is required to build the CommonUI SDK package on Arch Linux.' >&2; exit 1; }
 	@set -eu; \
 	cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"; \
 	mkdir -p "$$cache_dir"; \
@@ -153,8 +153,7 @@ test-eventcalendar-qml:
 	@set -eu; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -import "$(EVENTCALENDAR_NATIVE_BUILD_DIR)" -input plasmoids/org.kde.plasma.eventcalendarfork/tests -o -,txt
 
-# These helper suites moved with their packages from the private checkout.
-# Resolve the same URI from the checkout for local tests.
+# Import the CommonUi QML module from this checkout for local widget tests.
 test-plasmoids:
 	@set -eu; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.bottleneck-widget/tests -o -,txt; \

@@ -101,7 +101,6 @@ type scraperState struct {
 func NewScraper() *Scraper {
 	s := &Scraper{
 		urls: []string{
-			"https://core-ss.org/mon/1",
 			"https://core-ss.org/mon/3",
 			"https://core-ss.org/mon/7",
 			"https://core-ss.org/mon/5",

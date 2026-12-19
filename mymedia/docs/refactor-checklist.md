@@ -108,8 +108,8 @@ For every moved painted component:
 3. C++ gallery example in `style-debugger/src/tabs/`.
 4. PySide6 gallery example in `style-debugger-py/tabs/`.
 5. Shiboken header/type/XML entry when Python instantiates it.
-6. `make generate-cmake-sources` and `make docs-common-qt`.
-7. `make test-snapshots` after reviewing changed images.
+6. `make -C libs/common-qt generate-sources` and `make -C libs/common-qt docs`.
+7. `make -C libs/common-qt test-snapshots` after reviewing changed images.
 
 `MediaCard` is covered at every step: `media-card` and `media-card-states`
 snapshots (default, placeholder, compact, and wrapped-title layouts), both
@@ -117,10 +117,12 @@ ratings tabs, and the `MediaCard` Shiboken binding.
 
 ## Notes carried forward
 
-- `torrent_search_history.json` changes from `{"queries": [...]}` to a plain
-  JSON array when the shared `RecentValues` writer first runs. The sole
-  supported installation deliberately drops the old object instead of keeping a
-  migration shim.
+- Legacy `torrent_search_history.json` files use `{"queries": [...]}`, while
+  `CommonUi::RecentValues` now reads and writes a JSON array. The first new
+  search can replace the old object and lose its entries. This is a known
+  compatibility gap, not a pattern to copy: preserve or import the legacy
+  values before changing the store again, and add migration coverage under the
+  persisted-data rules in `AGENTS.md`.
 - `MediaCard` keeps the catalogue's 266x188 poster default; a second consumer
   changes it with `setPosterHeight()`/`setPosterFixedWidth()` rather than forking
   the shell.
@@ -154,8 +156,10 @@ make -C gitgui test
 make -C mymedia test
 make -C style-debugger test
 make -C style-debugger-py test
-make test-snapshots
-make lint-cpp
+make -C libs/common-qt test-snapshots
+make -C libs/common-qt check-docs check-sources
+python3 scripts/gen-cpp-json-fields.py --check
+make check-repo-map
 make -C watchlistd test
 ```
 

@@ -45,18 +45,17 @@ source version. `make test` runs them through CTest with the offscreen Qt
 platform for QML. Set `THUMBNAILASIDE_SKIP_INSTALL_CHECK=1` to skip the
 installed-plugin version check.
 
-The system plugin is built and installed by the repository's privileged KWin
-plugin setup. After source changes, use:
+The system plugin is built in the configured RAM build tree and installed by
+the component Makefile. Run this after source changes:
 
 ```bash
 make -C kwin-plugins/thumbnailaside install
 ```
 
-Run `scripts/rebuild-kwin-plugins.sh` to rebuild, install, and request a KWin
-reconfiguration. If the effect was already loaded, restart the Plasma session
-to load the replaced plugin binary. Run `setup-symlinks.sh` separately to
-enable the plugin; it also retires the TabBox layout an earlier version of this
-effect installed.
+The target installs the effect, enables it, and registers its shortcuts in the
+current Plasma session. If KWin continues running a previously loaded plugin
+binary, log out and back in to load the replacement. `upgrade.sh` remains a
+compatibility wrapper for the same Make target.
 
 ## Rendering and lifecycle
 

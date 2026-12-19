@@ -11,17 +11,18 @@ The root `Makefile` is the supported build API:
 make list
 make build APP=mymedia CPU=native
 make test APP=mymedia CPU=native
-make version APP=common-qt VERSION=v0.0.1
+make version APP=common-qt
 make release-plan BASE=<git-ref>
 ```
 
-Component-local Make targets are available for development; use
-`make -C <component> help` to list them. Existing app READMEs
-and Makefiles document component-specific dependencies, configuration, and
-installation notes. The complete per-app dependency matrix remains a release
-readiness task; the release workflow's Arch package list is the known-good
-superset for the full tree. Builds must not rely on private checkout paths or
-credentials.
+Component-local Make targets are available for development. Inspect the
+component Makefile for its targets and variables; some component Makefiles do
+not define a `help` target. Existing app READMEs and Makefiles document
+component-specific dependencies, configuration, and installation notes.
+`docs/build-dependencies.md` tracks Arch/CachyOS package groups for each
+component. Keep it aligned with the release workflow and each package recipe;
+successful CI builds do not replace a clean-machine install check. Builds must
+not rely on private checkout paths or credentials.
 
 Run the app integration contracts with `make test-app-integration`. Native C++
 tests are registered with CTest; use their Make targets such as

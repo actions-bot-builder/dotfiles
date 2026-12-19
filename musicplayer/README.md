@@ -6,7 +6,7 @@ looping, an equalizer, and MPRIS media controls.
 
 ## Build and install
 
-Build the integrated app and shared CommonQt library from the repository root:
+Build the integrated app and its CommonQt dependencies from the repository root:
 
 ```sh
 make build APP=musicplayer CPU=native
@@ -17,8 +17,9 @@ Install a C++23 compiler, CMake 3.20 or newer, Ninja, pkg-config, Qt 6, LuaJIT
 and libmpv. On Arch Linux or CachyOS, the core packages are `base-devel`,
 `cmake`, `ninja`, `qt6-base`, `luajit` and `mpv`. TagLib (`taglib`) enables
 optional embedded-tag support. The build stages the binary under
-`.build/artifacts/<cpu>/musicplayer/`. `make version APP=musicplayer
-VERSION=v0.0.1` owns its `v0.0.N` release version.
+`.build/artifacts/<cpu>/musicplayer/`. Its release version is tracked in
+`musicplayer/VERSION`; run `make version APP=musicplayer` to bump it and its
+transitive release dependents together.
 
 If your desktop requires a manual refresh of its launcher database, run
 `update-desktop-database "$HOME/.local/share/applications"` after installing.

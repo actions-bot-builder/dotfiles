@@ -28,8 +28,8 @@ rendering them.
 
 ## Setup and recovery
 
-From a flattened apps checkout, `make -C watchers install-spotify` builds the
-shared library copies and runs the local Spotify setup. It requires a working
+From this repository root, `make -C watchers install-spotify` builds the shared
+library copies and runs the local Spotify setup. It requires a working
 Spicetify installation and the user's own Spotify configuration:
 
 ```sh
@@ -171,6 +171,6 @@ Idle after a fresh launch with the same view open:
 | + `--no-zygote`, in-process audio | 955 MB | 7 |
 | + crash handler and DRM broker trimmed | 794 MB | 5 |
 
-Both files are linked by `setup-symlinks.sh`; the launcher wins because
-`~/.local/bin` precedes `/usr/bin` in `PATH`. Launch `/opt/spotify/spotify`
-directly and both settings are skipped.
+The user launcher in `~/.local/bin` takes precedence because that directory
+comes before `/usr/bin` in `PATH`. Launch `/opt/spotify/spotify` directly and
+both settings are skipped.

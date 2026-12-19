@@ -52,8 +52,8 @@ read/status routes.
 
 A copy of the `watchlistd` module alone does not build: `go.mod` has local
 `replace` paths for the sibling modules `libs/go-common`,
-`rclone-go/omnitray`, and `rclone-go/omnitray-plugin-api`. Build it from the
-complete apps checkout, where those modules are present.
+`rclone-go/omnitray`, and `rclone-go/omnitray-plugin-api`. Build it from this
+repository checkout, where those modules are present.
 
 Install the binary and user service with `make -C watchlistd install`. The
 target installs `watchlistd.service` and reconciles the user service. The build
@@ -112,9 +112,8 @@ requesting machine's firewall logs for dropped UDP packets on port 18085.
 
 `watchlistd/go.mod` uses `replace` directives pointing at the repository's
 sibling modules (`../libs/go-common`, `../rclone-go/omnitray`,
-`../rclone-go/omnitray-plugin-api`). Build from the full checkout; `go list ./...`
-fails if only `watchlistd` is copied elsewhere. Use the complete apps checkout,
-which contains those modules alongside the daemon.
+`../rclone-go/omnitray-plugin-api`). Build from this checkout; `go list ./...`
+fails if only `watchlistd` is copied elsewhere.
 
 ## Torrent streaming
 

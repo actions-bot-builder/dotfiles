@@ -350,7 +350,7 @@ reconcile_before_launch() {
 	build="$(spotify_build_version "$root/spotify")" || die "could not identify the Spotify build at $root; check the package and run 'make install-spotify'"
 	if ! installation_current "$root" "$build"; then
 		SPOTIFY_LAUNCH_RECONCILE=1 make -C "$watchers_dir" install-spotify ||
-			die "Spotify patch setup failed. Resolve the error above, then run 'make -C watchers install-spotify' from the apps checkout."
+			die "Spotify patch setup failed. Resolve the error above, then run 'make -C watchers install-spotify' from this repository checkout."
 	fi
 }
 

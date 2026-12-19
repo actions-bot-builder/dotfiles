@@ -5,32 +5,42 @@ and the extra packages needed by each component. CachyOS uses the same package
 names. Other distributions need equivalent compiler, Qt/KDE, and system-library
 development packages; use the component README for additional configuration.
 
-The release workflow installs a common superset in both build and test jobs.
-It does not build every component: `release-components.json` selects the changed
-component and its reverse dependents. Packages marked **runtime** are also
-needed to launch the corresponding app or load its plugin. Shared-library
+The release workflow installs a shared package baseline for build and test
+jobs; the test job adds Qt Quick PDF, Plasma workspace, and test-font packages.
+It does not build every component: `release-components.json` selects the
+changed component and its reverse dependents. Packages marked **runtime** are
+also needed to launch the corresponding app or load its plugin. Shared-library
 requirements should be checked on the actual release artifacts before a public
-release; this table is the source dependency matrix, not a substitute for that
-binary audit.
+release. This matrix records the workflow packages and component requirements;
+the release workflow and package recipes remain authoritative for their exact
+install commands.
 
 ## Package groups
 
 | Group | Arch/CachyOS packages | Used for |
 |---|---|---|
-| `base` | `base-devel git cmake ninja clang compiler-rt gtest mold ccache` | C/C++ builds, CMake, native tests, cached compilation |
+| `base` | `base-devel git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers mold ccache sccache` | C/C++ builds, CMake, native tests, cached compilation |
 | `go` | `go` | Go services, tools, and Go shared libraries |
 | `rust` | `rust` | Rust apps and shared code |
 | `qt` | `qt6-base qt6-tools` | Qt Core, Gui, Widgets, Network, DBus, Multimedia, and Qt Test |
 | `qml` | `qt6-declarative qt6-multimedia kirigami` | Qt Quick and QML apps; `kirigami` also supplies KDE QML modules |
-| `kde` | `extra-cmake-modules syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin libplasma layer-shell-qt` | KF6/KWin/Dolphin plugins, LayerShellQt, and apps using KDE Frameworks |
+| `kde` | `syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin libplasma layer-shell-qt` | KF6/KWin/Dolphin plugins, LayerShellQt, and apps using KDE Frameworks |
 | `media` | `mpv luajit taglib rubberband libzip alsa-lib libpulse sqlite` | Media playback/editing, optional tag support, audio devices, and SQLite search storage |
-| `python` | `python python-pytest python-yaml pyside6 shiboken6` | Python tests, generated bindings, and the Python style debugger |
+| `python` | `python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator` | Python tests, generated bindings, and the Python style debugger |
 | `wails` | `gtk4 webkitgtk-6.0 libxkbcommon` | Wails v3 desktop runtime and frontend bridge |
 | `web` | `nodejs npm pnpm chromium` | Userscript builds/tests and Wails frontend assets/tests |
-| `integration` | `xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep yq jre-openjdk-headless wl-clipboard dbus glib2` | Headless GUI tests, install/desktop checks, shell contracts, CLI helpers, clipboard, and tray integration |
+| `integration` | `xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep fd yq jre-openjdk-headless wl-clipboard dbus glib2` | Headless GUI tests, install/desktop checks, shell contracts, CLI helpers, clipboard, tray integration, and the `fd` runtime used by Everything Search |
+
+The release build and test workflow installs the groups above plus
+`ca-certificates`. Its test job adds `qt6-webengine`, `plasma-workspace`,
+`plasma5support`, and the Noto/DejaVu/Liberation test fonts. The SDK package
+recipe additionally declares `qt6-svg`, `qt6-wayland`, `wayland`,
+`shiboken6-generator`, `pkgconf`, and `wayland-protocols`; package builds
+resolve these with `makepkg --syncdeps` rather than relying on the app release
+workflow's package list. The installer package itself declares its runtime and
+build dependencies in `installer/PKGBUILD`.
 
 `base-devel` is supplied by the workflow's `archlinux:base-devel` container.
-The workflow also installs `ca-certificates`, `python`, and the groups above.
 For selected Rust releases the workflow installs cargo-about 0.9.3. Release
 staging generates complete third-party notices from the selected Rust, Go, and
 Node production dependency graphs and places them beside the binary assets.
@@ -47,7 +57,7 @@ and installation details beyond this package matrix.
 |---|---|---|
 | `design-tokens` | `go`, `python` | Generator and contract tests |
 | `common-qt` | `base`, `qt`, `media`, `python`, `integration` | Qt runtime libraries, LuaJIT, and libmpv; TagLib support is optional. Release apps link CommonQt statically |
-| `commonui-sdk` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | Host-built PySide and CommonUi QML modules. The CommonUI installer installs it for app-owned Plasma widgets |
+| `commonui-sdk` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | Host-built PySide and CommonUi QML modules. The CommonUI installer installs it for app-owned Plasma widgets; its PKGBUILD resolves extra package dependencies |
 | `dotfiles-qt` | `base`, `qt`, `integration` | Qt shared library |
 | `common-qt-qml` | `base`, `qt`, `qml`, `kde`, `media`, `integration` | Qt Quick, LuaJIT, TagLib, and KF6 Syntax Highlighting |
 | `common-qt-wails` | `go`, `web`, `wails` | WebKitGTK and GTK runtime |
