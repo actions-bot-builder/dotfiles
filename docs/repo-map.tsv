@@ -16,7 +16,7 @@ LICENSES/README.md	20	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
 Makefile	249	Make configuration
 README.md	261	Apps
-TODO.md	150	Common UI and app build review
+TODO.md	171	Common UI and app build review
 audio-editor/CMakeLists.txt	128	CMake configuration
 audio-editor/Makefile	46	Make configuration
 audio-editor/audioeditor-mue.xml	9
@@ -93,7 +93,7 @@ cliphist-gui/src/clipentry.h	60	types: ClipEntry
 cliphist-gui/src/cliplistmodel.cpp	494	types: ClipListModel, Roles, SearchTerm, ParsedFilter
 cliphist-gui/src/cliplistmodel.h	103	types: ClipListModel, Roles, SearchTerm, ParsedFilter
 cliphist-gui/src/main.cpp	19
-cliphist-gui/src/mainwindow.cpp	1490	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
+cliphist-gui/src/mainwindow.cpp	1491	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
 cliphist-gui/src/mainwindow.h	236	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
 cliphist-gui/src/mainwindowpreview.cpp	391	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
 cliphist-gui/src/mainwindowsetup.cpp	433	types: ClipItemDelegate, ClipLoadEvent, ClipHistBrowser
@@ -259,7 +259,7 @@ installer/commonui_installer/self_update.py	496	Build and install an updated cop
 installer/tests/test_model.py	2006	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+62 more)
 installer/tests/test_packaging.py	76	defines: InstallerPackagingTests, test_pkgver_changes_when_the_packaging_recipe_changes, package_version
 installer/tests/test_self_update.py	203	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_fresh_install_resolves_public_main_and_uses_the_same_updater …
-installer/tests/test_window_status.py	1614	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+52 more)
+installer/tests/test_window_status.py	1617	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+52 more)
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 kanata-viewer/kanata-viewer.desktop	11
@@ -1825,11 +1825,11 @@ plasmoids/com.user.bottleneck-widget/metadata.json	11
 plasmoids/com.user.bottleneck-widget/tests/tst_bottleneckchurn.qml	113
 plasmoids/com.user.bottleneck-widget/tests/tst_bottleneckicon.qml	26
 plasmoids/com.user.mytoolbox-widget/contents/images/mytoolbox.svg	6
-plasmoids/com.user.mytoolbox-widget/contents/ui/MytoolboxUtils.js	307
-plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml	1253
+plasmoids/com.user.mytoolbox-widget/contents/ui/MytoolboxUtils.js	310
+plasmoids/com.user.mytoolbox-widget/contents/ui/main.qml	1254
 plasmoids/com.user.mytoolbox-widget/metadata.json	11
 plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxicon.qml	26
-plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml	253
+plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml	257
 plasmoids/com.weather-widget/contents/code/config-utils.js	5
 plasmoids/com.weather-widget/contents/code/data-loader.js	145
 plasmoids/com.weather-widget/contents/code/db/ES.csv	7211
@@ -2157,7 +2157,7 @@ rclone-go/mytoolbox/l4d2/maps.go	200	funcs: MapDisplayName, IsCustomMap, IsMappe
 rclone-go/mytoolbox/l4d2/maps_test.go	141	funcs: TestMapDisplayNameKnownMaps, TestMapDisplayNameNormalizesCaseAndPreservesUnknown, TestIsMappedMapSeparatesRegularCampaignsFromCustomMaps …
 rclone-go/mytoolbox/l4d2/plugin.go	196	types: L4D2Plugin, l4d2PluginState, L4D2Action
 rclone-go/mytoolbox/l4d2/plugin_test.go	252	funcs: menuRoot, serverURLs, TestL4D2PluginRunPropagatesStateUpdateAndNotifies, TestWidgetDataIncludesCompleteLastCheckTimestamp …
-rclone-go/mytoolbox/l4d2/scraper.go	439	Package l4d2 implements the L4D2 server scraper plugin.
+rclone-go/mytoolbox/l4d2/scraper.go	440	Package l4d2 implements the L4D2 server scraper plugin.
 rclone-go/mytoolbox/l4d2/scraper_test.go	431	funcs: TestCleanHTML, TestIsCustomMap, TestScraperEmitStatusStoresLatestState, newTestScraper, closeTestServers (+13 more)
 rclone-go/mytoolbox/lansync/doc.go	4	Package lansync coordinates rclone bisync locks between machines on the same LAN over UDP broadcasts, so two hosts never run bisync against one remote at the …
 rclone-go/mytoolbox/lansync/manager.go	366	types: Action, BroadcastMsg, intentInfo, remoteLockState, Manager

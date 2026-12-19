@@ -103,6 +103,7 @@ func NewScraper() *Scraper {
 		urls: []string{
 			"https://core-ss.org/mon/1",
 			"https://core-ss.org/mon/3",
+			"https://core-ss.org/mon/7",
 			"https://core-ss.org/mon/5",
 			"https://core-ss.org/mon/6",
 			extremeStatusURL,

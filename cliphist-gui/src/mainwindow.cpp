@@ -24,7 +24,8 @@ constexpr int kMaxQueryHistory = 40;
 
 CommonUi::RecentValues queryHistory(const QString &path) {
     return CommonUi::RecentValues(path, {.maxEntries = kMaxQueryHistory,
-                                          .duplicateMatch = Qt::CaseSensitive});
+                                          .duplicateMatch = Qt::CaseSensitive,
+                                          .normalizer = {}});
 }
 
 ClipEntry clipEntryFromLine(const QByteArray &rawLine) {

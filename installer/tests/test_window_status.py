@@ -1122,6 +1122,9 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     app_id: set(cpu_versions)
                     for app_id, cpu_versions in window.available_release_versions.items()
                 }
+                # The selected CPU depends on the CI host; pin the same target
+                # used by this test's installed state and published assets.
+                window.cpu_combo.setCurrentText("intel13")
                 window.refresh_rows()
 
                 for app_id in ("audio-editor", "osd-overlay"):

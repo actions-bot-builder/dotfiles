@@ -570,9 +570,10 @@ PlasmoidItem {
                                 TapHandler {
                                     acceptedButtons: Qt.MiddleButton
                                     onTapped: {
-                                        const url = Utils.l4d2ConnectUrl(l4d2Row.modelData)
-                                        if (url.length > 0)
-                                            Qt.openUrlExternally(url)
+                                        const command = Utils.l4d2ConnectCommand(l4d2Row.modelData)
+                                        if (command.length > 0
+                                                && !Native.NativeShell.runDetachedShellCommand(command))
+                                            console.warn("Could not start Steam to connect to the server")
                                     }
                                 }
 

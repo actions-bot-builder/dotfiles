@@ -156,9 +156,13 @@ function visibleL4D2Servers(servers) {
     });
 }
 
-// Steam can join a game directly, but launching L4D2 with +connect works even
-// when the client associates the connect protocol with another Source game.
-function l4d2ConnectUrl(server) {
+// Invoke Steam directly: KDE's generic URL handler does not reliably forward
+// this protocol on the Arch Plasma setup used by the user.
+function shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'"
+}
+
+function l4d2ConnectCommand(server) {
     if (!server)
         return "";
     const ip = String(server.ip || "").trim();
@@ -166,7 +170,7 @@ function l4d2ConnectUrl(server) {
     if (!ip || !isFinite(port) || port <= 0 || port > 65535 || Math.floor(port) !== port)
         return "";
     const host = ip.indexOf(":") >= 0 && ip.charAt(0) !== "[" ? "[" + ip + "]" : ip;
-    return "steam://rungameid/550//+connect%20" + host + ":" + port;
+    return "steam " + shellQuote("steam://connect/" + host + ":" + port);
 }
 
 // The collapsed Twitch row spaces its avatars by a small gap and lets them
@@ -292,8 +296,7 @@ function dolphinSelectCommand(path) {
     const text = String(path || "").trim();
     if (text.length === 0 || text.charAt(0) !== "/")
         return "";
-    const quoted = "'" + text.replace(/'/g, "'\\''") + "'";
-    return "exec dolphin --select " + quoted;
+    return "exec dolphin --select " + shellQuote(text);
 }
 
 // lsjson reports paths relative to the remote root, so re-root them under the

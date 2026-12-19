@@ -83,8 +83,11 @@ status, evidence, and the remaining local and release follow-up.
   load optional plugins.
 - Updated MyToolbox's collapsed Twitch/link repeaters to defer delegates and
   kept its L4D2 server feed normalized across old/new records; it now carries
-  join addresses into the widget's connect action. Regression tests cover the
-  data shape and helpers.
+  join addresses into the widget's connect action. On Arch KDE, joins must
+  invoke `steam 'steam://connect/<ip>:<port>'` directly; opening the scheme
+  through the generic URL handler does not launch Steam reliably. The widget
+  now uses `NativeShell.runDetachedShellCommand()` with a shell-quoted argument.
+  Regression tests cover the data shape and helpers.
 - Added a versioned CommonUi SDK marker for new widget bundles, a package
   version floor, install-time SDK probing before replacing widgets, and legacy
   bundled-module support. Added installer/self-update handling and regression
@@ -108,19 +111,37 @@ status, evidence, and the remaining local and release follow-up.
 - [x] `cd libs/design-tokens && go test ./...`.
 - [x] `PYTHONPATH=installer python3 -m pytest -q installer/tests`: 89 tests and
       68 subtests passed.
+- [x] Reproduced the reported installer CI failure. The row-status test mixed
+      an installed `intel13` build with a runner-selected CPU; it now selects
+      `intel13` explicitly. The exact CI-style
+      `PYTHONPATH=installer QT_QPA_PLATFORM=offscreen python3 -m unittest
+      discover -s installer/tests -v` run passes all 89 tests.
+- [x] Fixed the native server join action to run `steam` with a quoted
+      `steam://connect/<ip>:<port>` argument, matching the Arch KDE behavior
+      reported by the user. `make test-plasmoids` passes 42 QML tests and the
+      L4D2 Go package test passes.
+- [x] Regenerated and checked `libs/common-qt/cmake/sources.cmake` with
+      `make -C libs/common-qt generate-sources` and `check-sources`.
+- [x] API docs and version checks pass: the CommonQt API generator reports
+      current docs, and `check_version.py` reports 0.0.3 files agree.
+- [x] MyToolbox QML suites and `go test ./mytoolbox/l4d2` pass after switching
+      its server join action to the explicit Steam command.
 - [x] `make -C libs/common-qt test-matching R='theme'`: 1/1 passed after the
-      final C++ theme changes.
+      final C++ theme changes and regenerated source list.
 - [x] Benchmark build and five-run comparison completed; results recorded
       above and in the benchmark README.
-- [x] Release, release-plan, workflow, and setup Python suites:
-      316 passed after updating the bundle idempotency assertion to track the
-      SDK marker.
+- [x] Release, release-plan, workflow, and setup Python suites: 317 passed.
 - [x] `make -C libs/common-qt-qml test`: snapshot checks passed, all 50 QML
       items stayed within the C++ visual thresholds, staged install smoke
       passed 22 tests, the theme runtime passed at all three scales (5 tests
       each), the QML suite passed 516 tests, and CTest passed 23/23.
-- [x] `make test-app-integration` with the Event Calendar venv configured:
-      exited 0; Event Calendar/CommonUi contracts passed 21 tests.
+- [x] `make test-app-integration` after the Steam command and installer CPU
+      test changes: exited 0; Event Calendar/CommonUi contracts passed 21 tests.
+- [x] Root production builds passed for MusicPlayer, Everything Search,
+      Cliphist, and MyMedia with CommonQt statically linked. The shared option
+      is `OFF` in the isolated production build cache. Cleared Cliphist's
+      missing `RecentValues::Options::normalizer` initializer warning and
+      rebuilt it without warnings.
 - [x] `git diff --check` passes. The full diff/status was inspected; build and
       benchmark output remains ignored under `.build/review/`, with no host
       paths or user data in the tracked changes.

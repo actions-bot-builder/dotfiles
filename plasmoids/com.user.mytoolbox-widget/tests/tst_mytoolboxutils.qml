@@ -224,12 +224,16 @@ TestCase {
         compare(Utils.visibleL4D2Servers(null).length, 0)
     }
 
-    function test_l4d2ConnectUrlLaunchesTheGameAtTheServer() {
-        compare(Utils.l4d2ConnectUrl({ ip: "164.132.201.202", port: 27017 }),
-                "steam://rungameid/550//+connect%20164.132.201.202:27017")
-        compare(Utils.l4d2ConnectUrl({ ip: "192.0.2.10", port: 0 }), "")
-        compare(Utils.l4d2ConnectUrl({ ip: "", port: 27015 }), "")
-        compare(Utils.l4d2ConnectUrl(null), "")
+    function test_l4d2ConnectCommandStartsSteamWithTheServerUrl() {
+        compare(Utils.l4d2ConnectCommand({ ip: "164.132.201.202", port: 27017 }),
+                "steam 'steam://connect/164.132.201.202:27017'")
+        compare(Utils.l4d2ConnectCommand({ ip: "2001:db8::1", port: 27015 }),
+                "steam 'steam://connect/[2001:db8::1]:27015'")
+        compare(Utils.l4d2ConnectCommand({ ip: "192.0.2.10'$(touch nope)", port: 27015 }),
+                "steam 'steam://connect/192.0.2.10'\\''$(touch nope):27015'")
+        compare(Utils.l4d2ConnectCommand({ ip: "192.0.2.10", port: 0 }), "")
+        compare(Utils.l4d2ConnectCommand({ ip: "", port: 27015 }), "")
+        compare(Utils.l4d2ConnectCommand(null), "")
     }
 
     // The collapsed Twitch row: a small gap while the avatars fit, overlapping

@@ -118,6 +118,7 @@ set(COMMON_QT_LIB_UI_SOURCES
     src/ui/style/client_window_chrome.cpp
     src/ui/style/client_window_chrome.h
     src/ui/style/generated_theme_aliases.h
+    src/ui/style/generated_theme_roles.h
     src/ui/style/proxy_style.cpp
     src/ui/style/row_selection_delegate.cpp
     src/ui/style/style_animation.cpp
@@ -127,6 +128,7 @@ set(COMMON_QT_LIB_UI_SOURCES
     src/ui/style/style_internal.h
     src/ui/style/style_paint.cpp
     src/ui/style/style_private.h
+    src/ui/style/theme_core.h
     src/ui/style/theme_store.cpp
     src/ui/style/theme_table.cpp
     src/ui/tab_widget.cpp
@@ -519,6 +521,7 @@ set(COMMON_QT_SOURCES
     src/ui/style/client_window_chrome.cpp
     src/ui/style/client_window_chrome.h
     src/ui/style/generated_theme_aliases.h
+    src/ui/style/generated_theme_roles.h
     src/ui/style/proxy_style.cpp
     src/ui/style/row_selection_delegate.cpp
     src/ui/style/style_animation.cpp
@@ -528,6 +531,7 @@ set(COMMON_QT_SOURCES
     src/ui/style/style_internal.h
     src/ui/style/style_paint.cpp
     src/ui/style/style_private.h
+    src/ui/style/theme_core.h
     src/ui/style/theme_store.cpp
     src/ui/style/theme_table.cpp
     src/ui/tab_widget.cpp
