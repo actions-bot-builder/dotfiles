@@ -339,6 +339,7 @@ set(COMMON_QT_LIB_CODE_HEADERS
     include/common-qt/code.h
     include/common-qt/code_text_edit.h
     include/common-qt/code_view_dialog.h
+    include/common-qt/file_preview_audio_provider.h
     include/common-qt/file_preview_pane.h
     include/common-qt/find_bar.h
     include/common-qt/syntax_highlighter.h
@@ -356,7 +357,6 @@ set(COMMON_QT_LIB_MEDIA_HEADERS
     include/common-qt/equalizer_button.h
     include/common-qt/equalizer_panel.h
     include/common-qt/equalizer_presets.h
-    include/common-qt/file_preview_audio_provider.h
     include/common-qt/heatmap_grid_widget.h
     include/common-qt/media.h
     include/common-qt/media_artwork.h

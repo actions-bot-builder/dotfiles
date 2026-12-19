@@ -119,9 +119,9 @@ COMMON_QT_HEADER_ONLY_GROUPS = {
     },
     "code": {
         "code",
+        "file_preview_audio_provider",
     },
     "media": {
-        "file_preview_audio_provider",
         "media",
     },
 }

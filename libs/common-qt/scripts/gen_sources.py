@@ -25,7 +25,7 @@ HEADER_ONLY_GROUPS = {
         "style_contract", "state_history", "template_completer", "text_popover", "ui",
         "widgets", "window_chrome",
     },
-    "code": {"code"},
+    "code": {"code", "file_preview_audio_provider"},
     "media": {"media"},
 }
 
