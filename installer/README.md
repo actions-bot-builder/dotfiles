@@ -137,8 +137,11 @@ If the package is behind or its native QML modules are missing, it builds the
 checked commit in the user's cache. The updater builds and installs the SDK
 first if its version or QML files need repair. It uses Polkit to authorize
 pacman, then restarts the GUI. The existing window stays open if the check or
-update fails. To bootstrap from an older installer whose updater cannot install
-the SDK, run `make install-commonui-installer` once.
+update fails. The SDK is an optional package dependency so an older installer
+can update itself even when the SDK package is absent or below the required
+version; the updated installer bootstraps the SDK before replacing SDK-backed
+widgets. If an older updater cannot complete that update, run
+`make install-commonui-installer` once.
 This supports Arch based x86-64 systems with `base-devel`, `makepkg`, `git`,
 `pkexec`, and `pacman`. The `--skip-release-check` option
 skips both the release check and the installer update check. Running from a

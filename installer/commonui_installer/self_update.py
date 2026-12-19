@@ -216,6 +216,7 @@ def _ensure_sdk(
     sdk_recipe: bytes,
     update_dir: Path,
     *,
+    sdk_revision: str | None,
     makepkg_command: list[str],
     git: str,
     pacman: str,
@@ -259,6 +260,9 @@ def _ensure_sdk(
             if recipe.returncode != 0 or expected_version not in recipe.stdout.splitlines():
                 raise RuntimeError(f"could not read the SDK {current_version} recipe")
             sdk_recipe = recipe.stdout
+            # The installer target revision can differ from this installed
+            # SDK's source tag; let the SDK PKGBUILD resolve its matching tag.
+            sdk_revision = None
 
     sdk_dir = update_dir / "sdk"
     sdk_dir.mkdir(mode=0o700, exist_ok=True)
@@ -266,9 +270,14 @@ def _ensure_sdk(
     if sdk_dir.is_symlink() or recipe_path.is_symlink():
         raise ValueError("the SDK build directory and recipe must not be symlinks")
     recipe_path.write_bytes(sdk_recipe)
+    sdk_environment = environment.copy()
+    if sdk_revision is None:
+        sdk_environment.pop("COMMONUI_SDK_REVISION", None)
+    else:
+        sdk_environment["COMMONUI_SDK_REVISION"] = sdk_revision
     build = runner(
         [*makepkg_command, "--syncdeps", "--cleanbuild", "--force", "--noconfirm"],
-        cwd=sdk_dir, env=environment, stdout=log, stderr=log, text=True, check=False,
+        cwd=sdk_dir, env=sdk_environment, stdout=log, stderr=log, text=True, check=False,
     )
     if build.returncode != 0:
         raise RuntimeError("makepkg could not build CommonUI SDK")
@@ -370,6 +379,7 @@ def build_and_install_update(
     makepkg_command = [makepkg]
     dependency_options: list[str] = []
     sdk_recipe = None
+    sdk_revision = None
     if pkgbuild_path is None:
         checkout = update_dir / "recipe-source"
         sdk = run(
@@ -379,6 +389,7 @@ def build_and_install_update(
         if sdk.returncode != 0 or not sdk.stdout:
             raise RuntimeError("the requested revision has no CommonUI SDK recipe")
         sdk_recipe = sdk.stdout
+        sdk_revision = revision
         config = update_dir / "makepkg.conf"
         if config.is_symlink():
             raise ValueError(f"makepkg config must not be a symlink: {config}")
@@ -399,7 +410,8 @@ def build_and_install_update(
         if sdk_recipe is not None:
             try:
                 repaired_sdk = _ensure_sdk(
-                    sdk_recipe, update_dir, makepkg_command=makepkg_command,
+                    sdk_recipe, update_dir, sdk_revision=sdk_revision,
+                    makepkg_command=makepkg_command,
                     git=git, pacman=pacman, pkexec=pkexec, runner=run,
                     environment=environment, log=log,
                 )

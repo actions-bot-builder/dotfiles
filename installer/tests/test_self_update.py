@@ -104,11 +104,14 @@ class SelfUpdateTests(unittest.TestCase):
                 )
 
     def test_self_update_bootstraps_sdk_before_building_installer(self) -> None:
-        for scenario in ("missing-package", "missing-plugin", "healthy"):
+        for scenario in (
+            "missing-package", "missing-plugin", "newer-installed-sdk-repair", "healthy",
+        ):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 qml_root = root / "qml"
                 steps: list[str] = []
+                newer_sdk_recipe_requested = False
 
                 def install_qml_files() -> None:
                     for relative in self_update.SDK_QML_FILES:
@@ -120,25 +123,48 @@ class SelfUpdateTests(unittest.TestCase):
                     install_qml_files()
 
                 def runner(command: list[str], **kwargs: Any) -> Any:
+                    nonlocal newer_sdk_recipe_requested
                     program = Path(command[0]).name
                     if program == "git":
                         recipe = command[-1]
+                        if recipe == "refs/tags/commonui-sdk-v0.0.6":
+                            newer_sdk_recipe_requested = True
                         if recipe == "FETCH_HEAD:commonui-sdk/PKGBUILD":
-                            return subprocess.CompletedProcess(command, 0, stdout=b"pkgver=0.0.4\n")
+                            version = (
+                                b"0.0.6\n"
+                                if newer_sdk_recipe_requested
+                                else b"0.0.5\n"
+                            )
+                            return subprocess.CompletedProcess(command, 0, stdout=b"pkgver=" + version)
                         return subprocess.CompletedProcess(command, 0, stdout=b"pkgname=commonui-installer\n")
                     if program == "pacman":
                         if "-T" in command:
                             status = 127 if scenario == "missing-package" else 0
                             return subprocess.CompletedProcess(command, status)
-                        return subprocess.CompletedProcess(command, 0, stdout="commonui-sdk 0.0.4-1\n")
+                        version = "0.0.6" if scenario == "newer-installed-sdk-repair" else "0.0.5"
+                        return subprocess.CompletedProcess(command, 0, stdout=f"commonui-sdk {version}-1\n")
                     if program == "makepkg":
                         name = "commonui-sdk" if kwargs["cwd"].name == "sdk" else "commonui-installer"
                         if "--packagelist" in command:
-                            package = Path(kwargs["env"]["PKGDEST"]) / f"{name}-0.0.4-1-x86_64.pkg.tar.zst"
+                            version = "0.0.5"
+                            if name == "commonui-sdk":
+                                recipe = (Path(kwargs["cwd"]) / "PKGBUILD").read_text(encoding="utf-8")
+                                version = next(
+                                    line.split("=", 1)[1] for line in recipe.splitlines()
+                                    if line.startswith("pkgver=")
+                                )
+                            else:
+                                version = "0.1.0.r1.g123456789abc.p12345678"
+                            package = Path(kwargs["env"]["PKGDEST"]) / f"{name}-{version}-1-x86_64.pkg.tar.zst"
                             package.write_bytes(b"fixture")
                             return subprocess.CompletedProcess(command, 0, stdout=f"{package}\n")
                         self.assertIn("--syncdeps", command)
                         steps.append(f"build {name}")
+                        if name == "commonui-sdk":
+                            if scenario == "newer-installed-sdk-repair":
+                                self.assertNotIn("COMMONUI_SDK_REVISION", kwargs["env"])
+                            else:
+                                self.assertEqual(kwargs["env"]["COMMONUI_SDK_REVISION"], REVISION)
                     if program == "pkexec":
                         name = "commonui-sdk" if Path(command[-1]).name.startswith("commonui-sdk-") else "commonui-installer"
                         steps.append(f"install {name}")
@@ -157,6 +183,11 @@ class SelfUpdateTests(unittest.TestCase):
                 self.assertTrue(package.is_file())
                 if scenario == "healthy":
                     self.assertEqual(steps, ["build commonui-installer", "install commonui-installer"])
+                elif scenario == "newer-installed-sdk-repair":
+                    self.assertEqual(steps, [
+                        "build commonui-sdk", "install commonui-sdk",
+                        "build commonui-installer", "install commonui-installer", "restart Plasma",
+                    ])
                 else:
                     self.assertEqual(steps, [
                         "build commonui-sdk", "install commonui-sdk",

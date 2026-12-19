@@ -74,8 +74,9 @@ install-commonui-sdk:
 	cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"; \
 	mkdir -p "$$cache_dir"; \
 	install -m644 commonui-sdk/PKGBUILD "$$cache_dir/PKGBUILD"; \
+	sdk_revision="$$(git rev-parse HEAD)"; \
 	cd "$$cache_dir"; \
-	PKGDEST="$$cache_dir" makepkg -Cfsi
+	COMMONUI_SDK_REVISION="$$sdk_revision" PKGDEST="$$cache_dir" makepkg -Cfsi
 
 install-commonui-installer:
 	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.self_update --latest

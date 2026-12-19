@@ -1,7 +1,7 @@
 # Maintainer: actions-bot-builder <358771438+actions-bot-builder@users.noreply.github.com>
 pkgname=commonui-sdk
 pkgver=0.0.5
-pkgrel=1
+pkgrel=2
 pkgdesc='CommonUI Python widgets, Qt style, reusable QML module, and Python gallery'
 arch=('x86_64')
 url='https://github.com/actions-bot-builder/dotfiles'
@@ -35,8 +35,42 @@ makedepends=(
   'shiboken6-generator'
   'wayland-protocols'
 )
-source=("dotfiles::git+https://github.com/actions-bot-builder/dotfiles.git#tag=${pkgname}-v${pkgver}")
+# Keep the checkout usable before the release workflow has published the SDK
+# tag for this commit. prepare() checks out the immutable version tag when it
+# exists; update helpers may instead pin the exact repository revision.
+source=("dotfiles::git+https://github.com/actions-bot-builder/dotfiles.git#branch=main")
 sha256sums=('SKIP')
+
+prepare() {
+  local source_root="${srcdir}/dotfiles"
+  local revision="${COMMONUI_SDK_REVISION:-}"
+  local sdk_tag="${pkgname}-v${pkgver}"
+
+  if [[ -n "${revision}" ]]; then
+    [[ "${revision}" =~ ^[0-9a-f]{40}$ ]] || {
+      printf 'commonui-sdk: COMMONUI_SDK_REVISION must be a full Git commit hash\n' >&2
+      return 1
+    }
+    git -C "${source_root}" fetch --depth=1 origin "${revision}"
+    git -C "${source_root}" checkout --detach FETCH_HEAD
+  elif git -C "${source_root}" ls-remote --exit-code origin "refs/tags/${sdk_tag}" >/dev/null 2>&1; then
+    git -C "${source_root}" fetch --depth=1 origin "refs/tags/${sdk_tag}"
+    git -C "${source_root}" checkout --detach FETCH_HEAD
+  else
+    printf 'commonui-sdk: %s is not published yet; using main only if its SDK version matches\n' \
+      "${sdk_tag}" >&2
+  fi
+
+  local source_version
+  source_version="$(<"${source_root}/commonui-sdk/VERSION")"
+  local source_pkgver
+  source_pkgver="$(sed -n 's/^pkgver=//p' "${source_root}/commonui-sdk/PKGBUILD")"
+  [[ "${source_version}" == "${pkgver}" && "${source_pkgver}" == "${pkgver}" ]] || {
+    printf 'commonui-sdk: source version mismatch (package %s, source %s, recipe %s)\n' \
+      "${pkgver}" "${source_version}" "${source_pkgver}" >&2
+    return 1
+  }
+}
 
 build() {
   local source_root="${srcdir}/dotfiles"

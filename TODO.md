@@ -92,6 +92,15 @@ status, evidence, and the remaining local and release follow-up.
   version floor, install-time SDK probing before replacing widgets, and legacy
   bundled-module support. Added installer/self-update handling and regression
   tests for compatibility and safe failure behavior.
+- Hardened SDK package bootstrapping against release-order races. SDK update
+  builds now pin the exact checked repository revision; the PKGBUILD uses the
+  immutable version tag when published and permits a matching `main` checkout
+  before tag creation, while rejecting a source/package version mismatch. The
+  local SDK install target also pins the committed checkout. The installer
+  records CommonUI SDK as an optional package dependency, allowing an older
+  installer to update itself even when SDK package resolution would otherwise
+  block the update; the new installer then repairs the SDK before changing
+  SDK-backed widgets.
 - Added an opt-in experimental shared CommonQt build for local measurement;
   the supported root build forces it off by default. Added the isolated
   four-app benchmark helper and documented why shared linkage is not worth
@@ -109,8 +118,8 @@ status, evidence, and the remaining local and release follow-up.
 - [x] `make -C libs/common-qt-qml check-parity-matrix`: 172 headers current.
 - [x] `make generate-repo-map && make check-repo-map`: 3,093 files current.
 - [x] `cd libs/design-tokens && go test ./...`.
-- [x] `PYTHONPATH=installer python3 -m pytest -q installer/tests`: 89 tests and
-      68 subtests passed.
+- [x] `PYTHONPATH=installer python3 -m pytest -q installer/tests`: 90 tests and
+      69 subtests passed.
 - [x] Reproduced the reported installer CI failure. The row-status test mixed
       an installed `intel13` build with a runner-selected CPU; it now selects
       `intel13` explicitly. The exact CI-style
@@ -145,6 +154,15 @@ status, evidence, and the remaining local and release follow-up.
 - [x] `git diff --check` passes. The full diff/status was inspected; build and
       benchmark output remains ignored under `.build/review/`, with no host
       paths or user data in the tracked changes.
+- [x] Fixed the reported self-update failure where `commonui-sdk-v0.0.5` had
+      not yet been published when the installer attempted to build SDK 0.0.5.
+      Installer self-update tests cover missing SDK, missing QML plugin,
+      already healthy SDK, and repair of a newer installed SDK. All 7
+      self-update tests pass; both installer packaging tests pass; both
+      PKGBUILDs pass `bash -n`; and a real `makepkg --nobuild --nodeps` check
+      confirmed a matching `main` source can be prepared when the SDK tag is
+      absent. `make -n install-commonui-sdk` confirms the local target pins
+      `HEAD`.
 - [x] Confirm a fresh supported CommonQt configure emits
       `-DCOMMON_QT_EXPERIMENTAL_SHARED=OFF` by default.
 - [x] `make generate-repo-map && make check-repo-map` passes for 3,093 files.
@@ -156,8 +174,11 @@ status, evidence, and the remaining local and release follow-up.
 These actions require a published package/release or the user's desktop and
 remain after local code verification:
 
-- [ ] Publish the `commonui-sdk` 0.0.5 package/tag before releasing bundles
-      that require it.
+- [ ] Keep the `commonui-sdk` source tag and package version aligned for each
+      release. Tag `commonui-sdk-v0.0.5` was absent during the reported failure;
+      it is now visible at the current main commit. The installer update path
+      no longer depends on the tag appearing before validated source is
+      available.
 - [ ] This host currently has `commonui-sdk 0.0.4-1` and a user-local
       `CommonUi` QML module that may shadow the system one. Do not remove or
       replace either automatically. After the SDK package is published, update

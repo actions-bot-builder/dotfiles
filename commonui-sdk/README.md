@@ -31,7 +31,11 @@ cd dotfiles/commonui-sdk
 makepkg -si
 ```
 
-The PKGBUILD fetches the immutable `commonui-sdk-v<version>` source tag. It
+The PKGBUILD checks out the immutable `commonui-sdk-v<version>` source tag
+when it is published. Before the release workflow creates that tag, it can use
+`main` if the checkout's SDK version matches the package version. Update tools
+pin the exact source commit with `COMMONUI_SDK_REVISION`. The root
+`make install-commonui-sdk` target uses the current committed revision. It
 builds with two parallel jobs by default to limit peak memory use. Set
 `COMMONUI_SDK_BUILD_JOBS` to a different positive integer to change that limit.
 After upgrading Qt, PySide6, or Shiboken, rebuild and reinstall the package so

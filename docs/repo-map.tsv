@@ -14,9 +14,9 @@ LICENSES/GPL-3.0-only.txt	232
 LICENSES/GPL-3.0-or-later.txt	232
 LICENSES/README.md	20	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
-Makefile	249	Make configuration
+Makefile	250	Make configuration
 README.md	261	Apps
-TODO.md	171	Common UI and app build review
+TODO.md	192	Common UI and app build review
 audio-editor/CMakeLists.txt	128	CMake configuration
 audio-editor/Makefile	46	Make configuration
 audio-editor/audioeditor-mue.xml	9
@@ -120,7 +120,7 @@ cmake/safecxx-checked-files.txt	8
 cmake/safecxx-unsafes.txt	7
 cmake/tsan_clockjoin.c	62	Qt 6.10+ uses pthread_clockjoin_np, which compiler-rt does not intercept (llvm/llvm-project#239326). Route the join through intercepted APIs so TSan observes …
 collectaudit.sh	215	defines: is_binary, emit_file
-commonui-sdk/README.md	88	CommonUI SDK for Arch Linux
+commonui-sdk/README.md	92	CommonUI SDK for Arch Linux
 docs/build-dependencies.md	86	Build and runtime dependencies
 docs/common-qt-qml-parity-matrix.md	219	CommonQt → CommonUi parity matrix
 everything-search-gui/CMakeLists.txt	172	CMake configuration
@@ -248,17 +248,17 @@ gitgui/tests/gitquery_test.cpp	724	Tests Git query parsing, matching, history se
 gitgui/tests/snapshot_test.cpp	483	Covers Git snapshot lifecycle, restore behavior, and dialog interactions.
 include/dotfiles/safe_cxx_compat.hpp	7
 installer/.gitignore	4
-installer/README.md	176	CommonUI Apps Installer
+installer/README.md	179	CommonUI Apps Installer
 installer/commonui_installer/__init__.py	1	CommonUI app release installer and launcher.
 installer/commonui_installer/assets/commonui-installer.svg	6
 installer/commonui_installer/installer_logging.py	103	Append-only installer diagnostics shared by the GUI and its process output.
 installer/commonui_installer/launch_app.py	154	Small stdlib-only launcher copied beside generated desktop wrappers.
 installer/commonui_installer/main.py	2450	PySide6 installer and launcher for published app binaries.
 installer/commonui_installer/model.py	2017	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
-installer/commonui_installer/self_update.py	496	Build and install an updated copy of the packaged installer.
+installer/commonui_installer/self_update.py	508	Build and install an updated copy of the packaged installer.
 installer/tests/test_model.py	2006	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+62 more)
-installer/tests/test_packaging.py	76	defines: InstallerPackagingTests, test_pkgver_changes_when_the_packaging_recipe_changes, package_version
-installer/tests/test_self_update.py	203	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_fresh_install_resolves_public_main_and_uses_the_same_updater …
+installer/tests/test_packaging.py	96	defines: InstallerPackagingTests, test_sdk_is_optional_so_older_installers_can_self_update, test_pkgver_changes_when_the_packaging_recipe_changes …
+installer/tests/test_self_update.py	234	defines: SelfUpdateTests, test_revision_response_requires_a_full_commit_hash, test_fresh_install_resolves_public_main_and_uses_the_same_updater …
 installer/tests/test_window_status.py	1617	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+52 more)
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
