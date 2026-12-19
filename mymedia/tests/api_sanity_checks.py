@@ -39,19 +39,19 @@ def main():
     print("✓ IMDb Title Search API OK")
 
     imdb_id_data = fetch_json(
-        "https://v3.sg.media-imdb.com/suggestion/t/tt7000006.json",
+        "https://v3.sg.media-imdb.com/suggestion/t/tt0944947.json",
         "Mozilla/0.0 (X11; Linux x86_64)",
     )
     assert "d" in imdb_id_data and len(imdb_id_data["d"]) > 0, "IMDb ID: Missing 'd' array"
-    match = next((item for item in imdb_id_data["d"] if str(item.get("id", "")).lower() == "tt7000006"), None)
-    assert match is not None, "IMDb ID: Target tt7000006 not found in suggestions"
+    match = next((item for item in imdb_id_data["d"] if str(item.get("id", "")).lower() == "tt0944947"), None)
+    assert match is not None, "IMDb ID: Target tt0944947 not found in suggestions"
     assert "l" in match, "IMDb ID: Missing title 'l'"
     assert "q" in match or "qid" in match, "IMDb ID: Missing type 'q'/'qid'"
     assert "i" in match and "imageUrl" in match["i"], "IMDb ID: Missing poster image"
     print("✓ IMDb Direct ID Lookup API OK")
 
     tvmaze_lookup_data = fetch_json(
-        "https://api.tvmaze.com/lookup/shows?imdb=tt7000006", "mymedia/1.0"
+        "https://api.tvmaze.com/lookup/shows?imdb=tt0944947", "mymedia/1.0"
     )
     assert "id" in tvmaze_lookup_data and tvmaze_lookup_data["id"] == 82, "TVmaze Lookup: Unexpected ID"
     assert "name" in tvmaze_lookup_data, "TVmaze Lookup: Missing 'name'"
@@ -108,10 +108,10 @@ def main():
         "SeriesGraph Search: Missing results"
     )
     got = next(
-        (r for r in sg_search_data["results"] if r.get("name") == "Example Series B"),
+        (r for r in sg_search_data["results"] if r.get("name") == "Game of Thrones"),
         None,
     )
-    assert got is not None, "SeriesGraph Search: Could not find 'Example Series B'"
+    assert got is not None, "SeriesGraph Search: Could not find 'Game of Thrones'"
     assert "id" in got, "SeriesGraph Search: Missing 'id'"
     assert "original_name" in got, "SeriesGraph Search: Missing 'original_name'"
     assert "popularity" in got, "SeriesGraph Search: Missing 'popularity'"
@@ -162,7 +162,7 @@ def main():
             }
         }
         """,
-        "variables": {"search": "Example Series F"}
+        "variables": {"search": "Cowboy Bebop"}
     }
     search_req = urllib.request.Request(
         anilist_url,
@@ -345,7 +345,7 @@ def main():
             "      title { romaji english }\n"
             "      coverImage { large }\n      genres\n    }\n  }\n}\n"
         ),
-        "variables": {"search": "Example Novel X", "formats": ["MANGA", "ONE_SHOT"]},
+        "variables": {"search": "Berserk", "formats": ["MANGA", "ONE_SHOT"]},
     }
     reading_req = urllib.request.Request(
         anilist_url,
