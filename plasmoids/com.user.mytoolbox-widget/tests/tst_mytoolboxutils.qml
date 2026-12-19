@@ -150,6 +150,16 @@ TestCase {
         compare(Utils.localFileUrl(null), "")
     }
 
+    function test_dolphinSelectCommandQuotesAbsolutePaths() {
+        compare(Utils.dolphinSelectCommand("/home/testuser/Music/a b.mp3"),
+                "exec dolphin --select '/home/testuser/Music/a b.mp3'")
+        compare(Utils.dolphinSelectCommand("/home/testuser/a'b;$(touch nope)"),
+                "exec dolphin --select '/home/testuser/a'\\''b;$(touch nope)'")
+        compare(Utils.dolphinSelectCommand("relative/file.mp3"), "")
+        compare(Utils.dolphinSelectCommand(""), "")
+        compare(Utils.dolphinSelectCommand(null), "")
+    }
+
     function test_fileLocalPathRootsListingPathsAtTheRemote() {
         const remote = { local_path: "/home/testuser/Music/" }
         compare(Utils.remoteLocalPath(remote), "/home/testuser/Music/")
@@ -168,27 +178,31 @@ TestCase {
         compare(Utils.twitchUrl(null), "")
     }
 
-    function test_l4d2ServersSortMapsNaturally() {
-        compare(Utils.naturalCompare("c1m2_hotel", "c1m11_streets"), -1)
-        compare(Utils.naturalCompare("c2m1_highway", "c1m4_barns"), 1)
-        compare(Utils.compareL4D2Servers(
-                    { map: "c1m2_hotel", name: "Server B" },
-                    { map: "c1m2_hotel", name: "Server A" }), 1)
+    function test_l4d2ServerEntriesKeepExporterOrderAndHighlight() {
+        const servers = Utils.normalizeL4D2Servers([
+            { name: "Custom A", map: "uf1_rooftops", players: 18.9, highlight: true },
+            { name: "Custom B", map: "uf2_town", players: 12, highlight: true },
+            { name: "Regular Z", map: "Dead Center (Hotel)", players: 7, highlight: false },
+            { name: "Regular A", map: "Dark Carnival (Barns)", players: 5, highlight: false }
+        ])
+        compare(servers.length, 4)
+        compare(servers[0].name, "Custom A")
+        compare(servers[0].players, 18)
+        compare(servers[0].highlight, true)
+        compare(servers[1].name, "Custom B")
+        compare(servers[2].name, "Regular Z")
+        compare(servers[2].highlight, false)
+        compare(servers[3].name, "Regular A")
     }
 
-    function test_l4d2ServerEntriesNormalizeAndSort() {
+    function test_l4d2ServerEntriesDecodeLegacyWatcherObjects() {
         const servers = Utils.normalizeL4D2Servers([
-            { name: "Later", map: "c1m11_streets", players: 12 },
-            { name: "Earlier", map: "c1m2_hotel", players: 18.9 },
-            "Legacy Server - c1m3_mall"
+            '{"name":"Custom","map":"uf1_map","players":8,"highlight":true}'
         ])
-        compare(servers.length, 3)
-        compare(servers[0].map, "c1m2_hotel")
-        compare(servers[0].players, 18)
-        compare(servers[1].map, "c1m3_mall")
-        compare(servers[1].name, "Legacy Server")
-        compare(servers[1].players, 0)
-        compare(servers[2].map, "c1m11_streets")
+        compare(servers.length, 1)
+        compare(servers[0].map, "uf1_map")
+        compare(servers[0].players, 8)
+        compare(servers[0].highlight, true)
     }
 
     // The collapsed Twitch row: a small gap while the avatars fit, overlapping

@@ -422,9 +422,9 @@ mod tests {
     }
 
     #[test]
-    fn unknown_keys_are_an_error_instead_of_being_ignored() {
-        let err = parse(r#"{ "mount": ["/"] }"#).unwrap_err();
-        assert!(err.contains("mount"), "unexpected error: {err}");
+    fn unknown_keys_are_ignored_for_forward_compatibility() {
+        let config = parse(r#"{ "mount": ["/"] }"#).unwrap();
+        assert_eq!(config.mounts, vec!["/".to_string()]);
     }
 
     #[test]

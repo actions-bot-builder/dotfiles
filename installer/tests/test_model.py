@@ -333,6 +333,36 @@ BAD-NAME=ignored
 
 
 class ReleaseModelTests(unittest.TestCase):
+    def test_cpu_target_detection_uses_matching_optimization_or_native_fallback(self) -> None:
+        targets = {
+            "native": {},
+            "intel13": {},
+            "intel11": {},
+            "amd5700u": {},
+        }
+        cases = [
+            ("13th Gen Intel(R) Core(TM) i7-13700H", "intel13"),
+            ("Intel(R) Core(TM) i7-1165G7", "intel11"),
+            ("AMD Ryzen 7 5700U with Radeon Graphics", "amd5700u"),
+            ("Intel(R) Core(TM) Ultra 7 155H", "native"),
+            ("Unknown x86_64 processor", "native"),
+        ]
+        for brand, expected in cases:
+            with self.subTest(brand=brand):
+                self.assertEqual(
+                    model.detect_cpu_target(targets, cpu_brand=brand, machine="x86_64"),
+                    expected,
+                )
+
+        self.assertEqual(
+            model.detect_cpu_target({"intel13": {}}, cpu_brand="unknown", machine="x86_64"),
+            "",
+        )
+        self.assertEqual(
+            model.detect_cpu_target(targets, cpu_brand="Apple M3", machine="arm64"),
+            "",
+        )
+
     def test_release_inventory_requires_a_published_tag_and_all_selected_assets(self) -> None:
         manifest = {
             "schema_version": 1,
@@ -712,8 +742,21 @@ class ReleaseModelTests(unittest.TestCase):
             "name": "sample-app-intel13-runtime-sample-app.js",
             "state": "uploaded",
         }
+        native_binary = {
+            "name": "sample-app-native-sample-app",
+            "state": "uploaded",
+        }
+        native_runtime = {
+            "name": "sample-app-native-runtime-sample-app.js",
+            "state": "uploaded",
+        }
         cases = [
             ("complete", [binary, runtime], {"sample-app": {"intel13"}}),
+            (
+                "complete-native",
+                [native_binary, native_runtime],
+                {"sample-app": {"native"}},
+            ),
             ("missing-runtime", [binary], {"sample-app": set()}),
             (
                 "uploading-runtime",

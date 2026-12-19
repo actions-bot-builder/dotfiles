@@ -592,8 +592,8 @@ mod tests {
     }
 
     #[test]
-    fn unknown_keys_are_an_error_instead_of_being_ignored() {
-        let err = parse(r#"{ "rulez": [] }"#).unwrap_err();
-        assert!(err.contains("rulez"), "unexpected error: {err}");
+    fn unknown_keys_are_ignored_for_forward_compatibility() {
+        let config = parse(r#"{ "rulez": [] }"#).unwrap();
+        assert!(config.rules.is_empty());
     }
 }

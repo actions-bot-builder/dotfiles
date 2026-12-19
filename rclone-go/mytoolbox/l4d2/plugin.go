@@ -104,11 +104,12 @@ func (p *L4D2Plugin) WidgetData() pluginapi.WidgetData {
 	}
 
 	list := make([]map[string]any, 0, len(p.state.servers))
-	for _, srv := range orderedServers(p.state.servers) {
+	for _, srv := range orderedWidgetServers(p.state.servers) {
 		list = append(list, map[string]any{
-			"name":    srv.Name,
-			"map":     srv.MapName,
-			"players": srv.PlayerCount,
+			"name":      srv.Name,
+			"map":       srv.MapName,
+			"players":   srv.PlayerCount,
+			"highlight": srv.Highlight,
 		})
 	}
 
@@ -130,6 +131,29 @@ func orderedServers(servers map[string]Server) []Server {
 			return mapOrder < 0
 		}
 		return strings.Compare(strings.ToLower(left.Name), strings.ToLower(right.Name)) < 0
+	})
+	return ordered
+}
+
+func orderedWidgetServers(servers map[string]Server) []Server {
+	ordered := make([]Server, 0, len(servers))
+	for _, server := range servers {
+		ordered = append(ordered, server)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		left, right := ordered[i], ordered[j]
+		if left.Highlight != right.Highlight {
+			return left.Highlight
+		}
+		if left.Highlight {
+			if mapOrder := compareMapNames(left.MapName, right.MapName); mapOrder != 0 {
+				return mapOrder < 0
+			}
+		}
+		if nameOrder := strings.Compare(strings.ToLower(left.Name), strings.ToLower(right.Name)); nameOrder != 0 {
+			return nameOrder < 0
+		}
+		return strings.Compare(left.URL, right.URL) < 0
 	})
 	return ordered
 }

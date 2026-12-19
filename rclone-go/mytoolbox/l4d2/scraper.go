@@ -49,6 +49,7 @@ type Server struct {
 	PlayerCount int
 	URL         string
 	IsMatch     bool
+	Highlight   bool
 }
 
 func newServer(name, rawMapName string, playerCount int, serverURL string) Server {
@@ -58,6 +59,7 @@ func newServer(name, rawMapName string, playerCount int, serverURL string) Serve
 		PlayerCount: playerCount,
 		URL:         serverURL,
 		IsMatch:     IsCustomMap(rawMapName),
+		Highlight:   !IsMappedMap(rawMapName),
 	}
 }
 

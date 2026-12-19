@@ -278,7 +278,7 @@ fn normalize(main: Value, services: Value, now_ms: u64) -> Result<Value, String>
         .get("dotfiles_paused")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let servers = sorted_strings(&main, "l4d2");
+    let servers = l4d2_servers(&main);
     let enabled = main.get("l4d2").is_some_and(Value::is_array);
     let last_check = main
         .get("l4d2_last_check")
@@ -337,6 +337,16 @@ fn sorted_strings(value: &Value, key: &str) -> Vec<String> {
         .collect::<Vec<_>>();
     items.sort();
     items
+}
+
+fn l4d2_servers(value: &Value) -> Vec<Value> {
+    value
+        .get("l4d2")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect()
 }
 
 fn timestamp_to_ms(value: &str, now_ms: u64) -> Option<u64> {
@@ -491,7 +501,10 @@ mod tests {
                 "dotfiles_status":"Dirty",
                 "dotfiles_last_sync":"2026-12-08T09:00:00Z",
                 "dotfiles_paused":true,
-                "l4d2":["server-z","server-a"],
+                "l4d2":[
+                    {"name":"Custom Server","map":"uf1_rooftops","players":9,"highlight":true},
+                    {"name":"Alpha Server","map":"Dead Center (Hotel)","players":17,"highlight":false}
+                ],
                 "l4d2_last_check":"2026-12-08T09:30:00Z",
                 "remotes":[{"name":"sync","latest_files":[{"path":"a.mkv","status":65}]}],
                 "links":[{"target":"a.mkv","remote":"example-remote:sync","url":"https://example.com/a"}],
@@ -517,7 +530,13 @@ mod tests {
         assert_eq!(data["dotfiles_paused"], true);
         assert!(data.get("timestamp").is_none());
         assert_eq!(data["l4d2_enabled"], true);
-        assert_eq!(data["l4d2_servers"], json!(["server-a", "server-z"]));
+        assert_eq!(
+            data["l4d2_servers"],
+            json!([
+                {"name":"Custom Server","map":"uf1_rooftops","players":9,"highlight":true},
+                {"name":"Alpha Server","map":"Dead Center (Hotel)","players":17,"highlight":false}
+            ])
+        );
         assert_eq!(data["failed_services"][0]["name"], "Watchers");
     }
 

@@ -374,6 +374,14 @@ def test_release_jobs_recover_missing_versions_and_use_manifest_cpu_targets():
     assert "published release" in plan["run"]
     assert "release.get(\"draft\") is True" in plan["run"]
     assert 'plan["build_components"] = dependency_order(plan["build_components"])' in plan["run"]
+    assert 'cpus = list(manifest["cpu_targets"])' in plan["run"]
+    assert 'for cpu in manifest["cpu_targets"] if cpu != "native"' not in plan["run"]
+    manifest = json.loads((APP_ROOT / "release-components.json").read_text())
+    assert manifest["cpu_targets"]["native"] == {
+        "cxx": "x86-64",
+        "rust": "x86-64",
+        "goamd64": "v1",
+    }
 
     job = workflow["jobs"]["publish"]
     assert job["steps"][1]["with"]["pattern"] == "app-binaries-*"
@@ -433,12 +441,15 @@ def test_installer_package_build_uses_cache_and_refreshes_its_vcs_checkout():
 def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins():
     pkgbuild = (APP_ROOT / "installer/PKGBUILD").read_text(encoding="utf-8")
     sdk_pkgbuild = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text(encoding="utf-8")
-    sdk_target = (APP_ROOT / "Makefile").read_text(encoding="utf-8").split(
-        "install-commonui-sdk:", 1
-    )[1].split("\n\n", 1)[0]
+    makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
+    sdk_target = makefile.split("install-commonui-sdk:", 1)[1].split("\n\n", 1)[0]
 
     assert "commonui-sdk>=0.0.4" in pkgbuild
-    assert "cd commonui-sdk && makepkg -Csi --needed" in sdk_target
+    assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"' in sdk_target
+    assert 'srcdir="$$cache_dir/src"' in sdk_target
+    assert 'pkgdir="$$cache_dir/pkg"' in sdk_target
+    assert 'makepkg -Csi --needed --srcdir "$$srcdir" --pkgdir "$$pkgdir"' in sdk_target
+    assert "cd commonui-sdk" in sdk_target
     assert "--target watchersnativeplugin commonui_theme_bridge commonui_helpers" in sdk_pkgbuild
 
 

@@ -32,7 +32,7 @@ import zlib
 from contextlib import ExitStack
 from pathlib import Path
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, Iterable
 
 
 SCRIPT_ROOT = Path(__file__).resolve().parent
@@ -708,6 +708,45 @@ def cascade_version_bump(
     for component in result["components"]:
         component["version"] = components[component["id"]]["version"]
     return result, sorted(changed)
+
+
+def cascade_release_version_bump(
+    manifest: dict[str, Any], *, skip: Iterable[str] = ()
+) -> tuple[dict[str, Any], list[str]]:
+    """Bump each release component once, applying dependent cascades only once."""
+    validate_manifest(manifest)
+    original = _index(manifest)
+    skipped = set(skip)
+    unknown = skipped - original.keys()
+    if unknown:
+        raise ValueError("unknown components in --skip: " + ", ".join(sorted(unknown)))
+    release_ids = [
+        component["id"]
+        for component in manifest["components"]
+        if component.get("release") and component["id"] not in skipped
+    ]
+    if not release_ids:
+        raise ValueError("the manifest declares no release components to bump")
+
+    updated = copy.deepcopy(manifest)
+    changed: set[str] = set()
+    for identifier in release_ids:
+        if identifier in changed:
+            continue
+        previous = _index(updated)
+        candidate, affected = cascade_version_bump(updated, identifier)
+        candidate_components = _index(candidate)
+        # A component reached by an earlier release's cascade has already
+        # received its one required bump. Skipped components retain the version
+        # supplied in the manifest, even when they are downstream dependents.
+        for already_bumped in changed:
+            candidate_components[already_bumped]["version"] = previous[already_bumped]["version"]
+        for skipped_id in skipped:
+            candidate_components[skipped_id]["version"] = original[skipped_id]["version"]
+        updated = candidate
+        changed.update(set(affected) - changed - skipped)
+
+    return updated, sorted(changed)
 
 
 def _read_manifest_at(revision: str) -> dict[str, Any]:
@@ -1546,9 +1585,7 @@ def test_all_components(cpu: str, manifest: dict[str, Any]) -> None:
     print(f"All {len(identifiers)} component test targets passed", flush=True)
 
 
-def _write_version(identifier: str, new_version: str | None) -> None:
-    manifest = load_manifest()
-    updated, changed = cascade_version_bump(manifest, identifier, new_version)
+def _write_version_files(updated: dict[str, Any], changed: list[str]) -> None:
     updated_components = _index(updated)
     if "common-qt" in changed:
         subprocess.run(
@@ -1586,6 +1623,18 @@ def _write_version(identifier: str, new_version: str | None) -> None:
     print("Updated release versions: " + ", ".join(
         f"{name}={updated_components[name]['version']}" for name in changed
     ))
+
+
+def _write_version(identifier: str, new_version: str | None) -> None:
+    manifest = load_manifest()
+    updated, changed = cascade_version_bump(manifest, identifier, new_version)
+    _write_version_files(updated, changed)
+
+
+def _write_release_versions(skip: Iterable[str] = ()) -> None:
+    manifest = load_manifest()
+    updated, changed = cascade_release_version_bump(manifest, skip=skip)
+    _write_version_files(updated, changed)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1636,6 +1685,17 @@ def main(argv: list[str] | None = None) -> int:
     version_parser.add_argument("--app", required=True)
     version_parser.add_argument("--version", help="explicit v0.0.N (defaults to the next patch)")
 
+    release_versions_parser = subparsers.add_parser(
+        "bump-releases",
+        help="advance every release component once, respecting dependent version cascades",
+    )
+    release_versions_parser.add_argument(
+        "--skip",
+        nargs="*",
+        default=[],
+        help="release component ids already bumped in this change",
+    )
+
     args = parser.parse_args(argv)
     try:
         manifest = load_manifest()
@@ -1685,6 +1745,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "set-version":
             _write_version(args.app, args.version)
+            return 0
+        if args.command == "bump-releases":
+            _write_release_versions(args.skip)
             return 0
     except (OSError, ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
         print(f"app-build: {error}", file=sys.stderr)

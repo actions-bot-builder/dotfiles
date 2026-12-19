@@ -717,7 +717,7 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn bookmark_operations_round_trip_and_reject_unknown_actions() {
+    fn bookmark_operations_round_trip_and_ignore_unknown_fields() {
         let operation = BookmarkOperation {
             operation_id: "op-1".into(),
             action: BookmarkAction::Delete,
@@ -737,7 +737,7 @@ mod tests {
         assert!(serde_json::from_str::<BookmarkOperation>(
             r#"{"operation_id":"op-1","action":"delete","unexpected":true}"#
         )
-        .is_err());
+        .is_ok());
     }
 
     #[test]

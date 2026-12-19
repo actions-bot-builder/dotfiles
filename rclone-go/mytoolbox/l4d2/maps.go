@@ -151,6 +151,50 @@ func IsCustomMap(mapName string) bool {
 	return isAlpine || isCustom
 }
 
+// IsMappedMap reports whether the map has a display-name entry above. These
+// are the regular campaign maps; anything else is a custom map for the widget.
+func IsMappedMap(mapName string) bool {
+	trimmed := strings.TrimSpace(mapName)
+	return trimmed != "" && MapDisplayName(trimmed) != trimmed
+}
+
+func compareMapNames(left, right string) int {
+	a, b := []byte(strings.ToLower(left)), []byte(strings.ToLower(right))
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if isDigit(a[i]) && isDigit(b[j]) {
+			aEnd, bEnd := i, j
+			for aEnd < len(a) && isDigit(a[aEnd]) {
+				aEnd++
+			}
+			for bEnd < len(b) && isDigit(b[bEnd]) {
+				bEnd++
+			}
+			aNumber, bNumber := i, j
+			for aNumber < aEnd-1 && a[aNumber] == '0' {
+				aNumber++
+			}
+			for bNumber < bEnd-1 && b[bNumber] == '0' {
+				bNumber++
+			}
+			if aLength, bLength := aEnd-aNumber, bEnd-bNumber; aLength != bLength {
+				return aLength - bLength
+			}
+			if order := strings.Compare(string(a[aNumber:aEnd]), string(b[bNumber:bEnd])); order != 0 {
+				return order
+			}
+			i, j = aEnd, bEnd
+			continue
+		}
+		if a[i] != b[j] {
+			return int(a[i]) - int(b[j])
+		}
+		i++
+		j++
+	}
+	return (len(a) - i) - (len(b) - j)
+}
+
 func isDigit(b byte) bool {
 	return b >= '0' && b <= '9'
 }

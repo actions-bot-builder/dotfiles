@@ -1004,7 +1004,7 @@ def test_cpu_profiles_apply_the_requested_architecture_to_each_compiler(monkeypa
     spec = app_build.load_manifest()
     components = {component["id"]: component for component in spec["components"]}
     expected = {
-        "native": ("native", "native", "v1"),
+        "native": ("x86-64", "x86-64", "v1"),
         "intel13": ("raptorlake", "raptorlake", "v3"),
         "intel11": ("tigerlake", "tigerlake", "v3"),
         "amd5700u": ("znver2", "znver2", "v3"),
@@ -1810,6 +1810,36 @@ def test_cascade_version_bump_table_driven_errors(identifier, new_version, messa
         app_build.cascade_version_bump(_CASCADE_ERROR_BASE, identifier, new_version)
 
     assert message in str(error.value)
+
+
+def test_cascade_release_version_bump_updates_each_release_once_and_honors_skip():
+    base = manifest(
+        component("app-a", version="v0.0.2", release=True),
+        component("app-b", version="v0.0.4", release=True, depends_on=("app-a",)),
+        component("unrelated", version="v0.0.7", release=True),
+    )
+
+    updated, changed = app_build.cascade_release_version_bump(base)
+
+    assert changed == ["app-a", "app-b", "unrelated"]
+    assert {name: item["version"] for name, item in app_build._index(updated).items()} == {
+        "app-a": "v0.0.3",
+        "app-b": "v0.0.5",
+        "unrelated": "v0.0.8",
+    }
+    assert app_build.release_plan(base, updated)["build_components"] == [
+        "app-a",
+        "app-b",
+        "unrelated",
+    ]
+
+    skipped, skipped_changed = app_build.cascade_release_version_bump(
+        base, skip=("app-b",)
+    )
+    assert skipped_changed == ["app-a", "unrelated"]
+    assert app_build._index(skipped)["app-b"]["version"] == "v0.0.4"
+    with pytest.raises(ValueError, match="unknown components in --skip: missing"):
+        app_build.cascade_release_version_bump(base, skip=("missing",))
 
 
 _COMMIT_BASE = manifest(

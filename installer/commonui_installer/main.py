@@ -326,6 +326,8 @@ class InstallerWindow(QMainWindow):
         self.cpus = [
             cpu for cpu in self.manifest.get("cpu_targets", {}) if cpu != "native"
         ]
+        if "native" in self.manifest.get("cpu_targets", {}):
+            self.cpus.append("native")
         self.warning_color = warning_accent(self.apps_root)
         self.config_file = model.config_path(self.data_home)
         self.install_process: QProcess | None = None
@@ -396,6 +398,12 @@ class InstallerWindow(QMainWindow):
         controls.addWidget(QLabel("CPU target:"))
         self.cpu_combo = QComboBox()
         self.cpu_combo.addItems(self.cpus)
+        detected_cpu = model.detect_cpu_target(self.manifest.get("cpu_targets", {}))
+        if detected_cpu in self.cpus:
+            self.cpu_combo.setCurrentText(detected_cpu)
+        elif not detected_cpu:
+            self.cpu_combo.setCurrentIndex(-1)
+        self._set_native_cpu_tooltip()
         self.cpu_combo.currentIndexChanged.connect(self.refresh_rows)
         controls.addWidget(self.cpu_combo)
         self.refresh_button = QPushButton("Refresh releases")
@@ -1213,7 +1221,9 @@ class InstallerWindow(QMainWindow):
     def _refresh_cpu_callout(self, selected_cpu: str) -> None:
         callout = ""
         if not self.cpus:
-            callout = "No optimized CPU target is available in the release manifest."
+            callout = "No CPU target is available in the release manifest."
+        elif not selected_cpu:
+            callout = "No compatible x86-64 CPU target was detected on this device."
         elif self.release_verified and self.release_assets_verified:
             available_cpus = (
                 set().union(*self.available_release_cpus.values())
@@ -1221,10 +1231,16 @@ class InstallerWindow(QMainWindow):
                 else set()
             )
             if selected_cpu not in available_cpus:
-                callout = (
-                    f"CPU target '{selected_cpu}' is not available in the published releases. "
-                    "Choose another CPU target."
-                )
+                if selected_cpu != "native" and "native" in available_cpus:
+                    callout = (
+                        f"CPU target '{selected_cpu}' is not available in the published releases. "
+                        "Choose native for the generic x86-64 release."
+                    )
+                else:
+                    callout = (
+                        f"CPU target '{selected_cpu}' is not available in the published releases. "
+                        "Choose another CPU target."
+                    )
         self.cpu_status.setText(callout)
         self.cpu_status.setVisible(bool(callout))
         if callout:
@@ -1234,6 +1250,15 @@ class InstallerWindow(QMainWindow):
             font = self.cpu_status.font()
             font.setBold(True)
             self.cpu_status.setFont(font)
+
+    def _set_native_cpu_tooltip(self) -> None:
+        native_index = self.cpu_combo.findText("native")
+        if native_index >= 0:
+            self.cpu_combo.setItemData(
+                native_index,
+                "Generic x86-64-v1 build for CPUs without a matching optimized target.",
+                Qt.ItemDataRole.ToolTipRole,
+            )
 
     def _release_actions_ready(self) -> bool:
         return (
@@ -1551,12 +1576,20 @@ class InstallerWindow(QMainWindow):
             new_cpus = [
                 cpu for cpu in manifest.get("cpu_targets", {}) if cpu != "native"
             ]
+            if "native" in manifest.get("cpu_targets", {}):
+                new_cpus.append("native")
+            detected_cpu = model.detect_cpu_target(manifest.get("cpu_targets", {}))
             selected_cpu = self.cpu_combo.currentText()
             self.cpu_combo.blockSignals(True)
             self.cpu_combo.clear()
             self.cpu_combo.addItems(new_cpus)
             if selected_cpu in new_cpus:
                 self.cpu_combo.setCurrentText(selected_cpu)
+            elif detected_cpu in new_cpus:
+                self.cpu_combo.setCurrentText(detected_cpu)
+            else:
+                self.cpu_combo.setCurrentIndex(-1)
+            self._set_native_cpu_tooltip()
             self.cpu_combo.blockSignals(False)
             self.cpus = new_cpus
             self.release_verified = True

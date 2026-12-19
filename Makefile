@@ -70,7 +70,13 @@ install-plasmoids:
 
 install-commonui-sdk:
 	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }
-	@cd commonui-sdk && makepkg -Csi --needed
+	@set -eu; \
+	cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"; \
+	srcdir="$$cache_dir/src"; \
+	pkgdir="$$cache_dir/pkg"; \
+	mkdir -p "$$srcdir" "$$pkgdir"; \
+	cd commonui-sdk; \
+	makepkg -Csi --needed --srcdir "$$srcdir" --pkgdir "$$pkgdir"
 
 install-commonui-installer: install-commonui-sdk
 	@command -v makepkg >/dev/null 2>&1 || { echo 'Install pacman-contrib/makepkg before installing the package.' >&2; exit 1; }

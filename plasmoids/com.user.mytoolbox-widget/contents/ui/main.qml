@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls as QQC
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
+import Watchers.Native 1.0 as Native
 
 import "../../../common-ui" as UI
 import "MytoolboxUtils.js" as Utils
@@ -567,7 +568,7 @@ PlasmoidItem {
                                     text: String(modelData.players)
                                     textFormat: Text.PlainText
                                     horizontalAlignment: Text.AlignRight
-                                    color: UI.Theme.text
+                                    color: modelData.highlight ? UI.Theme.text : UI.Theme.muted
                                     font.family: UI.Theme.fontFamily
                                     font.pixelSize: UI.Theme.smallFontSize
                                 }
@@ -579,7 +580,7 @@ PlasmoidItem {
                                     text: modelData.map
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
-                                    color: UI.Theme.text
+                                    color: modelData.highlight ? UI.Theme.text : UI.Theme.muted
                                     font.family: UI.Theme.fontFamily
                                     font.pixelSize: UI.Theme.smallFontSize
                                 }
@@ -589,7 +590,7 @@ PlasmoidItem {
                                     text: modelData.name
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
-                                    color: UI.Theme.text
+                                    color: modelData.highlight ? UI.Theme.text : UI.Theme.muted
                                     font.family: UI.Theme.fontFamily
                                     font.pixelSize: UI.Theme.smallFontSize
                                 }
@@ -1001,6 +1002,13 @@ PlasmoidItem {
                                             Qt.openUrlExternally(url)
                                     }
 
+                                    function selectInDolphin(path) {
+                                        const command = Utils.dolphinSelectCommand(path)
+                                        if (command.length > 0
+                                                && !Native.NativeShell.runDetachedShellCommand(command))
+                                            console.warn("Could not start Dolphin to select the file")
+                                    }
+
                                     Rectangle {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: UI.Theme.borderWidth
@@ -1150,6 +1158,13 @@ PlasmoidItem {
                                                 opacity: removed ? 0.55 : 1
                                                 onClicked: remoteRow.openLocal(
                                                     Utils.fileLocalPath(remoteRow.modelData, fileRow.modelData))
+
+                                                TapHandler {
+                                                    enabled: !fileRow.removed
+                                                    acceptedButtons: Qt.MiddleButton
+                                                    onTapped: remoteRow.selectInDolphin(
+                                                        Utils.fileLocalPath(remoteRow.modelData, fileRow.modelData))
+                                                }
 
                                                 RowLayout {
                                                     id: fileContent

@@ -1254,14 +1254,60 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertFalse(window.release_assets_verified)
                 self.assertEqual(window.release_check_error, "")
                 self.assertEqual([item["id"] for item in window.applications], ["sample-app"])
-                self.assertEqual(window.cpu_combo.count(), 2)
+                self.assertEqual(window.cpu_combo.count(), 3)
                 self.assertEqual(window.cpu_combo.itemText(0), "intel13")
+                self.assertEqual(window.cpu_combo.itemText(2), "native")
+                self.assertIn(
+                    "generic x86-64-v1",
+                    window.cpu_combo.itemData(2, Qt.ItemDataRole.ToolTipRole).lower(),
+                )
                 self.assertEqual(
                     json.loads(window.manifest_path.read_text(encoding="utf-8"))["components"][0][
                         "version"
                     ],
                     "v0.0.4",
                 )
+            finally:
+                window.close()
+
+    def test_installer_defaults_to_native_when_host_cpu_has_no_optimized_match(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            model, "detect_cpu_target", return_value="native"
+        ):
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                self.assertEqual(window.cpu_combo.currentText(), "native")
+                self.assertIn("native", [
+                    window.cpu_combo.itemText(index)
+                    for index in range(window.cpu_combo.count())
+                ])
+            finally:
+                window.close()
+
+    def test_installer_does_not_select_x86_target_on_unsupported_architecture(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            model, "detect_cpu_target", return_value=""
+        ):
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                self.assertEqual(window.cpu_combo.currentText(), "")
+                callout = window.findChild(QLabel, "cpuTargetCallout")
+                self.assertIsNotNone(callout)
+                self.assertIn("No compatible x86-64", callout.text())
             finally:
                 window.close()
 

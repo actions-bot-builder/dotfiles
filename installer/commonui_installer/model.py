@@ -12,6 +12,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -42,6 +43,50 @@ ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 DESKTOP_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 COMPONENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def detect_cpu_target(
+    cpu_targets: Mapping[str, Any],
+    *,
+    cpu_brand: str | None = None,
+    machine: str | None = None,
+) -> str:
+    """Choose a compatible optimized target or the generic x86-64 fallback."""
+    available = list(cpu_targets)
+    if not available:
+        return ""
+    machine = (machine or platform.machine()).lower()
+    if machine not in {"x86_64", "amd64"}:
+        return ""
+    if cpu_brand is None:
+        cpu_brand = platform.processor()
+        if not re.search(r"intel|amd|ryzen|\bi[3579]-", cpu_brand, re.IGNORECASE):
+            try:
+                cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                cpuinfo = ""
+            match = re.search(r"(?im)^model name\s*:\s*(.+)$", cpuinfo)
+            cpu_brand = match.group(1).strip() if match else ""
+    brand = cpu_brand.lower()
+
+    optimized: str | None = None
+    if "amd" in brand or "ryzen" in brand:
+        if re.search(r"\b5700u\b", brand):
+            optimized = "amd5700u"
+    elif "intel" in brand or re.search(r"\bi[3579]-", brand):
+        if "13th gen" in brand or re.search(r"\bi[3579]-13\d{2,3}[a-z0-9]*\b", brand):
+            optimized = "intel13"
+        elif "11th gen" in brand or re.search(r"\bi[3579]-11\d{2,3}[a-z0-9]*\b", brand):
+            optimized = "intel11"
+
+    # All published app binaries currently target x86-64. An unknown x86-64
+    # CPU can safely use the baseline native release; known models use the
+    # matching optimized profile when that profile is present.
+    if optimized in cpu_targets:
+        return optimized
+    if "native" in cpu_targets:
+        return "native"
+    return ""
 
 
 def xdg_data_home(
@@ -673,7 +718,7 @@ def decode_github_release_versions(
         by_tag.setdefault(tag, set()).update(names)
 
     available: dict[str, dict[str, str]] = {}
-    cpus = [cpu for cpu in manifest.get("cpu_targets", {}) if cpu != "native"]
+    cpus = list(manifest.get("cpu_targets", {}))
     for component in installable_components(manifest):
         present: dict[str, str] = {}
         for tag, names in by_tag.items():

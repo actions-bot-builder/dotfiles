@@ -112,6 +112,24 @@ func TestMapDisplayNameNormalizesCaseAndPreservesUnknown(t *testing.T) {
 	}
 }
 
+func TestIsMappedMapSeparatesRegularCampaignsFromCustomMaps(t *testing.T) {
+	for _, tc := range []struct {
+		mapName string
+		want    bool
+	}{
+		{mapName: "c1m1_hotel", want: true},
+		{mapName: "C2M4_BARNS", want: true},
+		{mapName: " c14m2_lighthouse ", want: true},
+		{mapName: "uf1_rooftops", want: false},
+		{mapName: "c13m1_southpine", want: false},
+		{mapName: "", want: false},
+	} {
+		if got := IsMappedMap(tc.mapName); got != tc.want {
+			t.Errorf("IsMappedMap(%q) = %v, want %v", tc.mapName, got, tc.want)
+		}
+	}
+}
+
 func BenchmarkMapDisplayName(b *testing.B) {
 	inputs := []string{"c1m1_hotel", "c14m2_lighthouse", "uf1_rooftops"}
 	b.ReportAllocs()

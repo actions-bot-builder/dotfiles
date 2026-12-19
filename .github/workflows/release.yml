@@ -234,7 +234,7 @@ jobs:
                       continue
                   expected = set().union(*(
                       expected_names(component, cpu)
-                      for cpu in manifest["cpu_targets"] if cpu != "native"
+                      for cpu in manifest["cpu_targets"]
                   ))
                   actual = {
                       asset.get("name")
@@ -337,7 +337,7 @@ jobs:
           print("build_uses_rust=" + ("true" if "rust" in build_languages else "false"))
           print("versions=" + json.dumps(plan["versions"], separators=(",", ":")))
           print("tags=" + json.dumps(plan["tags"], separators=(",", ":")))
-          cpus = [name for name in manifest["cpu_targets"] if name != "native"]
+          cpus = list(manifest["cpu_targets"])
           print("cpus=" + json.dumps(cpus, separators=(",", ":")))
           sdk = by_id.get("commonui-sdk")
           sdk_tag = (

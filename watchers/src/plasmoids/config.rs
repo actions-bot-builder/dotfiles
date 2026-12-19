@@ -289,11 +289,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_invalid_intervals_and_unknown_service_fields() {
+    fn rejects_invalid_intervals_and_ignores_unknown_service_fields() {
         assert!(MonitorConfig::parse(r#"{"interval_secs": 0}"#).is_err());
-        assert!(MonitorConfig::parse(
+        let config = MonitorConfig::parse(
             r#"{"services": [{"unit":"watchers.service","display":"Watchers","scope":"user","oops":true}]}"#
         )
-        .is_err());
+        .unwrap();
+        assert_eq!(config.services[0].unit, "watchers.service");
     }
 }

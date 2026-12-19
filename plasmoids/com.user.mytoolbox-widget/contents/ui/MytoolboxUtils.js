@@ -100,44 +100,29 @@ function twitchUrl(login) {
     return name ? "https://www.twitch.tv/" + name : "";
 }
 
-// Compare numeric runs as numbers so c1m2 sorts before c1m11.
-function naturalCompare(left, right) {
-    const leftParts = String(left || "").toLowerCase().match(/\d+|\D+/g) || [];
-    const rightParts = String(right || "").toLowerCase().match(/\d+|\D+/g) || [];
-    const sharedLength = Math.min(leftParts.length, rightParts.length);
-    for (let index = 0; index < sharedLength; ++index) {
-        const leftPart = leftParts[index];
-        const rightPart = rightParts[index];
-        const leftIsNumber = /^\d+$/.test(leftPart);
-        const rightIsNumber = /^\d+$/.test(rightPart);
-        if (leftIsNumber && rightIsNumber) {
-            const leftNumber = leftPart.replace(/^0+(?=\d)/, "");
-            const rightNumber = rightPart.replace(/^0+(?=\d)/, "");
-            if (leftNumber.length !== rightNumber.length)
-                return leftNumber.length - rightNumber.length;
-            if (leftNumber !== rightNumber)
-                return leftNumber < rightNumber ? -1 : 1;
-        } else if (leftPart !== rightPart) {
-            return leftPart.localeCompare(rightPart);
-        }
-    }
-    return leftParts.length - rightParts.length;
-}
-
-function compareL4D2Servers(left, right) {
-    return naturalCompare(left.map, right.map) || naturalCompare(left.name, right.name);
-}
-
 function normalizeL4D2Servers(servers) {
     if (!Array.isArray(servers))
         throw new Error("Expected an L4D2 server array");
     return servers.map(function(server) {
         if (typeof server === "string") {
+            // Older Watchers builds stringified object records while copying
+            // MyToolbox's export. Decode those records without reordering or
+            // classifying them; Go owns both decisions.
+            try {
+                const decoded = JSON.parse(server);
+                if (decoded && typeof decoded === "object" && !Array.isArray(decoded))
+                    server = decoded;
+            } catch (e) {
+                // Continue with the legacy "server - map" shape below.
+            }
+        }
+        if (typeof server === "string") {
             const separator = server.lastIndexOf(" - ");
             return {
                 name: separator >= 0 ? server.slice(0, separator) : server,
                 map: separator >= 0 ? server.slice(separator + 3) : "",
-                players: 0
+                players: 0,
+                highlight: true
             };
         }
         if (!server || typeof server !== "object" || Array.isArray(server))
@@ -146,9 +131,10 @@ function normalizeL4D2Servers(servers) {
         return {
             name: String(server.name || ""),
             map: String(server.map || ""),
-            players: isFinite(players) && players >= 0 ? Math.floor(players) : 0
+            players: isFinite(players) && players >= 0 ? Math.floor(players) : 0,
+            highlight: server.highlight !== false
         };
-    }).sort(compareL4D2Servers);
+    });
 }
 
 // The collapsed Twitch row spaces its avatars by a small gap and lets them
@@ -268,6 +254,14 @@ function localFileUrl(path) {
     return "file://" + absolute.split("/").map(function(part) {
         return encodeURIComponent(part);
     }).join("/");
+}
+
+function dolphinSelectCommand(path) {
+    const text = String(path || "").trim();
+    if (text.length === 0 || text.charAt(0) !== "/")
+        return "";
+    const quoted = "'" + text.replace(/'/g, "'\\''") + "'";
+    return "exec dolphin --select " + quoted;
 }
 
 // lsjson reports paths relative to the remote root, so re-root them under the

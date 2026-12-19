@@ -147,8 +147,10 @@ func TestWidgetDataPublishesServerMapAndOnlinePlayerCount(t *testing.T) {
 	p.mu.Lock()
 	p.state.enabled = true
 	p.state.servers = map[string]Server{
-		"server-a": {Name: "Server A", MapName: "c1m1_hotel", PlayerCount: 7},
-		"server-b": {Name: "Server B", MapName: "custom_campaign", PlayerCount: 12},
+		"regular-z": {Name: "Zulu Regular", MapName: "Dead Center (Hotel)", PlayerCount: 7},
+		"regular-a": {Name: "Alpha Regular", MapName: "Dark Carnival (Barns)", PlayerCount: 4},
+		"custom-b":  {Name: "Custom B", MapName: "uf10_map", PlayerCount: 12, Highlight: true},
+		"custom-a":  {Name: "Custom A", MapName: "uf2_map", PlayerCount: 9, Highlight: true},
 	}
 	p.mu.Unlock()
 
@@ -157,14 +159,20 @@ func TestWidgetDataPublishesServerMapAndOnlinePlayerCount(t *testing.T) {
 	if !ok {
 		t.Fatalf("L4D2 widget data has type %T, want []map[string]any", data[widgetKeyL4D2])
 	}
-	if len(entries) != 2 {
-		t.Fatalf("got %d server entries, want 2", len(entries))
+	if len(entries) != 4 {
+		t.Fatalf("got %d server entries, want 4", len(entries))
 	}
-	if entries[0]["map"] != "c1m1_hotel" || entries[0]["players"] != 7 || entries[0]["name"] != "Server A" {
+	if entries[0]["map"] != "uf2_map" || entries[0]["players"] != 9 || entries[0]["name"] != "Custom A" || entries[0]["highlight"] != true {
 		t.Errorf("unexpected first server entry: %#v", entries[0])
 	}
-	if entries[1]["map"] != "custom_campaign" || entries[1]["players"] != 12 || entries[1]["name"] != "Server B" {
+	if entries[1]["map"] != "uf10_map" || entries[1]["players"] != 12 || entries[1]["name"] != "Custom B" || entries[1]["highlight"] != true {
 		t.Errorf("unexpected second server entry: %#v", entries[1])
+	}
+	if entries[2]["name"] != "Alpha Regular" || entries[2]["highlight"] != false {
+		t.Errorf("regular servers should follow custom maps ordered by server name: %#v", entries)
+	}
+	if entries[3]["name"] != "Zulu Regular" || entries[3]["highlight"] != false {
+		t.Errorf("regular servers should follow custom maps ordered by server name: %#v", entries)
 	}
 }
 
@@ -231,7 +239,8 @@ func TestL4D2PluginExposesMappedAndCustomMapsFromScraper(t *testing.T) {
 	if !ok || len(entries) != 2 {
 		t.Fatalf("unexpected widget entries: %#v", p.WidgetData()[widgetKeyL4D2])
 	}
-	if entries[0]["map"] != "Dead Center (Hotel)" || entries[1]["map"] != "uf1_rooftops" {
+	if entries[0]["map"] != "uf1_rooftops" || entries[0]["highlight"] != true ||
+		entries[1]["map"] != "Dead Center (Hotel)" || entries[1]["highlight"] != false {
 		t.Fatalf("unexpected widget maps: %#v", entries)
 	}
 }
