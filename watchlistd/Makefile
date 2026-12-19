@@ -33,7 +33,7 @@ VERSION_LDFLAGS = -X $(VERSION_PKG).GitCommit=$(GIT_COMMIT)$(GIT_DIRTY) \
 	lint vulncheck precheck precheck-advisory precheck-nil test-verbose fmt \
 	check-test-time-sleep deadcode oasdiff-breaking verify-codegen \
 	generate-watchlist-api generate-watchlist-userscript-api
-build:
+build: api/gen.go
 	@mkdir -p "$(dir $(BINARY))"
 	@set -eu; \
 	revision="$$(bash ../scripts/contract-revision.sh)"; \
@@ -46,8 +46,8 @@ install: build
 	$(call install_sync_gate)
 	$(call install_binary,$(BINARY),$(INSTALLDIR)/watchlistd,,$(call mark_user_unit_changed,$(UNIT)))
 	$(call install_symlink,$(UNIT),$(UNIT_DEST))
-	$(call reconcile_user_unit,$(UNIT))
 	python3 ../scripts/write_build_info.py --app-id watchlistd --install-dir "$(INSTALLDIR)"
+	$(call reconcile_user_unit,$(UNIT))
 
 # -shuffle=on runs the cases in a random order, so a test that only passes
 # because a previous one left package-level state behind fails here instead of

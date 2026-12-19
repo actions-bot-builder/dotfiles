@@ -14,6 +14,8 @@ import shlex
 import shutil
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -51,6 +53,13 @@ from PySide6.QtWidgets import (
 )
 
 from . import installer_logging, model, self_update
+
+
+SERVICE_COMMAND_TIMEOUT_MS = 30_000
+
+
+class _GitHubRetryPending(Exception):
+    """Signal a scheduled retry after GitHub rejected a stale CLI token."""
 
 
 def default_apps_root() -> Path:
@@ -372,6 +381,7 @@ class InstallerWindow(QMainWindow):
         self.pending_installer_revision: str | None = None
         self._allow_close_for_restart = False
         self.service_process: QProcess | None = None
+        self.service_command_timer: QTimer | None = None
         self.service_queue: list[tuple[str, str]] = []
         self.service_mode = ""
         self.service_restarted: list[str] = []
@@ -485,6 +495,17 @@ class InstallerWindow(QMainWindow):
         self.installer_update_status_label.setVisible(False)
         outer.addWidget(self.installer_update_status_label)
 
+        self.cancel_installer_update_button = QPushButton("Cancel update", self)
+        self.cancel_installer_update_button.setObjectName("cancelInstallerUpdateButton")
+        self.cancel_installer_update_button.setToolTip(
+            "Stop the installer update after the current build or package step."
+        )
+        self.cancel_installer_update_button.setVisible(False)
+        self.cancel_installer_update_button.clicked.connect(
+            self.cancel_installer_update
+        )
+        self.statusBar().addPermanentWidget(self.cancel_installer_update_button)
+
         bulk_actions = QHBoxLayout()
         self.install_update_button = QPushButton("Install/update apps and plasmoids")
         self.install_update_button.setObjectName("installUpdateAppsAndPlasmoidsButton")
@@ -577,8 +598,9 @@ class InstallerWindow(QMainWindow):
                         self.data_home / "watchers" / "userscripts",
                     )
                     self.service_status = self._reconcile_user_services(changed)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as error:
                 self.service_status = ""
+                self._log("WARNING", f"Could not reconcile user services: {error}")
         else:
             self.service_status = ""
         if self.service_status:
@@ -667,7 +689,22 @@ class InstallerWindow(QMainWindow):
     def _github_get(self, url: str, timeout_ms: int) -> QNetworkReply:
         reply = self.network.get(self._github_request(url, timeout_ms))
         reply.setProperty("commonui-request-url", url)
+        reply.setProperty("commonui-request-timeout-ms", timeout_ms)
         return reply
+
+    def _github_fetch_uncached(self, url: str, timeout_ms: int) -> bytes:
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "commonui-apps-installer",
+        }
+        if self.github_token:
+            headers["Authorization"] = f"Bearer {self.github_token}"
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=max(1.0, timeout_ms / 1000)) as response:
+                return response.read()
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise ValueError(f"GitHub request failed: {error}") from error
 
     def _ensure_github_auth(self) -> bool:
         if self.github_auth_checked:
@@ -741,9 +778,19 @@ class InstallerWindow(QMainWindow):
         url = reply.property("commonui-request-url") or reply.url().toString()
         if status_code == 304:
             cached = self._github_cached_response(url)
-            if cached is None:
-                raise ValueError("GitHub returned 304 without a cached response")
-            return cached[1]
+            if cached is not None:
+                return cached[1]
+            timeout_value = None
+            try:
+                timeout_value = reply.property("commonui-request-timeout-ms")
+            except AttributeError:
+                pass
+            timeout_ms = (
+                int(timeout_value)
+                if isinstance(timeout_value, (int, float)) and timeout_value > 0
+                else 8_000
+            )
+            return self._github_fetch_uncached(url, timeout_ms)
         if reply.error() != QNetworkReply.NetworkError.NoError or (
             status_code is not None and status_code >= 400
         ):
@@ -753,6 +800,7 @@ class InstallerWindow(QMainWindow):
                 self.pending_installer_revision_check = True
                 self.pending_manifest_check = True
                 QTimer.singleShot(0, self._start_pending_github_checks)
+                raise _GitHubRetryPending()
             detail = f"GitHub returned HTTP {status_code}" if status_code is not None else "GitHub request failed"
             raise ValueError(detail)
         body = bytes(reply.readAll())
@@ -842,12 +890,10 @@ class InstallerWindow(QMainWindow):
         if match is None:
             return
         current = self.installer_update_status.lower()
-        if "commonui qml" in current:
-            stage = "CommonUi QML plugins"
-        elif "commonqt" in current:
-            stage = "CommonQt"
-        elif "commonui sdk" in current:
+        if "commonui sdk" in current:
             stage = "CommonUI SDK"
+        elif "prerequisite" in current:
+            stage = "self-update build prerequisites"
         else:
             stage = "installer package"
         self._set_installer_update_status(
@@ -1082,7 +1128,7 @@ class InstallerWindow(QMainWindow):
                 available_text = "Unavailable"
                 status = "Unverified"
             development_build = self.development_builds.get(app_id)
-            if development_build is not None:
+            if development_build is not None and not self.release_checking:
                 status = "Development build"
             values = (
                 component.get("name", app_id),
@@ -1207,7 +1253,7 @@ class InstallerWindow(QMainWindow):
                 if development_build is not None
                 else status
             )
-            if status in {"Update available", "Unverified", "Release unavailable"}:
+            if pending_release is None and status in {"Unverified", "Release unavailable"}:
                 self.table.item(row, 1).setToolTip(
                     "No complete published release for the selected CPU target was verified"
                 )
@@ -1434,6 +1480,8 @@ class InstallerWindow(QMainWindow):
             revision = self_update.decode_revision_response(
                 self._github_reply_payload(reply)
             )
+        except _GitHubRetryPending:
+            pass
         except (OSError, ValueError, TypeError) as error:
             self._log("ERROR", f"Installer revision check failed: {error}")
             self._set_installer_update_status(
@@ -1441,13 +1489,26 @@ class InstallerWindow(QMainWindow):
             )
         else:
             self._log("INFO", f"Latest installer revision: {revision}")
-            if (
-                revision != self_update.installed_revision(self.apps_root)
-                or not self_update.sdk_runtime_present()
-            ):
+            if revision != self_update.installed_revision(self.apps_root):
                 self._start_installer_update(revision)
             else:
-                self._set_installer_update_status("")
+                issue = self_update.sdk_health_issue(self.apps_root)
+                if issue is None:
+                    self._set_installer_update_status("")
+                elif self_update.sdk_health_issue_is_repairable(issue):
+                    self._log(
+                        "WARNING",
+                        f"CommonUI SDK health check failed: {issue}; attempting repair",
+                    )
+                    self._start_installer_update(revision)
+                else:
+                    message = (
+                        "CommonUI SDK needs manual attention: "
+                        + issue
+                        + ". Move or remove conflicting user QML files, then restart the installer."
+                    )
+                    self._log("WARNING", message)
+                    self._set_installer_update_status(message)
         finally:
             reply.deleteLater()
             self.refresh_rows()
@@ -1473,6 +1534,9 @@ class InstallerWindow(QMainWindow):
         self.pending_installer_revision = None
         self.installer_update_in_progress = True
         self.centralWidget().setEnabled(False)
+        self.cancel_installer_update_button.setText("Cancel update")
+        self.cancel_installer_update_button.setEnabled(True)
+        self.cancel_installer_update_button.setVisible(True)
         self._set_installer_update_status(
             "Updating the installer: preparing the CommonUI SDK and building. "
             "A first SDK build may take several minutes; authorization may be requested."
@@ -1491,12 +1555,28 @@ class InstallerWindow(QMainWindow):
         )
         process.setProgram(sys.executable)
         arguments = ["-m", "commonui_installer.self_update", "--revision", revision]
+        if revision == self_update.installed_revision(self.apps_root):
+            issue = self_update.sdk_health_issue(self.apps_root)
+            if issue and self_update.sdk_health_issue_is_repairable(issue):
+                arguments.append("--repair-sdk")
         process.setArguments(arguments)
         self._log(
             "INFO",
             "Starting command: " + shlex.join([sys.executable, *arguments]),
         )
         process.start()
+
+    def cancel_installer_update(self) -> None:
+        process = self.installer_update_process
+        if process is None or not self.installer_update_in_progress:
+            return
+        self.cancel_installer_update_button.setEnabled(False)
+        self.cancel_installer_update_button.setText("Cancelling…")
+        self._log("INFO", "Cancelling installer self-update")
+        self._set_installer_update_status(
+            "Cancelling the installer update; any active package transaction will finish first."
+        )
+        process.terminate()
 
     def _start_pending_installer_update(self) -> None:
         revision = self.pending_installer_revision
@@ -1597,6 +1677,9 @@ class InstallerWindow(QMainWindow):
             return
         self.installer_update_process = None
         self.installer_update_in_progress = False
+        self.cancel_installer_update_button.setVisible(False)
+        self.cancel_installer_update_button.setEnabled(True)
+        self.cancel_installer_update_button.setText("Cancel update")
         self.centralWidget().setEnabled(True)
         self._set_installer_update_status(message)
         process.deleteLater()
@@ -1697,6 +1780,10 @@ class InstallerWindow(QMainWindow):
             self._check_latest_release_assets()
             self.refresh_rows()
             return
+        except _GitHubRetryPending:
+            reply.deleteLater()
+            self.release_checking = True
+            return
         except (OSError, ValueError, TypeError) as error:
             self.release_verified = False
             self.release_assets_verified = False
@@ -1795,6 +1882,8 @@ class InstallerWindow(QMainWindow):
                 f"Verified release assets for {available}/{len(self.applications)} apps "
                 f"across {len(self.release_pages)} release page(s)",
             )
+        except _GitHubRetryPending:
+            follow_up = True
         except (OSError, ValueError, TypeError) as error:
             self.release_assets_verified = False
             self.available_release_cpus = {}
@@ -1856,6 +1945,9 @@ class InstallerWindow(QMainWindow):
             run_ids = model.decode_active_release_run_ids(
                 self._github_reply_payload(reply)
             )
+        except _GitHubRetryPending:
+            reply.deleteLater()
+            return
         except (OSError, ValueError, TypeError) as error:
             self._log("WARNING", f"Could not check active release builds: {error}")
             reply.deleteLater()
@@ -1896,6 +1988,8 @@ class InstallerWindow(QMainWindow):
                 self._github_reply_payload(reply), pending_versions
             )
             self.release_build_versions.update(active)
+        except _GitHubRetryPending:
+            pass
         except (OSError, ValueError, TypeError) as error:
             self._log("WARNING", f"Could not check active release jobs: {error}")
         finally:
@@ -1952,7 +2046,17 @@ class InstallerWindow(QMainWindow):
 
     def _start_service_sequence(self, mode: str, units: tuple[str, ...] | list[str]) -> str:
         if self.service_process is not None:
-            self.pending_service_sequence = (mode, list(units))
+            if self.pending_service_sequence is None:
+                self.pending_service_sequence = (mode, list(units))
+            else:
+                pending_mode, pending_units = self.pending_service_sequence
+                merged = list(pending_units)
+                for unit in units:
+                    if unit not in merged:
+                        merged.append(unit)
+                if mode == "paths":
+                    pending_mode = "paths"
+                self.pending_service_sequence = (pending_mode, merged)
             return "Saved service changes; a systemd reload is queued after the current operation."
         systemctl = shutil.which("systemctl")
         if not systemctl:
@@ -2002,12 +2106,33 @@ class InstallerWindow(QMainWindow):
         if action == "reload":
             process.setArguments(["--user", "daemon-reload"])
         elif action == "check":
-            process.setArguments(["--user", "is-active", "--quiet", unit])
+            process.setArguments(["--user", "is-active", unit])
+        elif action == "recover":
+            process.setArguments(["--user", "reset-failed", unit])
         else:
             process.setArguments(["--user", "restart", unit])
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._log("INFO", "Starting command: " + shlex.join([systemctl, *process.arguments()]))
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.timeout.connect(
+            lambda current=process: self._service_command_timed_out(current)
+        )
+        timer.start(SERVICE_COMMAND_TIMEOUT_MS)
+        self.service_command_timer = timer
         process.start()
+
+    def _service_command_timed_out(self, process: QProcess) -> None:
+        if process is not self.service_process:
+            return
+        self._log(
+            "WARNING",
+            f"User systemd {self._service_current_action} "
+            f"{self._service_current_unit} timed out after "
+            f"{SERVICE_COMMAND_TIMEOUT_MS // 1000}s",
+        )
+        process.kill()
+        self._service_command_finished(process, 124, QProcess.ExitStatus.CrashExit)
 
     def _service_command_error(
         self, process: QProcess, error: QProcess.ProcessError
@@ -2024,19 +2149,33 @@ class InstallerWindow(QMainWindow):
     ) -> None:
         if process is not self.service_process:
             return
+        timer = self.service_command_timer
+        if timer is not None:
+            timer.stop()
+            timer.deleteLater()
+            self.service_command_timer = None
         output = bytes(process.readAll()).decode("utf-8", errors="replace").strip()
         action = self._service_current_action
         unit = self._service_current_unit
         succeeded = exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit
+        state = ""
+        if output:
+            lines = [line.strip() for line in output.splitlines() if line.strip()]
+            if lines:
+                state = lines[-1].lower()
         if action == "reload" and not succeeded:
             self.service_reload_failed = True
             self.service_queue.clear()
         elif action == "check":
-            if succeeded:
+            if succeeded or state == "active":
                 self.service_active.append(unit)
                 self.service_queue.insert(0, ("restart", unit))
+            elif state == "failed":
+                self.service_queue.insert(0, ("recover", unit))
             elif exit_code not in {3, 4}:
                 self.service_failed.append(unit)
+        elif action == "recover":
+            self.service_queue.insert(0, ("restart", unit))
         elif action == "restart":
             if succeeded:
                 self.service_restarted.append(unit)
@@ -2192,6 +2331,27 @@ class InstallerWindow(QMainWindow):
         except (OSError, ValueError) as error:
             self._log("ERROR", f"Plasma widget setup failed: {error}")
             summary = f"Could not set up Plasma widgets: {error}"
+            issue = self_update.sdk_health_issue(self.apps_root)
+            if issue:
+                self._log("WARNING", f"CommonUI SDK health check failed: {issue}")
+                if (
+                    not self.data_home_isolated
+                    and self_update.is_installed_package(self.apps_root)
+                    and self_update.sdk_health_issue_is_repairable(issue)
+                ):
+                    revision = self_update.installed_revision(self.apps_root)
+                    if revision:
+                        self._log("INFO", "Starting automatic CommonUI SDK repair")
+                        self._start_installer_update(revision)
+                        summary += " CommonUI SDK repair was started automatically."
+                    else:
+                        summary += " CommonUI SDK needs repair; reopen the installer to repair it."
+                else:
+                    summary += (
+                        " CommonUI SDK needs manual attention: "
+                        + issue
+                        + ". Move or remove conflicting user QML files, then restart the installer."
+                    )
             if force_restart:
                 if self.data_home_isolated:
                     summary += " Plasma Shell was not restarted for the isolated data home."
@@ -2481,8 +2641,9 @@ class InstallerWindow(QMainWindow):
         self._load_installed_state()
         service_status = "No app services need restarting."
         desktop_status = ""
+        if succeeded or failed:
+            service_status = self._restart_installed_services(succeeded + failed)
         if succeeded:
-            service_status = self._restart_installed_services(succeeded)
             try:
                 created = self.sync_desktop_entries()
             except (OSError, ValueError) as error:

@@ -19,6 +19,51 @@ import (
 
 const gitWaitDelay = 5 * time.Second
 
+// resolveGitDirPath handles both a normal .git directory and a linked worktree
+// where .git is a file containing "gitdir: <path>".
+func resolveGitDirPath(repoPath string) (string, error) {
+	path := filepath.Join(repoPath, gitDirName)
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return path, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	line := strings.TrimSpace(string(data))
+	if !strings.HasPrefix(line, "gitdir:") {
+		return "", fmt.Errorf("unsupported .git file in %s", repoPath)
+	}
+	target := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+	if target == "" {
+		return "", fmt.Errorf("empty gitdir in %s", path)
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(repoPath, target)
+	}
+	target = filepath.Clean(target)
+	if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("git directory %s is unavailable", target)
+	}
+	return target, nil
+}
+
+func (w *Watcher) gitDirPath() string {
+	if path, err := resolveGitDirPath(w.repoPath); err == nil {
+		return path
+	}
+	return filepath.Join(w.repoPath, gitDirName)
+}
+
+func pathWithinRoot(path, root string) bool {
+	relative, err := filepath.Rel(root, path)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
 // newGitCommand runs git in its own process group and cancels it with SIGTERM.
 // A SIGKILLed git (the default of exec.CommandContext) leaves .git/index.lock
 // behind, which the next sync then has to guess its way around.
@@ -226,7 +271,8 @@ func (w *Watcher) checkRepositoryOperation(ctx context.Context) error {
 		return errors.New("detached HEAD: refusing to commit until the branch is checked out")
 	}
 
-	rebaseHeadFile := filepath.Join(w.repoPath, gitDirName, gitRefRebaseHead)
+	gitDir := w.gitDirPath()
+	rebaseHeadFile := filepath.Join(gitDir, gitRefRebaseHead)
 	_, rebaseHeadStatErr := os.Stat(rebaseHeadFile)
 	rebaseHeadExists := rebaseHeadStatErr == nil
 	if !rebaseHeadExists {
@@ -235,7 +281,7 @@ func (w *Watcher) checkRepositoryOperation(ctx context.Context) error {
 
 	hasRebaseDir := false
 	for _, dirName := range []string{gitRebaseMergeDir, gitRebaseApplyDir} {
-		dirPath := filepath.Join(w.repoPath, gitDirName, dirName)
+		dirPath := filepath.Join(gitDir, dirName)
 		if info, statErr := os.Stat(dirPath); statErr == nil && info.IsDir() {
 			hasRebaseDir = true
 			if rebaseHeadExists {
@@ -310,7 +356,7 @@ func (w *Watcher) checkRepositoryOperation(ctx context.Context) error {
 
 func (w *Watcher) rebaseInProgress() bool {
 	for _, dirName := range []string{gitRebaseMergeDir, gitRebaseApplyDir} {
-		if info, err := os.Stat(filepath.Join(w.repoPath, gitDirName, dirName)); err == nil && info.IsDir() {
+		if info, err := os.Stat(filepath.Join(w.gitDirPath(), dirName)); err == nil && info.IsDir() {
 			return true
 		}
 	}
@@ -341,7 +387,7 @@ func (w *Watcher) headDetached(ctx context.Context) (bool, error) {
 }
 
 func (w *Watcher) rebaseMarkerPath() string {
-	return filepath.Join(w.repoPath, gitDirName, dotfilesRebaseMarker)
+	return filepath.Join(w.gitDirPath(), dotfilesRebaseMarker)
 }
 
 func (w *Watcher) writeRebaseMarker() error {
@@ -369,7 +415,8 @@ func (w *Watcher) recoverInterruptedRebase(ctx context.Context) error {
 		return nil
 	}
 	if _, statErr := os.Stat(w.rebaseMarkerPath()); statErr != nil {
-		rebaseHeadPath := filepath.Join(w.repoPath, gitDirName, gitRefRebaseHead)
+		gitDir := w.gitDirPath()
+		rebaseHeadPath := filepath.Join(gitDir, gitRefRebaseHead)
 		if _, headErr := os.Stat(rebaseHeadPath); headErr == nil {
 			return fmt.Errorf("rebase in progress (not started by this watcher); finish or abort it manually")
 		}
@@ -400,13 +447,14 @@ func (w *Watcher) recoverInterruptedRebase(ctx context.Context) error {
 		return fmt.Errorf("rebase in progress on a detached HEAD; recover it manually")
 	}
 
+	gitDir := w.gitDirPath()
 	for _, dirName := range []string{gitRebaseMergeDir, gitRebaseApplyDir} {
-		dirPath := filepath.Join(w.repoPath, gitDirName, dirName)
+		dirPath := filepath.Join(gitDir, dirName)
 		if err := os.RemoveAll(dirPath); err != nil {
 			return fmt.Errorf("remove stale .git/%s: %w", dirName, err)
 		}
 	}
-	_ = os.Remove(filepath.Join(w.repoPath, gitDirName, gitRefRebaseHead))
+	_ = os.Remove(filepath.Join(gitDir, gitRefRebaseHead))
 	_, _ = w.runGitProbe(ctx, "update-ref", "-d", gitRefRebaseHead)
 	w.clearRebaseMarker()
 	return nil
@@ -440,7 +488,7 @@ func (w *Watcher) gitDirForRefProbe() (string, bool) {
 }
 
 func (w *Watcher) gitIndexLockExists() bool {
-	_, err := os.Stat(filepath.Join(w.repoPath, gitDirName, gitIndexLockName))
+	_, err := os.Stat(filepath.Join(w.gitDirPath(), gitIndexLockName))
 	return err == nil
 }
 
@@ -459,7 +507,7 @@ func (w *Watcher) checkIndexLock(ctx context.Context, output string) (bool, erro
 }
 
 func (w *Watcher) tryRemediateStaleIndexLock(ctx context.Context) bool {
-	lockPath := filepath.Join(w.repoPath, gitDirName, gitIndexLockName)
+	lockPath := filepath.Join(w.gitDirPath(), gitIndexLockName)
 	info, err := os.Stat(lockPath)
 	if err != nil {
 		return false
@@ -487,7 +535,11 @@ func (w *Watcher) tryRemediateStaleIndexLock(ctx context.Context) bool {
 }
 
 func hasActiveGitProcess(ctx context.Context, repoPath string) bool {
+	gitDir, gitDirErr := resolveGitDirPath(repoPath)
 	lockPath := filepath.Join(repoPath, gitDirName, gitIndexLockName)
+	if gitDirErr == nil {
+		lockPath = filepath.Join(gitDir, gitIndexLockName)
+	}
 	if fuser, err := exec.LookPath("fuser"); err == nil {
 		output, runErr := exec.CommandContext(ctx, fuser, lockPath).Output()
 		if runErr == nil {
@@ -528,9 +580,27 @@ func hasActiveGitProcess(ctx context.Context, repoPath string) bool {
 		if err != nil {
 			return true
 		}
-		relative, err := filepath.Rel(repoRoot, cwd)
-		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		if pathWithinRoot(cwd, repoRoot) || (gitDirErr == nil && pathWithinRoot(cwd, gitDir)) {
 			return true
+		}
+		cmdline, err := os.ReadFile(filepath.Join("/proc", process.Name(), "cmdline"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return true
+		}
+		for _, rawArg := range strings.Split(string(cmdline), "\x00") {
+			if rawArg == "" || !filepath.IsAbs(rawArg) {
+				continue
+			}
+			candidate := filepath.Clean(rawArg)
+			if resolved, evalErr := filepath.EvalSymlinks(candidate); evalErr == nil {
+				candidate = resolved
+			}
+			if pathWithinRoot(candidate, repoRoot) || (gitDirErr == nil && pathWithinRoot(candidate, gitDir)) {
+				return true
+			}
 		}
 	}
 	return false

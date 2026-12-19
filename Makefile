@@ -69,14 +69,26 @@ install-plasmoids:
 	@$(PYTHON) scripts/setup_symlinks.py --plasmoids $(SETUP_SYMLINKS_ARGS)
 
 install-commonui-sdk:
-	@command -v makepkg >/dev/null 2>&1 || { echo 'makepkg is required to build the CommonUI SDK package on Arch Linux.' >&2; exit 1; }
 	@set -eu; \
+	repo_root="$$(pwd)"; \
+	if [ -n "$$(git status --porcelain -- commonui-sdk libs/common-qt libs/common-qt-qml)" ]; then \
+		echo 'Commit or stash CommonUI SDK source changes before make install-commonui-sdk; the package builds a pushed Git revision.' >&2; exit 1; \
+	fi; \
+	if ! command -v makepkg >/dev/null 2>&1 || ! command -v gcc >/dev/null 2>&1 || ! command -v make >/dev/null 2>&1; then \
+		if command -v pacman >/dev/null 2>&1 && command -v pkexec >/dev/null 2>&1; then \
+			pkexec pacman -S --needed --noconfirm base-devel; \
+		else \
+			echo 'base-devel (makepkg) and pkexec/pacman are required to build the CommonUI SDK package on Arch Linux.' >&2; exit 1; \
+		fi; \
+	fi; \
 	cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"; \
 	mkdir -p "$$cache_dir"; \
-	install -m644 commonui-sdk/PKGBUILD "$$cache_dir/PKGBUILD"; \
-	sdk_revision="$$(git rev-parse HEAD)"; \
+	install -m644 "$$repo_root/commonui-sdk/PKGBUILD" "$$cache_dir/PKGBUILD"; \
+	sdk_revision="$$(git -C "$$repo_root" rev-parse HEAD)"; \
 	cd "$$cache_dir"; \
-	COMMONUI_SDK_REVISION="$$sdk_revision" PKGDEST="$$cache_dir" makepkg -Cfsi
+	COMMONUI_SDK_REVISION="$$sdk_revision" PKGDEST="$$cache_dir" makepkg -Cfsi; \
+	sdk_version="$$(tr -d '[:space:]' < "$$repo_root/commonui-sdk/VERSION")"; \
+	python3 "$$repo_root/scripts/check_commonui_sdk.py" "$$sdk_version"
 
 install-commonui-installer:
 	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.self_update --latest

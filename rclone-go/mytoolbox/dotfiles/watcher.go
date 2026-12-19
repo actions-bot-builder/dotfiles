@@ -546,6 +546,10 @@ func (w *Watcher) performSync(ctx context.Context) {
 // SyncRequired performs one canonical synchronization and reports its result.
 // Startup callers must not continue when this returns an error.
 func (w *Watcher) SyncRequired(ctx context.Context) error {
+	if w.IsPaused() {
+		slog.Info("DotfilesWatcher: sync is paused; skipping required startup synchronization")
+		return nil
+	}
 	if err := w.doSync(ctx); err != nil {
 		return fmt.Errorf("dotfiles-sync synchronization failed: %w", err)
 	}
@@ -597,7 +601,11 @@ func (w *Watcher) doSync(ctx context.Context) error {
 // file setup-symlinks.sh and the rclone plugin flock. The loop polls because
 // filelock.LockPaths blocks inside flock(2) and would ignore ctx cancellation.
 func (w *Watcher) lockRepo(ctx context.Context) (func(), error) {
-	lockPath := filepath.Join(w.repoPath, gitDirName, dotfilesSyncLock)
+	gitDir, err := resolveGitDirPath(w.repoPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve git directory: %w", err)
+	}
+	lockPath := filepath.Join(gitDir, dotfilesSyncLock)
 	for {
 		unlock, err := filelock.TryLockPaths(lockPath)
 		if err == nil {

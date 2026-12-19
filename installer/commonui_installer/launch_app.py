@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -85,13 +86,39 @@ def _assignment(value: str) -> tuple[str, str]:
     return name, item
 
 
+def _report_error(message: str) -> None:
+    print(message, file=sys.stderr)
+    if (
+        not sys.stderr.isatty()
+        and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+        and shutil.which("notify-send")
+    ):
+        try:
+            subprocess.run(
+                ["notify-send", "CommonUI Apps", message],
+                check=False,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def _sync_gate_path(data_home: Path) -> Path | None:
     launcher = Path(__file__).resolve()
-    candidates = (
+    candidates: list[Path] = [
         data_home / CONFIG_DIRECTORY / "dotfiles_sync_gate.py",
         launcher.parent / "dotfiles_sync_gate.py",
-        launcher.parents[1] / "scripts" / "dotfiles_sync_gate.py",
-        launcher.parents[2] / "scripts" / "dotfiles_sync_gate.py",
+    ]
+    parents = list(launcher.parents)
+    if len(parents) > 1:
+        candidates.append(parents[1] / "scripts" / "dotfiles_sync_gate.py")
+    if len(parents) > 2:
+        candidates.append(parents[2] / "scripts" / "dotfiles_sync_gate.py")
+    candidates.extend(
+        (
+            Path("/usr/bin/dotfiles-sync-gate"),
+            Path.home() / ".local" / "bin" / "dotfiles-sync-gate",
+        )
     )
     for candidate in candidates:
         try:
@@ -166,31 +193,38 @@ def main(argv: list[str] | None = None) -> int:
     if require_sync:
         gate = _sync_gate_path(data_home)
         if gate is None:
-            print(
+            _report_error(
                 "commonui-app-launcher: dotfiles-sync gate helper is missing; "
                 "reinstall or update CommonUI Apps Installer before starting "
-                f"{app_id}",
-                file=sys.stderr,
+                f"{app_id}"
             )
             return 1
+        gate_command = [str(gate), "--app", app_id]
+        if gate.suffix == ".py":
+            gate_command = [sys.executable, *gate_command]
         try:
             completed = subprocess.run(
-                [sys.executable, str(gate), "--app", app_id],
+                gate_command,
                 env=environment,
                 check=False,
             )
         except OSError as error:
-            print(
-                f"commonui-app-launcher: could not run dotfiles-sync gate: {error}",
-                file=sys.stderr,
+            _report_error(
+                f"commonui-app-launcher: could not run dotfiles-sync gate: {error}"
             )
             return 1
         if completed.returncode != 0:
+            _report_error(
+                f"commonui-app-launcher: dotfiles-sync gate failed for {app_id} "
+                f"(exit {completed.returncode}); not starting the app"
+            )
             return completed.returncode if completed.returncode > 0 else 1
     try:
         os.execvpe(str(executable), [str(executable), *child_args], environment)
     except OSError as error:
-        print(f"commonui-app-launcher: could not start app {app_id}: {error.strerror}", file=sys.stderr)
+        _report_error(
+            f"commonui-app-launcher: could not start app {app_id}: {error.strerror}"
+        )
         return 127
     return 0
 

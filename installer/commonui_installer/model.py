@@ -1461,6 +1461,46 @@ def write_user_service_dropins(
     return changed
 
 
+def _service_state(result: Any) -> str:
+    output = getattr(result, "stdout", "") or ""
+    if isinstance(output, bytes):
+        output = output.decode("utf-8", errors="replace")
+    lines = [line.strip() for line in str(output).splitlines() if line.strip()]
+    return lines[-1].lower() if lines else ""
+
+
+def _service_needs_restart(result: Any) -> tuple[bool, bool, bool]:
+    """Return (restart, was_failed, failed_to_inspect) for an is-active result."""
+    state = _service_state(result)
+    returncode = getattr(result, "returncode", 1)
+    if returncode == 0 or state == "active":
+        return True, False, False
+    if state == "failed":
+        return True, True, False
+    if returncode in {3, 4}:
+        return False, False, False
+    return False, False, True
+
+
+def _restart_service(
+    runner: Any, systemctl: str, unit: str, *, was_failed: bool = False
+) -> bool:
+    if was_failed:
+        runner(
+            [systemctl, "--user", "reset-failed", unit],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    restart = runner(
+        [systemctl, "--user", "restart", unit],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return restart.returncode == 0
+
+
 def reconcile_user_services(
     config_home: Path,
     private_repo: str,
@@ -1470,7 +1510,7 @@ def reconcile_user_services(
     runner: Any = subprocess.run,
     systemctl: str | None = None,
 ) -> str:
-    """Reload user systemd and restart only active units after changed paths."""
+    """Reload user systemd and restart active or failed units after changed paths."""
     changed = write_user_service_dropins(config_home, private_repo, sync_repo, userscripts_dir)
     if not changed:
         return "User service paths are already up to date."
@@ -1491,22 +1531,18 @@ def reconcile_user_services(
     failed: list[str] = []
     for unit in USER_SERVICE_UNITS:
         active = runner(
-            [systemctl, "--user", "is-active", "--quiet", unit],
+            [systemctl, "--user", "is-active", unit],
             check=False,
             capture_output=True,
             text=True,
         )
-        if active.returncode != 0:
-            if active.returncode not in {3, 4}:
-                failed.append(unit)
+        should_restart, was_failed, inspect_failed = _service_needs_restart(active)
+        if inspect_failed:
+            failed.append(unit)
             continue
-        restart = runner(
-            [systemctl, "--user", "restart", unit],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if restart.returncode == 0:
+        if not should_restart:
+            continue
+        if _restart_service(runner, systemctl, unit, was_failed=was_failed):
             restarted.append(unit)
         else:
             failed.append(unit)
@@ -1578,25 +1614,21 @@ def restart_services_for_installs(
     failed: list[str] = []
     for unit in units:
         active = runner(
-            [systemctl, "--user", "is-active", "--quiet", unit],
+            [systemctl, "--user", "is-active", unit],
             check=False,
             capture_output=True,
             text=True,
         )
-        if active.returncode != 0:
-            if active.returncode not in {3, 4}:
-                failed.append(unit)
-            continue
-        result = runner(
-            [systemctl, "--user", "restart", unit],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode != 0:
+        should_restart, was_failed, inspect_failed = _service_needs_restart(active)
+        if inspect_failed:
             failed.append(unit)
-        else:
+            continue
+        if not should_restart:
+            continue
+        if _restart_service(runner, systemctl, unit, was_failed=was_failed):
             restarted.append(unit)
+        else:
+            failed.append(unit)
     if failed:
         details = "Could not restart: " + ", ".join(failed) + "."
         if restarted:
@@ -2014,6 +2046,15 @@ def sync_desktop_entries(
             gate_source.read_bytes(),
             0o755,
         )
+    else:
+        components_for_gate = component_index(manifest)
+        if any(
+            app_id in components_for_gate
+            and components_for_gate[app_id].get("install") == "binary"
+            and component_requires_sync_repo(components_for_gate[app_id])
+            for app_id in installed
+        ):
+            raise ValueError("dotfiles-sync gate helper is missing from the app checkout")
     desktop_dir = data_home / "applications"
     wrapper_dir = data_home / CONFIG_DIRECTORY / "wrappers"
     icon_registry_path = data_home / CONFIG_DIRECTORY / "desktop-icons.json"
@@ -2056,6 +2097,7 @@ def sync_desktop_entries(
                     failed_app_ids.add(app_id)
                     continue
                 executable, _desktop_args, desktop_env = _desktop_command(exec_value)
+                template_uses_gate = Path(_parse_desktop_exec(exec_value)[0]).name == "dotfiles-sync-gate"
                 release_repo = installed[app_id].get("repo", "")
                 repo_parts = release_repo.split("/", 1)
                 if (
@@ -2093,7 +2135,9 @@ def sync_desktop_entries(
                     data_home=data_home,
                     runtime_env=runtime_environment(component, data_home),
                     desktop_env=desktop_env,
-                    require_sync=component_requires_sync_repo(component),
+                    require_sync=(
+                        component_requires_sync_repo(component) or template_uses_gate
+                    ),
                 )
                 desktop_output = desktop_dir / f"commonui-{app_id}-{template.name}"
                 # KDE's launcher authorization check requires a desktop file outside

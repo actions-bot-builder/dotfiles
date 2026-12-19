@@ -44,6 +44,9 @@ WATCHLIST_LOCK_FILENAME = ".watchlist.lock"
 
 DEFAULT_TIMEOUT = 120.0
 DEFAULT_NETWORK_TIMEOUT = 60.0
+EXIT_CONFLICT_ERROR = 65
+EXIT_AUTH_ERROR = 77
+EXIT_CONFIG_ERROR = 78
 STALE_INDEX_LOCK_AGE = 60.0
 MAX_PUSH_ATTEMPTS = 3
 GIT_SSH_COMMAND = (
@@ -72,6 +75,50 @@ KNOWN_MARKER_KEYS = frozenset(
 
 class GateError(Exception):
     """A recoverable synchronization or readiness failure."""
+
+
+def _exit_code_for_error(error: BaseException) -> int:
+    """Classify permanent failures so systemd does not restart-loop them."""
+    message = (str(error) or error.__class__.__name__).lower()
+    if any(token in message for token in (
+        "authentication failed",
+        "permission denied",
+        "could not read from remote repository",
+        "could not read username",
+        "publickey",
+        "authorization failed",
+        "host key verification failed",
+        "access denied",
+        "http 401",
+        "http 403",
+    )):
+        return EXIT_AUTH_ERROR
+    if any(token in message for token in (
+        "rebase in progress",
+        "unresolved merge conflicts",
+        "unresolved conflicts",
+        "merge in progress",
+        "cherry-pick in progress",
+        "revert in progress",
+        "detached head",
+        "bisect in progress",
+        "conflict",
+        "refusing to sync",
+    )):
+        return EXIT_CONFLICT_ERROR
+    if any(token in message for token in (
+        "dotfiles_sync_repo",
+        "xdg_state_home must be",
+        "must be an absolute path",
+        "contains an invalid character",
+        "does not exist",
+        "is not a directory",
+        "is not a git worktree",
+        "could not locate the git directory",
+        "empty command",
+    )):
+        return EXIT_CONFIG_ERROR
+    return 1
 
 
 class GateInterrupted(GateError):
@@ -1357,7 +1404,7 @@ def run_gate(
                 _report_failure(
                     state_dir, app=app, repo=repo, error=message, retry=retry
                 )
-                return 1
+                return _exit_code_for_error(error)
     except GateInterrupted as interrupted:
         message = str(interrupted)
         try:
@@ -1382,7 +1429,7 @@ def run_gate(
         _report_failure(
             state_dir, app=app, repo=repo, error=str(error), retry=retry
         )
-        return 1
+        return _exit_code_for_error(error)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:

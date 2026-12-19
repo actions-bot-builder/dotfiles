@@ -127,4 +127,22 @@ grep -q '\$ make -C demo install' "$log" || fail "flat build path was not select
 [[ -f "$FLAT/demo/flat-installed.txt" ]] || fail "flat app install target did not run"
 [[ "$(cat "$log.status")" == 0 ]] || fail "flat update did not record status 0"
 
+# 5. A sync-dependent app is not relaunched when the dotfiles-sync gate helper
+#    is unavailable; silently skipping the gate would bypass shared checkout
+#    checks.
+mkdir -p "$TEST_ROOT/gate-home"
+printf '#!/usr/bin/env bash\nprintf launched >"%s/gate-relaunched.txt"\n' "$TEST_ROOT" \
+	>"$TEST_ROOT/mymedia"
+chmod +x "$TEST_ROOT/mymedia"
+log="$TEST_ROOT/missing-gate.log"
+HOME="$TEST_ROOT/gate-home" XDG_DATA_HOME="$TEST_ROOT/gate-home/.local/share" \
+	bash "$FLAT/app-update.sh" demo "$FLAT" "$log" "$TEST_ROOT/mymedia" ||
+	fail "update with a missing sync gate reported failure"
+grep -q 'dotfiles-sync gate helper is missing; not relaunching mymedia' "$log" ||
+	fail "a missing sync gate was not reported"
+for _ in $(seq 1 20); do
+	[[ -f $TEST_ROOT/gate-relaunched.txt ]] && fail "sync app relaunched without the gate"
+	sleep 0.05
+done
+
 printf 'app-update.sh: all checks passed\n'

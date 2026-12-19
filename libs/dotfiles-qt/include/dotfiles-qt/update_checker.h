@@ -15,6 +15,7 @@ class QTimer;
 
 namespace CommonUi {
 class RestClient;
+struct ApiErrorInfo;
 }
 
 namespace DotfilesQt {
@@ -118,6 +119,8 @@ private:
   void resolveToken();
   void applyToken(const QString &token);
   void configureClient(const QString &token);
+  void getCachedJson(const QString &path,
+                     std::function<void(bool, const QJsonDocument &, const CommonUi::ApiErrorInfo &)> callback);
   void beginRequests();
   void checkNextScope();
   void checkReleaseManifest();

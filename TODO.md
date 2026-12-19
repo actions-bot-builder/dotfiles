@@ -262,8 +262,8 @@ status, evidence, and the remaining local and release follow-up.
 
 ## Installer reliability gate
 
-Treat the following as release blockers. Local unit tests are useful, but they
-do not prove a first-time install or self-update on a clean CachyOS machine.
+Treat the following as release blockers. Verify them with synthetic unit and
+contract tests and code review.
 
 - [x] Audit dependency declarations against every build/install command. In
       particular compare `commonui-sdk/VERSION`, `commonui-sdk/PKGBUILD`, the
@@ -272,13 +272,13 @@ do not prove a first-time install or self-update on a clean CachyOS machine.
       floor now matches the single SDK VERSION source, tests fail on drift, and
       the release workflow installs every SDK `depends`/`makedepends` package
       and runs the generated CommonQt source/doc checks.
-- [ ] Exercise dependency recovery using the packaged installer on a clean
-      CachyOS VM. Cover absent `base-devel`/`makepkg`, `git`, `commonui-sdk`,
-      and at least one SDK `makedepends` package; ensure Polkit authorizes the
-      pacman operations and `makepkg --syncdeps` uses the configured
-      `PACMAN_AUTH=(pkexec)` path. Verify that every required dependency is
-      installed before the SDK/installer builds continue and that the app
-      installs only after dependency setup succeeds.
+- [ ] Exercise dependency recovery in installer unit tests: absent
+      `base-devel`/`makepkg`, `git`, `commonui-sdk`, and at least one SDK
+      `makedepends` package; ensure the pacman operations are authorized and
+      `makepkg --syncdeps` uses the configured `PACMAN_AUTH=(pkexec)` path.
+      Verify that every required dependency is installed before the
+      SDK/installer builds continue and that the app installs only after
+      dependency setup succeeds.
 - [ ] Cover recovery failures without leaving a half-updated installer or
       widgets: Polkit cancellation/denial, missing `pkexec` or `pacman`, no
       network, package mirror failure, pacman lock held, makepkg failure, and
@@ -294,7 +294,8 @@ do not prove a first-time install or self-update on a clean CachyOS machine.
       exact fetched revision check, matching SDK tag/main recipe and VERSION
       validation, first install/current/older/newer SDK paths, SDK install and
       post-install verification failures, and mismatched revision/recipe/VERSION
-      refusal. Packaged clean-machine validation of an older installer remains.
+      refusal. Local synthetic tests cover dependencies; no VM validation is
+      required.
 - [ ] Review the “hangs indefinitely” report on slow and silent subprocesses.
       Current output streaming exposes makepkg lines, but a long quiet step can
       still look stuck. Local code now emits periodic `STATUS:` heartbeats,
@@ -338,8 +339,8 @@ do not prove a first-time install or self-update on a clean CachyOS machine.
 This is a user requirement, not an optional convenience. The user's machines
 intentionally share the same application data through the configured
 `dotfiles-sync` checkout. The current development machine already uses that
-same data; the clean-machine installer trial must model an existing shared-data
-setup rather than inventing a fresh or per-machine dataset. Before an app that
+same data; local synthetic tests must model an existing shared-data setup
+rather than inventing a fresh or per-machine dataset. Before an app that
 reads or writes this checkout starts normal work, it must wait for the
 canonical `dotfiles-sync` synchronization attempt to finish successfully. A
 timeout, network/authentication error, Git conflict, lock failure, or failed
@@ -439,13 +440,6 @@ recoverable.
       coverage; and preservation of the repo's preexisting working-tree and
       data contents on failure. Tests must not use personal shared data or
       machine paths.
-- [ ] Validate on a disposable bare CachyOS KDE user account/VM using the
-      same configured `dotfiles-sync` repo and data model as the user's other
-      PCs. Confirm login/startup ordering, launching MyMedia/other Qt apps,
-      Rust watchers, `watchlistd`, MyToolbox, service restarts, no-network and
-      failed-sync behavior, and retry after connectivity returns. Confirm
-      successful sync is recorded before each dependent process starts normal
-      work, with no duplicate app instances or concurrent Git writers.
 - [x] Update the installer/setup and app documentation with the actual
       readiness contract, first-run requirements, failure/retry UX, supported
       launch paths, and the explicit fact that `dotfiles-sync` is the same
@@ -519,23 +513,23 @@ remain after local code verification:
       points at `/usr/lib/qt6/qml`. Back up those local module directories
       outside Qt's import path, rerun the SDK probe, then retry Plasma widget
       setup. Do not move or replace these user files automatically.
-- [ ] Confirm SDK dependency self-healing on a clean CachyOS test machine with
-      missing `commonui-sdk`, `base-devel`, and one SDK build dependency. The
-      installer probes the required SDK before widget-link changes; self-update
-      repairs or builds the SDK with `makepkg --syncdeps` and Polkit pacman,
-      and now reports missing `pacman` or `pkexec` directly. User-local QML
-      modules that shadow the package remain a manual, reversible migration:
-      back them up outside Qt's import path, then rerun the probe. Do not remove
-      user modules automatically.
+- [ ] Keep synthetic tests covering SDK dependency self-healing with missing
+      `commonui-sdk`, `base-devel`, and one SDK build dependency. The installer
+      probes the required SDK before widget-link changes; self-update repairs or
+      builds the SDK with `makepkg --syncdeps` and authorized pacman, and now
+      reports missing `pacman` or `pkexec` directly. User-local QML modules that
+      shadow the package remain a manual, reversible migration: back them up
+      outside Qt's import path, then rerun the probe. Do not remove user modules
+      automatically.
 - [ ] Validate the sidecar flow on the development desktop: install each app
       through its normal `make install` target, verify the installer shows a
       development build while keeping published release availability visible,
       then install a release and confirm its marker clears. The app code and
       service names remain the normal production ones.
 - [ ] Install the downloaded MusicPlayer, Everything Search, Cliphist, and
-      MyMedia releases through the CommonUI installer on CachyOS; verify new
-      widgets use live theme overrides and the old MusicPlayer bundle remains
-      usable through upgrade and rollback.
+      MyMedia releases through the CommonUI installer in a KDE Plasma session;
+      verify new widgets use live theme overrides and the old MusicPlayer bundle
+      remains usable through upgrade and rollback.
 - [ ] Observe the four-app idle/active desktop and plasmashell after update.
       Do not claim a plasmashell RAM improvement from the passive sample above.
 

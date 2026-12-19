@@ -118,16 +118,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := rcloneconfig.ExportDolphinRoots(rcloneCfg); err != nil {
-		slog.Error("Failed to export dolphin roots", "error", err)
-	}
-
 	dotfilesPlugin := dotfiles.NewDotfilesPlugin(cfg)
 	// A failed or timed-out dotfiles-sync update must never fall through to
 	// normal startup: all apps share this checkout across machines.
 	if cfg.DotfilesWatcher.Enabled && cfg.DotfilesWatcher.RepoPath != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-		slog.Info("Synchronizing dotfiles-sync before starting MyToolbox...")
+		slog.Info("Synchronizing dotfiles-sync before starting MyToolbox...", "repo", cfg.DotfilesWatcher.RepoPath)
 		syncErr := dotfilesPlugin.GetWatcher().SyncRequired(ctx)
 		cancel()
 		if syncErr != nil {
@@ -136,6 +132,10 @@ func main() {
 			os.Exit(1)
 		}
 		slog.Info("dotfiles-sync synchronization completed successfully")
+	}
+
+	if err := rcloneconfig.ExportDolphinRoots(rcloneCfg); err != nil {
+		slog.Error("Failed to export dolphin roots", "error", err)
 	}
 
 	slog.Info("MyToolbox starting")

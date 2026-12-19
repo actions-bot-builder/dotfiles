@@ -187,9 +187,9 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     "commonui_installer.main.self_update.installed_revision",
                     return_value=installed_revision,
                 ), patch(
-                    "commonui_installer.main.self_update.sdk_runtime_present",
-                    return_value=True,
-                ) as sdk_present, patch.object(window, "_start_installer_update") as start_update:
+                    "commonui_installer.main.self_update.sdk_health_issue",
+                    return_value=None,
+                ) as sdk_health, patch.object(window, "_start_installer_update") as start_update:
                     window._installer_revision_finished(Reply(latest_revision))  # noqa: SLF001
                     start_update.assert_called_once_with(latest_revision)
 
@@ -198,9 +198,17 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     start_update.assert_not_called()
                     self.assertEqual(window.installer_update_status, "")
 
-                    sdk_present.return_value = False
+                    sdk_health.return_value = "CommonUI SDK QML runtime files are missing"
                     window._installer_revision_finished(Reply(installed_revision))
                     start_update.assert_called_once_with(installed_revision)
+
+                    start_update.reset_mock()
+                    sdk_health.return_value = (
+                        "earlier QML import paths shadow the installed SDK"
+                    )
+                    window._installer_revision_finished(Reply(installed_revision))
+                    start_update.assert_not_called()
+                    self.assertIn("manual attention", window.installer_update_status)
             finally:
                 window.close()
 
@@ -228,6 +236,9 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             def start(self) -> None:
                 pass
 
+            def terminate(self) -> None:
+                self.terminated = True
+
             def deleteLater(self) -> None:
                 pass
 
@@ -250,6 +261,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 )
                 self.assertFalse(window.centralWidget().isEnabled())
                 self.assertFalse(window.installer_update_status_label.isHidden())
+                self.assertFalse(window.cancel_installer_update_button.isHidden())
+                self.assertTrue(window.cancel_installer_update_button.isEnabled())
                 self.assertEqual(window.installer_update_status_label.text(), progress)
                 self.assertEqual(window.statusBar().currentMessage(), progress)
 
@@ -272,11 +285,17 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
 
                 process = FakeProcess.last_started
                 self.assertIsNotNone(process)
+                window.cancel_installer_update_button.click()
+                self.assertTrue(process.terminated)
+                self.assertFalse(window.cancel_installer_update_button.isEnabled())
+                self.assertEqual(window.cancel_installer_update_button.text(), "Cancelling…")
                 window._finish_installer_update(  # noqa: SLF001
                     process,
                     "Installer update failed or was cancelled. The current installer remains open.",
                 )
                 self.assertTrue(window.centralWidget().isEnabled())
+                self.assertTrue(window.cancel_installer_update_button.isHidden())
+                self.assertTrue(window.cancel_installer_update_button.isEnabled())
                 self.assertEqual(
                     window.installer_update_status_label.text(),
                     "Installer update failed or was cancelled. The current installer remains open.",
@@ -842,7 +861,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertIn(second, window.statusBar().currentMessage())
                 self.assertIn("download started", window.log.read_all())
                 self.assertIn("simulated release install failure", window.log.read_all())
-                restart_services.assert_called_once_with([first])
+                restart_services.assert_called_once_with([first, second])
                 setup_widgets.assert_called_once_with(force_restart=False)
             finally:
                 window.close()
@@ -1351,6 +1370,54 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     window.table.item(window.table.currentRow(), 0).data(Qt.ItemDataRole.UserRole),
                     "mymedia",
                 )
+            finally:
+                window.close()
+
+    def test_github_reply_recovers_from_missing_cache_and_401_retry(self) -> None:
+        url = "https://api.github.com/repos/actions-bot-builder/dotfiles/releases"
+
+        class Reply(_FakeNetworkReply):
+            def __init__(self, status: int) -> None:
+                self.status = status
+
+            def attribute(self, _attribute: object) -> int:
+                return self.status
+
+            def error(self) -> QNetworkReply.NetworkError:
+                return QNetworkReply.NetworkError.NoError
+
+            def property(self, name: str) -> object:
+                if name == "commonui-request-url":
+                    return url
+                return None
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                with patch.object(window, "_github_cached_response", return_value=None), patch.object(
+                    window, "_github_fetch_uncached", return_value=b"fresh"
+                ) as fetch:
+                    self.assertEqual(window._github_reply_payload(Reply(304)), b"fresh")  # noqa: SLF001
+                    fetch.assert_called_once_with(url, 8_000)
+
+                window.github_token = "secret"
+                window.pending_installer_revision_check = False
+                window.pending_manifest_check = False
+                with patch("commonui_installer.main.QTimer.singleShot") as single_shot:
+                    with self.assertRaises(Exception) as raised:
+                        window._github_reply_payload(Reply(401))  # noqa: SLF001
+                self.assertEqual(type(raised.exception).__name__, "_GitHubRetryPending")
+                self.assertEqual(window.github_token, "")
+                self.assertTrue(window.pending_installer_revision_check)
+                self.assertTrue(window.pending_manifest_check)
+                single_shot.assert_called_once()
             finally:
                 window.close()
 

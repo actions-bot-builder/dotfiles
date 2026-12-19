@@ -6,11 +6,14 @@
 #include "../metadata/tag_reader.h"
 #include "spotify_cover_search.h"
 
-#include <common-qt/prelude.h>
 #include <common-qt/core.h>
+#include <common-qt/file_lock.h>
+#include <common-qt/image_utils.h>
+#include <common-qt/prelude.h>
 #include <common-qt/ui.h>
 
 #include <QListWidget>
+#include <QSaveFile>
 
 void MainWindow::linkSpotifyArtist(const QString &artistName, const QString &songTitle) {
   const std::optional<SpotifyArtistLink> selected =
@@ -178,10 +181,6 @@ void MainWindow::reindexSpotifyArtist(const QString &artistName,
 }
 
 void optimizeSpotifyArtistImagesDir() {
-  const QString mogrify = QStandardPaths::findExecutable(QStringLiteral("mogrify"));
-  if (mogrify.isEmpty()) {
-    return;
-  }
   const QList<QPair<QString, int>> imageDirs = {
       {spotifyArtistImagesDir(), kSpotifyArtistImageMaxPx},
       {spotifyArtistThumbnailsDir(), kSpotifyArtistAvatarPx},
@@ -191,22 +190,29 @@ void optimizeSpotifyArtistImagesDir() {
     if (!imageDir.exists()) {
       continue;
     }
+    CommonUi::FileLock lock(dir + QStringLiteral(".lock"), false);
+    if (!lock.held()) {
+      continue;
+    }
     const QStringList files =
         imageDir.entryList({QStringLiteral("*.jpg"), QStringLiteral("*.jpeg")}, QDir::Files);
-    QStringList paths;
     for (const QString &file : files) {
       const QString path = imageDir.filePath(file);
       if (QImageReader(path).size() == QSize(sidePx, sidePx)) {
         continue;
       }
-      paths.append(path);
+      const QImage image = CommonUi::ImageUtils::centerCropSquare(QImage(path), sidePx);
+      if (image.isNull()) {
+        continue;
+      }
+      QSaveFile output(path);
+      if (!output.open(QIODevice::WriteOnly)) {
+        continue;
+      }
+      if (!image.save(&output, "JPG", 85) || !output.commit()) {
+        output.cancelWriting();
+      }
     }
-    if (paths.isEmpty()) {
-      continue;
-    }
-    QStringList args = artistImageResizeArgs(sidePx);
-    args += paths;
-    QProcess::startDetached(mogrify, args);
   }
 }
 

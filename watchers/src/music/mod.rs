@@ -89,6 +89,13 @@ pub fn run(args: &[String]) -> i32 {
                 return 1;
             };
             let output = batches_dir(Path::new(&home));
+            let _lock = match crate::sync_guard::lock_sync_repo_for_path(&output) {
+                Ok(lock) => lock,
+                Err(err) => {
+                    eprintln!("watchers music: {err}");
+                    return 1;
+                }
+            };
             match import::import_v1(Path::new(&args[1]), &output) {
                 Ok(summary) => {
                     println!(

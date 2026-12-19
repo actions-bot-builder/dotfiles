@@ -297,6 +297,8 @@ def discover_systemd_units(apps_root: Path) -> list[Path]:
             relative = path.relative_to(root)
             if any(part in IGNORED_TREES or part.startswith(".") for part in relative.parts):
                 continue
+            if "tests" in relative.parts:
+                continue
             if relative.parts[:2] == ("systemd", "system"):
                 continue
             if path.is_symlink() or not path.is_file():
@@ -885,6 +887,7 @@ def retire_stale_links(
     config_home: Path,
     kinds: Sequence[str],
     dry_run: bool = False,
+    bin_home: Path | None = None,
 ) -> list[LinkOutcome]:
     directories: list[Path] = []
     if "plasmoids" in kinds:
@@ -900,6 +903,8 @@ def retire_stale_links(
         )
     if "services" in kinds:
         directories.append(Path(config_home) / "systemd" / "user")
+        if bin_home is not None:
+            directories.append(Path(bin_home))
     if "themes" in kinds:
         directories.extend(
             (
@@ -1114,6 +1119,7 @@ def setup_symlinks_for_roots(
                 config_home=config_home,
                 kinds=selected,
                 dry_run=dry_run,
+                bin_home=bin_home,
             )
         )
     return report

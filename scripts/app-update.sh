@@ -51,6 +51,19 @@ cd "$repo_root" || {
 	finish 1
 }
 
+# Serialize checkout updates: two apps must not run git pull and make install
+# against the same working tree at once.
+if command -v flock >/dev/null 2>&1; then
+	git_dir="$(git -C "$repo_root" rev-parse --absolute-git-dir 2>/dev/null || true)"
+	lock_root="${git_dir:-$repo_root}"
+	lock_file="$lock_root/app-update.lock"
+	exec 9>"$lock_file"
+	if ! flock -n 9; then
+		printf 'another app update is already running in %s\n' "$repo_root"
+		finish 1
+	fi
+fi
+
 printf '\n$ git pull --ff-only\n'
 if ! git pull --ff-only; then
 	printf '\ngit pull failed; stopping before the build.\n'
@@ -71,13 +84,47 @@ printf '%s\n' "$build_status" >"$status"
 
 # The install target stopped the app. Relaunch it so the new binary is what the
 # user gets back; if it is still running (a failed build), this launch hands
-# over to it and exits.
-if [[ -x $relaunch ]]; then
+# over to it and exits. Sync-dependent apps still go through the startup gate
+# so an update cannot bypass dotfiles-sync checks.
+relaunch_allowed=1
+app_id="$(basename "$relaunch")"
+case "$app_id" in
+	mymedia|mytoolbox|watchers|watchlistd)
+		data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+		gate=""
+		for candidate in \
+			"$data_home/commonui-apps-launcher/dotfiles_sync_gate.py" \
+			"${HOME:-}/.local/bin/dotfiles-sync-gate" \
+			/usr/bin/dotfiles-sync-gate; do
+			if [[ -f $candidate && ! -L $candidate ]]; then
+				gate=$candidate
+				break
+			fi
+		done
+		if [[ -z $gate ]]; then
+			printf '\ndotfiles-sync gate helper is missing; not relaunching %s.\n' "$app_id"
+			relaunch_allowed=0
+		elif [[ $gate == *.py ]]; then
+			printf '\n$ python3 %s --app %s\n' "$gate" "$app_id"
+			if ! python3 "$gate" --app "$app_id"; then
+				printf '\ndotfiles-sync gate failed; not relaunching %s.\n' "$app_id"
+				relaunch_allowed=0
+			fi
+		else
+			printf '\n$ %s --app %s\n' "$gate" "$app_id"
+			if ! "$gate" --app "$app_id"; then
+				printf '\ndotfiles-sync gate failed; not relaunching %s.\n' "$app_id"
+				relaunch_allowed=0
+			fi
+		fi
+		;;
+esac
+if [[ $relaunch_allowed -eq 1 && -x $relaunch ]]; then
 	printf '\n== relaunching %s ==\n' "$relaunch"
 	if command -v setsid >/dev/null 2>&1; then
-		setsid "$relaunch" >/dev/null 2>&1 &
+		setsid "$relaunch" >/dev/null 2>&1 9>&- &
 	else
-		"$relaunch" >/dev/null 2>&1 &
+		"$relaunch" >/dev/null 2>&1 9>&- &
 	fi
 fi
 

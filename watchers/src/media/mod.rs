@@ -767,6 +767,9 @@ fn handle_socket_client(
 /// with `watchers daemon`'s Unix socket. Reconnects to the daemon automatically if
 /// `watchers.service` restarts while Chrome stays open.
 pub fn run_bridge() -> i32 {
+    if let Err(code) = crate::sync_guard::require_gate_if_configured("watchers") {
+        return code;
+    }
     let cache: Arc<Mutex<HashMap<String, MediaPlayer>>> = Arc::new(Mutex::new(HashMap::new()));
     let bookmark_cache = Arc::new(Mutex::new(BookmarkCollection::default()));
     let mut bookmark_snapshot_assembler = BookmarkSnapshotAssembler::default();

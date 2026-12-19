@@ -14,9 +14,9 @@ LICENSES/GPL-3.0-only.txt	232
 LICENSES/GPL-3.0-or-later.txt	232
 LICENSES/README.md	20	Component licensing
 LICENSES/about.toml	34	SPDX-License-Identifier: Apache-2.0 License choices used when producing dependency notices for Linux release binaries. Keep GPL-3.0-only ahead of Slint's …
-Makefile	251	Make configuration
+Makefile	263	Make configuration
 README.md	275	Apps
-TODO.md	547	Common UI and app build review
+TODO.md	541	Common UI and app build review
 audio-editor/CMakeLists.txt	128	CMake configuration
 audio-editor/Makefile	46	Make configuration
 audio-editor/audioeditor-mue.xml	9
@@ -158,7 +158,7 @@ everything-search/crates/everything-search-core/examples/index_cost.rs	55	! Temp
 everything-search/crates/everything-search-core/proptest-regressions/matching.txt	7
 everything-search/crates/everything-search-core/src/dolphin_status.rs	464	types: DolphinStatus, StatusCache, SyncRoot, ExcludePattern, SnapshotEntry (+4 more)
 everything-search/crates/everything-search-core/src/ffi.rs	1429	types: EsResultItem, EsSearchResultPayload, EsSearchRequest, EsSearchCallback, EsSearchSession (+5 more)
-everything-search/crates/everything-search-core/src/hdd_index.rs	5608	! Warm metadata index backed by SQLite and an in-memory SIMD flat buffer. ! ! This module provides: ! - Schema creation and reset when its revision changes. ! …
+everything-search/crates/everything-search-core/src/hdd_index.rs	5600	! Warm metadata index backed by SQLite and an in-memory SIMD flat buffer. ! ! This module provides: ! - Schema creation and reset when its revision changes. ! …
 everything-search/crates/everything-search-core/src/hdd_index/crawler.rs	357	types: CrawlEntry
 everything-search/crates/everything-search-core/src/hdd_index/in_mem_index.rs	1960	! In-memory contiguous tree index for instant SIMD searches. ! ! This is a compact arena, not a `Vec<String>` of paths: ! ! * One flat `Vec<Node>` of …
 everything-search/crates/everything-search-core/src/hdd_index/pdf_text.rs	393	! PDF text for `content:` queries. ! ! A PDF's text layer costs little to keep, a whole-disk PDF collection does ! not: only the directories listed in …
@@ -169,13 +169,13 @@ everything-search/crates/everything-search-core/src/memory.rs	16	! Best-effort r
 everything-search/crates/everything-search-core/src/path_identity.rs	162	! Lossless string representation for Linux paths kept in Rust/SQLite strings. ! ! Valid UTF-8 paths are unchanged. Invalid bytes are written as `~xHH`; ! …
 everything-search/crates/everything-search-core/src/pipeline.rs	1565	types: SearchSpec, EntryKind, PipelineResult, StatResult, CollectedLiveCandidates
 everything-search/crates/everything-search-core/src/process.rs	258	! Child-process lifecycle helpers. ! ! Helpers (e.g. `rga` and its per-file `rga-preproc` children) must not outlive ! the search: each leads its own process …
-everything-search/crates/everything-search-core/src/search.rs	3591	types: Backend, Config, HostConfig, TimedStringList, TimedString (+7 more)
+everything-search/crates/everything-search-core/src/search.rs	3675	types: Backend, Config, HostConfig, ConfigWriteLock, TimedStringList (+8 more)
 everything-search/crates/everything-search-core/tests/result_completeness.rs	664	! End-to-end completeness: a path the filesystem holds and the query selects ! must reach the caller. ! ! These tests drive the same two stages the FFI layer …
 everything-search/crates/everything-search-core/tests/support/mod.rs	326	! Fixture sandbox shared by the end-to-end completeness tests. ! ! Every fixture lives under `/dev/shm` (tmpfs) and `HOME`, `XDG_*` point ! there too, so the …
 everything-search/everything-search-hdd-indexer.service	13
 everything-search/everything-search-hdd-indexer.timer	14
 everything-search/tools/README.md	227	Performance tools
-everything-search/tools/audit-storage.sh	157	defines: pass, warn, info
+everything-search/tools/audit-storage.sh	167	defines: pass, warn, info
 everything-search/tools/benchmark-storage.sh	224	defines: usage, cleanup, run_fio
 everything-search/tools/check_criterion_regression.py	87	defines: point_estimate, main
 everything-search/tools/index_breakdown.py	319	Report which paths fill the warm metadata index. The warm index (``hdd_index.db``) answers every keystroke from RAM, so its size is what the app pays in …
@@ -249,19 +249,19 @@ gitgui/tests/gitquery_test.cpp	724	Tests Git query parsing, matching, history se
 gitgui/tests/snapshot_test.cpp	483	Covers Git snapshot lifecycle, restore behavior, and dialog interactions.
 include/dotfiles/safe_cxx_compat.hpp	7
 installer/.gitignore	4
-installer/README.md	215	CommonUI Apps Installer
+installer/README.md	216	CommonUI Apps Installer
 installer/commonui_installer/__init__.py	1	CommonUI app release installer and launcher.
 installer/commonui_installer/assets/commonui-installer.svg	6
 installer/commonui_installer/installer_logging.py	103	Append-only installer diagnostics shared by the GUI and its process output.
-installer/commonui_installer/launch_app.py	199	Small stdlib-only launcher copied beside generated desktop wrappers.
-installer/commonui_installer/main.py	2633	PySide6 installer and launcher for published app binaries.
-installer/commonui_installer/model.py	2273	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
-installer/commonui_installer/self_update.py	906	Build and install an updated copy of the packaged installer.
+installer/commonui_installer/launch_app.py	233	Small stdlib-only launcher copied beside generated desktop wrappers.
+installer/commonui_installer/main.py	2794	PySide6 installer and launcher for published app binaries.
+installer/commonui_installer/model.py	2317	Configuration, release status, and desktop entry helpers. This module intentionally handles only environment-variable presence. Secret values from a private …
+installer/commonui_installer/self_update.py	1113	Build and install an updated copy of the packaged installer.
 installer/tests/test_model.py	2186	defines: preserve_checkout_common_ui_link, release_component, release_manifest_fixture, manifest_fixture, ConfigTests (+70 more)
 installer/tests/test_packaging.py	116	defines: InstallerPackagingTests, _sdk_version, test_sdk_floor_matches_the_single_version_source, test_pkgver_changes_when_the_packaging_recipe_changes …
-installer/tests/test_self_update.py	455	defines: SelfUpdateTests, test_missing_build_tools_are_bootstrapped_through_polkit, runner, test_missing_build_tools_explain_unrecoverable_bootstrap …
+installer/tests/test_self_update.py	518	defines: SelfUpdateTests, test_missing_build_tools_are_bootstrapped_through_polkit, runner, test_missing_build_tools_explain_unrecoverable_bootstrap …
 installer/tests/test_sync_gate_integration.py	207	defines: SyncGateInstallerTests, test_component_dependency_detection_uses_manifest_and_watchlist_fallback …
-installer/tests/test_window_status.py	1743	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+54 more)
+installer/tests/test_window_status.py	1810	defines: _FakeNetworkReply, property, url, rawHeader, InstallerWindowStatusTests (+56 more)
 kanata-viewer/CMakeLists.txt	104	CMake configuration
 kanata-viewer/Makefile	40	Built in the shared superbuild tree (see make/superbuild.mk): common-qt is compiled once for all apps instead of once per app tree.
 kanata-viewer/kanata-viewer.desktop	11
@@ -1300,17 +1300,17 @@ libs/dotfiles-qt/CMakeLists.txt	41	CMake configuration
 libs/dotfiles-qt/Makefile	23	Make configuration
 libs/dotfiles-qt/include/dotfiles-qt/app_updater.h	45	types: AppUpdateRequest, AppUpdateStart
 libs/dotfiles-qt/include/dotfiles-qt/contract_revision.h	50	types: PublishedContractRevision, CommitOrder
-libs/dotfiles-qt/include/dotfiles-qt/update_checker.h	164	types: VersionScope, VersionCheckResult, VersionChecker
+libs/dotfiles-qt/include/dotfiles-qt/update_checker.h	167	types: VersionScope, VersionCheckResult, VersionChecker
 libs/dotfiles-qt/include/dotfiles-qt/update_log_dialog.h	49	Shows what an app update printed: followed live while the updater runs, and replayed from the log when the app is the relaunched instance. The install step …
 libs/dotfiles-qt/include/dotfiles-qt/update_notice.h	74	"Bottom-right ""update available"" chip. It runs the background check itself and stays hidden unless the checkout or published app release is newer. A source …"
-libs/dotfiles-qt/src/core/app_updater.cpp	111	types: AppUpdateRequest, AppUpdateStart
+libs/dotfiles-qt/src/core/app_updater.cpp	118	types: AppUpdateRequest, AppUpdateStart
 libs/dotfiles-qt/src/core/contract_revision.cpp	215	types: PublishedContractRevision, CommitOrder
-libs/dotfiles-qt/src/core/update_checker.cpp	922	types: VersionScope, VersionCheckResult, VersionChecker
+libs/dotfiles-qt/src/core/update_checker.cpp	1029	types: VersionScope, VersionCheckResult, VersionChecker
 libs/dotfiles-qt/src/ui/update_log_dialog.cpp	142	Shows what an app update printed: followed live while the updater runs, and replayed from the log when the app is the relaunched instance. The install step …
 libs/dotfiles-qt/src/ui/update_notice.cpp	232	"Bottom-right ""update available"" chip. It runs the background check itself and stays hidden unless the checkout or published app release is newer. A source …"
 libs/dotfiles-qt/tests/app_updater_test.cpp	191	The update chip hands the build to a process the app neither owns nor waits for: the install target stops the app, so the run has to outlive it and its output …
 libs/dotfiles-qt/tests/contract_revision_test.cpp	191	"A value, or an explicit ""unavailable"": the startup gate must never see an empty revision and treat it as a match."
-libs/dotfiles-qt/tests/update_checker_test.cpp	806	The update chip must only appear when origin holds something the build does not. A build carrying uncommitted edits differs from origin without being behind …
+libs/dotfiles-qt/tests/update_checker_test.cpp	918	The update chip must only appear when origin holds something the build does not. A build carrying uncommitted edits differs from origin without being behind …
 libs/go-common/desktopnotify/notify.go	35	Package desktopnotify sends non-blocking, normal-urgency desktop notices.
 libs/go-common/desktopnotify/notify_test.go	49	funcs: TestSendNormalUsesNormalUrgencyAndPassesTextAsArguments, TestSendNormalRejectsIncompletePayload
 libs/go-common/election/election.go	92	Package election decides which node of a small cluster is the master. Every node publishes a claim: a priority, the moment it started claiming, and the last …
@@ -1434,7 +1434,7 @@ musicplayer/src/models/playlist_manager.cpp	759	types: PlaylistData, PlaylistSyn
 musicplayer/src/models/playlist_manager.h	188	types: PlaylistData, PlaylistSyncChange, PlaylistManager, LibraryIndex, SyncState
 musicplayer/src/models/playlist_manager_internal.cpp	140	types: LoadedPlaylist, PlaylistSnapshot
 musicplayer/src/models/playlist_manager_internal.h	44	types: LoadedPlaylist, PlaylistSnapshot
-musicplayer/src/models/playlist_manager_sync.cpp	461	types: PlaylistData, PlaylistSyncChange, PlaylistManager, LibraryIndex, SyncState
+musicplayer/src/models/playlist_manager_sync.cpp	468	types: PlaylistData, PlaylistSyncChange, PlaylistManager, LibraryIndex, SyncState
 musicplayer/src/models/track_item.h	64	types: TrackItem
 musicplayer/src/models/track_model.cpp	396	types: TrackModel, Column, Roles
 musicplayer/src/models/track_model.h	97	types: TrackModel, Column, Roles
@@ -1449,7 +1449,7 @@ musicplayer/src/ui/ab_repeat_widget.h	32	types: AbRepeatWidget
 musicplayer/src/ui/artist_alias_dialog.cpp	125	Chooses the library artist that another artist name should be treated as. The list is built from the library's artist tags (hidden folders included, ignored …
 musicplayer/src/ui/artist_alias_dialog.h	32	Chooses the library artist that another artist name should be treated as. The list is built from the library's artist tags (hidden folders included, ignored …
 musicplayer/src/ui/artist_link_dialog.cpp	543	Search and link Spotify artist profiles, including direct profile URLs.
-musicplayer/src/ui/config.cpp	297	Common shared configuration across all machines
+musicplayer/src/ui/config.cpp	307	Common shared configuration across all machines
 musicplayer/src/ui/config.h	163	Common shared configuration across all machines
 musicplayer/src/ui/cover_art.cpp	232	types: CoverPopover, CoverPreviewHelper
 musicplayer/src/ui/cover_art.h	65	types: CoverPopover, CoverPreviewHelper
@@ -1471,7 +1471,7 @@ musicplayer/src/ui/mainwindow_persistence.cpp	151	The player window: library and
 musicplayer/src/ui/mainwindow_playback.cpp	838	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
 musicplayer/src/ui/mainwindow_playlists_dnd.cpp	487	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
 musicplayer/src/ui/mainwindow_setup.cpp	1041	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
-musicplayer/src/ui/mainwindow_spotify.cpp	443	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
+musicplayer/src/ui/mainwindow_spotify.cpp	449	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
 musicplayer/src/ui/mainwindow_spotify_follow_status.cpp	251	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
 musicplayer/src/ui/mainwindow_track_actions.cpp	523	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
 musicplayer/src/ui/mainwindow_trash.cpp	404	The player window: library and playlist views, playback controls, and the session it restores on the next launch.
@@ -2126,7 +2126,7 @@ rclone-go/mytoolbox/boottime_other.go	10	funcs: bootTime
 rclone-go/mytoolbox/config/config.go	356	types: BackupStrategy, UpdateSource, UpdatePolicy, UpdatesConfig, UpdateItem (+11 more)
 rclone-go/mytoolbox/config/config_test.go	1309	funcs: TestDefaultConfigPathUsesOnlyAnExplicitSyncRepository, TestLoadDoesNotValidateWatchlistSettings, TestLoadRecordsResolvedConfigPathAndRemoteIndexes …
 rclone-go/mytoolbox/config/doc.go	2	Package config loads and validates the YAML application configuration for mytoolbox.
-rclone-go/mytoolbox/config/load.go	588	types: yamlConfig, yamlUpdatesConfig, yamlUpdateItem, yamlBackupConfig, yamlBackupJob (+10 more)
+rclone-go/mytoolbox/config/load.go	597	types: yamlConfig, yamlUpdatesConfig, yamlUpdateItem, yamlBackupConfig, yamlBackupJob (+10 more)
 rclone-go/mytoolbox/config/rclone.go	82	funcs: rcloneRemoteFromYAML, InitRcloneConfig
 rclone-go/mytoolbox/config/telegram_filter.go	110	funcs: NormalizeTelegramChannel
 rclone-go/mytoolbox/config/telegram_filter_test.go	162	funcs: TestLoadParsesTelegramFilterConfig, TestValidateRejectsInvalidTelegramFilterConfig, TestNormalizeTelegramChannel
@@ -2137,14 +2137,14 @@ rclone-go/mytoolbox/dimmer/plugin.go	187	types: DimmerPlugin, dimmerPluginState,
 rclone-go/mytoolbox/dimmer/plugin_test.go	57	funcs: trapWlDim, TestQueryStateDoesNotForkWhenSocketAbsent, TestQueryStateForksWhenSocketPresent
 rclone-go/mytoolbox/dotfiles/conflicts.go	408	funcs: unmergedConflictPaths, allWatchlistConflicts, runRebaseStep, hasStagedChanges, mergeConfigConflictStages (+5 more)
 rclone-go/mytoolbox/dotfiles/doc.go	2	Package dotfiles implements the git-based dotfiles auto-sync watcher.
-rclone-go/mytoolbox/dotfiles/git.go	654	funcs: newGitCommand, gitErrorSummary, hasActiveGitProcess, gitProbeShowsIndexLock, bisectInProgressOutput (+4 more)
+rclone-go/mytoolbox/dotfiles/git.go	724	funcs: resolveGitDirPath, pathWithinRoot, newGitCommand, gitErrorSummary, hasActiveGitProcess (+6 more)
 rclone-go/mytoolbox/dotfiles/pause_state.go	49	types: persistedPauseState
 rclone-go/mytoolbox/dotfiles/pause_state_test.go	90	funcs: TestPauseStateMissingDefaultsToUnpaused, TestPauseStateRoundTrip, TestPauseStateCorruptionFailsClosed, TestDefaultPauseStatePath …
 rclone-go/mytoolbox/dotfiles/plugin.go	344	types: DotfilesPlugin, dotfilesPluginState, DotfilesAction
 rclone-go/mytoolbox/dotfiles/plugin_test.go	248	funcs: TestDotfilesPluginRunFlushesBeforeReturning, TestDotfilesPluginPersistentPausedIcon, TestDotfilesPluginPausedIconPreservesErrorPrecedence …
 rclone-go/mytoolbox/dotfiles/procgroup_other.go	16	funcs: configureChildProcess
 rclone-go/mytoolbox/dotfiles/procgroup_unix.go	21	funcs: configureChildProcess
-rclone-go/mytoolbox/dotfiles/watcher.go	835	types: DotfilesStatus, Watcher, watcherState
+rclone-go/mytoolbox/dotfiles/watcher.go	843	types: DotfilesStatus, Watcher, watcherState
 rclone-go/mytoolbox/dotfiles/watcher_race_test.go	414	types: syncFixture
 rclone-go/mytoolbox/dotfiles/watcher_test.go	1173	funcs: TestOutputClassification, TestWatcherPausedState, TestWatcherStartsAndStopsWhilePersistentlyPaused …
 rclone-go/mytoolbox/dotfiles/watchlist_lock_linux.go	18	funcs: lockWatchlistFiles
@@ -2184,7 +2184,7 @@ rclone-go/mytoolbox/mediaserver/throttle_unix.go	22	funcs: pauseProcess, resumeP
 rclone-go/mytoolbox/mediaserver/transcode.go	757	types: AudioTrack, SubtitleTrack, ProbeResult, ffprobeOutput, transcodeRequest (+2 more)
 rclone-go/mytoolbox/mediaserver/ui.html	1407
 rclone-go/mytoolbox/mediaserver/watchlist.go	581	types: RecentWatchItem, RecentWatchResponse, watchlistClient, showWatchMeta
-rclone-go/mytoolbox/mytoolbox.service	24
+rclone-go/mytoolbox/mytoolbox.service	27
 rclone-go/mytoolbox/notifications/doc.go	2	Package notifications fetches one-time critical startup notifications from a GitHub Gist.
 rclone-go/mytoolbox/notifications/notifier.go	314	types: Notifier, gistAPIResponse, gistAPIFile
 rclone-go/mytoolbox/notifications/notifier_test.go	253	funcs: newTestConfig, TestDefaultStatePathUsesXDGDataHomeAndFallback, TestSyncAndNotifyFetchesGistDeduplicatesAndRetriesFailedDeliveries …
@@ -2368,8 +2368,8 @@ rclone-go/omnitray/tailbuffer_test.go	82	funcs: TestTailBuffer, TestTailBufferRe
 rclone-go/omnitray/tray_setup.go	243	types: sniTrayIconController
 rclone-go/omnitray/tray_setup_test.go	80	funcs: TestIsWatcherNameChangeOnlyAcceptsWatcherSignal, TestDefaultSNIRulesSeedIconAndStatus, TestDefaultSNIRulesExposeMenuAsObjectPath
 release-components.json	50
-scripts/app-update.sh	85	defines: finish
-scripts/app_build.py	1791	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
+scripts/app-update.sh	132	defines: finish
+scripts/app_build.py	1796	Build, test, version, and plan releases for manifest-owned artifacts. Use ``make version APP=<component>`` to bump a component and automatically cascade the …
 scripts/app_layout.py	29	Resolve the repository root for scripts shipped inside the apps tree.
 scripts/app_release.py	1050	Download and atomically install versioned app binaries. This is the client-side install tool. To publish an update, edit the component sources and run ``make …
 scripts/app_release_status.py	121	Keep the CI test result and workflow link in a component release's notes.
@@ -2382,7 +2382,7 @@ scripts/clean-ram.sh	82	defines: log, die
 scripts/collect_snapshot_artifacts.py	76	Collect complete snapshot failure directories for a CI artifact upload.
 scripts/contract-revision.sh	141	defines: fail, hash_stdin
 scripts/cxx-compile-guard.sh	127
-scripts/dotfiles_sync_gate.py	1459	Startup readiness gate for the shared dotfiles-sync checkout. Every data-consuming app launch calls this helper before entering normal operation. It serializes …
+scripts/dotfiles_sync_gate.py	1506	Startup readiness gate for the shared dotfiles-sync checkout. Every data-consuming app launch calls this helper before entering normal operation. It serializes …
 scripts/gen-cmake-sources.py	337	Generate the source inventories of the native C++ apps. Most apps' CMakeLists.txt include a generated `cmake/sources.cmake` next to the app instead of spelling …
 scripts/gen-common-qt-docs.py	16	Compatibility entry point for the CommonQt API documentation generator.
 scripts/gen-cpp-json-fields.py	319	Generate the JSON field tables that map the daemon's wire schemas onto the app's hand-written domain structs. `openapi.yaml` already names every wire field …
@@ -2405,7 +2405,7 @@ scripts/run-cpp-tests.sh	23
 scripts/run-isolated-cpp-test.sh	84	defines: is_within, cleanup
 scripts/safecxx-check.py	380	Run Safe C++ syntax checks for the translation units in a manifest.
 scripts/setup-ram-build-mounts.sh	62
-scripts/setup_symlinks.py	1261	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
+scripts/setup_symlinks.py	1267	Install app-owned runtime symlinks and Plasma widget packages. This is the public app-tree replacement for the app-owned parts of the private …
 scripts/tidy-changed-files.sh	160
 scripts/tidy_autogen_info.py	53	Remove unbuilt version-stamp sources from a Qt AUTOGEN input file.
 scripts/write_build_info.py	101	Write local build provenance for the CommonUI installer.
@@ -2626,14 +2626,14 @@ tests/python/test_license_notices_rust.py	177	defines: sample_report, make_runne
 tests/python/test_mytoolbox_plasmoid_contract.py	62	defines: test_mytoolbox_sections_and_actions_are_visible_in_order, test_mytoolbox_twitch_card_is_a_toggleable_accordion …
 tests/python/test_openapi_postprocessor.py	221	defines: write_client, test_postprocesses_generated_scalar_and_date_defaults, test_postprocessing_is_idempotent …
 tests/python/test_plasmoid_theme_contract.py	149	defines: strip_qml_comments, _qml_presentation_files, test_plasmoid_qml_uses_theme_colors_instead_of_literals …
-tests/python/test_release_workflow.py	1106	defines: publish_script, record_test_status_script, run_publish_script, save, record (+44 more)
+tests/python/test_release_workflow.py	1107	defines: publish_script, record_test_status_script, run_publish_script, save, record (+44 more)
 tests/python/test_setup_symlinks.py	831	defines: create_checkout, create_bundle_root, create_theme_outputs, test_setup_links_all_kinds_and_is_idempotent …
 tests/python/test_snapshot_artifacts.py	74	defines: test_collects_all_comparison_files_and_logs_from_snapshot_failures, test_collection_removes_stale_output_when_no_failures_remain …
 tests/python/test_style_debugger.py	418	Exercise the PySide6 gallery and its bound CommonQt components.
 tests/python/test_style_debugger_snapshots.py	207	Pixel snapshots of every PySide6 gallery tab. Each tab is photographed at one full-size canvas and compared with the same reference files the C++ debugger uses …
 tests/python/test_tidy_autogen_info.py	48	defines: test_filters_only_missing_generated_version_stamp_sources, test_leaves_autogen_metadata_unchanged_when_stamp_exists
 tests/python/test_watchlist_api_contract.py	187	defines: load_spec, load_operation_ids, lower_camel, test_every_operation_has_a_generated_signal, test_published_contract_revision_is_current (+6 more)
-tests/shell/test-app-update.sh	130	defines: cleanup, fail, git_c
+tests/shell/test-app-update.sh	148	defines: cleanup, fail, git_c
 tests/shell/test-build-api.sh	20	defines: test_help_uses_commands_relative_to_the_apps_root
 tests/shell/test-clean-ram.sh	147	defines: cleanup_test_env, write_marker, new_root, test_marked_root_is_removed, test_missing_marker_is_refused (+8 more)
 tests/shell/test-contract-revision.sh	158	defines: fail, digest, same_digest, changed_digest, commit_all
@@ -2708,7 +2708,7 @@ watchers/spotify/build-libs.sh	99
 watchers/spotify/install.sh	33	defines: link_source
 watchers/spotify/manage.sh	572	defines: note, ok, warn, bad, die (+35 more)
 watchers/src/app/actions.rs	113	! One-shot commands for the focused window's audio streams (Kanata keybindings).
-watchers/src/app/config.rs	742	! Runtime rules for the audio daemon, loaded from `~/.config/watchers/app-watcher.json`. ! ! Which applications get auto-muted, which ones are exempt, the …
+watchers/src/app/config.rs	745	! Runtime rules for the audio daemon, loaded from `~/.config/watchers/app-watcher.json`. ! ! Which applications get auto-muted, which ones are exempt, the …
 watchers/src/app/daemon.rs	776	! Focus-aware audio manager. ! ! Two native event sources drive everything; there is no `sleep 1` and no polling: ! ! * PulseAudio's subscription callback …
 watchers/src/app/focus.rs	264	! Focus snapshot, process inspection and stream-matching rules. ! ! All of this used to be a pile of `cat /tmp/FocusNotifier/*.txt`, `ps` and `pactl` text ! …
 watchers/src/app/mod.rs	57	! Focus-aware audio manager for KDE Plasma (`watchers app`, part of `watchers daemon`). ! ! Subcommands, also reachable from the top level for the Kanata …
@@ -2727,17 +2727,17 @@ watchers/src/focus/kanata.rs	27	! Minimal client for Kanata's TCP control port.
 watchers/src/focus/mod.rs	243	! Window-focus watcher for KDE Plasma (`watchers focus`, part of `watchers daemon`). ! ! The FocusNotifier KWin script calls …
 watchers/src/focus/rules.rs	91	! Parsing of the FocusNotifier payload plus the small amount of `/proc` inspection the daemon ! needs. ! ! The decision rules themselves live in `config.rs` …
 watchers/src/hydration.rs	466	! Low-overhead KDE Plasma StatusNotifierItem (SNI) tray reminder for hydration. ! ! Exposes an SNI interface on the session bus without pulling in any GUI …
-watchers/src/main.rs	111	! The desktop watcher stack as a single binary. ! ! Focus, per-app audio, taskbar sync, hydration, diskio, browser media, OpenLinkHub ! profile guarding and …
-watchers/src/media/keyjump_config.rs	414	types: KeyjumpSettings, Shortcut, SettingUpdate, TestDir
-watchers/src/media/mod.rs	1341	! Browser media hub (`watchers media`, part of `watchers daemon`). ! ! Bridges Chrome's Manifest V3 media extension (via Chrome Native Messaging) to a local …
+watchers/src/main.rs	115	! The desktop watcher stack as a single binary. ! ! Focus, per-app audio, taskbar sync, hydration, diskio, browser media, OpenLinkHub ! profile guarding and …
+watchers/src/media/keyjump_config.rs	415	types: KeyjumpSettings, Shortcut, SettingUpdate, TestDir
+watchers/src/media/mod.rs	1344	! Browser media hub (`watchers media`, part of `watchers daemon`). ! ! Bridges Chrome's Manifest V3 media extension (via Chrome Native Messaging) to a local …
 watchers/src/media/protocol.rs	1049	! Wire protocol and state store for the browser media hub. ! ! Two transports share the same JSON types: ! * Chrome Native Messaging (`stdin` / `stdout` …
-watchers/src/media/site_volume.rs	124
+watchers/src/media/site_volume.rs	125
 watchers/src/music/import.rs	281	types: Result, ImportSummary, StagingDir, ImportSink, TopLevelVisitor (+3 more)
 watchers/src/music/matcher.rs	250	types: Result
-watchers/src/music/mod.rs	227	types: Result, Event, PlayRecord, TagChange, MatchCandidate (+1 more)
+watchers/src/music/mod.rs	234	types: Result, Event, PlayRecord, TagChange, MatchCandidate (+1 more)
 watchers/src/music/recorder.rs	445	! Records plays from the MPRIS player that is making sound. ! ! The Spicetify extension sees plays inside Spotify's renderer. A client-less ! setup has no such …
-watchers/src/music/store.rs	723	types: Result, Store, Status, MatchResult
-watchers/src/openlinkhub.rs	1284	"! Keep OpenLinkHub on the one good Nightsword profile. ! ! OpenLinkHub 0.9.6 has no persisted ""selected profile"" setting. On startup and on ! reconnect it …"
+watchers/src/music/store.rs	724	types: Result, Store, Status, MatchResult
+watchers/src/openlinkhub.rs	1295	"! Keep OpenLinkHub on the one good Nightsword profile. ! ! OpenLinkHub 0.9.6 has no persisted ""selected profile"" setting. On startup and on ! reconnect it …"
 watchers/src/osd.rs	71	! KDE Plasma OSD notifications over D-Bus. ! ! These replace the `qdbus6 org.kde.plasmashell /org/kde/osdService ...` calls (and the process ! spawn that came …
 watchers/src/plasmoids/config.rs	300	! Runtime configuration for the consolidated service and device monitor.
 watchers/src/plasmoids/devices.rs	936	! System metrics and device alerts shared by the bottleneck plasmoid.
@@ -2750,6 +2750,7 @@ watchers/src/plasmoids/mytoolbox.rs	615	! Event-driven adapter for the existing 
 watchers/src/plasmoids/pss.rs	474	! Demand-driven PSS collection using `/proc/<pid>/smaps_rollup`.
 watchers/src/plasmoids/scheduler.rs	553	! Bounded collector workers and request routing for the plasmoid data service.
 watchers/src/plasmoids/smart.rs	435	! Cached SMART probes shared by Disk Usage and Devices & Alerts.
+watchers/src/sync_guard.rs	198	! Sync guard helpers for runtime paths that read or write the shared dotfiles-sync checkout. ! ! The desktop services are gated by systemd …
 watchers/src/taskbar/core.rs	206	! Taskbar synchronization engine and conflict resolution rules.
 watchers/src/taskbar/mod.rs	767	! Sync pinned apps and their order across KDE Plasma task managers. ! ! Watches Plasma's `plasma-org.kde.plasma.desktop-appletsrc` config file for launcher ! …
 watchers/src/taskbar/model.rs	28	! Data structures representing Plasma task manager applets and synchronization state.
@@ -2767,11 +2768,11 @@ watchers/tests/spotify_discovery_test.cjs	126
 watchers/tests/spotify_install_test.cjs	116
 watchers/tests/spotify_libs_test.cjs	63
 watchers/tests/spotify_sync_test.cjs	763
-watchers/watchers.service	18
+watchers/watchers.service	21
 watchers/water-bottle.svg	9	SPDX-FileCopyrightText: 2026 CommonUI contributors SPDX-License-Identifier: Apache-2.0
 watchlistd/.golangci.yml	106
 watchlistd/Makefile	168	Make configuration
-watchlistd/README.md	186	watchlistd
+watchlistd/README.md	187	watchlistd
 watchlistd/anilist/generate.go	3
 watchlistd/anilist/genqlient.yaml	12
 watchlistd/anilist/operations.graphql	175
@@ -2884,7 +2885,7 @@ watchlistd/imdb_test.go	316	funcs: stubImdb, TestImdbSearchMapsSuggestions, Test
 watchlistd/input_fuzz_test.go	149	funcs: FuzzParseTorrentStreamURL, FuzzDecodeEvent, FuzzReplayEvents, FuzzSafeJoin, FuzzEscapeHref (+5 more)
 watchlistd/interaction_state_test.go	78	funcs: TestMixedMutationsReplayAndCompactionConverge
 watchlistd/interactions_fuzz_test.go	159	funcs: FuzzDecodeEventAndApply, FuzzParseMpvHistoryLine, FuzzSafeJoinAndPathWithin, FuzzApplyWatchOrderPatch, FuzzMergeItemPayload (+1 more)
-watchlistd/internal/config/config.go	75	Package config reads the watchlist settings from the shared services YAML.
+watchlistd/internal/config/config.go	78	Package config reads the watchlist settings from the shared services YAML.
 watchlistd/internal/config/config_test.go	108	funcs: TestLoadOnlyWatchlistSettings, TestLoadPrefersExistingDotfilesSyncConfig, TestLoadReadsContractRepoURL, TestInvalidContractRepoURLFails …
 watchlistd/internal/version/contract.go	274	types: commitOrder
 watchlistd/internal/version/contract_test.go	270	types: roundTripContractFunc
@@ -3029,7 +3030,7 @@ watchlistd/tvmaze_sweep_test.go	558	funcs: TestCheckAllShowsOrdersCandidatesByLe
 watchlistd/validation.go	196	Validates requests against the generated OpenAPI document and writes the error bodies.
 watchlistd/validation_test.go	38	funcs: TestGeneratedRequestErrorsUseTorrentResponseForTorrentRoutes
 watchlistd/view_state_test.go	119	funcs: appendViewItem, TestViewStateReadsTheStoreWithoutCloning, TestListItemsMarksIgnoredIDsFromTheReadView, TestViewStateRemainsConsistentWhileAppending
-watchlistd/watchlistd.service	14
+watchlistd/watchlistd.service	17
 watchlistd/watchorder_airing.go	343	Picks the airing entry of a franchise and runs the refresh checks that use it.
 watchlistd/watchorder_airing_state.go	222	Persists a watch-order refresh: the merged timeline, the repaired item state, and the airing status written back to linked items.
 watchlistd/watchorder_airing_test.go	29	funcs: TestLatestAiringByFormatKeepsTheStoredRowOnADateTie

@@ -508,7 +508,12 @@ def _index(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {component["id"]: component for component in manifest["components"]}
 
 
-SYNC_DEPENDENT_COMPONENT_IDS = frozenset({"watchlistd"})
+SYNC_DEPENDENT_COMPONENT_IDS = frozenset({
+    "watchlistd",
+    "mymedia",
+    "mytoolbox",
+    "watchers",
+})
 
 
 def component_requires_sync_repo(component: dict[str, Any]) -> bool:

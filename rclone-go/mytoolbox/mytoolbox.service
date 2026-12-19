@@ -2,6 +2,8 @@
 Description=MyToolbox system tray
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -11,6 +13,7 @@ TimeoutStartSec=150
 ExecStart=%h/.local/bin/mytoolbox
 Restart=on-failure
 RestartSec=10
+RestartPreventExitStatus=2 65 77 78 126 127
 KillMode=mixed
 KillSignal=SIGTERM
 SendSIGKILL=yes

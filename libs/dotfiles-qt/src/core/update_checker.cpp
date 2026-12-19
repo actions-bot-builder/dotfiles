@@ -1,6 +1,7 @@
 #include "dotfiles-qt/update_checker.h"
 
 #include <common-qt/api_error.h>
+#include <common-qt/json_store.h>
 #include <common-qt/rest_client.h>
 
 #include <common-qt/prelude.h>
@@ -8,6 +9,8 @@
 #include <QHash>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QSet>
 #include <QRegularExpression>
 #include <QStringList>
@@ -146,9 +149,9 @@ QString githubRepoPath() {
   return QString::fromLatin1(kDefaultRepoPath);
 }
 
-QSet<QString> expectedReleaseAssets(const QJsonObject &component,
-                                    const QJsonObject &cpuTargets) {
-  QSet<QString> expected;
+QList<QSet<QString>> expectedReleaseAssets(const QJsonObject &component,
+                                           const QJsonObject &cpuTargets) {
+  QList<QSet<QString>> groups;
   const QString identifier = component.value(QStringLiteral("id")).toString();
   const QJsonArray artifacts = component.value(QStringLiteral("artifacts")).isArray()
                                    ? component.value(QStringLiteral("artifacts")).toArray()
@@ -156,11 +159,9 @@ QSet<QString> expectedReleaseAssets(const QJsonObject &component,
   const QJsonArray runtimeAssets = component.value(QStringLiteral("runtime_assets")).toArray();
   const QJsonValue bundle = component.value(QStringLiteral("plasmoid_bundle"));
   for (auto cpu = cpuTargets.begin(); cpu != cpuTargets.end(); ++cpu) {
-    if (cpu.key() == QLatin1String("native")) {
-      continue;
-    }
     const QString cpuName = cpu.key();
     const QString prefix = QStringLiteral("%1-%2-").arg(identifier, cpuName);
+    QSet<QString> expected;
     for (const QJsonValue &value : artifacts) {
       if (value.isString() && !value.toString().isEmpty()) {
         expected.insert(prefix + QFileInfo(value.toString()).fileName());
@@ -182,13 +183,16 @@ QSet<QString> expectedReleaseAssets(const QJsonObject &component,
     if (bundle.isObject()) {
       expected.insert(prefix + QStringLiteral("runtime-plasmoids.zip"));
     }
+    if (!expected.isEmpty()) {
+      groups.append(expected);
+    }
   }
-  return expected;
+  return groups;
 }
 
 bool hasUploadedReleaseAssets(const QJsonObject &release,
-                              const QSet<QString> &expected) {
-  if (expected.isEmpty()) {
+                              const QList<QSet<QString>> &expectedGroups) {
+  if (expectedGroups.isEmpty()) {
     return false;
   }
   const QJsonValue assets = release.value(QStringLiteral("assets"));
@@ -208,12 +212,22 @@ bool hasUploadedReleaseAssets(const QJsonObject &release,
       uploaded.insert(name);
     }
   }
-  for (const QString &name : expected) {
-    if (!uploaded.contains(name)) {
-      return false;
+  // A published release may finish its CPU targets at different times. One
+  // target with every uploaded asset is enough to announce the release; the
+  // installer still verifies the assets for this machine's target.
+  for (const QSet<QString> &expected : expectedGroups) {
+    bool complete = true;
+    for (const QString &name : expected) {
+      if (!uploaded.contains(name)) {
+        complete = false;
+        break;
+      }
+    }
+    if (complete) {
+      return true;
     }
   }
-  return true;
+  return false;
 }
 
 struct BuildStamp {
@@ -482,6 +496,99 @@ void VersionChecker::configureClient(const QString &token) {
   m_client->setDefaultHeaders(headers);
 }
 
+void VersionChecker::getCachedJson(
+    const QString &path,
+    std::function<void(bool, const QJsonDocument &, const CommonUi::ApiErrorInfo &)> callback) {
+  if (!m_running || !m_client) {
+    return;
+  }
+  const QString cachePath =
+      CommonUi::JsonStore::cachePath(QStringLiteral("dotfiles-qt"),
+                                     QStringLiteral("github-http-cache.json"));
+  const QString cacheKey = m_apiRoot.toString() + QLatin1Char('\n') + path;
+  QJsonObject cachedEntry;
+  const QJsonObject cache = CommonUi::JsonStore::read(cachePath);
+  if (cache.value(cacheKey).isObject()) {
+    cachedEntry = cache.value(cacheKey).toObject();
+  }
+  const QString etag = cachedEntry.value(QStringLiteral("etag")).toString();
+  const QByteArray cachedBody =
+      cachedEntry.value(QStringLiteral("body")).toString().toUtf8();
+
+  auto send = std::make_shared<std::function<void(bool)>>();
+  *send = [this, path, cachePath, cacheKey, etag, cachedBody, callback,
+           send](bool conditional) {
+    if (!m_running || !m_client) {
+      return;
+    }
+    QNetworkRequest request(m_client->urlForPath(path));
+    if (conditional && !etag.isEmpty()) {
+      request.setRawHeader("If-None-Match", etag.toUtf8());
+    }
+    QNetworkReply *reply = m_client->sendRawRequest(request, "GET");
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, cachePath, cacheKey, cachedBody, callback, send]() {
+      if (!m_running) {
+        reply->deleteLater();
+        return;
+      }
+      const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+      const QByteArray payload = reply->readAll();
+      const QString responseEtag =
+          QString::fromLatin1(reply->rawHeader("ETag")).trimmed();
+      if (status == 304) {
+        reply->deleteLater();
+        const QJsonDocument cachedDocument = QJsonDocument::fromJson(cachedBody);
+        if (!cachedBody.isEmpty() && !cachedDocument.isNull()) {
+          callback(true, cachedDocument, CommonUi::ApiErrorInfo{});
+          return;
+        }
+        // The cache disappeared between the conditional request and its
+        // reply: retry unconditionally instead of flashing a 304 failure.
+        (*send)(false);
+        return;
+      }
+      const QJsonDocument document = QJsonDocument::fromJson(payload);
+      const bool success = reply->error() == QNetworkReply::NoError && !document.isNull();
+      CommonUi::ApiErrorInfo error;
+      if (!success) {
+        error.httpStatus = status;
+        error.endpoint = reply->url().path();
+        error.method = QStringLiteral("GET");
+        error.rawResponse = payload;
+        if (document.isObject()) {
+          const QJsonObject object = document.object();
+          QString message = object.value(QStringLiteral("message")).toString();
+          if (message.isEmpty()) {
+            message = object.value(QStringLiteral("error")).toString();
+          }
+          if (message.isEmpty()) {
+            message = object.value(QStringLiteral("detail")).toString();
+          }
+          error.message = message;
+        }
+        if (document.isNull() && reply->error() == QNetworkReply::NoError) {
+          error.errorCode = QStringLiteral("invalid_json");
+          error.message = QStringLiteral("The response was not valid JSON");
+        }
+        if (error.message.isEmpty()) {
+          error.message = reply->errorString();
+        }
+      } else if (!responseEtag.isEmpty()) {
+        CommonUi::JsonStore::update(cachePath, [&](QJsonObject &root) {
+          root.insert(cacheKey,
+                      QJsonObject{{QStringLiteral("etag"), responseEtag},
+                                  {QStringLiteral("body"),
+                                   QString::fromUtf8(payload)}});
+        });
+      }
+      reply->deleteLater();
+      callback(success, document, error);
+    });
+  };
+  (*send)(!etag.isEmpty());
+}
+
 void VersionChecker::beginRequests() {
   m_index = 0;
   checkNextScope();
@@ -529,8 +636,8 @@ void VersionChecker::checkNextScope() {
   const QString treePath = QStringLiteral("%1/git/trees/%2:%3")
                                .arg(githubRepoPath(), ref, publicPath);
 
-  m_client->getJson(
-      this, treePath, {},
+  getCachedJson(
+      treePath,
       [this, scope](bool success, const QJsonDocument &document,
                     const CommonUi::ApiErrorInfo &error) {
         if (!m_running) {
@@ -596,8 +703,8 @@ void VersionChecker::checkReleaseManifest() {
   }
   const QString path = QStringLiteral("%1/contents/release-components.json")
                            .arg(githubRepoPath());
-  m_client->getJson(
-      this, path, {},
+  getCachedJson(
+      path,
       [this](bool success, const QJsonDocument &document,
              const CommonUi::ApiErrorInfo &error) {
         if (!m_running) {
@@ -718,9 +825,9 @@ void VersionChecker::checkReleaseTag(const QString &latestVersion,
   }
   const QString path =
       QStringLiteral("%1/releases/tags/%2").arg(githubRepoPath(), tag);
-  const QSet<QString> expected = expectedReleaseAssets(component, cpuTargets);
-  m_client->getJson(
-      this, path, {},
+  const QList<QSet<QString>> expected = expectedReleaseAssets(component, cpuTargets);
+  getCachedJson(
+      path,
       [this, latestVersion, tag, expected](bool success,
                                            const QJsonDocument &document,
                                            const CommonUi::ApiErrorInfo &error) {
@@ -776,8 +883,8 @@ void VersionChecker::resolveDirection(const VersionScope &scope) {
   const QString comparePath = QStringLiteral("%1/compare/%2...%3")
                                   .arg(githubRepoPath(), head, ref);
 
-  m_client->getJson(
-      this, comparePath, {},
+  getCachedJson(
+      comparePath,
       [this, scope](bool success, const QJsonDocument &document,
                     const CommonUi::ApiErrorInfo &error) {
         if (!m_running) {

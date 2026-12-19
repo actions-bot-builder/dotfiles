@@ -81,6 +81,13 @@ AppUpdateStart startAppUpdate(const AppUpdateRequest &request) {
                       .arg(CommonUi::JsonStore::cacheDir(request.appName));
     return start;
   }
+  QFile logFile(start.logPath);
+  if (!logFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    start.error = QStringLiteral("Could not prepare %1.").arg(start.logPath);
+    return start;
+  }
+  logFile.close();
+  QFile::remove(appUpdateStatusPath(request.appName));
 
   const QString appDir =
       request.appDir.isEmpty() ? request.appName : request.appDir;

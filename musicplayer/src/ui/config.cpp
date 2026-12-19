@@ -69,7 +69,12 @@ bool setAutostartEnabled(bool enabled, QString *error) {
     return false;
   }
 
-  QString executable = QStandardPaths::findExecutable(QStringLiteral("musicplayer"));
+  QString executable =
+      QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
+      QStringLiteral("/commonui-apps-launcher/wrappers/musicplayer-musicplayer");
+  if (!QFileInfo(executable).isExecutable()) {
+    executable = QStandardPaths::findExecutable(QStringLiteral("musicplayer"));
+  }
   if (executable.isEmpty()) {
     executable = QCoreApplication::applicationFilePath();
   }
@@ -263,9 +268,14 @@ ArtistLinksConfig ArtistLinksConfig::load() {
   if (!links.save()) {
     return links;
   }
-  legacy.remove(QStringLiteral("spotify_artist_urls"));
-  legacy.remove(QStringLiteral("spotify_artist_images"));
-  CommonUi::JsonStore::write(legacyPath, legacy);
+  CommonUi::JsonStore::updateIf(legacyPath, [](QJsonObject &object) {
+    if (CommonUi::JsonStore::dataRevision(object) > PlayerConfig::kDataRevision) {
+      return false;
+    }
+    object.remove(QStringLiteral("spotify_artist_urls"));
+    object.remove(QStringLiteral("spotify_artist_images"));
+    return true;
+  });
   return links;
 }
 

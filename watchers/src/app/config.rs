@@ -725,9 +725,12 @@ mod tests {
     }
 
     #[test]
-    fn unknown_keys_are_an_error_instead_of_being_ignored() {
-        let err = parse(r#"{ "mute_target": ["java"] }"#).unwrap_err();
-        assert!(err.contains("mute_target"), "unexpected error: {err}");
+    fn unknown_keys_are_ignored_for_forward_compatibility() {
+        let config = parse(
+            r#"{ "mute_targets": ["java"], "mute_target": ["ignored"], "future": { "nested": true } }"#,
+        )
+        .unwrap();
+        assert_eq!(config.mute_targets, vec!["java"]);
     }
 
     #[test]

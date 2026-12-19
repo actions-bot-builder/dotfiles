@@ -57,8 +57,9 @@ repository checkout, where those modules are present.
 
 Install the binary and user service with `make -C watchlistd install`. The
 target installs `watchlistd.service`, the shared `dotfiles-sync-gate` helper,
-and reconciles the user service. The build regenerates the Go OpenAPI bindings
-when their inputs change or the generated file is missing.
+and reconciles the user service. The build consumes the checked-in generated Go
+OpenAPI bindings (`api/gen.go`); regenerate them deliberately with
+`make generate-watchlist-api` when their inputs change.
 
 `watchlistd` reads shared configuration/state from the same `dotfiles-sync`
 checkout used on the user's other machines. The installed service runs

@@ -1714,20 +1714,22 @@ fn refresh_one_directory(
     // which does not happen here. Without this its mtime (and so its place in
     // "newest" ordering) would stay at the value the last full crawl saw.
     if let Ok(metadata) = std::fs::symlink_metadata(dir) {
-        if let Some(parent) = dir.parent().and_then(|parent| parent.to_str()) {
+        if let Some(parent) = dir.parent() {
+            let parent_encoded = crate::path_identity::encode_os_path(parent);
             let parent_id: Option<i64> = conn
-                .query_row("SELECT id FROM hdd_dirs WHERE path = ?1", [parent], |row| {
-                    row.get(0)
-                })
+                .query_row(
+                    "SELECT id FROM hdd_dirs WHERE path = ?1",
+                    [&parent_encoded],
+                    |row| row.get(0),
+                )
                 .ok();
             // A root has no parent row (the crawl starts at it), so it is
             // skipped here, exactly like during a crawl.
             if let Some(parent_id) = parent_id {
                 let name = dir
                     .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string();
+                    .map(crate::path_identity::encode_os_str)
+                    .unwrap_or_default();
                 let is_dir = metadata.file_type().is_dir();
                 let is_symlink = metadata.file_type().is_symlink();
                 let kind = crawler::file_kind(dir, &metadata, is_dir, is_symlink);
@@ -1753,13 +1755,11 @@ fn refresh_one_directory(
     )?;
 
     for subdir in subdirs {
-        let Some(path) = subdir.to_str() else {
-            continue;
-        };
+        let path = crate::path_identity::encode_os_path(&subdir);
         let known: i64 = conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM hdd_dirs WHERE path = ?1)",
-                [path],
+                [&path],
                 |row| row.get(0),
             )
             .unwrap_or(0);
@@ -1827,7 +1827,7 @@ fn index_directory_entries(
     use std::os::unix::fs::MetadataExt;
 
     stats.dirs_visited += 1;
-    let dir_str = dir.to_string_lossy().to_string();
+    let dir_str = crate::path_identity::encode_os_path(dir);
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) => {
@@ -1880,19 +1880,11 @@ fn index_directory_entries(
             }
         };
         let path = entry.path();
-        let Some(path_str) = path.to_str().map(str::to_string) else {
-            stats.errors += 1;
-            complete = false;
-            continue;
-        };
+        let path_str = crate::path_identity::encode_os_path(&path);
         if excludes.is_excluded(&path_str) {
             continue;
         }
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
+        let name = crate::path_identity::encode_os_str(&entry.file_name());
         let previous = known.remove(&name);
         let metadata = match std::fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -2431,7 +2423,7 @@ fn index_image_text_with(
 
     let extension_filter = OCR_IMAGE_EXTENSIONS
         .iter()
-        .map(|ext| format!("f.name LIKE '%{ext}'"))
+        .map(|ext| format!("f.name LIKE '%.{ext}'"))
         .collect::<Vec<_>>()
         .join(" OR ");
     // Newest first: a screenshot taken a minute ago matters more than the

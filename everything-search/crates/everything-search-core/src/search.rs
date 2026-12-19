@@ -6,7 +6,7 @@ use smallvec::SmallVec;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -258,12 +258,71 @@ fn query_history_from_file(path: &Path, legacy: Vec<String>) -> Vec<String> {
     history
 }
 
-fn write_query_history_file(path: &Path, history: &[String]) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct ConfigWriteLock {
+    _file: std::fs::File,
+}
+
+fn write_text_atomic(path: &Path, contents: &str) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| format!("{} has no file name", path.display()))?;
+    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let temp_path = parent.join(format!(
+        ".{}.tmp.{}.{}",
+        file_name.to_string_lossy(),
+        std::process::id(),
+        TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temp_path, path)?;
+        if let Ok(directory) = std::fs::File::open(parent) {
+            let _ = directory.sync_all();
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp_path);
     }
+    result.map_err(|error| error.to_string())
+}
+
+fn lock_config_write(path: &Path) -> Result<ConfigWriteLock, String> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut hasher);
+    let base = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("everything-search");
+    std::fs::create_dir_all(&base).map_err(|error| error.to_string())?;
+    let lock_path = base.join(format!("config-write-{:016x}.lock", hasher.finish()));
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|error| error.to_string())?;
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive)
+        .map_err(|error| error.to_string())?;
+    Ok(ConfigWriteLock { _file: file })
+}
+
+fn write_query_history_file(path: &Path, history: &[String]) -> Result<(), String> {
     let json = serde_json::to_string_pretty(history).map_err(|error| error.to_string())?;
-    std::fs::write(path, json).map_err(|error| error.to_string())
+    write_text_atomic(path, &json)
 }
 
 fn load_initial_config() -> Config {
@@ -377,7 +436,14 @@ fn merged_shared_config(
     existing: Option<&str>,
     mapped: serde_json::Value,
 ) -> Option<serde_json::Value> {
-    let stored = existing.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
+    let stored = match existing {
+        None => None,
+        Some(text) => match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(value) => Some(value),
+            // Never overwrite malformed JSON; preserve it for repair instead.
+            Err(_) => return None,
+        },
+    };
     if stored
         .as_ref()
         .is_some_and(|value| shared_data_revision(value) > SHARED_DATA_REVISION)
@@ -401,27 +467,34 @@ fn merged_shared_config(
 pub fn save_config(config: &Config) -> Result<(), String> {
     let dir = config_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let shared_path = config_file_path();
+    let _lock = lock_config_write(&shared_path)?;
 
     // The host file goes first: it is the only copy of the keys dropped below.
     // The query history is in neither file; remember_query() owns its cache.
     let host_path = host_config_file_path();
     let host_json = serde_json::to_string_pretty(&HostConfig::from_config(config))
         .map_err(|e| e.to_string())?;
-    std::fs::write(&host_path, host_json).map_err(|e| e.to_string())?;
+    write_text_atomic(&host_path, &host_json)?;
 
-    let shared_path = config_file_path();
     let mapped: serde_json::Value =
         serde_json::from_str(&shared_config_json(config)?).map_err(|e| e.to_string())?;
-    let existing = std::fs::read_to_string(&shared_path).ok();
+    let existing = match std::fs::read_to_string(&shared_path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            return Err(format!("read {}: {error}", shared_path.display()));
+        }
+    };
     let Some(shared) = merged_shared_config(existing.as_deref(), mapped) else {
         warn!(
-            "Not rewriting {}: a newer build owns it",
+            "Not rewriting {}: a newer build owns it or its contents are invalid",
             shared_path.display()
         );
         return Ok(());
     };
     let json = serde_json::to_string_pretty(&shared).map_err(|e| e.to_string())?;
-    std::fs::write(&shared_path, json).map_err(|e| e.to_string())?;
+    write_text_atomic(&shared_path, &json)?;
     Ok(())
 }
 
@@ -3242,6 +3315,17 @@ mod tests {
         assert_eq!(merged["extra_roots"], serde_json::json!(["/current"]));
         assert_eq!(merged["a_setting_from_a_newer_build"], serde_json::json!(7));
         assert_eq!(merged["data_revision"], serde_json::json!(1));
+    }
+
+    #[test]
+    fn shared_config_save_preserves_malformed_json() {
+        assert!(
+            merged_shared_config(
+                Some("{not valid json"),
+                serde_json::json!({ "extra_roots": ["/current"] })
+            )
+            .is_none()
+        );
     }
 
     #[test]

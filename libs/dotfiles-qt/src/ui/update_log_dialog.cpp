@@ -70,7 +70,7 @@ void UpdateLogDialog::watch(const QString &logPath) {
                          .arg(m_appName));
   m_offset = 0;
   m_timer->start();
-  poll();
+  QTimer::singleShot(0, this, &UpdateLogDialog::poll);
 }
 
 void UpdateLogDialog::showFinished(const QString &logPath) {

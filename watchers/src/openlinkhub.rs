@@ -38,14 +38,24 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub fn run(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
-        None | Some("daemon") => run_daemon(),
-        Some("once") => match run_once() {
-            Ok(()) => 0,
-            Err(err) => {
-                eprintln!("watchers openlinkhub: {err}");
-                1
+        None | Some("daemon") => {
+            if let Err(code) = crate::sync_guard::require_gate_if_configured("watchers") {
+                return code;
             }
-        },
+            run_daemon()
+        }
+        Some("once") => {
+            if let Err(code) = crate::sync_guard::require_gate_if_configured("watchers") {
+                return code;
+            }
+            match run_once() {
+                Ok(()) => 0,
+                Err(err) => {
+                    eprintln!("watchers openlinkhub: {err}");
+                    1
+                }
+            }
+        }
         Some("-h" | "--help" | "help") => {
             print_usage();
             0
@@ -291,6 +301,7 @@ struct NormalizeOutcome {
 }
 
 fn normalize_dir(dir: &Path, serial: &str, preferred: &str) -> Result<NormalizeOutcome, String> {
+    let _lock = crate::sync_guard::lock_sync_repo_for_path(dir)?;
     validate_name("serial", serial)?;
     validate_name("profile name", preferred)?;
 

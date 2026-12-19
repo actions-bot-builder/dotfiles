@@ -9,6 +9,7 @@
 #include <common-qt/snapshot_undo_command.h>
 
 #include <common-qt/prelude.h>
+#include <QSaveFile>
 #include <QUndoStack>
 
 
@@ -357,8 +358,8 @@ void PlaylistManager::saveIgnoredExternalNames() const {
   if (path.isEmpty()) {
     return;
   }
-  QFile file(path);
-  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
     return;
   }
   QTextStream out(&file);
@@ -367,6 +368,12 @@ void PlaylistManager::saveIgnoredExternalNames() const {
   for (const QString &name : names) {
     out << name << '\n';
   }
+  out.flush();
+  if (out.status() != QTextStream::Ok) {
+    file.cancelWriting();
+    return;
+  }
+  file.commit();
 }
 
 bool PlaylistManager::playlistIsNewerThanThisBuild(const PlaylistData &pl) const {

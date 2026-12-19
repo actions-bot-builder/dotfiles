@@ -131,16 +131,64 @@ class SelfUpdateTests(unittest.TestCase):
 
     def test_fresh_install_resolves_public_main_and_uses_the_same_updater(self) -> None:
         with patch.object(
-            self_update.subprocess, "run",
-            return_value=subprocess.CompletedProcess([], 0, stdout=f"{REVISION}\trefs/heads/main\n"),
+            self_update, "fetch_latest_revision", return_value=REVISION
+        ) as fetch, patch.object(
+            self_update.subprocess, "run"
         ) as git, patch.object(self_update, "build_and_install_update") as install:
             self.assertEqual(self_update.main(["--latest"]), 0)
-        git.assert_called_once_with(
-            ["git", "ls-remote", "--exit-code", self_update.INSTALLER_GIT_URL, "refs/heads/main"],
-            capture_output=True, text=True, check=True,
-            timeout=self_update.NETWORK_TIMEOUT_SECONDS,
-        )
-        install.assert_called_once_with(REVISION)
+        fetch.assert_called_once_with()
+        git.assert_not_called()
+        install.assert_called_once_with(REVISION, force_sdk_repair=False)
+
+    def test_latest_revision_is_fetched_over_https_without_git(self) -> None:
+        class Response:
+            def __init__(self, payload: bytes) -> None:
+                self.payload = payload
+
+            def __enter__(self) -> "Response":
+                return self
+
+            def __exit__(self, *_exc: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return self.payload
+
+        with patch.object(
+            self_update.urllib.request,
+            "urlopen",
+            return_value=Response(f'{{"sha":"{REVISION}"}}'.encode()),
+        ) as urlopen, patch.object(self_update.subprocess, "run") as git:
+            self.assertEqual(self_update.fetch_latest_revision(), REVISION)
+        self.assertTrue(urlopen.call_args.args[0].full_url == self_update.revision_api_url())
+        self.assertGreater(urlopen.call_args.kwargs["timeout"], 0)
+        git.assert_not_called()
+
+    def test_recipe_checkout_is_recreated_after_a_failed_fetch(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fetches = 0
+
+            def runner(command: list[str], **kwargs: Any) -> Any:
+                nonlocal fetches
+                target = command[-1]
+                if "fetch" in command:
+                    fetches += 1
+                    if fetches == 1:
+                        return subprocess.CompletedProcess(command, 1, stderr="killed fetch")
+                    return subprocess.CompletedProcess(command, 0)
+                if target == "FETCH_HEAD":
+                    return subprocess.CompletedProcess(command, 0, stdout=REVISION + "\n")
+                if target == "FETCH_HEAD:installer/PKGBUILD":
+                    return subprocess.CompletedProcess(command, 0, stdout=b"pkgname=x\n")
+                return subprocess.CompletedProcess(command, 0)
+
+            recipe = self_update._target_pkgbuild(
+                REVISION, root, git="/usr/bin/git", runner=runner
+            )
+            self.assertEqual(recipe, b"pkgname=x\n")
+            self.assertEqual(fetches, 2)
+            self.assertTrue((root / "recipe-source").is_dir())
 
     def test_build_and_install_uses_checked_revision_and_polkit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -254,7 +302,8 @@ class SelfUpdateTests(unittest.TestCase):
         for scenario in (
             "missing-package", "missing-plugin", "older-installed-sdk",
             "newer-installed-sdk-repair", "newer-installed-sdk-main-fallback",
-            "healthy", "failed-sdk-install", "failed-sdk-verify",
+            "healthy", "forced-healthy-repair", "failed-sdk-install",
+            "failed-sdk-verify", "failed-installer-after-sdk",
         ):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -269,7 +318,7 @@ class SelfUpdateTests(unittest.TestCase):
                         module.parent.mkdir(parents=True, exist_ok=True)
                         module.write_bytes(b"fixture")
 
-                if scenario == "healthy":
+                if scenario in {"healthy", "forced-healthy-repair"}:
                     install_qml_files()
 
                 def runner(command: list[str], **kwargs: Any) -> Any:
@@ -305,7 +354,7 @@ class SelfUpdateTests(unittest.TestCase):
                         return subprocess.CompletedProcess(command, 0, stdout=REVISION + "\n")
                     if program == "pacman":
                         if "-T" in command:
-                            if scenario == "healthy":
+                            if scenario in {"healthy", "forced-healthy-repair"}:
                                 return subprocess.CompletedProcess(command, 0)
                             if scenario == "failed-sdk-verify" and sdk_installed:
                                 return subprocess.CompletedProcess(command, 1)
@@ -322,7 +371,7 @@ class SelfUpdateTests(unittest.TestCase):
                             return subprocess.CompletedProcess(command, 127)
                         if scenario in {"newer-installed-sdk-repair", "newer-installed-sdk-main-fallback"}:
                             version = newer_version
-                        elif scenario in {"missing-plugin", "healthy"}:
+                        elif scenario in {"missing-plugin", "healthy", "forced-healthy-repair"}:
                             version = target_version
                         else:
                             version = "0.0.5" if scenario == "older-installed-sdk" else ""
@@ -363,24 +412,38 @@ class SelfUpdateTests(unittest.TestCase):
                                 return subprocess.CompletedProcess(command, 1, stderr="authorization denied")
                             sdk_installed = True
                             install_qml_files()
+                        elif scenario == "failed-installer-after-sdk":
+                            return subprocess.CompletedProcess(command, 1, stderr="denied")
                     if program == "systemctl":
                         steps.append("restart Plasma")
                     return subprocess.CompletedProcess(command, 0)
 
                 with patch.object(self_update, "SDK_QML_ROOT", qml_root):
-                    if scenario in {"failed-sdk-install", "failed-sdk-verify"}:
+                    if scenario in {
+                        "failed-sdk-install", "failed-sdk-verify",
+                        "failed-installer-after-sdk",
+                    }:
                         with self.assertRaises(RuntimeError):
                             self_update.build_and_install_update(
                                 REVISION, cache_home=root, runner=runner,
                                 which=lambda name: f"/usr/bin/{name}", effective_uid=1000,
                             )
-                        self.assertEqual(steps[0], "build commonui-sdk")
-                        self.assertEqual(steps[1], "install commonui-sdk")
-                        self.assertNotIn("build commonui-installer", steps)
+                        self.assertIn("build commonui-sdk", steps)
+                        self.assertIn("install commonui-sdk", steps)
+                        if scenario == "failed-sdk-install":
+                            self.assertNotIn("build commonui-installer", steps)
+                            self.assertNotIn("restart Plasma", steps)
+                        elif scenario == "failed-sdk-verify":
+                            self.assertNotIn("build commonui-installer", steps)
+                            self.assertIn("restart Plasma", steps)
+                        else:
+                            self.assertIn("build commonui-installer", steps)
+                            self.assertIn("restart Plasma", steps)
                         continue
                     package = self_update.build_and_install_update(
                         REVISION, cache_home=root, runner=runner,
                         which=lambda name: f"/usr/bin/{name}", effective_uid=1000,
+                        force_sdk_repair=scenario == "forced-healthy-repair",
                     )
 
                 self.assertTrue(package.is_file())

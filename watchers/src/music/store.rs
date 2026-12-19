@@ -447,6 +447,7 @@ impl Store {
             return Ok(0);
         }
 
+        let _sync_lock = crate::sync_guard::lock_sync_repo_for_path(&self.batches_dir)?;
         let next_sequence = meta_value(&tx, "batch_sequence")?
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(0);

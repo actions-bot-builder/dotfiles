@@ -2,6 +2,8 @@
 Description=Desktop watchers (focus, audio, disk I/O, plasmoid data and system monitoring)
 After=graphical-session.target pipewire.service wireplumber.service easyeffects.service
 PartOf=graphical-session.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -11,7 +13,8 @@ ExecStartPre=/bin/sh -c 'for gate in "%h/.local/bin/dotfiles-sync-gate" /usr/bin
 TimeoutStartSec=150
 ExecStart=%h/.local/bin/watchers daemon
 Restart=always
-RestartSec=3s
+RestartSec=10s
+RestartPreventExitStatus=2 65 77 78 126 127
 Slice=app.slice
 
 [Install]

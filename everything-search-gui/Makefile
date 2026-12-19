@@ -50,7 +50,7 @@ test:
 install: app
 	$(call install_binary,$(APP),$(INSTALLDIR)/everything-search,everything-search)
 	$(call install_symlink,everything-search.desktop,$(DESKTOPDIR)/everything-search.desktop)
-	$(call install_symlink,everything-search.png,$(HOME)/.local/share/icons/hicolor/scalable/apps/everything-search.png)
+	$(call install_symlink,everything-search.png,$(HOME)/.local/share/icons/hicolor/256x256/apps/everything-search.png)
 	$(call install_symlink,$(RUST_ROOT)/everything-search-hdd-indexer.service,$(SYSTEMDUSERDIR)/everything-search-hdd-indexer.service)
 	$(call install_symlink,$(RUST_ROOT)/everything-search-hdd-indexer.timer,$(SYSTEMDUSERDIR)/everything-search-hdd-indexer.timer)
 	$(call reconcile_user_unit,everything-search-hdd-indexer.timer,everything-search-hdd-indexer.service)

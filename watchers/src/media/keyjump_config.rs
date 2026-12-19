@@ -175,6 +175,7 @@ fn get_at(sync_root: &Path) -> Result<KeyjumpSettings, String> {
 }
 
 fn set_at(sync_root: &Path, key: &str, value: &Value) -> Result<KeyjumpSettings, String> {
+    let _lock = crate::sync_guard::lock_sync_repo_for_path(&updates_dir(sync_root))?;
     let current = get_at(sync_root)?;
     let mut updated = current.clone();
     apply_update(&mut updated, key, value)?;

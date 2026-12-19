@@ -444,8 +444,9 @@ def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins()
 
     assert f"commonui-sdk>={sdk_version}" in pkgbuild
     assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"' in sdk_target
-    assert 'install -m644 commonui-sdk/PKGBUILD "$$cache_dir/PKGBUILD"' in sdk_target
+    assert 'install -m644 "$$repo_root/commonui-sdk/PKGBUILD" "$$cache_dir/PKGBUILD"' in sdk_target
     assert 'PKGDEST="$$cache_dir" makepkg -Cfsi' in sdk_target
+    assert 'check_commonui_sdk.py' in sdk_target
     assert "-DCOMMON_QT_BUILD_QML_PLUGINS=ON" in sdk_pkgbuild
     assert 'cmake --build "${srcdir}/build-common-qt"' in sdk_pkgbuild
     assert "watchersnativeplugin commonui_theme_bridge commonui_helpers" in sdk_pkgbuild

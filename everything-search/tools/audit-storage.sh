@@ -16,27 +16,37 @@ info() {
 	printf 'INFO  %s\n' "$*"
 }
 
-config="${XDG_CONFIG_HOME:-$HOME/.config}/everything-search/config.json"
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/everything-search"
 db_path=""
 
-if [[ -r "$config" ]]; then
+if [[ -d "$config_dir" ]]; then
 	if command -v python3 >/dev/null 2>&1; then
 		db_path="$(
-			python3 - "$config" <<'PY'
+			python3 - "$config_dir" <<'PY'
+import glob
 import json
+import os
 import sys
 
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        value = json.load(handle).get("hdd_index_path", "")
-    print(value if isinstance(value, str) else "")
-except (OSError, ValueError, json.JSONDecodeError):
-    pass
+config_dir = sys.argv[1]
+candidates = sorted(glob.glob(os.path.join(config_dir, "*_config.json")))
+candidates.append(os.path.join(config_dir, "config.json"))
+value = ""
+for path in candidates:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            item = json.load(handle).get("hdd_index_path", "")
+        if isinstance(item, str) and item:
+            value = item
+            break
+    except (OSError, ValueError, json.JSONDecodeError):
+        continue
+print(value)
 PY
 		)"
 	fi
 else
-	info "No Everything Search configuration at $config; HDD indexing may not be configured."
+	info "No Everything Search configuration at $config_dir; HDD indexing may not be configured."
 fi
 
 printf '\nStorage inventory\n'
@@ -130,11 +140,11 @@ else
 	db_source="$(findmnt -no SOURCE -T "$db_path")"
 	info "HDD index database directory: $db_path ($db_source mounted at $db_mount)"
 
-	if [[ -e "$db_path/hddindex.db" ]]; then
+	if [[ -e "$db_path/hdd_index.db" ]]; then
 		pass "HDD index database exists"
 
 		if command -v sqlite3 >/dev/null 2>&1; then
-			integrity="$(sqlite3 "$db_path/hddindex.db" 'PRAGMA integrity_check;' 2>/dev/null || true)"
+			integrity="$(sqlite3 "$db_path/hdd_index.db" 'PRAGMA integrity_check;' 2>/dev/null || true)"
 
 			if [[ "$integrity" == "ok" ]]; then
 				pass "SQLite integrity_check is ok"
@@ -145,7 +155,7 @@ else
 			info "Install sqlite to run SQLite integrity checks"
 		fi
 	else
-		warn "HDD index database is absent: $db_path/hddindex.db"
+		warn "HDD index database is absent: $db_path/hdd_index.db"
 	fi
 fi
 

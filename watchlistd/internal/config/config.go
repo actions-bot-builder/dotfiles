@@ -35,8 +35,11 @@ func Load(path string) (*Settings, error) {
 	if path == "" {
 		if syncRoot := omnitray.ExpandPath(strings.TrimSpace(os.Getenv("DOTFILES_SYNC_REPO"))); syncRoot != "" {
 			syncConfig := filepath.Join(syncRoot, "config.yaml")
-			if _, err := os.Stat(syncConfig); err == nil {
-				path = syncConfig
+			if info, err := os.Stat(syncConfig); err == nil && info.Mode().IsRegular() {
+				if file, err := os.Open(syncConfig); err == nil {
+					_ = file.Close()
+					path = syncConfig
+				}
 			}
 		}
 		if path == "" {

@@ -22,6 +22,7 @@ mod music;
 mod openlinkhub;
 mod osd;
 mod plasmoids;
+mod sync_guard;
 mod taskbar;
 mod userscripts;
 
@@ -48,9 +49,8 @@ Commands:
   diskio [command]       SSD write-churn watcher: per-app cgroup IO totals to ~/.cache/disk-churn.json
                          subcommands: daemon, once
   media [command]        browser media hub: Native Messaging bridge, daemon, CLI & pie menu
-  music import-v1 <file> one-time import of the supplied history backup
-  music import-v1 <file> import a legacy Apps Script history into music-db batches
                          subcommands: daemon, bridge, menu, list, cmd, install-host
+  music import-v1 <file> one-time import of a legacy Apps Script history into music-db batches
   media-menu | --media   open/toggle the cursor-anchored media controller popup (pie_menu media)
   chrome-cache [command] check /dev/shm/chrome_cache at the configured interval (subcommands: daemon, once; CHROME_CACHE_MIN_MB defaults to 100 MiB; CHROME_CACHE_INTERVAL_MINUTES defaults to 10)
   openlinkhub [command]  keep only defaultnightsoword active for the Nightsword RGB
@@ -71,7 +71,11 @@ fn main() {
         .first()
         .is_some_and(|arg| arg.starts_with("chrome-extension://"))
     {
-        std::process::exit(media::run_bridge());
+        let code = match sync_guard::require_gate_if_configured("watchers") {
+            Ok(()) => media::run_bridge(),
+            Err(code) => code,
+        };
+        std::process::exit(code);
     }
 
     let code = match args.first().map(String::as_str) {

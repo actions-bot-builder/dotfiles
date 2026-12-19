@@ -387,6 +387,15 @@ func Load(path string) (*AppConfig, error) {
 	if cfg.DotfilesWatcher.RepoPath != "" {
 		cfg.DotfilesWatcher.RepoPath = omnitray.ExpandPath(cfg.DotfilesWatcher.RepoPath)
 	}
+	if envRepo := strings.TrimSpace(os.Getenv("DOTFILES_SYNC_REPO")); envRepo != "" {
+		expandedEnv := omnitray.ExpandPath(envRepo)
+		if cfg.DotfilesWatcher.RepoPath != "" &&
+			filepath.Clean(cfg.DotfilesWatcher.RepoPath) != filepath.Clean(expandedEnv) {
+			slog.Warn("DOTFILES_SYNC_REPO differs from dotfiles_watcher.repo_path; using the environment repository",
+				"env_repo", expandedEnv, "config_repo", cfg.DotfilesWatcher.RepoPath)
+		}
+		cfg.DotfilesWatcher.RepoPath = expandedEnv
+	}
 
 	loadBackup(&cfg.Backup, parsed.Backup)
 	loadUpdates(&cfg.Updates, parsed.Updates)

@@ -33,12 +33,12 @@ These names look similar but serve different purposes:
 | `ctime_walker` | Cargo Criterion benchmark target |
 | `matching` | Cargo Criterion benchmark target |
 | `hdd_index` | Cargo Criterion benchmark target |
-| `hdd_index_path` | JSON configuration property |
-| `hddindex.db` | SQLite index database filename |
+| `hdd_index_path` | Per-host JSON configuration property (`<hostname>_config.json`) |
+| `hdd_index.db` | SQLite index database filename |
 
 Do not rename `hdd_index_path`.
 
-Example configuration:
+Example host configuration (`<hostname>_config.json`):
 
 ```json
 {

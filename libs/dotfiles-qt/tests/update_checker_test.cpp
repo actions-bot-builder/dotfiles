@@ -180,6 +180,9 @@ private slots:
   void releaseManifestValidation();
   void releasePublicationValidation_data();
   void releasePublicationValidation();
+  void releaseNeedsOnlyOneCompleteCpuTarget();
+  void nativeOnlyReleaseManifestIsRecognized();
+  void releaseCheckReusesEtagCachedResponse();
   void releaseTagFormatExpansion();
   void newerLocalReleaseDoesNotLookUpLatestTag();
   void updateNoticeAnchorsToHostOnResize();
@@ -673,6 +676,115 @@ void UpdateCheckerTest::releasePublicationValidation() {
   QCOMPARE(result.outdated, expectedOutdated);
   QVERIFY2(result.notice.contains(expectedNotice), qPrintable(result.notice));
   QCOMPARE(server.receivedRequests.size(), 2);
+}
+
+void UpdateCheckerTest::releaseNeedsOnlyOneCompleteCpuTarget() {
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  server.responseHandler = [](const MockHttpServer::Request &request) {
+    if (request.path.endsWith(
+            QStringLiteral("/contents/release-components.json"))) {
+      return manifestResponse(QStringLiteral("demo-app"),
+                              QStringLiteral("v0.0.2"));
+    }
+    if (request.path.endsWith(
+            QStringLiteral("/releases/tags/demo-app-v0.0.2"))) {
+      // Only intel11 finished uploading; intel13 is not there yet.
+      return CommonQtTest::jsonResponse(
+          QJsonDocument(publishedRelease(
+                            QStringLiteral("demo-app-v0.0.2"),
+                            QJsonArray{
+                                QJsonObject{{QStringLiteral("name"),
+                                             QStringLiteral("demo-app-intel11-demo-app")},
+                                            {QStringLiteral("state"),
+                                             QStringLiteral("uploaded")}},
+                                QJsonObject{{QStringLiteral("name"),
+                                             QStringLiteral("demo-app-intel11-runtime-demo-app-helper.js")},
+                                            {QStringLiteral("state"),
+                                             QStringLiteral("uploaded")}}}))
+              .toJson(QJsonDocument::Compact));
+    }
+    return CommonQtTest::httpResponse(404, "Not Found", "{}");
+  };
+
+  const DotfilesQt::VersionCheckResult result =
+      DotfilesQt::checkRemoteReleaseVersion(QStringLiteral("demo-app"),
+                                            QStringLiteral("v0.0.1"),
+                                            serverRoot(server), 2000);
+  QVERIFY2(result.outdated, qPrintable(result.notice));
+}
+
+void UpdateCheckerTest::nativeOnlyReleaseManifestIsRecognized() {
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  server.responseHandler = [](const MockHttpServer::Request &request) {
+    if (request.path.endsWith(
+            QStringLiteral("/contents/release-components.json"))) {
+      QJsonObject manifest = releaseManifest();
+      manifest.insert(QStringLiteral("cpu_targets"),
+                      QJsonObject{{QStringLiteral("native"), QJsonObject{}}});
+      return manifestContentsResponse(manifest);
+    }
+    if (request.path.endsWith(
+            QStringLiteral("/releases/tags/demo-app-v0.0.2"))) {
+      return CommonQtTest::jsonResponse(
+          QJsonDocument(publishedRelease(
+                            QStringLiteral("demo-app-v0.0.2"),
+                            QJsonArray{
+                                QJsonObject{{QStringLiteral("name"),
+                                             QStringLiteral("demo-app-native-demo-app")},
+                                            {QStringLiteral("state"),
+                                             QStringLiteral("uploaded")}},
+                                QJsonObject{{QStringLiteral("name"),
+                                             QStringLiteral("demo-app-native-runtime-demo-app-helper.js")},
+                                            {QStringLiteral("state"),
+                                             QStringLiteral("uploaded")}}}))
+              .toJson(QJsonDocument::Compact));
+    }
+    return CommonQtTest::httpResponse(404, "Not Found", "{}");
+  };
+
+  const DotfilesQt::VersionCheckResult result =
+      DotfilesQt::checkRemoteReleaseVersion(QStringLiteral("demo-app"),
+                                            QStringLiteral("v0.0.1"),
+                                            serverRoot(server), 2000);
+  QVERIFY2(result.outdated, qPrintable(result.notice));
+}
+
+void UpdateCheckerTest::releaseCheckReusesEtagCachedResponse() {
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  int manifestRequests = 0;
+  server.responseHandler = [&manifestRequests](
+                               const MockHttpServer::Request &request) {
+    if (request.path.endsWith(
+            QStringLiteral("/contents/release-components.json"))) {
+      ++manifestRequests;
+      if (manifestRequests > 1) {
+        return CommonQtTest::httpResponse(304, "Not Modified", "");
+      }
+      return CommonQtTest::jsonResponse(
+          manifestContentsBody(releaseManifest()),
+          "ETag: \"manifest-v1\"\r\n");
+    }
+    if (request.path.endsWith(
+            QStringLiteral("/releases/tags/demo-app-v0.0.2"))) {
+      return releaseResponse(QStringLiteral("demo-app-v0.0.2"));
+    }
+    return CommonQtTest::httpResponse(404, "Not Found", "{}");
+  };
+
+  const DotfilesQt::VersionCheckResult first =
+      DotfilesQt::checkRemoteReleaseVersion(QStringLiteral("demo-app"),
+                                            QStringLiteral("v0.0.1"),
+                                            serverRoot(server), 2000);
+  QVERIFY2(first.outdated, qPrintable(first.notice));
+  const DotfilesQt::VersionCheckResult second =
+      DotfilesQt::checkRemoteReleaseVersion(QStringLiteral("demo-app"),
+                                            QStringLiteral("v0.0.1"),
+                                            serverRoot(server), 2000);
+  QVERIFY2(second.outdated, qPrintable(second.notice));
+  QCOMPARE(manifestRequests, 2);
 }
 
 void UpdateCheckerTest::releaseTagFormatExpansion() {

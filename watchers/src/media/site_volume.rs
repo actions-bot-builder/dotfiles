@@ -68,6 +68,7 @@ pub fn set(hostname: &str, volume: Option<u8>) -> Result<Option<u8>, String> {
 
     let hostname = normalize_hostname(hostname)?;
     let path = settings_path()?;
+    let _lock = crate::sync_guard::lock_sync_repo_for_path(&path)?;
     let mut settings = read_settings(&path)?;
     if settings.get(&hostname).copied() == volume {
         return Ok(volume);

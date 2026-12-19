@@ -1032,7 +1032,7 @@ void MainWindow::setupPlaylistModelSync() {
                 QStringLiteral("\"%1\" was written by a newer musicplayer build "
                                "(playlist data revision %2; this build writes %3), so it was "
                                "not modified.\n\nUpdate the dotfiles checkout and run "
-                               "`make install-native` to rebuild musicplayer, then try again.")
+                               "`make build APP=musicplayer` to rebuild musicplayer, then try again.")
                     .arg(playlistName)
                     .arg(declaredRevision)
                     .arg(XspfHandler::kDataRevision));

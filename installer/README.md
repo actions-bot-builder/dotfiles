@@ -68,9 +68,9 @@ private and sync roots. Those units run `dotfiles-sync-gate --app <id>` as an
 run `make install-symlinks` so `~/.local/bin/dotfiles-sync-gate` is installed.
 The packaged installer also ships `/usr/bin/dotfiles-sync-gate` as a fallback
 for system-provided units. The installer reloads the user manager and restarts a
-service only when it is already active, using background processes so the UI
-stays responsive. An isolated `--data-home` run does not write or restart the
-real user services. Empty path values are omitted from drop-ins so earlier
+service when it is active or failed (clearing a failed state first), using
+background processes with a timeout so the UI stays responsive. An isolated
+`--data-home` run does not write or restart the real user services. Empty path values are omitted from drop-ins so earlier
 systemd settings remain available. Plasma widget links stay under the
 isolated data home, Plasma Shell is not restarted, and the system installer is
 not self-updated. `ZETTELKASTEN_DIR` is passed to the Zettelkasten desktop
@@ -174,8 +174,9 @@ and that the selected SDK tag matches its recipe before building. Installed SDK
 packages are checked again after installation, including the required QML
 runtime files, before the installer build proceeds. Network metadata and
 download steps have bounded timeouts; long builds emit periodic `STATUS:`
-heartbeats, and terminal cancellation stops a build cleanly while allowing an
-active pacman transaction to finish rather than interrupting it mid-write. It
+heartbeats, and terminal cancellation or the GUI **Cancel update** button stops a build
+cleanly while allowing an active pacman transaction to finish rather than
+interrupting it mid-write. It
 cannot bootstrap `pacman` or `pkexec`; if authorization is denied or a package
 operation fails, the current installer stays open and reports the failure.
 A failed SDK installation leaves the existing installer and widgets untouched.
