@@ -14,7 +14,7 @@ source_dir="$apps_root/libs/common-qt-qml/CommonUi"
 destination_dir="$here/contents/ui/theme"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 installed_dir="$data_home/plasma/plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/theme"
-files=(Tokens.qml Theme.qml Button.qml CheckBox.qml ComboBox.qml ScrollBar.qml
+files=(Tokens.qml Theme.qml ThemeAliases.js Button.qml CheckBox.qml ComboBox.qml ScrollBar.qml
        TextArea.qml TextField.qml ToolTip.qml EditorUnderline.qml)
 
 check=0
@@ -50,10 +50,10 @@ for file in "${files[@]}"; do
 done
 
 if (( check )); then
-    if grep -rnE 'import "|common-ui' "$destination_dir" --include='*.qml' \
+    if grep -rnE 'import "(\.\./|/|[[:alpha:]][[:alnum:]+.-]*:)|common-ui' "$destination_dir" --include='*.qml' \
         | grep -vE ':[[:space:]]*import Qt' >/dev/null; then
         echo "the package-local theme must not import files outside its directory:" >&2
-        grep -rnE 'import "|common-ui' "$destination_dir" --include='*.qml' \
+        grep -rnE 'import "(\.\./|/|[[:alpha:]][[:alnum:]+.-]*:)|common-ui' "$destination_dir" --include='*.qml' \
             | grep -vE ':[[:space:]]*import Qt' >&2
         status=1
     fi

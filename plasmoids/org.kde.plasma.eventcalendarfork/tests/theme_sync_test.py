@@ -11,6 +11,7 @@ SYNC_SCRIPT = PACKAGE_ROOT / "sync-theme.sh"
 THEME_FILES = (
     "Tokens.qml",
     "Theme.qml",
+    "ThemeAliases.js",
     "Button.qml",
     "CheckBox.qml",
     "ComboBox.qml",
