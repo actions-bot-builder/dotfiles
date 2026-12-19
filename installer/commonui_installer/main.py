@@ -1362,8 +1362,8 @@ class InstallerWindow(QMainWindow):
         self.installer_update_in_progress = True
         self.centralWidget().setEnabled(False)
         self._set_installer_update_status(
-            "A newer installer revision is available. Building the update; "
-            "you may be asked to authorize installation."
+            "Updating the installer: building the latest version. "
+            "You may be asked to authorize installation."
         )
         self._log("INFO", f"Starting installer self-update to {revision}")
         process = QProcess(self)

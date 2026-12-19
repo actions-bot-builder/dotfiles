@@ -238,8 +238,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     window._start_installer_update("b" * 40)  # noqa: SLF001
 
                 progress = (
-                    "A newer installer revision is available. Building the update; "
-                    "you may be asked to authorize installation."
+                    "Updating the installer: building the latest version. "
+                    "You may be asked to authorize installation."
                 )
                 self.assertFalse(window.centralWidget().isEnabled())
                 self.assertFalse(window.installer_update_status_label.isHidden())
@@ -256,6 +256,15 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertIsNotNone(process)
                 window._finish_installer_update(  # noqa: SLF001
                     process,
+                    "Installer update failed or was cancelled. The current installer remains open.",
+                )
+                self.assertTrue(window.centralWidget().isEnabled())
+                self.assertEqual(
+                    window.installer_update_status_label.text(),
+                    "Installer update failed or was cancelled. The current installer remains open.",
+                )
+                self.assertEqual(
+                    window.statusBar().currentMessage(),
                     "Installer update failed or was cancelled. The current installer remains open.",
                 )
             finally:
