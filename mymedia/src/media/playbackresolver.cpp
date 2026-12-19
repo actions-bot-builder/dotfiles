@@ -5,6 +5,7 @@
 #include <common-qt/media_filename_parser.h>
 
 #include <common-qt/prelude.h>
+#include <common-qt/text_utils.h>
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QUrl>
