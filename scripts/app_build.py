@@ -538,13 +538,6 @@ def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str,
         "runtime_assets",
         "plasmoid_bundle",
         "env_requirements",
-        "license",
-        "license_files",
-        "rust_license_manifests",
-        "go_license_packages",
-        "go_license_tags",
-        "go_license_cgo",
-        "node_license_package_dir",
         "test_target",
         "experimental",
     )
@@ -630,6 +623,47 @@ def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str,
             for identifier in build_components
         },
     }
+
+
+def selected_build_components(
+    plan: dict[str, Any], manifest: dict[str, Any], components_json: str | None = None
+) -> list[str]:
+    """Return the dependency-ordered build set, honoring workflow recovery lists."""
+    if components_json is None:
+        return list(plan["build_components"])
+    try:
+        requested = json.loads(components_json)
+    except json.JSONDecodeError as error:
+        raise ValueError("selected build components must be a JSON array") from error
+    if not isinstance(requested, list) or not all(
+        isinstance(identifier, str) and identifier for identifier in requested
+    ):
+        raise ValueError("selected build components must be a JSON array of component IDs")
+    if len(set(requested)) != len(requested):
+        raise ValueError("selected build components must not contain duplicates")
+
+    components = _index(manifest)
+    for identifier in requested:
+        component = components.get(identifier)
+        if component is None or not component.get("release"):
+            raise ValueError(f"selected build component is not a release target: {identifier}")
+
+    selected = set(requested)
+    ordered: list[str] = []
+    visited: set[str] = set()
+
+    def add_dependencies_first(identifier: str) -> None:
+        if identifier in visited:
+            return
+        visited.add(identifier)
+        for dependency in components[identifier]["depends_on"]:
+            if dependency in selected:
+                add_dependencies_first(dependency)
+        ordered.append(identifier)
+
+    for identifier in requested:
+        add_dependencies_first(identifier)
+    return ordered
 
 
 def reverse_dependents(components: dict[str, dict[str, Any]], roots: set[str]) -> set[str]:
@@ -834,14 +868,13 @@ def _cpu_environment(
         env["CFLAGS"] = " ".join(filter(None, [env.get("CFLAGS", ""), flag]))
         env["CXXFLAGS"] = " ".join(filter(None, [env.get("CXXFLAGS", ""), flag]))
     if "rust" in languages:
-        if not for_tests:
-            arch = target["rust"]
-            flag = f"-C target-cpu={arch}"
-            env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS", ""), flag]))
+        arch = "x86-64" if for_tests else target["rust"]
+        flag = f"-C target-cpu={arch}"
+        env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS", ""), flag]))
         # RUSTFLAGS otherwise applies to host build scripts and proc macros,
         # too. Those binaries execute on the generic CI runner, so compiling
-        # them for a release CPU can make Cargo itself crash with SIGILL.
-        # Selecting the host triple keeps the optimization on target crates.
+        # them for a release CPU can make Cargo itself crash with SIGILL. The
+        # generic test CPU also keeps app tests portable across CI hosts.
         env["CARGO_BUILD_TARGET"] = CARGO_TARGET_TRIPLE
     if "go" in languages:
         env["GOAMD64"] = "v1" if for_tests else target["goamd64"]
@@ -988,6 +1021,16 @@ def stage_plasmoid_bundle(
             if "tests" in relative_inside_root.parts or "__pycache__" in relative_inside_root.parts:
                 continue
             if path.is_symlink():
+                common_ui = apps_root / "libs" / "common-qt-qml" / "CommonUi"
+                if (
+                    path.name == "common-ui"
+                    and path.parent.name == "plasmoids"
+                    and path.resolve(strict=False) == common_ui.resolve(strict=False)
+                ):
+                    # Checkouts may provide this convenience link; archives
+                    # carry the module once at its canonical path, and the
+                    # installer recreates the managed relative link.
+                    continue
                 raise ValueError(f"plasmoid bundle contains a symlink: {path}")
             if not path.is_file():
                 continue
@@ -1570,6 +1613,10 @@ def main(argv: list[str] | None = None) -> int:
     selected_parser.add_argument("--base", required=True)
     selected_parser.add_argument("--head", default="WORKTREE")
     selected_parser.add_argument("--cpu", required=True)
+    selected_parser.add_argument(
+        "--components-json",
+        help="optional dependency-ordered component list from a release workflow plan",
+    )
 
     test_parser = subparsers.add_parser("test", help="run one component's tests")
     test_parser.add_argument("--app", required=True)
@@ -1620,7 +1667,9 @@ def main(argv: list[str] | None = None) -> int:
             return run_component(args.app, args.cpu, manifest, app_args, args.cwd)
         if args.command == "build-selected":
             result = release_plan(_load_revision_manifest(args.base), _load_revision_manifest(args.head))
-            for identifier in result["build_components"]:
+            for identifier in selected_build_components(
+                result, manifest, args.components_json
+            ):
                 build_component(identifier, args.cpu, manifest, include_dependency_notices=True)
             return 0
         if args.command == "test":

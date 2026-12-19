@@ -53,6 +53,15 @@ SERVICE_COMPONENTS = {
 }
 
 
+def _fsync_dir(path: Path) -> None:
+    """Persist directory-entry changes made by atomic installs."""
+    directory_fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def load_manifest(path: Path) -> dict[str, Any]:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     APP_BUILD.validate_manifest(manifest)
@@ -448,7 +457,7 @@ def _install_runtime_tree(
         if allow_managed_common_ui_link:
             relative_names = [relative for relative, _contents in entries]
             module_relative = Path("libs/common-qt-qml/CommonUi")
-            if module_relative not in relative_names:
+            if module_relative / "qmldir" not in relative_names:
                 raise ValueError("plasmoid bundle is missing the CommonUi QML module")
             plasmoids_roots = {
                 Path(*relative.parts[: index + 1])
@@ -474,14 +483,24 @@ def _install_runtime_tree(
                 os.replace(staging, destination)
                 _fsync_dir(destination.parent)
             except BaseException:
-                os.replace(backup, destination)
-                _fsync_dir(destination.parent)
+                # If fsync failed after the new tree was renamed into place,
+                # vacate the non-empty destination before restoring backup.
+                if os.path.lexists(destination):
+                    os.replace(destination, staging)
+                if os.path.lexists(backup):
+                    os.replace(backup, destination)
+                    _fsync_dir(destination.parent)
                 raise
             shutil.rmtree(backup_container, ignore_errors=True)
             backup_container = None
         else:
             os.replace(staging, destination)
-            _fsync_dir(destination.parent)
+            try:
+                _fsync_dir(destination.parent)
+            except BaseException:
+                if os.path.lexists(destination):
+                    os.replace(destination, staging)
+                raise
         return True
     finally:
         if staging.exists():
@@ -489,7 +508,8 @@ def _install_runtime_tree(
         if backup_container is not None:
             if backup is not None and os.path.lexists(backup) and not os.path.lexists(destination):
                 os.replace(backup, destination)
-            shutil.rmtree(backup_container, ignore_errors=True)
+            if backup is None or not os.path.lexists(backup):
+                shutil.rmtree(backup_container, ignore_errors=True)
 
 
 def install_state_path(data_home: Path) -> Path:

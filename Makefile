@@ -105,7 +105,7 @@ release-plan:
 
 release-build:
 	@test -n "$(BASE)" || { echo 'Set BASE=<git-ref>' >&2; exit 2; }
-	@$(PYTHON) $(APP_TOOL) build-selected --base "$(BASE)" --head "$(HEAD)" --cpu "$(CPU)"
+	@$(PYTHON) $(APP_TOOL) build-selected --base "$(BASE)" --head "$(HEAD)" --cpu "$(CPU)" $(if $(COMPONENTS_JSON),--components-json '$(COMPONENTS_JSON)')
 
 release-test:
 	@test -n "$(BASE)" || { echo 'Set BASE=<git-ref>' >&2; exit 2; }

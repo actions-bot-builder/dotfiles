@@ -328,6 +328,30 @@ def test_no_version_change_selects_no_release_builds():
     assert app_build.release_plan(state, state)["build_components"] == []
 
 
+def test_selected_build_components_rebuild_recovered_releases_in_dependency_order():
+    state = manifest(
+        component("shared", release=True),
+        component("app-a", release=True, depends_on=("shared",)),
+        component("app-b", release=True, depends_on=("app-a",)),
+    )
+
+    selected = app_build.selected_build_components(
+        {"build_components": []}, state, '["app-b", "shared", "app-a"]'
+    )
+
+    assert selected == ["shared", "app-a", "app-b"]
+
+
+def test_selected_build_components_reject_invalid_workflow_lists():
+    state = manifest(component("app-a", release=True))
+    plan = {"build_components": ["app-a"]}
+
+    with pytest.raises(ValueError, match="JSON array"):
+        app_build.selected_build_components(plan, state, "not-json")
+    with pytest.raises(ValueError, match="not a release target"):
+        app_build.selected_build_components(plan, state, '["missing"]')
+
+
 def test_release_plan_accepts_historical_manifests_without_new_notice_metadata():
     base = manifest(component("watchlistd", release=True, install="binary"))
     base["components"][0]["language"] = "go"
@@ -1008,7 +1032,7 @@ def test_test_cpu_environment_uses_portable_compiler_defaults(monkeypatch):
 
     assert "-march=" not in cpp_env.get("CFLAGS", "")
     assert "-march=" not in cpp_env.get("CXXFLAGS", "")
-    assert "-C target-cpu=" not in rust_env.get("RUSTFLAGS", "")
+    assert "-C target-cpu=x86-64" in rust_env.get("RUSTFLAGS", "")
     assert rust_env["CARGO_BUILD_TARGET"] == "x86_64-unknown-linux-gnu"
     assert go_env["GOAMD64"] == "v1"
 

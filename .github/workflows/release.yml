@@ -507,6 +507,7 @@ jobs:
         env:
           BASE: ${{ needs.plan.outputs.base }}
           CPU: ${{ matrix.cpu }}
+          COMPONENTS_JSON: ${{ needs.plan.outputs.components }}
           CI: "true"
           RAM_BUILD: "0"
           # Leave BUILD_JOBS/CMAKE_BUILD_PARALLEL_LEVEL to scripts/build-memory-budget.sh
@@ -527,7 +528,7 @@ jobs:
           SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
           SCCACHE_CACHE_SIZE: "512M"
           APP_ARTIFACTS_ROOT: ${{ runner.temp }}/dotfiles-app-artifacts
-        run: make release-build BASE="$BASE" CPU="$CPU"
+        run: make release-build BASE="$BASE" CPU="$CPU" COMPONENTS_JSON="$COMPONENTS_JSON"
       - name: Show ccache statistics
         if: always()
         env:

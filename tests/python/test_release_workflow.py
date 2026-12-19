@@ -378,9 +378,19 @@ def test_release_jobs_recover_missing_versions_and_use_manifest_cpu_targets():
     job = workflow["jobs"]["publish"]
     assert job["steps"][1]["with"]["pattern"] == "app-binaries-*"
     publish = publish_script()
-    assert 'CPU_TARGETS: ${{ needs.plan.outputs.cpus }}' in json.dumps(job["steps"])
+    publish_step = next(
+        step for step in job["steps"] if step.get("name") == "Publish the component release"
+    )
+    assert publish_step["env"]["CPU_TARGETS"] == "${{ needs.plan.outputs.cpus }}"
     assert "for cpu in intel13 intel11 amd5700u" not in publish
     assert "ensure_commonui_sdk_tag" in job["needs"]
+
+    build = workflow["jobs"]["build"]
+    build_step = next(
+        step for step in build["steps"] if step.get("name", "").startswith("Build selected apps")
+    )
+    assert build_step["env"]["COMPONENTS_JSON"] == "${{ needs.plan.outputs.components }}"
+    assert 'COMPONENTS_JSON="$COMPONENTS_JSON"' in build_step["run"]
 
     sdk = workflow["jobs"]["ensure_commonui_sdk_tag"]
     assert "github.event_name == 'push'" in sdk["if"]
@@ -681,9 +691,10 @@ def test_published_release_reruns_verify_the_complete_asset_inventory():
 
     assert "verify_release_assets()" in publisher
     assert publisher.count("verify_release_assets") == 3
-    assert publisher.index('if [[ "$draft" == false ]]; then') < publisher.index(
-        '[[ "$(git rev-parse \'FETCH_HEAD^{commit}\')" == "$GITHUB_SHA" ]]'
-    )
+    tag_fetch = publisher.index('git fetch --no-tags origin "refs/tags/$tag"')
+    tag_commit = publisher.index("tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')")
+    tag_check = publisher.index('if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then')
+    assert tag_fetch < tag_commit < tag_check
     assert "assert_current_main" in publisher
     assert publisher.index('if [[ "$draft" == false ]]; then') < publisher.index(
         "assert_current_main"
@@ -826,7 +837,9 @@ def test_release_api_creates_new_tag_at_the_built_commit():
     assert 'gh release create "$tag" --draft --target "$GITHUB_SHA"' in publish_script
     assert 'git push origin "$GITHUB_SHA:refs/tags/$tag"' not in publish_script
     assert 'echo "$tag has a release but no matching git tag"' in publish_script
-    assert '[[ "$(git rev-parse \'FETCH_HEAD^{commit}\')" == "$GITHUB_SHA" ]]' in publish_script
+    assert 'git fetch --no-tags origin "refs/tags/$tag"' in publish_script
+    assert "tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')" in publish_script
+    assert 'if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then' in publish_script
 
 
 def test_release_dependency_caches_do_not_hash_the_workspace_during_cleanup():
@@ -1005,6 +1018,8 @@ def test_ci_installs_a_pinned_cargo_about_only_for_rust_release_components():
     )
 
     assert "cargo-about --version 0.9.3 --locked --features cli" in license_step["run"]
-    assert "style-debugger-rust-slint" in license_step["if"]
+    assert license_step["if"] == "needs.plan.outputs.build_uses_rust == 'true'"
+    plan = next(step for step in workflow["jobs"]["plan"]["steps"] if step.get("id") == "plan")
+    assert 'print("build_uses_rust=" + ("true" if "rust" in build_languages else "false"))' in plan["run"]
     test_names = {step.get("name") for step in workflow["jobs"]["test"]["steps"]}
     assert "Install cargo-about for Rust dependency notices" not in test_names

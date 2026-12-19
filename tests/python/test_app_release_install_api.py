@@ -899,6 +899,33 @@ def test_install_runtime_tree_restores_existing_tree_when_replace_fails(tmp_path
     ]
 
 
+def test_install_runtime_tree_restores_previous_tree_when_directory_fsync_fails(
+    tmp_path, monkeypatch
+):
+    destination = tmp_path / "bundle"
+    destination.mkdir()
+    (destination / "old.txt").write_bytes(b"old")
+    real_fsync = app_release._fsync_dir
+    failed = False
+
+    def fail_first_fsync(path):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise OSError("simulated directory fsync failure")
+        real_fsync(path)
+
+    monkeypatch.setattr(app_release, "_fsync_dir", fail_first_fsync)
+    with pytest.raises(OSError, match="simulated directory fsync failure"):
+        app_release.install_runtime_tree([(Path("new.txt"), b"new")], destination)
+
+    assert (destination / "old.txt").read_bytes() == b"old"
+    assert not (destination / "new.txt").exists()
+    assert not [
+        path.name for path in destination.parent.iterdir() if path.name.startswith(".bundle-")
+    ]
+
+
 @pytest.mark.parametrize(
     ("state_case", "message"),
     [

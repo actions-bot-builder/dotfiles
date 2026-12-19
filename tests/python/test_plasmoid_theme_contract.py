@@ -85,8 +85,11 @@ def test_plasmoid_entry_points_follow_the_shared_theme() -> None:
         encoding="utf-8"
     )
     assert re.search(
-        r"property\s+color\s+window\s*:\s*Tokens\.colorSurfaceWindow", shared_theme
+        r'property\s+color\s+window\s*:\s*configuredColor\('
+        r'"window",\s*Tokens\.colorSurfaceWindow\)',
+        shared_theme,
     )
+    assert "ThemeBridge.NativeTheme.colors" in shared_theme
 
     entries = sorted(PLASMOIDS_ROOT.glob("*/contents/ui/main.qml"))
     assert entries

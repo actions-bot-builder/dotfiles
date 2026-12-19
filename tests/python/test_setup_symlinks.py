@@ -520,7 +520,10 @@ def test_stale_checkout_links_are_removed_but_user_links_survive(tmp_path: Path)
     assert {stale, nested} <= removed
 
 
-def test_musicplayer_plasmoid_ids_are_migrated_with_a_backup(tmp_path: Path) -> None:
+def test_musicplayer_plasmoid_ids_are_migrated_with_a_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(setup, "_plasmashell_is_running", lambda: False)
     apps = create_checkout(tmp_path)
     data = tmp_path / "data"
     config = tmp_path / "config"
