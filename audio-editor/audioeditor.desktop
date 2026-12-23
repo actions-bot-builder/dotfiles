@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Audio Editor
+Comment=Non-destructive Qt6 audio editor with clip crossjoins, Rubber Band stretch, fades and multi-format export
+Exec=audioeditor %U
+Icon=audioeditor
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;AudioVideoEditing;Qt;
+MimeType=application/x-audioeditor-project;audio/mpeg;audio/x-mpeg;audio/mp4;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-wav;audio/wav;audio/aac;audio/x-aiff;
+StartupNotify=true
+StartupWMClass=audioeditor

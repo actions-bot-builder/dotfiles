@@ -1,0 +1,13 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "choice": {
+      "$type": "dimension",
+      "checkbox-size": { "$value": "{primitive.spacing.16}" },
+      "checkbox-radius": { "$value": "{semantic.geometry.radius-xs}" },
+      "checkbox-label-spacing": { "$value": "{primitive.spacing.6}" },
+      "radio-size": { "$value": { "value": 18, "unit": "px" } },
+      "radio-label-spacing": { "$value": "{primitive.spacing.8}" }
+    }
+  }
+}

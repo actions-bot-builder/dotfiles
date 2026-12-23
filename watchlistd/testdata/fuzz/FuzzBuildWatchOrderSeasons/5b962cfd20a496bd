@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"items\":[{\"title_english\":\"OwArimonogAtAri\",\"formAt\":\"TV\",\"stArt_dAte\":\"00\",\"seCtion\":\"main\"},{\"title_english\":\"OwArimonogAtAri\",\"formAt\":\"TV\",\"stArt_dAte\":\"01\",\"seCtion\":\"main\"}]}")

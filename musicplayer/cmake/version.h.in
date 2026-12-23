@@ -1,0 +1,3 @@
+#pragma once
+
+#define MUSICPLAYER_VERSION "@PROJECT_VERSION@"

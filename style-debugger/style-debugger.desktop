@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Style Debugger
+GenericName=Qt Style and Theme Debugger
+Comment=Inspect and edit shared Qt application styles
+Exec=style-debugger
+Icon=style-debugger
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=style-debugger

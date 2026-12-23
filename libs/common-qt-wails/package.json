@@ -1,0 +1,45 @@
+{
+  "name": "commonui-svelte",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "CommonUI for Wails v3: Svelte 5 components painted from the repository's DTCG design tokens.",
+  "svelte": "./src/lib/index.ts",
+  "exports": {
+    ".": {
+      "svelte": "./src/lib/index.ts",
+      "default": "./src/lib/index.ts"
+    },
+    "./tokens.css": "./src/lib/tokens/tokens.css",
+    "./styles/reset.css": "./src/lib/styles/reset.css",
+    "./styles/base.css": "./src/lib/styles/base.css",
+    "./styles/utilities.css": "./src/lib/styles/utilities.css",
+    "./styles/accessibility.css": "./src/lib/styles/accessibility.css"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@tanstack/svelte-table": "^9.3.2",
+    "@tanstack/svelte-virtual": "^3.13.59",
+    "@lucide/svelte": "^1.89.0",
+    "bits-ui": "^2.24.0",
+    "paneforge": "^1.0.2"
+  },
+  "peerDependencies": {
+    "svelte": "^5.0.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/svelte": "^5.4.2",
+    "jsdom": "^31.0.1",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.4.8",
+    "typescript": "^5.2.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

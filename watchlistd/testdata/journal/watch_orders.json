@@ -1,0 +1,91 @@
+{
+  "orders": {
+    "test:series-b": {
+      "anilist_id": "101",
+      "items": [
+        {
+          "anchor_id": "0",
+          "episodes": 12,
+          "format": "TV",
+          "id": "101",
+          "new": false,
+          "section": "main",
+          "start_date": "2020-01-01",
+          "status": "FINISHED",
+          "title_english": "Example Series",
+          "title_romaji": "Example Series"
+        },
+        {
+          "anchor_id": "0",
+          "episodes": 1,
+          "format": "OVA",
+          "id": "102",
+          "new": false,
+          "section": "alternative",
+          "start_date": "2021-01-01",
+          "status": "FINISHED",
+          "title_english": "Example Special",
+          "title_romaji": "Example Special"
+        },
+        {
+          "anchor_id": "0",
+          "episodes": 0,
+          "format": "MANGA",
+          "id": "103",
+          "new": false,
+          "section": "reading",
+          "start_date": "2019-01-01",
+          "status": "FINISHED",
+          "title_english": "Example Source",
+          "title_romaji": "Example Source"
+        }
+      ],
+      "last_checked_at": "2026-01-01T10:00:00Z",
+      "title": "Example Series",
+      "watchlist_id": "test:series-b"
+    },
+    "test:franchise": {
+      "anilist_id": "202",
+      "items": [
+        {
+          "anchor_id": "0",
+          "episodes": 12,
+          "format": "TV",
+          "id": "201",
+          "new": false,
+          "section": "main",
+          "start_date": "2020-01-01",
+          "status": "FINISHED",
+          "title_english": "Example Franchise",
+          "title_romaji": "Example Franchise"
+        },
+        {
+          "anchor_id": "201",
+          "episodes": 1,
+          "format": "SPECIAL",
+          "id": "202",
+          "new": false,
+          "section": "side",
+          "start_date": "2021-01-01",
+          "status": "FINISHED",
+          "title_english": "Example Side Story",
+          "title_romaji": "Example Side Story"
+        },
+        {
+          "anchor_id": "201",
+          "episodes": 1,
+          "format": "OVA",
+          "id": "203",
+          "new": true,
+          "section": "side",
+          "start_date": "2022-01-01",
+          "status": "FINISHED",
+          "title_english": "Example OVA",
+          "title_romaji": "Example OVA"
+        }
+      ],
+      "title": "Example Franchise",
+      "watchlist_id": "test:franchise"
+    }
+  }
+}

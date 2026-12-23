@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Style Debugger (Rust-QML)
+GenericName=Qt Style and Theme Debugger
+Comment=Inspect and edit shared Qt application styles
+Exec=style-debugger-rust
+Icon=style-debugger-rust
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=style-debugger-rust

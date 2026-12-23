@@ -1,0 +1,324 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.plasma.components as PlasmaComponents3
+
+import "LocaleFuncs.js" as LocaleFuncs
+import "Shared.js" as Shared
+import CommonUi 1.0 as UI
+
+LinkRect {
+	id: agendaEventItem
+	readonly property int eventItemIndex: index
+	Layout.fillWidth: true
+	implicitHeight: contents.implicitHeight
+	activeFocusOnTab: enabled
+	Accessible.role: Accessible.Button
+	Accessible.name: model.summary || i18n("Calendar event")
+	Accessible.description: accessibleDescription()
+	Accessible.focusable: activeFocusOnTab
+	Accessible.focused: activeFocus
+	Accessible.onPressAction: activateEvent()
+	Keys.onReturnPressed: function(event) {
+		activateEvent()
+		event.accepted = true
+	}
+	Keys.onEnterPressed: function(event) {
+		activateEvent()
+		event.accepted = true
+	}
+	Keys.onSpacePressed: function(event) {
+		activateEvent()
+		event.accepted = true
+	}
+
+	property bool eventItemInProgress: false
+	function checkIfInProgress() {
+		if (model.startDateTime && timeModel.currentTime && model.endDateTime) {
+			eventItemInProgress = model.startDateTime <= timeModel.currentTime && timeModel.currentTime <= model.endDateTime
+		} else {
+			eventItemInProgress = false
+		}
+		// console.log('checkIfInProgress()', model.start, timeModel.currentTime, model.end)
+	}
+	Connections {
+		target: timeModel
+		function onLoaded() {
+			agendaEventItem.checkIfInProgress()
+		}
+		function onMinuteChanged() {
+			agendaEventItem.checkIfInProgress()
+		}
+	}
+	Component.onCompleted: {
+		agendaEventItem.checkIfInProgress()
+
+		//--- Debugging
+		// editEventForm.active = eventItemInProgress && !model.startDateTime
+	}
+
+	property alias isEditing: editEventForm.active
+	enabled: !isEditing
+	function activateEvent() {
+		if (!enabled) {
+			return
+		}
+		Shared.openExternalUrl(model.htmlLink)
+	}
+	function accessibleDescription() {
+		var parts = []
+		if (eventTimestamp) {
+			parts.push(eventTimestamp)
+		}
+		if (model.location) {
+			parts.push(model.location)
+		}
+		if (eventItemInProgress) {
+			parts.push(i18n("In progress"))
+		}
+		parts.push(i18n("Press to open the event in the browser"))
+		return parts.join(". ")
+	}
+
+	readonly property string eventTimestamp: LocaleFuncs.formatEventDuration(model, {
+		relativeDate: agendaItemDate,
+		clock24h: appletConfig.clock24h,
+	})
+	readonly property bool isAllDay: !!model.start && !!model.start.date && !model.start.dateTime
+	readonly property bool isCondensed: plasmoid.configuration.agendaCondensedAllDayEvent && isAllDay
+
+
+	//---
+
+
+	QQC2.ToolTip {
+		id: eventToolTip
+		x: 0
+		y: agendaEventItem.height + Kirigami.Units.smallSpacing
+		width: agendaEventItem.width
+		delay: 1000
+
+		contentItem: Loader {
+			active: eventToolTip.visible
+			sourceComponent: GridLayout {
+				columns: 2
+
+				EventPropertyIcon {
+					visible: toolTipDescriptionLabel.showProperty
+					source: "x-shape-text"
+					Layout.fillHeight: false
+					Layout.alignment: Qt.AlignTop
+				}
+				Text {
+					id: toolTipDescriptionLabel
+					readonly property bool showProperty: eventDescription.showInTooltip && text
+					visible: showProperty
+					text: Shared.renderText(model.description, true)
+					color: eventToolTip.palette.text
+					font: eventToolTip.font
+					wrapMode: Text.Wrap
+					Layout.fillWidth: true
+				}
+
+				EventPropertyIcon {
+					source: "view-calendar-day"
+				}
+				Text {
+					text: {
+						var event = events.get(eventItemIndex)
+						var calendar = eventModel.getCalendar(event.calendarId)
+						return calendar.summary
+					}
+					color: eventToolTip.palette.text
+					font: eventToolTip.font
+					wrapMode: Text.Wrap
+					Layout.fillWidth: true
+				}
+			}
+		}
+	}
+
+
+	//---
+	RowLayout {
+		id: contents
+		anchors.left: parent.left
+		anchors.right: parent.right
+		spacing: 4 * Screen.devicePixelRatio
+
+		Rectangle {
+			implicitWidth: appletConfig.eventIndicatorWidth
+			Layout.fillHeight: true
+			color: model.backgroundColor || UI.Theme.text
+		}
+
+		ColumnLayout {
+			id: eventColumn
+			Layout.fillWidth: true
+			spacing: 0
+
+			PlasmaComponents3.Label {
+				id: eventSummary
+				text: {
+					if (isCondensed && model.location) {
+						return model.summary + " | " + model.location
+					} else {
+						return model.summary
+					}
+				}
+				color: eventItemInProgress ? inProgressColor : UI.Theme.text
+				font.pointSize: -1
+				font.pixelSize: appletConfig.agendaFontSize
+				font.weight: eventItemInProgress ? inProgressFontWeight : Font.Normal
+				visible: !editEventForm.visible
+				Layout.fillWidth: true
+
+				// The Following doesn't seem to be applicable anymore (left comment just in case).
+				// Wrapping causes reflow, which causes scroll to selection to miss the selected date
+				// since it reflows after updateUI/scrollToDate is done.
+				wrapMode: Text.Wrap
+			}
+
+			PlasmaComponents3.Label {
+				id: eventDateTime
+				text: {
+					if (model.location) {
+						return eventTimestamp + " | " + model.location
+					} else {
+						return eventTimestamp
+					}
+				}
+				color: eventItemInProgress ? inProgressColor : UI.Theme.text
+				opacity: eventItemInProgress ? 1 : 0.75
+				font.pointSize: -1
+				font.pixelSize: appletConfig.agendaFontSize
+				font.weight: eventItemInProgress ? inProgressFontWeight : Font.Normal
+				visible: !editEventForm.visible && !isCondensed
+			}
+
+			Item {
+				id: eventDescriptionSpacing
+				visible: eventDescription.visible
+				implicitHeight: 4 * Screen.devicePixelRatio
+			}
+
+			PlasmaComponents3.Label {
+				id: eventDescription
+				readonly property bool showProperty: plasmoid.configuration.agendaShowEventDescription && text
+				visible: showProperty && !editEventForm.visible
+				text: Shared.renderText(model.description, true)
+				color: UI.Theme.text
+				opacity: 0.75
+				font.pointSize: -1
+				font.pixelSize: appletConfig.agendaFontSize
+				Layout.fillWidth: true
+				wrapMode: Text.Wrap // See warning at eventSummary.wrapMode
+
+				readonly property bool showInTooltip: !showProperty || truncated
+				maximumLineCount: plasmoid.configuration.agendaMaxDescriptionLines
+				elide: Text.ElideRight
+
+				linkColor: UI.Theme.accent
+				onLinkActivated: Shared.openExternalUrl(link)
+				MouseArea {
+					anchors.fill: parent
+					acceptedButtons: Qt.NoButton // we don't want to eat clicks on the Text
+					cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+				}
+			}
+
+			Item {
+				id: eventEditorSpacing
+				visible: editEventForm.visible
+				implicitHeight: 4 * Screen.devicePixelRatio
+			}
+
+			EditEventForm {
+				id: editEventForm
+				// active: true
+			}
+
+			Item {
+				id: eventEditorSpacingBelow
+				visible: editEventForm.visible
+				implicitHeight: 4 * Screen.devicePixelRatio
+			}
+
+			Loader {
+				id: eventHangoutLinkLoader
+				readonly property bool showProperty: plasmoid.configuration.agendaShowEventHangoutLink && !!externalLink
+				readonly property string externalLink: model.hangoutLink || model.conferenceData && model.conferenceData.entryPoints && model.conferenceData.entryPoints[0].uri || ''
+				visible: showProperty && !editEventForm.visible
+				active: visible
+
+				sourceComponent: PlasmaComponents3.ToolButton {
+					id: eventHangoutLink
+					text: {
+						if (!!model.conferenceData
+							&& !!model.conferenceData.conferenceSolution
+							&& !!model.conferenceData.conferenceSolution.name
+						) {
+							return model.conferenceData.conferenceSolution.name
+						} else {
+							return i18n("Hangout")
+						}
+					}
+					icon.source: Qt.resolvedUrl("../icons/hangouts.svg")
+					onClicked: Shared.openExternalUrl(externalLink)
+				}
+			}
+
+		} // eventColumn
+	}
+
+	onLeftClicked: {
+		if (false) {
+			var event = events.get(eventItemIndex)
+			logger.logJSON("event", event)
+			var calendar = eventModel.getCalendar(event.calendarId)
+			logger.logJSON("calendar", calendar)
+			upcomingEvents.sendEventStartingNotification(model)
+		} else {
+			activateEvent()
+		}
+	}
+
+	onLoadContextMenu: {
+		var menuItem
+		var event = events.get(eventItemIndex)
+
+		menuItem = contextMenu.newMenuItem()
+		menuItem.text = i18n("Edit")
+		menuItem.icon.name = "edit-rename"
+		menuItem.enabled = event.canEdit
+		menuItem.clicked.connect(function() {
+			editEventForm.active = !editEventForm.active
+			agendaScrollView.positionViewAtEvent(agendaItemIndex, eventItemIndex)
+		})
+		contextMenu.addMenuItem(menuItem)
+
+		var deleteMenu = contextMenu.newSubMenu()
+		deleteMenu.title = i18n("Delete Event")
+		deleteMenu.icon.name = "delete"
+		menuItem = deleteMenu.newMenuItem()
+		menuItem.text = i18n("Confirm Deletion")
+		menuItem.icon.name = "delete"
+		menuItem.enabled = event.canEdit
+		menuItem.clicked.connect(function() {
+			logger.debug('eventModel.deleteEvent', event.calendarId, event.id)
+			eventModel.deleteEvent(event.calendarId, event.id)
+		})
+		deleteMenu.enabled = event.canEdit
+		deleteMenu.addMenuItem(menuItem)
+
+		menuItem = contextMenu.newMenuItem()
+		menuItem.text = i18n("Edit in browser")
+		menuItem.icon.name = "internet-web-browser"
+		menuItem.enabled = !!event.htmlLink
+		menuItem.clicked.connect(function() {
+			Shared.openExternalUrl(event.htmlLink)
+		})
+		contextMenu.addMenuItem(menuItem)
+	}
+}

@@ -1,0 +1,26 @@
+{
+  "anilist_id": "126192",
+  "items": [
+    {
+      "id": "126192",
+      "format": "TV",
+      "start_date": "2021-07-03",
+      "status": "FINISHED",
+      "section": "main"
+    },
+    {
+      "id": "154692",
+      "format": "TV",
+      "start_date": "2023-10-07",
+      "status": "FINISHED",
+      "section": "main"
+    },
+    {
+      "id": "116266",
+      "format": "MANGA",
+      "start_date": "2020-03-04",
+      "status": "FINISHED",
+      "section": "reading"
+    }
+  ]
+}

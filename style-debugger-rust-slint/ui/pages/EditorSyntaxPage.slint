@@ -1,0 +1,72 @@
+import { DesignTokens } from "../DesignTokens.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Caption, SectionTitle } from "../components.slint";
+
+component CodeLine inherits HorizontalLayout {
+    in property <int> number: 1;
+    in property <string> code: "";
+    in property <color> ink: DesignTokens.colorTextPrimary;
+
+    spacing: DesignTokens.space12;
+    Text {
+        text: "\{root.number}";
+        color: DesignTokens.colorTextDim;
+        font-family: DesignTokens.fontFamilyMono;
+        font-size: DesignTokens.geometryCodeFontPx;
+        width: DesignTokens.space24;
+        horizontal-alignment: right;
+    }
+    Text {
+        text: root.code;
+        color: root.ink;
+        font-family: DesignTokens.fontFamilyMono;
+        font-size: DesignTokens.geometryCodeFontPx;
+        horizontal-stretch: 1;
+    }
+}
+
+export component EditorSyntaxPage inherits Rectangle {
+    background: transparent;
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+        VerticalLayout {
+            width: parent.content-width;
+            padding: DesignTokens.space12;
+            spacing: DesignTokens.space16;
+            alignment: start;
+
+            SectionTitle { text: "Editor & Syntax"; }
+            Caption {
+                text: "Editor surfaces, gutters and syntax inks come from the input and accent roles.";
+            }
+
+            Rectangle {
+                border-radius: DesignTokens.geometryRadiusCard;
+                border-width: DesignTokens.geometryBorderWidth;
+                border-color: DesignTokens.colorBorderDefault;
+                background: DesignTokens.colorSurfaceInput;
+
+                VerticalLayout {
+                    padding: DesignTokens.space12;
+                    spacing: 2px;
+                    CodeLine { number: 1; code: "import { DesignTokens } from \"DesignTokens.slint\";"; ink: DesignTokens.colorAccentInfo; }
+                    CodeLine { number: 2; code: ""; }
+                    CodeLine { number: 3; code: "export component Surface inherits Rectangle {"; ink: DesignTokens.colorTextPrimary; }
+                    CodeLine { number: 4; code: "    background: DesignTokens.colorSurfaceWindow;"; ink: DesignTokens.colorAccentSuccess; }
+                    CodeLine { number: 5; code: "    border-color: DesignTokens.colorBorderSubtle;"; ink: DesignTokens.colorAccentSuccess; }
+                    CodeLine { number: 6; code: "    border-radius: DesignTokens.geometryRadiusCard;"; ink: DesignTokens.colorAccentViolet; }
+                    CodeLine { number: 7; code: "}"; ink: DesignTokens.colorTextPrimary; }
+                    CodeLine { number: 8; code: ""; }
+                    CodeLine { number: 9; code: "// warning: prefer a semantic role"; ink: DesignTokens.colorAccentWarning; }
+                    CodeLine { number: 10; code: "// error: unknown token"; ink: DesignTokens.colorTextError; }
+                }
+            }
+
+            Caption {
+                text: "The syntax palette uses the same accent tokens as the Qt editor tab; no per-language hex table.";
+            }
+        }
+    }
+}

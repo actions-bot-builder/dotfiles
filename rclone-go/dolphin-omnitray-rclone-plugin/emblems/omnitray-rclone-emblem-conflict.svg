@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Orange warning triangle emblem for conflict/duplicate files -->
+  <path d="M16 2 L30 28 L2 28 Z" fill="#ff9800" stroke="#e65100" stroke-width="1.5"
+        stroke-linejoin="round" />
+  <text x="16" y="24" text-anchor="middle" font-size="18" font-weight="bold"
+        fill="white" font-family="sans-serif">!</text>
+</svg>

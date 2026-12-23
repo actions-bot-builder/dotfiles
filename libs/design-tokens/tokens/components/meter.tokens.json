@@ -1,0 +1,27 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "meter": {
+      "height": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.8}"
+      },
+      "caption-gap": {
+        "$type": "dimension",
+        "$value": { "value": 3, "unit": "px" }
+      },
+      "preferred-width": {
+        "$type": "dimension",
+        "$value": { "value": 180, "unit": "px" }
+      },
+      "track-color": {
+        "$type": "color",
+        "$value": "{semantic.color.surface.pressed}"
+      },
+      "fill-color": {
+        "$type": "color",
+        "$value": "{semantic.color.accent.primary}"
+      }
+    }
+  }
+}

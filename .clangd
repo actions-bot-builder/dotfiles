@@ -1,0 +1,30 @@
+# Baseline for clangd when no build tree exists for a file: enough include paths
+# and the C++ standard to parse and complete, with nothing to build first. The
+# .vscode tasks.json database adds the per-target flags, including the
+# _autogen/include paths Qt's generated headers live in.
+
+CompileFlags:
+  Add:
+    - -std=c++20
+    - -I/usr/include/qt6
+    - -I/usr/include/qt6/QtCore
+    - -I/usr/include/qt6/QtGui
+    - -I/usr/include/qt6/QtWidgets
+    - -I/usr/include/qt6/QtTest
+    - -Ilibs/common-qt/include
+  Remove:
+    - -mno-direct-extern-access
+
+Diagnostics:
+  UnusedIncludes: None
+  MissingIncludes: None
+---
+# Suppress the "file not found" error for .moc includes in test files
+If:
+  PathMatch:
+    - ".*/tests/.*"
+    - ".*_test\\.cpp$"
+    - ".*\\.moc$"
+Diagnostics:
+  Suppress:
+    - pp_file_not_found

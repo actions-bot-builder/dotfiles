@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="512" height="512" viewBox="0 0 24 24" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <title>cliphist-gui</title>
+  <g fill="none" stroke="#e6e9ef" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4.5" y="4.5" width="15" height="16" rx="2.5" stroke-width="1.8"/>
+    <rect x="9" y="2.5" width="6" height="4" rx="1.2" fill="#e6e9ef" stroke-width="1.4"/>
+    <path d="M8.5 10.5h7M8.5 14h7M8.5 17.5h4.5" stroke-width="1.6"/>
+  </g>
+</svg>

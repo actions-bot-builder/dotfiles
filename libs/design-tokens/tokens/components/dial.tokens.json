@@ -1,0 +1,32 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "dial": {
+      "$type": "dimension",
+      "control-size": { "$value": { "value": 50, "unit": "px" } },
+      "notch-count": { "$type": "number", "$value": 41 },
+      "notch-inner-radius": { "$value": { "value": 20, "unit": "px" } },
+      "notch-length": { "$value": { "value": 5, "unit": "px" } },
+      "notch-width": { "$value": { "value": 1, "unit": "px" } },
+      "body-radius": { "$value": { "value": 19, "unit": "px" } },
+      "pointer-inner-radius": { "$value": { "value": 4, "unit": "px" } },
+      "pointer-length": { "$value": { "value": 15, "unit": "px" } },
+      "notch-color": {
+        "$type": "color",
+        "$value": "{semantic.color.text.secondary}"
+      },
+      "body-color": {
+        "$type": "color",
+        "$value": "{semantic.color.surface.default}"
+      },
+      "body-border": {
+        "$type": "color",
+        "$value": "{semantic.color.border.default}"
+      },
+      "pointer-color": {
+        "$type": "color",
+        "$value": "{semantic.color.text.primary}"
+      }
+    }
+  }
+}

@@ -1,0 +1,1100 @@
+name: App releases
+
+on:
+  push:
+    branches: [main]
+    # BEGIN GENERATED: release-paths (scripts/gen-release-automation.py)
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/workflows/common-qt-ci.yml"
+      - "CMakeLists.txt"
+      - "Makefile"
+      - "docs/common-qt-qml-parity-matrix.md"
+      - "tests/snapshots/style-debugger/**"
+      - "tests/python/test_gen_repo_map.py"
+      - "tests/python/test_commonui_sdk_check.py"
+      - "tests/python/test_commonui_codegen.py"
+      - "scripts/app_layout.py"
+      - "scripts/write_build_info.py"
+      - "scripts/gen-design-tokens.sh"
+      - "release-components.json"
+      - "release-build-dependencies.json"
+      - "**/VERSION"
+      - "docs/build-dependencies.md"
+      - "make/**"
+      - "cmake/**"
+      - "LICENSES/about.toml"
+      - "scripts/license-notices-*.py"
+      - "scripts/run-isolated-cpp-test.sh"
+      - "scripts/app_build.py"
+      - "scripts/ci_release_plan.py"
+      - "scripts/app-update.sh"
+      - "scripts/ensure-eventcalendar-test-deps.sh"
+      - "scripts/app_release.py"
+      - "scripts/app_release_status.py"
+      - "scripts/setup_symlinks.py"
+      - "scripts/check_commonui_sdk.py"
+      - "scripts/collect_snapshot_artifacts.py"
+      - "scripts/contract-revision.sh"
+      - "scripts/gen-cmake-sources.py"
+      - "scripts/gen-cpp-json-fields.py"
+      - "scripts/gen-release-automation.py"
+      - "scripts/gen-repo-map.py"
+      - "scripts/manifest-version.py"
+      - "installer/**"
+      - "plasmoids/**"
+      - "tests/python/test_app_release_*.py"
+      - "tests/python/test_gen_cmake_sources.py"
+      - "tests/python/test_gen_release_automation.py"
+      - "tests/python/test_gen_cpp_json_fields.py"
+      - "tests/python/test_manifest_version.py"
+      - "tests/python/test_setup_symlinks.py"
+      - "tests/python/test_snapshot_artifacts.py"
+      - "tests/python/test_apps_plasma_metadata.py"
+      - "tests/python/test_mytoolbox_plasmoid_contract.py"
+      - "tests/python/test_plasmoid_theme_contract.py"
+      - "tests/python/test_release_workflow.py"
+      - "tests/python/test_update_notices.py"
+      - "tests/python/test_watchlist_api_contract.py"
+      - "tests/shell/**"
+      - "tests/python/**"
+      - "libs/**"
+      - "commonui-sdk/**"
+      - "rclone-go/omnitray-plugin-api/**"
+      - "rclone-go/omnitray/**"
+      - "rclone-go/omnitray-rclone-plugin/**"
+      - "userscripts/**"
+      - "style-debugger-py/**"
+      - "audio-editor/**"
+      - "cliphist-gui/**"
+      - "everything-search/**"
+      - "everything-search-gui/**"
+      - "gitgui/**"
+      - "kanata-viewer/**"
+      - "kwin-plugins/thumbnailaside/**"
+      - "musicplayer/**"
+      - "mymedia/**"
+      - "osd-overlay/**"
+      - "pie_menu/**"
+      - "prompter/**"
+      - "soundboard/**"
+      - "style-debugger/**"
+      - "style-debugger-rust/**"
+      - "style-debugger-rust-slint/**"
+      - "style-debugger-wails/**"
+      - "watchlistd/**"
+      - "watchers/**"
+      - "rclone-go/mytoolbox/**"
+      - "rclone-go/dolphin-omnitray-rclone-plugin/**"
+      - "yek-prompt/**"
+      - "zettelkasten-app/**"
+      - "libs/common-qt/**"
+      - "libs/common-qt-qml/**"
+      - "libs/design-tokens/**"
+      - "libs/schemas/**"
+      - "pie_menu/src/mediahubclient.cpp"
+      - "pie_menu/src/mediahubclient.h"
+      - "pie_menu/src/mediamenuwindow_mpris.cpp"
+      - "pie_menu/src/mediamenuwindow_mpv.cpp"
+      - "include/**"
+    # END GENERATED: release-paths
+  pull_request:
+    branches: [main]
+    # BEGIN GENERATED: release-paths (scripts/gen-release-automation.py)
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/workflows/common-qt-ci.yml"
+      - "CMakeLists.txt"
+      - "Makefile"
+      - "docs/common-qt-qml-parity-matrix.md"
+      - "tests/snapshots/style-debugger/**"
+      - "tests/python/test_gen_repo_map.py"
+      - "tests/python/test_commonui_sdk_check.py"
+      - "tests/python/test_commonui_codegen.py"
+      - "scripts/app_layout.py"
+      - "scripts/write_build_info.py"
+      - "scripts/gen-design-tokens.sh"
+      - "release-components.json"
+      - "release-build-dependencies.json"
+      - "**/VERSION"
+      - "docs/build-dependencies.md"
+      - "make/**"
+      - "cmake/**"
+      - "LICENSES/about.toml"
+      - "scripts/license-notices-*.py"
+      - "scripts/run-isolated-cpp-test.sh"
+      - "scripts/app_build.py"
+      - "scripts/ci_release_plan.py"
+      - "scripts/app-update.sh"
+      - "scripts/ensure-eventcalendar-test-deps.sh"
+      - "scripts/app_release.py"
+      - "scripts/app_release_status.py"
+      - "scripts/setup_symlinks.py"
+      - "scripts/check_commonui_sdk.py"
+      - "scripts/collect_snapshot_artifacts.py"
+      - "scripts/contract-revision.sh"
+      - "scripts/gen-cmake-sources.py"
+      - "scripts/gen-cpp-json-fields.py"
+      - "scripts/gen-release-automation.py"
+      - "scripts/gen-repo-map.py"
+      - "scripts/manifest-version.py"
+      - "installer/**"
+      - "plasmoids/**"
+      - "tests/python/test_app_release_*.py"
+      - "tests/python/test_gen_cmake_sources.py"
+      - "tests/python/test_gen_release_automation.py"
+      - "tests/python/test_gen_cpp_json_fields.py"
+      - "tests/python/test_manifest_version.py"
+      - "tests/python/test_setup_symlinks.py"
+      - "tests/python/test_snapshot_artifacts.py"
+      - "tests/python/test_apps_plasma_metadata.py"
+      - "tests/python/test_mytoolbox_plasmoid_contract.py"
+      - "tests/python/test_plasmoid_theme_contract.py"
+      - "tests/python/test_release_workflow.py"
+      - "tests/python/test_update_notices.py"
+      - "tests/python/test_watchlist_api_contract.py"
+      - "tests/shell/**"
+      - "tests/python/**"
+      - "libs/**"
+      - "commonui-sdk/**"
+      - "rclone-go/omnitray-plugin-api/**"
+      - "rclone-go/omnitray/**"
+      - "rclone-go/omnitray-rclone-plugin/**"
+      - "userscripts/**"
+      - "style-debugger-py/**"
+      - "audio-editor/**"
+      - "cliphist-gui/**"
+      - "everything-search/**"
+      - "everything-search-gui/**"
+      - "gitgui/**"
+      - "kanata-viewer/**"
+      - "kwin-plugins/thumbnailaside/**"
+      - "musicplayer/**"
+      - "mymedia/**"
+      - "osd-overlay/**"
+      - "pie_menu/**"
+      - "prompter/**"
+      - "soundboard/**"
+      - "style-debugger/**"
+      - "style-debugger-rust/**"
+      - "style-debugger-rust-slint/**"
+      - "style-debugger-wails/**"
+      - "watchlistd/**"
+      - "watchers/**"
+      - "rclone-go/mytoolbox/**"
+      - "rclone-go/dolphin-omnitray-rclone-plugin/**"
+      - "yek-prompt/**"
+      - "zettelkasten-app/**"
+      - "libs/common-qt/**"
+      - "libs/common-qt-qml/**"
+      - "libs/design-tokens/**"
+      - "libs/schemas/**"
+      - "pie_menu/src/mediahubclient.cpp"
+      - "pie_menu/src/mediahubclient.h"
+      - "pie_menu/src/mediamenuwindow_mpris.cpp"
+      - "pie_menu/src/mediamenuwindow_mpv.cpp"
+      - "include/**"
+    # END GENERATED: release-paths
+  workflow_dispatch:
+    inputs:
+      full_validation:
+        description: Build every release component for all CPU targets and test every selected component; use for full-release recovery after rewritten refs
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-releases-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: watchlistd/go.mod
+          cache: false
+      - name: Install installer test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libegl1
+          python3 -m venv "$RUNNER_TEMP/installer-tests"
+          "$RUNNER_TEMP/installer-tests/bin/python" -m pip install --disable-pip-version-check \
+            PySide6 pytest pyyaml
+      - name: Install Event Calendar regression dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/eventcalendar-tests"
+          "$RUNNER_TEMP/eventcalendar-tests/bin/pip" install --disable-pip-version-check \
+            -r plasmoids/org.kde.plasma.eventcalendarfork/requirements-test.txt
+      - name: Test installer and release contracts
+        run: |
+          installer_python="$RUNNER_TEMP/installer-tests/bin/python"
+          "$installer_python" libs/common-qt/scripts/check_version.py
+          python3 scripts/app_build.py check-version-files
+          make check-generated
+          bash -n commonui-sdk/PKGBUILD
+          QT_QPA_PLATFORM=offscreen PYTHONPATH=installer "$installer_python" -m unittest discover -s installer/tests -v
+          PYTHONPATH=installer make PYTHON="$installer_python" test-python-contracts
+      - name: Test design-token generator and Event Calendar
+        run: |
+          make -C libs/design-tokens test
+          make test-eventcalendar EVENTCALENDAR_PYTHON="$RUNNER_TEMP/eventcalendar-tests/bin/python"
+
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      components: ${{ steps.plan.outputs.components }}
+      publish_matrix: ${{ steps.plan.outputs.publish_matrix }}
+      build_label: ${{ steps.plan.outputs.build_label }}
+      test_components: ${{ steps.plan.outputs.test_components }}
+      test_matrix: ${{ steps.plan.outputs.test_matrix }}
+      build_uses_go: ${{ steps.plan.outputs.build_uses_go }}
+      build_uses_rust: ${{ steps.plan.outputs.build_uses_rust }}
+      versions: ${{ steps.plan.outputs.versions }}
+      tags: ${{ steps.plan.outputs.tags }}
+      cpus: ${{ steps.plan.outputs.cpus }}
+      commonui_sdk_tag: ${{ steps.plan.outputs.commonui_sdk_tag }}
+      commonui_sdk_pkgver: ${{ steps.plan.outputs.commonui_sdk_pkgver }}
+      commonui_sdk_package_required: ${{ steps.plan.outputs.sdk_package_required }}
+      commonui_sdk_smoke_required: ${{ steps.sdk-validation.outputs.required }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - id: plan
+        shell: bash
+        env:
+          BEFORE: ${{ (inputs.full_validation || contains(github.event.head_commit.message, '[full-validation]') || contains(github.event.head_commit.message, '[full-release]')) && 'INITIAL' || github.event.pull_request.base.sha || github.event.before || 'INITIAL' }}
+          GH_TOKEN: ${{ github.token }}
+          RECOVER_RELEASES: ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, '[full-validation]') && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          base="$BEFORE"
+          if [[ "$base" == "0000000000000000000000000000000000000000" ]]; then
+            base=INITIAL
+          fi
+          if [[ "$base" != "INITIAL" ]] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "::warning::Release base commit $base is unavailable; planning from INITIAL"
+            base=INITIAL
+          fi
+          python3 scripts/app_build.py plan --base "$base" --format json > "$RUNNER_TEMP/app-release-plan.json"
+          release_pages=()
+          if [[ "$RECOVER_RELEASES" == true ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              > "$RUNNER_TEMP/app-release-pages.json"
+            release_pages=(--release-pages "$RUNNER_TEMP/app-release-pages.json")
+          fi
+          python3 scripts/ci_release_plan.py --base "$base" \
+            --plan "$RUNNER_TEMP/app-release-plan.json" "${release_pages[@]}" >> "$GITHUB_OUTPUT"
+          sdk_tag=$(python3 -c 'import json; manifest=json.load(open("release-components.json")); sdk=next((c for c in manifest["components"] if c["id"] == "commonui-sdk"), None); print("" if sdk is None else "commonui-sdk-" + sdk["version"])')
+          sdk_version=$(python3 -c 'import json; manifest=json.load(open("release-components.json")); sdk=next((c for c in manifest["components"] if c["id"] == "commonui-sdk"), None); print("" if sdk is None else sdk["version"].removeprefix("v"))')
+          package_required=false
+          if [[ -n "$sdk_tag" ]]; then
+            asset="commonui-sdk-${sdk_version}-1-x86_64.pkg.tar.zst"
+            if release_json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$sdk_tag" 2>/dev/null) && \
+              jq -e --arg expected "$asset" \
+                '.draft == false and (.assets | any(.[]; .name == $expected and ((.digest // "") | test("^sha256:[0-9a-f]{64}$"))))' \
+                <<< "$release_json" >/dev/null; then
+              :
+            else
+              package_required=true
+            fi
+          fi
+          echo "sdk_package_required=$package_required" >> "$GITHUB_OUTPUT"
+
+      - id: sdk-validation
+        env:
+          BASE: ${{ steps.plan.outputs.base }}
+          SDK_TAG: ${{ steps.plan.outputs.commonui_sdk_tag }}
+          PACKAGE_REQUIRED: ${{ steps.plan.outputs.sdk_package_required }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          required="$PACKAGE_REQUIRED"
+          if [[ "$EVENT" == push && -n "$SDK_TAG" ]]; then
+            if git ls-remote --exit-code origin "refs/tags/$SDK_TAG" >/dev/null; then
+              :
+            else
+              status=$?
+              [[ "$status" == 2 ]] || exit "$status"
+              required=true
+            fi
+          fi
+          # BEGIN GENERATED: sdk-diff-paths (scripts/gen-release-automation.py)
+          sdk_paths=(
+            libs/common-qt/
+            libs/common-qt-qml/
+            libs/design-tokens/
+            libs/schemas/
+            commonui-sdk/
+            style-debugger/
+            style-debugger-py/
+            cmake/
+            pie_menu/src/mediahubclient.cpp
+            pie_menu/src/mediahubclient.h
+            pie_menu/src/mediamenuwindow_mpris.cpp
+            pie_menu/src/mediamenuwindow_mpv.cpp
+            include/
+            Makefile
+            scripts/gen-design-tokens.sh
+            scripts/check_commonui_sdk.py
+            tests/python/test_commonui_sdk_check.py
+            tests/snapshots/style-debugger/
+            .github/workflows/release.yml
+            scripts/gen-release-automation.py
+          )
+          # END GENERATED: sdk-diff-paths
+          if [[ "$BASE" == INITIAL ]]; then
+            required=true
+          elif git diff --quiet "$BASE" HEAD -- "${sdk_paths[@]}"; then
+            :
+          else
+            status=$?
+            [[ "$status" == 1 ]] || exit "$status"
+            required=true
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
+  commonui_sdk_smoke:
+    needs: [plan, checks]
+    if: >-
+      needs.plan.outputs.commonui_sdk_smoke_required == 'true' ||
+      needs.plan.outputs.commonui_sdk_package_required == 'true' || inputs.full_validation
+    runs-on: ubuntu-latest
+    container: ghcr.io/archlinux/archlinux:base-devel
+    steps:
+      - name: Install SDK test dependencies
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          # BEGIN GENERATED: sdk-smoke-packages (scripts/gen-release-automation.py)
+          pacman -Syu --noconfirm --needed \
+            git cmake ninja extra-cmake-modules pkgconf qt6-base qt6-tools qt6-declarative qt6-multimedia qt6-svg \
+            qt6-wayland qt6-webengine kirigami kwindowsystem syntax-highlighting wayland wayland-protocols python \
+            pyside6 shiboken6 shiboken6-generator mpv luajit taglib
+          # END GENERATED: sdk-smoke-packages
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Exercise the installed SDK
+        run: |
+          export PATH="/usr/lib/qt6/bin:$PATH"
+          make test-commonui-sdk-smoke
+
+  ensure_commonui_sdk_tag:
+    needs: [plan, checks, commonui_sdk_smoke]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          !contains(github.event.head_commit.message, '[full-validation]') &&
+          needs.plan.result == 'success' && needs.checks.result == 'success' &&
+          (needs.commonui_sdk_smoke.result == 'success' ||
+           (needs.commonui_sdk_smoke.result == 'skipped' &&
+            needs.plan.outputs.commonui_sdk_smoke_required == 'false')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - name: Ensure the CommonUI SDK source tag exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_TAG: ${{ needs.plan.outputs.commonui_sdk_tag }}
+          SDK_PKGVER: ${{ needs.plan.outputs.commonui_sdk_pkgver }}
+          SDK_SMOKE_RESULT: ${{ needs.commonui_sdk_smoke.result }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SDK_TAG" ]]; then
+            echo "No CommonUI SDK component is declared"
+            exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/tags/$SDK_TAG" >/dev/null; then
+            git fetch --no-tags origin "refs/tags/$SDK_TAG"
+            tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+            tagged_version=$(git show "$tag_commit:commonui-sdk/VERSION" | tr -d '\r\n')
+            tagged_pkgver=$(git show "$tag_commit:commonui-sdk/PKGBUILD" | sed -n 's/^pkgver=//p')
+            [[ "$tagged_version" == "$SDK_PKGVER" && "$tagged_pkgver" == "$SDK_PKGVER" ]] || {
+              echo "$SDK_TAG does not contain the declared SDK source version" >&2
+              exit 1
+            }
+            echo "$SDK_TAG exists and contains version $SDK_PKGVER"
+            exit 0
+          else
+            status=$?
+            [[ "$status" == 2 ]] || exit "$status"
+          fi
+          [[ "$SDK_SMOKE_RESULT" == success ]] || {
+            echo "An SDK smoke test must pass before creating $SDK_TAG" >&2
+            exit 1
+          }
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$SDK_TAG" -f "sha=$GITHUB_SHA"
+          echo "Created $SDK_TAG at $GITHUB_SHA"
+
+  build_commonui_sdk_package:
+    needs: [plan, commonui_sdk_smoke, ensure_commonui_sdk_tag]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          !contains(github.event.head_commit.message, '[full-validation]') &&
+          needs.plan.outputs.commonui_sdk_package_required == 'true' &&
+          needs.commonui_sdk_smoke.result == 'success' &&
+          needs.ensure_commonui_sdk_tag.result == 'success' }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/archlinux/archlinux:base-devel
+    steps:
+      - name: Install CommonUI SDK package dependencies
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            git cmake ninja extra-cmake-modules pkgconf qt6-base qt6-tools qt6-declarative \
+            qt6-multimedia qt6-svg qt6-wayland qt6-webengine kirigami kwindowsystem \
+            syntax-highlighting wayland wayland-protocols python pyside6 shiboken6 \
+            shiboken6-generator mpv luajit taglib
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Build and smoke-test the SDK package
+        env:
+          SDK_TAG: ${{ needs.plan.outputs.commonui_sdk_tag }}
+          SDK_PKGVER: ${{ needs.plan.outputs.commonui_sdk_pkgver }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --no-tags origin "refs/tags/$SDK_TAG"
+          sdk_source_revision=$(git rev-parse 'FETCH_HEAD^{commit}')
+          git checkout --detach "$sdk_source_revision"
+          [[ "$(tr -d '\r\n' < commonui-sdk/VERSION)" == "$SDK_PKGVER" ]]
+          [[ "$(sed -n 's/^pkgver=//p' commonui-sdk/PKGBUILD)" == "$SDK_PKGVER" ]]
+          package_dir="$RUNNER_TEMP/commonui-sdk-package"
+          mkdir -p "$package_dir"
+          useradd --create-home --shell /usr/bin/nologin sdk-builder
+          chown -R sdk-builder:sdk-builder commonui-sdk "$package_dir"
+          makepkg_config="$RUNNER_TEMP/commonui-sdk.makepkg.conf"
+          cat > "$makepkg_config" <<'EOF'
+          source /etc/makepkg.conf
+          for config_file in /etc/makepkg.conf.d/*.conf; do
+            if [[ -r "$config_file" ]]; then source "$config_file"; fi
+          done
+          EOF
+          printf 'PKGDEST=%q\n' "$package_dir" >> "$makepkg_config"
+          chown sdk-builder:sdk-builder "$makepkg_config"
+          runuser -u sdk-builder -- env \
+            HOME=/home/sdk-builder \
+            COMMONUI_SDK_REVISION="$sdk_source_revision" \
+            bash -c 'cd commonui-sdk && makepkg --config "$1" --cleanbuild --force --noconfirm' \
+            bash "$makepkg_config"
+          package="$package_dir/commonui-sdk-${SDK_PKGVER}-1-x86_64.pkg.tar.zst"
+          test -s "$package"
+          pacman -U --noconfirm "$package"
+          smoke_home="$RUNNER_TEMP/commonui-sdk-smoke"
+          install -d -o nobody -g nobody "$smoke_home"
+          runuser -u nobody -- env \
+            HOME="$smoke_home" \
+            XDG_CONFIG_HOME="$smoke_home/config" \
+            XDG_DATA_HOME="$smoke_home/data" \
+            XDG_CACHE_HOME="$smoke_home/cache" \
+            QT_QPA_PLATFORM=offscreen \
+            python scripts/check_commonui_sdk.py "$SDK_PKGVER"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: commonui-sdk-package
+          path: ${{ runner.temp }}/commonui-sdk-package/commonui-sdk-*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 7
+
+  publish_commonui_sdk_package:
+    needs: [plan, ensure_commonui_sdk_tag, build_commonui_sdk_package]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          !contains(github.event.head_commit.message, '[full-validation]') &&
+          needs.plan.outputs.commonui_sdk_package_required == 'true' &&
+          needs.ensure_commonui_sdk_tag.result == 'success' &&
+          needs.build_commonui_sdk_package.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - uses: actions/download-artifact@v8
+        with:
+          name: commonui-sdk-package
+          path: sdk-release-assets
+      - name: Publish the prebuilt SDK package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_TAG: ${{ needs.plan.outputs.commonui_sdk_tag }}
+          SDK_PKGVER: ${{ needs.plan.outputs.commonui_sdk_pkgver }}
+        run: |
+          set -euo pipefail
+          asset_name="commonui-sdk-${SDK_PKGVER}-1-x86_64.pkg.tar.zst"
+          asset="sdk-release-assets/$asset_name"
+          test -s "$asset"
+          assert_current_main() {
+            current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
+            if [[ -z "$current_main" || "$current_main" != "$GITHUB_SHA" ]]; then
+              echo "Refusing to publish stale CommonUI SDK package for $GITHUB_SHA; main is at ${current_main:-unavailable}" >&2
+              exit 1
+            fi
+          }
+          has_verified_asset() {
+            local release_json
+            release_json=$(gh release view "$SDK_TAG" --json assets) || return 2
+            jq -e --arg expected "$asset_name" \
+              '.assets | any(.[]; .name == $expected and ((.digest // "") | test("^sha256:[0-9a-f]{64}$")))' \
+              <<< "$release_json" >/dev/null
+          }
+          if draft=$(gh release view "$SDK_TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == false ]]; then
+              if has_verified_asset; then
+                echo "CommonUI SDK $SDK_PKGVER package is already published with a verified digest on $SDK_TAG."
+                exit 0
+              else
+                status=$?
+                [[ "$status" == 1 ]] || exit "$status"
+              fi
+            fi
+            assert_current_main
+          else
+            assert_current_main
+            gh release create "$SDK_TAG" --verify-tag --draft \
+              --title "CommonUI SDK $SDK_PKGVER" \
+              --notes "Arch Linux x86_64 package built and smoke-tested in GitHub Actions."
+            draft=true
+          fi
+          gh release upload "$SDK_TAG" "$asset" --clobber
+          has_verified_asset
+          assert_current_main
+          if [[ "$draft" == true ]]; then
+            gh release edit "$SDK_TAG" --draft=false
+          fi
+          echo "Published the prebuilt CommonUI SDK $SDK_PKGVER package on $SDK_TAG."
+
+  build:
+    needs: [plan, checks]
+    name: Build ${{ needs.plan.outputs.build_label }} (${{ matrix.cpu }})
+    if: >-
+      ${{ (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' && inputs.full_validation)) &&
+          needs.plan.outputs.components != '[]' }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/archlinux/archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: ${{ fromJSON(needs.plan.outputs.cpus) }}
+    steps:
+      - name: Install app build toolchains and system libraries
+        run: |
+          sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          # BEGIN GENERATED: build-packages (scripts/gen-release-automation.py)
+          pacman -Syu --noconfirm --needed \
+            git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers mold ccache sccache go \
+            rust qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami syntax-highlighting kwindowsystem kio \
+            knotifications kwin kcmutils dolphin libplasma layer-shell-qt mpv luajit taglib rubberband libzip alsa-lib \
+            libpulse sqlite python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator gtk4 webkitgtk-6.0 \
+            libxkbcommon nodejs npm pnpm chromium xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep fd yq \
+            wl-clipboard dbus glib2 ca-certificates qt6-svg qt6-wayland pkgconf wayland wayland-protocols
+          # END GENERATED: build-packages
+      - name: Record installed runtime package versions
+        run: |
+          {
+            echo '### Build runtime package versions'
+            pacman -Q | awk '$1 ~ /^(glibc|kirigami|libplasma|layer-shell-qt|syntax-highlighting|kwindowsystem|kio|knotifications|kwin|kcmutils|dolphin|gtk4|mpv|alsa-lib|libpulse|systemd)$/ || $1 ~ /^qt6-/ || $1 == "webkitgtk-6.0"'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Prefer Qt 6 tools
+        run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Ensure the release base commit is available
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "$BASE" != INITIAL ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+              git fetch --no-tags --unshallow origin main
+            else
+              git fetch --no-tags origin main
+            fi
+          fi
+          if [ "$BASE" != INITIAL ]; then
+            git cat-file -e "$BASE^{commit}"
+          fi
+      - name: Restore native compiler cache
+        uses: actions/cache@v6
+        with:
+          path: .cache/ccache
+          key: ccache-release-${{ matrix.cpu }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-release-${{ matrix.cpu }}-${{ runner.os }}-
+      - name: Restore Go module cache
+        if: needs.plan.outputs.build_uses_go == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .cache/go-mod
+          key: go-mod-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+      - name: Restore Go build cache
+        if: needs.plan.outputs.build_uses_go == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .cache/go-build
+          key: go-build-release-${{ matrix.cpu }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-release-${{ matrix.cpu }}-${{ runner.os }}-
+      - name: Restore Cargo registry cache
+        if: needs.plan.outputs.build_uses_rust == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            .cache/cargo/registry
+            .cache/cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+      - name: Restore Rust compiler cache
+        if: needs.plan.outputs.build_uses_rust == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .cache/sccache
+          key: sccache-release-${{ matrix.cpu }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            sccache-release-${{ matrix.cpu }}-${{ runner.os }}-
+      - name: Restore cargo-about
+        if: needs.plan.outputs.build_uses_rust == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/cargo-about
+          key: cargo-about-0.9.3-${{ runner.os }}
+      - name: Install cargo-about for Rust dependency notices
+        if: needs.plan.outputs.build_uses_rust == 'true'
+        env:
+          CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+        run: |
+          if [ ! -x "$RUNNER_TEMP/cargo-about/bin/cargo-about" ]; then
+            cargo install cargo-about --version 0.9.3 --locked --features cli --root "$RUNNER_TEMP/cargo-about"
+          fi
+          echo "$RUNNER_TEMP/cargo-about/bin" >> "$GITHUB_PATH"
+      - name: Build selected apps for ${{ matrix.cpu }}
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          CPU: ${{ matrix.cpu }}
+          COMPONENTS_JSON: ${{ needs.plan.outputs.components }}
+          APP_BUILD_CHANNEL: release
+          SUPERBUILD_CONFIGURE_FLAGS: -DCOMMON_QT_USE_PRIVATE_WAYLAND_API=OFF
+          CI: "true"
+          RAM_BUILD: "0"
+          # Leave BUILD_JOBS/CMAKE_BUILD_PARALLEL_LEVEL to scripts/build-memory-budget.sh
+          # through make/ram-build.mk: 4 jobs on a 16 GiB/4 vCPU runner, 2 on 8 GiB/2 vCPU.
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+          # GitHub's repository cache limit is 10 GB. Three build CPU targets
+          # plus three C++ test shards cap ccache at 6 x 512 MiB; Rust sccache
+          # adds at most 5 x 512 MiB, leaving room for Go and Cargo caches.
+          CCACHE_MAXSIZE: "512M"
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
+          GOCACHE: ${{ github.workspace }}/.cache/go-build
+          GOMODCACHE: ${{ github.workspace }}/.cache/go-mod
+          CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+          CARGO_INCREMENTAL: "0"
+          SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
+          SCCACHE_CACHE_SIZE: "512M"
+          APP_ARTIFACTS_ROOT: ${{ runner.temp }}/dotfiles-app-artifacts
+        run: make release-build BASE="$BASE" CPU="$CPU" COMPONENTS_JSON="$COMPONENTS_JSON"
+      - name: Show ccache statistics
+        if: always()
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+        run: ccache -s
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-binaries-${{ matrix.cpu }}
+          path: ${{ runner.temp }}/dotfiles-app-artifacts/${{ matrix.cpu }}
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    needs: [plan, checks]
+    name: Test ${{ matrix.release_label }} (${{ matrix.name }})
+    if: >-
+      ${{ (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' && inputs.full_validation)) &&
+          needs.plan.outputs.test_components != '[]' }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/archlinux/archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.test_matrix) }}
+    env:
+      # Some job containers mount /dev/shm with noexec; tests launch mock
+      # helpers from their temporary directories, so keep those files on /tmp.
+      COMMON_QT_TEST_TMPDIR: /tmp
+    steps:
+      - name: Install app test toolchains and system libraries
+        run: |
+          sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          # QtQuick.Pdf is supplied by qt6-webengine for FilePreviewPane.qml.
+          # BEGIN GENERATED: test-packages (scripts/gen-release-automation.py)
+          pacman -Syu --noconfirm --needed \
+            git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers mold ccache sccache go \
+            rust qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami syntax-highlighting kwindowsystem kio \
+            knotifications kwin kcmutils dolphin libplasma layer-shell-qt mpv luajit taglib rubberband libzip alsa-lib \
+            libpulse sqlite python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator gtk4 webkitgtk-6.0 \
+            libxkbcommon nodejs npm pnpm chromium xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep fd yq \
+            wl-clipboard dbus glib2 ca-certificates qt6-svg qt6-wayland pkgconf wayland wayland-protocols \
+            qt6-webengine plasma-workspace plasma5support noto-fonts ttf-dejavu ttf-liberation
+          # END GENERATED: test-packages
+      - name: Record installed runtime package versions
+        run: |
+          {
+            echo '### Test runtime package versions'
+            pacman -Q | awk '$1 ~ /^(glibc|kirigami|libplasma|layer-shell-qt|syntax-highlighting|kwindowsystem|kio|knotifications|kwin|kcmutils|dolphin|gtk4|mpv|alsa-lib|libpulse|systemd)$/ || $1 ~ /^qt6-/ || $1 == "webkitgtk-6.0"'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Prefer Qt 6 tools
+        run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Ensure the release base commit is available
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "$BASE" != INITIAL ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+              git fetch --no-tags --unshallow origin main
+            else
+              git fetch --no-tags origin main
+            fi
+          fi
+          if [ "$BASE" != INITIAL ]; then
+            git cat-file -e "$BASE^{commit}"
+          fi
+      - name: Restore native compiler cache
+        if: matrix.uses_ccache == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .cache/ccache
+          key: ccache-release-native-${{ matrix.name }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-release-native-${{ matrix.name }}-${{ runner.os }}-
+            ccache-release-native-
+      - name: Restore Go module cache
+        if: matrix.uses_go == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .cache/go-mod
+          key: go-mod-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+      - name: Restore Go build cache
+        if: matrix.uses_go == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .cache/go-build
+          key: go-build-test-${{ matrix.name }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-test-${{ matrix.name }}-${{ runner.os }}-
+            go-build-test-
+      - name: Restore Cargo registry cache
+        if: matrix.uses_sccache == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            .cache/cargo/registry
+            .cache/cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+      - name: Restore Rust compiler cache
+        if: matrix.uses_sccache == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .cache/sccache
+          key: sccache-release-native-${{ matrix.name }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            sccache-release-native-${{ matrix.name }}-${{ runner.os }}-
+            sccache-release-native-
+      - name: Test selected apps on the runner CPU
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          COMPONENTS: ${{ matrix.components }}
+          TMPDIR: ${{ runner.temp }}/dotfiles-snapshot-tmp
+          CI: "true"
+          RAM_BUILD: "0"
+          # Leave BUILD_JOBS/CMAKE_BUILD_PARALLEL_LEVEL to scripts/build-memory-budget.sh
+          # through make/ram-build.mk: 4 jobs on a 16 GiB/4 vCPU runner, 2 on 8 GiB/2 vCPU.
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+          CCACHE_MAXSIZE: "512M"
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
+          GOCACHE: ${{ github.workspace }}/.cache/go-build
+          GOMODCACHE: ${{ github.workspace }}/.cache/go-mod
+          CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+          CARGO_INCREMENTAL: "0"
+          SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
+          SCCACHE_CACHE_SIZE: "512M"
+        run: |
+          mkdir -p "$TMPDIR"
+          for component in $COMPONENTS; do
+            python3 scripts/app_build.py test --app "$component" --cpu native
+          done
+      - name: Test Event Calendar QML
+        if: matrix.name == 'cpp-libs'
+        run: make test-eventcalendar-qml
+      - name: Show ccache statistics
+        if: ${{ always() && matrix.uses_ccache == 'true' }}
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+        run: ccache -s
+
+      - name: Collect snapshot failures
+        if: always()
+        id: snapshot_artifacts
+        shell: bash
+        run: |
+          artifact_dir="$GITHUB_WORKSPACE/.snapshot-failures"
+          python3 scripts/collect_snapshot_artifacts.py \
+            --output "$artifact_dir" \
+            --root "$RUNNER_TEMP/dotfiles-snapshot-tmp" \
+            --root "$RUNNER_TEMP/dotfiles-apps-build" \
+            --root "$GITHUB_WORKSPACE"
+          if [ -d "$artifact_dir" ] && find "$artifact_dir" -type f -print -quit | grep -q .; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload failed snapshot comparisons
+        if: ${{ always() && steps.snapshot_artifacts.outputs.found == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshot-failure-images-${{ github.run_id }}-${{ matrix.name }}
+          path: .snapshot-failures/
+          if-no-files-found: error
+          retention-days: 7
+          include-hidden-files: true
+
+  publish:
+    needs: [plan, build, test, checks, ensure_commonui_sdk_tag, publish_commonui_sdk_package]
+    name: Publish ${{ matrix.release_label }}
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          !contains(github.event.head_commit.message, '[full-validation]') &&
+          needs.plan.result == 'success' && needs.checks.result == 'success' &&
+          needs.ensure_commonui_sdk_tag.result == 'success' &&
+          (needs.publish_commonui_sdk_package.result == 'success' ||
+           (needs.publish_commonui_sdk_package.result == 'skipped' &&
+            needs.plan.outputs.commonui_sdk_package_required == 'false')) &&
+          needs.build.result == 'success' &&
+          (needs.test.result == 'success' ||
+           (needs.test.result == 'skipped' && needs.plan.outputs.test_components == '[]')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.publish_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: app-binaries-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the component release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ matrix.component }}
+          VERSIONS: ${{ needs.plan.outputs.versions }}
+          TAGS: ${{ needs.plan.outputs.tags }}
+          CPU_TARGETS: ${{ needs.plan.outputs.cpus }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json,os; print(json.loads(os.environ["VERSIONS"])[os.environ["COMPONENT"]])')
+          tag=$(python3 -c 'import json,os; print(json.loads(os.environ["TAGS"])[os.environ["COMPONENT"]])')
+          mkdir -p release-assets
+          source="dist/$COMPONENT"
+          [[ -d "$source" ]] || { echo "Missing artifacts for $COMPONENT" >&2; exit 1; }
+          find "$source" -maxdepth 1 -type f ! -name '*-license-*' \
+            -exec cp -t release-assets -- {} +
+          python3 scripts/app_build.py verify-release-assets --app "$COMPONENT" --directory release-assets
+          test_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          printf 'Built from %s.\n' "$GITHUB_SHA" |
+            python3 scripts/app_release_status.py \
+              --repo "$GITHUB_REPOSITORY" --component "$COMPONENT" \
+              --version "$version" --result pending --url "$test_url" \
+              > "$RUNNER_TEMP/release-notes.md"
+          verify_release_assets() {
+            expected=$(find release-assets -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
+            actual=$(gh release view "$tag" --json assets --jq '.assets[].name' | LC_ALL=C sort)
+            if [[ "$actual" != "$expected" ]]; then
+              echo "Published asset inventory does not match the selected build for $tag" >&2
+              diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
+              return 1
+            fi
+          }
+          # A published release is immutable. Reuse it when its inventory is
+          # complete, even when a full-release build runs from a newer commit.
+          # Draft and new releases must still bind to this build's exact commit.
+          tag_exists=false
+          if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null; then
+            tag_exists=true
+          else
+            [[ "$?" == 2 ]] || exit 1
+          fi
+          draft=""
+          target_commitish=""
+          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish); then
+            draft=$(jq -r '.isDraft' <<< "$release_json")
+            target_commitish=$(jq -r '.targetCommitish' <<< "$release_json")
+            if [[ "$draft" == false ]]; then
+              [[ "$tag_exists" == true ]] ||
+                { echo "$tag is published but has no matching git tag" >&2; exit 1; }
+              verify_release_assets
+              echo "$tag is already published with the complete asset inventory"
+              exit 0
+            fi
+            [[ "$draft" == true ]] ||
+              { echo "$tag has an unexpected draft state: $draft" >&2; exit 1; }
+          fi
+          assert_current_main() {
+            current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
+            if [[ -z "$current_main" || "$current_main" != "$GITHUB_SHA" ]]; then
+              echo "Refusing to publish stale build for $GITHUB_SHA; main is at ${current_main:-unavailable}" >&2
+              return 1
+            fi
+          }
+          assert_current_main
+          if [[ "$draft" == true ]]; then
+            if [[ "$tag_exists" == true ]]; then
+              git fetch --no-tags origin "refs/tags/$tag"
+              tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+              if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+                echo "Removing stale draft $tag from $tag_commit before rebuilding it at $GITHUB_SHA"
+                gh release delete "$tag" --yes --cleanup-tag
+                draft=""
+                tag_exists=false
+              fi
+            elif [[ "$target_commitish" != "$GITHUB_SHA" ]]; then
+              echo "Removing stale untagged draft $tag from ${target_commitish:-an unknown commit} before rebuilding it at $GITHUB_SHA"
+              gh release delete "$tag" --yes
+              draft=""
+            fi
+          fi
+          if [[ -z "$draft" ]]; then
+            if [[ "$tag_exists" == true ]]; then
+              gh release create "$tag" --verify-tag --draft \
+                --title "$COMPONENT $version" --notes-file "$RUNNER_TEMP/release-notes.md"
+            else
+              # Let the Releases API create the tag at this exact commit. The
+              # Actions token can create releases, while a raw git tag push is
+              # rejected when this commit also changes workflow files.
+              gh release create "$tag" --draft --target "$GITHUB_SHA" \
+                --title "$COMPONENT $version" --notes-file "$RUNNER_TEMP/release-notes.md"
+            fi
+          fi
+          if [[ "$draft" == true ]]; then
+            expected_assets=$(find release-assets -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
+            existing_assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            while IFS= read -r asset_name; do
+              [[ -n "$asset_name" ]] || continue
+              if ! grep -Fxq -- "$asset_name" <<< "$expected_assets"; then
+                gh release delete-asset "$tag" "$asset_name" --yes
+              fi
+            done <<< "$existing_assets"
+          fi
+          gh release upload "$tag" release-assets/* --clobber
+          verify_release_assets
+          assert_current_main
+          gh release edit "$tag" --draft=false
+          {
+            echo "### $COMPONENT $version"
+            echo "Published tag: \`$tag\`"
+            echo "CPU targets: $(python3 -c 'import json,os; print(", ".join(json.loads(os.environ["CPU_TARGETS"])))')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  record_test_status:
+    needs: [plan, publish, test]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          needs.plan.result == 'success' &&
+          needs.publish.result == 'success' &&
+          (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.plan.outputs.components) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - name: Record the test result for this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ matrix.component }}
+          VERSIONS: ${{ needs.plan.outputs.versions }}
+          TAGS: ${{ needs.plan.outputs.tags }}
+          TEST_RESULT: ${{ needs.test.result }}
+          TEST_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json,os; print(json.loads(os.environ["VERSIONS"])[os.environ["COMPONENT"]])')
+          tag=$(python3 -c 'import json,os; print(json.loads(os.environ["TAGS"])[os.environ["COMPONENT"]])')
+          git fetch --no-tags origin "refs/tags/$tag"
+          tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "Skipping test-status update for $tag; release commit $tag_commit differs from tested commit $GITHUB_SHA."
+            exit 0
+          fi
+          gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
+          python3 scripts/app_release_status.py \
+            --repo "$GITHUB_REPOSITORY" --component "$COMPONENT" \
+            --version "$version" --result "$TEST_RESULT" --url "$TEST_URL" \
+            < "$RUNNER_TEMP/release-notes.md" \
+            > "$RUNNER_TEMP/release-notes-updated.md"
+          gh release edit "$tag" --notes-file "$RUNNER_TEMP/release-notes-updated.md"
+          echo "Recorded CI test result '$TEST_RESULT' for $tag." >> "$GITHUB_STEP_SUMMARY"

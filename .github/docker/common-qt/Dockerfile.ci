@@ -1,0 +1,70 @@
+# Toolchain image for the Common Qt extended checks.
+# Publish it using the Common Qt toolchain image workflow and set
+# COMMONUI_CI_IMAGE to the resulting digest-pinned GHCR reference.
+#
+# The font packages are part of the test contract, not convenience: the snapshot
+# suites compare pixels, so the rasteriser and the fonts a job installs are what
+# the committed baselines were produced with.
+FROM ghcr.io/archlinux/archlinux:base-devel
+
+ARG SOURCE_URL
+LABEL org.opencontainers.image.source="${SOURCE_URL}" \
+      org.opencontainers.image.description="Shared Qt6/KF6/PySide6 toolchain for CommonUI and Musicplayer CI"
+
+RUN sed -i 's/^#ParallelDownloads/ParallelDownloads/' /etc/pacman.conf \
+    && pacman-key --init \
+    && pacman-key --populate archlinux \
+    && pacman -Syu --noconfirm --needed \
+        git \
+        cmake \
+        ninja \
+        clang \
+        compiler-rt \
+        mold \
+        ccache \
+        qt6-base \
+        qt6-svg \
+        qt6-tools \
+        qt6-wayland \
+        syntax-highlighting \
+        kwindowsystem \
+        kio \
+        breeze-icons \
+        wayland \
+        wayland-protocols \
+        pyside6 \
+        shiboken6-generator \
+        python \
+        python-pip \
+        python-build \
+        python-scikit-build-core \
+        github-cli \
+        gitleaks \
+        python-pytest \
+        python-yaml \
+        poppler \
+        ghostscript \
+        ffmpeg \
+        ffmpegthumbnailer \
+        taglib \
+        mpv \
+        alsa-lib \
+        libpulse \
+        desktop-file-utils \
+        noto-fonts \
+        ttf-dejavu \
+        ttf-liberation \
+        fontconfig \
+    && pacman -Scc --noconfirm
+
+# ccache lives in the directory the workflows cache between runs. The C++
+# archives are static and rebuilt per job, so the cache is what keeps a PR under
+# a couple of minutes after the first build.
+ENV CCACHE_DIR=/root/.cache/ccache \
+    CCACHE_MAXSIZE=2G \
+    CCACHE_COMPRESS=1 \
+    CCACHE_COMPRESSLEVEL=6
+
+# The checkout is bind-mounted with a different uid; without this git refuses to
+# read it ("dubious ownership") and every checkout step fails.
+RUN git config --global --add safe.directory '*'

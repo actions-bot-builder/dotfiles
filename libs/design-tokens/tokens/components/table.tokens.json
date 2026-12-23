@@ -1,0 +1,55 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "table": {
+      "header-min-height": {
+        "$type": "dimension",
+        "$value": { "value": 18, "unit": "px" }
+      },
+      "header-height": {
+        "$type": "dimension",
+        "$value": { "value": 28, "unit": "px" }
+      },
+      "header-padding-vertical": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "cell-inset-horizontal": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.8}"
+      },
+      "min-section-size": {
+        "$type": "dimension",
+        "$value": { "value": 40, "unit": "px" }
+      },
+      "action-button-min-height": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.16}"
+      },
+      "action-button-inset-y": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "action-button-spacing": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "header-bg": {
+        "$type": "color",
+        "$value": "{semantic.color.surface.elevated}"
+      },
+      "header-border": {
+        "$type": "color",
+        "$value": "{semantic.color.border.subtle}"
+      },
+      "header-separator": {
+        "$type": "color",
+        "$value": "{semantic.color.border.artwork}"
+      },
+      "row-alternate-bg": {
+        "$type": "color",
+        "$value": "{semantic.color.surface.alternate-row}"
+      }
+    }
+  }
+}

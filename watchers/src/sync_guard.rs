@@ -1,0 +1,198 @@
+//! Sync guard helpers for runtime paths that read or write the shared dotfiles-sync checkout.
+//!
+//! The desktop services are gated by systemd `ExecStartPre=dotfiles-sync-gate`, but Chrome's
+//! Native Messaging host and one-shot CLI helpers can touch the synced checkout without going
+//! through that unit. These helpers reuse the same gate and `.git/dotfiles-sync.lock` writer
+//! lock as the rest of the stack.
+
+use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::os::unix::io::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub(crate) fn sync_repo_root() -> Option<PathBuf> {
+    env::var_os("DOTFILES_SYNC_REPO")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+fn gate_path() -> Option<PathBuf> {
+    if let Some(home) = env::var_os("HOME") {
+        let local = PathBuf::from(home).join(".local/bin/dotfiles-sync-gate");
+        if local.is_file() {
+            return Some(local);
+        }
+    }
+    let system = PathBuf::from("/usr/bin/dotfiles-sync-gate");
+    if system.is_file() {
+        return Some(system);
+    }
+    let path = env::var_os("PATH")?;
+    env::split_paths(&path)
+        .map(|directory| directory.join("dotfiles-sync-gate"))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Run the sync gate when `DOTFILES_SYNC_REPO` is configured.
+///
+/// Without a configured sync repo the runtime paths use their per-user XDG fallback locations
+/// and never touch shared data, so no gate is needed.
+pub(crate) fn require_gate_if_configured(app: &str) -> Result<(), i32> {
+    if sync_repo_root().is_none() {
+        return Ok(());
+    }
+    let Some(gate) = gate_path() else {
+        eprintln!("watchers: dotfiles-sync-gate is missing; refusing to access DOTFILES_SYNC_REPO");
+        return Err(1);
+    };
+    match Command::new(&gate)
+        .arg("--app")
+        .arg(app)
+        .status()
+    {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => {
+            eprintln!(
+                "watchers: dotfiles-sync-gate failed for {app} with status {}",
+                status.code().unwrap_or(1)
+            );
+            Err(status.code().unwrap_or(1))
+        }
+        Err(error) => {
+            eprintln!(
+                "watchers: could not run dotfiles-sync-gate ({}): {error}",
+                gate.display()
+            );
+            Err(1)
+        }
+    }
+}
+
+pub(crate) struct RepoLock {
+    _file: File,
+}
+
+fn resolve_git_dir(repo: &Path) -> Option<PathBuf> {
+    let entry = repo.join(".git");
+    if entry.is_dir() {
+        return Some(entry);
+    }
+    if !entry.is_file() {
+        return None;
+    }
+    let text = fs::read_to_string(&entry).ok()?;
+    let raw = text.trim().strip_prefix("gitdir:")?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    let git_dir = if path.is_absolute() {
+        path
+    } else {
+        repo.join(path)
+    };
+    git_dir.is_dir().then_some(git_dir)
+}
+
+/// Acquire the same exclusive writer lock used by `dotfiles-sync-gate`, `setup-symlinks.sh`
+/// and MyToolbox whenever `path` lives inside the configured shared repository.
+pub(crate) fn lock_sync_repo_for_path(path: &Path) -> Result<Option<RepoLock>, String> {
+    let Some(repo) = sync_repo_root() else {
+        return Ok(None);
+    };
+    if !path.starts_with(&repo) {
+        return Ok(None);
+    }
+    lock_sync_repo_at(&repo)
+}
+
+fn lock_sync_repo_at(repo: &Path) -> Result<Option<RepoLock>, String> {
+    let Some(git_dir) = resolve_git_dir(repo) else {
+        return Ok(None);
+    };
+    let lock_path = git_dir.join("dotfiles-sync.lock");
+    if lock_path.is_symlink() {
+        return Err(format!(
+            "sync repo lock must not be a symlink: {}",
+            lock_path.display()
+        ));
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .open(&lock_path)
+        .map_err(|err| format!("could not open {}: {err}", lock_path.display()))?;
+    loop {
+        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if result == 0 {
+            return Ok(Some(RepoLock { _file: file }));
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        return Err(format!("could not lock {}: {error}", lock_path.display()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let path = env::temp_dir().join(format!(
+                "watchers-sync-guard-{}-{}",
+                std::process::id(),
+                NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn resolves_linked_worktree_git_dir_and_locks_shared_file() {
+        let root = TestDir::new();
+        let worktree = root.0.join("worktree");
+        let git_dir = root.0.join("real-git-dir");
+        fs::create_dir_all(&worktree).unwrap();
+        fs::create_dir_all(&git_dir).unwrap();
+        fs::write(worktree.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+
+        let guard = lock_sync_repo_at(&worktree).unwrap().unwrap();
+        let lock_path = git_dir.join("dotfiles-sync.lock");
+        let probe = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        let contention = unsafe {
+            libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB)
+        };
+        assert_eq!(contention, -1);
+        drop(guard);
+        let released = unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        assert_eq!(released, 0);
+        unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_UN) };
+    }
+
+    #[test]
+    fn skips_locking_outside_a_git_checkout() {
+        let root = TestDir::new();
+        assert!(lock_sync_repo_at(&root.0).unwrap().is_none());
+    }
+}

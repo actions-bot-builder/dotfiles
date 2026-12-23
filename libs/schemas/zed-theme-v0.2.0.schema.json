@@ -1,0 +1,378 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zed.dev/schema/themes/v0.2.0.json",
+  "title": "ThemeFamilyContent",
+  "description": "JSON Schema for Zed editor themes (v0.2.0).",
+  "type": "object",
+  "required": [
+    "author",
+    "name",
+    "themes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "themes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ThemeContent"
+      }
+    }
+  },
+  "definitions": {
+    "AppearanceContent": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark"
+      ]
+    },
+    "WindowBackgroundContent": {
+      "type": "string",
+      "enum": [
+        "opaque",
+        "transparent",
+        "blurred",
+        "mica_backdrop",
+        "mica_alt_backdrop"
+      ]
+    },
+    "FontStyleContent": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "italic",
+        "oblique"
+      ]
+    },
+    "FontWeightContent": {
+      "type": "number",
+      "enum": [
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800,
+        900
+      ]
+    },
+    "ColorString": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    },
+    "NullableColor": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ColorString"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "PlayerColorContent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "$ref": "#/definitions/NullableColor"
+        },
+        "cursor": {
+          "$ref": "#/definitions/NullableColor"
+        },
+        "selection": {
+          "$ref": "#/definitions/NullableColor"
+        }
+      }
+    },
+    "HighlightStyleContent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "$ref": "#/definitions/NullableColor"
+        },
+        "background_color": {
+          "$ref": "#/definitions/NullableColor"
+        },
+        "font_style": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FontStyleContent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font_weight": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FontWeightContent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ThemeContent": {
+      "type": "object",
+      "required": [
+        "appearance",
+        "name",
+        "style"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "appearance": {
+          "$ref": "#/definitions/AppearanceContent"
+        },
+        "name": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/definitions/ThemeStyleContent"
+        }
+      }
+    },
+    "ThemeStyleContent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accents": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/NullableColor"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "background": { "$ref": "#/definitions/NullableColor" },
+        "background.appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WindowBackgroundContent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "border": { "$ref": "#/definitions/NullableColor" },
+        "border.disabled": { "$ref": "#/definitions/NullableColor" },
+        "border.focused": { "$ref": "#/definitions/NullableColor" },
+        "border.selected": { "$ref": "#/definitions/NullableColor" },
+        "border.transparent": { "$ref": "#/definitions/NullableColor" },
+        "border.variant": { "$ref": "#/definitions/NullableColor" },
+        "conflict": { "$ref": "#/definitions/NullableColor" },
+        "conflict.background": { "$ref": "#/definitions/NullableColor" },
+        "conflict.border": { "$ref": "#/definitions/NullableColor" },
+        "created": { "$ref": "#/definitions/NullableColor" },
+        "created.background": { "$ref": "#/definitions/NullableColor" },
+        "created.border": { "$ref": "#/definitions/NullableColor" },
+        "debugger.accent": { "$ref": "#/definitions/NullableColor" },
+        "deleted": { "$ref": "#/definitions/NullableColor" },
+        "deleted.background": { "$ref": "#/definitions/NullableColor" },
+        "deleted.border": { "$ref": "#/definitions/NullableColor" },
+        "drop_target.background": { "$ref": "#/definitions/NullableColor" },
+        "drop_target.border": { "$ref": "#/definitions/NullableColor" },
+        "editor.active_line.background": { "$ref": "#/definitions/NullableColor" },
+        "editor.active_line_number": { "$ref": "#/definitions/NullableColor" },
+        "editor.active_wrap_guide": { "$ref": "#/definitions/NullableColor" },
+        "editor.background": { "$ref": "#/definitions/NullableColor" },
+        "editor.document_highlight.bracket_background": { "$ref": "#/definitions/NullableColor" },
+        "editor.document_highlight.read_background": { "$ref": "#/definitions/NullableColor" },
+        "editor.document_highlight.write_background": { "$ref": "#/definitions/NullableColor" },
+        "editor.foreground": { "$ref": "#/definitions/NullableColor" },
+        "editor.gutter.background": { "$ref": "#/definitions/NullableColor" },
+        "editor.highlighted_line.background": { "$ref": "#/definitions/NullableColor" },
+        "editor.hover_line_number": { "$ref": "#/definitions/NullableColor" },
+        "editor.indent_guide": { "$ref": "#/definitions/NullableColor" },
+        "editor.indent_guide_active": { "$ref": "#/definitions/NullableColor" },
+        "editor.invisible": { "$ref": "#/definitions/NullableColor" },
+        "editor.line_number": { "$ref": "#/definitions/NullableColor" },
+        "editor.subheader.background": { "$ref": "#/definitions/NullableColor" },
+        "editor.wrap_guide": { "$ref": "#/definitions/NullableColor" },
+        "element.active": { "$ref": "#/definitions/NullableColor" },
+        "element.background": { "$ref": "#/definitions/NullableColor" },
+        "element.disabled": { "$ref": "#/definitions/NullableColor" },
+        "element.hover": { "$ref": "#/definitions/NullableColor" },
+        "element.selected": { "$ref": "#/definitions/NullableColor" },
+        "elevated_surface.background": { "$ref": "#/definitions/NullableColor" },
+        "error": { "$ref": "#/definitions/NullableColor" },
+        "error.background": { "$ref": "#/definitions/NullableColor" },
+        "error.border": { "$ref": "#/definitions/NullableColor" },
+        "ghost_element.active": { "$ref": "#/definitions/NullableColor" },
+        "ghost_element.background": { "$ref": "#/definitions/NullableColor" },
+        "ghost_element.disabled": { "$ref": "#/definitions/NullableColor" },
+        "ghost_element.hover": { "$ref": "#/definitions/NullableColor" },
+        "ghost_element.selected": { "$ref": "#/definitions/NullableColor" },
+        "hidden": { "$ref": "#/definitions/NullableColor" },
+        "hidden.background": { "$ref": "#/definitions/NullableColor" },
+        "hidden.border": { "$ref": "#/definitions/NullableColor" },
+        "hint": { "$ref": "#/definitions/NullableColor" },
+        "hint.background": { "$ref": "#/definitions/NullableColor" },
+        "hint.border": { "$ref": "#/definitions/NullableColor" },
+        "icon": { "$ref": "#/definitions/NullableColor" },
+        "icon.accent": { "$ref": "#/definitions/NullableColor" },
+        "icon.disabled": { "$ref": "#/definitions/NullableColor" },
+        "icon.muted": { "$ref": "#/definitions/NullableColor" },
+        "icon.placeholder": { "$ref": "#/definitions/NullableColor" },
+        "ignored": { "$ref": "#/definitions/NullableColor" },
+        "ignored.background": { "$ref": "#/definitions/NullableColor" },
+        "ignored.border": { "$ref": "#/definitions/NullableColor" },
+        "info": { "$ref": "#/definitions/NullableColor" },
+        "info.background": { "$ref": "#/definitions/NullableColor" },
+        "info.border": { "$ref": "#/definitions/NullableColor" },
+        "link_text.hover": { "$ref": "#/definitions/NullableColor" },
+        "minimap.thumb.active_background": { "$ref": "#/definitions/NullableColor" },
+        "minimap.thumb.background": { "$ref": "#/definitions/NullableColor" },
+        "minimap.thumb.border": { "$ref": "#/definitions/NullableColor" },
+        "minimap.thumb.hover_background": { "$ref": "#/definitions/NullableColor" },
+        "modified": { "$ref": "#/definitions/NullableColor" },
+        "modified.background": { "$ref": "#/definitions/NullableColor" },
+        "modified.border": { "$ref": "#/definitions/NullableColor" },
+        "pane.focused_border": { "$ref": "#/definitions/NullableColor" },
+        "pane_group.border": { "$ref": "#/definitions/NullableColor" },
+        "panel.background": { "$ref": "#/definitions/NullableColor" },
+        "panel.focused_border": { "$ref": "#/definitions/NullableColor" },
+        "players": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/PlayerColorContent"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "predictive": { "$ref": "#/definitions/NullableColor" },
+        "predictive.background": { "$ref": "#/definitions/NullableColor" },
+        "predictive.border": { "$ref": "#/definitions/NullableColor" },
+        "renamed": { "$ref": "#/definitions/NullableColor" },
+        "renamed.background": { "$ref": "#/definitions/NullableColor" },
+        "renamed.border": { "$ref": "#/definitions/NullableColor" },
+        "scrollbar.thumb.active_background": { "$ref": "#/definitions/NullableColor" },
+        "scrollbar.thumb.background": { "$ref": "#/definitions/NullableColor" },
+        "scrollbar.thumb.border": { "$ref": "#/definitions/NullableColor" },
+        "scrollbar.thumb.hover_background": { "$ref": "#/definitions/NullableColor" },
+        "scrollbar.track.background": { "$ref": "#/definitions/NullableColor" },
+        "scrollbar.track.border": { "$ref": "#/definitions/NullableColor" },
+        "search.active_match_background": { "$ref": "#/definitions/NullableColor" },
+        "search.match_background": { "$ref": "#/definitions/NullableColor" },
+        "status_bar.background": { "$ref": "#/definitions/NullableColor" },
+        "success": { "$ref": "#/definitions/NullableColor" },
+        "success.background": { "$ref": "#/definitions/NullableColor" },
+        "success.border": { "$ref": "#/definitions/NullableColor" },
+        "surface.background": { "$ref": "#/definitions/NullableColor" },
+        "syntax": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/definitions/HighlightStyleContent"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tab.active_background": { "$ref": "#/definitions/NullableColor" },
+        "tab.inactive_background": { "$ref": "#/definitions/NullableColor" },
+        "tab_bar.background": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.background": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.black": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.blue": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.bright_black": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.bright_blue": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.bright_cyan": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.bright_green": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.bright_magenta": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.bright_red": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.bright_white": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.bright_yellow": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.cyan": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.dim_black": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.dim_blue": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.dim_cyan": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.dim_green": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.dim_magenta": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.dim_red": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.dim_white": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.dim_yellow": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.green": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.magenta": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.red": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.white": { "$ref": "#/definitions/NullableColor" },
+        "terminal.ansi.yellow": { "$ref": "#/definitions/NullableColor" },
+        "terminal.background": { "$ref": "#/definitions/NullableColor" },
+        "terminal.bright_foreground": { "$ref": "#/definitions/NullableColor" },
+        "terminal.dim_foreground": { "$ref": "#/definitions/NullableColor" },
+        "terminal.foreground": { "$ref": "#/definitions/NullableColor" },
+        "text": { "$ref": "#/definitions/NullableColor" },
+        "text.accent": { "$ref": "#/definitions/NullableColor" },
+        "text.disabled": { "$ref": "#/definitions/NullableColor" },
+        "text.muted": { "$ref": "#/definitions/NullableColor" },
+        "text.placeholder": { "$ref": "#/definitions/NullableColor" },
+        "title_bar.background": { "$ref": "#/definitions/NullableColor" },
+        "title_bar.inactive_background": { "$ref": "#/definitions/NullableColor" },
+        "toolbar.background": { "$ref": "#/definitions/NullableColor" },
+        "unreachable": { "$ref": "#/definitions/NullableColor" },
+        "unreachable.background": { "$ref": "#/definitions/NullableColor" },
+        "unreachable.border": { "$ref": "#/definitions/NullableColor" },
+        "version_control.added": { "$ref": "#/definitions/NullableColor" },
+        "version_control.conflict": { "$ref": "#/definitions/NullableColor" },
+        "version_control.conflict_marker.ours": { "$ref": "#/definitions/NullableColor" },
+        "version_control.conflict_marker.theirs": { "$ref": "#/definitions/NullableColor" },
+        "version_control.deleted": { "$ref": "#/definitions/NullableColor" },
+        "version_control.ignored": { "$ref": "#/definitions/NullableColor" },
+        "version_control.modified": { "$ref": "#/definitions/NullableColor" },
+        "version_control.renamed": { "$ref": "#/definitions/NullableColor" },
+        "version_control.word_added": { "$ref": "#/definitions/NullableColor" },
+        "version_control.word_deleted": { "$ref": "#/definitions/NullableColor" },
+        "vim.helix_normal.background": { "$ref": "#/definitions/NullableColor" },
+        "vim.helix_normal.foreground": { "$ref": "#/definitions/NullableColor" },
+        "vim.helix_select.background": { "$ref": "#/definitions/NullableColor" },
+        "vim.helix_select.foreground": { "$ref": "#/definitions/NullableColor" },
+        "vim.insert.background": { "$ref": "#/definitions/NullableColor" },
+        "vim.insert.foreground": { "$ref": "#/definitions/NullableColor" },
+        "vim.mode.text": { "$ref": "#/definitions/NullableColor" },
+        "vim.normal.background": { "$ref": "#/definitions/NullableColor" },
+        "vim.normal.foreground": { "$ref": "#/definitions/NullableColor" },
+        "vim.replace.background": { "$ref": "#/definitions/NullableColor" },
+        "vim.replace.foreground": { "$ref": "#/definitions/NullableColor" },
+        "vim.visual.background": { "$ref": "#/definitions/NullableColor" },
+        "vim.visual.foreground": { "$ref": "#/definitions/NullableColor" },
+        "vim.visual_block.background": { "$ref": "#/definitions/NullableColor" },
+        "vim.visual_block.foreground": { "$ref": "#/definitions/NullableColor" },
+        "vim.visual_line.background": { "$ref": "#/definitions/NullableColor" },
+        "vim.visual_line.foreground": { "$ref": "#/definitions/NullableColor" },
+        "warning": { "$ref": "#/definitions/NullableColor" },
+        "warning.background": { "$ref": "#/definitions/NullableColor" },
+        "warning.border": { "$ref": "#/definitions/NullableColor" }
+      }
+    }
+  }
+}

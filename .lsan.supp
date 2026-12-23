@@ -1,0 +1,31 @@
+# LeakSanitizer suppressions for the native test matrix.
+#
+# Every entry is a third-party allocation that outlives the test process by
+# design (fontconfig caches, GL/EGL driver state, GIO types, the X11 client
+# library) and that no code in this repository can free. Everything else -- Qt
+# objects, our own controllers, the OpenAPI client -- is expected to be clean,
+# so there is deliberately no `leak:libQt6*` or `leak:libKF6*` here: those would
+# hide exactly the unparented QObject leaks this run exists to find.
+#
+# Format: one `leak:<substring of the module or symbol>` per line. Matched
+# against the allocation stack, so a leak in our code that happens to pass
+# through libc is still reported.
+
+leak:libfontconfig
+leak:libfreetype
+leak:libglib-2.0
+leak:libgobject-2.0
+leak:libgio-2.0
+leak:libdbus-1
+leak:libEGL
+leak:libGLX
+leak:libgbm
+leak:libgallium
+leak:libLLVM
+leak:libX11
+leak:libxcb
+leak:libwayland-client
+leak:libpulse
+leak:libasound
+leak:libnss_
+leak:libresolv

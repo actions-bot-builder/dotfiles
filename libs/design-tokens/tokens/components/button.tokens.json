@@ -1,0 +1,71 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "button": {
+      "height-compact": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.control-height-px}"
+      },
+      "padding-horizontal": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.12}"
+      },
+      "padding-horizontal-compact": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.8}"
+      },
+      "padding-horizontal-tool-icon": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "icon-size": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.16}"
+      },
+      "icon-gap": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "menu-indicator-reserve": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.10}"
+      },
+      "radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-base}"
+      },
+      "radius-compact": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-sm}"
+      },
+      "min-width": {
+        "$type": "dimension",
+        "$value": { "value": 40, "unit": "px" }
+      },
+      "min-width-default": {
+        "$type": "dimension",
+        "$value": { "value": 36, "unit": "px" }
+      },
+      "min-width-compact": {
+        "$type": "dimension",
+        "$value": { "value": 28, "unit": "px" }
+      },
+      "relief-depth": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.2}"
+      },
+      "change-indicator-inset": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.2}"
+      },
+      "change-indicator-size": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.6}"
+      },
+      "focus-ring-width": {
+        "$type": "dimension",
+        "$value": { "value": 2, "unit": "px" }
+      }
+    }
+  }
+}

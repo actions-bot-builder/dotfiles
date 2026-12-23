@@ -1,0 +1,24 @@
+component: ListRow
+
+geometry:
+  inset-x: component.list.card-inset-x
+  inset-y: component.list.card-inset-y
+  radius: component.list.card-radius
+  padding-horizontal: component.list.padding-horizontal
+  row-height-default: component.list.row-height-default
+  row-height-compact: component.list.row-height-compact
+  row-height-medium: component.list.row-height-medium
+  row-height-thumbnail: component.list.row-height-thumbnail
+  thumbnail-width: component.list.thumbnail-width
+  thumbnail-height: component.list.thumbnail-height
+  swatch-size: component.list.swatch-size
+  action-button-size: component.list.action-button-size
+  action-icon-size: component.list.action-icon-size
+  pin-size: component.list.pin-size
+  artwork-radius: component.list.artwork-radius
+
+colors:
+  surface: semantic.color.surface.default
+  hover: semantic.color.surface.row-hover
+  selected: semantic.color.surface.selection
+  artwork-border: component.list.artwork-border

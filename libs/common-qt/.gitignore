@@ -1,0 +1,34 @@
+# Build trees. `build*` also covers the sanitizer and lint trees the CI
+# workflows create next to the normal one.
+/build*/
+/dist/
+/wheelhouse/
+/prefix/
+/stage/
+/gallery-build/
+/gallery-venv/
+/gallery-wheels/
+/gallery-artifacts/
+
+# CMake and CTest state that lands in the source tree when a build is pointed at
+# it by mistake.
+/compile_commands.json
+/Testing/
+/CMakeUserPresets.json
+.ninja_*
+CMakeFiles/
+
+# Test caches (pytest, snapshot output).
+/.cache/
+/.pytest_cache/
+/commonui-snapshot-*/
+__pycache__/
+*.py[cod]
+
+# Editor and OS noise.
+*.swp
+*~
+.DS_Store
+
+# API reference shards are generated on demand.
+/api/

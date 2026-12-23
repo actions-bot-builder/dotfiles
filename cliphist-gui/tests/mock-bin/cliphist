@@ -1,0 +1,66 @@
+#!/bin/sh
+# Deterministic cliphist stand-in for UI tests.
+#
+# CLIPHIST_MOCK_DELETE_MARKER optionally names a file that acts both as the
+# deletion log and as persistent mock state: ids appended there are omitted
+# from later `list` calls, so reloads after a delete behave like the real tool.
+# CLIPHIST_MOCK_DELETE_FAIL=1 makes deletion fail without recording anything.
+
+is_deleted() {
+  [ -n "${CLIPHIST_MOCK_DELETE_MARKER:-}" ] &&
+    [ -f "$CLIPHIST_MOCK_DELETE_MARKER" ] &&
+    grep -qxF "$1" "$CLIPHIST_MOCK_DELETE_MARKER"
+}
+
+if [ "$1" = "delete" ]; then
+  IFS= read -r line || line=""
+  id=$(printf '%s\n' "$line" | awk '{print $1}')
+  if [ "${CLIPHIST_MOCK_DELETE_FAIL:-0}" = "1" ]; then
+    echo "mock delete failure" >&2
+    exit 1
+  fi
+  if [ -n "${CLIPHIST_MOCK_DELETE_MARKER:-}" ]; then
+    printf '%s\n' "$id" >> "$CLIPHIST_MOCK_DELETE_MARKER"
+  fi
+  exit 0
+fi
+
+for arg in "$@"; do
+  if [ "$arg" = "list" ]; then
+    if [ "${CLIPHIST_MOCK_COUNT:-0}" -gt 0 ] 2>/dev/null; then
+      i=1
+      while [ "$i" -le "$CLIPHIST_MOCK_COUNT" ]; do
+        if ! is_deleted "$i"; then
+          printf '%s\tMock clip entry %s\n' "$i" "$i"
+        fi
+        i=$((i + 1))
+      done
+      exit 0
+    fi
+    first_preview="${CLIPHIST_MOCK_LIST_TEXT:-First clip entry}"
+    if ! is_deleted 1; then printf '1\t%s\n' "$first_preview"; fi
+    if ! is_deleted 2; then printf '2\tSecond clip entry\n'; fi
+    if ! is_deleted 3; then printf '3\tThird clip entry\n'; fi
+    if [ -n "${CLIPHIST_MOCK_SONG_URL:-}" ]; then
+      printf '4\t%s\n' "$CLIPHIST_MOCK_SONG_URL"
+    fi
+    exit 0
+  fi
+done
+
+if [ "$1" = "decode" ]; then
+  if [ "${CLIPHIST_MOCK_DECODE_FAIL:-0}" = "1" ]; then
+    echo "mock decode failure" >&2
+    exit 1
+  fi
+  if [ "${CLIPHIST_MOCK_DECODE_UTF16:-0}" = "1" ] && command -v iconv >/dev/null 2>&1; then
+    # Chromium on Wayland: UTF-16LE bytes labelled UTF-8.
+    printf '%s' 'https://example.com/hello?x=1' | iconv -f UTF-8 -t UTF-16LE
+  elif [ -n "${CLIPHIST_MOCK_DECODE_TEXT:-}" ]; then
+    printf '%s' "$CLIPHIST_MOCK_DECODE_TEXT"
+  else
+    printf 'First clip entry'
+  fi
+fi
+
+exit 0

@@ -1,0 +1,20 @@
+{
+  "KPlugin": {
+    "Authors": [
+      {
+        "Email": "tully.turk@proton.me",
+        "Name": "Tully Turk, Kate Buckley, Martin Kotelnik"
+      }
+    ],
+    "Name": "Weather Widget Plus",
+    "Name[es]": "Widget de Clima Plus",
+    "Icon": "weather-clouds",
+    "Id": "com.weather-widget",
+    "Version": "4.7",
+    "License": "GPL-2.0+",
+    "Website": "https://github.com/tully-t/weather-widget-plus"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0",
+  "X-Plasma-NotificationAreaCategory": "SystemServices",
+  "KPackageStructure": "Plasma/Applet"
+}

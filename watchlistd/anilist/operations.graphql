@@ -1,0 +1,175 @@
+query SearchAnime($search: String) {
+  Page(perPage: 10) {
+    pageInfo {
+      hasNextPage
+    }
+    # SEARCH_MATCH ranks by relevance. POPULARITY_DESC answered
+    # "Girlfriend, Girlfriend" with "Rent-a-Girlfriend" (far more popular), and
+    # picking the first hit stored the wrong franchise under the title.
+    media(search: $search, type: ANIME, sort: SEARCH_MATCH) {
+      id
+      idMal
+      siteUrl
+      title {
+        romaji
+        english
+      }
+      # AniList's own titles sometimes only carry one language (for
+      # "Heavenly Delusion" the English title is "Tengoku Daimakyo"), so the
+      # known aliases are what tell a search hit is this title.
+      synonyms
+    }
+  }
+}
+
+query SearchReadingMedia($search: String, $formats: [MediaFormat]) {
+  Page(perPage: 10) {
+    media(search: $search, type: MANGA, format_in: $formats, sort: POPULARITY_DESC) {
+      id
+      format
+      status
+      chapters
+      volumes
+      title {
+        romaji
+        english
+      }
+      coverImage {
+        large
+      }
+      genres
+      description(asHtml: false)
+      startDate {
+        year
+        month
+        day
+      }
+    }
+  }
+}
+
+query AnimeRecommendations($id: Int) {
+  Media(id: $id) {
+    id
+    recommendations(perPage: 15, sort: [RATING_DESC]) {
+      nodes {
+        rating
+        mediaRecommendation {
+          id
+          idMal
+          siteUrl
+          title {
+            romaji
+            english
+          }
+          coverImage {
+            large
+            medium
+          }
+          averageScore
+          format
+          genres
+        }
+      }
+    }
+  }
+}
+
+query AnimeAiringSchedule($id: Int!, $perPage: Int, $page: Int) {
+  Media(id: $id, type: ANIME) {
+    id
+    idMal
+    siteUrl
+    status
+    episodes
+    format
+    title {
+      romaji
+      english
+    }
+    nextAiringEpisode {
+      airingAt
+      timeUntilAiring
+      episode
+    }
+    # Past and future episodes: the newest aired one dates an episode a viewer
+    # may not have seen yet, which is what the 3-day episode check looks for.
+    airingSchedule(page: $page, perPage: $perPage) {
+      pageInfo {
+        total
+      }
+      nodes {
+        airingAt
+        timeUntilAiring
+        episode
+      }
+    }
+  }
+}
+
+query AnimeRating($id: Int!) {
+  Media(id: $id, type: ANIME) {
+    id
+    status
+    # AniList's own average, on its 100-point scale.
+    averageScore
+    # The vote count is the number of list entries behind that average, which
+    # AniList only exposes as a score histogram.
+    stats {
+      scoreDistribution {
+        score
+        amount
+      }
+    }
+  }
+}
+
+query MediaRelations($id: Int) {
+  Media(id: $id, type: ANIME) {
+    id
+    idMal
+    siteUrl
+    title {
+      romaji
+      english
+    }
+    format
+    episodes
+    status
+    startDate {
+      year
+      month
+      day
+    }
+    coverImage {
+      large
+      medium
+    }
+    relations {
+      edges {
+        relationType(version: 3)
+        node {
+          id
+          idMal
+          siteUrl
+          title {
+            romaji
+            english
+          }
+          format
+          episodes
+          status
+          startDate {
+            year
+            month
+            day
+          }
+          coverImage {
+            large
+            medium
+          }
+        }
+      }
+    }
+  }
+}

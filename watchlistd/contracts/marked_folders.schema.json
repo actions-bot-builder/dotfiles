@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/actions-bot-builder/dotfiles/blob/main/watchlistd/contracts/marked_folders.schema.json",
+  "title": "marked_folders.json",
+  "description": "Media roots configured in MyMedia at <config>/mymedia/marked_folders.json. The client is the only writer; the daemon scans these roots to resolve local paths and to gate LAN serving (availability.go, localpaths.go). A bare JSON array, not an object: that shape is the contract.",
+  "type": "array",
+  "items": {
+    "description": "An absolute, cleaned directory path. The client stores it canonical and the daemon runs filepath.Clean over it, so an unclean entry would be rewritten on read but never written.",
+    "type": "string",
+    "pattern": "^/"
+  },
+  "uniqueItems": true
+}

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Pie Menu
+GenericName=Radial Menu & Brightness Controller
+Comment=Fast radial menu launcher and screen brightness manager
+Exec=pie_menu
+Terminal=false
+Categories=Utility;
+Keywords=pie;menu;launcher;brightness;timer;
+StartupNotify=false
+Icon=pie-menu

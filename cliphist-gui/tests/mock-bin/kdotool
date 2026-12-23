@@ -1,0 +1,3 @@
+#!/bin/sh
+# Mock kdotool for UI tests: report the configured active-window class.
+printf '%s\n' "${CLIPHIST_MOCK_KDOTOOL_CLASS:-}"

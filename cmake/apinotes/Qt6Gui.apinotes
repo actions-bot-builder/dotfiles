@@ -1,0 +1,16 @@
+# Safe C++ API notes for QtGui.
+Name: QtGui
+Tags:
+  - Name: QColor
+    SafeCXXKind: owner
+  - Name: QPixmap
+    SafeCXXKind: owner
+  - Name: QIcon
+    SafeCXXKind: owner
+
+  # Safe C++ rejects the raw-pointer calls to QImage's external-buffer
+  # constructors, so checked code cannot create the non-owning form.
+  - Name: QImage
+    SafeCXXKind: owner
+  - Name: QTextCursor
+    SafeCXXKind: view

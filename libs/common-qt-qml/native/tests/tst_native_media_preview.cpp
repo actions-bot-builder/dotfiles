@@ -1,0 +1,186 @@
+#include "../NativeMediaHub.h"
+#include "../NativeMediaPreview.h"
+
+#include <QBuffer>
+#include <QDateTime>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QPainter>
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace {
+
+class EnvironmentGuard final {
+public:
+    explicit EnvironmentGuard(const char *name)
+        : m_name(name), m_wasSet(qEnvironmentVariableIsSet(name)), m_previous(qgetenv(name)) {}
+    ~EnvironmentGuard() {
+        if (m_wasSet) {
+            qputenv(m_name.constData(), m_previous);
+        } else {
+            qunsetenv(m_name.constData());
+        }
+    }
+
+private:
+    QByteArray m_name;
+    bool m_wasSet = false;
+    QByteArray m_previous;
+};
+
+QString frameDataUrl(const QColor &color) {
+    QImage image(32, 18, QImage::Format_RGB32);
+    image.fill(color);
+    QByteArray png;
+    QBuffer buffer(&png);
+    if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG")) {
+        return {};
+    }
+    return QStringLiteral("data:image/png;base64,") +
+           QString::fromLatin1(png.toBase64());
+}
+
+QJsonObject browserPlayer(const QString &id, const QString &frameDataUrl) {
+    return {{QStringLiteral("id"), id},
+            {QStringLiteral("tab_id"), 42},
+            {QStringLiteral("site"), QStringLiteral("youtube")},
+            {QStringLiteral("title"), QStringLiteral("Test video")},
+            {QStringLiteral("playing"), true},
+            {QStringLiteral("paused"), false},
+            {QStringLiteral("frame_data_url"), frameDataUrl},
+            {QStringLiteral("last_played_at_ms"), QDateTime::currentMSecsSinceEpoch()}};
+}
+
+void sendState(QLocalSocket *socket, const QJsonArray &players) {
+    const QJsonObject state{{QStringLiteral("type"), QStringLiteral("state")},
+                            {QStringLiteral("bridge_connected"), true},
+                            {QStringLiteral("players"), players}};
+    socket->write(QJsonDocument(state).toJson(QJsonDocument::Compact) + '\n');
+    socket->flush();
+}
+
+QColor paintedCenterColor(NativeMediaPreview &preview) {
+    QImage target(preview.width(), preview.height(), QImage::Format_ARGB32_Premultiplied);
+    target.fill(Qt::black);
+    QPainter painter(&target);
+    preview.paint(&painter);
+    painter.end();
+    return target.pixelColor(target.width() / 2, target.height() / 2);
+}
+
+bool isBright(const QColor &color) {
+    return color.red() > 150 || color.green() > 150 || color.blue() > 150;
+}
+
+} // namespace
+
+class NativeMediaPreviewTest final : public QObject {
+    Q_OBJECT
+
+private slots:
+    void paintsRapidlyUpdatedFramesWithoutBlankIntervals();
+    void staticPreviewKeepsFirstCapturedFrame();
+};
+
+void NativeMediaPreviewTest::paintsRapidlyUpdatedFramesWithoutBlankIntervals() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    EnvironmentGuard socketGuard("WATCHERS_MEDIA_SOCK");
+    EnvironmentGuard dbusGuard("DBUS_SESSION_BUS_ADDRESS");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/commonui-preview-test-no-dbus");
+
+    QLocalServer server;
+    QVERIFY(server.listen(directory.filePath(QStringLiteral("media.sock"))));
+    qputenv("WATCHERS_MEDIA_SOCK", server.fullServerName().toUtf8());
+
+    NativeMediaHub hub;
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 3000);
+    QLocalSocket *socket = server.nextPendingConnection();
+    QVERIFY(socket);
+
+    NativeMediaPreview preview;
+    preview.setWidth(64);
+    preview.setHeight(36);
+    preview.setHub(&hub);
+    preview.setPlayerId(QStringLiteral("video"));
+
+    const QList<QColor> colors = {QColor(Qt::red), QColor(Qt::green),
+                                   QColor(Qt::blue), QColor(Qt::yellow),
+                                   QColor(Qt::cyan), QColor(Qt::magenta)};
+    QList<QColor> observed;
+    connect(&hub, &NativeMediaHub::previewChanged, this, [&](const QString &playerId) {
+        if (playerId == QStringLiteral("video")) {
+            observed.append(paintedCenterColor(preview));
+        }
+    });
+
+    sendState(socket, {browserPlayer(QStringLiteral("video"), frameDataUrl(colors.at(0)))});
+    QTRY_VERIFY_WITH_TIMEOUT(preview.hasImage(), 3000);
+    QVERIFY(isBright(paintedCenterColor(preview)));
+
+    // Send every frame ahead of the next event-loop turn, mirroring the ~30fps
+    // browser stream, and verify each update still paints a real frame.
+    for (int i = 1; i < colors.size(); ++i) {
+        sendState(socket, {browserPlayer(QStringLiteral("video"), frameDataUrl(colors.at(i)))});
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(observed.size(), colors.size(), 3000);
+    for (const QColor &color : observed) {
+        QVERIFY2(isBright(color), qPrintable(color.name()));
+    }
+    const QColor last = paintedCenterColor(preview);
+    QVERIFY(last.blue() > 150);
+    QVERIFY(last.red() > 150);
+    QVERIFY(last.green() < 100);
+
+    sendState(socket, {});
+    QTRY_VERIFY_WITH_TIMEOUT(!preview.hasImage(), 3000);
+    QVERIFY(!isBright(paintedCenterColor(preview)));
+}
+
+void NativeMediaPreviewTest::staticPreviewKeepsFirstCapturedFrame() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    EnvironmentGuard socketGuard("WATCHERS_MEDIA_SOCK");
+    EnvironmentGuard dbusGuard("DBUS_SESSION_BUS_ADDRESS");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/commonui-preview-test-no-dbus");
+
+    QLocalServer server;
+    QVERIFY(server.listen(directory.filePath(QStringLiteral("static.sock"))));
+    qputenv("WATCHERS_MEDIA_SOCK", server.fullServerName().toUtf8());
+
+    NativeMediaHub hub;
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 3000);
+    QLocalSocket *socket = server.nextPendingConnection();
+    QVERIFY(socket);
+
+    NativeMediaPreview preview;
+    preview.setWidth(64);
+    preview.setHeight(36);
+    preview.setLivePreview(false);
+    preview.setHub(&hub);
+    preview.setPlayerId(QStringLiteral("video"));
+
+    sendState(socket, {browserPlayer(QStringLiteral("video"), frameDataUrl(QColor(Qt::red)))});
+    QTRY_VERIFY_WITH_TIMEOUT(preview.hasImage(), 3000);
+    QVERIFY(paintedCenterColor(preview).red() > 150);
+
+    QSignalSpy previewSpy(&hub, &NativeMediaHub::previewChanged);
+    sendState(socket, {browserPlayer(QStringLiteral("video"), frameDataUrl(QColor(Qt::green)))});
+    QTRY_COMPARE_WITH_TIMEOUT(previewSpy.count(), 1, 3000);
+    QTest::qWait(100);
+    const QColor still = paintedCenterColor(preview);
+    QVERIFY(still.red() > 150);
+    QVERIFY(still.green() < 100);
+
+    preview.setLivePreview(true);
+    QTRY_VERIFY_WITH_TIMEOUT(paintedCenterColor(preview).green() > 150, 3000);
+    QVERIFY(paintedCenterColor(preview).red() < 100);
+}
+
+QTEST_MAIN(NativeMediaPreviewTest)
+#include "tst_native_media_preview.moc"

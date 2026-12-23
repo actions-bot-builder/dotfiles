@@ -1,0 +1,5 @@
+# Safe C++ API notes for QtWidgets.
+#
+# Intentionally no type annotations: widget and QObject parenting lifetimes
+# remain outside the checked API boundary for this incremental rollout.
+Name: QtWidgets

@@ -1,0 +1,16 @@
+component: Table
+
+geometry:
+  header-min-height: component.table.header-min-height
+  header-height: component.table.header-height
+  cell-inset-horizontal: component.table.cell-inset-horizontal
+  action-button-spacing: component.table.action-button-spacing
+
+colors:
+  header-bg: component.table.header-bg
+  header-border: component.table.header-border
+  header-separator: component.table.header-separator
+  row-even: semantic.color.surface.default
+  row-odd: component.table.row-alternate-bg
+  row-hover: semantic.color.surface.row-hover
+  row-selected: semantic.color.surface.selection

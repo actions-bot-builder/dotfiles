@@ -1,0 +1,655 @@
+{
+    "rules": [
+        {
+            "badge_color": "#78909c",
+            "badge_text": "TRASH",
+            "conditions": [
+                {
+                    "field": "is_deleted",
+                    "op": "equals",
+                    "value": true
+                }
+            ],
+            "id": "rule_trash",
+            "name": "Soft-deleted / Trash",
+            "priority": 100,
+            "sort_rank": 0,
+            "stripe_color": "#22282d",
+            "subtitle_template": "Soft-deleted"
+        },
+        {
+            "badge_color": "#60727a",
+            "badge_text": "IGNORED",
+            "conditions": [
+                {
+                    "field": "is_ignored",
+                    "op": "equals",
+                    "value": true
+                }
+            ],
+            "id": "rule_ignored",
+            "name": "Ignored Shows",
+            "priority": 90,
+            "sort_rank": 0,
+            "stripe_color": "#60727a",
+            "subtitle_template": "Ignored"
+        },
+        {
+            "badge_color": "#4caf50",
+            "badge_text": "NEW SEASON",
+            "conditions": [
+                {
+                    "field": "tags",
+                    "op": "contains",
+                    "value": "meh"
+                },
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "watched_seasons",
+                    "op": "greater_than",
+                    "value": 0
+                },
+                {
+                    "field": "seasons_behind",
+                    "op": "greater_equals",
+                    "value": 1
+                },
+                {
+                    "field": "season_aired_after_mark",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_watching_latest_season",
+                    "op": "equals",
+                    "value": false
+                }
+            ],
+            "id": "rule_shelf_new_season",
+            "name": "Shelved (Meh) - New Season",
+            "priority": 5,
+            "sort_rank": 0,
+            "stripe_color": "#4e342e",
+            "subtitle_template": "Shelved  •  Watched S{watched}  •  S{latest} Aired"
+        },
+        {
+            "badge_color": "#4caf50",
+            "badge_text": "NEW SEASON",
+            "conditions": [
+                {
+                    "field": "has_tracked_season_aired",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                }
+            ],
+            "id": "rule_tracked_season",
+            "name": "Tracked Season Aired",
+            "priority": 0,
+            "sort_rank": 0,
+            "stripe_color": "#4caf50",
+            "subtitle_template": "Season {premiere_season} aired  •  Tracked"
+        },
+        {
+            "badge_color": "#4caf50",
+            "badge_text": "NEW SEASON",
+            "conditions": [
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "watched_seasons",
+                    "op": "greater_than",
+                    "value": 0
+                },
+                {
+                    "field": "seasons_behind",
+                    "op": "equals",
+                    "value": 1
+                },
+                {
+                    "field": "season_aired_after_mark",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_watching_latest_season",
+                    "op": "equals",
+                    "value": false
+                }
+            ],
+            "id": "rule_new_season",
+            "name": "New Season Ready",
+            "priority": 0,
+            "sort_rank": 0,
+            "stripe_color": "#4caf50",
+            "subtitle_template": "Watched S{watched}  •  S{latest} Aired"
+        },
+        {
+            "badge_color": "#4caf50",
+            "badge_text": "NEW SEASON",
+            "conditions": [
+                {
+                    "field": "type",
+                    "op": "equals",
+                    "value": "tv"
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "watched_seasons",
+                    "op": "greater_than",
+                    "value": 0
+                },
+                {
+                    "field": "seasons_behind",
+                    "op": "greater_equals",
+                    "value": 1
+                },
+                {
+                    "field": "season_aired_after_mark",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "days_since_mark",
+                    "op": "greater_than",
+                    "value": 180
+                },
+                {
+                    "field": "is_watching_latest_season",
+                    "op": "equals",
+                    "value": false
+                }
+            ],
+            "id": "rule_new_season_after_break",
+            "name": "New Season After a Long Break",
+            "priority": 0,
+            "sort_rank": 0,
+            "stripe_color": "#4caf50",
+            "subtitle_template": "Watched S{watched}  •  S{latest} Aired"
+        },
+        {
+            "badge_color": "#8d6e63",
+            "badge_text": "MEH",
+            "conditions": [
+                {
+                    "field": "tags",
+                    "op": "contains",
+                    "value": "meh"
+                }
+            ],
+            "id": "rule_shelf",
+            "name": "Shelved (Meh)",
+            "priority": 5,
+            "sort_rank": 0,
+            "stripe_color": "#4e342e",
+            "subtitle_template": "Shelved"
+        },
+        {
+            "badge_color": "#ffc107",
+            "badge_text": "AIRING",
+            "conditions": [
+                {
+                    "field": "tags",
+                    "op": "contains",
+                    "value": "ANIME"
+                },
+                {
+                    "field": "status",
+                    "op": "contains",
+                    "value": "Airing"
+                },
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "watched_seasons",
+                    "op": "greater_equals",
+                    "value": 1
+                },
+                {
+                    "field": "seasons_behind",
+                    "op": "less_equals",
+                    "value": 1
+                }
+            ],
+            "id": "rule_airing",
+            "name": "Anime Airing (on the ongoing season)",
+            "priority": 0,
+            "sort_rank": 0,
+            "stripe_color": "#ffc107",
+            "subtitle_template": "Ongoing season  •  Watched S{watched}  •  Latest S{latest}"
+        },
+        {
+            "badge_color": "#ffc107",
+            "badge_text": "AIRING",
+            "conditions": [
+                {
+                    "field": "type",
+                    "op": "equals",
+                    "value": "tv"
+                },
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "has_playback_history",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "seasons_behind",
+                    "op": "less_equals",
+                    "value": 1
+                },
+                {
+                    "field": "days_until_next_release",
+                    "op": "less_equals",
+                    "value": 180
+                }
+            ],
+            "id": "rule_airing_release",
+            "name": "Airing (episodes within 180 days)",
+            "priority": 0,
+            "sort_rank": 0,
+            "stripe_color": "#ffc107",
+            "subtitle_template": "Airing  •  Next {next_air}"
+        },
+        {
+            "badge_color": "#ff9800",
+            "badge_text": "SEASON {premiere_season} STARTED",
+            "conditions": [
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "premiere_has_started",
+                    "op": "equals",
+                    "value": true
+                }
+            ],
+            "id": "rule_started",
+            "name": "Season Started",
+            "priority": 1,
+            "sort_rank": 0,
+            "stripe_color": "#ff9800",
+            "subtitle_template": "Season {premiere_season} started"
+        },
+        {
+            "badge_color": "#a86488",
+            "badge_text": "Premiere: {next_air}",
+            "conditions": [
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "has_upcoming_premiere",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "seasons_behind",
+                    "op": "less_equals",
+                    "value": 1
+                }
+            ],
+            "id": "rule_premiere",
+            "name": "Premiere / Returning Soon",
+            "priority": 1,
+            "sort_rank": 0,
+            "stripe_color": "#a86488",
+            "subtitle_template": "Awaiting release"
+        },
+        {
+            "badge_color": "#8989ff",
+            "badge_text": "WATCHING (stale)",
+            "conditions": [
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "has_playback_history",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "days_since_played",
+                    "op": "greater_than",
+                    "value": 30
+                },
+                {
+                    "field": "watched_seasons",
+                    "op": "greater_than",
+                    "value": 0
+                }
+            ],
+            "id": "rule_watching_stale",
+            "name": "Currently Watching (stale)",
+            "priority": 2,
+            "sort_rank": 25,
+            "stripe_color": "#8989ff",
+            "subtitle_template": "Mid-season  •  last played {last_played}"
+        },
+        {
+            "badge_color": "#00bcd4",
+            "badge_text": "WATCHING",
+            "conditions": [
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "watched_seasons",
+                    "op": "greater_than",
+                    "value": 0
+                }
+            ],
+            "id": "rule_watching",
+            "name": "Currently Watching",
+            "priority": 1,
+            "sort_rank": 0,
+            "stripe_color": "#00bcd4",
+            "subtitle_template": "Watched S{watched}  •  S{latest} Aired"
+        },
+        {
+            "badge_color": "#8989ff",
+            "badge_text": "WATCHING",
+            "conditions": [
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "has_playback_history",
+                    "op": "equals",
+                    "value": true
+                }
+            ],
+            "id": "rule_watching_playback",
+            "name": "Watching (playback history)",
+            "priority": 2,
+            "sort_rank": 10,
+            "stripe_color": "#8989ff",
+            "subtitle_template": "Mid-season"
+        },
+        {
+            "badge_color": "#00bcd4",
+            "badge_text": "WATCHING",
+            "conditions": [
+                {
+                    "field": "tags",
+                    "op": "contains",
+                    "value": "watching"
+                }
+            ],
+            "id": "rule_watching_tag",
+            "name": "Currently Watching (Tagged)",
+            "priority": 1,
+            "sort_rank": 0,
+            "stripe_color": "#00bcd4",
+            "subtitle_template": "Mid-season  •  S{latest} Aired"
+        },
+        {
+            "badge_color": "#63add0",
+            "badge_text": "BACKLOG",
+            "conditions": [
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": true
+                }
+            ],
+            "id": "rule_backlog_rewatch",
+            "name": "Backlog (Rewatch)",
+            "priority": 4,
+            "sort_rank": 0,
+            "stripe_color": "#63add0",
+            "subtitle_template": "REWATCH  •  S{latest} Aired"
+        },
+        {
+            "conditions": [
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": true
+                }
+            ],
+            "id": "rule_backlog_watched_movie",
+            "name": "Backlog Watched Movie",
+            "priority": 4,
+            "sort_rank": 0,
+            "subtitle_template": "Watched Movie"
+        },
+        {
+            "badge_color": "#63add0",
+            "badge_text": "MOVIE",
+            "conditions": [
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                }
+            ],
+            "id": "rule_backlog_movie",
+            "name": "Backlog (Movie)",
+            "priority": 2,
+            "sort_rank": 30,
+            "stripe_color": "#63add0",
+            "subtitle_template": "Pending Movie"
+        },
+        {
+            "badge_color": "#ff55ff",
+            "badge_text": "WATCHING (Backlog)",
+            "conditions": [
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "has_playback_history",
+                    "op": "equals",
+                    "value": true
+                }
+            ],
+            "id": "rule_1793895657474",
+            "name": "Watching (playback history backlog)",
+            "priority": 2,
+            "sort_rank": 20,
+            "stripe_color": "#ff55ff",
+            "subtitle_template": "Mid-season  •  last played {last_played}"
+        },
+        {
+            "badge_color": "#63add0",
+            "badge_text": "BACKLOG",
+            "conditions": [
+                {
+                    "field": "is_backlog",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                }
+            ],
+            "id": "rule_backlog",
+            "name": "Backlog Queue",
+            "priority": 2,
+            "sort_rank": 40,
+            "stripe_color": "#63add0",
+            "subtitle_template": "Backlog"
+        },
+        {
+            "badge_color": "#63add0",
+            "badge_text": "MOVIE",
+            "conditions": [
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": true
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                }
+            ],
+            "id": "rule_pending_movie",
+            "name": "Pending Movies",
+            "priority": 3,
+            "sort_rank": 0,
+            "stripe_color": "#7b1e1e",
+            "subtitle_template": "Pending Movie"
+        },
+        {
+            "conditions": [
+                {
+                    "field": "is_movie",
+                    "op": "equals",
+                    "value": false
+                },
+                {
+                    "field": "is_watched",
+                    "op": "equals",
+                    "value": false
+                }
+            ],
+            "id": "rule_unwatched_series",
+            "name": "Unwatched Series",
+            "priority": 3,
+            "sort_rank": 0,
+            "stripe_color": "#7b1e1e",
+            "subtitle_template": "Not started  •  S{latest} Aired"
+        },
+        {
+            "id": "rule_uptodate",
+            "name": "Up to Date / Completed",
+            "priority": 4,
+            "sort_rank": 0,
+            "subtitle_template": "Up to date"
+        }
+    ]
+}

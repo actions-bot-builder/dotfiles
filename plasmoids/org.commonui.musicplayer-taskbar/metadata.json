@@ -1,0 +1,17 @@
+{
+  "KPlugin": {
+    "Id": "org.commonui.musicplayer-taskbar",
+    "Name": "Music Player Taskbar",
+    "Version": "3.1",
+    "Category": "Multimedia",
+    "Icon": "musicplayer",
+    "Description": "Album-art taskbar control with a seekable waveform popup and playlist for Music Player",
+    "Authors": [
+      {
+        "Name": "CommonUI contributors"
+      }
+    ]
+  },
+  "KPackageStructure": "Plasma/Applet",
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

@@ -1,0 +1,11 @@
+{
+  "KPlugin": {
+    "Id": "com.user.mytoolbox-widget",
+    "Name": "MyToolbox Status",
+    "Version": "1.0",
+    "Category": "Utilities",
+    "Icon": "emblem-synchronizing-symbolic"
+  },
+  "KPackageStructure": "Plasma/Applet",
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

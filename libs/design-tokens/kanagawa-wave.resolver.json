@@ -1,0 +1,53 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "CommonUI Kanagawa Wave",
+  "version": "2025.10",
+  "description": "Design token resolution order for CommonUI across Qt Widgets, Qt Quick (QML), Python, and Rust.",
+  "sets": {
+    "primitives": {
+      "description": "Raw palette, spacing, radius, typography, and motion scales.",
+      "sources": [
+        { "$ref": "./tokens/primitive/colors.tokens.json" },
+        { "$ref": "./tokens/primitive/spacing.tokens.json" },
+        { "$ref": "./tokens/primitive/radius.tokens.json" },
+        { "$ref": "./tokens/primitive/typography.tokens.json" },
+        { "$ref": "./tokens/primitive/motion.tokens.json" }
+      ]
+    },
+    "semantic": {
+      "description": "Purpose-driven color, typography, and geometry tokens.",
+      "sources": [
+        { "$ref": "./tokens/semantic/colors.tokens.json" },
+        { "$ref": "./tokens/semantic/typography.tokens.json" },
+        { "$ref": "./tokens/semantic/geometry.tokens.json" }
+      ]
+    },
+    "components": {
+      "description": "Component-level tokens consumed by Qt Widgets, QML, and applications.",
+      "sources": [
+        { "$ref": "./tokens/components/button.tokens.json" },
+        { "$ref": "./tokens/components/input.tokens.json" },
+        { "$ref": "./tokens/components/choice.tokens.json" },
+        { "$ref": "./tokens/components/slider.tokens.json" },
+        { "$ref": "./tokens/components/meter.tokens.json" },
+        { "$ref": "./tokens/components/progress.tokens.json" },
+        { "$ref": "./tokens/components/lcd.tokens.json" },
+        { "$ref": "./tokens/components/dial.tokens.json" },
+        { "$ref": "./tokens/components/calendar.tokens.json" },
+        { "$ref": "./tokens/components/scrollbar.tokens.json" },
+        { "$ref": "./tokens/components/tabs.tokens.json" },
+        { "$ref": "./tokens/components/table.tokens.json" },
+        { "$ref": "./tokens/components/list.tokens.json" },
+        { "$ref": "./tokens/components/badge.tokens.json" },
+        { "$ref": "./tokens/components/popover.tokens.json" },
+        { "$ref": "./tokens/components/card.tokens.json" },
+        { "$ref": "./tokens/components/window.tokens.json" }
+      ]
+    }
+  },
+  "resolutionOrder": [
+    { "$ref": "#/sets/primitives" },
+    { "$ref": "#/sets/semantic" },
+    { "$ref": "#/sets/components" }
+  ]
+}

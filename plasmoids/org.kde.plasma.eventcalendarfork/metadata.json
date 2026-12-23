@@ -1,0 +1,53 @@
+{
+	"KPackageStructure": "Plasma/Applet",
+	"KPlugin": {
+		"Authors": [
+			{
+				"Email": "zrenfire@gmail.com",
+				"Name": "Chris Holland"
+			}
+		],
+		"Category": "Date and Time",
+		"Description": "Calendar and event agenda with Google Calendar sync. Plasma 6 fork.",
+		"Description[de]": "Kalender und Ereignisübersicht mit Google-Kalender-Synchronisierung.",
+		"Description[es]": "Calendario y agenda de eventos con sincronización de Google Calendar.",
+		"Description[fi]": "Kalenteri ja tapahtumalista Google-kalenterisynkronoinnilla.",
+		"Description[he]": "לוח שנה ורשימת אירועים עם סנכרון ל-Google Calendar.",
+		"Description[it]": "Calendario e agenda degli eventi con sincronizzazione con Google Calendar.",
+		"Description[ko]": "Google 캘린더 동기화 기능이 있는 달력 및 일정 위젯입니다.",
+		"Description[nl]": "Een kalender en afsprakenagenda met synchronisatie met Google Agenda.",
+		"Description[pt_BR]": "Calendário e agenda de eventos com sincronização do Google Agenda.",
+		"Description[pt_PT]": "Calendário e agenda de eventos com sincronização do Calendário Google.",
+		"Description[ru]": "Календарь событий с синхронизацией с Google Calendar.",
+		"Description[sl]": "Koledar z dnevnim redom dogodkov, sinhroniziran z Googlovim koledarjem.",
+		"Description[sv]": "Kalender och händelselista med synkronisering med Google Kalender.",
+		"Icon": "view-calendar",
+		"Id": "org.kde.plasma.eventcalendarfork",
+		"License": "GPL-2.0-or-later",
+		"Name": "Event Calendar",
+		"Name[da]": "Begivenhedskalender",
+		"Name[de]": "Ereigniskalender",
+		"Name[el]": "Ημερολόγιο Συμβάντων",
+		"Name[es]": "Calendario de Eventos",
+		"Name[fi]": "Tapahtumakalenteri",
+		"Name[fr]": "Calendrier des événements",
+		"Name[he]": "לוח שנה עם אירועים",
+		"Name[it]": "Calendario Eventi",
+		"Name[ja]": "イベントカレンダー",
+		"Name[ko]": "이벤트 달력",
+		"Name[nl]": "Afsprakenboek",
+		"Name[pt_BR]": "Calendário de eventos",
+		"Name[pt_PT]": "Calendário de eventos",
+		"Name[ru]": "Календарь событий",
+		"Name[sl]": "Koledar z dnevnim redom",
+		"Name[tr]": "Etkinlik Takvimi",
+		"Name[uk]": "Календар подій",
+		"Version": "76.1",
+		"Website": "https://github.com/ALikesToCode/plasma-applet-eventcalendar"
+	},
+	"X-Plasma-API-Minimum-Version": "6.0",
+	"X-Plasma-Provides": [
+		"org.kde.plasma.time",
+		"org.kde.plasma.date"
+	]
+}

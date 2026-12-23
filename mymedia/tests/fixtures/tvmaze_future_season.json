@@ -1,0 +1,12 @@
+{
+  "id": 900038052,
+  "name": "Example Series T",
+  "_embedded": {
+    "seasons": [
+      {"id": 901, "number": 1, "premiereDate": "2023-05-05"},
+      {"id": 902, "number": 2, "premiereDate": "2024-11-15"},
+      {"id": 903, "number": 3, "premiereDate": "2026-07-03"},
+      {"id": 904, "number": 4, "premiereDate": "2027-07-09"}
+    ]
+  }
+}

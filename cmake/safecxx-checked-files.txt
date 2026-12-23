@@ -1,0 +1,8 @@
+# One C++ translation unit per line, relative to the repository root.
+# Add files only after their initial Safe C++ check passes.
+audio-editor/src/audio/tag_metadata.cpp
+cliphist-gui/src/clip_text_utils.cpp
+libs/common-qt/src/core/date_utils.cpp
+libs/common-qt/src/core/tag_names.cpp
+libs/common-qt/src/core/recent_values.cpp
+libs/common-qt/src/core/text_file_codec.cpp

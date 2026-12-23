@@ -1,0 +1,27 @@
+{
+  "id": 900054901,
+  "status": "Running",
+  "ended": null,
+  "genres": [
+    "Anime"
+  ],
+  "_embedded": {
+    "seasons": [
+      {
+        "number": 1,
+        "premiereDate": "2021-07-02",
+        "endDate": "2021-09-24"
+      },
+      {
+        "number": 2,
+        "premiereDate": "2023-10-06",
+        "endDate": "2023-12-22"
+      }
+    ],
+    "previousepisode": {
+      "airdate": "2023-12-22",
+      "season": 2,
+      "number": 12
+    }
+  }
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=No-swap tmpfs for Go and compiler caches
+
+[Mount]
+What=tmpfs
+Where=/tmp/ram-cache
+Type=tmpfs
+Options=mode=1777,noswap,size=20%%
+
+[Install]
+WantedBy=local-fs.target

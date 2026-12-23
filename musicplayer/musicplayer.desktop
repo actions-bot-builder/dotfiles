@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Music Player
+Comment=Native Qt6 Music Player & Library with A-B Looping and XSPF Sync
+Exec=musicplayer %U
+Icon=musicplayer
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Player;Qt;
+MimeType=audio/mpeg;audio/x-mpeg;audio/mp4;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-wav;audio/aac;audio/mpegurl;audio/vnd.rn-realaudio;audio/x-mpegurl;audio/x-ms-wma;audio/x-musepack;audio/x-pn-realaudio;audio/x-scpls;audio/x-speex;
+StartupNotify=true
+StartupWMClass=musicplayer

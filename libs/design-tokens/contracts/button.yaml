@@ -1,0 +1,53 @@
+component: Button
+
+variants:
+  - default
+  - primary
+  - accent
+  - success
+  - warning
+  - danger
+  - muted
+  - flat
+  - compact
+
+states:
+  - default
+  - hovered
+  - pressed
+  - checked
+  - focused
+  - disabled
+
+geometry:
+  height-compact: component.button.height-compact
+  padding-horizontal: component.button.padding-horizontal
+  padding-horizontal-compact: component.button.padding-horizontal-compact
+  padding-horizontal-tool-icon: component.button.padding-horizontal-tool-icon
+  icon-size: component.button.icon-size
+  icon-gap: component.button.icon-gap
+  radius: component.button.radius
+  radius-compact: component.button.radius-compact
+  relief-depth: component.button.relief-depth
+
+motion:
+  hover-duration: primitive.motion.duration.hover
+  press-duration: primitive.motion.duration.press
+
+rendering:
+  font-weight: normal
+  border: none
+  focus-indicator: keyboard-only
+  pressed-ink: contrast
+
+pressed-shading:
+  operation: darken-rest-fill
+  percent: 115
+
+colors:
+  rest: semantic.color.surface.button
+  hover: semantic.color.surface.selection-hover
+  compact-hover: semantic.color.surface.focused
+  selected: semantic.color.surface.selection
+  selected-hover: semantic.color.surface.selection-toggled-hover
+  disabled: semantic.color.surface.window

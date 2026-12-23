@@ -1,0 +1,2 @@
+module style_debugger_rust
+singleton Backend 1.0 Backend.qml

@@ -1,0 +1,6 @@
+component: Slider
+colors:
+  rail: semantic.color.border.subtle
+  fill: semantic.color.accent.primary
+  disabled: semantic.color.text.dim
+  handle-border: semantic.color.surface.default

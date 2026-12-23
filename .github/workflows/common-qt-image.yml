@@ -1,0 +1,68 @@
+name: Common Qt toolchain image
+
+# Refresh the image when its recipe changes, or run it on demand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/docker/common-qt/**"
+      - ".github/workflows/common-qt-image.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # Names are repository scoped so a freshly recreated repo can publish its
+  # own toolchain package without requiring access to an orphaned old package.
+  IMAGE: ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}-common-qt-ci
+
+jobs:
+  publish:
+    name: Build and push the toolchain image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .github/docker/common-qt
+          file: .github/docker/common-qt/Dockerfile.ci
+          build-args: |
+            SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
+          # The runners are amd64 only; a single-platform build is half the work.
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=Shared Qt6/KF6/PySide6 toolchain for CommonUI and Musicplayer CI
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Print the digest to pin
+        run: |
+          echo "Set COMMONUI_CI_IMAGE to the image with this digest:" \
+            "${{ steps.build.outputs.digest }}"

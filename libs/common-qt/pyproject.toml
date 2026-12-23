@@ -1,0 +1,48 @@
+[build-system]
+requires = ["scikit-build-core>=0.10"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "commonui"
+# Copied from VERSION, which CMake also reads: scripts/check_version.py is what
+# keeps the two equal, and the release workflow is the only writer.
+version = "0.0.7"
+description = "A Qt 6 / PySide6 widget and shared-style library"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["qt", "pyside6", "widgets", "theme", "desktop"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: User Interfaces",
+]
+
+[tool.ty.environment]
+root = ["bindings"]
+
+[tool.ty.src]
+include = [
+    "bindings/python_commonui.py",
+    "bindings/commonui_plugin.py",
+]
+
+[tool.scikit-build]
+minimum-version = "0.10"
+cmake.version = ">=3.20"
+wheel.packages = []
+cmake.args = [
+    "-DCOMMON_QT_BUILD_PYTHON_BINDINGS=ON",
+    "-DCOMMON_QT_BUILD_TESTS=OFF",
+    "-DBUILD_TESTING=OFF",
+    "-DCOMMON_QT_BUILD_GALLERY=OFF",
+    "-DCOMMON_QT_BUILD_API_DOCS=OFF",
+    "-DCOMMON_QT_PYTHON_INSTALL_DIR=.",
+    "-DCOMMON_QT_INSTALL_DEVELOPMENT=OFF",
+]

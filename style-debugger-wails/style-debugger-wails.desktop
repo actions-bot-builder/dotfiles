@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Style Debugger (Wails)
+GenericName=CommonUI Wails Component Gallery
+Comment=Inspect and benchmark CommonUI components in Wails v3 and Svelte 5
+Exec=env GSK_RENDERER=cairo WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 JSC_useJIT=false JSC_useDFGJIT=false JSC_useFTLJIT=false JSC_useWasm=false MALLOC_ARENA_MAX=1 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 style-debugger-wails
+Icon=style-debugger-wails
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=style-debugger-wails

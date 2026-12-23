@@ -1,0 +1,15 @@
+[Unit]
+Description=Reclaim inactive RAM build trees and compiler caches
+Documentation=https://github.com/actions-bot-builder/dotfiles/blob/main/make/ram-build.mk
+
+# Tuning defaults live in scripts/ram-build-reaper.sh. Override them here, e.g.:
+#
+#   Environment=MIN_AVAILABLE_MIB=4096          # start reclaiming below 4 GiB
+#   Environment=RECOVERY_AVAILABLE_MIB=6144     # stop reclaiming at 6 GiB
+#   Environment=ACTIVE_GRACE_SECONDS=90         # longer slow-link tolerance
+#   Environment=RAM_BUILD_ROOT=/mnt/rambuild/dotfiles-build
+#   Environment=RAM_CACHE_ROOT=/mnt/ramcache/dotfiles
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ram-build-reaper.sh

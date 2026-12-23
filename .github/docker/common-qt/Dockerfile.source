@@ -1,0 +1,5 @@
+FROM scratch
+
+ARG VERSION
+LABEL org.opencontainers.image.version="${VERSION}"
+COPY commonui-${VERSION}-src.tar.gz /commonui-source.tar.gz

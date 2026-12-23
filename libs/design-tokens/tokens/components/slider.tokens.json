@@ -1,0 +1,15 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "slider": {
+      "$type": "dimension",
+      "groove-thickness": { "$value": "{primitive.spacing.4}" },
+      "handle-radius": { "$value": "{primitive.spacing.6}" },
+      "handle-border-width": { "$value": "{primitive.spacing.2}" },
+      "dial-size": { "$value": { "value": 44, "unit": "px" } },
+      "dial-control-size": { "$value": { "value": 50, "unit": "px" } },
+      "vertical-length": { "$value": { "value": 70, "unit": "px" } },
+      "preferred-length": { "$value": { "value": 160, "unit": "px" } }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+{"KPlugin":{"Id":"org.commonui.psssnapshot","Name":"RAM Snapshot (PSS)","Description":"Manual grouped process memory snapshot","Icon":"utilities-system-monitor","Version":"1.0","License":"MIT","Category":"System Information"},"KPackageStructure":"Plasma/Applet","X-Plasma-API-Minimum-Version":"6.0"}

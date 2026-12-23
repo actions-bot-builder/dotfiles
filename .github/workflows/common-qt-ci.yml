@@ -1,0 +1,527 @@
+name: Common Qt extended checks
+
+# The app release workflow runs selected native tests. Run these deeper
+# packaging, snapshot, and sanitizer checks on Common Qt or complete debugger
+# gallery changes, on demand, or after refreshing the shared toolchain image.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    # BEGIN GENERATED: common-qt-paths (scripts/gen-release-automation.py)
+    paths:
+      - ".github/workflows/common-qt-ci.yml"
+      - "scripts/gen-release-automation.py"
+      - "tests/python/test_style_debugger*.py"
+      - "tests/python/test_release_workflow.py"
+      - "libs/common-qt/**"
+      - "libs/common-qt-qml/**"
+      - "libs/design-tokens/**"
+      - "libs/schemas/**"
+      - "commonui-sdk/**"
+      - "style-debugger/**"
+      - "style-debugger-py/**"
+      - "cmake/**"
+      - "pie_menu/src/mediahubclient.cpp"
+      - "pie_menu/src/mediahubclient.h"
+      - "pie_menu/src/mediamenuwindow_mpris.cpp"
+      - "pie_menu/src/mediamenuwindow_mpv.cpp"
+      - "include/**"
+      - "Makefile"
+      - "scripts/gen-design-tokens.sh"
+      - "scripts/check_commonui_sdk.py"
+      - "tests/python/test_commonui_sdk_check.py"
+      - "tests/snapshots/style-debugger/**"
+    # END GENERATED: common-qt-paths
+  pull_request:
+    branches: [main]
+    # BEGIN GENERATED: common-qt-paths (scripts/gen-release-automation.py)
+    paths:
+      - ".github/workflows/common-qt-ci.yml"
+      - "scripts/gen-release-automation.py"
+      - "tests/python/test_style_debugger*.py"
+      - "tests/python/test_release_workflow.py"
+      - "libs/common-qt/**"
+      - "libs/common-qt-qml/**"
+      - "libs/design-tokens/**"
+      - "libs/schemas/**"
+      - "commonui-sdk/**"
+      - "style-debugger/**"
+      - "style-debugger-py/**"
+      - "cmake/**"
+      - "pie_menu/src/mediahubclient.cpp"
+      - "pie_menu/src/mediahubclient.h"
+      - "pie_menu/src/mediamenuwindow_mpris.cpp"
+      - "pie_menu/src/mediamenuwindow_mpv.cpp"
+      - "include/**"
+      - "Makefile"
+      - "scripts/gen-design-tokens.sh"
+      - "scripts/check_commonui_sdk.py"
+      - "tests/python/test_commonui_sdk_check.py"
+      - "tests/snapshots/style-debugger/**"
+    # END GENERATED: common-qt-paths
+  workflow_run:
+    workflows: ["Common Qt toolchain image"]
+    branches: [main]
+    types: [completed]
+
+defaults:
+  run:
+    working-directory: libs/common-qt
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+  # ubuntu-latest is 4 vCPU. Stated explicitly so a bigger runner class does not
+  # silently oversubscribe the sanitizer jobs (they use the most memory per job).
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
+jobs:
+  lint:
+    name: Lint (generated files, version, clang-tidy)
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.COMMONUI_CI_IMAGE || 'ghcr.io/actions-bot-builder/dotfiles-common-qt-ci:latest' }}
+      credentials:
+        username: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The published image may lag when GHCR write access is unavailable.
+      # Install the pinned upstream binary here so the secret scan is reliable
+      # even when the image cache is stale.
+      - name: Install pinned gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          import shutil
+          import tarfile
+          import urllib.request
+          from pathlib import Path
+
+          version = os.environ["GITLEAKS_VERSION"]
+          expected_sha256 = os.environ["GITLEAKS_SHA256"]
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          archive_path = runner_temp / "gitleaks.tar.gz"
+          binary_path = runner_temp / "gitleaks-bin" / "gitleaks"
+          url = (
+              "https://github.com/gitleaks/gitleaks/releases/download/"
+              f"v{version}/gitleaks_{version}_linux_x64.tar.gz"
+          )
+          with urllib.request.urlopen(url, timeout=60) as response:
+              with archive_path.open("wb") as archive_file:
+                  shutil.copyfileobj(response, archive_file)
+
+          digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+          if digest != expected_sha256:
+              raise SystemExit(f"gitleaks SHA-256 mismatch: {digest}")
+
+          binary_path.parent.mkdir(parents=True, exist_ok=True)
+          with tarfile.open(archive_path, "r:gz") as archive:
+              binary = archive.extractfile("gitleaks")
+              if binary is None:
+                  raise SystemExit("gitleaks archive does not contain its binary")
+              binary_path.write_bytes(binary.read())
+          binary_path.chmod(0o755)
+          with Path(os.environ["GITHUB_PATH"]).open("a") as github_path:
+              github_path.write(f"{binary_path.parent}\n")
+          PY
+
+      - name: Generated files and version are current
+        run: |
+          python scripts/gen_api_docs.py --include-dir include/common-qt \
+            --output API.md --shard-dir api --check
+          python scripts/gen_sources.py --check
+          make -C ../.. check-commonui-generated
+          python scripts/check_version.py
+          gitleaks dir --redact --no-banner .
+
+      # clang for the compile database: GCC emits -mno-direct-extern-access,
+      # which clang-tidy's driver rejects outright.
+      - name: Configure with clang
+        run: |
+          cmake -S . -B build-lint -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DBUILD_TESTING=ON \
+            -DCOMMON_QT_BUILD_TESTS=ON \
+            -DCOMMON_QT_BUILD_PYTHON_BINDINGS=OFF \
+            -DCOMMON_QT_BUILD_STYLE_PLUGIN=ON \
+            -DCOMMON_QT_BUILD_GALLERY=ON
+
+      # Changed files only: a full clang-tidy run over the library is minutes of
+      # runner time for warnings the author did not touch.
+      - name: clang-tidy changed files
+        run: |
+          set -eu
+          # actions/checkout runs outside this job container. Mark its bind
+          # mount safe for the git commands below.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          base=HEAD^
+          if [ -z "$base" ] \
+             || [ "$base" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            # New branch or first push: lint everything rather than nothing.
+            files=$(git ls-files -- 'src/**/*.cpp' 'plugin/*.cpp' 'gallery/*.cpp' 'test/*.cpp' 'tests/*.cpp')
+          else
+            files=$(git diff --relative --name-only --diff-filter=AM "$base" HEAD -- \
+              'src/**/*.cpp' 'plugin/*.cpp' 'gallery/*.cpp' 'test/*.cpp' 'tests/*.cpp')
+          fi
+          if [ -z "$files" ]; then
+            echo "no C++ files changed"
+            exit 0
+          fi
+          # QtTest translation units include generated MOC sources.
+          cmake --build build-lint --target common-qt-tests commonui-gallery
+          printf '%s\n' "$files" | python scripts/tidy_compiled_sources.py build-lint
+
+  test:
+    name: Build and test
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    # GitHub's job container can mount /dev/shm with noexec; tests that create
+    # mock helpers on PATH need an executable temporary filesystem.
+    env:
+      COMMON_QT_TEST_TMPDIR: /tmp
+    container:
+      image: ${{ vars.COMMONUI_CI_IMAGE || 'ghcr.io/actions-bot-builder/dotfiles-common-qt-ci:latest' }}
+      credentials:
+        username: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pixel and geometry tests depend on the same fonts used for their
+      # baselines, even when the cached toolchain image predates them.
+      - name: Install test fonts
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed noto-fonts ttf-dejavu ttf-liberation fontconfig
+
+      # Without this cache every job is a cold full build of a static C++
+      # library; with it a docs-only push only relinks what changed.
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: .cache/ccache
+          key: ccache-test-${{ github.sha }}
+          restore-keys: ccache-test-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCOMMON_QT_BUILD_TESTS=ON \
+            -DCOMMON_QT_BUILD_SNAPSHOT_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
+
+      - name: Detect C++ snapshot failures
+        if: always()
+        id: snapshot_artifacts
+        shell: bash
+        run: |
+          if find build -type f \
+            \( -path '*/commonui-snapshot-*/*' -o -path '*/commonui-item-snapshot-*/*' \) \
+            -print -quit | grep -q .; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload snapshot output
+        if: ${{ always() && steps.snapshot_artifacts.outputs.found == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshots
+          path: |
+            libs/common-qt/build/**/commonui-snapshot-*/
+            libs/common-qt/build/**/commonui-item-snapshot-*/
+          if-no-files-found: ignore
+
+  qml-snapshots:
+    name: QML snapshot parity
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.COMMONUI_CI_IMAGE || 'ghcr.io/actions-bot-builder/dotfiles-common-qt-ci:latest' }}
+      credentials:
+        username: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # This job isolates the QML renderer from the C++ test suite. Keep its
+      # fontconfig and Qt runtime packages explicit so the image can lag safely.
+      - name: Install QML snapshot dependencies
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            cmake extra-cmake-modules fontconfig luajit ninja \
+            kirigami pyside6 qt6-base qt6-declarative qt6-multimedia qt6-svg qt6-tools \
+            syntax-highlighting taglib \
+            ttf-dejavu ttf-liberation
+
+      - name: Prefer Qt 6 tools
+        run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
+
+      - name: Build the native QML bridge
+        env:
+          NATIVE_BUILD_DIR: ${{ runner.temp }}/commonui-qml-native
+        run: |
+          cmake -S ../common-qt-qml/native -B "$NATIVE_BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DCOMMONUI_QML_BUILD_SNAPSHOT_RENDERER=ON
+          cmake --build "$NATIVE_BUILD_DIR" --parallel 2 \
+            --target commonui-qml-plugins \
+            commonui_qml_snapshot_renderer
+
+      - name: Compare QML snapshots
+        id: compare_snapshots
+        env:
+          TMPDIR: ${{ runner.temp }}/commonui-qml-snapshot-tmp
+          NATIVE_BUILD_DIR: ${{ runner.temp }}/commonui-qml-native
+        run: |
+          set -e
+          mkdir -p "$TMPDIR"
+          set +e
+          COMMON_UI_NATIVE_IMPORT_PATH="$NATIVE_BUILD_DIR" \
+            python3 ../common-qt-qml/tests/snapshot_test.py
+          baseline_status=$?
+          COMMON_UI_NATIVE_IMPORT_PATH="$NATIVE_BUILD_DIR" \
+            python3 ../common-qt-qml/tests/item_snapshot_test.py
+          item_status=$?
+          if [ "$baseline_status" -ne 0 ] || [ "$item_status" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Detect QML snapshot failures
+        if: always()
+        id: snapshot_artifacts
+        env:
+          SNAPSHOT_TMPDIR: ${{ runner.temp }}/commonui-qml-snapshot-tmp
+        shell: bash
+        run: |
+          if find "$SNAPSHOT_TMPDIR" -type f \
+            \( -path '*/commonui-snapshot-*/*' -o -path '*/commonui-item-diff-*/*' \) \
+            -print -quit | grep -q .; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload QML snapshot differences
+        if: ${{ always() && steps.snapshot_artifacts.outputs.found == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: qml-snapshot-differences
+          path: |
+            ${{ runner.temp }}/commonui-qml-snapshot-tmp/commonui-snapshot-*/
+            ${{ runner.temp }}/commonui-qml-snapshot-tmp/commonui-item-diff-*/
+          if-no-files-found: ignore
+
+  sanitizers:
+    name: ASan + UBSan
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.COMMONUI_CI_IMAGE || 'ghcr.io/actions-bot-builder/dotfiles-common-qt-ci:latest' }}
+      credentials:
+        username: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    env:
+      COMMON_QT_TEST_TMPDIR: /tmp
+      ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+      LSAN_OPTIONS: suppressions=${{ github.workspace }}/.github/common-qt-lsan.supp
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@v7
+
+      # Keep the sanitizer tests' font metrics aligned with the normal suite.
+      - name: Install test fonts
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed noto-fonts ttf-dejavu ttf-liberation fontconfig
+
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: .cache/ccache
+          key: ccache-sanitizers-${{ github.sha }}
+          restore-keys: ccache-sanitizers-
+
+      - name: Configure with sanitizers
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DCOMMON_QT_BUILD_TESTS=ON \
+            -DCOMMON_QT_BUILD_SNAPSHOT_TESTS=OFF
+
+      - name: Build
+        run: cmake --build build --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
+
+      # Snapshots are off above: a pixel comparison under ASan only adds runtime.
+      - name: Test under ASan + UBSan
+        run: ctest --test-dir build --output-on-failure --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
+
+  python:
+    name: Python bindings and wheel
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.COMMONUI_CI_IMAGE || 'ghcr.io/actions-bot-builder/dotfiles-common-qt-ci:latest' }}
+      credentials:
+        username: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The image cache can lag when GHCR write access is unavailable. Keep
+      # the bindings job usable with the same current Arch packages as the
+      # release workflow, which also verifies Qt/PySide version alignment.
+      - name: Install current system Python bindings
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            pyside6 shiboken6-generator python-pytest python-scikit-build-core
+
+      - name: Bindings suite
+        run: bash scripts/python_bindings_test.sh build-python
+
+      # Builds the wheel, installs it into a throwaway venv and asserts the
+      # plugin loads and paints: the same script the release uses.
+      - name: Wheel smoke
+        run: bash scripts/wheel_smoke.sh
+
+  consumer:
+    name: Installed-package consumer
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.COMMONUI_CI_IMAGE || 'ghcr.io/actions-bot-builder/dotfiles-common-qt-ci:latest' }}
+      credentials:
+        username: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installs into a temp prefix and compiles a consumer that sees only
+      # find_package(CommonQt): the guard against leaking build-tree includes.
+      - name: package-smoke
+        run: bash scripts/package_smoke.sh
+
+  gallery:
+    name: Gallery against the installed package
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.COMMONUI_CI_IMAGE || 'ghcr.io/actions-bot-builder/dotfiles-common-qt-ci:latest' }}
+      credentials:
+        username: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The cached image can lag on both the editor font and the Python wheel
+      # toolchain. Install them from one synchronized package transaction.
+      - name: Install gallery dependencies
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            noto-fonts ttf-dejavu ttf-liberation fontconfig \
+            pyside6 shiboken6-generator python-pytest python-scikit-build-core
+
+      - name: Install the library into a prefix
+        run: |
+          cmake -S . -B build-install -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/prefix" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCOMMON_QT_STYLE_PLUGIN_INSTALL_DIR=lib/qt6/plugins/styles \
+            -DCOMMON_QT_BUILD_TESTS=OFF \
+            -DBUILD_TESTING=OFF \
+            -DCOMMON_QT_BUILD_PYTHON_BINDINGS=OFF
+          cmake --build build-install --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
+          cmake --install build-install
+
+      # The gallery is the demo and the visual QA harness: it must build with no
+      # in-tree library on the include path, exactly as a stranger would use it.
+      - name: Build and test the C++ debugger
+        env:
+          QT_PLUGIN_PATH: ${{ github.workspace }}/libs/common-qt/prefix/lib/qt6/plugins
+        run: |
+          cmake -S ../../style-debugger -B gallery-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DSTYLE_DEBUGGER_USE_INSTALLED_COMMONQT=ON \
+            -DSTYLE_DEBUGGER_SNAPSHOTS=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/prefix"
+          cmake --build gallery-build --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
+          ctest --test-dir gallery-build --output-on-failure --no-tests=error
+
+      - name: Build and test the installed Python wheel with the PySide6 debugger
+        run: |
+          python -m venv --system-site-packages gallery-venv
+          gallery-venv/bin/python -m pip wheel --no-build-isolation --no-deps -w gallery-wheels .
+          gallery-venv/bin/python -m pip install --no-deps gallery-wheels/*.whl
+          bash scripts/test_python_gallery.sh "$PWD/gallery-venv/bin/python"
+
+      - name: Detect debugger snapshot failures
+        if: always()
+        id: snapshot_artifacts
+        shell: bash
+        run: |
+          if find gallery-build gallery-artifacts -type f \
+            -path '*/style-gallery-snapshot-*/*' \
+            -print -quit 2>/dev/null | grep -q .; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload debugger snapshot differences
+        if: ${{ always() && steps.snapshot_artifacts.outputs.found == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: debugger-snapshots
+          path: |
+            libs/common-qt/gallery-build/style-gallery-snapshot-*/
+            libs/common-qt/gallery-artifacts/style-gallery-snapshot-*/
+          if-no-files-found: ignore
+

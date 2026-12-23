@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "variants": [
+    {
+      "member": "Panel",
+      "value": 0,
+      "name": "panel"
+    },
+    {
+      "member": "Divider",
+      "value": 1,
+      "name": "divider"
+    },
+    {
+      "member": "Pane",
+      "value": 2,
+      "name": "pane"
+    },
+    {
+      "member": "Card",
+      "value": 3,
+      "name": "card"
+    },
+    {
+      "member": "Compact",
+      "value": 4,
+      "name": "compact"
+    },
+    {
+      "member": "Flat",
+      "value": 5,
+      "name": "flat"
+    },
+    {
+      "member": "Success",
+      "value": 6,
+      "name": "success"
+    },
+    {
+      "member": "Danger",
+      "value": 7,
+      "name": "danger"
+    },
+    {
+      "member": "Error",
+      "value": 8,
+      "name": "error"
+    },
+    {
+      "member": "Primary",
+      "value": 9,
+      "name": "primary"
+    },
+    {
+      "member": "Accent",
+      "value": 10,
+      "name": "accent"
+    },
+    {
+      "member": "Muted",
+      "value": 11,
+      "name": "muted"
+    },
+    {
+      "member": "Gold",
+      "value": 12,
+      "name": "gold"
+    },
+    {
+      "member": "Warning",
+      "value": 13,
+      "name": "warning"
+    },
+    {
+      "member": "DarkGreen",
+      "value": 14,
+      "name": "darkGreen"
+    },
+    {
+      "member": "Purple",
+      "value": 15,
+      "name": "purple"
+    },
+    {
+      "member": "Blue",
+      "value": 16,
+      "name": "blue"
+    },
+    {
+      "member": "Pill",
+      "value": 17,
+      "name": "pill"
+    },
+    {
+      "member": "ColorPickerEmpty",
+      "value": 18,
+      "name": "colorPickerEmpty"
+    },
+    {
+      "member": "DashedAdd",
+      "value": 19,
+      "name": "dashedAdd"
+    },
+    {
+      "member": "Section",
+      "value": 20,
+      "name": "section"
+    },
+    {
+      "member": "Header",
+      "value": 21,
+      "name": "header"
+    },
+    {
+      "member": "Title",
+      "value": 22,
+      "name": "title"
+    },
+    {
+      "member": "TitleLarge",
+      "value": 23,
+      "name": "titleLarge"
+    },
+    {
+      "member": "CardTitle",
+      "value": 24,
+      "name": "cardTitle"
+    },
+    {
+      "member": "Status",
+      "value": 25,
+      "name": "status"
+    },
+    {
+      "member": "StatusSuccess",
+      "value": 26,
+      "name": "statusSuccess"
+    },
+    {
+      "member": "Hint",
+      "value": 27,
+      "name": "hint"
+    },
+    {
+      "member": "Empty",
+      "value": 28,
+      "name": "empty"
+    },
+    {
+      "member": "Multiline",
+      "value": 29,
+      "name": "multiline"
+    },
+    {
+      "member": "MultilineMuted",
+      "value": 30,
+      "name": "multiline-muted"
+    },
+    {
+      "member": "PanelButton",
+      "value": 31,
+      "name": "panelButton"
+    }
+  ],
+  "properties": {
+    "VARIANT_PROPERTY": "variant",
+    "SMALL_BUTTON_PROPERTY": "smallButton",
+    "VALIDATION_PROPERTY": "commonUiValidation",
+    "SEGMENT_POSITION_PROPERTY": "segmentPosition",
+    "SEGMENT_TOGGLE_COLOR_PROPERTY": "segmentToggleColor",
+    "INSTANCE_FILL_PROPERTY": "commonUiFill",
+    "INSTANCE_BORDER_PROPERTY": "commonUiBorder",
+    "INSTANCE_INK_PROPERTY": "commonUiInk"
+  },
+  "typography": {
+    "minimum_px": 9,
+    "steps": [
+      { "member": "Xxs", "token": "@font-2xs", "delta": -3 },
+      { "member": "Xs", "token": "@font-xs", "delta": -2 },
+      { "member": "Sm", "token": "@font-sm", "delta": -1 },
+      { "member": "Base", "token": "@font-base", "delta": 0 },
+      { "member": "Md", "token": "@font-md", "delta": 1 },
+      { "member": "Lg", "token": "@font-lg", "delta": 3 },
+      { "member": "Xl", "token": "@font-xl", "delta": 7 },
+      { "member": "Xxl", "token": "@font-2xl", "delta": 11 }
+    ]
+  },
+  "metrics": [
+    {
+      "key": "base_font_px",
+      "member": "baseFontPx",
+      "minimum": 9,
+      "maximum": 24,
+      "label": "Base font size:",
+      "object_name": "themeBaseFont",
+      "tooltip": ""
+    },
+    {
+      "key": "hint_indent_px",
+      "member": "hintIndentPx",
+      "minimum": 0,
+      "maximum": 40,
+      "label": "Help text indent:",
+      "object_name": "themeHintIndent",
+      "tooltip": ""
+    },
+    {
+      "key": "corner_radius_px",
+      "member": "cornerRadiusPx",
+      "minimum": 0,
+      "maximum": 24,
+      "label": "Corner radius:",
+      "object_name": "themeCornerRadius",
+      "tooltip": "Corner radius shared by inputs, buttons, lists and menus"
+    },
+    {
+      "key": "control_height_px",
+      "member": "controlHeightPx",
+      "minimum": 16,
+      "maximum": 48,
+      "label": "Control height:",
+      "object_name": "themeControlHeight",
+      "tooltip": "Height of compact controls and SmallButton"
+    },
+    {
+      "key": "table_row_height_px",
+      "member": "tableRowHeightPx",
+      "minimum": 0,
+      "maximum": 64,
+      "label": "Table row height:",
+      "object_name": "themeTableRowHeight",
+      "minimum_label": "automatic",
+      "tooltip": "Fixed table row height; automatic follows the font"
+    },
+    {
+      "key": "code_font_px",
+      "member": "codeFontPx",
+      "minimum": 9,
+      "maximum": 32,
+      "label": "Code font size:",
+      "object_name": "themeCodeFontSize",
+      "tooltip": "Code font size in editors, diffs and code previews"
+    }
+  ]
+}

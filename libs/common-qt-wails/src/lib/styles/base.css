@@ -1,0 +1,146 @@
+/* Global surfaces, typography and the painted scrollbar. Every value is a
+   generated token; nothing here is a literal colour or size. */
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+}
+
+body {
+  background: var(--semantic-color-surface-window);
+  color: var(--semantic-color-text-primary);
+  font-family: var(--primitive-font-family-sans);
+  font-size: var(--semantic-font-size-base);
+  font-weight: var(--primitive-font-weight-normal);
+  line-height: 1.25;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+::selection {
+  background: var(--semantic-color-surface-selection);
+  color: var(--semantic-color-text-primary);
+}
+
+/* QScrollBar: an 8px extent, a recessed track and a handle inset by a pixel. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--component-scrollbar-handle-color)
+    var(--component-scrollbar-track-color);
+}
+
+::-webkit-scrollbar {
+  width: var(--component-scrollbar-extent);
+  height: var(--component-scrollbar-extent);
+}
+
+::-webkit-scrollbar-track {
+  background: var(--component-scrollbar-track-color);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--component-scrollbar-handle-color);
+  border-radius: var(--component-scrollbar-handle-radius);
+  border: var(--component-scrollbar-handle-inset) solid transparent;
+  background-clip: padding-box;
+  min-height: var(--component-scrollbar-handle-min-length);
+  min-width: var(--component-scrollbar-handle-min-length);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--component-scrollbar-handle-hover-color);
+  border: var(--component-scrollbar-handle-inset) solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--component-scrollbar-track-color);
+}
+
+/* The style's keyboard-only focus indicator. `:focus-visible` is the browser's
+   equivalent of the Qt focus rect that only appears for keyboard navigation. */
+:focus-visible {
+  outline: var(--component-button-focus-ring-width) solid
+    var(--semantic-color-accent-primary);
+  outline-offset: -1px;
+}
+
+.cui-panel {
+  background-color: var(--semantic-color-surface-default);
+  border-radius: var(--semantic-geometry-radius-lg);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.2),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.25),
+    inset 2px 0 4px rgba(0, 0, 0, 0.09),
+    inset -2px 0 4px rgba(0, 0, 0, 0.09);
+}
+
+.cui-popover-frame {
+  background-color: var(--semantic-color-surface-default);
+  border-radius: var(--component-popover-radius);
+  border: var(--semantic-geometry-border-width) solid var(--semantic-color-border-default);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.2),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.25),
+    0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+.cui-caption {
+  color: var(--semantic-color-text-secondary);
+  font-size: var(--semantic-font-size-xs);
+}
+
+.cui-section-title {
+  color: var(--semantic-color-accent-primary);
+  font-size: var(--semantic-font-size-xs);
+  font-weight: var(--primitive-font-weight-bold);
+}
+
+.cui-section-wide {
+  color: var(--semantic-color-accent-primary);
+  font-size: var(--semantic-font-size-base);
+  font-weight: var(--primitive-font-weight-bold);
+}
+
+.cui-heading {
+  color: var(--semantic-color-accent-primary);
+  font-size: var(--semantic-font-size-title);
+  font-weight: var(--primitive-font-weight-bold);
+}
+
+.cui-body {
+  color: var(--semantic-color-text-primary);
+  font-size: var(--semantic-font-size-base);
+}
+
+.cui-muted {
+  color: var(--semantic-color-text-secondary);
+  font-size: var(--semantic-font-size-base);
+}
+
+.cui-hint {
+  color: var(--semantic-color-text-secondary);
+  font-size: var(--semantic-font-size-xs);
+  font-style: italic;
+}
+
+.cui-mono {
+  font-family: var(--primitive-font-family-mono);
+  font-size: var(--semantic-geometry-code-font-px);
+}
+
+.cui-selectable {
+  user-select: text;
+}

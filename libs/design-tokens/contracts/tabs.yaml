@@ -1,0 +1,23 @@
+component: TabBar
+
+variants:
+  - pane
+  - document
+
+geometry:
+  gap: component.tabs.gap
+  padding-left: component.tabs.padding-left
+  padding-right: component.tabs.padding-right
+  close-button-size: component.tabs.close-button-size
+  close-button-margin: component.tabs.close-button-margin
+  add-button-size: component.tabs.add-button-size
+  add-button-icon-size: component.tabs.add-button-icon-size
+  add-button-gap: component.tabs.add-button-gap
+  pane-radius: component.tabs.pane-radius
+
+colors:
+  pane-border: component.tabs.pane-border
+  pane-selected-bg: semantic.color.surface.window
+  pane-idle-bg: semantic.color.surface.default
+  pane-hover-bg: semantic.color.surface.selection
+  pane-selected-ink: semantic.color.accent.primary

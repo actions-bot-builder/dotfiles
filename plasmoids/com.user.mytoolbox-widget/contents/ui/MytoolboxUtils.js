@@ -1,0 +1,310 @@
+.pragma library
+
+// Pure helpers for the MyToolbox plasmoid. They deliberately avoid Plasma and
+// Qt globals so tests/tst_mytoolboxutils.qml can exercise them directly.
+
+// Only populated servers are listed; quieter ones would bury the active games.
+const L4D2_MIN_PLAYERS = 10;
+
+function relativeTimestamp(timestampMs, nowMs) {
+    if (!timestampMs || !isFinite(Number(timestampMs)))
+        return "";
+
+    const ageMs = Math.max(0, Number(nowMs) - Number(timestampMs));
+    const seconds = Math.floor(ageMs / 1000);
+
+    if (seconds < 5)
+        return "Just now";
+    if (seconds < 60)
+        return seconds + "s ago";
+    if (seconds < 3600)
+        return Math.floor(seconds / 60) + "m ago";
+    if (seconds < 86400)
+        return Math.floor(seconds / 3600) + "h ago";
+    return Math.floor(seconds / 86400) + "d ago";
+}
+
+// Go and rclone timestamps carry nanosecond fractions, which JavaScript's
+// Date.parse rejects, so keep only the millisecond part before parsing.
+function parseTimestampMs(value) {
+    const text = String(value || "").trim();
+    if (!text)
+        return 0;
+    const parsed = Date.parse(text.replace(/(\.\d{3})\d+/, "$1"));
+    return isFinite(parsed) ? parsed : 0;
+}
+
+function parseRcloneDurationMs(text) {
+    const units = {
+        "ns": 1e-6, "us": 1e-3, "µs": 1e-3, "ms": 1, "s": 1000,
+        "m": 60000, "h": 3600000, "d": 86400000, "w": 604800000, "y": 31536000000
+    };
+    const source = String(text || "").trim();
+    const pattern = /(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h|d|w|y)/g;
+    let lastIndex = 0;
+    let total = 0;
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+        if (match.index !== lastIndex)
+            return 0;
+        total += parseFloat(match[1]) * units[match[2]];
+        lastIndex = pattern.lastIndex;
+    }
+    return lastIndex > 0 && lastIndex === source.length ? total : 0;
+}
+
+// Link records store the requested rclone lifetime ("24h", "7d"), not the
+// moment it expires, so resolve it against the recorded creation time.
+function linkExpiryMs(link) {
+    if (!link)
+        return 0;
+    const createdMs = parseTimestampMs(link.created_at);
+    const durationMs = parseRcloneDurationMs(link.expire);
+    return createdMs > 0 && durationMs > 0 ? createdMs + durationMs : 0;
+}
+
+function pad2(value) {
+    return value < 10 ? "0" + value : String(value);
+}
+
+function formatDate(ms) {
+    const date = new Date(ms);
+    return date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate());
+}
+
+function formatDateTime(ms) {
+    const date = new Date(ms);
+    return formatDate(ms) + " " + pad2(date.getHours()) + ":" + pad2(date.getMinutes());
+}
+
+function linkExpiryText(link, nowMs) {
+    const expiryMs = linkExpiryMs(link);
+    if (!expiryMs)
+        return "no expiry";
+    if (expiryMs <= Number(nowMs))
+        return "expired " + formatDate(expiryMs);
+    return formatDateTime(expiryMs);
+}
+
+function linkTarget(link) {
+    if (!link)
+        return "";
+    return String(link.target || link.remote_path || link.url || "");
+}
+
+// The share URL lives on the remote provider, where the link can be edited or
+// revoked, so opening it is the row's action.
+function linkUrl(link) {
+    return String((link && link.url) || "").trim();
+}
+
+function twitchUrl(login) {
+    const name = String(login || "").trim();
+    return name ? "https://www.twitch.tv/" + name : "";
+}
+
+function normalizeL4D2Servers(servers) {
+    if (!Array.isArray(servers))
+        throw new Error("Expected an L4D2 server array");
+    return servers.map(function(server) {
+        if (typeof server === "string") {
+            // Older Watchers builds stringified object records while copying
+            // MyToolbox's export. Decode those records without reordering or
+            // classifying them; Go owns both decisions.
+            try {
+                const decoded = JSON.parse(server);
+                if (decoded && typeof decoded === "object" && !Array.isArray(decoded))
+                    server = decoded;
+            } catch (e) {
+                // Continue with the legacy "server - map" shape below.
+            }
+        }
+        if (typeof server === "string") {
+            const separator = server.lastIndexOf(" - ");
+            return {
+                name: separator >= 0 ? server.slice(0, separator) : server,
+                map: separator >= 0 ? server.slice(separator + 3) : "",
+                players: 0,
+                ip: "",
+                port: 0,
+                highlight: true
+            };
+        }
+        if (!server || typeof server !== "object" || Array.isArray(server))
+            throw new Error("Invalid L4D2 server entry");
+        const players = Number(server.players);
+        const rawPort = Number(server.port);
+        const port = isFinite(rawPort) && rawPort > 0 && rawPort <= 65535
+            && Math.floor(rawPort) === rawPort ? rawPort : 0;
+        return {
+            name: String(server.name || ""),
+            map: String(server.map || ""),
+            players: isFinite(players) && players >= 0 ? Math.floor(players) : 0,
+            ip: String(server.ip || "").trim(),
+            port: port,
+            highlight: server.highlight !== false
+        };
+    });
+}
+
+function visibleL4D2Servers(servers) {
+    if (!Array.isArray(servers))
+        return [];
+    return servers.filter(function(server) {
+        const players = Number(server && server.players);
+        return isFinite(players) && players >= L4D2_MIN_PLAYERS;
+    });
+}
+
+// Invoke Steam directly: KDE's generic URL handler does not reliably forward
+// this protocol on the Arch Plasma setup used by the user.
+function shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'"
+}
+
+function l4d2ConnectCommand(server) {
+    if (!server)
+        return "";
+    const ip = String(server.ip || "").trim();
+    const port = Number(server.port);
+    if (!ip || !isFinite(port) || port <= 0 || port > 65535 || Math.floor(port) !== port)
+        return "";
+    const host = ip.indexOf(":") >= 0 && ip.charAt(0) !== "[" ? "[" + ip + "]" : ip;
+    return "steam " + shellQuote("steam://connect/" + host + ":" + port);
+}
+
+// The collapsed Twitch row spaces its avatars by a small gap and lets them
+// overlap once they no longer fit the widget: the step shrinks from
+// diameter + gap down to the width available for the last avatar. Each avatar
+// is offset by index * step, so the first stays on top of the second, the
+// second on top of the third, and so on.
+function avatarRowStep(count, availableWidth, diameter, gap) {
+    const items = Number(count);
+    const width = Number(availableWidth);
+    const size = Number(diameter);
+    const spacing = Number(gap);
+    if (!isFinite(items) || items < 2 || !isFinite(size) || size <= 0 || !isFinite(width))
+        return 0;
+    const natural = size + (isFinite(spacing) && spacing > 0 ? spacing : 0);
+    const fitted = Math.max(0, width - size) / (items - 1);
+    return Math.max(0, Math.min(natural, fitted));
+}
+
+// FileStatus serializes as a byte, so accept both the letter and its code.
+function fileStatusCode(status) {
+    const code = String(status);
+    if (code === "A" || code === "65")
+        return "A";
+    if (code === "D" || code === "68")
+        return "D";
+    return "M";
+}
+
+function fileGlyph(status) {
+    return { "A": "+", "D": "-", "M": "~" }[fileStatusCode(status)];
+}
+
+// A deleted file no longer exists locally, so opening it can only fail.
+function isDeleted(status) {
+    return fileStatusCode(status) === "D";
+}
+
+function remoteStatusLabel(remote) {
+    if (!remote || !remote.status)
+        return "Idle";
+    const st = remote.status;
+    const text = String(st.display_text || "").trim();
+    const pathName = String(st.path_name || remote.name || "").trim();
+    if (pathName && text.startsWith(pathName + ":"))
+        return text.slice(pathName.length + 1).trim() || "Idle";
+    return text || "Idle";
+}
+
+function hasStorageInfo(st) {
+    return !!st && Number(st.total_space) > 0 && Number(st.used_space) >= 0;
+}
+
+function storageFraction(st) {
+    if (!hasStorageInfo(st))
+        return 0;
+    return Math.max(0, Math.min(1, Number(st.used_space) / Number(st.total_space)));
+}
+
+function storageFreeBytes(st) {
+    if (!hasStorageInfo(st))
+        return 0;
+    const free = Number(st.free_space);
+    return isFinite(free) && free >= 0 ? free : Number(st.total_space) - Number(st.used_space);
+}
+
+function storageText(st) {
+    if (!hasStorageInfo(st))
+        return "";
+    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let used = Number(st.used_space);
+    let total = Number(st.total_space);
+    let unit = 0;
+    while (total >= 1024 && unit < units.length - 1) {
+        used /= 1024;
+        total /= 1024;
+        ++unit;
+    }
+    const decimals = unit === 0 ? 0 : 1;
+    return used.toFixed(decimals) + "/" + total.toFixed(decimals) + " " + units[unit];
+}
+
+// Repeater delegates receive nested JSON lists as list-like wrappers, not as
+// JavaScript Arrays, so Array.isArray is false inside a delegate even though
+// the same list is an Array on the root object. Normalise before using it.
+function asList(value) {
+    if (!value)
+        return [];
+    if (Array.isArray(value))
+        return value;
+    if (value instanceof String || typeof value === "string")
+        return [];
+    if (typeof value.length !== "number")
+        return [];
+    const items = [];
+    for (let i = 0; i < value.length; ++i)
+        items.push(value[i]);
+    return items;
+}
+
+function latestFiles(remote) {
+    return asList(remote && remote.latest_files);
+}
+
+// The synced folder on this machine, as the status export reports it.
+function remoteLocalPath(remote) {
+    return String((remote && remote.local_path) || "").trim();
+}
+
+// Plasmoids hand paths to the desktop's default handlers as file URLs, so the
+// click opens the user's file manager or viewer instead of a path string.
+function localFileUrl(path) {
+    const text = String(path || "").trim();
+    if (text.length === 0)
+        return "";
+    const absolute = text.charAt(0) === "/" ? text : "/" + text;
+    return "file://" + absolute.split("/").map(function(part) {
+        return encodeURIComponent(part);
+    }).join("/");
+}
+
+function dolphinSelectCommand(path) {
+    const text = String(path || "").trim();
+    if (text.length === 0 || text.charAt(0) !== "/")
+        return "";
+    return "exec dolphin --select " + shellQuote(text);
+}
+
+// lsjson reports paths relative to the remote root, so re-root them under the
+// remote's local folder before opening them.
+function fileLocalPath(remote, file) {
+    const base = remoteLocalPath(remote).replace(/\/+$/, "");
+    const relative = String((file && file.path) || "").trim().replace(/^\/+/, "");
+    if (base.length === 0)
+        return relative;
+    return relative.length === 0 ? base : base + "/" + relative;
+}

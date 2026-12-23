@@ -1,0 +1,26 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "progress": {
+      "$type": "dimension",
+      "height": { "$value": { "value": 22, "unit": "px" } },
+      "vertical-width": { "$value": { "value": 22, "unit": "px" } },
+      "chunk-width": { "$value": { "value": 7, "unit": "px" } },
+      "chunk-gap": { "$value": { "value": 2, "unit": "px" } },
+      "frame-width": { "$value": { "value": 1, "unit": "px" } },
+      "indeterminate-chunk-width": { "$value": { "value": 24, "unit": "px" } },
+      "track-color": {
+        "$type": "color",
+        "$value": "{semantic.color.surface.window}"
+      },
+      "fill-color": {
+        "$type": "color",
+        "$value": "{semantic.color.surface.selection}"
+      },
+      "frame-color": {
+        "$type": "color",
+        "$value": "{semantic.color.text.primary}"
+      }
+    }
+  }
+}

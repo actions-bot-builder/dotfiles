@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Git History Finder
+Comment=Quickly find deleted, modified and historical file contents and diffs
+Exec=gitgui %u
+Icon=gitgui
+Terminal=false
+Type=Application
+Categories=Development;RevisionControl;Qt;
+Keywords=git;history;diff;log;search;deleted;

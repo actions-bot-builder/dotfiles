@@ -1,0 +1,21 @@
+import { KitButton, KitTheme, KitThemes, KitThemeContext } from "@kit";
+
+// A zero-size, invisible control whose only job is to instantiate the kit's
+// theme globals in a Slint root. `KitThemes` and `KitThemeContext` are globals,
+// and a global only exists in a compiled window when a component references it;
+// the roots that Rust themes need them present, even before a page uses a kit
+// component directly.
+export component KitBootstrap inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    visible: false;
+    private property <KitTheme> shipped: KitThemes.dark;
+    private property <KitTheme> current: KitThemeContext.current;
+
+    KitButton {
+        width: 0px;
+        height: 0px;
+        text: "";
+        theme: root.shipped;
+    }
+}

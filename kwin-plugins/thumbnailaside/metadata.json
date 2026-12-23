@@ -1,0 +1,16 @@
+{
+  "KPlugin": {
+    "Name": "Pinned Thumbnails",
+    "Description": "Pin window thumbnails across outputs",
+    "Version": "0.7.1",
+    "Category": "Appearance",
+    "EnabledByDefault": false,
+    "License": "GPL",
+    "Authors": [
+      {
+        "Name": "CommonUI contributors"
+      }
+    ]
+  },
+  "X-KDE-ConfigModule": "kwin_thumbnailaside_config"
+}

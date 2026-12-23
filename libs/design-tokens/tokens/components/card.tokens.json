@@ -1,0 +1,51 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "card": {
+      "radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-card}"
+      },
+      "border-color": {
+        "$type": "color",
+        "$value": "{semantic.color.border.default}"
+      },
+      "accent-stripe-width": {
+        "$type": "dimension",
+        "$value": { "value": 3, "unit": "px" }
+      },
+      "footer-padding-x": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.8}"
+      },
+      "footer-padding-y": {
+        "$type": "dimension",
+        "$value": { "value": 1, "unit": "px" }
+      },
+      "footer-spacing": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.6}"
+      },
+      "splitter-handle-width": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.10}"
+      },
+      "splitter-handle-width-compact": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "splitter-grip-extent": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.8}"
+      },
+      "text-editor-height": {
+        "$type": "dimension",
+        "$value": { "value": 100, "unit": "px" }
+      },
+      "text-editor-min-height": {
+        "$type": "dimension",
+        "$value": { "value": 45, "unit": "px" }
+      }
+    }
+  }
+}

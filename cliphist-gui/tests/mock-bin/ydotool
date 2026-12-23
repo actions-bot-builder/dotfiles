@@ -1,0 +1,7 @@
+#!/bin/sh
+# Mock ydotool for UI tests: never inject real keystrokes.
+if [ -n "${CLIPHIST_MOCK_YDOTOOL_MARKER:-}" ]; then
+  : >"$CLIPHIST_MOCK_YDOTOOL_MARKER"
+  printf '%s\n' "$*" >"$CLIPHIST_MOCK_YDOTOOL_MARKER.args"
+fi
+exit 0

@@ -1,0 +1,27 @@
+[Unit]
+Description=MyToolbox system tray
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sleep 5
+ExecStartPre=/bin/sh -c 'for gate in "%h/.local/bin/dotfiles-sync-gate" /usr/bin/dotfiles-sync-gate; do if [ -x "$gate" ]; then exec "$gate" --app mytoolbox; fi; done; echo "dotfiles-sync gate helper is missing; install or update the app" >&2; exit 127'
+TimeoutStartSec=150
+ExecStart=%h/.local/bin/mytoolbox
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=2 65 77 78 126 127
+KillMode=mixed
+KillSignal=SIGTERM
+SendSIGKILL=yes
+TimeoutStopSec=330s
+Environment=GOMEMLIMIT=50MiB
+Environment=GOGC=50
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

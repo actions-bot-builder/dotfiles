@@ -1,0 +1,28 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "calendar": {
+      "$type": "dimension",
+      "cell-height": { "$value": { "value": 24, "unit": "px" } },
+      "header-height": { "$value": { "value": 32, "unit": "px" } },
+      "nav-width": { "$value": { "value": 24, "unit": "px" } },
+      "grid-width": { "$value": { "value": 1, "unit": "px" } },
+      "surface": {
+        "$type": "color",
+        "$value": "{semantic.color.surface.default}"
+      },
+      "border-color": {
+        "$type": "color",
+        "$value": "{semantic.color.border.artwork}"
+      },
+      "grid-color": {
+        "$type": "color",
+        "$value": "{semantic.color.border.subtle}"
+      },
+      "weekday-color": {
+        "$type": "color",
+        "$value": "{semantic.color.text.secondary}"
+      }
+    }
+  }
+}

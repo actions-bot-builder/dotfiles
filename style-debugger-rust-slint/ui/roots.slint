@@ -1,0 +1,10 @@
+// slint-kit's build helper compiles one root into one generated module, so the
+// application window, the snapshot host and the per-item host are re-exported
+// from here and compiled together. Rust then includes the single generated
+// module (`kit-app.rs`) instead of one file per root.
+
+import { AppWindow } from "main.slint";
+import { SnapshotWindow } from "snapshot.slint";
+import { ItemHost } from "items.slint";
+
+export { AppWindow, SnapshotWindow, ItemHost }

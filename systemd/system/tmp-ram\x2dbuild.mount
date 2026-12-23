@@ -1,0 +1,11 @@
+[Unit]
+Description=No-swap tmpfs for native build trees
+
+[Mount]
+What=tmpfs
+Where=/tmp/ram-build
+Type=tmpfs
+Options=mode=1777,noswap,size=50%%
+
+[Install]
+WantedBy=local-fs.target

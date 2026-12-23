@@ -1,0 +1,10 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/icons">
+    <file alias="audioeditor.svg">audioeditor.svg</file>
+    <file alias="audio-volume-high.svg">icons/audio-volume-high.svg</file>
+    <file alias="audio-volume-muted.svg">icons/audio-volume-muted.svg</file>
+    <file alias="equalizer.svg">icons/equalizer.svg</file>
+    <file alias="media-playlist-repeat-song.svg">icons/media-playlist-repeat-song.svg</file>
+  </qresource>
+</RCC>

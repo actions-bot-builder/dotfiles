@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kanata Layout Viewer
+GenericName=Keyboard Layout Viewer
+Comment=Interactive Kanata layout visualizer for Keychron V8 Max (Spanish Layout)
+Exec=kanata-viewer
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;
+Keywords=kanata;keyboard;layout;keychron;remap;
+StartupNotify=true
+Icon=kanata-viewer

@@ -1,0 +1,221 @@
+{
+  "type": "object",
+  "description": "A response may request repository context OR contain file operations. Never mix the two.",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Human-readable summary of the context request or patch."
+    },
+    "instructions": {
+      "type": "string",
+      "description": "Optional instructions included in a patch retry plan."
+    },
+    "context_requests": {
+      "type": "array",
+      "description": "Read-only repository inspection requests. Must be empty when operations are present.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "read",
+              "rg",
+              "tree",
+              "ls",
+              "git"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository-relative file or directory path."
+          },
+          "start": {
+            "type": "integer",
+            "description": "1-based first line; defaults to 1."
+          },
+          "end": {
+            "type": "integer",
+            "description": "1-based inclusive last line; defaults to start + 499."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Search pattern for rg."
+          },
+          "glob": {
+            "type": "string",
+            "description": "Glob pattern."
+          },
+          "globs": {
+            "type": "array",
+            "description": "Array of glob patterns.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fixed_string": {
+            "type": "boolean"
+          },
+          "case_sensitive": {
+            "type": "boolean"
+          },
+          "include_hidden": {
+            "type": "boolean"
+          },
+          "context": {
+            "type": "integer",
+            "description": "Context lines for rg."
+          },
+          "max_count": {
+            "type": "integer",
+            "description": "Max count for rg."
+          },
+          "depth": {
+            "type": "integer",
+            "description": "Depth for tree."
+          },
+          "ignore": {
+            "type": "array",
+            "description": "Ignore patterns for tree.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_entries": {
+            "type": "integer",
+            "description": "Max entries for tree."
+          },
+          "args": {
+            "type": "array",
+            "description": "Arguments for git.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_chars": {
+            "type": "integer",
+            "description": "Max characters for response."
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    "operations": {
+      "type": "array",
+      "description": "Ordered file operations. Must be empty whenever context_requests is non-empty.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "delete",
+              "rename"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository-relative file path."
+          },
+          "content": {
+            "type": "string",
+            "description": "Complete UTF-8 file content."
+          },
+          "edits": {
+            "type": "array",
+            "description": "Edits for update operation.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "find": {
+                  "type": "string",
+                  "description": "Exact literal substring of the current file state."
+                },
+                "replace": {
+                  "type": "string",
+                  "description": "Replacement text."
+                },
+                "replaceAll": {
+                  "type": "boolean"
+                },
+                "matches": {
+                  "type": "array",
+                  "description": "1-based occurrence indices.",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "error": {
+                  "type": "string",
+                  "description": "Present in a retry plan for a failed edit."
+                }
+              },
+              "required": [
+                "find",
+                "replace"
+              ]
+            }
+          },
+          "applied_edits": {
+            "type": "array",
+            "description": "Applied edits for update operation.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "find": {
+                  "type": "string"
+                },
+                "replace": {
+                  "type": "string"
+                },
+                "replaceAll": {
+                  "type": "boolean"
+                },
+                "matches": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "find",
+                "replace"
+              ]
+            }
+          },
+          "current_diff": {
+            "type": "string",
+            "description": "Unified diff showing the state after successful partial edits."
+          },
+          "from": {
+            "type": "string",
+            "description": "Existing repository-relative source path."
+          },
+          "to": {
+            "type": "string",
+            "description": "New repository-relative destination path."
+          },
+          "error": {
+            "type": "string",
+            "description": "Operation-level retry information."
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    }
+  },
+  "required": [
+    "summary",
+    "operations"
+  ]
+}

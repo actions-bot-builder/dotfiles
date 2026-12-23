@@ -1,0 +1,22 @@
+component: MeterBar
+
+geometry:
+  height: component.meter.height
+  caption-gap: component.meter.caption-gap
+  preferred-width: component.meter.preferred-width
+
+colors:
+  track: component.meter.track-color
+  fill-default: component.meter.fill-color
+  fill-warning: semantic.color.accent.warning
+  fill-danger: semantic.color.accent.danger
+
+motion:
+  indeterminate-slide: primitive.motion.duration.indeterminate-slide
+
+rendering:
+  radius: full-pill
+
+meter-face:
+  slide-fraction: 0.3
+  lightening-percent: 112

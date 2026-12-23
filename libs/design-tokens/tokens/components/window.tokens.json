@@ -1,0 +1,17 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "window": {
+      "$type": "dimension",
+      "corner-radius": { "$value": "{semantic.geometry.radius-base}" },
+      "resize-inset": { "$value": "{primitive.spacing.5}" },
+      "titlebar-height": { "$value": "{primitive.spacing.24}" },
+      "titlebar-side-inset": { "$value": "{primitive.spacing.8}" },
+      "icon-size": { "$value": "{primitive.spacing.16}" },
+      "button-size": { "$value": "{primitive.spacing.16}" },
+      "shadow-depth": { "$value": { "value": 15, "unit": "px" } },
+      "shadow-alpha": { "$type": "number", "$value": 72 },
+      "titlebar-font-size": { "$value": { "value": 11, "unit": "px" } }
+    }
+  }
+}

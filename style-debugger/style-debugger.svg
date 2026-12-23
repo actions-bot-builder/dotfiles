@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="512" height="512" viewBox="0 0 24 24" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <title>style-debugger</title>
+  <g fill="none" stroke="#e6e9ef" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2.8" y="3.6" width="13.4" height="11.6" rx="2" stroke-width="1.8"/>
+    <path d="M2.8 7.2h13.4M5.2 5.4h.01M7.2 5.4h.01" stroke-width="1.5"/>
+    <circle cx="14.6" cy="14.4" r="4.6" stroke-width="1.9"/>
+    <path d="M18 17.8 21.6 21.4" stroke-width="2.4"/>
+  </g>
+</svg>

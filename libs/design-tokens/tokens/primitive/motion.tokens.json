@@ -1,0 +1,22 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "primitive": {
+    "motion": {
+      "duration": {
+        "$type": "duration",
+        "press": { "$value": { "value": 83, "unit": "ms" } },
+        "hover": { "$value": { "value": 120, "unit": "ms" } },
+        "branch": { "$value": { "value": 140, "unit": "ms" } },
+        "indeterminate-slide": { "$value": { "value": 1200, "unit": "ms" } },
+        "toast-default": { "$value": { "value": 4000, "unit": "ms" } },
+        "confirm-revert": { "$value": { "value": 3000, "unit": "ms" } },
+        "feedback-reset": { "$value": { "value": 1500, "unit": "ms" } }
+      },
+      "easing": {
+        "$type": "cubicBezier",
+        "out-cubic": { "$value": [0.33, 1, 0.68, 1] },
+        "in-out-sine": { "$value": [0.37, 0, 0.63, 1] }
+      }
+    }
+  }
+}

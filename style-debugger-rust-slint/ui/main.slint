@@ -1,0 +1,188 @@
+import { DesignTokens } from "DesignTokens.slint";
+import { TabBar } from "components.slint";
+import { WindowChrome } from "window-chrome.slint";
+import { KitBootstrap } from "kit-bootstrap.slint";
+import { StandardWidgetsPage } from "pages/StandardWidgetsPage.slint";
+import { ViewsDelegatesPage } from "pages/ViewsDelegatesPage.slint";
+import { RatingsMetersPage } from "pages/RatingsMetersPage.slint";
+import { ThemeContrastPage } from "pages/ThemeContrastPage.slint";
+import { EditorSyntaxPage } from "pages/EditorSyntaxPage.slint";
+import { DialogsToastsPage } from "pages/DialogsToastsPage.slint";
+
+export component AppWindow inherits Window {
+
+    in property <string> base-title: "Style Debugger — Rust / Slint";
+    in property <bool> development-build: false;
+    title: development-build ? base-title + " (DEVELOPMENT)" : base-title;
+    width: 1200px;
+    height: 900px;
+    background: transparent;
+    no-frame: true;
+    resize-border-width: 8px;
+    default-font-family: DesignTokens.fontFamilySans;
+    default-font-size: DesignTokens.fontSizeBase;
+
+    in-out property <int> active-tab: 0;
+    // `maximized` is a builtin Window property; this mirrors it for the chrome.
+    in-out property <bool> window-maximized: false;
+    in-out property <string> status: "Rendered from generated DTCG tokens";
+
+    callback minimize-window();
+    callback toggle-maximize-window();
+    callback close-window();
+
+    // Instantiate the kit's theme globals so `kit_theme::apply` can set them.
+    KitBootstrap {}
+
+    chrome := WindowChrome {
+        width: 100%;
+        height: 100%;
+        window-title: root.title;
+        maximized: root.window-maximized;
+        minimize-window => { root.minimize-window(); }
+        toggle-maximize-window => { root.toggle-maximize-window(); }
+        close-window => { root.close-window(); }
+
+        // The content starts under the chrome's title bar; the chrome owns the
+        // bar, so the offset is its published content-top rather than a second
+        // copy of the titlebar height here.
+        VerticalLayout {
+            x: 0px;
+            y: chrome.content-top;
+            width: parent.width;
+            height: parent.height - chrome.content-top;
+            spacing: 0px;
+
+            // QML Header: a 20px icon beside a demi-bold title.
+            Rectangle {
+                height: 44px;
+                background: DesignTokens.colorSurfaceWindow;
+
+                HorizontalLayout {
+                    padding-left: DesignTokens.space12;
+                    padding-right: DesignTokens.space12;
+                    spacing: DesignTokens.space8;
+                    alignment: start;
+
+                    Text {
+                        width: 20px;
+                        height: 20px;
+                        text: "◈";
+                        color: DesignTokens.colorAccentPrimary;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "Style Debugger";
+                        color: DesignTokens.colorTextPrimary;
+                        font-size: DesignTokens.fontSizeTitle;
+                        font-weight: DesignTokens.fontWeightSemibold;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "Rust / Slint";
+                        color: DesignTokens.colorTextDim;
+                        font-size: DesignTokens.fontSizeSm;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+                    }
+                    Text {
+                        text: "DesignTokens.slint · DTCG 2025.10";
+                        color: DesignTokens.colorTextSecondary;
+                        font-size: DesignTokens.fontSizeXs;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // TabPane: pane tabs that open into the framed page below.
+            Rectangle {
+                vertical-stretch: 1;
+                background: DesignTokens.colorSurfaceWindow;
+
+                VerticalLayout {
+                    padding-left: DesignTokens.space12;
+                    padding-right: DesignTokens.space12;
+                    padding-bottom: DesignTokens.space12;
+                    spacing: 0px;
+
+                    TabBar {
+                        z: 1;
+                        tabs: [
+                            "Standard Widgets",
+                            "Views & Delegates",
+                            "Score Badges & Meters",
+                            "Theme & Contrast",
+                            "Editor & Syntax",
+                            "Dialogs & Toasts",
+                        ];
+                        current-index: root.active-tab;
+                        tab-clicked(index) => { root.active-tab = index; }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: DesignTokens.colorSurfaceWindow;
+                        border-width: DesignTokens.geometryBorderWidth;
+                        border-color: DesignTokens.tabsPaneBorder;
+                        border-radius: DesignTokens.tabsPaneRadius;
+                        clip: true;
+
+                        if root.active-tab == 0 : StandardWidgetsPage {
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                        if root.active-tab == 1 : ViewsDelegatesPage {
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                        if root.active-tab == 2 : RatingsMetersPage {
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                        if root.active-tab == 3 : ThemeContrastPage {
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                        if root.active-tab == 4 : EditorSyntaxPage {
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                        if root.active-tab == 5 : DialogsToastsPage {
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
+                }
+            }
+
+            // QML footer: a 26px surface strip with a hairline above it.
+            Rectangle {
+                height: 26px;
+                background: DesignTokens.colorSurfaceDefault;
+
+                Rectangle {
+                    y: 0px;
+                    width: parent.width;
+                    height: 1px;
+                    background: DesignTokens.colorBorderSubtle;
+                }
+
+                Text {
+                    x: DesignTokens.space12;
+                    width: parent.width - 2 * DesignTokens.space12;
+                    height: parent.height;
+                    text: root.status;
+                    color: DesignTokens.colorTextDim;
+                    font-size: DesignTokens.fontSizeXs;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}

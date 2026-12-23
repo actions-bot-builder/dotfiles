@@ -1,0 +1,18 @@
+# LeakSanitizer suppressions for the ASan + UBSan job.
+#
+# Every entry here is an allocation inside a third-party library that outlives the
+# process on purpose (font caches, GL/EGL driver state, GIO and D-Bus connection
+# pools). Keep the list to third-party frames: a suppression that hides one of our
+# own leaks is worse than a noisy build, and the point of the job is our code.
+leak:libfontconfig
+leak:libfreetype
+leak:libharfbuzz
+leak:libGLX
+leak:libGL
+leak:libEGL
+leak:libgio-2.0
+leak:libglib-2.0
+leak:libgobject-2.0
+leak:libdbus-1
+leak:libQt6XcbQpa
+leak:libqxcb

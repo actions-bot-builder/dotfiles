@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Uploaded to: SVG Repo, www.svgrepo.com, Generator: SVG Repo Mixer Tools -->
+
+<svg
+     aria-label="Git"
+     role="img"
+     viewBox="0 0 512 512"
+     version="1.1"
+     id="svg1"
+     sodipodi:docname="git-svgrepo-com.svg"
+     inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     xmlns="http://www.w3.org/2000/svg"
+     xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+        id="defs1" />
+  <sodipodi:namedview
+                      id="namedview1"
+                      pagecolor="#ffffff"
+                      bordercolor="#000000"
+                      borderopacity="0.25"
+                      inkscape:showpageshadow="2"
+                      inkscape:pageopacity="0.0"
+                      inkscape:pagecheckerboard="0"
+                      inkscape:deskcolor="#d1d1d1"
+                      inkscape:zoom="0.82311649"
+                      inkscape:cx="23.083003"
+                      inkscape:cy="325.59183"
+                      inkscape:window-width="2560"
+                      inkscape:window-height="1378"
+                      inkscape:window-x="0"
+                      inkscape:window-y="0"
+                      inkscape:window-maximized="1"
+                      inkscape:current-layer="svg1" />
+  <path
+        fill="#f05133"
+        d="M 475.94546,235.20992 277.89596,37.278439 a 29.152698,29.152698 0 0 0 -41.30949,0 l -41.07344,41.191463 52.16799,52.049958 a 34.699973,34.699973 0 0 1 43.90608,44.26017 l 50.16153,50.16153 a 34.699973,34.699973 0 1 1 -20.77277,19.5925 L 274.11909,197.6773 v 123.33833 a 34.699973,34.699973 0 1 1 -28.56256,-1.06224 V 195.55281 A 34.699973,34.699973 0 0 1 226.67219,149.99434 L 175.33039,98.65254 39.599205,234.38373 a 29.152698,29.152698 0 0 0 0,41.19146 L 237.76674,473.50667 a 29.152698,29.152698 0 0 0 41.30949,0 L 476.06349,276.40138 a 29.152698,29.152698 0 0 0 0,-41.19146"
+        id="path1"
+        style="fill:#33abf0;fill-opacity:1;stroke-width:1.18027" />
+</svg>

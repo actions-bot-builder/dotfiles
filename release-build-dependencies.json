@@ -1,0 +1,287 @@
+{
+  "schema_version": 1,
+  "package_groups": [
+    {
+      "name": "base",
+      "packages": [
+        "base-devel",
+        "git",
+        "cmake",
+        "ninja",
+        "extra-cmake-modules",
+        "clang",
+        "clazy",
+        "compiler-rt",
+        "gtest",
+        "vulkan-headers",
+        "mold",
+        "ccache",
+        "sccache"
+      ],
+      "purpose": "C/C++ builds, CMake, native tests, cached compilation"
+    },
+    {
+      "name": "go",
+      "packages": ["go"],
+      "purpose": "Go services, tools, and Go shared libraries"
+    },
+    {
+      "name": "rust",
+      "packages": ["rust"],
+      "purpose": "Rust apps and shared code"
+    },
+    {
+      "name": "qt",
+      "packages": ["qt6-base", "qt6-tools"],
+      "purpose": "Qt Core, Gui, Widgets, Network, DBus, Multimedia, and Qt Test"
+    },
+    {
+      "name": "qml",
+      "packages": ["qt6-declarative", "qt6-multimedia", "kirigami"],
+      "purpose": "Qt Quick and QML apps; `kirigami` also supplies KDE QML modules"
+    },
+    {
+      "name": "kde",
+      "packages": [
+        "syntax-highlighting",
+        "kwindowsystem",
+        "kio",
+        "knotifications",
+        "kwin",
+        "kcmutils",
+        "dolphin",
+        "libplasma",
+        "layer-shell-qt"
+      ],
+      "purpose": "KF6/KWin/Dolphin plugins, LayerShellQt, and apps using KDE Frameworks"
+    },
+    {
+      "name": "media",
+      "packages": [
+        "mpv",
+        "luajit",
+        "taglib",
+        "rubberband",
+        "libzip",
+        "alsa-lib",
+        "libpulse",
+        "sqlite"
+      ],
+      "purpose": "Media playback/editing, optional tag support, audio devices, and SQLite search storage"
+    },
+    {
+      "name": "python",
+      "packages": [
+        "python",
+        "python-pytest",
+        "python-yaml",
+        "pyside6",
+        "shiboken6",
+        "shiboken6-generator"
+      ],
+      "purpose": "Python tests, generated bindings, and the Python style debugger"
+    },
+    {
+      "name": "wails",
+      "packages": ["gtk4", "webkitgtk-6.0", "libxkbcommon"],
+      "purpose": "Wails v3 desktop runtime and frontend bridge"
+    },
+    {
+      "name": "web",
+      "packages": ["nodejs", "npm", "pnpm", "chromium"],
+      "purpose": "Userscript builds/tests and Wails frontend assets/tests"
+    },
+    {
+      "name": "integration",
+      "packages": [
+        "xorg-server-xvfb",
+        "desktop-file-utils",
+        "systemd",
+        "shellcheck",
+        "ripgrep",
+        "fd",
+        "yq",
+        "wl-clipboard",
+        "dbus",
+        "glib2"
+      ],
+      "purpose": "Headless GUI tests, install/desktop checks, shell contracts, CLI helpers, clipboard, tray integration, and the `fd` runtime used by Everything Search"
+    }
+  ],
+  "workflow": {
+    "sdk_smoke": [
+      "git", "cmake", "ninja", "extra-cmake-modules", "pkgconf",
+      "qt6-base", "qt6-tools", "qt6-declarative", "qt6-multimedia", "qt6-svg",
+      "qt6-wayland", "qt6-webengine", "kirigami", "kwindowsystem",
+      "syntax-highlighting", "wayland", "wayland-protocols",
+      "python", "pyside6", "shiboken6", "shiboken6-generator", "mpv", "luajit", "taglib"
+    ],
+    "container_provided": ["base-devel"],
+    "shared_extra": [
+      "ca-certificates",
+      "qt6-svg",
+      "qt6-wayland",
+      "pkgconf",
+      "wayland",
+      "wayland-protocols"
+    ],
+    "test_extra": [
+      "qt6-webengine",
+      "plasma-workspace",
+      "plasma5support",
+      "noto-fonts",
+      "ttf-dejavu",
+      "ttf-liberation"
+    ]
+  },
+  "components": {
+    "design-tokens": {
+      "groups": ["go", "python"],
+      "runtime": "Generator and contract tests"
+    },
+    "common-qt": {
+      "groups": ["base", "qt", "media", "python", "integration"],
+      "runtime": "Qt runtime libraries, LuaJIT, and libmpv; TagLib support is optional. Release apps link CommonQt statically"
+    },
+    "commonui-sdk": {
+      "groups": ["base", "qt", "qml", "kde", "media", "python", "integration"],
+      "runtime": "CI-built PySide and CommonUi QML modules for Arch x86_64. The CommonUI installer downloads its release package for app-owned Plasma widgets; its PKGBUILD resolves extra package dependencies"
+    },
+    "dotfiles-qt": {
+      "groups": ["base", "qt", "integration"],
+      "runtime": "Qt shared library"
+    },
+    "common-qt-qml": {
+      "groups": ["base", "qt", "qml", "kde", "media", "integration"],
+      "runtime": "Qt Quick, LuaJIT, TagLib, and KF6 Syntax Highlighting"
+    },
+    "common-qt-wails": {
+      "groups": ["go", "web", "wails"],
+      "runtime": "WebKitGTK and GTK runtime"
+    },
+    "go-common": {
+      "groups": ["go", "integration"],
+      "runtime": "Go shared code"
+    },
+    "omnitray-plugin-api": {
+      "groups": ["go", "integration"],
+      "runtime": "Go shared plugin API for OmniTray integrations; README"
+    },
+    "omnitray": {
+      "groups": ["go", "integration"],
+      "runtime": "Go OmniTray library; README"
+    },
+    "omnitray-rclone-plugin": {
+      "groups": ["go", "integration"],
+      "runtime": "Go rclone plugin integration; README"
+    },
+    "watchers-protocol": {
+      "groups": ["web"],
+      "runtime": "Shared JavaScript protocol source"
+    },
+    "watchlist-api": {
+      "groups": ["web"],
+      "runtime": "Shared userscript API source"
+    },
+    "style-debugger-py": {
+      "groups": ["base", "qt", "python", "integration"],
+      "runtime": "PySide6/Qt runtime; README"
+    },
+    "audio-editor": {
+      "groups": ["base", "qt", "qml", "media", "integration"],
+      "runtime": "Rubber Band and libzip; README"
+    },
+    "cliphist-gui": {
+      "groups": ["base", "qt", "kde", "integration"],
+      "runtime": "Qt and KF6 Syntax Highlighting; README"
+    },
+    "everything-search": {
+      "groups": ["rust", "integration"],
+      "runtime": "`fd` is required at runtime; `rga`, Tesseract, and Poppler integrations are optional; README"
+    },
+    "everything-search-gui": {
+      "groups": ["base", "qt", "kde", "media", "rust", "integration"],
+      "runtime": "Qt, KF6 Syntax Highlighting, SQLite, and the `everything-search` core; README"
+    },
+    "gitgui": {
+      "groups": ["base", "qt", "kde", "integration"],
+      "runtime": "Qt and KF6 Syntax Highlighting; README"
+    },
+    "kanata-viewer": {
+      "groups": ["base", "qt", "integration"],
+      "runtime": "Qt runtime; README"
+    },
+    "kwin-thumbnailaside": {
+      "groups": ["base", "qt", "kde", "integration"],
+      "runtime": "KWin plugin; requires a compatible Plasma/KWin session"
+    },
+    "musicplayer": {
+      "groups": ["base", "qt", "qml", "kde", "media", "python", "integration"],
+      "runtime": "Qt Quick, mpv, LuaJIT, TagLib (optional), and the CommonUi QML SDK for its Plasma widgets; README"
+    },
+    "mymedia": {
+      "groups": ["base", "qt", "media", "go", "integration"],
+      "runtime": "Qt and mpv; installs `watchlistd` as a binary dependency; OMDb key setup is documented in the Watchlistd README"
+    },
+    "osd-overlay": {
+      "groups": ["base", "qt", "kde", "integration"],
+      "runtime": "Qt and LayerShellQt runtime; README"
+    },
+    "pie_menu": {
+      "groups": ["base", "qt", "qml", "integration"],
+      "runtime": "Qt Multimedia; README"
+    },
+    "prompter": {
+      "groups": ["base", "qt", "integration"],
+      "runtime": "Qt runtime; `rg`, `git`, and `wl-clipboard` for optional commands; README"
+    },
+    "soundboard": {
+      "groups": ["base", "qt", "qml", "media", "integration"],
+      "runtime": "ALSA and PulseAudio-compatible libraries; README"
+    },
+    "style-debugger": {
+      "groups": ["base", "qt", "kde", "integration"],
+      "runtime": "Qt and CommonQt; README"
+    },
+    "style-debugger-rust": {
+      "groups": ["base", "qt", "qml", "kde", "media", "rust", "python", "integration"],
+      "runtime": "Qt Quick and CommonQt QML plugin; README"
+    },
+    "style-debugger-rust-slint": {
+      "groups": ["base", "rust", "integration"],
+      "runtime": "Rust/Slint desktop runtime; README"
+    },
+    "style-debugger-wails": {
+      "groups": ["go", "web", "wails", "integration"],
+      "runtime": "GTK/WebKitGTK runtime; README"
+    },
+    "watchlistd": {
+      "groups": ["go", "python", "integration"],
+      "runtime": "Go service; `mymedia` consumes its API; README"
+    },
+    "watchers": {
+      "groups": ["rust", "web", "integration"],
+      "runtime": "Rust daemon and Plasma integrations; README"
+    },
+    "mytoolbox": {
+      "groups": ["go", "integration"],
+      "runtime": "Go tray app; DBus/GLib integration; README"
+    },
+    "dolphin-omnitray-rclone-plugin": {
+      "groups": ["base", "qt", "kde", "integration"],
+      "runtime": "Dolphin/KIO plugin; requires a compatible Dolphin session; README"
+    },
+    "userscripts": {
+      "groups": ["go", "web", "integration"],
+      "runtime": "Go regenerates the OpenAPI client library before Node bundles; install bundles with the app instructions"
+    },
+    "yek-prompt": {
+      "groups": ["base", "qt", "kde", "integration"],
+      "runtime": "Qt and KF6 Syntax Highlighting; README"
+    },
+    "zettelkasten-app": {
+      "groups": ["base", "qt", "kde", "integration"],
+      "runtime": "Qt and KF6 Syntax Highlighting; README"
+    }
+  }
+}

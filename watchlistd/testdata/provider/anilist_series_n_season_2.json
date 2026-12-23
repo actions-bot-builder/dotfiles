@@ -1,0 +1,149 @@
+{
+  "data": {
+    "Media": {
+      "id": 145064,
+      "idMal": 51009,
+      "siteUrl": "https://example.invalid/catalog/145064",
+      "title": {
+        "romaji": "Example Series N Season 2",
+        "english": "Example Series N Season 2"
+      },
+      "format": "TV",
+      "episodes": 23,
+      "status": "FINISHED",
+      "startDate": {
+        "year": 2023,
+        "month": 7,
+        "day": 6
+      },
+      "coverImage": {
+        "large": null,
+        "medium": null
+      },
+      "relations": {
+        "edges": [
+          {
+            "relationType": "PREQUEL",
+            "node": {
+              "id": 113415,
+              "idMal": 40748,
+              "siteUrl": "https://example.invalid/catalog/113415",
+              "title": {
+                "romaji": "Example Series N",
+                "english": "Example Series N"
+              },
+              "format": "TV",
+              "episodes": 24,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          },
+          {
+            "relationType": "SOURCE",
+            "node": {
+              "id": 101517,
+              "idMal": 113138,
+              "siteUrl": "https://example.invalid/catalog/101517",
+              "title": {
+                "romaji": "Example Source N",
+                "english": "Example Source N"
+              },
+              "format": "MANGA",
+              "episodes": null,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          },
+          {
+            "relationType": "SEQUEL",
+            "node": {
+              "id": 172463,
+              "idMal": 57658,
+              "siteUrl": "https://example.invalid/catalog/172463",
+              "title": {
+                "romaji": "Example Series N Season 3",
+                "english": "Example Series N Season 3"
+              },
+              "format": "TV",
+              "episodes": 12,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          },
+          {
+            "relationType": "ALTERNATIVE",
+            "node": {
+              "id": 192809,
+              "idMal": 59654,
+              "siteUrl": "https://example.invalid/catalog/192809",
+              "title": {
+                "romaji": "Example Series N Film B",
+                "english": "Example Series N Film B"
+              },
+              "format": "MOVIE",
+              "episodes": 1,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          },
+          {
+            "relationType": "SUMMARY",
+            "node": {
+              "id": 204066,
+              "idMal": 62392,
+              "siteUrl": "https://example.invalid/catalog/204066",
+              "title": {
+                "romaji": "Example Series N Film A",
+                "english": "Example Series N Film A"
+              },
+              "format": "MOVIE",
+              "episodes": 1,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2025,
+                "month": 11,
+                "day": 7
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

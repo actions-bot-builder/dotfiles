@@ -1,0 +1,13 @@
+[Unit]
+Description=Everything Search HDD Index Crawler
+Documentation=https://github.com/actions-bot-builder/dotfiles/tree/main/everything-search
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/everything-search --index-hdd
+Nice=19
+IOSchedulingClass=idle
+IOSchedulingPriority=7
+CPUSchedulingPolicy=idle
+MemoryHigh=512M
+MemoryMax=1G
