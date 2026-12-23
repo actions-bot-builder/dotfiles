@@ -1,5 +1,12 @@
 # Apps
 
+![musicplayer](./.github/images/musicplayer.png)
+![mymedia](./.github/images/mymedia.png)
+![audio-editor](./.github/images/audio-editor.png)
+![everything-search-gui](./.github/images/everything-search-gui.png)
+![plasmoids](./.github/images/plasmoids.png)
+![rclone-dolphin-theme](./.github/images/rclone-dolphin-theme.png)
+
 This tree contains application sources, shared libraries, generated contracts,
 tests and their local build helpers. It builds from its own sources plus each
 app's documented system dependencies. Runtime configuration and service

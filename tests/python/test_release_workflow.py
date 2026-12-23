@@ -56,6 +56,9 @@ def run_publish_script(
     main_sha: str = RELEASE_SHA,
     main_sha_after_first: str | None = None,
     missing_cpu: str | None = None,
+    draft_lag_views: int = 0,
+    draft_lag_uploads: int = 0,
+    draft_lag_edits: int = 0,
 ) -> tuple[subprocess.CompletedProcess[str], dict]:
     (tmp_path / "scripts").mkdir()
     for filename in ("app_release_status.py", "app_build.py"):
@@ -78,6 +81,9 @@ def run_publish_script(
         "main_sha": main_sha,
         "main_sha_after_first": main_sha_after_first,
         "main_sha_reads": 0,
+        "draft_lag_views": draft_lag_views,
+        "draft_lag_uploads": draft_lag_uploads,
+        "draft_lag_edits": draft_lag_edits,
         "calls": [],
     }
     state_path = tmp_path / "fake-github.json"
@@ -128,6 +134,12 @@ if tool == "git":
 
 if args[:2] == ["release", "view"]:
     if not state["release_exists"]:
+        print("release not found", file=sys.stderr)
+        raise SystemExit(1)
+    if state.get("created_in_run") and state.get("draft_lag_views", 0) > 0:
+        state["draft_lag_views"] -= 1
+        save()
+        print("release not found", file=sys.stderr)
         raise SystemExit(1)
     if any("isDraft" in arg for arg in args):
         if any("targetCommitish" in arg for arg in args):
@@ -147,6 +159,7 @@ if args[:2] == ["release", "create"]:
     record()
     state["release_exists"] = True
     state["release_draft"] = True
+    state["created_in_run"] = True
     if "--target" in args:
         state["created_target"] = args[args.index("--target") + 1]
         state["release_target"] = state["created_target"]
@@ -170,12 +183,22 @@ if args[:2] == ["release", "delete-asset"]:
 
 if args[:2] == ["release", "upload"]:
     record()
+    if state.get("draft_lag_uploads", 0) > 0:
+        state["draft_lag_uploads"] -= 1
+        save()
+        print("release not found", file=sys.stderr)
+        raise SystemExit(1)
     state["release_assets"] = sorted(Path(path).name for path in args[3:-1])
     save()
     raise SystemExit(0)
 
 if args[:2] == ["release", "edit"]:
     record()
+    if state.get("draft_lag_edits", 0) > 0:
+        state["draft_lag_edits"] -= 1
+        save()
+        print("release not found", file=sys.stderr)
+        raise SystemExit(1)
     if "--draft=false" in args:
         state["release_draft"] = False
         save()
@@ -1353,6 +1376,22 @@ def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path)
     upload = next(call for call in state["calls"] if call[1:3] == ["release", "upload"])
     assert "--clobber" in upload
     assert any(call[1:3] == ["release", "edit"] for call in state["calls"])
+
+
+def test_publisher_retries_draft_release_replication_lag(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        draft_lag_views=1,
+        draft_lag_uploads=1,
+        draft_lag_edits=1,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
+    assert state["draft_lag_views"] == 0
+    assert state["draft_lag_uploads"] == 0
+    assert state["draft_lag_edits"] == 0
 
 
 def test_publisher_removes_stale_assets_from_an_existing_draft(tmp_path):

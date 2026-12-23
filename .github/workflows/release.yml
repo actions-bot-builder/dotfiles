@@ -554,9 +554,39 @@ jobs:
               exit 1
             fi
           }
+          gh_retry_not_found() {
+            local delay status err_file
+            err_file=$(mktemp)
+            for delay in 1 2 4 8 16 0; do
+              if "$@" 2> "$err_file"; then
+                cat "$err_file" >&2
+                rm -f "$err_file"
+                return 0
+              else
+                status=$?
+              fi
+              if [[ "$delay" == 0 ]] || ! grep -qiE "release not found|HTTP 404" "$err_file"; then
+                cat "$err_file" >&2
+                rm -f "$err_file"
+                return "$status"
+              fi
+              sleep "$delay"
+            done
+          }
+          wait_for_draft_release() {
+            local target_tag="$1" delay
+            for delay in 1 2 4 8 16; do
+              if gh release view "$target_tag" --json isDraft >/dev/null 2>&1; then
+                return 0
+              fi
+              sleep "$delay"
+            done
+            echo "Draft release $target_tag did not become visible in time" >&2
+            return 1
+          }
           has_verified_asset() {
             local release_json
-            release_json=$(gh release view "$SDK_TAG" --json assets) || return 2
+            release_json=$(gh_retry_not_found gh release view "$SDK_TAG" --json assets) || return 2
             jq -e --arg expected "$asset_name" \
               '.assets | any(.[]; .name == $expected and ((.digest // "") | test("^sha256:[0-9a-f]{64}$")))' \
               <<< "$release_json" >/dev/null
@@ -577,13 +607,14 @@ jobs:
             gh release create "$SDK_TAG" --verify-tag --draft \
               --title "CommonUI SDK $SDK_PKGVER" \
               --notes "Arch Linux x86_64 package built and smoke-tested in GitHub Actions."
+            wait_for_draft_release "$SDK_TAG"
             draft=true
           fi
-          gh release upload "$SDK_TAG" "$asset" --clobber
+          gh_retry_not_found gh release upload "$SDK_TAG" "$asset" --clobber
           has_verified_asset
           assert_current_main
           if [[ "$draft" == true ]]; then
-            gh release edit "$SDK_TAG" --draft=false
+            gh_retry_not_found gh release edit "$SDK_TAG" --draft=false
           fi
           echo "Published the prebuilt CommonUI SDK $SDK_PKGVER package on $SDK_TAG."
 
@@ -963,9 +994,39 @@ jobs:
               --repo "$GITHUB_REPOSITORY" --component "$COMPONENT" \
               --version "$version" --result pending --url "$test_url" \
               > "$RUNNER_TEMP/release-notes.md"
+          gh_retry_not_found() {
+            local delay status err_file
+            err_file=$(mktemp)
+            for delay in 1 2 4 8 16 0; do
+              if "$@" 2> "$err_file"; then
+                cat "$err_file" >&2
+                rm -f "$err_file"
+                return 0
+              else
+                status=$?
+              fi
+              if [[ "$delay" == 0 ]] || ! grep -qiE "release not found|HTTP 404" "$err_file"; then
+                cat "$err_file" >&2
+                rm -f "$err_file"
+                return "$status"
+              fi
+              sleep "$delay"
+            done
+          }
+          wait_for_draft_release() {
+            local target_tag="$1" delay
+            for delay in 1 2 4 8 16; do
+              if gh release view "$target_tag" --json isDraft >/dev/null 2>&1; then
+                return 0
+              fi
+              sleep "$delay"
+            done
+            echo "Draft release $target_tag did not become visible in time" >&2
+            return 1
+          }
           verify_release_assets() {
             expected=$(find release-assets -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
-            actual=$(gh release view "$tag" --json assets --jq '.assets[].name' | LC_ALL=C sort)
+            actual=$(gh_retry_not_found gh release view "$tag" --json assets --jq '.assets[].name' | LC_ALL=C sort)
             if [[ "$actual" != "$expected" ]]; then
               echo "Published asset inventory does not match the selected build for $tag" >&2
               diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
@@ -1031,21 +1092,22 @@ jobs:
               gh release create "$tag" --draft --target "$GITHUB_SHA" \
                 --title "$COMPONENT $version" --notes-file "$RUNNER_TEMP/release-notes.md"
             fi
+            wait_for_draft_release "$tag"
           fi
           if [[ "$draft" == true ]]; then
             expected_assets=$(find release-assets -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
-            existing_assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            existing_assets=$(gh_retry_not_found gh release view "$tag" --json assets --jq '.assets[].name')
             while IFS= read -r asset_name; do
               [[ -n "$asset_name" ]] || continue
               if ! grep -Fxq -- "$asset_name" <<< "$expected_assets"; then
-                gh release delete-asset "$tag" "$asset_name" --yes
+                gh_retry_not_found gh release delete-asset "$tag" "$asset_name" --yes
               fi
             done <<< "$existing_assets"
           fi
-          gh release upload "$tag" release-assets/* --clobber
+          gh_retry_not_found gh release upload "$tag" release-assets/* --clobber
           verify_release_assets
           assert_current_main
-          gh release edit "$tag" --draft=false
+          gh_retry_not_found gh release edit "$tag" --draft=false
           {
             echo "### $COMPONENT $version"
             echo "Published tag: \`$tag\`"
