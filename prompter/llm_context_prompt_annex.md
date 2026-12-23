@@ -74,5 +74,5 @@ If the patch is insufficient, request more focused context with `operations: []`
 
 On a retry plan: skip `applied_edits`; correct failed `find` strings against the
 `current_diff` (post-application state), not the original file. Preserve the
-original task. Return `context_requests: []` unless new evidence is genuinely
-needed.
+original task. Always fill in `operations` and return an empty `context_requests: []` unless new evidence is genuinely
+needed. 
