@@ -142,7 +142,7 @@ TestCase {
         compare(compact.leftPadding, Theme.smallPadding)
         compare(combo.leftPadding, Tokens.inputPaddingHorizontal)
         compare(combo.rightPadding,
-                Tokens.inputPaddingHorizontal + combo.indicator.width)
+                Tokens.inputPaddingHorizontal + combo.indicator.width + Tokens.space4)
         button.destroy()
         compact.destroy()
         field.destroy()
