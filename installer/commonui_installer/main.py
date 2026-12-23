@@ -2016,11 +2016,16 @@ class InstallerWindow(QMainWindow):
                     self.installer_ci_pending = True
                     self.installer_ci_failed = False
                     message = "Installer update is waiting for active CI checks on the latest revision."
+                    level = "INFO"
                 else:
                     self.installer_ci_pending = False
                     self.installer_ci_failed = True
-                    message = "Installer update is waiting for successful CI checks on the latest revision."
-                self._log("INFO", message)
+                    message = (
+                        "Latest CI checks failed — installer update will retry when "
+                        "CI passes on the latest revision."
+                    )
+                    level = "WARNING"
+                self._log(level, message)
                 self._set_installer_update_status(message)
                 return
             if self_update.revision_changes_sdk_version(payload):
