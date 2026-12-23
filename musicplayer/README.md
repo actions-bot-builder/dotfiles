@@ -13,13 +13,16 @@ make build APP=musicplayer
 make test APP=musicplayer
 ```
 
-Install a C++23 compiler, CMake 3.20 or newer, Ninja, pkg-config, Qt 6, LuaJIT
-and libmpv. On Arch Linux or CachyOS, the core packages are `base-devel`,
-`cmake`, `ninja`, `qt6-base`, `luajit` and `mpv`. TagLib (`taglib`) enables
-optional embedded-tag support. The build stages the binary under
-`.build/artifacts/<cpu>/musicplayer/`. Its release version is tracked in
-`musicplayer/VERSION`; run `make version APP=musicplayer` to bump it and its
-transitive release dependents together.
+Install a C++23 compiler, CMake 3.20 or newer, Ninja, pkg-config, Qt 6, LuaJIT,
+libmpv, and TagLib for embedded-tag metadata. On Arch Linux or CachyOS, these
+packages are `base-devel`, `cmake`, `ninja`, `pkgconf`, `qt6-base`, `luajit`,
+`mpv`, and `taglib`. Because `make build` uses the shared C++ superbuild that
+also configures the other native apps, install the package baseline in
+[`docs/build-dependencies.md`](../docs/build-dependencies.md) on a clean tree.
+The build stages the binary under `.build/artifacts/<cpu>/musicplayer/`. Its
+release version is tracked in `musicplayer/VERSION`; run
+`make version APP=musicplayer` to bump it and its transitive release dependents
+together.
 
 If your desktop requires a manual refresh of its launcher database, run
 `update-desktop-database "$HOME/.local/share/applications"` after installing.

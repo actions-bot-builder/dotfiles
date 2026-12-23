@@ -5,7 +5,7 @@
 # that path (scripts/git-tree-id.sh) -- so amend, rebase, force-push or building
 # before committing cannot make a current build look outdated.
 #
-# SCOPES are directories relative to the apps root. Every stamp also includes
+# SCOPES are directories relative to the repository root. Every stamp also includes
 # dotfiles-qt, which supplies the update checker, and optionally common-qt.
 # COMMON_QT_GROUPS names linked common-qt sub-libraries; it is validated, and
 # stamps the library tree once because a tree id cannot describe a subset.

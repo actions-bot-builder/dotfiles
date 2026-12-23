@@ -164,7 +164,7 @@ for f in "${EXPLICIT_FILES[@]}"; do
 	emit_file "$f"
 done
 
-# 2. All desktop entries and PKGBUILDs (tiny files, directly parsed by installer/model.py)
+# 2. All desktop entries and PKGBUILDs (tiny files, directly parsed by installer/commonui_installer/model.py)
 while IFS= read -r -d '' f; do
 	emit_file "$f"
 done < <(find . -maxdepth 4 \( -name '*.desktop' -o -name 'PKGBUILD' \) -not -path './.git/*' -print0 | sort -z)

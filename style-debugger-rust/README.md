@@ -92,7 +92,10 @@ a page that breaks is reported instead of baselined.
   button's themed icons.
 - KF6 Syntax Highlighting development files for building `Watchers.Native`,
   and its runtime library wherever `CodeEditor` is used.
-- Rust 1.88 or newer and a C++ toolchain.
+- CMake, `pkg-config`, LuaJIT, and TagLib development files to build the shared
+  native QML plugin.
+- Rust 1.88 or newer and a C++ toolchain; Python 3 for `make build-release` and
+  snapshot tooling.
 
 ## Build and run
 

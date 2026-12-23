@@ -1,4 +1,4 @@
-.PHONY: build build-race test test-race test-verbose test-one clean lint fmt fmt-check vet publish
+.PHONY: setup-go setup-arch setup-debian build build-race test test-race test-verbose test-one clean lint fmt fmt-check vet publish
 
 all: build
 
@@ -11,10 +11,10 @@ setup-go:
 	fi
 
 setup-arch:
-	sudo pacman -S --needed --noconfirm rust pkg-config dbus libdbus glib2
+	sudo pacman -S --needed --noconfirm go pkgconf dbus glib2
 
 setup-debian:
-	sudo apt-get install -y pkg-config libdbus-1-dev libglib2.0-dev
+	sudo apt-get install -y golang-go pkg-config libdbus-1-dev libglib2.0-dev
 
 build:
 	go build ./...

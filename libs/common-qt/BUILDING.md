@@ -1,12 +1,17 @@
 # Building CommonUI
 
+Run the commands in this file from `libs/common-qt/` unless a section says
+otherwise.
+
 ## Requirements
 
 | Dependency | Needed for | Notes |
 | --- | --- | --- |
 | CMake >= 3.20, a C++23 compiler, Ninja or Make | always | GCC and Clang are both exercised |
 | Qt 6.5+ (Core, Gui, Widgets, Network, DBus) | always | developed against Qt 6.12; the archives are built against one Qt and must be rebuilt when it moves |
-| Qt6 Test | `COMMON_QT_BUILD_TESTS` | 59 suites |
+| Qt6 Test | `COMMON_QT_BUILD_TESTS` | builds the QtTest suites |
+| pkg-config, LuaJIT, libmpv | `COMMON_QT_BUILD_MEDIA` (default ON) | audio/media helpers; configure with `-DCOMMON_QT_BUILD_MEDIA=OFF` to omit |
+| TagLib | optional | exposes `CommonQt::MediaTags` for shared audio metadata |
 | KF6 WindowSystem | optional | auto-detected; client-side titlebar behaviour |
 | KF6 SyntaxHighlighting | optional | auto-detected; code-view highlighting |
 | Wayland client, wayland-protocols, wayland-scanner | optional | the titlebar right-click window menu; Qt >= 6.5 |
@@ -16,19 +21,22 @@
 On Arch the whole list is one command:
 
 ```sh
-sudo pacman -S --needed cmake ninja clang qt6-base qt6-tools qt6-wayland \
+sudo pacman -S --needed cmake ninja clang pkgconf qt6-base qt6-tools qt6-wayland \
   syntax-highlighting kwindowsystem wayland wayland-protocols \
+  luajit mpv taglib \
   pyside6 shiboken6-generator poppler ghostscript ffmpeg ffmpegthumbnailer \
   ttf-dejavu ttf-liberation breeze-icons qt6-svg
 ```
 
-The optional dependencies are probes, not requirements: a configure with KF6
-absent still succeeds and simply drops the features that need it.
+KF6, Wayland, and TagLib are probes, not requirements: a configure without them
+still succeeds and simply drops the features that need them. LuaJIT and libmpv
+are required unless `COMMON_QT_BUILD_MEDIA=OFF`.
 
 ## Flags
 
 | Flag | Default | What it does |
 | --- | --- | --- |
+| `COMMON_QT_BUILD_MEDIA` | ON | LuaJIT/libmpv-backed media helpers |
 | `BUILD_TESTING` | ON | CTest registration |
 | `COMMON_QT_BUILD_TESTS` | OFF | compiles the QtTest suites |
 | `COMMON_QT_BUILD_SNAPSHOT_TESTS` | ON | the pixel suites (see "Snapshots" in `CONTRIBUTING.md`) |
@@ -83,7 +91,7 @@ throwaway venv and asserts the plugin loads and paints.
 
 ## Examples
 
-The two style debuggers live at the app tree root. The `gallery` job in
+The two style debuggers live at the repository root. The `gallery` job in
 `.github/workflows/common-qt-ci.yml` builds the C++ debugger against an
 installed Common Qt package and tests the PySide6 debugger against the
 installed wheel.

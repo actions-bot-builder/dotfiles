@@ -102,6 +102,23 @@ def makefile_targets(makefile):
     return targets
 
 
+def makefile_target_recipe(makefile, target):
+    commands = []
+    in_target = False
+    for raw_line in makefile.read_text(encoding="utf-8").splitlines():
+        if raw_line.startswith(target + ":"):
+            in_target = True
+            continue
+        if not in_target:
+            continue
+        if raw_line.startswith("\t"):
+            commands.append(raw_line[1:])
+        elif raw_line.strip() and not raw_line.lstrip().startswith("#"):
+            break
+    recipe = "\n".join(commands)
+    return re.sub(r"\\[ \t]*\n[ \t]*", " ", recipe)
+
+
 def test_obsolete_commands_and_removed_helpers_are_not_referenced():
     patterns = ((command, command_pattern(command)) for command in OBSOLETE_COMMANDS)
     patterns = list(patterns)
@@ -124,8 +141,10 @@ def test_obsolete_commands_and_removed_helpers_are_not_referenced():
     [
         ("Makefile", ("lint-qml", "print-commonui-style-dir")),
         ("watchers/Makefile", ("install-spotify", "link-spotify", "install")),
-        ("everything-search/Makefile", ("setup-arch", "setup-debian")),
+        ("everything-search/Makefile", ("setup-arch", "setup-debian", "setup-rust")),
         ("everything-search-gui/Makefile", ("install",)),
+        ("rclone-go/mytoolbox/Makefile", ("run", "dev", "setup-arch", "setup-debian")),
+        ("libs/common-qt-qml/Makefile", ("snapshot-items",)),
         ("style-debugger-py/Makefile", ("install", "test-app-integration", "test-snapshots")),
         ("style-debugger-rust/Makefile", ("install",)),
         ("libs/common-qt/Makefile", ("plugin", "install-python-bindings", "wheel-smoke")),
@@ -157,7 +176,10 @@ def test_documented_replacement_commands_are_present():
             "$(MAKE) -C $(APP_ROOT)/libs/common-qt install-python-bindings",
         ),
         "style-debugger-rust/README.md": ("make -C style-debugger-rust install",),
-        "libs/common-qt-qml/README.md": ("make test-commonui-parity",),
+        "libs/common-qt-qml/README.md": (
+            "make test-commonui-parity",
+            "make -C libs/common-qt-qml snapshot-items",
+        ),
         "scripts/check-commonui-style.sh": (
             "make -C libs/common-qt plugin",
             "make -C libs/common-qt install-python-bindings",
@@ -268,6 +290,15 @@ def test_component_readme_commands_state_their_working_directory():
     )
     assert "From this directory:" in dolphin
 
+    musicplayer = (APP_ROOT / "musicplayer/README.md").read_text(encoding="utf-8")
+    assert "TagLib for embedded-tag metadata" in musicplayer
+    assert (
+        "these\npackages are `base-devel`, `cmake`, `ninja`, `pkgconf`, `qt6-base`, `luajit`,\n`mpv`, and `taglib`."
+        in musicplayer
+    )
+    assert "optional embedded-tag support" not in musicplayer
+    assert "docs/build-dependencies.md" in musicplayer
+
     userscripts = (APP_ROOT / "userscripts/README.md").read_text(encoding="utf-8")
     assert "make build APP=userscripts" in userscripts
     assert "regenerates the watchlist API client" in userscripts
@@ -292,6 +323,28 @@ def test_repository_docs_and_helper_comments_use_repository_wording():
     assert "standalone checkout of this app directory" in style_readme
     assert "shared repository build" in style_readme
 
+    for relative in ("cmake/VersionStamp.cmake", "LICENSES/README.md"):
+        text = (APP_ROOT / relative).read_text(encoding="utf-8")
+        assert "repository root" in text, relative
+        assert "apps root" not in text, relative
+    qml_makefile = (APP_ROOT / "libs/common-qt-qml/Makefile").read_text(
+        encoding="utf-8"
+    )
+    assert "under the app root" not in qml_makefile
+    assert "under the repository root" in qml_makefile
+    build_api_test = (APP_ROOT / "tests/shell/test-build-api.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "relative to the repository root" in build_api_test
+    assert "relative to the apps root" not in build_api_test
+
+    root_readme = (APP_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "From the app root" not in root_readme
+    assert "From the repository\nroot, prefer `make version-auto`" in root_readme
+    superbuild = (APP_ROOT / "make/superbuild.mk").read_text(encoding="utf-8")
+    assert "from the apps directory" not in superbuild
+    assert "from the repository root" in superbuild
+
 
 def test_style_debugger_rust_readme_links_existing_cpp_sources():
     readme_path = APP_ROOT / "style-debugger-rust/README.md"
@@ -301,6 +354,8 @@ def test_style_debugger_rust_readme_links_existing_cpp_sources():
     for source in sources:
         assert (readme_path.parent / source).is_file(), source
     assert not re.search(r"`(?:tabs|components)/[^`]+`", readme)
+    assert "CMake, `pkg-config`, LuaJIT, and TagLib development files" in readme
+    assert "Python 3 for `make build-release`" in readme
 
 
 def test_qml_readme_describes_the_current_eventcalendar_import():
@@ -314,6 +369,12 @@ def test_qml_readme_describes_the_current_eventcalendar_import():
 def test_qml_and_common_qt_readmes_scope_commands_and_api_links():
     qml_readme = (APP_ROOT / "libs/common-qt-qml/README.md").read_text(encoding="utf-8")
     assert "Run `make` commands in this README from the repository root." in qml_readme
+    assert "`make -C libs/common-qt-qml snapshot-items`" in qml_readme
+    assert "`make snapshot-items`" not in qml_readme
+    assert "Qt 6 Quick/Qml development files, `pkg-config`, LuaJIT, TagLib" in qml_readme
+    assert "app-root" not in qml_readme
+    assert "From the app root" not in qml_readme
+    assert "From the\nrepository root" in qml_readme
     assert qml_readme.count("[`API.md`](../common-qt/API.md)") == 2
     assert "every `API.md` header" not in qml_readme
     assert (APP_ROOT / "libs/common-qt/API.md").is_file()
@@ -321,10 +382,190 @@ def test_qml_and_common_qt_readmes_scope_commands_and_api_links():
     common_readme = (APP_ROOT / "libs/common-qt/README.md").read_text(encoding="utf-8")
     assert "From this directory,\n`make wheel-smoke`" in common_readme
     assert "Run these commands\nfrom `libs/common-qt/`;" in common_readme
+    assert "pkg-config, LuaJIT, and libmpv" in common_readme
+    assert "COMMON_QT_BUILD_MEDIA=OFF" in common_readme
     contributing = (APP_ROOT / "libs/common-qt/CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "Run the Make targets in this section from `libs/common-qt/`." in contributing
     assert "Contributions are licensed under GPL-3.0-or-later" in contributing
     assert "Contributions are MIT" not in contributing
+    building = (APP_ROOT / "libs/common-qt/BUILDING.md").read_text(encoding="utf-8")
+    assert "Run the commands in this file from `libs/common-qt/`" in building
+    assert "59 suites" not in building
+    assert "pkg-config, LuaJIT, libmpv" in building
+    assert "pkgconf qt6-base" in building
+    assert "luajit mpv taglib" in building
+    assert "COMMON_QT_BUILD_MEDIA" in building
+    assert "app tree root" not in building
+
+
+def test_readme_toolchain_minimums_match_declared_versions():
+    go_work = (APP_ROOT / "rclone-go/go.work").read_text(encoding="utf-8")
+    go_version = re.search(r"^go\s+(\S+)", go_work, re.MULTILINE).group(1)
+    rclone_readme = (APP_ROOT / "rclone-go/README.md").read_text(encoding="utf-8")
+    assert f"Go {go_version}+" in rclone_readme
+    assert f"Go {go_version} workspace" in rclone_readme
+    assert "Go 1.27+" not in rclone_readme
+    assert "Go 1.27 workspace" not in rclone_readme
+
+
+def test_design_token_docs_and_comments_describe_external_checkouts():
+    files = (
+        "libs/design-tokens/README.md",
+        "libs/design-tokens/cmd/designtokens/main.go",
+        "libs/design-tokens/cmd/designtokens/kde.go",
+    )
+    for relative in files:
+        text = (APP_ROOT / relative).read_text(encoding="utf-8")
+        assert "checkout checkout" not in text, relative
+        assert "`external configuration checkout`" not in text, relative
+        assert "rather than external configuration checkout" not in text, relative
+        assert "an external configuration checkout" in text, relative
+
+
+def test_launch_and_audit_docs_name_existing_targets_and_paths():
+    sync_readiness = (APP_ROOT / "docs/dotfiles-sync-readiness.md").read_text(
+        encoding="utf-8"
+    )
+    assert "`make -C mytoolbox run/dev`" not in sync_readiness
+    assert "`make -C mytoolbox run`" not in sync_readiness
+    assert "`make -C mytoolbox dev`" not in sync_readiness
+    assert (
+        "`make -C rclone-go/mytoolbox run`, `make -C rclone-go/mytoolbox dev`"
+        in sync_readiness
+    )
+    mytoolbox_targets = makefile_targets(APP_ROOT / "rclone-go/mytoolbox/Makefile")
+    assert {"run", "dev"} <= mytoolbox_targets
+
+    audit = (APP_ROOT / "collectaudit.sh").read_text(encoding="utf-8")
+    assert "parsed by installer/model.py" not in audit
+    assert "parsed by installer/commonui_installer/model.py" in audit
+
+
+def test_setup_targets_install_required_dependencies():
+    for relative in (
+        "rclone-go/mytoolbox/Makefile",
+        "rclone-go/omnitray-rclone-plugin/Makefile",
+    ):
+        makefile = APP_ROOT / relative
+        text = makefile.read_text(encoding="utf-8")
+        arch_tokens = set(makefile_target_recipe(makefile, "setup-arch").split())
+        assert {"go", "pkgconf", "dbus", "glib2"} <= arch_tokens, relative
+        assert not ({"rust", "pkg-config", "libdbus"} & arch_tokens), relative
+        debian_tokens = set(makefile_target_recipe(makefile, "setup-debian").split())
+        assert {
+            "golang-go",
+            "pkg-config",
+            "libdbus-1-dev",
+            "libglib2.0-dev",
+        } <= debian_tokens, relative
+        phony = next(line for line in text.splitlines() if line.startswith(".PHONY:"))
+        for target in ("setup-go", "setup-arch", "setup-debian"):
+            assert target in phony, f"{relative} .PHONY is missing {target}"
+
+    search_makefile = APP_ROOT / "everything-search/Makefile"
+    search_arch = set(makefile_target_recipe(search_makefile, "setup-arch").split())
+    assert {
+        "base-devel",
+        "git",
+        "cmake",
+        "ninja",
+        "extra-cmake-modules",
+        "pkgconf",
+        "rust",
+        "fd",
+        "sqlite",
+        "alsa-lib",
+        "luajit",
+        "mpv",
+        "rubberband",
+        "libzip",
+        "qt6-base",
+        "qt6-multimedia",
+        "syntax-highlighting",
+        "tesseract",
+        "tesseract-data-eng",
+        "poppler",
+    } <= search_arch
+    assert "pkg-config" not in search_arch
+
+    search_debian_recipe = makefile_target_recipe(search_makefile, "setup-debian")
+    search_debian = set(search_debian_recipe.split())
+    assert {
+        "build-essential",
+        "git",
+        "curl",
+        "ca-certificates",
+        "cmake",
+        "ninja-build",
+        "extra-cmake-modules",
+        "pkg-config",
+        "fd-find",
+        "libsqlite3-dev",
+        "libasound2-dev",
+        "libluajit-5.1-dev",
+        "libmpv-dev",
+        "librubberband-dev",
+        "libzip-dev",
+        "qt6-base-dev",
+        "qt6-multimedia-dev",
+        "libkf6syntaxhighlighting-dev",
+        "tesseract-ocr",
+        "tesseract-ocr-eng",
+        "poppler-utils",
+    } <= search_debian
+    assert "$(MAKE) --no-print-directory setup-rust" in search_debian_recipe
+    assert not ({"cargo", "rustc"} & search_debian)
+
+    search_arch_tokens = set(makefile_target_recipe(search_makefile, "setup-arch").split())
+    assert "taglib" in search_arch_tokens
+    assert "libtag1-dev" in search_debian
+
+    wails_install = set(
+        makefile_target_recipe(
+            APP_ROOT / "style-debugger-wails/Makefile", "install-deps"
+        ).split()
+    )
+    assert {
+        "go",
+        "nodejs",
+        "pnpm",
+        "base-devel",
+        "pkgconf",
+        "gtk4",
+        "webkitgtk-6.0",
+        "libxkbcommon",
+    } <= wails_install
+
+    soundboard_setup = (APP_ROOT / "soundboard/setup.sh").read_text(encoding="utf-8")
+    assert (
+        "pkg-config --exists Qt6Widgets Qt6Multimedia Qt6Network Qt6Test "
+        "alsa taglib luajit mpv rubberband libzip sqlite3"
+        in soundboard_setup
+    )
+    assert "make pkg-config git desktop-file-validate" in soundboard_setup
+
+
+def test_dependency_matrix_requires_taglib_for_musicplayer():
+    manifest = (APP_ROOT / "release-build-dependencies.json").read_text(
+        encoding="utf-8"
+    )
+    assert "Qt Quick, mpv, LuaJIT, TagLib, and the CommonUi QML SDK" in manifest
+    assert "optional tag support" not in manifest
+    assert "embedded tag support" in manifest
+    docs = (APP_ROOT / "docs/build-dependencies.md").read_text(encoding="utf-8")
+    assert "Qt Quick, mpv, LuaJIT, TagLib, and the CommonUi QML SDK" in docs
+    assert "TagLib (optional), and the CommonUi" not in docs
+    assert "optional tag support" not in docs
+    assert "embedded tag support" in docs
+
+
+def test_desktop_memory_benchmark_stages_binaries_under_its_cmake_tree():
+    script = (
+        APP_ROOT / "libs/common-qt/benchmarks/build_desktop_memory.sh"
+    ).read_text(encoding="utf-8")
+    assert 'cd "${cmake_tree}"' in script
+    assert '"${cmake_tree}/musicplayer/musicplayer"' not in script
+    assert "musicplayer/musicplayer \\" in script
 
 
 def test_build_helper_comments_do_not_name_retired_batch_targets():

@@ -1,6 +1,6 @@
 # OmniTray Go Workspace
 
-Go 1.27 workspace for the Linux OmniTray runtime and plugins.
+Go 1.27.5 workspace for the Linux OmniTray runtime and plugins.
 
 ## Modules
 - `mytoolbox`: Tray app composing rclone, Twitch, Telegram filter, L4D2, dotfiles, and utility plugins.
@@ -22,7 +22,7 @@ The marker is outside the app; development builds run the same app logic as
 the binary built from that source tree.
 
 ## Requirements
-- Go 1.27+
+- Go 1.27.5+
 - Dependencies: `pkg-config`, `libdbus-1-dev`, `libglib2.0-dev` (Debian/Ubuntu) or `pkgconf`, `dbus`, `glib2` (Arch).
 - `rclone` for manual sync verification.
 

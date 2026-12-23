@@ -119,7 +119,7 @@ are not delayed by this gate.
 | CommonUI installer generated wrappers and desktop entries | `launch_app.py --require-sync` runs the shared gate before exec'ing the app; allowed sync components get `--require-sync`, others do not. |
 | Tracked `mymedia/*.desktop` templates (`make install`, dev symlinks) | `Exec=dotfiles-sync-gate --app mymedia -- mymedia ...`; release installer generation unwraps the prefix and gates through its wrapper. |
 | Systemd user units `watchlistd.service`, `watchers.service`, `mytoolbox.service` | `ExecStartPre=%h/.local/bin/dotfiles-sync-gate --app <id>`; installer drop-ins set `DOTFILES_SYNC_REPO` for services. |
-| `make -C mymedia run`, `make -C mytoolbox run/dev` | Invoke the gate before the built binary. |
+| `make -C mymedia run`, `make -C rclone-go/mytoolbox run`, `make -C rclone-go/mytoolbox dev` | Invoke the gate before the built binary. |
 | Root `make run APP=...` (`scripts/app_build.py run_component`) | Gates components detected from the manifest before launching the staged binary. |
 | MyToolbox direct startup | `main.go` calls `SyncRequired`, which honors a same-boot gate readiness marker and otherwise performs the mandatory sync and exits on error instead of warning and continuing. |
 | Release/dev install targets | `app_release.py`, `make install` for gated apps, and MyToolbox `install.sh` install the helper into the user bin directory. |

@@ -111,7 +111,10 @@ Everything Search is split into a GUI frontend and a multi-threaded core search 
 - **Rust 1.95+**, `pkg-config`, Qt 6 Widgets, KF6 SyntaxHighlighting, `cmake`
 
 The GUI is the Qt application in `everything-search-gui/`; the Rust workspace
-here builds only the search core it links against.
+here builds only the search core it links against. Because the GUI builds in
+the shared C++ superbuild, the `setup-arch` and `setup-debian` targets also
+install its native dependencies (Qt 6, KF6 SyntaxHighlighting, SQLite, LuaJIT,
+mpv, TagLib, Rubber Band, libzip, and ALSA).
 
 ### Arch Linux / CachyOS (Recommended)
 

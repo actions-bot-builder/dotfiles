@@ -27,7 +27,7 @@ their exact build dependencies.
 | `qt` | `qt6-base qt6-tools` | Qt Core, Gui, Widgets, Network, DBus, Multimedia, and Qt Test |
 | `qml` | `qt6-declarative qt6-multimedia kirigami` | Qt Quick and QML apps; `kirigami` also supplies KDE QML modules |
 | `kde` | `syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin libplasma layer-shell-qt` | KF6/KWin/Dolphin plugins, LayerShellQt, and apps using KDE Frameworks |
-| `media` | `mpv luajit taglib rubberband libzip alsa-lib libpulse sqlite` | Media playback/editing, optional tag support, audio devices, and SQLite search storage |
+| `media` | `mpv luajit taglib rubberband libzip alsa-lib libpulse sqlite` | Media playback/editing, embedded tag support, audio devices, and SQLite search storage |
 | `python` | `python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator` | Python tests, generated bindings, and the Python style debugger |
 | `wails` | `gtk4 webkitgtk-6.0 libxkbcommon` | Wails v3 desktop runtime and frontend bridge |
 | `web` | `nodejs npm pnpm chromium` | Userscript builds/tests and Wails frontend assets/tests |
@@ -77,7 +77,7 @@ and installation details beyond this package matrix.
 | `gitgui` | `base`, `qt`, `kde`, `integration` | Qt and KF6 Syntax Highlighting; README |
 | `kanata-viewer` | `base`, `qt`, `integration` | Qt runtime; README |
 | `kwin-thumbnailaside` | `base`, `qt`, `kde`, `integration` | KWin plugin; requires a compatible Plasma/KWin session |
-| `musicplayer` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | Qt Quick, mpv, LuaJIT, TagLib (optional), and the CommonUi QML SDK for its Plasma widgets; README |
+| `musicplayer` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | Qt Quick, mpv, LuaJIT, TagLib, and the CommonUi QML SDK for its Plasma widgets; README |
 | `mymedia` | `base`, `qt`, `media`, `go`, `integration` | Qt and mpv; installs `watchlistd` as a binary dependency; OMDb key setup is documented in the Watchlistd README |
 | `osd-overlay` | `base`, `qt`, `kde`, `integration` | Qt and LayerShellQt runtime; README |
 | `pie_menu` | `base`, `qt`, `qml`, `integration` | Qt Multimedia; README |

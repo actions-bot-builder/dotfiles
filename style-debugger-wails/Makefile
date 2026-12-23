@@ -21,7 +21,7 @@ all: app
 app: build
 
 install-deps:
-	sudo pacman -S --needed go nodejs pnpm base-devel pkgconf gtk4 webkitgtk-6.0
+	sudo pacman -S --needed go nodejs pnpm base-devel pkgconf gtk4 webkitgtk-6.0 libxkbcommon
 	@command -v $(WAILS3) >/dev/null 2>&1 || $(MAKE) install-wails-cli
 
 install-wails-cli:

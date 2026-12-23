@@ -28,14 +28,25 @@ all: build
 
 setup-arch:
 	@echo "Installing Arch Linux build dependencies..."
-	sudo pacman -S --needed --noconfirm rust pkg-config fd cmake
+	sudo pacman -S --needed --noconfirm \
+		base-devel git cmake ninja extra-cmake-modules pkgconf rust fd \
+		sqlite alsa-lib luajit mpv taglib rubberband libzip \
+		qt6-base qt6-multimedia syntax-highlighting
 	@echo "Installing optional text-indexing support (OCR, PDF text)..."
 	-sudo pacman -S --needed --noconfirm tesseract tesseract-data-eng poppler
 	@echo "Dependencies installed."
 
 setup-debian:
 	sudo apt-get update
-	sudo apt-get install -y cargo rustc pkg-config fd-find cmake tesseract-ocr tesseract-ocr-eng poppler-utils
+	sudo apt-get install -y \
+		build-essential git curl ca-certificates cmake ninja-build \
+		extra-cmake-modules pkg-config fd-find libsqlite3-dev \
+		libasound2-dev libluajit-5.1-dev libmpv-dev libtag1-dev \
+		librubberband-dev libzip-dev qt6-base-dev qt6-multimedia-dev \
+		libkf6syntaxhighlighting-dev
+	@$(MAKE) --no-print-directory setup-rust
+	@echo "Installing optional text-indexing support (OCR, PDF text)..."
+	-sudo apt-get install -y tesseract-ocr tesseract-ocr-eng poppler-utils
 
 setup-rust:
 	@if ! command -v rustup >/dev/null 2>&1; then \
