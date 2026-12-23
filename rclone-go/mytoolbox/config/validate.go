@@ -1,3 +1,5 @@
+// Validates quick-action commands and configuration values.
+
 package config
 
 import (

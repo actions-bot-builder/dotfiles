@@ -1,3 +1,5 @@
+// Wails application entry point.
+
 package main
 
 import (

@@ -2,6 +2,8 @@
 
 #include <common-qt/audio_metadata.h>
 
+// Audio tag metadata read/write helpers.
+
 using TrackMetadata = CommonUi::AudioMetadata;
 
 namespace TagMetadata {

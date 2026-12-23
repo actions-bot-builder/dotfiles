@@ -1,3 +1,5 @@
+// Archives tracked file versions before remote overwrites.
+
 package history
 
 import (

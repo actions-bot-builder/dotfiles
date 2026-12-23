@@ -7,6 +7,8 @@
 #include <QString>
 #include <QStringList>
 
+// Layout slot and key action presentation types.
+
 struct LayoutSlot {
     int defsrcIndex = 0;
     QString section;

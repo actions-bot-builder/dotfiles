@@ -6,6 +6,8 @@
 
 #include <optional>
 
+// Delegate painting search result rows.
+
 namespace CommonUi {
 class SearchHighlighter;
 }

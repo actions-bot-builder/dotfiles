@@ -6,6 +6,8 @@
 #include <common-qt/json_store.h>
 #include <tuple>
 
+// Persisted MyMedia configuration with migrations.
+
 class Config : public CommonUi::AppConfigBase<Config> {
 public:
   static constexpr int kDataRevision = 1;

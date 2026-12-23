@@ -1,3 +1,5 @@
+// Tracks pending sync paths and remote changes across restarts.
+
 package history
 
 import (

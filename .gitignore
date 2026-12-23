@@ -21,6 +21,8 @@ libs/design-tokens/generated/design-tokens.bundle.json
 libs/common-qt/api/
 compile_commands.json
 
+libs/design-tokens/designtokens
+
 # CMake/Ninja outputs when a build is configured in the source tree.
 **/CMakeCache.txt
 **/CMakeFiles/

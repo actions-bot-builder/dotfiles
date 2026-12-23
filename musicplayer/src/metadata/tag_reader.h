@@ -11,6 +11,8 @@
 #include <QString>
 #include <functional>
 
+// Audio file tag and album-art reading.
+
 class QUndoCommand;
 
 /// One file's complete embedded-picture state before and after an edit.

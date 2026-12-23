@@ -1,3 +1,5 @@
+// Git command helpers and repository path handling for dotfiles sync.
+
 package dotfiles
 
 import (

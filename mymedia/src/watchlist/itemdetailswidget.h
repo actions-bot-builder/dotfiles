@@ -23,6 +23,8 @@
 #include <QPushButton>
 #include <QWidget>
 
+// Watchlist item detail panel and history resolution helpers.
+
 class WatchlistModel;
 class WatchlistActionController;
 class WatchlistClient;

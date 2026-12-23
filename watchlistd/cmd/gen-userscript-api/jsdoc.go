@@ -1,3 +1,5 @@
+// Renders JSDoc typedefs from OpenAPI schemas.
+
 package main
 
 import (

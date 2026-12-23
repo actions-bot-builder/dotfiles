@@ -17,6 +17,8 @@
 #include <optional>
 
 
+// Watchlist item and latest-watched models.
+
 class WatchlistModel : public CommonUi::MultiTokenFilterProxyModel {
   Q_OBJECT
 public:

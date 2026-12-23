@@ -3,6 +3,8 @@
 #include <QRegularExpression>
 #include <QString>
 
+// Token counting helpers for prompt text.
+
 namespace TokenCount {
 
 /// Returns the Gemini token count in token_counter.py output, or -1 if absent.

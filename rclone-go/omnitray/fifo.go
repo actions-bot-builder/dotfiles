@@ -1,3 +1,5 @@
+// Named-pipe listener for newline-delimited plugin commands.
+
 package omnitray
 
 import (

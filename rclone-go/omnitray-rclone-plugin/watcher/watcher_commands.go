@@ -1,3 +1,5 @@
+// Queues and merges watcher commands sent to the tray.
+
 package watcher
 
 import (

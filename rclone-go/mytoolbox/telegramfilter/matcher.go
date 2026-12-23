@@ -1,3 +1,5 @@
+// Matches Telegram posts against configured keyword terms.
+
 package telegramfilter
 
 import "strings"

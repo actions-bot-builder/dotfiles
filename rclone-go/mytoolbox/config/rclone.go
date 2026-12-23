@@ -1,3 +1,5 @@
+// Parses rclone configuration and remote settings.
+
 package config
 
 import (

@@ -19,6 +19,8 @@
 #include <QTimer>
 #include <QUrl>
 
+// Dialog showing SeriesGraph season and rating data.
+
 class WatchlistClient;
 
 namespace CommonUi {

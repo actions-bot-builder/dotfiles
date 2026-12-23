@@ -1,3 +1,5 @@
+// Handles dotfiles rebase conflicts and automatic conflict recovery.
+
 package dotfiles
 
 import (

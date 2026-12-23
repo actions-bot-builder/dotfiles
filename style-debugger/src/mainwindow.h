@@ -11,6 +11,8 @@
 #include <QToolButton>
 #include <QUndoStack>
 
+// Style Debugger main window.
+
 class StandardWidgetsTab;
 class ViewsDelegatesTab;
 class CommonComponentsTab;

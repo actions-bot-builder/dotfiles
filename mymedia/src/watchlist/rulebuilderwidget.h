@@ -16,6 +16,8 @@
 #include <QVBoxLayout>
 #include <QVector>
 
+// Rule builder widget and its rule change dialogs.
+
 class RulePreviewModel;
 class QListView;
 class QTableWidgetItem;

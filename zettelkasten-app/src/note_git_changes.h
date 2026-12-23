@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+// Computes changed note IDs between two git revisions.
+
 namespace Zettelkasten {
 
 /// Returns changed note IDs between two revisions, newest first.

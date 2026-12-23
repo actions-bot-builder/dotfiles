@@ -32,6 +32,13 @@ configured test environment. Do not invoke Qt test binaries directly. Run Go
 tests from the module with `go test ./...`, and Rust tests from the workspace
 with `cargo test` or the owning Make target.
 
+## File summaries
+
+`docs/repo-map.tsv` uses a Go file's leading `//` comment and a C++ app
+header's file or class doc comment as its purpose. Add a short summary to Go
+files and C++ app `.h`/`.hpp` files when the path and filename alone do not
+explain what they contain; skip trivial, self-explanatory shims.
+
 ## Ownership
 
 | Area | Responsibility |

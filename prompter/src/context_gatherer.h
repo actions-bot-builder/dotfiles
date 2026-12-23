@@ -7,6 +7,8 @@
 
 #include <stdexcept>
 
+// Gathers repository context for Prompter requests.
+
 namespace Prompter {
 
 class RequestError : public std::runtime_error {

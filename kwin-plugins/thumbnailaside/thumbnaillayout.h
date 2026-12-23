@@ -9,6 +9,8 @@
 #include <QSizeF>
 #include <QVector>
 
+// Layout calculation for pinned thumbnail overlays.
+
 namespace KWin::PinnedThumbnail
 {
 

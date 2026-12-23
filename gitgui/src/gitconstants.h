@@ -1,5 +1,7 @@
 #pragma once
 
+// Shared Git constants used by Git GUI.
+
 namespace GitConstants {
 
 /// Git's well-known SHA-1 hash for the empty tree object.

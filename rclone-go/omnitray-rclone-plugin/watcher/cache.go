@@ -1,3 +1,5 @@
+// Reads and writes plugin caches and sync timestamps.
+
 package watcher
 
 import (

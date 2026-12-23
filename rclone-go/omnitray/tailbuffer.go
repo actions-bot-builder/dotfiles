@@ -1,3 +1,5 @@
+// Thread-safe bounded tail buffer for log lines.
+
 package omnitray
 
 import (

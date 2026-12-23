@@ -12,6 +12,8 @@
 #include <QUuid>
 #include <QVector>
 
+// List model and filter for choosing windows to pin.
+
 namespace KWin::PinnedThumbnail
 {
 

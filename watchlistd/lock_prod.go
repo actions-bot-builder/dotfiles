@@ -1,5 +1,7 @@
 //go:build !deadlock
 
+// Standard mutex aliases used by default builds.
+
 package watchlist
 
 import "sync"

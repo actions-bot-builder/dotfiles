@@ -11,6 +11,8 @@
 #include <common-qt/json_store.h>
 #include <common-qt/multi_token_filter_proxy_model.h>
 
+// Path list model with sorting and grouping.
+
 enum class SortMode {
     FullPath,
     Size,

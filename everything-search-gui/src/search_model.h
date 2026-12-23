@@ -10,6 +10,8 @@
 #include <QUrl>
 #include <vector>
 
+// Search result table model and columns.
+
 class QMimeData;
 
 struct SearchResultItem {

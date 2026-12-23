@@ -8,6 +8,8 @@
 #include <optional>
 #include <tuple>
 
+// Persisted pie menu configuration and menu items.
+
 struct MenuItem {
     QString label;
     QString icon;

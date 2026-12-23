@@ -1,3 +1,5 @@
+// Main rclone bisync watcher state machine.
+
 package watcher
 
 import (

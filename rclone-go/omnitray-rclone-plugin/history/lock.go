@@ -1,3 +1,5 @@
+// Lock paths and storage locking for the history store.
+
 package history
 
 import (

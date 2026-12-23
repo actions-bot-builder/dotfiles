@@ -5,6 +5,8 @@
 #include <QPushButton>
 #include <QWidget>
 
+// A-B repeat controls for playback ranges.
+
 namespace CommonUi {
 class ButtonGroup;
 }

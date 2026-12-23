@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QString>
 
+// Controller and mode enum for OSD overlays.
+
 class MediaOsd;
 class MicOsd;
 class PipeSource;

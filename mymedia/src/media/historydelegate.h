@@ -3,6 +3,8 @@
 #include <common-qt/thumbnail_manager.h>
 #include <common-qt/standard_list_item_delegate.h>
 
+// Delegate for watch-history rows.
+
 using ThumbnailManager = CommonUi::ThumbnailManager;
 
 class HistoryItemDelegate : public CommonUi::StandardListItemDelegate {

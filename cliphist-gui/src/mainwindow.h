@@ -22,6 +22,8 @@
 #include <QUndoStack>
 #include <QWidget>
 
+// Clipboard history browser window and item delegate.
+
 class ClipHistBrowser;
 class ClipListModel;
 class PinEntryCommand;

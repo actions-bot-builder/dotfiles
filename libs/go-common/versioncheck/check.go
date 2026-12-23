@@ -1,3 +1,5 @@
+// Checks published releases and compares the current build.
+
 package versioncheck
 
 import (

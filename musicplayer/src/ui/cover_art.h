@@ -5,6 +5,8 @@
 #include <QPixmap>
 #include <QWidget>
 
+// Album cover popover and art preview helpers.
+
 namespace CommonUi {
 class HoverActionController;
 }

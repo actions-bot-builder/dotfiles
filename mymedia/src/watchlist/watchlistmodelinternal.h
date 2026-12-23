@@ -5,6 +5,8 @@
 #include <QDateTime>
 #include <QHash>
 
+// Shared playback-time helpers for watchlist models.
+
 namespace WatchlistModelInternal {
 
 /// The newest known playback time, including the optimistic local play mark.

@@ -1,3 +1,5 @@
+// Loads and migrates YAML configuration into typed settings.
+
 package config
 
 import (

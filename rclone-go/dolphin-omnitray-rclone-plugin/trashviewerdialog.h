@@ -9,6 +9,8 @@
 #include "rclonetrash.h"
 #include "rootsconfig.h"
 
+// Dialog for browsing and restoring trashed tracked files.
+
 class QComboBox;
 class QLabel;
 class QLineEdit;

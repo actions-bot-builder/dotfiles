@@ -8,6 +8,8 @@
 
 #include "rootsconfig.h"
 
+// Exclude-pattern editor model for rclone roots.
+
 struct RcloneExcludeEdit {
   int configIndex = -1;
   QString configLocalPath;

@@ -5,6 +5,8 @@
 #include <QString>
 #include <optional>
 
+// XSPF playlist parsing and serialization.
+
 class XspfHandler {
 public:
   /// Bump whenever a stored field is added: `buildPlaylist` drops every element

@@ -6,6 +6,8 @@
 
 #include <QJsonObject>
 
+// Watchlist domain structs and wire JSON conversion helpers.
+
 struct WatchOrderRecord;
 
 /// Domain structs <-> wire JSON objects. Generated requests keep responses as

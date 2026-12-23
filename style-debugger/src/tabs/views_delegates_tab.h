@@ -2,6 +2,8 @@
 
 #include <QWidget>
 
+// Tab showcasing item views and delegates.
+
 class QListView;
 class QModelIndex;
 class QStandardItemModel;

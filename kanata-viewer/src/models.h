@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+// Kanata configuration, layer and key definition models.
+
 enum class KeyCategory {
     Default,
     Modifier,

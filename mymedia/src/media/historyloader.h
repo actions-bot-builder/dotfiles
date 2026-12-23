@@ -4,6 +4,8 @@
 #include <QList>
 #include <functional>
 
+// Loads playback history from local media sources.
+
 class HistoryLoader {
 public:
   static QList<HistoryEntry> load(const QString &historyFilePath);

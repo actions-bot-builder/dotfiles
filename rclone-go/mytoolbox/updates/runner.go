@@ -1,3 +1,5 @@
+// Builds terminal install scripts for package updates.
+
 package updates
 
 import (

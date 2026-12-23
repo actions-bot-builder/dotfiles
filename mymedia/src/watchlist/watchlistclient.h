@@ -22,6 +22,8 @@
 #include <utility>
 
 
+// Watchlist API client, mutation and outbox handling.
+
 class WatchlistClient : public QObject {
   Q_OBJECT
 public:

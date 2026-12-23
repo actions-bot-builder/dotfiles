@@ -4,6 +4,8 @@
 
 #include <QApplication>
 
+// Qt and process isolation sandbox shared by MyMedia fuzz tests.
+
 namespace FuzzSandbox {
 
 inline void ensureQtApp() {

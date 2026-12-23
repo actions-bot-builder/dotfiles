@@ -2,6 +2,8 @@
 
 #include <QString>
 
+// Opens Spotify artist links in the preferred application.
+
 namespace SpotifyLinkLauncher {
 
 /// Opens a Spotify artist profile in the native client, an installed Spotify

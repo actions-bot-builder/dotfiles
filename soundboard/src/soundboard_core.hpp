@@ -6,6 +6,8 @@
 #include <QString>
 #include <QVector>
 
+// Sound mappings, profiles and configuration storage.
+
 struct SoundMapping {
     QString filePath;
     int volume = 80;

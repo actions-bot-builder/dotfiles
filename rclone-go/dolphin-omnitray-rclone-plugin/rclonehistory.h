@@ -6,6 +6,8 @@
 #include <QString>
 #include <QVector>
 
+// Lists archived versions of tracked files from rclone history.
+
 struct RcloneHistoryVersion {
   QString path;
   qint64 epochNs = 0;

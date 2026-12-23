@@ -1,3 +1,5 @@
+// Tracks paths pending during a sync cycle.
+
 package watcher
 
 import (

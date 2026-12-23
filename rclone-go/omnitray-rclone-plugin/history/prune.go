@@ -1,3 +1,5 @@
+// Prunes expired history archives and empty directories.
+
 package history
 
 import (

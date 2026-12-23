@@ -7,6 +7,8 @@
 #include <QStandardItemModel>
 #include <QStringList>
 
+// Model backing the aggregate cross-repository change list.
+
 class AggregateGitModel : public QStandardItemModel {
   Q_OBJECT
 public:

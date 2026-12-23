@@ -3,6 +3,8 @@
 #include <QColor>
 #include <QStyledItemDelegate>
 
+// Delegate for related-items rows.
+
 class CatalogueController;
 
 class RelatedItemsDelegate : public QStyledItemDelegate {

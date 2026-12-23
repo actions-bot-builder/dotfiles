@@ -15,6 +15,8 @@
 
 #include <QWidget>
 
+// MyMedia main window and its library, search and watchlist views.
+
 class TorrentStreamManager;
 class WatchlistServices;
 

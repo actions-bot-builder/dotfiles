@@ -7,6 +7,8 @@
 #include <QRectF>
 #include <vector>
 
+// Internal button-row geometry helpers for the pie menu window.
+
 inline constexpr double PANEL_WIDTH = 250.0;
 inline constexpr double PANEL_GAP = 14.0;
 inline constexpr double PANEL_BUTTON_HEIGHT = 36.0;

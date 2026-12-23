@@ -7,6 +7,8 @@
 #include <common-qt/app_ui_scale.h>
 #include <QLineEdit>
 
+// Everything Search settings dialog.
+
 class SettingsDialog : public CommonUi::SettingsDialogBase {
   Q_OBJECT
 public:

@@ -1,3 +1,5 @@
+// Reports integrity and storage failures to health and desktop notifications.
+
 package watchlist
 
 import (

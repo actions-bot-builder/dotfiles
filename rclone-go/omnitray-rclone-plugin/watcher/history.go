@@ -1,3 +1,5 @@
+// Records sync history, deletions and bounded log tails.
+
 package watcher
 
 import (

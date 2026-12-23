@@ -1,3 +1,5 @@
+// HTTP media server implementation and stream handling.
+
 package mediaserver
 
 import (

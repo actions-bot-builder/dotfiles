@@ -1,3 +1,5 @@
+// Periodically prunes expired local file history.
+
 package watcher
 
 import (

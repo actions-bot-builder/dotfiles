@@ -4,6 +4,8 @@
 #include <QString>
 #include <QStringList>
 
+// Parses and validates JSON operation plans.
+
 namespace Prompter {
 
 struct ParseOutcome {

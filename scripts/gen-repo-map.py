@@ -181,8 +181,8 @@ def comment_block_at(lines: list[str], index: int, marker: str) -> str:
     return " ".join(part for part in parts if part)
 
 
-def block_comment_at(lines: list[str], index: int) -> str:
-    """Joins the C-style /* ... */ comment block that starts at line `index`."""
+def block_comment_lines(lines: list[str], index: int) -> list[str]:
+    """Lines of the C-style /* ... */ comment block starting at `index`."""
     parts: list[str] = []
     for line in lines[index:]:
         stripped = line.strip()
@@ -194,7 +194,49 @@ def block_comment_at(lines: list[str], index: int) -> str:
             parts.append(cleaned)
         if "*/" in stripped:
             break
-    return " ".join(parts)
+    return parts
+
+
+def block_comment_at(lines: list[str], index: int) -> str:
+    """Joins the C-style /* ... */ comment block that starts at line `index`."""
+    return " ".join(block_comment_lines(lines, index))
+
+
+def line_comment_lines(lines: list[str], index: int, marker: str = "//") -> list[str]:
+    """Lines of the // comment block starting at `index`."""
+    position = index
+    actual_marker = marker
+    if position < len(lines):
+        first = lines[position].strip()
+        if first.startswith("///"):
+            actual_marker = "///"
+        elif first.startswith("//"):
+            actual_marker = "//"
+    parts: list[str] = []
+    while position < len(lines) and lines[position].strip().startswith(actual_marker):
+        part = lines[position].strip()[len(actual_marker) :].strip()
+        if part:
+            parts.append(part)
+        position += 1
+    return parts
+
+
+def is_license_comment(parts: list[str]) -> bool:
+    """True for SPDX/copyright/KDE boilerplate blocks with no summary text."""
+    if not parts:
+        return False
+    prefixes = (
+        "spdx-",
+        "copyright",
+        "kwin - the kde window manager",
+        "this file is part of the kde project",
+    )
+    return all(part.strip().lower().startswith(prefixes) for part in parts)
+
+
+def clean_cpp_comment(comment: str) -> str:
+    """Strips Doxygen's @brief marker from a header summary."""
+    return re.sub(r"^@brief\s+", "", comment.strip()).strip()
 
 
 def comment_block_above(lines: list[str], index: int, marker: str = "///") -> str:
@@ -325,24 +367,41 @@ def cpp_source_purpose(text: str, stem: str) -> str:
         "using std::",
         "using ",
     )
-    for index, line in enumerate(lines):
-        stripped = line.strip()
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].strip()
         if not stripped:
+            index += 1
             continue
         if any(stripped.startswith(prefix) for prefix in skip_prefixes):
+            index += 1
             continue
         if stripped.startswith(
             ("// clang-format", "// NOLINT", "// include", "/* clang-format")
         ):
+            index += 1
             continue
-        if stripped.startswith("///") or stripped.startswith("//"):
-            comment = comment_block_at(lines, index, "//")
+        if stripped.startswith("//"):
+            parts = line_comment_lines(lines, index, "//")
+            while index < len(lines) and lines[index].strip().startswith("//"):
+                index += 1
+            if is_license_comment(parts):
+                continue
+            comment = " ".join(parts)
             if not re.match(r"^namespace\b", comment.strip()):
-                return comment
+                return clean_cpp_comment(comment)
+            break
         if stripped.startswith("/*"):
-            comment = block_comment_at(lines, index)
+            parts = block_comment_lines(lines, index)
+            while index < len(lines) and "*/" not in lines[index]:
+                index += 1
+            index += 1
+            if is_license_comment(parts):
+                continue
+            comment = " ".join(parts)
             if comment:
-                return comment
+                return clean_cpp_comment(comment)
+            break
         break
 
     # Check for doc comments above a test fixture / suite class
@@ -368,9 +427,9 @@ def header_purpose(text: str, stem: str) -> str:
         match = declaration.match(line)
         if match and match.group(1).replace("_", "").lower() == normalized_stem:
             if summary := comment_block_above(lines, index, "///"):
-                return summary
+                return clean_cpp_comment(summary)
             if summary := comment_block_above(lines, index, "//"):
-                return summary
+                return clean_cpp_comment(summary)
 
     # Top-level doc comment for headers without a same-named class
     if top_comment := cpp_source_purpose(text, stem):
@@ -381,9 +440,9 @@ def header_purpose(text: str, stem: str) -> str:
         for index, line in enumerate(lines):
             if re.match(r"^\s*(?:class|struct|enum|union)\b", line):
                 if summary := comment_block_above(lines, index, "///"):
-                    return summary
+                    return clean_cpp_comment(summary)
                 if summary := comment_block_above(lines, index, "//"):
-                    return summary
+                    return clean_cpp_comment(summary)
     return declarations_purpose(".h", text)
 
 

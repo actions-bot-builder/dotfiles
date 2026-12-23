@@ -8,6 +8,8 @@
 #include <common-qt/search_filter_header.h>
 #include <common-qt/thumbnail_manager.h>
 
+// Embedded mpv player browser widget.
+
 namespace CommonUi {
 class PanelFocusController;
 }

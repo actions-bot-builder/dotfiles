@@ -37,6 +37,8 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+// Watchlist page with filters, item details and tag editing.
+
 struct KindleBook;
 class QToolButton;
 

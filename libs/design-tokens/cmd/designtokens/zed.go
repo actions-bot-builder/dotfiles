@@ -1,3 +1,5 @@
+// Renders Zed theme files from resolved design tokens.
+
 package main
 
 import (

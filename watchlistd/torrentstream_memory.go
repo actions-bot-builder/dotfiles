@@ -1,3 +1,5 @@
+// Applies the daemon-wide torrent streaming heap limit.
+
 package watchlist
 
 import (

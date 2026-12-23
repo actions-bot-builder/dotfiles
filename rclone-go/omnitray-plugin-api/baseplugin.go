@@ -1,3 +1,5 @@
+// Base plugin type and update callback contract for OmniTray plugins.
+
 package pluginapi
 
 import "sync/atomic"

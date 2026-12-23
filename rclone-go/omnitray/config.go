@@ -1,3 +1,5 @@
+// Shared OmniTray path, terminal and shell quoting helpers.
+
 package omnitray
 
 import (

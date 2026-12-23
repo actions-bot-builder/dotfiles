@@ -8,6 +8,8 @@
 #include <QSyntaxHighlighter>
 #include <QTextCharFormat>
 
+// Pie menu configuration dialog with command highlighting.
+
 namespace CommonUi {
 class ColorField;
 }

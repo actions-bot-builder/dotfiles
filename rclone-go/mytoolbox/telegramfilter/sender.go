@@ -1,3 +1,5 @@
+// Sends matched posts through the configured Telegram bot.
+
 package telegramfilter
 
 import (

@@ -1,3 +1,5 @@
+// Test hooks for injecting watcher failures and waits.
+
 package watcher
 
 import (

@@ -1,3 +1,5 @@
+// Command-line history browsing for mytoolbox.
+
 package main
 
 import (

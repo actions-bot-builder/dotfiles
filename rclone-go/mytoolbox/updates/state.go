@@ -1,3 +1,5 @@
+// Persists update notification state.
+
 package updates
 
 import (

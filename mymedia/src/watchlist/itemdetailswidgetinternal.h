@@ -12,6 +12,8 @@
 #include <QString>
 #include <QStyle>
 
+// Internal layout and helper utilities for item details.
+
 namespace ItemDetails {
 
 inline constexpr int kSaveDebounceMs = 3000;

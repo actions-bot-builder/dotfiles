@@ -1,3 +1,5 @@
+// Periodic polling scheduler with pause and self-heal controls.
+
 package omnitray
 
 import (

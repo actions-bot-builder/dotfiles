@@ -1,3 +1,5 @@
+// Loads and validates theme alias mappings.
+
 package main
 
 import (

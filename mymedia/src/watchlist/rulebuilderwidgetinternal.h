@@ -19,6 +19,8 @@
 #include <QAbstractListModel>
 
 
+// Preview model and syntax highlighter for rule expressions.
+
 class RulePreviewModel final : public QAbstractListModel {
 public:
   explicit RulePreviewModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}

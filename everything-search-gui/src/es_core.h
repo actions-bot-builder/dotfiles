@@ -5,6 +5,9 @@
 #include <stdbool.h>
 
 #ifdef __cplusplus
+
+// C API types for Everything search engine results.
+
 extern "C" {
 #endif
 

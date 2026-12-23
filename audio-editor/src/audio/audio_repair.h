@@ -7,6 +7,8 @@
 
 #include <atomic>
 
+// Declipping analysis and repaired-buffer rebuild helpers.
+
 namespace AudioRepair {
 
 struct ScanSummary {

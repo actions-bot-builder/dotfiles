@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QStringList>
 
+// Reads and updates ignored media folders in the legacy settings file.
+
 class SettingsManager : public QObject {
   Q_OBJECT
 public:

@@ -2,6 +2,8 @@
 
 #include <QScrollArea>
 
+// Tab rendering the theme colour matrix.
+
 class QLabel;
 class QSlider;
 

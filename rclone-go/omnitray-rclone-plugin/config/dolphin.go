@@ -1,3 +1,5 @@
+// Dolphin root and places metadata types published by the plugin.
+
 package config
 
 import (

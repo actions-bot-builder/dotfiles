@@ -1,3 +1,5 @@
+// OmniTray plugin for scraping L4D2 servers.
+
 package l4d2
 
 import (

@@ -10,6 +10,8 @@
 #include <QStringList>
 #include <QTimeZone>
 
+// Git query types and commit search result grouping.
+
 struct GitItem {
   QString commitHash;
   QString commitAbbrev;

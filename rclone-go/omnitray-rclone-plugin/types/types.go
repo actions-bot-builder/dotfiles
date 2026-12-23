@@ -1,3 +1,5 @@
+// Shared file status and file change types for the rclone plugin.
+
 package types
 
 import "time"

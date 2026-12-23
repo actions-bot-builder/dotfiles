@@ -15,6 +15,8 @@
 #include <QSpinBox>
 #include <QString>
 
+// Musicplayer settings dialog and Spotify artist settings.
+
 namespace CommonUi {
 class AudioEngine;
 class TableWidget;

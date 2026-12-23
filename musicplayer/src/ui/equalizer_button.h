@@ -2,6 +2,8 @@
 
 #include <common-qt/equalizer_button.h>
 
+// Toolbar button toggling the equalizer popover.
+
 class QMouseEvent;
 class QPaintEvent;
 

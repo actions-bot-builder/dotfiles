@@ -1,3 +1,5 @@
+// CLI helpers for editing Telegram channel filter lists.
+
 package main
 
 import (

@@ -16,6 +16,8 @@
 #include <functional>
 #include <memory>
 
+// Timeline editing operations for silence removal, amplification and clip layout.
+
 struct SilenceRegion {
   qint64 startFrame = 0;
   qint64 endFrame = 0;

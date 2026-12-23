@@ -1,3 +1,5 @@
+// OmniTray plugin for the dotfiles auto-sync watcher.
+
 package dotfiles
 
 import (

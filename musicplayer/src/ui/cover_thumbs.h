@@ -12,6 +12,8 @@
 
 #include <functional>
 
+// Asynchronous album thumbnail cache and display cells.
+
 class QPainter;
 class QThreadPool;
 class QTimer;

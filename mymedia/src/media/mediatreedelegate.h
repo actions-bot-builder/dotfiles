@@ -4,6 +4,8 @@
 #include <common-qt/thumbnail_manager.h>
 #include <QStyledItemDelegate>
 
+// Delegate for the local media directory tree.
+
 using ThumbnailManager = CommonUi::ThumbnailManager;
 
 class MediaTreeDelegate : public QStyledItemDelegate {

@@ -1,3 +1,5 @@
+// Archived version metadata for one tracked file.
+
 package history
 
 import (

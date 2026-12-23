@@ -2,6 +2,8 @@
 
 #include <QScrollArea>
 
+// Tab showcasing standard widget styles.
+
 class StandardWidgetsTab : public QScrollArea {
   Q_OBJECT
 public:

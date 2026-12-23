@@ -9,6 +9,8 @@
 #include <QPixmap>
 #include <QString>
 
+// Delegates drawing interactive showcase cards.
+
 class ShowcaseInteractiveDelegate : public CommonUi::InteractiveCardDelegate {
   Q_OBJECT
 public:

@@ -2,6 +2,8 @@
 
 #include <QWidget>
 
+// Tab showcasing common shared UI components.
+
 namespace CommonUi {
 template <typename T> class AutoSaveBuffer;
 class MasterDetailView;

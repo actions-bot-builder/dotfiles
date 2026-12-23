@@ -20,6 +20,8 @@
 #include <QUndoStack>
 #include <QWidget>
 
+// Yek Prompt main window and path row delegate.
+
 class QVBoxLayout;
 
 namespace CommonUi {

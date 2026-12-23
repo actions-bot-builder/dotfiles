@@ -1,3 +1,5 @@
+// Accessors for cached sync history and watcher state.
+
 package watcher
 
 import (

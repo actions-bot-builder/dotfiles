@@ -1,3 +1,5 @@
+// Result types for completed rclone sync commands.
+
 package watcher
 
 import (

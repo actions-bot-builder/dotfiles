@@ -9,6 +9,8 @@
 
 #include "rclonehistory.h"
 
+// Dialog for recovering a tracked file from rclone history.
+
 class QLabel;
 class QListWidget;
 class QPushButton;

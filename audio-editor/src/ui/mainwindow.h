@@ -16,6 +16,8 @@
 #include <functional>
 #include <memory>
 
+// Audio editor main window state and last-applied effects.
+
 class ClipInspectorBar;
 class ClipTimelineWidget;
 class QAction;

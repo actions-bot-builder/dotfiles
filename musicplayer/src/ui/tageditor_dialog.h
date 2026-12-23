@@ -6,6 +6,8 @@
 #include <QSpinBox>
 #include <QStringList>
 
+// Dialog for editing audio tags.
+
 class QLabel;
 class QEvent;
 class QObject;

@@ -11,6 +11,8 @@
 
 #include <optional>
 
+// Internal snapshot types for playlist loading and saving.
+
 inline constexpr int kBackupsToKeep = 12;
 
 struct LoadedPlaylist {

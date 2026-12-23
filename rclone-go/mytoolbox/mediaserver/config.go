@@ -1,3 +1,5 @@
+// Configuration types for the LAN media server.
+
 package mediaserver
 
 import (

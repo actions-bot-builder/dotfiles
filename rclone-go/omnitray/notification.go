@@ -1,3 +1,5 @@
+// Desktop notification sender and action registry.
+
 package omnitray
 
 import (

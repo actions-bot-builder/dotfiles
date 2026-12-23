@@ -1,5 +1,7 @@
 //go:build !linux
 
+// Fallback file identity that disables journal scan caching off Linux.
+
 package watchlist
 
 import "os"

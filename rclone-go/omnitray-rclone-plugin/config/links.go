@@ -1,3 +1,5 @@
+// Capabilities for rclone public-link sharing.
+
 package config
 
 import (

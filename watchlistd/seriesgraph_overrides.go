@@ -1,3 +1,5 @@
+// Stores and loads per-item SeriesGraph show overrides.
+
 package watchlist
 
 import (

@@ -1,3 +1,5 @@
+// Parses and compares release version strings.
+
 package updates
 
 import (

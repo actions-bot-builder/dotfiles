@@ -14,6 +14,8 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
+// Dialog showing provider recommendations as selectable cards.
+
 namespace CommonUi {
 class HoverActionController;
 class MediaHeaderPanel;

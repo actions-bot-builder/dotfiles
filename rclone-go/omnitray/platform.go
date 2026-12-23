@@ -1,3 +1,5 @@
+// Terminal and file-manager launch helpers by platform.
+
 package omnitray
 
 import (

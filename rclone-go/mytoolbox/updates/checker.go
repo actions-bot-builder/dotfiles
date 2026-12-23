@@ -1,3 +1,5 @@
+// Checks GitHub releases and package sources for updates.
+
 package updates
 
 import (

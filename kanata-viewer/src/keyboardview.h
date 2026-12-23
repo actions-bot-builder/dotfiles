@@ -8,6 +8,8 @@
 #include <QHash>
 #include <QWidget>
 
+// Interactive Kanata keyboard layout view.
+
 class KeyboardViewWidget : public QWidget {
     Q_OBJECT
 public:

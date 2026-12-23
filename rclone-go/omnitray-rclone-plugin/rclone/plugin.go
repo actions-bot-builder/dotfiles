@@ -1,3 +1,5 @@
+// OmniTray rclone plugin lifecycle and command handling.
+
 package rclone
 
 import (

@@ -4,6 +4,8 @@
 #include <QList>
 #include <QStringList>
 
+// File actions such as moving search results to trash.
+
 namespace SearchFileActions {
 
 struct TrashResult {

@@ -8,6 +8,8 @@
 #include <QSet>
 #include <QString>
 
+// Local media directory tree model.
+
 using ThumbnailManager = CommonUi::ThumbnailManager;
 
 class MediaNode : public CommonUi::FileTreeNode {

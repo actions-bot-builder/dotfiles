@@ -5,6 +5,8 @@
 #include <QFileInfo>
 #include <QString>
 
+// Single track item data model.
+
 struct TrackItem {
   QString filePath;
   QString canonicalPath;

@@ -3,6 +3,8 @@
 #include <optional>
 #include <string>
 
+// Clipboard text parsing and truncated preview helpers.
+
 namespace ClipTextUtils {
 
 struct ParsedEntry {

@@ -5,6 +5,8 @@
 #include <QColor>
 #include <QString>
 
+// Colour scheme for Kanata keyboard rendering.
+
 struct KeyColorScheme {
   QColor bg;
   QColor border;

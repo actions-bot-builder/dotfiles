@@ -1,3 +1,5 @@
+// Coordinates LAN-wide rclone bisync locks between peers.
+
 package lansync
 
 import (

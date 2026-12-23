@@ -6,6 +6,8 @@
 #include <QPointer>
 #include <QWidget>
 
+// Tab showcasing dialogs and toast notifications.
+
 class QVBoxLayout;
 class QShowEvent;
 

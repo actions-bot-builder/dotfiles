@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QtGlobal>
 
+// Candidate matching for local bookmark source files.
+
 using BookmarkEntry = CommonUi::BookmarkItem;
 
 struct BookmarkSourceIdentity {

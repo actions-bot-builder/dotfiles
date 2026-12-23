@@ -1,3 +1,5 @@
+// Queries and manages systemd user services.
+
 package utilities
 
 import (

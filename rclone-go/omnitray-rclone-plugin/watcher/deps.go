@@ -1,3 +1,5 @@
+// Interfaces the watcher depends on and their options.
+
 package watcher
 
 import (

@@ -12,6 +12,8 @@
 #include <common-qt/text_file_codec.h>
 #include <common-qt/theme.h>
 
+// Diff line and syntax highlighter helpers for the file editor pane.
+
 namespace gitgui_editor {
 
 struct DiffLine {
