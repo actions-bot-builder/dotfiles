@@ -24,7 +24,7 @@ T.ComboBox {
     implicitWidth: 180
     implicitHeight: Math.ceil(labelMetrics.height) + 10
     leftPadding: Theme.contractInputPaddingHorizontalPx
-    rightPadding: control.indicator.width + Theme.contractInputPaddingHorizontalPx
+    rightPadding: control.indicator.width + control.leftPadding + Theme.space4
     topPadding: Theme.space4
     bottomPadding: Theme.space4
 
@@ -47,28 +47,51 @@ T.ComboBox {
         elide: Text.ElideRight
     }
 
-    // drawChevron(): a 1.6px round-capped chevron in @accent-text.
-    indicator: Canvas {
+    // Crisp vector chevron (2:1 aspect ratio, 90° angle) so it stays sharp at
+    // every display scale without Canvas bitmap blur.
+    indicator: Item {
         id: chevron
 
+        readonly property color ink: control.enabled ? Theme.accentText : Theme.dimText
+        readonly property real strokeWidth: 1.5
+        readonly property real armLength: 5.0
+        readonly property real tipX: width / 2
+        readonly property real tipY: height / 2 + 1.75
+
         width: 10
-        height: 10
-        x: control.width - width - Theme.space12
+        height: 6
+        x: control.width - width - control.leftPadding
         y: control.topPadding + (control.availableHeight - height) / 2
         opacity: control.enabled ? 1 : 0.6
 
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.reset()
-            ctx.strokeStyle = control.enabled ? Theme.accentText : Theme.dimText
-            ctx.lineWidth = 1.6
-            ctx.lineCap = "round"
-            ctx.lineJoin = "round"
-            ctx.beginPath()
-            ctx.moveTo(1, 2)
-            ctx.lineTo(width / 2, height - 2)
-            ctx.lineTo(width - 1, 2)
-            ctx.stroke()
+        Rectangle {
+            x: chevron.tipX - (width - chevron.strokeWidth / 2)
+            y: chevron.tipY - chevron.strokeWidth / 2
+            width: chevron.armLength + chevron.strokeWidth
+            height: chevron.strokeWidth
+            radius: chevron.strokeWidth / 2
+            color: chevron.ink
+            antialiasing: true
+            transform: Rotation {
+                origin.x: chevron.armLength + chevron.strokeWidth / 2
+                origin.y: chevron.strokeWidth / 2
+                angle: 45
+            }
+        }
+
+        Rectangle {
+            x: chevron.tipX - chevron.strokeWidth / 2
+            y: chevron.tipY - chevron.strokeWidth / 2
+            width: chevron.armLength + chevron.strokeWidth
+            height: chevron.strokeWidth
+            radius: chevron.strokeWidth / 2
+            color: chevron.ink
+            antialiasing: true
+            transform: Rotation {
+                origin.x: chevron.strokeWidth / 2
+                origin.y: chevron.strokeWidth / 2
+                angle: -45
+            }
         }
     }
 
@@ -119,7 +142,7 @@ T.ComboBox {
         required property var modelData
         required property int index
 
-        width: control.width - 2 * control.popup.padding
+        width: control.popup.width - 2 * control.popup.padding
         height: 26
         highlighted: control.highlightedIndex === index
 

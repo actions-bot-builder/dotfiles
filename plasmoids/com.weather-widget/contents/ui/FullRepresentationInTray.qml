@@ -38,72 +38,130 @@ UI.Panel {
     property int headingHeight: defaultFontPixelSize * 2
     property string fullRepresentationAlias: main.fullRepresentationAlias
 
-    onFullRepresentationAliasChanged: {
-        currentLocationText.text = main.formatFullRepresentationTitle()
-    }
-
     Item {
         id: contentFrame
         anchors.fill: parent
         anchors.margins: UI.Theme.padding
 
-        Text {
-            id: currentLocationText
-
+        RowLayout {
+            id: headerBar
             anchors.left: parent.left
             anchors.top: parent.top
-            anchors.right: nextDaysButton.visible ? nextDaysButton.left : meteogramButton.left
-            anchors.rightMargin: UI.Theme.spacing
-            height: Math.max(implicitHeight, nextDaysButton.height)
-            verticalAlignment: Text.AlignVCenter
-            color: UI.Theme.text
-            font.family: UI.Theme.fontFamily
-            font.pixelSize: UI.Theme.titleFontSize
-            font.weight: Font.DemiBold
-            elide: Text.ElideRight
-
-            text: ""
-            Component.onCompleted: {
-                dbgprint2("FullRepresentationInTray")
-                dbgprint((main.currentPlace.alias))
-                dbgprint2(currentLocationText.text)
-            }
-        }
-
-        UI.Button {
-            id: nextDaysButton
-            compact: true
-
             anchors.right: parent.right
-            anchors.top: parent.top
-            text: i18n("List") + " >>"
+            spacing: UI.Theme.spacing
 
-            onClicked: {
-                dbgprint('clicked weekly forecast button')
-                meteogram3.visible = false
-                nextDays.visible = true
-                hourLegend.visible = true
-                meteogramButton.visible = true
-                nextDaysButton.visible = false
+            UI.ComboBox {
+                id: locationComboBox
+                visible: main.placesCount > 0
+                font.family: UI.Theme.fontFamily
+                font.pixelSize: UI.Theme.fontSize
+                font.weight: Font.DemiBold
+                leftPadding: UI.Theme.space8
+                rightPadding: indicator.width + leftPadding + UI.Theme.space4
+                topPadding: 0
+                bottomPadding: 0
+                implicitHeight: Math.ceil(locationComboMetrics.height) + UI.Theme.space6
+                Layout.preferredWidth: Math.min(Math.max(100, contentFrame.width - 140),
+                                                Math.ceil(locationComboMetrics.advanceWidth) + leftPadding + rightPadding + UI.Theme.space2)
+                Layout.maximumWidth: Math.max(100, contentFrame.width - 140)
+                model: main.placeNames
+                currentIndex: main.currentPlaceIndex
+                popup.width: Math.max(width, Math.ceil(locationPopupMetrics.advanceWidth) + leftPadding + UI.Theme.space16)
+                onActivated: function (index) {
+                    if (index !== main.currentPlaceIndex) {
+                        dbgprint("selected location index: " + index)
+                        main.setPlaceIndex(index, true)
+                    }
+                }
+
+                TextMetrics {
+                    id: locationComboMetrics
+                    font: locationComboBox.font
+                    text: locationComboBox.displayText.length > 0 ? locationComboBox.displayText : "Ag"
+                }
+
+                TextMetrics {
+                    id: locationPopupMetrics
+                    font: locationComboBox.font
+                    text: {
+                        var longest = ""
+                        for (var i = 0; i < main.placeNames.length; i++) {
+                            var entry = String(main.placeNames[i] || "")
+                            if (entry.length > longest.length)
+                                longest = entry
+                        }
+                        return longest
+                    }
+                }
             }
-        }
 
-        UI.Button {
-            id: meteogramButton
-            compact: true
+            Text {
+                id: currentLocationText
+                visible: main.placesCount === 0
+                Layout.fillWidth: true
+                verticalAlignment: Text.AlignVCenter
+                color: UI.Theme.text
+                font.family: UI.Theme.fontFamily
+                font.pixelSize: UI.Theme.titleFontSize
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
 
-            anchors.right: parent.right
-            anchors.top: parent.top
-            visible: false
-            text: i18n("Meteogram") + " >>"
+                text: main.formatFullRepresentationTitle()
+                Component.onCompleted: {
+                    dbgprint2("FullRepresentationInTray")
+                    dbgprint((main.currentPlace.alias))
+                    dbgprint2(currentLocationText.text)
+                }
+            }
 
-            onClicked: {
-                dbgprint('clicked meteogram button')
-                nextDays.visible = false
-                hourLegend.visible = false
-                meteogram3.visible = true
-                nextDaysButton.visible = true
-                meteogramButton.visible = false
+            Text {
+                id: titleSuffixText
+                visible: main.placesCount > 0 && text.length > 0
+                Layout.fillWidth: true
+                verticalAlignment: Text.AlignVCenter
+                color: UI.Theme.muted
+                font.family: UI.Theme.fontFamily
+                font.pixelSize: UI.Theme.smallFontSize
+                elide: Text.ElideRight
+                text: {
+                    var full = main.formatFullRepresentationTitle()
+                    if (!main.fullRepresentationAlias)
+                        return full
+                    return full.indexOf(main.fullRepresentationAlias) === 0
+                        ? full.slice(main.fullRepresentationAlias.length).trim()
+                        : ""
+                }
+            }
+
+            UI.Button {
+                id: nextDaysButton
+                compact: true
+                text: i18n("List") + " >>"
+
+                onClicked: {
+                    dbgprint('clicked weekly forecast button')
+                    meteogram3.visible = false
+                    nextDays.visible = true
+                    hourLegend.visible = true
+                    meteogramButton.visible = true
+                    nextDaysButton.visible = false
+                }
+            }
+
+            UI.Button {
+                id: meteogramButton
+                compact: true
+                visible: false
+                text: i18n("Meteogram") + " >>"
+
+                onClicked: {
+                    dbgprint('clicked meteogram button')
+                    nextDays.visible = false
+                    hourLegend.visible = false
+                    meteogram3.visible = true
+                    nextDaysButton.visible = true
+                    meteogramButton.visible = false
+                }
             }
         }
 
@@ -111,12 +169,12 @@ UI.Panel {
             id: meteogram3
             trayMode: true
 
-            anchors.top: currentLocationText.bottom
+            anchors.top: headerBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: frFooter.top
 
-            anchors.topMargin: defaultFontPixelSize * 0.5
+            anchors.topMargin: UI.Theme.space8
             anchors.leftMargin: -labelWidth / 2 + 2
             anchors.rightMargin: -labelWidth / 2 + 6
             anchors.bottomMargin: frFooter.height + 22
@@ -131,7 +189,7 @@ UI.Panel {
 
             model: nextDaysModel
 
-            anchors.top: currentLocationText.bottom
+            anchors.top: headerBar.bottom
             anchors.topMargin: Kirigami.Units.gridUnit * 1.8
             anchors.bottom: frFooter.top
             anchors.bottomMargin: defaultFontPixelSize * 0.9
@@ -253,7 +311,7 @@ UI.Panel {
         RowLayout {
             id: hourLegend
             visible: false
-            anchors.top: currentLocationText.bottom
+            anchors.top: headerBar.bottom
             anchors.topMargin: defaultFontPixelSize
             anchors.right: nextDays.right
             anchors.left: nextDays.left

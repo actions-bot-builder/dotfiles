@@ -42,10 +42,6 @@ UI.Panel {
     Layout.minimumWidth: implicitWidth
     Layout.minimumHeight: implicitHeight
 
-    onFullRepresentationAliasChanged: {
-        currentLocationText.text = main.formatFullRepresentationTitle()
-    }
-
     Item {
         id: contentFrame
         anchors.fill: parent
@@ -67,8 +63,54 @@ UI.Panel {
                 fillMode: Image.PreserveAspectFit
             }
 
+            UI.ComboBox {
+                id: locationComboBox
+                visible: main.placesCount > 0
+                font.family: UI.Theme.fontFamily
+                font.pixelSize: UI.Theme.fontSize
+                font.weight: Font.DemiBold
+                leftPadding: UI.Theme.space8
+                rightPadding: indicator.width + leftPadding + UI.Theme.space4
+                topPadding: 0
+                bottomPadding: 0
+                implicitHeight: Math.ceil(locationComboMetrics.height) + UI.Theme.space6
+                Layout.preferredWidth: Math.min(Math.max(120, contentFrame.width - 140),
+                                                Math.ceil(locationComboMetrics.advanceWidth) + leftPadding + rightPadding + UI.Theme.space2)
+                Layout.maximumWidth: Math.max(120, contentFrame.width - 140)
+                model: main.placeNames
+                currentIndex: main.currentPlaceIndex
+                popup.width: Math.max(width, Math.ceil(locationPopupMetrics.advanceWidth) + leftPadding + UI.Theme.space16)
+                onActivated: function (index) {
+                    if (index !== main.currentPlaceIndex) {
+                        dbgprint("selected location index: " + index)
+                        main.setPlaceIndex(index, true)
+                    }
+                }
+
+                TextMetrics {
+                    id: locationComboMetrics
+                    font: locationComboBox.font
+                    text: locationComboBox.displayText.length > 0 ? locationComboBox.displayText : "Ag"
+                }
+
+                TextMetrics {
+                    id: locationPopupMetrics
+                    font: locationComboBox.font
+                    text: {
+                        var longest = ""
+                        for (var i = 0; i < main.placeNames.length; i++) {
+                            var entry = String(main.placeNames[i] || "")
+                            if (entry.length > longest.length)
+                                longest = entry
+                        }
+                        return longest
+                    }
+                }
+            }
+
             Text {
                 id: currentLocationText
+                visible: main.placesCount === 0
                 Layout.fillWidth: true
                 verticalAlignment: Text.AlignVCenter
                 color: UI.Theme.text
@@ -77,7 +119,7 @@ UI.Panel {
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
 
-                text: ""
+                text: main.formatFullRepresentationTitle()
                 Component.onCompleted: {
                     dbgprint2("FullRepresentation")
                     dbgprint((main.currentPlace.alias))
@@ -87,56 +129,29 @@ UI.Panel {
             }
 
             Text {
-                id: prevLocationText
+                id: titleSuffixText
+                visible: main.placesCount > 0 && text.length > 0
+                Layout.fillWidth: true
                 verticalAlignment: Text.AlignVCenter
-                visible: (placesCount > 1)
-                color: prevLocMouse.containsMouse ? UI.Theme.borderHover : UI.Theme.accent
+                color: UI.Theme.muted
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.smallFontSize
-                font.underline: prevLocMouse.containsMouse
-                text: "<< " + i18n("Previous Location")
-
-                MouseArea {
-                    id: prevLocMouse
-                    cursorShape: (prevLocationText.visible) ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    anchors.fill: parent
-                    enabled: prevLocationText.visible
-
-                    onClicked: {
-                        dbgprint('clicked previous location')
-                        main.setNextPlace(false, "-")
-                    }
-                }
-            }
-
-            Text {
-                id: nextLocationText
-                verticalAlignment: Text.AlignVCenter
-                visible: (placesCount > 1)
-                color: nextLocMouse.containsMouse ? UI.Theme.borderHover : UI.Theme.accent
-                font.family: UI.Theme.fontFamily
-                font.pixelSize: UI.Theme.smallFontSize
-                font.underline: nextLocMouse.containsMouse
-                text: i18n("Next Location") + " >>"
-
-                MouseArea {
-                    id: nextLocMouse
-                    cursorShape: (nextLocationText.visible) ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    anchors.fill: parent
-                    enabled: nextLocationText.visible
-
-                    onClicked: {
-                        dbgprint('clicked next location')
-                        main.setNextPlace(false, "+")
-                    }
+                elide: Text.ElideRight
+                text: {
+                    var full = main.formatFullRepresentationTitle()
+                    if (!main.fullRepresentationAlias)
+                        return full
+                    return full.indexOf(main.fullRepresentationAlias) === 0
+                        ? full.slice(main.fullRepresentationAlias.length).trim()
+                        : ""
                 }
             }
         }
 
         Meteogram {
             id: meteogram2
-            anchors.top: parent.top
-            anchors.topMargin: headingHeight
+            anchors.top: headerBar.bottom
+            anchors.topMargin: UI.Theme.space8
             anchors.left: parent.left
             anchors.leftMargin: -4
             anchors.right: parent.right

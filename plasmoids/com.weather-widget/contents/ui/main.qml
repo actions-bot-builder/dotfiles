@@ -16,7 +16,6 @@
  */
 import QtQuick 2.15
 import QtQuick.Layouts
-import QtCore
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import QtQuick.Controls
@@ -24,6 +23,7 @@ import org.kde.plasma.components 3.0 as PlasmaComponents
 import org.kde.plasma.plasma5support as Plasma5Support
 import org.kde.kirigami as Kirigami
 import CommonUi 1.0 as UI
+import Watchers.Native 1.0 as Native
 import "providers"
 import "../code/data-loader.js" as DataLoader
 import "../code/config-utils.js" as ConfigUtils
@@ -37,6 +37,10 @@ import "../code/timezoneData.js" as TZ
 PlasmoidItem {
     id: main
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+
+    Native.NativeJsonStore {
+        id: jsonStore
+    }
 
     WeatherCache {
         id: weatherCache
@@ -105,6 +109,11 @@ PlasmoidItem {
     property bool env_QML_XHR_ALLOW_FILE_READ: plasmoid.configuration.qml_XHR_ALLOW_FILE_READ
     property bool inTray: (plasmoid.containment.containmentType === 129) && ((plasmoid.formFactor === 2) || (plasmoid.formFactor === 3))
     readonly property string placesStr: plasmoid.configuration.places
+    readonly property int cfgPlaceIndex: plasmoid.configuration.placeIndex
+    readonly property string externalConfigPath: jsonStore.configPath("weather-widget", "config.json")
+    property var externalConfigBaseline: ({})
+    property bool externalConfigWritable: false
+    property bool externalConfigReady: false
 
     property string fullRepresentationAlias
     property string iconNameStr
@@ -143,7 +152,10 @@ PlasmoidItem {
                                     nextReload: 0
                                 })
 
-    property int placesCount
+    property int placesCount: 0
+    property int currentPlaceIndex: -1
+    property var placesModelList: []
+    property var placeNames: []
     property var timerData: ({ reloadIntervalMin: 0, reloadIntervalMs: 0, nextReload: 0 })
     property bool useOnlineWeatherData: true
 
@@ -158,6 +170,8 @@ PlasmoidItem {
 
     function formatFullRepresentationTitle() {
         var title = fullRepresentationAlias
+        if (!currentPlace.identifier)
+            return UI.Theme.formatDevTitle(title)
         switch (timezoneType) {
             case 0:
                 title += " (" + getLocalTimeZone() + ")"
@@ -195,27 +209,76 @@ PlasmoidItem {
         }
     }
 
-    function setNextPlace(initial, direction) {
-        if (direction === undefined) direction = "+"
+    function updatePlacesState(places) {
+        placesModelList = places
+        placesCount = places.length
+        var names = []
+        for (var i = 0; i < places.length; i++) {
+            names.push(places[i].placeAlias || places[i].placeIdentifier || "")
+        }
+        placeNames = names
+    }
+
+    function resetCurrentPlace() {
+        currentWeatherModel = emptyWeatherModel()
+        nextDaysModel.clear()
+        meteogramModel.clear()
+        currentPlace = {
+            alias: "",
+            identifier: "",
+            provider: "",
+            providerId: "",
+            timezoneID: 0,
+            timezoneShortName: "",
+            timezoneOffset: 0,
+            creditLink: "",
+            creditLabel: "",
+            cacheID: "",
+            nextReload: 0
+        }
+        currentPlaceIndex = -1
+        fullRepresentationAlias = i18n("No Location")
+        iconNameStr = '\uf07b'
+        temperatureStr = '--'
+        loadingDataComplete = true
+    }
+
+    function persistCurrentLocation(placeObject) {
+        if (!externalConfigWritable || !placeObject || !placeObject.placeAlias) return
+        var current = { currentLocation: String(placeObject.placeAlias) }
+        var res = jsonStore.saveConfig(externalConfigPath, current, externalConfigBaseline, 1)
+        if (res && res.ok) {
+            externalConfigBaseline = current
+        } else if (res && res.error) {
+            dbgprint("External config save error: " + res.error)
+        }
+    }
+
+    function setPlaceIndex(targetIndex, persist) {
         currentWeatherModel = emptyWeatherModel()
         nextDaysModel.clear()
         meteogramModel.clear()
 
         var places = ConfigUtils.getPlacesArray()
-        placesCount = places.length
-        var placeIndex = plasmoid.configuration.placeIndex
-        if (!initial) (direction === "+") ? placeIndex++ : placeIndex--
-        if (placeIndex > places.length - 1) placeIndex = 0
-        if (placeIndex < 0 ) placeIndex = places.length - 1
+        updatePlacesState(places)
+        if (places.length === 0) {
+            resetCurrentPlace()
+            return
+        }
 
+        var placeIndex = parseInt(targetIndex)
+        if (isNaN(placeIndex) || placeIndex > places.length - 1) placeIndex = 0
+        if (placeIndex < 0) placeIndex = places.length - 1
+
+        currentPlaceIndex = placeIndex
         plasmoid.configuration.placeIndex = placeIndex
         var placeObject = places[placeIndex]
 
-        currentPlace.identifier = placeObject.placeIdentifier
-        currentPlace.alias = placeObject.placeAlias
+        currentPlace.identifier = placeObject.placeIdentifier || ""
+        currentPlace.alias = placeObject.placeAlias || ""
         currentPlace.timezoneID = (placeObject.timezoneID === undefined) ? -1 : parseInt(placeObject.timezoneID)
-        currentPlace.providerId = placeObject.providerId
-        currentPlace.provider = setCurrentProviderAccordingId(placeObject.providerId)
+        currentPlace.providerId = placeObject.providerId || "om"
+        currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
 
         let tzData = TZ.TZData[currentPlace.timezoneID] || { DSTData: [], TZName: "GMT", Offset: 0 }
         if (currentPlace.providerId !== "owm") {
@@ -232,15 +295,54 @@ PlasmoidItem {
         cacheData.cacheKey = DataLoader.generateCacheKey(currentPlace.identifier)
         currentPlace.cacheID = cacheData.cacheKey
 
+        if (persist) {
+            persistCurrentLocation(placeObject)
+        }
+
         if (!loadFromCache()) loadDataFromInternet()
     }
 
+    function setNextPlace(initial, direction) {
+        if (direction === undefined) direction = "+"
+        var places = ConfigUtils.getPlacesArray()
+        updatePlacesState(places)
+        if (places.length === 0) {
+            resetCurrentPlace()
+            return
+        }
+        var placeIndex = plasmoid.configuration.placeIndex
+        if (!initial) (direction === "+") ? placeIndex++ : placeIndex--
+        setPlaceIndex(placeIndex, !initial)
+    }
+
+    onPlacesStrChanged: {
+        if (externalConfigReady) {
+            var places = ConfigUtils.getPlacesArray()
+            updatePlacesState(places)
+            if (places.length === 0) {
+                resetCurrentPlace()
+            } else if (currentPlaceIndex < 0 || currentPlaceIndex >= places.length) {
+                setPlaceIndex(0, false)
+            }
+        }
+    }
+
+    onCfgPlaceIndexChanged: {
+        if (externalConfigReady && cfgPlaceIndex !== currentPlaceIndex && placesCount > 0) {
+            setPlaceIndex(cfgPlaceIndex, true)
+        }
+    }
+
     function loadDataFromInternet() {
-        if (loadingData.loadingDatainProgress) return
+        if (loadingData.loadingDatainProgress || !currentPlace.identifier || !currentPlace.providerId) return
         loadingDataComplete = false
         loadingData.loadingDatainProgress = true
         loadingData.lastloadingStartTime = dateNow()
         currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
+        if (!currentPlace.provider) {
+            loadingData.loadingDatainProgress = false
+            return
+        }
         currentPlace.creditLink = currentPlace.provider.getCreditLink(currentPlace.identifier)
         currentPlace.creditLabel = currentPlace.provider.getCreditLabel(currentPlace.identifier)
         loadingData.loadingXhrs = currentPlace.provider.loadDataFromInternet(
@@ -292,28 +394,53 @@ PlasmoidItem {
     }
 
     Component.onCompleted: {
-        var configPath = "file://" + StandardPaths.writableLocation(StandardPaths.HomeLocation) + "/weather-widget/config.json";
-        var xhrConfig = new XMLHttpRequest();
-        xhrConfig.open("GET", configPath, false);
-        try {
-            xhrConfig.send();
-            if (xhrConfig.status === 200 || xhrConfig.status === 0) {
-                var json = JSON.parse(xhrConfig.responseText);
-                if (json.places && json.places.length > 0) {
-                    var mappedPlaces = [];
-                    for (var i = 0; i < json.places.length; i++) {
-                        var p = json.places[i];
-                        mappedPlaces.push({
-                            "providerId": "om",
-                            "placeIdentifier": "latitude=" + p.lat + "&longitude=" + p.lon + "&altitude=0",
-                            "placeAlias": p.name,
-                            "timezoneID": 146
-                        });
+        var loaded = jsonStore.loadConfig(externalConfigPath, {})
+        var json = (loaded && loaded.ok && loaded.value) ? loaded.value : ({})
+        externalConfigBaseline = (loaded && loaded.ok && loaded.baseline) ? loaded.baseline : ({})
+        externalConfigWritable = loaded ? ((!loaded.exists) || (loaded.ok && loaded.storedRevision <= 1)) : false
+
+        if (json.places && typeof json.places.length === "number" && json.places.length > 0) {
+            var mappedPlaces = []
+            for (var i = 0; i < json.places.length; i++) {
+                var p = json.places[i]
+                if (!p) continue
+                var identifier = p.placeIdentifier
+                if (!identifier && p.lat !== undefined && p.lon !== undefined) {
+                    identifier = "latitude=" + p.lat + "&longitude=" + p.lon + "&altitude=0"
+                }
+                var alias = p.placeAlias || p.name || ""
+                if (!identifier || !alias) continue
+                mappedPlaces.push({
+                    "providerId": p.providerId || "om",
+                    "placeIdentifier": String(identifier),
+                    "placeAlias": String(alias),
+                    "timezoneID": p.timezoneID !== undefined ? parseInt(p.timezoneID) : 146
+                })
+            }
+            if (mappedPlaces.length > 0) {
+                plasmoid.configuration.places = JSON.stringify(mappedPlaces)
+                var selectedIndex = -1
+                if (typeof json.currentLocation === "string" && json.currentLocation.length > 0) {
+                    for (var j = 0; j < mappedPlaces.length; j++) {
+                        if (mappedPlaces[j].placeAlias === json.currentLocation ||
+                            mappedPlaces[j].placeIdentifier === json.currentLocation) {
+                            selectedIndex = j
+                            break
+                        }
                     }
-                    plasmoid.configuration.places = JSON.stringify(mappedPlaces);
+                }
+                if (selectedIndex < 0 && typeof json.placeIndex === "number" &&
+                    isFinite(json.placeIndex) && Math.floor(json.placeIndex) === json.placeIndex &&
+                    json.placeIndex >= 0 && json.placeIndex < mappedPlaces.length) {
+                    selectedIndex = json.placeIndex
+                }
+                if (selectedIndex >= 0) {
+                    plasmoid.configuration.placeIndex = selectedIndex
                 }
             }
-        } catch(e) { dbgprint("External config load error: " + e); }
+        } else if (loaded && !loaded.ok && loaded.exists) {
+            dbgprint("External config load error: " + loaded.error)
+        }
 
         timerData.reloadIntervalMin = plasmoid.configuration.reloadIntervalMin
         timerData.reloadIntervalMs = timerData.reloadIntervalMin * 60000
@@ -323,6 +450,7 @@ PlasmoidItem {
             try { cacheData.cacheMap = JSON.parse(cacheContent) } catch (error) {}
         }
         cacheData.cacheMap = cacheData.cacheMap || {}
+        externalConfigReady = true
         setNextPlace(true)
     }
 
@@ -371,7 +499,7 @@ PlasmoidItem {
                     currentPlace.nextReload = now + (30000)
                     loadingDataComplete = true
                 }
-            } else if (now > currentPlace.nextReload) {
+            } else if (currentPlace.identifier && now > currentPlace.nextReload) {
                 loadDataFromInternet()
             }
         }
