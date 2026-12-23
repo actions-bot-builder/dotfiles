@@ -1,4 +1,4 @@
-.PHONY: build build-release test test-race test-verbose test-one clean lint fmt fmt-check vet run dev install watchlistd-api
+.PHONY: setup-go setup-arch setup-debian build build-release test test-race test-verbose test-one clean lint fmt fmt-check vet run dev install watchlistd-api
 
 WATCHLISTD_DIR := ../../watchlistd
 
@@ -44,10 +44,10 @@ setup-go:
 	fi
 
 setup-arch:
-	sudo pacman -S --needed --noconfirm rust pkg-config dbus libdbus glib2
+	sudo pacman -S --needed --noconfirm go pkgconf dbus glib2
 
 setup-debian:
-	sudo apt-get install -y pkg-config libdbus-1-dev libglib2.0-dev
+	sudo apt-get install -y golang-go pkg-config libdbus-1-dev libglib2.0-dev
 
 watchlistd-api:
 	@test -s "$(WATCHLISTD_DIR)/api/gen.go" || { echo "missing watchlistd generated API sources" >&2; exit 1; }

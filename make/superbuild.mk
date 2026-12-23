@@ -109,7 +109,7 @@ SUPERBUILD_NO_TESTS_FLAG := -DBUILD_TESTING=OFF -DCOMMON_QT_BUILD_TESTS=OFF
 SUPERBUILD_TESTS_FLAG := -DBUILD_TESTING=ON -DCOMMON_QT_BUILD_TESTS=ON
 
 # Extra arguments forwarded to every ctest invocation:
-#   make -C cliphist-gui test ARGS="-R pin" (from the apps directory)
+#   make -C cliphist-gui test ARGS="-R pin" (from the repository root)
 #   make -C mymedia test ARGS="--repeat until-fail:20"
 # TEST_ARGS is an alias for callers that want to name it explicitly; both are
 # appended, so either spelling works. ctest owns the selection semantics

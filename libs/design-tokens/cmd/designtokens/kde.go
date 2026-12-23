@@ -408,7 +408,7 @@ func RenderKonsoleColorScheme(resolved *ResolvedDocument) (string, error) {
 
 // RenderKdeTargets renders every KDE artifact under outDir. The files live in
 // the repository rather than in a gitignored directory so `designtokens --check`
-// verifies them in CI without a external configuration checkout checkout.
+// verifies them in CI without an external configuration checkout.
 func RenderKdeTargets(resolved *ResolvedDocument, outDir string) ([]OutputTarget, error) {
 	colorScheme, err := RenderKdeColorScheme(resolved)
 	if err != nil {

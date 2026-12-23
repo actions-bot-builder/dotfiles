@@ -67,7 +67,7 @@
         "libpulse",
         "sqlite"
       ],
-      "purpose": "Media playback/editing, optional tag support, audio devices, and SQLite search storage"
+      "purpose": "Media playback/editing, embedded tag support, audio devices, and SQLite search storage"
     },
     {
       "name": "python",
@@ -217,7 +217,7 @@
     },
     "musicplayer": {
       "groups": ["base", "qt", "qml", "kde", "media", "python", "integration"],
-      "runtime": "Qt Quick, mpv, LuaJIT, TagLib (optional), and the CommonUi QML SDK for its Plasma widgets; README"
+      "runtime": "Qt Quick, mpv, LuaJIT, TagLib, and the CommonUi QML SDK for its Plasma widgets; README"
     },
     "mymedia": {
       "groups": ["base", "qt", "media", "go", "integration"],

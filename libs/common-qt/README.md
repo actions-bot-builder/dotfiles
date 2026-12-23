@@ -10,6 +10,8 @@ CommonUI is licensed under GPL-3.0-or-later. See `LICENSE` and
 ## Requirements
 
 - Qt 6: Core, Gui, Widgets, Network, DBus (tested with Qt 6.12)
+- pkg-config, LuaJIT, and libmpv for the default `CommonQt::Media` target (set
+  `COMMON_QT_BUILD_MEDIA=OFF` to omit).
 - Optional: KF6 WindowSystem and SyntaxHighlighting (enabled automatically when
   their development packages are present).
 - Optional TagLib development package for the `CommonQt::MediaTags` target,

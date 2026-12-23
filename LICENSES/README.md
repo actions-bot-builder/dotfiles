@@ -3,7 +3,7 @@
 This repository contains independent components with per-component licenses;
 there is no umbrella license. `release-components.json` is the authoritative
 license map and names the license text files that must accompany each
-component. First-party build helpers, tests and documentation at the apps root
+component. First-party build helpers, tests and documentation at the repository root
 are licensed under Apache-2.0 unless a file or component declares otherwise.
 
 - `Apache-2.0.txt` contains the Apache License, Version 2.0.

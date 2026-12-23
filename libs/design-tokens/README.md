@@ -40,8 +40,8 @@ desktop artifacts from the same semantic colors:
   stock Breeze `default/`.
 - `konsole/CommonUiKanagawaWave.colorscheme`: the Konsole scheme.
 
-They live in the repository rather than in `external configuration checkout` so
-`gen-design-tokens.sh --check` verifies them in CI. `make install-design-tokens`
+They live in the repository rather than in an external configuration checkout,
+so `gen-design-tokens.sh --check` verifies them in CI. `make install-design-tokens`
 regenerates the outputs and links them into the corresponding `XDG_DATA_HOME`
 directories. It does not
 change the active Plasma color scheme, desktop theme, widget style, or window

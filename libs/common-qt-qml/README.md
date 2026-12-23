@@ -71,9 +71,10 @@ Control heights come from the theme font's line height plus the stylesheet's
 |---|---|
 | `Theme` (singleton) | `Palette`, `ColorRole`, `Spacing`, the `@token` scale, and live `theme.json` overrides |
 | `ColorUtils`, `ImageUtils`, `ModelUtils` | colour parsing/contrast, image crop and fit geometry, and query/selection helpers for QML row arrays |
-The header-by-header mapping, including the C++-only headers and why, is in the
-app-root `docs/common-qt-qml-parity-matrix.md`. From the app root, regenerate it
-with `make -C libs/common-qt-qml generate-parity-matrix` and verify it with
+The header-by-header mapping, including the C++-only headers and why, is in
+`docs/common-qt-qml-parity-matrix.md` at the repository root. From the
+repository root, regenerate it with
+`make -C libs/common-qt-qml generate-parity-matrix` and verify it with
 `make -C libs/common-qt-qml check-parity-matrix`.
 
 | `DateUtils`, `PathUtils`, `TagNames`, `TextUtils`, `TreeUtils` | date formatting, path expansion, tag normalization, text algorithms, ASCII trees and ignore-pattern helpers |
@@ -225,7 +226,8 @@ the plugin must be installed or added to the QML import path in either host.
 Build it with
 `make -C libs/common-qt-qml build-native` and install it for Plasma with
 `make -C libs/common-qt-qml install-native`. Building the plugin requires
-the KF6 Syntax Highlighting CMake development package; hosts using `CodeEditor`
+Qt 6 Quick/Qml development files, `pkg-config`, LuaJIT, TagLib, and the
+KF6 Syntax Highlighting CMake development package; hosts using `CodeEditor`
 also need its runtime shared library. Hosts constructing `FilePreviewPane` need
 the Qt Quick PDF QML module. Its default native reader is built with
 `Watchers.Native`; text reads are capped at 1 MiB and video frames are decoded
@@ -268,7 +270,7 @@ rewrite all baselines with `make -C libs/common-qt-qml snapshot-update`.
 Second, `tests/item_snapshot_test.py` renders each control in `CommonUi` on its
 own canvas, at the size the C++ style renders it in
 `tests/snapshots/style-debugger/items/items.txt`, and compares them one by
-one (`make snapshot-items`). A whole fixture compares layouts as much as
+one (`make -C libs/common-qt-qml snapshot-items`). A whole fixture compares layouts as much as
 painters; this is what holds a single button, field, tab shape, spin box, scroll
 bar, tag badge, toast, search/filter header, inset panel and footer strip to
 their measured budgets - 50 items.

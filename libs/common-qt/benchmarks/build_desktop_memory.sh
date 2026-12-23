@@ -25,17 +25,20 @@ for kind in static shared; do
   done
 
   cmake_tree="${build_root}/native/cmake"
-  stage="${run_root}/${kind}"
-  mkdir -p "${stage}"
-  cp --parents \
-    "${cmake_tree}/musicplayer/musicplayer" \
-    "${cmake_tree}/everything-search-gui/everything-search" \
-    "${cmake_tree}/cliphist-gui/cliphist-gui" \
-    "${cmake_tree}/mymedia/mymedia" \
-    "${stage}"
-  if [[ "${shared_flag}" == ON ]]; then
-    cp -a --parents "${cmake_tree}"/libs/common-qt/libcommon-qt-*.so* "${stage}"
-  fi
+  mkdir -p "${run_root}/${kind}"
+  stage="$(cd "${run_root}/${kind}" && pwd)"
+  (
+    cd "${cmake_tree}"
+    cp --parents \
+      musicplayer/musicplayer \
+      everything-search-gui/everything-search \
+      cliphist-gui/cliphist-gui \
+      mymedia/mymedia \
+      "${stage}"
+    if [[ "${shared_flag}" == ON ]]; then
+      cp -a --parents libs/common-qt/libcommon-qt-*.so* "${stage}"
+    fi
+  )
 done
 
 printf 'Builds and benchmark output are under %s\n' "${run_root}"

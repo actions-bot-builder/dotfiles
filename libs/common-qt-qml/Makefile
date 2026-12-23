@@ -119,7 +119,7 @@ test-theme: build-native
 	done
 
 # The CommonQt-header-to-CommonUi matrix the API audit is checked against
-# (docs/common-qt-qml-parity-matrix.md under the app root).
+# (docs/common-qt-qml-parity-matrix.md under the repository root).
 generate-parity-matrix:
 	$(PYTHON) "$(MODULE_DIR)/scripts/gen_parity_matrix.py"
 

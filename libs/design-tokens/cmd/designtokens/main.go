@@ -220,8 +220,8 @@ func run(cfg Config) error {
 		outputs = append(outputs, OutputTarget{Path: cfg.ZedOut, Content: zedTheme})
 	}
 	if cfg.KdeOutDir != "" {
-		// These land inside the repository rather than external configuration checkout, so they are
-		// always generated and always checked.
+		// These land inside the repository rather than in an external configuration checkout, so
+		// they are always generated and always checked.
 		kdeTargets, err := RenderKdeTargets(resolved, cfg.KdeOutDir)
 		if err != nil {
 			return err

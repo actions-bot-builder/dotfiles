@@ -483,8 +483,8 @@ uses the compatible `GOAMD64=v3` level for those targets because Go does not
 expose per-microarchitecture tuning. Run a binary only on a CPU that supports
 its target ISA.
 
-App and shared-component release versions use `v0.0.N`. From the app root,
-prefer `make version-auto`: it runs the full codegen pipeline, detects every
+App and shared-component release versions use `v0.0.N`. From the repository
+root, prefer `make version-auto`: it runs the full codegen pipeline, detects every
 component reported by `make what-to-release`, bumps each one (and its
 transitive dependents), refreshes manifest- and tree-derived outputs, and
 verifies the snapshot inventory. To target a specific component, run
