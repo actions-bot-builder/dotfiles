@@ -5,8 +5,8 @@
 #
 # Usage: scripts/python_bindings_test.sh [build dir]
 #
-# The build directory defaults to build-python in this checkout. The monorepo
-# passes its RAM tree instead, which is the only difference between the two
+# The build directory defaults to build-python in this checkout. This
+# repository's build passes its RAM tree instead, which is the only difference between the two
 # callers -- keeping the commands here (rather than in each caller) is what stops
 # CI and `make test-python-bindings` from drifting apart.
 set -euo pipefail

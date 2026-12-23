@@ -199,10 +199,11 @@ define reconcile_user_unit
 	echo "  systemd $$unit:$${changed:- unchanged}"
 endef
 
-# install-native installs every launcher and then refreshes the database once
-# (SUPERBUILD_PREBUILT=1, see make/superbuild.mk): eleven update-desktop-database
-# runs over the same directory added nothing. A standalone `make -C <app>
-# install` is not part of that batch, so it still refreshes its own entries.
+# A batch install with SUPERBUILD_PREBUILT=1 (see make/superbuild.mk) installs
+# every launcher and then refreshes the database once: repeated
+# update-desktop-database runs over the same directory added nothing. A
+# standalone `make -C <app> install` is not part of that batch, so it still
+# refreshes its own entries.
 #
 #   $(call refresh_desktop_database[,<applications dir>])
 define refresh_desktop_database

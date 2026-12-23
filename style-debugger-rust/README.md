@@ -10,14 +10,14 @@ module) renders the suite's look. The port is in progress, tab by tab:
 
 | Tab | File | C++ source |
 |---|---|---|
-| Standard Widgets | `src/qml/StandardWidgetsGallery.qml` | `tabs/standard_widgets_tab.cpp` |
-| Views && Delegates | `src/qml/ViewsDelegatesGallery.qml` | `tabs/views_delegates_tab.cpp` |
-| Components | `src/qml/CommonComponentsGallery.qml` | `tabs/common_components_tab.cpp` |
-| Component Matrix | `src/qml/ComponentMatrixGallery.qml` | `tabs/component_matrix_tab.cpp`, `components/component_catalog.cpp` |
-| Dialogs && Toasts | `src/qml/DialogsToastsGallery.qml` | `tabs/dialogs_toasts_tab.cpp` |
-| Score Badges && Meters | `src/qml/RatingsMetersGallery.qml` | `tabs/ratings_meters_tab.cpp` |
-| Theme && Contrast | `src/qml/ThemeContrastGallery.qml` | `tabs/theme_matrix_tab.cpp` |
-| Editor && Syntax | `src/qml/EditorSyntaxGallery.qml` | `tabs/editor_syntax_tab.cpp` |
+| Standard Widgets | `src/qml/StandardWidgetsGallery.qml` | `../style-debugger/src/tabs/standard_widgets_tab.cpp` |
+| Views && Delegates | `src/qml/ViewsDelegatesGallery.qml` | `../style-debugger/src/tabs/views_delegates_tab.cpp` |
+| Components | `src/qml/CommonComponentsGallery.qml` | `../style-debugger/src/tabs/common_components_tab.cpp` |
+| Component Matrix | `src/qml/ComponentMatrixGallery.qml` | `../style-debugger/src/tabs/component_matrix_tab.cpp`, `../style-debugger/src/components/component_catalog.cpp` |
+| Dialogs && Toasts | `src/qml/DialogsToastsGallery.qml` | `../style-debugger/src/tabs/dialogs_toasts_tab.cpp` |
+| Score Badges && Meters | `src/qml/RatingsMetersGallery.qml` | `../style-debugger/src/tabs/ratings_meters_tab.cpp` |
+| Theme && Contrast | `src/qml/ThemeContrastGallery.qml` | `../style-debugger/src/tabs/theme_matrix_tab.cpp` |
+| Editor && Syntax | `src/qml/EditorSyntaxGallery.qml` | `../style-debugger/src/tabs/editor_syntax_tab.cpp` |
 
 `src/qml/Main.qml` is the shell: the shared `TabBar`/`TabButton` (pane tabs) and
 a `StackLayout` inside the pane. All eight C++ gallery tabs are now represented.
@@ -102,9 +102,8 @@ cargo run
 ```
 
 `make` uses the repository's RAM build directory (`make run`), and `make
-install` (also `make install-style-debugger-rust` from the repository root, and
-part of `make install-native`) copies the binary to
-`~/.local/bin/style-debugger-rust`.
+install` from this directory (or `make -C style-debugger-rust install` from the
+repository root) copies the binary to `~/.local/bin/style-debugger-rust`.
 
 The app loads `src/qml/Main.qml` from the source tree and adds
 `../libs/common-qt-qml` as a QML import path. `make run` builds the shared

@@ -20,8 +20,8 @@ option(DOTFILES_BASIC_CHECKS "Compile with -Wall only" OFF)
 option(DOTFILES_ENABLE_UNSAFE_BUFFER_WARNINGS
     "Enable Clang's experimental -Wunsafe-buffer-usage diagnostics" OFF)
 
-# Debug information for the RelWithDebInfo trees (make test-cpp-asan/tsan, the
-# fuzzers). What those trees need from -g is a file name and a line number in a
+# Debug information for the RelWithDebInfo diagnostic trees (sanitizer builds
+# and the fuzzers). What those trees need from -g is a file name and a line
 # sanitizer report, not the variable and type tables that make up nine tenths of
 # a DWARF section. Measured on mymedia's heaviest translation unit: 0.7 MB of
 # object code, 7.1 MB with -g, 1.7 MB with line tables only -- and the trimmed

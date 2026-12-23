@@ -142,6 +142,8 @@ sudo pacman -S --needed extra-cmake-modules kio qt6-base cmake
 
 ## Build & Install
 
+From this directory:
+
 ```bash
 make build
 make test
@@ -173,6 +175,8 @@ Green means tracked. An amber pause badge means syncing is paused for that remot
 Places listed in `~/.config/mymedia/marked_folders.json` also get the purple MPV play badge. It appears on the left when placed alongside an rclone badge. A missing file is treated as an empty list.
 
 ## Uninstall
+
+From this directory:
 
 ```bash
 make uninstall

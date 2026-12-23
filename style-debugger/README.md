@@ -10,8 +10,8 @@ third-party assets and notices.
 
 ## Build against an installed CommonQt
 
-A checkout without the monorepo's `../cmake` helpers defaults to the installed
-CMake package, so no extra flag is needed:
+A standalone checkout of this app directory has no `../cmake` helpers and
+defaults to the installed CMake package, so no extra flag is needed:
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=ON
@@ -20,16 +20,16 @@ ctest --test-dir build --output-on-failure
 ```
 
 Point `CMAKE_PREFIX_PATH` at the CommonQt install prefix when it is not
-system-wide. Inside the monorepo the in-tree library is used instead
+system-wide. Inside this repository the in-tree library is used instead
 (`-DSTYLE_DEBUGGER_USE_INSTALLED_COMMONQT=OFF`, the default there); `make` in
-this directory is the monorepo driver and is not required for a standalone
-build.
+this directory drives the shared repository build and is not required for a
+standalone build.
 
 ## Snapshot baselines
 
 `style-debugger-gallery-snapshot-test` compares each tab against the PNGs shared
 with the PySide6 gallery. The default is `./snapshots/` when the checkout has
-it, otherwise `../tests/snapshots/style-debugger` (the monorepo layout). When
+it, otherwise `../tests/snapshots/style-debugger` (the repository layout). When
 the baselines live elsewhere, configure:
 
 ```sh

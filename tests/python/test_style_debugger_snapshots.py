@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 if not os.environ.get("DOTFILES_TEST_STYLE_DEBUGGER_PY"):
-    pytest.skip("run make test-python-bindings to build the gallery", allow_module_level=True)
+    pytest.skip("run make -C style-debugger-py test-snapshots to build the gallery", allow_module_level=True)
 
 from PySide6.QtCore import QLocale, QSize, QStandardPaths, Qt
 from PySide6.QtGui import QFont, QFontDatabase, QIcon, QImage

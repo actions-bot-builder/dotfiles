@@ -36,14 +36,17 @@ Spicetify installation and the user's own Spotify configuration:
 make -C watchers install-spotify
 ```
 
-The system Spotify install path may require a local permission helper. Follow
-the setup instructions for the user's distribution and Spotify installation;
-the build itself does not need Spotify credentials.
+The system Spotify install path may require your user to have write access
+to `/opt/spotify`. If `make -C watchers spotify-doctor` reports that it is not
+writable, grant access once and retry; the build itself does not need Spotify
+credentials:
 
-The Spotify rule grants access only to that fixed helper. It changes only
-`/opt/spotify`, skips symlinks, and refuses trees with hard-linked files.
-After setup, `make install-spotify` uses it without a password prompt; never
-run the Make target with `sudo`.
+```sh
+sudo chmod a+wr /opt/spotify
+sudo chmod a+wr /opt/spotify/Apps -R
+```
+
+Never run the Make target itself with `sudo`.
 
 SpotX-Bash and Spicetify both modify Spotify's installed files, and SpotX's
 [FAQ marks using them together unsupported](https://github.com/SpotX-Official/SpotX-Bash/wiki/SpotX%E2%80%90Bash-FAQ).
@@ -68,7 +71,7 @@ Apply leaves the running client alone. Restart Spotify to load the updated
 extension.
 
 The dotfiles launcher checks for a replaced client before launching. When it
-finds a new build or a fresh Spotify archive, it runs `make install-spotify`
+finds a new build or a fresh Spotify archive, it runs `make -C watchers install-spotify`
 while Spotify is stopped. The normal AUR upgrade path stays in place. If setup
 fails, the launcher prints the failing step and the retry command.
 
@@ -76,8 +79,9 @@ fails, the launcher prints the failing step and the retry command.
 `/opt/spotify`, the installed build and its backup, both enabled entries, the
 symlinks, the SpotX marker, bundle freshness and the local Watchers API.
 
-`make link-spotify` only creates the symlinks. `make spotify-setup` remains an
-alias for `make install-spotify`. The target preserves obsolete SpotX backup
+`make -C watchers link-spotify` only creates the symlinks.
+`make -C watchers spotify-setup` remains an alias for
+`make -C watchers install-spotify`. The target preserves obsolete SpotX backup
 files under `/opt/spotify/.spotx-orphaned.*` when the live Spotify binary is
 confirmed stock. If SpotX is already active and only its version-matched stock
 executable backup remains, it preserves that incomplete backup and skips a

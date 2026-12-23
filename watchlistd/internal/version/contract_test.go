@@ -343,3 +343,44 @@ func TestVerifyContractFailsOpenWhenTheDirectionProbeCannotAnswer(t *testing.T) 
 		})
 	}
 }
+
+func TestContractMismatchMessagesRecommendTheComponentInstallTarget(t *testing.T) {
+	t.Run("checkout", func(t *testing.T) {
+		checkout := t.TempDir()
+		marker := filepath.Join(checkout, ContractRevisionPath)
+		require.NoError(t, os.MkdirAll(filepath.Dir(marker), 0o755))
+		require.NoError(t, os.WriteFile(marker, []byte("sha256:checkout\n"), 0o644))
+		err := verifyContract(context.Background(), nil, "", checkout, t.TempDir(),
+			compileRevision, "abc-dirty", "main")
+		require.ErrorContains(t, err, "make -C watchlistd install")
+		require.NotContains(t, err.Error(), "make install-watchlistd")
+	})
+
+	for _, tc := range []struct {
+		name   string
+		commit string
+		cfg    contractOriginConfig
+	}{
+		{
+			name:   "origin without build commit",
+			commit: "unknown",
+			cfg:    contractOriginConfig{contractBody: "sha256:origin\n", failCompare: true},
+		},
+		{
+			name:   "origin ahead",
+			commit: "abc",
+			cfg:    contractOriginConfig{contractBody: "sha256:origin\n", compareStatus: "ahead"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newContractOriginServer(t, tc.cfg)
+			dir := writeCheckoutRevision(t)
+			err := verifyContract(context.Background(), server.Client(), server.URL, dir, dir,
+				compileRevision, tc.commit, "main")
+			require.Error(t, err)
+			require.ErrorContains(t, err, "release "+testReleaseTag)
+			require.ErrorContains(t, err, "make -C watchlistd install")
+			require.NotContains(t, err.Error(), "make install-watchlistd")
+		})
+	}
+}

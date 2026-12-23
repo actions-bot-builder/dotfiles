@@ -577,7 +577,7 @@ def render(include_dir: Path, output: Path, shard_dir: Path) -> dict[Path, str]:
 
 def main() -> int:
     # This script lives in <package>/scripts, so its parent is the package root
-    # both in the monorepo and in an extracted common-qt checkout.
+    # both in this repository and in an extracted common-qt checkout.
     repo_root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(
         description="Extract a concise C++/Qt API Markdown digest for LLM context."

@@ -3,7 +3,7 @@ set -eu
 apps_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [ "${GUARD_CPP_ANY:-false}" = "true" ] && [ "${CPP_ANY:-false}" != "true" ]; then
-  make test-cpp-tsan
+  make -C "$apps_root" test DOTFILES_TSAN=1
   exit 0
 fi
 

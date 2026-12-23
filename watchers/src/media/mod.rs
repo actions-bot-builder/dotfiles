@@ -1238,7 +1238,7 @@ Steps:
         return 1;
     }
     println!(
-        "This registers the browser Native Messaging host only. Install watchers.service with `make install-watchers` from the dotfiles checkout."
+        "This registers the browser Native Messaging host only. Install watchers.service with `make -C watchers install` from the repository root."
     );
     0
 }

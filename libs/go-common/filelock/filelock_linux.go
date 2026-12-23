@@ -10,8 +10,8 @@ import (
 
 // DotfilesSyncLockName is the advisory lock file for the dotfiles-sync
 // worktree, kept inside .git/ so it can never be committed or synced. Every
-// writer of that checkout locks the same name: mytoolbox's git watcher, the
-// rclone plugin's link sweep, and setup-symlinks.sh (with flock(1)).
+// writer of that checkout locks the same name: mytoolbox's git watcher and the
+// rclone plugin's link sweep.
 const DotfilesSyncLockName = "dotfiles-sync.lock"
 
 // Lock flocks each dir's lock file (".watchlist.lock" inside it), in order. The

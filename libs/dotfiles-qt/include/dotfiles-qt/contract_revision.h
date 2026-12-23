@@ -38,9 +38,10 @@ enum class CommitOrder {
 /// private, so an empty token means the revision cannot be read.
 QString gitHubToken();
 
-/// Blocking and bounded: callers run it before the first window exists.
-/// Failure is `available == false`, never an empty revision. Pass `token`
-/// when the caller already resolved one for a second GitHub request.
+/// Blocking and bounded: call it off the UI thread (mymedia runs it after
+/// creating the window with shared-file writes deferred). Failure is
+/// `available == false`, never an empty revision. Pass `token` when the caller
+/// already resolved one for a second GitHub request.
 PublishedContractRevision
 fetchPublishedContractRevision(const QUrl &apiRoot, const QString &repo,
                                const QString &filePath,

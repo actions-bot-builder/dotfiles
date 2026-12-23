@@ -159,7 +159,7 @@ func checkoutContractRevisionMismatch(repoPath, compiled string) string {
 
 	if checkout, ok := readCheckoutContractRevision(repoPath); ok && checkout != compiled {
 		return fmt.Sprintf(
-			"The dotfiles checkout publishes contract %s but this daemon was built for %s. Rebuild with `make install-watchlistd`.",
+			"This checkout publishes contract %s but this daemon was built for %s. Rebuild with `make -C watchlistd install`.",
 			truncate(checkout, shortRevisionLength), truncate(compiled, shortRevisionLength))
 	}
 	return ""
@@ -185,7 +185,7 @@ func originContractRevisionMismatch(ctx context.Context, client *http.Client, ap
 		// A stamp from before the commit was recorded: nothing to ask about, so
 		// keep the conservative revision comparison.
 		return fmt.Sprintf(
-			"release %s publishes contract %s but this daemon was built for %s. Update it with the CommonUI Apps Installer or pull the latest dotfiles commit and rebuild with `make install-watchlistd`.",
+			"release %s publishes contract %s but this daemon was built for %s. Update it with the CommonUI Apps Installer or pull the latest commit and rebuild with `make -C watchlistd install`.",
 			ref, truncate(published, shortRevisionLength), truncate(compiled, shortRevisionLength))
 	}
 
@@ -196,7 +196,7 @@ func originContractRevisionMismatch(ctx context.Context, client *http.Client, ap
 	switch compareBuildWithOrigin(ctx, client, apiURL, repoPath, commit, ref) {
 	case commitOrderOriginAhead, commitOrderDiverged:
 		return fmt.Sprintf(
-			"release %s publishes contract %s but this daemon was built for %s. Update it with the CommonUI Apps Installer or pull the latest dotfiles commit and rebuild with `make install-watchlistd`.",
+			"release %s publishes contract %s but this daemon was built for %s. Update it with the CommonUI Apps Installer or pull the latest commit and rebuild with `make -C watchlistd install`.",
 			ref, truncate(published, shortRevisionLength), truncate(compiled, shortRevisionLength))
 	default:
 		slog.Info("VersionCheck: release contract differs but the release is not ahead of this build; continuing",

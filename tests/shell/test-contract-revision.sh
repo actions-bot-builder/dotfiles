@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests scripts/contract-revision.sh, the digest mytoolbox and mymedia both
+# Tests scripts/contract-revision.sh, the digest watchlistd and mymedia both
 # stamp. It must move with the shared data files and stay put for docs and for
 # git status -- an untracked file that is committed later, an amend, or a
 # force-push must not leave a freshly built pair disagreeing.

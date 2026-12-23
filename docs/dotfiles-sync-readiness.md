@@ -20,8 +20,8 @@ itself.
   - `dotfiles-sync-rebase.log` records rebase/push recovery output.
   None of these files are stored in the shared repository.
 - Repository mutations use the existing canonical writer lock
-  `<repo>/.git/dotfiles-sync.lock`, the same lock used by MyToolbox,
-  `setup-symlinks.sh`, and the rclone plugin. The gate also holds the watchlist
+  `<repo>/.git/dotfiles-sync.lock`, the same lock used by MyToolbox and the
+  rclone plugin. The gate also holds the watchlist
   storage locks (`.config/mymedia/.watchlist.lock` and the events journal lock
   when present) while staging, committing, and rebasing.
 - Concurrent launches coalesce: the first launcher performs the sync while

@@ -5,8 +5,8 @@
 # against an export set that misses a target.
 #
 # It is a script rather than a Makefile recipe so the release gate, CI and a
-# workstation all run the same commands; the monorepo's `make package-smoke`
-# delegates here. No repository helpers, no build directory in the source tree:
+# workstation all run the same commands; the `libs/common-qt` Makefile's
+# `package-smoke` target delegates here. No repository helpers, no build directory in the source tree:
 # everything happens under a temporary directory that is removed on exit.
 set -euo pipefail
 

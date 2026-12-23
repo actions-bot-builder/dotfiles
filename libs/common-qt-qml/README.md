@@ -6,6 +6,7 @@ The Qt Quick face of the shared style. The CommonUi QML module and the CommonQt
 read the same palette, control states, metrics, and live `theme.json`
 overrides. Change the source tokens and contracts, then run
 `make generate-tokens`; do not maintain a second color map in `Theme.qml`.
+Run `make` commands in this README from the repository root.
 
 The native QML project remains configurable on its own. CommonUI SDK packaging
 enables it from the CommonQt project so its helpers reuse the same CMake targets
@@ -202,13 +203,10 @@ and call `stop()` when the drag ends.
 
 The Plasma widgets consume this module directly. The small widgets import
 `"../../../common-ui"` through the central `plasmoids/common-ui` link and use
-`UI.Theme` and the shared
-controls. `plasmoids/eventcalendar` keeps a `theme/` directory for
-its own `UI.*` namespace, but that directory is now a view over this module:
-`theme/Theme.qml` binds every colour and metric to `CommonUi.Theme`, and
-`theme/Button.qml`, `TextField.qml`, `TextArea.qml`, `CheckBox.qml`,
-`ComboBox.qml`, `ScrollBar.qml` and `ToolTip.qml` are thin subclasses of the
-shared controls. A widget that adds another copy of a painter has drifted.
+`UI.Theme` and the shared controls. The maintained Event Calendar fork in
+`plasmoids/org.kde.plasma.eventcalendarfork` imports `CommonUi 1.0 as UI`
+directly, with no package-local `theme/` namespace. A widget that adds another
+copy of a painter has drifted.
 
 `CodeEditor` uses `Watchers.Native.NativeHighlighter` on the `QTextDocument`
 exposed by Qt Quick's `TextEdit.textDocument`. The native adapter shares the
@@ -314,7 +312,7 @@ placeholder rendering, the `ScoreBadge` bands, `GroupBox` checked-behaviour and
 self-sizing, `Table` column sizing/sorting and cell editing, the pane tab's
 fills, the editor underline's painted-arc contract, `FooterPanel`'s two groups,
 the toast stack's post/dismiss bookkeeping, control heights, `Dial` value
-mapping, the Atkinson default font and the font list. `make test-common-qt` runs
+mapping, the Atkinson default font and the font list. `make test-commonui-parity` runs
 it with the C++ library suite.
 
 ## Consumers
@@ -440,7 +438,8 @@ port rather than treating them as permanent.
 ## Remaining API parity work
 
 The visual widget ports and several native-backed contracts are available, but
-`API.md` also exports typed models, generic caches, and host-specific helpers.
+the CommonQt [`API.md`](../common-qt/API.md) also exports typed models, generic
+caches, and host-specific helpers.
 The following contracts remain outside this QML/native module or have a
 deliberately narrower QML surface:
 
@@ -509,9 +508,9 @@ deliberately narrower QML surface:
   its launcher callback or use the native launch method.
 
 This list is the current parity boundary; do not describe the migration as a
-complete port of every `API.md` header until the generic typed-cache, typed
-model, image-cache options, and remaining host-specific contracts have a
-matching and tested surface.
+complete port of every header in the CommonQt [`API.md`](../common-qt/API.md)
+until the generic typed-cache, typed model, image-cache options, and remaining
+host-specific contracts have a matching and tested surface.
 
 `AudioEffects.renderAudioAsync(effects, inputFile, outputFile, timeoutMs)` is
 the QML-safe counterpart to blocking `CommonUi::renderAudioFile()`. It returns

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
 # Digest of the data contract shared by watchlistd and mymedia: openapi.yaml plus
-# every non-Markdown file under watchlistd/contracts/. Both build systems
-# stamp it; contractgate.cpp and watchlistd refuse to run on a mismatch.
+# every non-Markdown file under watchlistd/contracts/. Both build systems stamp
+# it. watchlistd refuses to start on a mismatch and rejects mismatched writes
+# with HTTP 426; mymedia blocks startup or shared-file writes when its local or
+# published-release check finds a mismatch.
 #
 # The digest covers content as a commit records it, not the commit itself: files
 # are staged into a throwaway index, so untracked-but-committed files count,

@@ -5,7 +5,7 @@ This is the Python counterpart of style-debugger. PySide6 builds the
 application UI, the commonui QStyle plugin paints it, and Shiboken exposes the
 shared native widgets and theme logic.
 
-    make install-commonui-style install-style-debugger-py
+    make -C style-debugger-py install
     style-debugger-py
 """
 

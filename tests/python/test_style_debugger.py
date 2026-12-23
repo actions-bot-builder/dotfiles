@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 if not os.environ.get("DOTFILES_TEST_STYLE_DEBUGGER_PY"):
-    pytest.skip("run make test-python-bindings to build the gallery", allow_module_level=True)
+    pytest.skip("run make -C style-debugger-py test-app-integration to build the gallery", allow_module_level=True)
 
 from PySide6.QtCore import QDate, QTime, QTimer, Qt
 from PySide6.QtGui import QColor
