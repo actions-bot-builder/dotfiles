@@ -71,8 +71,10 @@ func newWatchlistRouterWithLAN(daemonCtx context.Context, cfg *config.Settings, 
 	adapter := &watchlistHTTPHandler{ServerInterface: strict, daemonCtx: daemonCtx}
 	mux := http.NewServeMux()
 	generated := watchlistapi.HandlerWithOptions(adapter, watchlistapi.StdHTTPServerOptions{
-		BaseRouter:  mux,
-		Middlewares: []watchlistapi.MiddlewareFunc{newRequestValidator(document, routes), localIntentMiddleware},
+		BaseRouter: mux,
+		// The generated router wraps handlers in order, so the last entry runs
+		// first and refuses incompatible writes before body validation.
+		Middlewares: []watchlistapi.MiddlewareFunc{newRequestValidator(document, routes), localIntentMiddleware, contractRevisionMiddleware},
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeGeneratedRequestError(w, r, apiErrorInvalidRequest, err)
 		},

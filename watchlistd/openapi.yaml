@@ -48,6 +48,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   /api/health:
@@ -94,6 +95,7 @@ paths:
       responses:
         '201': { description: Item created or updated }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/media/untracked:
@@ -139,6 +141,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
     delete:
       operationId: DeleteItem
@@ -146,6 +149,7 @@ paths:
         '204': { description: Item soft-deleted }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/items/{id}/restore:
@@ -161,6 +165,7 @@ paths:
               schema: { $ref: '#/components/schemas/MediaItem' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/items/{id}/progress:
@@ -177,6 +182,7 @@ paths:
         '200': { description: Progress updated }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
     delete:
       operationId: ClearProgress
@@ -184,6 +190,7 @@ paths:
         '200': { description: Progress cleared }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/items/{id}/backlog:
@@ -200,6 +207,7 @@ paths:
         '200': { description: Backlog updated }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/items/{id}/fully-ignore:
@@ -210,6 +218,7 @@ paths:
       responses:
         '200': { description: Item purged from lists and marked ignored }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/items/{id}/refresh:
@@ -225,6 +234,7 @@ paths:
               schema: { $ref: '#/components/schemas/MediaItem' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
         '502': { $ref: '#/components/responses/BadGateway' }
 
@@ -247,6 +257,7 @@ paths:
         '200': { description: Notes updated }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/items/{id}/tags:
     parameters:
@@ -269,6 +280,7 @@ paths:
         '200': { description: Tags updated }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/titles/{id}/related:
     parameters:
@@ -327,6 +339,7 @@ paths:
       responses:
         '200': { description: Title hidden }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
     delete:
       operationId: UnhideRelatedItem
@@ -334,6 +347,7 @@ paths:
       responses:
         '204': { description: Title shown again }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/shows/batch-update:
@@ -351,6 +365,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/UpdatedCount' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
 
   /api/shows/batch-update/preview:
     get:
@@ -571,12 +586,14 @@ paths:
       responses:
         '200': { description: Override saved }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
     delete:
       operationId: ClearSeriesGraphOverride
       responses:
         '200': { description: Override cleared }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/reading/search:
@@ -700,6 +717,7 @@ paths:
               schema: { $ref: '#/components/schemas/WatchOrderRecord' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/anime/watch-order/{id}/entries/{entry_id}/watched:
@@ -727,6 +745,7 @@ paths:
               schema: { $ref: '#/components/schemas/WatchOrderRecord' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/anime/watch-order/check:
@@ -743,6 +762,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UpdatedCount' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
 
   /api/lan/peers:
     get:
@@ -781,6 +801,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/LANStatus' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
 
   /api/ignored:
     get:
@@ -801,12 +822,14 @@ paths:
       responses:
         '200': { description: ID ignored }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
     delete:
       operationId: RemoveIgnored
       responses:
         '204': { description: ID removed from ignored list }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/hidden:
@@ -829,12 +852,14 @@ paths:
       responses:
         '200': { description: ID hidden }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
     delete:
       operationId: RemoveHidden
       responses:
         '204': { description: ID removed from hidden list }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/playlists:
@@ -862,6 +887,7 @@ paths:
               schema: { $ref: '#/components/schemas/Playlist' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/playlists/{name}:
     parameters:
@@ -872,6 +898,7 @@ paths:
         '204': { description: Playlist and its file removed }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/playlists/{name}/items:
     parameters:
@@ -891,6 +918,7 @@ paths:
               schema: { $ref: '#/components/schemas/Playlist' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/custom-order:
@@ -913,6 +941,7 @@ paths:
       responses:
         '200': { description: Display order saved }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /api/events:
@@ -962,6 +991,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PlaybackResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/calendar/sync:
     post:
@@ -977,6 +1007,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StatusInfo' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/torrents:
     get:
@@ -1016,6 +1047,7 @@ paths:
               schema: { $ref: '#/components/schemas/TorrentStatus' }
         '400': { $ref: '#/components/responses/TorrentBadRequest' }
         '415': { $ref: '#/components/responses/TorrentUnsupportedMediaType' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503':
           description: Torrent streaming is unavailable on this handler
           content:
@@ -1082,6 +1114,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503':
           description: Torrent streaming is unavailable on this handler
           content:
@@ -1133,6 +1166,15 @@ components:
           schema: { $ref: '#/components/schemas/ApiError' }
     Conflict:
       description: The action cannot start yet
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    UpgradeRequired:
+      description: Client was built for a different watchlist data contract
+      headers:
+        X-Contract-Revision:
+          description: Contract revision served by this daemon
+          schema: { type: string }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }

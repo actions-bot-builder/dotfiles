@@ -16,6 +16,7 @@
 #include "watchlist/watchhistory.h"
 #include "watchlist/watchlistapicall.h"
 #include "watchlist/watchlistclient.h"
+#include "watchlist/watchlistclientinternal.h"
 #include "watchlist/watchlistdaemonstatus.h"
 #include "watchlist/watchlistdelegate.h"
 #include "watchlist/watchlistgateway.h"
@@ -109,6 +110,10 @@ class WatchlistCoreTest : public QObject, public TestEnvironment {
 private slots:
   void initTestCase() { init(); }
   void gatewayEmitsStructuredHttpErrors();
+  void gatewayWriteGateDropsDeferredWritesWhenBlocked();
+  void gatewayWriteGateFlushesDeferredWritesWhenAllowed();
+  void gatewaySendsContractRevisionHeader();
+  void contractRevisionExcludesRefusals();
   void watchlistRevisionStreamParsesRevisionAndReconnects();
   void watchlistRevisionStreamChangesEndpointWhileRunning();
   void watchlistRevisionStreamStopsWhileConnecting();
@@ -232,6 +237,113 @@ void WatchlistCoreTest::gatewayEmitsStructuredHttpErrors() {
   const ApiErrorInfo largeError =
       qvariant_cast<ApiErrorInfo>(errors.takeLast().at(0));
   QCOMPARE(largeError.rawResponse.size(), 16 * 1024);
+}
+
+void WatchlistCoreTest::gatewayWriteGateDropsDeferredWritesWhenBlocked() {
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  server.responseHandler = [](const MockHttpServer::Request &) {
+    return httpResponse(200, "OK", "{}", "Content-Type: application/json\r\n");
+  };
+
+  WatchlistGateway gateway(QUrl(server.apiUrl()));
+  gateway.setWriteGate(WatchlistGateway::WriteGate::Deferred);
+  QObject context;
+  int completed = 0;
+  bool succeeded = false;
+  bool localWriteBlocked = false;
+  WatchlistApiCall::call(
+      &context, gateway, WatchlistApi::addIgnored(QStringLiteral("tt9100001")),
+      [&succeeded](const ApiCallResult &) { succeeded = true; },
+      [&completed, &localWriteBlocked](const ApiCallResult &result) {
+        ++completed;
+        localWriteBlocked = result.localWriteBlocked;
+      });
+  QTest::qWait(150);
+  QCOMPARE(server.receivedRequests.size(), 0);
+  QCOMPARE(completed, 0);
+  QCOMPARE(gateway.pendingCalls(), 0);
+
+  gateway.setWriteGate(WatchlistGateway::WriteGate::Blocked, QStringLiteral("outdated"));
+  QCOMPARE(completed, 1);
+  QVERIFY(localWriteBlocked);
+  QVERIFY(!succeeded);
+  QCOMPARE(gateway.pendingCalls(), 0);
+  QCOMPARE(gateway.pendingWrites(), 0);
+  gateway.setWriteGate(WatchlistGateway::WriteGate::Allowed);
+  QTest::qWait(150);
+  QCOMPARE(server.receivedRequests.size(), 0);
+}
+
+void WatchlistCoreTest::gatewayWriteGateFlushesDeferredWritesWhenAllowed() {
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  server.responseHandler = [](const MockHttpServer::Request &) {
+    return httpResponse(200, "OK", "{}", "Content-Type: application/json\r\n");
+  };
+
+  WatchlistGateway gateway(QUrl(server.apiUrl()));
+  gateway.setWriteGate(WatchlistGateway::WriteGate::Deferred);
+  QObject context;
+  bool finished = false;
+  bool succeeded = false;
+  WatchlistApiCall::call(
+      &context, gateway, WatchlistApi::addIgnored(QStringLiteral("tt9100002")),
+      [&finished, &succeeded](const ApiCallResult &) {
+        finished = true;
+        succeeded = true;
+      },
+      [&finished](const ApiCallResult &) { finished = true; });
+  QTest::qWait(100);
+  QCOMPARE(server.receivedRequests.size(), 0);
+  QCOMPARE(gateway.pendingCalls(), 0);
+
+  gateway.setWriteGate(WatchlistGateway::WriteGate::Allowed);
+  QTRY_VERIFY_WITH_TIMEOUT(finished, 3000);
+  QVERIFY(succeeded);
+  QCOMPARE(server.receivedRequests.size(), 1);
+  QCOMPARE(server.receivedRequests.first().method, QStringLiteral("POST"));
+  QCOMPARE(gateway.pendingCalls(), 0);
+  QCOMPARE(gateway.pendingWrites(), 0);
+}
+
+void WatchlistCoreTest::gatewaySendsContractRevisionHeader() {
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  server.responseHandler = [](const MockHttpServer::Request &) {
+    return httpResponse(200, "OK", "{}", "Content-Type: application/json\r\n");
+  };
+
+  WatchlistGateway gateway(QUrl(server.apiUrl()));
+  gateway.setContractRevision(QStringLiteral("sha256:client-build"));
+  QObject context;
+  bool finished = false;
+  WatchlistApiCall::call(
+      &context, gateway, WatchlistApi::addIgnored(QStringLiteral("tt9100003")),
+      [&finished](const ApiCallResult &) { finished = true; },
+      [&finished](const ApiCallResult &) { finished = true; });
+  QTRY_VERIFY_WITH_TIMEOUT(finished, 3000);
+  QCOMPARE(server.receivedRequests.size(), 1);
+  QCOMPARE(server.receivedRequests.first().headers.value("x-contract-revision"),
+           QByteArray("sha256:client-build"));
+
+  gateway.setContractRevision(QStringLiteral("unknown"));
+  finished = false;
+  WatchlistApiCall::call(
+      &context, gateway, WatchlistApi::addIgnored(QStringLiteral("tt9100004")),
+      [&finished](const ApiCallResult &) { finished = true; },
+      [&finished](const ApiCallResult &) { finished = true; });
+  QTRY_VERIFY_WITH_TIMEOUT(finished, 3000);
+  QCOMPARE(server.receivedRequests.size(), 2);
+  QVERIFY(!server.receivedRequests.at(1).headers.contains("x-contract-revision"));
+}
+
+void WatchlistCoreTest::contractRevisionExcludesRefusals() {
+  QVERIFY(!WatchlistClientInternal::isRefusalStatus(426));
+  QVERIFY(!WatchlistClientInternal::isRefusalStatus(408));
+  QVERIFY(!WatchlistClientInternal::isRefusalStatus(429));
+  QVERIFY(WatchlistClientInternal::isRefusalStatus(400));
+  QVERIFY(WatchlistClientInternal::isRefusalStatus(422));
 }
 
 void WatchlistCoreTest::watchlistRevisionStreamParsesRevisionAndReconnects() {

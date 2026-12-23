@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/actions-bot-builder/dotfiles/watchlistd/internal/config"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
-	"github.com/actions-bot-builder/dotfiles/watchlistd/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

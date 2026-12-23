@@ -45,6 +45,15 @@ QString markerPath();
 /// Missing or unparsable markers do not block.
 Verdict check(const QString &publishedPath = QString());
 
+/// True when checkRemote() will query GitHub for a newer release.
+bool shouldCheckRemote(const Options &options);
+
+/// Fast local checks only: live daemon, then marker file.
+Verdict checkLocal(const Options &options);
+
+/// Remote GitHub release check; safe to run on a worker thread.
+Verdict checkRemote(const Options &options);
+
 /// Live daemon, then marker, then the latest published watchlistd release;
 /// unreadable sources are skipped.
 Verdict checkStartup(const Options &options);

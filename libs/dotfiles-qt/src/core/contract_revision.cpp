@@ -1,5 +1,6 @@
 #include "dotfiles-qt/contract_revision.h"
 
+#include <common-qt/json_store.h>
 #include <common-qt/rest_client.h>
 
 #include <QEventLoop>
@@ -140,13 +141,23 @@ bool isSafeReleaseTag(const QString &value) {
 struct GitHubResponse {
   int status = 0;
   QByteArray body;
+  QString etag;
   QNetworkReply::NetworkError error = QNetworkReply::NoError;
   QString errorString;
   bool timedOut = false;
 };
 
-/// Callers run before the first window exists, so the request is synchronous
-/// with its own event loop and a hard time budget.
+/// Drops pooled GitHub keep-alive sockets before the manager is destroyed so
+/// Qt's HTTP thread cannot spin on sockets GitHub already closed.
+struct ConnectionCacheGuard {
+  CommonUi::RestClient &client;
+  ~ConnectionCacheGuard() {
+    client.networkAccessManager().clearConnectionCache();
+  }
+};
+
+/// Runs synchronously with its own event loop and a hard time budget. Callers
+/// invoke it from the background contract check or tests, never the startup path.
 GitHubResponse getBlocking(CommonUi::RestClient &client, const QNetworkRequest &request,
                            int timeoutMs) {
   GitHubResponse response;
@@ -175,26 +186,74 @@ GitHubResponse getBlocking(CommonUi::RestClient &client, const QNetworkRequest &
 
   response.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   response.body = reply->readAll();
+  response.etag = QString::fromLatin1(reply->rawHeader("ETag")).trimmed();
   response.error = reply->error();
   response.errorString = reply->errorString();
   reply->deleteLater();
   return response;
 }
 
-GitHubResponse getGitHubPath(const QUrl &apiRoot, const QString &path,
-                             const QByteArray &accept,
-                             const QString &resolvedToken, int timeoutMs) {
-  CommonUi::RestClient client(apiRoot);
-  const int budget = qMax(1, timeoutMs);
-  client.setTimeout(budget);
-  client.setNetworkLogSource(QStringLiteral("ContractRevision"));
+/// Uses a cache file separate from UpdateNotice's github-http-cache.json so
+/// raw/json media types never collide and background contract checks never race
+/// UpdateNotice's cache writes.
+GitHubResponse getCachedGitHubPath(CommonUi::RestClient &client,
+                                   const QUrl &apiRoot, const QString &path,
+                                   const QUrlQuery &query,
+                                   const QByteArray &accept,
+                                   const QString &resolvedToken,
+                                   int timeoutMs) {
+  const QString cachePath = CommonUi::JsonStore::cachePath(
+      QStringLiteral("dotfiles-qt"),
+      QStringLiteral("contract-http-cache.json"));
+  const QUrl fullUrl =
+      query.isEmpty() ? client.urlForPath(path) : client.urlForPath(path, query);
+  const QString cacheKey = apiRoot.toString() + QLatin1Char('\n') +
+                           fullUrl.toString() + QLatin1Char('\n') +
+                           QString::fromLatin1(accept);
+  const QJsonObject cache = CommonUi::JsonStore::read(cachePath);
+  const QJsonObject cachedEntry = cache.value(cacheKey).toObject();
+  const QString etag = cachedEntry.value(QStringLiteral("etag")).toString();
+  const QByteArray cachedBody =
+      cachedEntry.value(QStringLiteral("body")).toString().toUtf8();
 
-  QNetworkRequest request(client.urlForPath(path));
-  request.setRawHeader("Accept", accept);
-  request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
-  request.setRawHeader("Authorization",
-                       QByteArrayLiteral("Bearer ") + resolvedToken.toUtf8());
-  return getBlocking(client, request, budget);
+  auto fetch = [&](bool conditional) {
+    QNetworkRequest request(fullUrl);
+    request.setRawHeader("Accept", accept);
+    request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
+    request.setRawHeader("Authorization",
+                         QByteArrayLiteral("Bearer ") + resolvedToken.toUtf8());
+    if (conditional && !etag.isEmpty()) {
+      request.setRawHeader("If-None-Match", etag.toUtf8());
+    }
+    return getBlocking(client, request, timeoutMs);
+  };
+
+  GitHubResponse response = fetch(!etag.isEmpty());
+  if (response.status == 304) {
+    if (!cachedBody.isEmpty()) {
+      response.status = 200;
+      response.body = cachedBody;
+      response.error = QNetworkReply::NoError;
+      return response;
+    }
+    response = fetch(false);
+  }
+  if (!response.timedOut && response.error == QNetworkReply::NoError &&
+      response.status >= 200 && response.status < 300) {
+    CommonUi::JsonStore::update(cachePath, [&](QJsonObject &root) {
+      if (response.etag.isEmpty()) {
+        // A newer successful response without a validator must not keep
+        // serving an older cached body on the next conditional request.
+        root.remove(cacheKey);
+        return;
+      }
+      root.insert(cacheKey,
+                  QJsonObject{{QStringLiteral("etag"), response.etag},
+                              {QStringLiteral("body"),
+                               QString::fromUtf8(response.body)}});
+    });
+  }
+  return response;
 }
 
 } // namespace
@@ -224,6 +283,7 @@ fetchPublishedContractRevision(const QUrl &apiRoot, const QString &repo,
   }
 
   CommonUi::RestClient client(apiRoot);
+  ConnectionCacheGuard cacheGuard{client};
   const int budget = qMax(1, timeoutMs);
   client.setTimeout(budget);
   client.setNetworkLogSource(QStringLiteral("ContractRevision"));
@@ -233,12 +293,9 @@ fetchPublishedContractRevision(const QUrl &apiRoot, const QString &repo,
   const QString path =
       QStringLiteral("repos/%1/contents/%2").arg(repo, filePath);
 
-  QNetworkRequest request(client.urlForPath(path, query));
-  request.setRawHeader("Accept", "application/vnd.github.raw");
-  request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
-  request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + resolvedToken.toUtf8());
-
-  const GitHubResponse response = getBlocking(client, request, budget);
+  const GitHubResponse response = getCachedGitHubPath(
+      client, apiRoot, path, query,
+      QByteArrayLiteral("application/vnd.github.raw"), resolvedToken, budget);
   if (response.timedOut) {
     result.notice = QStringLiteral("GitHub request timed out");
     return result;
@@ -288,12 +345,16 @@ PublishedReleaseRef resolvePublishedReleaseRef(const QUrl &apiRoot,
     return result;
   }
   const int budget = qMax(1, timeoutMs);
+  CommonUi::RestClient client(apiRoot);
+  ConnectionCacheGuard cacheGuard{client};
+  client.setTimeout(budget);
+  client.setNetworkLogSource(QStringLiteral("ContractRevision"));
 
   const QString manifestPath =
       QStringLiteral("repos/%1/contents/release-components.json").arg(repo);
-  const GitHubResponse manifestResponse = getGitHubPath(
-      apiRoot, manifestPath, QByteArrayLiteral("application/vnd.github.raw"),
-      resolvedToken, budget);
+  const GitHubResponse manifestResponse = getCachedGitHubPath(
+      client, apiRoot, manifestPath, QUrlQuery(),
+      QByteArrayLiteral("application/vnd.github.raw"), resolvedToken, budget);
   if (manifestResponse.timedOut) {
     result.notice = QStringLiteral("GitHub request timed out");
     return result;
@@ -354,9 +415,9 @@ PublishedReleaseRef resolvePublishedReleaseRef(const QUrl &apiRoot,
 
   const QString releasePath =
       QStringLiteral("repos/%1/releases/tags/%2").arg(repo, tag);
-  const GitHubResponse releaseResponse = getGitHubPath(
-      apiRoot, releasePath, QByteArrayLiteral("application/vnd.github+json"),
-      resolvedToken, budget);
+  const GitHubResponse releaseResponse = getCachedGitHubPath(
+      client, apiRoot, releasePath, QUrlQuery(),
+      QByteArrayLiteral("application/vnd.github+json"), resolvedToken, budget);
   if (releaseResponse.timedOut) {
     result.notice = QStringLiteral("GitHub request timed out");
     return result;
@@ -423,6 +484,7 @@ CommitOrder compareBuildWithOrigin(const QUrl &apiRoot, const QString &repo,
   }
 
   CommonUi::RestClient client(apiRoot);
+  ConnectionCacheGuard cacheGuard{client};
   const int budget = qMax(1, timeoutMs);
   client.setTimeout(budget);
   client.setNetworkLogSource(QStringLiteral("ContractRevision"));

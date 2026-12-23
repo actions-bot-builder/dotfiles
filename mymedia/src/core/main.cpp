@@ -112,9 +112,11 @@ int main(int argc, char *argv[]) {
     socketCommand = requestedTab;
   }
 
-  // Before the single-instance socket or any shared file is touched.
-  if (const ContractGate::Verdict gate =
-          ContractGate::checkStartup(ContractGate::defaultOptions());
+  const ContractGate::Options contractOptions = ContractGate::defaultOptions();
+  // Fast local checks before the single-instance socket or any shared file is touched.
+  // The GitHub release check runs in parallel after the window starts, with writes held
+  // until it settles so an outdated client cannot mutate server state.
+  if (const ContractGate::Verdict gate = ContractGate::checkLocal(contractOptions);
       gate.blocked) {
     CommonUi::showError(nullptr, QStringLiteral("MyMedia needs to be rebuilt"), gate.reason);
     return 1;
@@ -125,8 +127,10 @@ int main(int argc, char *argv[]) {
   options.iconName = QStringLiteral("television");
   options.applyBrandingFont = true;
   options.handoverPayload = socketCommand;
-  options.makeWindow = [requestedTab, addImdb, title, viewImdb] {
-    return new MainWindow(requestedTab, addImdb, title, nullptr, viewImdb);
+  options.makeWindow = [requestedTab, addImdb, title, viewImdb, contractOptions] {
+    auto *window = new MainWindow(requestedTab, addImdb, title, nullptr, viewImdb);
+    window->startRemoteContractCheck(contractOptions);
+    return window;
   };
   options.onActivate = [](QWidget *window, const QString &payload) {
     static_cast<MainWindow *>(window)->activateExisting(payload);

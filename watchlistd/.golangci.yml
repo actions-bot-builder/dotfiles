@@ -23,7 +23,7 @@ linters:
         linters:
           - nilerr
       # These audited absence paths return (nil, nil) to represent a missing
-      # optional result; see docs/refactor-checklist.md for the call-site review.
+      # optional result at their call sites.
       - path: '(^|/)(api_contract|client_anilist|client_anilist_airing|client_anilist_rating|manual_metadata|media_inventory|patch_recovery|patch_transaction|storage_items_events|storage_items_load|storage_items_mutate)\.go$'
         linters:
           - nilnil

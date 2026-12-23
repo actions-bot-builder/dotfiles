@@ -33,6 +33,16 @@ bool isWriteRequest(const QString &operation, const QString &method) {
          operation != QStringLiteral("runMaintenance");
 }
 
+ApiCallResult blockedWriteResult(const QString &reason) {
+  ApiCallResult result;
+  result.error = QNetworkReply::OperationCanceledError;
+  result.localWriteBlocked = true;
+  result.errorString = reason.isEmpty()
+                           ? QStringLiteral("Write blocked until MyMedia is updated.")
+                           : reason;
+  return result;
+}
+
 } // namespace
 
 bool ApiCallResult::malformedJson() const {
@@ -126,12 +136,68 @@ void WatchlistGateway::setBaseUrl(const QUrl &baseUrl) {
   m_interactiveClient.setBaseUrl(serverRoot(baseUrl));
 }
 
+void WatchlistGateway::setContractRevision(const QString &revision) {
+  m_contractRevision = revision.trimmed();
+}
+
+void WatchlistGateway::setWriteGate(WriteGate gate, const QString &blockedReason) {
+  m_writeGate = gate;
+  m_writeBlockedReason = blockedReason;
+  if (gate == WriteGate::Deferred || m_deferredWrites.isEmpty()) {
+    return;
+  }
+  QList<DeferredWrite> pending = std::move(m_deferredWrites);
+  m_deferredWrites.clear();
+  if (gate == WriteGate::Blocked) {
+    // Entering Blocked must never replay held writes to the outdated server.
+    // Settle them locally so callers keep the durable outbox entry.
+    const ApiCallResult result = blockedWriteResult(m_writeBlockedReason);
+    const QPointer<WatchlistGateway> gatewayGuard(this);
+    for (const DeferredWrite &entry : pending) {
+      if (!gatewayGuard) {
+        return;
+      }
+      // Match the start/finish accounting that a normally sent request uses;
+      // WatchlistApiCall calls callFinished from the callback below.
+      callStarted(entry.request);
+      if (entry.done) {
+        entry.done(result);
+      } else {
+        callFinished(entry.request);
+      }
+    }
+    return;
+  }
+  const QPointer<WatchlistGateway> gatewayGuard(this);
+  for (DeferredWrite &entry : pending) {
+    if (!gatewayGuard) {
+      return;
+    }
+    send(entry.request, entry.timeoutMs, entry.interactive, std::move(entry.done));
+  }
+}
+
 void WatchlistGateway::send(const WatchlistApi::Request &request, int timeoutMs,
                             bool interactive,
                             std::function<void(const ApiCallResult &)> done) {
+  const bool isWrite =
+      QString::fromLatin1(request.method).compare(QStringLiteral("GET"), Qt::CaseInsensitive) != 0;
+  if (isWrite && m_writeGate == WriteGate::Deferred) {
+    m_deferredWrites.append(DeferredWrite{request, timeoutMs, interactive, std::move(done)});
+    return;
+  }
   callStarted(request);
+  if (isWrite && m_writeGate == WriteGate::Blocked) {
+    if (done) {
+      done(blockedWriteResult(m_writeBlockedReason));
+    }
+    return;
+  }
   CommonUi::RestClient &client = interactive ? m_interactiveClient : m_client;
   QNetworkRequest networkRequest(client.urlForPath(request.path, request.query));
+  if (!m_contractRevision.isEmpty() && m_contractRevision != QLatin1String("unknown")) {
+    networkRequest.setRawHeader("X-Contract-Revision", m_contractRevision.toUtf8());
+  }
   if (!request.body.isEmpty()) {
     networkRequest.setHeader(QNetworkRequest::ContentTypeHeader,
                              QStringLiteral("application/json"));

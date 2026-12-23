@@ -155,6 +155,7 @@ private slots:
   void contractGateIgnoresAnUnanswerableDirectionProbe();
   void contractGateSkipsOriginWhenContractSourcesAreDirty();
   void contractGateSkipsSourcesItCannotRead();
+  void contractGateLocalCheckSkipsRemoteRequests();
 };
 
 void GeneralTest::readingSearchUsesWatchlistDaemon() {
@@ -1162,6 +1163,58 @@ void GeneralTest::contractGateSkipsSourcesItCannotRead() {
 
   const ContractGate::Verdict verdict = ContractGate::checkStartup(options);
   QVERIFY2(!verdict.blocked, qPrintable(verdict.reason));
+
+  qputenv("GH_TOKEN", previousToken);
+}
+
+void GeneralTest::contractGateLocalCheckSkipsRemoteRequests() {
+  const QByteArray previousToken = qgetenv("GH_TOKEN");
+  qputenv("GH_TOKEN", "test-token");
+
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  server.responseHandler = [](const MockHttpServer::Request &) {
+    return CommonQtTest::httpResponse(404, "Not Found", "{}");
+  };
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  ContractGate::Options options;
+  options.markerPath = dir.filePath(QStringLiteral("missing-marker.json"));
+  options.daemonBaseUrl =
+      QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+  options.remoteApiRoot =
+      QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+  QVERIFY(ContractGate::shouldCheckRemote(options));
+
+  const ContractGate::Verdict local = ContractGate::checkLocal(options);
+  QVERIFY2(!local.blocked, qPrintable(local.reason));
+  QCOMPARE(server.receivedRequests.size(), 1);
+  QCOMPARE(server.receivedRequests.first().path, QStringLiteral("/version"));
+
+  // A running daemon mismatch blocks local startup without any GitHub call.
+  server.receivedRequests.clear();
+  const QString published = QStringLiteral("sha256:daemon-newer");
+  server.responseHandler = [&published](const MockHttpServer::Request &request) {
+    if (request.path != QStringLiteral("/version")) {
+      return CommonQtTest::httpResponse(404, "Not Found", "{}");
+    }
+    QJsonObject payload;
+    payload.insert(QStringLiteral("version"), QStringLiteral("build-commit"));
+    payload.insert(QStringLiteral("contract_revision"), published);
+    return CommonQtTest::httpResponse(200, "OK",
+                                      QJsonDocument(payload).toJson(QJsonDocument::Compact));
+  };
+  const ContractGate::Verdict mismatch = ContractGate::checkLocal(options);
+  QVERIFY(mismatch.blocked);
+  QCOMPARE(server.receivedRequests.size(), 1);
+  QCOMPARE(server.receivedRequests.first().path, QStringLiteral("/version"));
+
+  options.contractHasLocalChanges = true;
+  QVERIFY(!ContractGate::shouldCheckRemote(options));
+  options.contractHasLocalChanges = false;
+  options.remoteApiRoot.clear();
+  QVERIFY(!ContractGate::shouldCheckRemote(options));
 
   qputenv("GH_TOKEN", previousToken);
 }

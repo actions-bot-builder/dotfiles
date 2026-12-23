@@ -119,7 +119,9 @@ void WatchlistClient::callApi(const WatchlistApi::Request &request, ApiReply onS
         }
       },
       [this, onFailure = std::move(onFailure)](const ApiCallResult &result) {
-        m_serverOnline = result.httpStatus > 0;
+        if (!result.localWriteBlocked) {
+          m_serverOnline = result.httpStatus > 0;
+        }
         if (onFailure) {
           onFailure(result);
         }
@@ -143,8 +145,18 @@ void WatchlistClient::enableEventStream() {
   m_revisionStream.start();
 }
 
+void WatchlistClient::setWriteGate(WatchlistGateway::WriteGate gate,
+                                   const QString &blockedReason) {
+  m_gateway.setWriteGate(gate, blockedReason);
+}
+
+void WatchlistClient::setContractRevision(const QString &revision) {
+  m_gateway.setContractRevision(revision);
+}
+
 void WatchlistClient::flushPendingCustomOrder() {
-  if (m_hasPendingCustomOrder) {
+  if (m_hasPendingCustomOrder &&
+      m_gateway.writeGate() == WatchlistGateway::WriteGate::Allowed) {
     m_customOrderSaveTimer.stop();
     savePendingCustomOrder();
   }
@@ -202,7 +214,9 @@ void WatchlistClient::mutateItem(const QString &imdbId, const Mutation &mutation
   mutation.send([this, imdbId, mutation](const ApiCallResult &result) {
     const bool failed = result.failed();
     bool showedCachedValue = false;
-    m_serverOnline = result.httpStatus > 0;
+    if (!result.localWriteBlocked) {
+      m_serverOnline = result.httpStatus > 0;
+    }
 
     const MutationOutcome outcome =
         !failed ? MutationOutcome::Applied

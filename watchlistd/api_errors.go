@@ -27,6 +27,7 @@ const (
 	apiErrorAniList                   apiErrorCode = "ANILIST_ERROR"
 	apiErrorAnilistNotFound           apiErrorCode = "ANILIST_NOT_FOUND"
 	apiErrorCalendarSyncFailed        apiErrorCode = "CALENDAR_SYNC_FAILED"
+	apiErrorContractMismatch          apiErrorCode = "CONTRACT_MISMATCH"
 	apiErrorCustomOrderSaveFailed     apiErrorCode = "CUSTOM_ORDER_SAVE_FAILED"
 	apiErrorCustomOrderUnavailable    apiErrorCode = "CUSTOM_ORDER_UNAVAILABLE"
 	apiErrorHiddenListUnavailable     apiErrorCode = "HIDDEN_LIST_UNAVAILABLE"

@@ -36,7 +36,7 @@ inline void call(QObject *context, WatchlistGateway &gateway,
                  }
                  gw->callFinished(operation, method);
                  if (result.failed()) {
-                   if (reportFailure) {
+                   if (reportFailure && !result.localWriteBlocked) {
                      gw->reportFailure(operation, result);
                    }
                    if (contextGuard && onFailure) {
