@@ -106,6 +106,17 @@ void MockHttpServer::readRequest(QTcpSocket *socket) {
   request.method = parts[0];
   request.path = parts[1];
   request.body = requestBytes.mid(bodyStart, contentLength);
+  const QByteArray headerLines = requestBytes.mid(firstLineEnd + 2, headerEnd - firstLineEnd - 2);
+  for (const QByteArray &line : headerLines.split('\n')) {
+    const QByteArray trimmed = line.trimmed();
+    const qsizetype colon = trimmed.indexOf(':');
+    if (colon <= 0) {
+      continue;
+    }
+    request.headers.insert(
+        QString::fromLatin1(trimmed.left(colon).trimmed()).toLower(),
+        trimmed.mid(colon + 1).trimmed());
+  }
   receivedRequests.append(request);
   emit requestReceived();
   respond(socket, request);

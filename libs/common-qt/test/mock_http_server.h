@@ -30,6 +30,8 @@ public:
     QString method;
     QString path;
     QByteArray body;
+    /// Lower-cased header names mapped to trimmed values.
+    QHash<QString, QByteArray> headers;
   };
 
   explicit MockHttpServer(QObject *parent = nullptr);

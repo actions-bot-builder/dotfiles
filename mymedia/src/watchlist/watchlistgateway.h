@@ -6,6 +6,7 @@
 #include <common-qt/rest_client.h>
 
 #include <QJsonDocument>
+#include <QList>
 #include <QMap>
 #include <QNetworkReply>
 #include <QObject>
@@ -26,6 +27,7 @@ struct ApiCallResult {
   QMap<QString, QString> headers;
   QJsonDocument json;
   bool jsonParseFailed = false;
+  bool localWriteBlocked = false;
 
   bool networkFailed() const { return error != QNetworkReply::NoError; }
   /// A 2xx response whose body was not valid JSON.
@@ -42,10 +44,20 @@ struct ApiCallResult {
 class WatchlistGateway : public QObject {
   Q_OBJECT
 public:
+  enum class WriteGate { Allowed, Deferred, Blocked };
+
   explicit WatchlistGateway(const QUrl &baseUrl, QObject *parent = nullptr);
 
   void setBaseUrl(const QUrl &baseUrl);
   QUrl baseUrl() const { return m_rootUrl; }
+
+  /// Holds non-GET writes while the remote contract check runs, or rejects
+  /// them once the check proves this build is outdated.
+  void setWriteGate(WriteGate gate, const QString &blockedReason = QString());
+  WriteGate writeGate() const { return m_writeGate; }
+
+  /// Sends X-Contract-Revision so watchlistd can reject incompatible writes.
+  void setContractRevision(const QString &revision);
 
   /// Starts one generated request. WatchlistApiCall wraps the lifecycle; direct
   /// callers are responsible for matching callFinished.
@@ -61,6 +73,7 @@ public:
   void callFinished(const QString &operation, const QString &method);
   void waitForPendingRequests(int timeoutMs);
   void waitForPendingWrites(int timeoutMs);
+  int pendingCalls() const { return m_pendingCalls; }
   int pendingWrites() const { return m_pendingWrites; }
   void reportFailure(const QString &operation, const ApiCallResult &result);
   /// The error a failed call describes; for callers that report inline instead
@@ -77,6 +90,17 @@ private:
   /// Interactive reads (SeriesGraph, airing) run beside the item list and
   /// poster downloads instead of queueing behind the manager's connection cap.
   CommonUi::RestClient m_interactiveClient;
+  struct DeferredWrite {
+    WatchlistApi::Request request;
+    int timeoutMs = 5000;
+    bool interactive = false;
+    std::function<void(const ApiCallResult &)> done;
+  };
+
+  WriteGate m_writeGate = WriteGate::Allowed;
+  QString m_writeBlockedReason;
+  QString m_contractRevision;
+  QList<DeferredWrite> m_deferredWrites;
   int m_pendingCalls = 0;
   int m_pendingWrites = 0;
 };

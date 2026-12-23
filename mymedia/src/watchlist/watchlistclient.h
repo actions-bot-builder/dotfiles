@@ -34,6 +34,9 @@ public:
   bool isEventStreamActive() const { return m_revisionStream.isRunning(); }
 
   bool isServerOnline() const { return m_serverOnline; }
+  void setWriteGate(WatchlistGateway::WriteGate gate, const QString &blockedReason = QString());
+  WatchlistGateway::WriteGate writeGate() const { return m_gateway.writeGate(); }
+  void setContractRevision(const QString &revision);
   void fetchShows();
   void fetchUntrackedMedia(std::function<void(bool, const QList<UntrackedMediaEntry> &)> callback);
   /// Queues a daemon control action; the names are the contract's enum.

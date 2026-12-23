@@ -491,6 +491,9 @@ void WatchlistWidget::onShowsLoaded(const QList<MediaItem> &shows) {
   availableTags = sortTagList(normalizeTags(availableTags));
   if (availableTags != m_config.availableTags) {
     m_config.availableTags = availableTags;
+    // Tag options are derived from the current list; keep the UI consistent
+    // while the remote contract check is still running. Config::save() is a
+    // sparse overlay that preserves unknown keys from newer versions.
     m_config.save();
     refreshTagFilterOptions();
     emit availableTagsChanged(m_config.availableTags);

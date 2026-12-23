@@ -96,6 +96,7 @@ private slots:
   void legacyPendingItemEditsArePreservedAndNotSent();
   void operationIdReuseConflictKeepsPendingEdit();
   void definitivePatchRefusalReloadsAuthoritativeValue();
+  void contractMismatch426KeepsPendingEditDurable();
   void refusedCreateKeepsNothingCached();
   void offlineLifecycleOpsReplayOnceAfterRestart();
   void queuedCommandDrainsAfterApiRecovery();
@@ -2514,6 +2515,52 @@ void WatchlistClientTest::definitivePatchRefusalReloadsAuthoritativeValue() {
                             QStringLiteral("server value"), 3000);
   QTRY_VERIFY_WITH_TIMEOUT(
       WatchlistCache::loadPendingItemEdits().operations.isEmpty(), 3000);
+}
+
+void WatchlistClientTest::contractMismatch426KeepsPendingEditDurable() {
+  WatchlistCacheFileGuard cacheGuard;
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  int patches = 0;
+  server.responseHandler =
+      [&patches](const MockHttpServer::Request &req) -> QByteArray {
+    if (req.method == "GET" && req.path.startsWith("/api/items")) {
+      return jsonResponse(
+          R"json([{"id":"tt_contract_426","type":"tv","title":"Contract","added_at":"2020-01-01T12:00:00Z","notes":"server value"}])json");
+    }
+    if (req.method == "PATCH") {
+      ++patches;
+      return httpResponse(
+          426, "Upgrade Required",
+          R"json({"code":"CONTRACT_MISMATCH","message":"update MyMedia"})json",
+          "Content-Type: application/json\r\nX-Contract-Revision: sha256:server\r\n");
+    }
+    return jsonResponse("[]");
+  };
+
+  Config config;
+  config.watchlistApiUrl = server.apiUrl();
+  WatchlistClient client(config);
+  MediaItem show = makeShow("tt_contract_426", "Contract", 0, 0);
+  show.notes = QStringLiteral("server value");
+  client.cacheShows({show});
+
+  client.updateNotes(show.id, QStringLiteral("local edit"));
+  QTRY_VERIFY_WITH_TIMEOUT(patches >= 1, 3000);
+  QTest::qWait(150);
+  auto queued = WatchlistCache::loadPendingItemEdits();
+  QCOMPARE(queued.operations.size(), 1);
+  QCOMPARE(queued.operations.front().itemId, QStringLiteral("tt_contract_426"));
+  QVERIFY(client.isServerOnline());
+
+  // The next successful snapshot replays the queued edit, and another 426
+  // must keep it durable instead of treating it as a final refusal.
+  const int patchesBeforeReplay = patches;
+  client.fetchShows();
+  QTRY_VERIFY_WITH_TIMEOUT(patches > patchesBeforeReplay, 3000);
+  QTest::qWait(150);
+  queued = WatchlistCache::loadPendingItemEdits();
+  QCOMPARE(queued.operations.size(), 1);
 }
 
 void WatchlistClientTest::refusedCreateKeepsNothingCached() {

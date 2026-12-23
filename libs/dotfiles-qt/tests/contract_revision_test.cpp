@@ -61,6 +61,8 @@ private slots:
   void resolvesThePublishedWatchlistdRelease();
   void rejectsUnpublishedOrIncompleteReleases();
   void rejectsInvalidReleaseManifests();
+  void reusesCachedBodyOnNotModified();
+  void invalidatesCacheWhenSuccessHasNoEtag();
 
 private:
   static QUrl serverRoot(const MockHttpServer &server) {
@@ -302,6 +304,100 @@ void ContractRevisionTest::rejectsInvalidReleaseManifests() {
     QVERIFY(!result.available);
     QVERIFY(!result.notice.isEmpty());
   }
+}
+
+void ContractRevisionTest::reusesCachedBodyOnNotModified() {
+  qputenv("GH_TOKEN", "test-token");
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  QString body = QStringLiteral("sha256:one");
+  QByteArray etag = QByteArrayLiteral("\"one\"");
+  server.responseHandler = [&body, &etag](const MockHttpServer::Request &request) {
+    if (request.headers.value(QStringLiteral("if-none-match")) == etag) {
+      return CommonQtTest::httpResponse(304, "Not Modified", "",
+                                        "ETag: " + etag + "\r\n");
+    }
+    return CommonQtTest::httpResponse(200, "OK", body.toUtf8() + "\n",
+                                      "Content-Type: text/plain\r\nETag: " +
+                                          etag + "\r\n");
+  };
+  const QUrl root = serverRoot(server);
+
+  const auto first = DotfilesQt::fetchPublishedContractRevision(
+      root, QStringLiteral("owner/repo"), QStringLiteral("contract.revision"));
+  QVERIFY(first.available);
+  QCOMPARE(first.revision, QStringLiteral("sha256:one"));
+  QVERIFY(!server.receivedRequests.first().headers.contains(
+      QStringLiteral("if-none-match")));
+
+  const auto second = DotfilesQt::fetchPublishedContractRevision(
+      root, QStringLiteral("owner/repo"), QStringLiteral("contract.revision"));
+  QVERIFY(second.available);
+  QCOMPARE(second.revision, QStringLiteral("sha256:one"));
+  QCOMPARE(server.receivedRequests.size(), 2);
+  QCOMPARE(server.receivedRequests.at(1).headers.value(
+               QStringLiteral("if-none-match")),
+           etag);
+
+  // A changed ETag fetches the new body instead of reusing the old one.
+  body = QStringLiteral("sha256:two");
+  etag = QByteArrayLiteral("\"two\"");
+  const auto third = DotfilesQt::fetchPublishedContractRevision(
+      root, QStringLiteral("owner/repo"), QStringLiteral("contract.revision"));
+  QVERIFY(third.available);
+  QCOMPARE(third.revision, QStringLiteral("sha256:two"));
+  QCOMPARE(server.receivedRequests.at(2).headers.value(
+               QStringLiteral("if-none-match")),
+           QByteArrayLiteral("\"one\""));
+
+  const auto fourth = DotfilesQt::fetchPublishedContractRevision(
+      root, QStringLiteral("owner/repo"), QStringLiteral("contract.revision"));
+  QVERIFY(fourth.available);
+  QCOMPARE(fourth.revision, QStringLiteral("sha256:two"));
+  QCOMPARE(server.receivedRequests.at(3).headers.value(
+               QStringLiteral("if-none-match")),
+           etag);
+  QCOMPARE(server.receivedRequests.size(), 4);
+}
+
+void ContractRevisionTest::invalidatesCacheWhenSuccessHasNoEtag() {
+  qputenv("GH_TOKEN", "test-token");
+  MockHttpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  int requests = 0;
+  server.responseHandler = [&requests](const MockHttpServer::Request &) {
+    ++requests;
+    if (requests == 1) {
+      return CommonQtTest::httpResponse(
+          200, "OK", "sha256:first\n",
+          "Content-Type: text/plain\r\nETag: \"first\"\r\n");
+    }
+    if (requests == 2) {
+      return CommonQtTest::httpResponse(200, "OK", "sha256:second\n",
+                                        "Content-Type: text/plain\r\n");
+    }
+    return CommonQtTest::httpResponse(200, "OK", "sha256:third\n",
+                                      "Content-Type: text/plain\r\n");
+  };
+  const QUrl root = serverRoot(server);
+
+  const auto first = DotfilesQt::fetchPublishedContractRevision(
+      root, QStringLiteral("owner/repo"), QStringLiteral("contract.revision"));
+  QVERIFY(first.available);
+  QCOMPARE(first.revision, QStringLiteral("sha256:first"));
+
+  const auto second = DotfilesQt::fetchPublishedContractRevision(
+      root, QStringLiteral("owner/repo"), QStringLiteral("contract.revision"));
+  QVERIFY(second.available);
+  QCOMPARE(second.revision, QStringLiteral("sha256:second"));
+
+  const auto third = DotfilesQt::fetchPublishedContractRevision(
+      root, QStringLiteral("owner/repo"), QStringLiteral("contract.revision"));
+  QVERIFY(third.available);
+  QCOMPARE(third.revision, QStringLiteral("sha256:third"));
+  QCOMPARE(server.receivedRequests.size(), 3);
+  QVERIFY(!server.receivedRequests.at(2).headers.contains(
+      QStringLiteral("if-none-match")));
 }
 
 QTEST_MAIN(ContractRevisionTest)

@@ -16,8 +16,10 @@
 #include "watchlist/watchlistservices.h"
 #include "watchlist/watchlistrepository.h"
 
+#include <common-qt/async_task.h>
 #include <common-qt/widgets.h>
 #include <QDesktopServices>
+#include <QPointer>
 
 static constexpr int kShutdownNetworkWaitMs = 5000;
 static constexpr qint64 kThumbnailCacheBudgetBytes = 16LL * 1024 * 1024;
@@ -68,6 +70,40 @@ MainWindow::~MainWindow() {
   m_mpvWidget = nullptr;
 }
 
+void MainWindow::startRemoteContractCheck(const ContractGate::Options &options) {
+  if (!ContractGate::shouldCheckRemote(options)) {
+    return;
+  }
+  if (m_watchlistClient) {
+    m_watchlistClient->setWriteGate(WatchlistGateway::WriteGate::Deferred);
+  }
+  const QPointer<MainWindow> guard(this);
+  CommonUi::AsyncTask<ContractGate::Verdict>::run(
+      this, [options](const auto &) { return ContractGate::checkRemote(options); },
+      [guard](const ContractGate::Verdict &gate) {
+        if (!guard) {
+          return;
+        }
+        if (gate.blocked) {
+          if (guard->m_watchlistClient) {
+            guard->m_watchlistClient->setWriteGate(WatchlistGateway::WriteGate::Blocked,
+                                                   gate.reason);
+          }
+          CommonUi::showError(guard, QStringLiteral("MyMedia needs to be rebuilt"), gate.reason);
+          QCoreApplication::exit(1);
+          return;
+        }
+        if (guard->m_watchlistClient) {
+          guard->m_watchlistClient->setWriteGate(WatchlistGateway::WriteGate::Allowed);
+        }
+      },
+      [guard](const QString &) {
+        if (guard && guard->m_watchlistClient) {
+          guard->m_watchlistClient->setWriteGate(WatchlistGateway::WriteGate::Allowed);
+        }
+      });
+}
+
 void MainWindow::shutdown() {
   if (m_shutdownComplete) {
     return;
@@ -101,6 +137,7 @@ void MainWindow::setupUi() {
 
   m_bookmarkService = new BookmarkService(m_config, this);
   m_watchlistClient = new WatchlistClient(m_config, this);
+  m_watchlistClient->setContractRevision(ContractGate::compiledRevision());
   m_watchlistServices =
       new WatchlistServices(m_watchlistClient, m_imdbApi, this, m_streamAssignments);
   m_imdbApi->setWatchlistClient(m_watchlistClient);

@@ -971,6 +971,9 @@ type TorrentBadRequest = TorrentErrorResponse
 // TorrentUnsupportedMediaType defines model for TorrentUnsupportedMediaType.
 type TorrentUnsupportedMediaType = TorrentErrorResponse
 
+// UpgradeRequired defines model for UpgradeRequired.
+type UpgradeRequired = ApiError
+
 // GetAnimeAiringParams defines parameters for GetAnimeAiring.
 type GetAnimeAiringParams struct {
 	Id    *int64  `form:"id,omitempty" json:"id,omitempty"`
@@ -6273,16 +6276,30 @@ func (r GetWatchOrderResponse) ContentType() string {
 	return ""
 }
 
+// CheckAnimeWatchOrdersResponse426Headers the declared response headers of an HTTP 426 response for CheckAnimeWatchOrders
+type CheckAnimeWatchOrdersResponse426Headers struct {
+	XContractRevision *string
+}
+
 type CheckAnimeWatchOrdersResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *UpdatedCount
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *CheckAnimeWatchOrdersResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r CheckAnimeWatchOrdersResponse) GetJSON200() *UpdatedCount {
 	return r.JSON200
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r CheckAnimeWatchOrdersResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetBody returns the raw response body bytes
@@ -6314,6 +6331,11 @@ func (r CheckAnimeWatchOrdersResponse) ContentType() string {
 	return ""
 }
 
+// PatchWatchOrderResponse426Headers the declared response headers of an HTTP 426 response for PatchWatchOrder
+type PatchWatchOrderResponse426Headers struct {
+	XContractRevision *string
+}
+
 type PatchWatchOrderResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -6323,8 +6345,12 @@ type PatchWatchOrderResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *PatchWatchOrderResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -6340,6 +6366,11 @@ func (r PatchWatchOrderResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r PatchWatchOrderResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r PatchWatchOrderResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -6376,6 +6407,11 @@ func (r PatchWatchOrderResponse) ContentType() string {
 	return ""
 }
 
+// SetWatchOrderEntryWatchedResponse426Headers the declared response headers of an HTTP 426 response for SetWatchOrderEntryWatched
+type SetWatchOrderEntryWatchedResponse426Headers struct {
+	XContractRevision *string
+}
+
 type SetWatchOrderEntryWatchedResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -6385,8 +6421,12 @@ type SetWatchOrderEntryWatchedResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *SetWatchOrderEntryWatchedResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -6402,6 +6442,11 @@ func (r SetWatchOrderEntryWatchedResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r SetWatchOrderEntryWatchedResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r SetWatchOrderEntryWatchedResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -6534,6 +6579,11 @@ func (r SearchBooksResponse) ContentType() string {
 	return ""
 }
 
+// SyncCalendarResponse426Headers the declared response headers of an HTTP 426 response for SyncCalendar
+type SyncCalendarResponse426Headers struct {
+	XContractRevision *string
+}
+
 type SyncCalendarResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -6541,8 +6591,12 @@ type SyncCalendarResponse struct {
 	JSON200 *StatusInfo
 	// JSON202 the response for an HTTP 202 `application/json` response
 	JSON202 *StatusInfo
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *SyncCalendarResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -6553,6 +6607,11 @@ func (r SyncCalendarResponse) GetJSON200() *StatusInfo {
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
 func (r SyncCalendarResponse) GetJSON202() *StatusInfo {
 	return r.JSON202
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r SyncCalendarResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -6637,18 +6696,32 @@ func (r GetCustomOrderResponse) ContentType() string {
 	return ""
 }
 
+// SetCustomOrderResponse426Headers the declared response headers of an HTTP 426 response for SetCustomOrder
+type SetCustomOrderResponse426Headers struct {
+	XContractRevision *string
+}
+
 type SetCustomOrderResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *SetCustomOrderResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r SetCustomOrderResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r SetCustomOrderResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -6870,18 +6943,32 @@ func (r GetHiddenListResponse) ContentType() string {
 	return ""
 }
 
+// RemoveHiddenResponse426Headers the declared response headers of an HTTP 426 response for RemoveHidden
+type RemoveHiddenResponse426Headers struct {
+	XContractRevision *string
+}
+
 type RemoveHiddenResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *RemoveHiddenResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r RemoveHiddenResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r RemoveHiddenResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -6918,18 +7005,32 @@ func (r RemoveHiddenResponse) ContentType() string {
 	return ""
 }
 
+// AddHiddenResponse426Headers the declared response headers of an HTTP 426 response for AddHidden
+type AddHiddenResponse426Headers struct {
+	XContractRevision *string
+}
+
 type AddHiddenResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *AddHiddenResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r AddHiddenResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r AddHiddenResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7007,18 +7108,32 @@ func (r GetIgnoredListResponse) ContentType() string {
 	return ""
 }
 
+// RemoveIgnoredResponse426Headers the declared response headers of an HTTP 426 response for RemoveIgnored
+type RemoveIgnoredResponse426Headers struct {
+	XContractRevision *string
+}
+
 type RemoveIgnoredResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *RemoveIgnoredResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r RemoveIgnoredResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r RemoveIgnoredResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7055,18 +7170,32 @@ func (r RemoveIgnoredResponse) ContentType() string {
 	return ""
 }
 
+// AddIgnoredResponse426Headers the declared response headers of an HTTP 426 response for AddIgnored
+type AddIgnoredResponse426Headers struct {
+	XContractRevision *string
+}
+
 type AddIgnoredResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *AddIgnoredResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r AddIgnoredResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r AddIgnoredResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7254,18 +7383,32 @@ func (r ListItemsResponse) ContentType() string {
 	return ""
 }
 
+// CreateItemResponse426Headers the declared response headers of an HTTP 426 response for CreateItem
+type CreateItemResponse426Headers struct {
+	XContractRevision *string
+}
+
 type CreateItemResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *CreateItemResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r CreateItemResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r CreateItemResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7302,6 +7445,11 @@ func (r CreateItemResponse) ContentType() string {
 	return ""
 }
 
+// DeleteItemResponse426Headers the declared response headers of an HTTP 426 response for DeleteItem
+type DeleteItemResponse426Headers struct {
+	XContractRevision *string
+}
+
 type DeleteItemResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7309,8 +7457,12 @@ type DeleteItemResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *DeleteItemResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -7321,6 +7473,11 @@ func (r DeleteItemResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DeleteItemResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r DeleteItemResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7412,6 +7569,11 @@ func (r GetItemResponse) ContentType() string {
 	return ""
 }
 
+// PatchItemResponse426Headers the declared response headers of an HTTP 426 response for PatchItem
+type PatchItemResponse426Headers struct {
+	XContractRevision *string
+}
+
 type PatchItemResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7423,8 +7585,12 @@ type PatchItemResponse struct {
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *PatchItemResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -7445,6 +7611,11 @@ func (r PatchItemResponse) GetJSON404() *NotFound {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r PatchItemResponse) GetJSON409() *Conflict {
 	return r.JSON409
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r PatchItemResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7481,6 +7652,11 @@ func (r PatchItemResponse) ContentType() string {
 	return ""
 }
 
+// SetBacklogResponse426Headers the declared response headers of an HTTP 426 response for SetBacklog
+type SetBacklogResponse426Headers struct {
+	XContractRevision *string
+}
+
 type SetBacklogResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7488,8 +7664,12 @@ type SetBacklogResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *SetBacklogResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -7500,6 +7680,11 @@ func (r SetBacklogResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r SetBacklogResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r SetBacklogResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7536,18 +7721,32 @@ func (r SetBacklogResponse) ContentType() string {
 	return ""
 }
 
+// FullyIgnoreItemResponse426Headers the declared response headers of an HTTP 426 response for FullyIgnoreItem
+type FullyIgnoreItemResponse426Headers struct {
+	XContractRevision *string
+}
+
 type FullyIgnoreItemResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *FullyIgnoreItemResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r FullyIgnoreItemResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r FullyIgnoreItemResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7584,6 +7783,11 @@ func (r FullyIgnoreItemResponse) ContentType() string {
 	return ""
 }
 
+// UpdateNotesResponse426Headers the declared response headers of an HTTP 426 response for UpdateNotes
+type UpdateNotesResponse426Headers struct {
+	XContractRevision *string
+}
+
 type UpdateNotesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7591,8 +7795,12 @@ type UpdateNotesResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *UpdateNotesResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -7603,6 +7811,11 @@ func (r UpdateNotesResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r UpdateNotesResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r UpdateNotesResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7639,6 +7852,11 @@ func (r UpdateNotesResponse) ContentType() string {
 	return ""
 }
 
+// ClearProgressResponse426Headers the declared response headers of an HTTP 426 response for ClearProgress
+type ClearProgressResponse426Headers struct {
+	XContractRevision *string
+}
+
 type ClearProgressResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7646,8 +7864,12 @@ type ClearProgressResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *ClearProgressResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -7658,6 +7880,11 @@ func (r ClearProgressResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r ClearProgressResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r ClearProgressResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7694,6 +7921,11 @@ func (r ClearProgressResponse) ContentType() string {
 	return ""
 }
 
+// SetProgressResponse426Headers the declared response headers of an HTTP 426 response for SetProgress
+type SetProgressResponse426Headers struct {
+	XContractRevision *string
+}
+
 type SetProgressResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7701,8 +7933,12 @@ type SetProgressResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *SetProgressResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -7713,6 +7949,11 @@ func (r SetProgressResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r SetProgressResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r SetProgressResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7749,6 +7990,11 @@ func (r SetProgressResponse) ContentType() string {
 	return ""
 }
 
+// RefreshItemMetadataResponse426Headers the declared response headers of an HTTP 426 response for RefreshItemMetadata
+type RefreshItemMetadataResponse426Headers struct {
+	XContractRevision *string
+}
+
 type RefreshItemMetadataResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7758,10 +8004,14 @@ type RefreshItemMetadataResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
 	// JSON502 the response for an HTTP 502 `application/json` response
 	JSON502 *BadGateway
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *RefreshItemMetadataResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -7777,6 +8027,11 @@ func (r RefreshItemMetadataResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RefreshItemMetadataResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r RefreshItemMetadataResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7818,6 +8073,11 @@ func (r RefreshItemMetadataResponse) ContentType() string {
 	return ""
 }
 
+// RestoreItemResponse426Headers the declared response headers of an HTTP 426 response for RestoreItem
+type RestoreItemResponse426Headers struct {
+	XContractRevision *string
+}
+
 type RestoreItemResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7827,8 +8087,12 @@ type RestoreItemResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *RestoreItemResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -7844,6 +8108,11 @@ func (r RestoreItemResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RestoreItemResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r RestoreItemResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7880,6 +8149,11 @@ func (r RestoreItemResponse) ContentType() string {
 	return ""
 }
 
+// UpdateTagsResponse426Headers the declared response headers of an HTTP 426 response for UpdateTags
+type UpdateTagsResponse426Headers struct {
+	XContractRevision *string
+}
+
 type UpdateTagsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7887,8 +8161,12 @@ type UpdateTagsResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *UpdateTagsResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -7899,6 +8177,11 @@ func (r UpdateTagsResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r UpdateTagsResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r UpdateTagsResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -7976,6 +8259,11 @@ func (r GetLANPeersResponse) ContentType() string {
 	return ""
 }
 
+// SetLANServingResponse426Headers the declared response headers of an HTTP 426 response for SetLANServing
+type SetLANServingResponse426Headers struct {
+	XContractRevision *string
+}
+
 type SetLANServingResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7983,6 +8271,10 @@ type SetLANServingResponse struct {
 	JSON200 *LANStatus
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *SetLANServingResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -7993,6 +8285,11 @@ func (r SetLANServingResponse) GetJSON200() *LANStatus {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r SetLANServingResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r SetLANServingResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetBody returns the raw response body bytes
@@ -8065,6 +8362,11 @@ func (r GetLANStatusResponse) ContentType() string {
 	return ""
 }
 
+// RunMaintenanceResponse426Headers the declared response headers of an HTTP 426 response for RunMaintenance
+type RunMaintenanceResponse426Headers struct {
+	XContractRevision *string
+}
+
 type RunMaintenanceResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8076,8 +8378,12 @@ type RunMaintenanceResponse struct {
 	JSON403 *Forbidden
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ServiceUnavailable
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *RunMaintenanceResponse426Headers
 }
 
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
@@ -8098,6 +8404,11 @@ func (r RunMaintenanceResponse) GetJSON403() *Forbidden {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r RunMaintenanceResponse) GetJSON409() *Conflict {
 	return r.JSON409
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r RunMaintenanceResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -8285,6 +8596,11 @@ func (r PingResponse) ContentType() string {
 	return ""
 }
 
+// RecordPlaybackResponse426Headers the declared response headers of an HTTP 426 response for RecordPlayback
+type RecordPlaybackResponse426Headers struct {
+	XContractRevision *string
+}
+
 type RecordPlaybackResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8292,8 +8608,12 @@ type RecordPlaybackResponse struct {
 	JSON200 *PlaybackResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *RecordPlaybackResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -8304,6 +8624,11 @@ func (r RecordPlaybackResponse) GetJSON200() *PlaybackResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r RecordPlaybackResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r RecordPlaybackResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -8388,6 +8713,11 @@ func (r GetPlaylistsResponse) ContentType() string {
 	return ""
 }
 
+// CreatePlaylistResponse426Headers the declared response headers of an HTTP 426 response for CreatePlaylist
+type CreatePlaylistResponse426Headers struct {
+	XContractRevision *string
+}
+
 type CreatePlaylistResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8397,8 +8727,12 @@ type CreatePlaylistResponse struct {
 	JSON400 *BadRequest
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *CreatePlaylistResponse426Headers
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -8414,6 +8748,11 @@ func (r CreatePlaylistResponse) GetJSON400() *BadRequest {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r CreatePlaylistResponse) GetJSON409() *Conflict {
 	return r.JSON409
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r CreatePlaylistResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -8450,6 +8789,11 @@ func (r CreatePlaylistResponse) ContentType() string {
 	return ""
 }
 
+// DeletePlaylistResponse426Headers the declared response headers of an HTTP 426 response for DeletePlaylist
+type DeletePlaylistResponse426Headers struct {
+	XContractRevision *string
+}
+
 type DeletePlaylistResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8457,8 +8801,12 @@ type DeletePlaylistResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *DeletePlaylistResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -8469,6 +8817,11 @@ func (r DeletePlaylistResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DeletePlaylistResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r DeletePlaylistResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -8505,6 +8858,11 @@ func (r DeletePlaylistResponse) ContentType() string {
 	return ""
 }
 
+// SetPlaylistItemsResponse426Headers the declared response headers of an HTTP 426 response for SetPlaylistItems
+type SetPlaylistItemsResponse426Headers struct {
+	XContractRevision *string
+}
+
 type SetPlaylistItemsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8514,8 +8872,12 @@ type SetPlaylistItemsResponse struct {
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *SetPlaylistItemsResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -8531,6 +8893,11 @@ func (r SetPlaylistItemsResponse) GetJSON400() *BadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r SetPlaylistItemsResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r SetPlaylistItemsResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -8656,18 +9023,32 @@ func (r ListRelatedItemsResponse) ContentType() string {
 	return ""
 }
 
+// UnhideRelatedItemResponse426Headers the declared response headers of an HTTP 426 response for UnhideRelatedItem
+type UnhideRelatedItemResponse426Headers struct {
+	XContractRevision *string
+}
+
 type UnhideRelatedItemResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *UnhideRelatedItemResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r UnhideRelatedItemResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r UnhideRelatedItemResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -8704,18 +9085,32 @@ func (r UnhideRelatedItemResponse) ContentType() string {
 	return ""
 }
 
+// HideRelatedItemResponse426Headers the declared response headers of an HTTP 426 response for HideRelatedItem
+type HideRelatedItemResponse426Headers struct {
+	XContractRevision *string
+}
+
 type HideRelatedItemResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *HideRelatedItemResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r HideRelatedItemResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r HideRelatedItemResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -8800,6 +9195,11 @@ func (r GetRevisionResponse) ContentType() string {
 	return ""
 }
 
+// BatchUpdateShowsResponse426Headers the declared response headers of an HTTP 426 response for BatchUpdateShows
+type BatchUpdateShowsResponse426Headers struct {
+	XContractRevision *string
+}
+
 type BatchUpdateShowsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8807,6 +9207,10 @@ type BatchUpdateShowsResponse struct {
 	JSON200 *UpdatedCount
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *BatchUpdateShowsResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -8817,6 +9221,11 @@ func (r BatchUpdateShowsResponse) GetJSON200() *UpdatedCount {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r BatchUpdateShowsResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r BatchUpdateShowsResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetBody returns the raw response body bytes
@@ -8985,18 +9394,32 @@ func (r GetSeriesGraphOverridesResponse) ContentType() string {
 	return ""
 }
 
+// ClearSeriesGraphOverrideResponse426Headers the declared response headers of an HTTP 426 response for ClearSeriesGraphOverride
+type ClearSeriesGraphOverrideResponse426Headers struct {
+	XContractRevision *string
+}
+
 type ClearSeriesGraphOverrideResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *ClearSeriesGraphOverrideResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ClearSeriesGraphOverrideResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r ClearSeriesGraphOverrideResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -9033,18 +9456,32 @@ func (r ClearSeriesGraphOverrideResponse) ContentType() string {
 	return ""
 }
 
+// SetSeriesGraphOverrideResponse426Headers the declared response headers of an HTTP 426 response for SetSeriesGraphOverride
+type SetSeriesGraphOverrideResponse426Headers struct {
+	XContractRevision *string
+}
+
 type SetSeriesGraphOverrideResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ServerError
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *SetSeriesGraphOverrideResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r SetSeriesGraphOverrideResponse) GetJSON400() *BadRequest {
 	return r.JSON400
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r SetSeriesGraphOverrideResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -9232,6 +9669,11 @@ func (r ListTorrentsResponse) ContentType() string {
 	return ""
 }
 
+// AddTorrentResponse426Headers the declared response headers of an HTTP 426 response for AddTorrent
+type AddTorrentResponse426Headers struct {
+	XContractRevision *string
+}
+
 type AddTorrentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9241,8 +9683,12 @@ type AddTorrentResponse struct {
 	JSON400 *TorrentBadRequest
 	// JSON415 the response for an HTTP 415 `application/json` response
 	JSON415 *TorrentUnsupportedMediaType
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *TorrentErrorResponse
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *AddTorrentResponse426Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -9258,6 +9704,11 @@ func (r AddTorrentResponse) GetJSON400() *TorrentBadRequest {
 // GetJSON415 returns the response for an HTTP 415 `application/json` response
 func (r AddTorrentResponse) GetJSON415() *TorrentUnsupportedMediaType {
 	return r.JSON415
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r AddTorrentResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -9349,6 +9800,11 @@ func (r SearchTorrentsResponse) ContentType() string {
 	return ""
 }
 
+// DropTorrentResponse426Headers the declared response headers of an HTTP 426 response for DropTorrent
+type DropTorrentResponse426Headers struct {
+	XContractRevision *string
+}
+
 type DropTorrentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9356,8 +9812,12 @@ type DropTorrentResponse struct {
 	JSON400 *TorrentBadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *TorrentErrorResponse
+	// JSON426 the response for an HTTP 426 `application/json` response
+	JSON426 *UpgradeRequired
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *TorrentErrorResponse
+	// Headers426 the parsed response headers for an HTTP 426 response
+	Headers426 *DropTorrentResponse426Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -9368,6 +9828,11 @@ func (r DropTorrentResponse) GetJSON400() *TorrentBadRequest {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DropTorrentResponse) GetJSON404() *TorrentErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON426 returns the response for an HTTP 426 `application/json` response
+func (r DropTorrentResponse) GetJSON426() *UpgradeRequired {
+	return r.JSON426
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -10663,6 +11128,26 @@ func ParseCheckAnimeWatchOrdersResponse(rsp *http.Response) (*CheckAnimeWatchOrd
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers CheckAnimeWatchOrdersResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -10703,6 +11188,13 @@ func ParsePatchWatchOrderResponse(rsp *http.Response) (*PatchWatchOrderResponse,
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10710,6 +11202,19 @@ func ParsePatchWatchOrderResponse(rsp *http.Response) (*PatchWatchOrderResponse,
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers PatchWatchOrderResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -10750,6 +11255,13 @@ func ParseSetWatchOrderEntryWatchedResponse(rsp *http.Response) (*SetWatchOrderE
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10757,6 +11269,19 @@ func ParseSetWatchOrderEntryWatchedResponse(rsp *http.Response) (*SetWatchOrderE
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers SetWatchOrderEntryWatchedResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -10856,6 +11381,13 @@ func ParseSyncCalendarResponse(rsp *http.Response) (*SyncCalendarResponse, error
 		}
 		response.JSON202 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10863,6 +11395,19 @@ func ParseSyncCalendarResponse(rsp *http.Response) (*SyncCalendarResponse, error
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers SyncCalendarResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -10925,6 +11470,13 @@ func ParseSetCustomOrderResponse(rsp *http.Response) (*SetCustomOrderResponse, e
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10932,6 +11484,19 @@ func ParseSetCustomOrderResponse(rsp *http.Response) (*SetCustomOrderResponse, e
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers SetCustomOrderResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11083,6 +11648,13 @@ func ParseRemoveHiddenResponse(rsp *http.Response) (*RemoveHiddenResponse, error
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11090,6 +11662,19 @@ func ParseRemoveHiddenResponse(rsp *http.Response) (*RemoveHiddenResponse, error
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers RemoveHiddenResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11119,6 +11704,13 @@ func ParseAddHiddenResponse(rsp *http.Response) (*AddHiddenResponse, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11126,6 +11718,19 @@ func ParseAddHiddenResponse(rsp *http.Response) (*AddHiddenResponse, error) {
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers AddHiddenResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11181,6 +11786,13 @@ func ParseRemoveIgnoredResponse(rsp *http.Response) (*RemoveIgnoredResponse, err
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11188,6 +11800,19 @@ func ParseRemoveIgnoredResponse(rsp *http.Response) (*RemoveIgnoredResponse, err
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers RemoveIgnoredResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11217,6 +11842,13 @@ func ParseAddIgnoredResponse(rsp *http.Response) (*AddIgnoredResponse, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11224,6 +11856,19 @@ func ParseAddIgnoredResponse(rsp *http.Response) (*AddIgnoredResponse, error) {
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers AddIgnoredResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11365,6 +12010,13 @@ func ParseCreateItemResponse(rsp *http.Response) (*CreateItemResponse, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11372,6 +12024,19 @@ func ParseCreateItemResponse(rsp *http.Response) (*CreateItemResponse, error) {
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers CreateItemResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11408,6 +12073,13 @@ func ParseDeleteItemResponse(rsp *http.Response) (*DeleteItemResponse, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11415,6 +12087,19 @@ func ParseDeleteItemResponse(rsp *http.Response) (*DeleteItemResponse, error) {
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers DeleteItemResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11502,6 +12187,13 @@ func ParsePatchItemResponse(rsp *http.Response) (*PatchItemResponse, error) {
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11509,6 +12201,19 @@ func ParsePatchItemResponse(rsp *http.Response) (*PatchItemResponse, error) {
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers PatchItemResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11545,6 +12250,13 @@ func ParseSetBacklogResponse(rsp *http.Response) (*SetBacklogResponse, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11552,6 +12264,19 @@ func ParseSetBacklogResponse(rsp *http.Response) (*SetBacklogResponse, error) {
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers SetBacklogResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11581,6 +12306,13 @@ func ParseFullyIgnoreItemResponse(rsp *http.Response) (*FullyIgnoreItemResponse,
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11588,6 +12320,19 @@ func ParseFullyIgnoreItemResponse(rsp *http.Response) (*FullyIgnoreItemResponse,
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers FullyIgnoreItemResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11624,6 +12369,13 @@ func ParseUpdateNotesResponse(rsp *http.Response) (*UpdateNotesResponse, error) 
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11631,6 +12383,19 @@ func ParseUpdateNotesResponse(rsp *http.Response) (*UpdateNotesResponse, error) 
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers UpdateNotesResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11667,6 +12432,13 @@ func ParseClearProgressResponse(rsp *http.Response) (*ClearProgressResponse, err
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11674,6 +12446,19 @@ func ParseClearProgressResponse(rsp *http.Response) (*ClearProgressResponse, err
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers ClearProgressResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11710,6 +12495,13 @@ func ParseSetProgressResponse(rsp *http.Response) (*SetProgressResponse, error) 
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11717,6 +12509,19 @@ func ParseSetProgressResponse(rsp *http.Response) (*SetProgressResponse, error) 
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers SetProgressResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11757,6 +12562,13 @@ func ParseRefreshItemMetadataResponse(rsp *http.Response) (*RefreshItemMetadataR
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11771,6 +12583,19 @@ func ParseRefreshItemMetadataResponse(rsp *http.Response) (*RefreshItemMetadataR
 		}
 		response.JSON502 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers RefreshItemMetadataResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11811,6 +12636,13 @@ func ParseRestoreItemResponse(rsp *http.Response) (*RestoreItemResponse, error) 
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11818,6 +12650,19 @@ func ParseRestoreItemResponse(rsp *http.Response) (*RestoreItemResponse, error) 
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers RestoreItemResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11854,6 +12699,13 @@ func ParseUpdateTagsResponse(rsp *http.Response) (*UpdateTagsResponse, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11861,6 +12713,19 @@ func ParseUpdateTagsResponse(rsp *http.Response) (*UpdateTagsResponse, error) {
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers UpdateTagsResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11920,6 +12785,26 @@ func ParseSetLANServingResponse(rsp *http.Response) (*SetLANServingResponse, err
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers SetLANServingResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -11993,6 +12878,13 @@ func ParseRunMaintenanceResponse(rsp *http.Response) (*RunMaintenanceResponse, e
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12000,6 +12892,19 @@ func ParseRunMaintenanceResponse(rsp *http.Response) (*RunMaintenanceResponse, e
 		}
 		response.JSON503 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers RunMaintenanceResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12139,6 +13044,13 @@ func ParseRecordPlaybackResponse(rsp *http.Response) (*RecordPlaybackResponse, e
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12146,6 +13058,19 @@ func ParseRecordPlaybackResponse(rsp *http.Response) (*RecordPlaybackResponse, e
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers RecordPlaybackResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12219,6 +13144,13 @@ func ParseCreatePlaylistResponse(rsp *http.Response) (*CreatePlaylistResponse, e
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12226,6 +13158,19 @@ func ParseCreatePlaylistResponse(rsp *http.Response) (*CreatePlaylistResponse, e
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers CreatePlaylistResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12262,6 +13207,13 @@ func ParseDeletePlaylistResponse(rsp *http.Response) (*DeletePlaylistResponse, e
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12269,6 +13221,19 @@ func ParseDeletePlaylistResponse(rsp *http.Response) (*DeletePlaylistResponse, e
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers DeletePlaylistResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12309,6 +13274,13 @@ func ParseSetPlaylistItemsResponse(rsp *http.Response) (*SetPlaylistItemsRespons
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12316,6 +13288,19 @@ func ParseSetPlaylistItemsResponse(rsp *http.Response) (*SetPlaylistItemsRespons
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers SetPlaylistItemsResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12404,6 +13389,13 @@ func ParseUnhideRelatedItemResponse(rsp *http.Response) (*UnhideRelatedItemRespo
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12411,6 +13403,19 @@ func ParseUnhideRelatedItemResponse(rsp *http.Response) (*UnhideRelatedItemRespo
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers UnhideRelatedItemResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12440,6 +13445,13 @@ func ParseHideRelatedItemResponse(rsp *http.Response) (*HideRelatedItemResponse,
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12447,6 +13459,19 @@ func ParseHideRelatedItemResponse(rsp *http.Response) (*HideRelatedItemResponse,
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers HideRelatedItemResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12513,6 +13538,26 @@ func ParseBatchUpdateShowsResponse(rsp *http.Response) (*BatchUpdateShowsRespons
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers BatchUpdateShowsResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12634,6 +13679,13 @@ func ParseClearSeriesGraphOverrideResponse(rsp *http.Response) (*ClearSeriesGrap
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12641,6 +13693,19 @@ func ParseClearSeriesGraphOverrideResponse(rsp *http.Response) (*ClearSeriesGrap
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers ClearSeriesGraphOverrideResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12670,6 +13735,13 @@ func ParseSetSeriesGraphOverrideResponse(rsp *http.Response) (*SetSeriesGraphOve
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12677,6 +13749,19 @@ func ParseSetSeriesGraphOverrideResponse(rsp *http.Response) (*SetSeriesGraphOve
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers SetSeriesGraphOverrideResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12823,6 +13908,13 @@ func ParseAddTorrentResponse(rsp *http.Response) (*AddTorrentResponse, error) {
 		}
 		response.JSON415 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest TorrentErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12830,6 +13922,19 @@ func ParseAddTorrentResponse(rsp *http.Response) (*AddTorrentResponse, error) {
 		}
 		response.JSON503 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers AddTorrentResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -12906,6 +14011,13 @@ func ParseDropTorrentResponse(rsp *http.Response) (*DropTorrentResponse, error) 
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 426:
+		var dest UpgradeRequired
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON426 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest TorrentErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -12913,6 +14025,19 @@ func ParseDropTorrentResponse(rsp *http.Response) (*DropTorrentResponse, error) 
 		}
 		response.JSON503 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 426:
+		var headers DropTorrentResponse426Headers
+		if values := rsp.Header.Values("X-Contract-Revision"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Contract-Revision", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContractRevision = &value
+		}
+		response.Headers426 = &headers
 	}
 
 	return response, nil
@@ -15258,6 +16383,15 @@ type TorrentBadRequestJSONResponse TorrentErrorResponse
 
 type TorrentUnsupportedMediaTypeJSONResponse TorrentErrorResponse
 
+type UpgradeRequiredResponseHeaders struct {
+	XContractRevision *string
+}
+type UpgradeRequiredJSONResponse struct {
+	Body ApiError
+
+	Headers UpgradeRequiredResponseHeaders
+}
+
 type GetAnimeAiringRequestObject struct {
 	Params GetAnimeAiringParams
 }
@@ -15424,6 +16558,23 @@ func (response CheckAnimeWatchOrders200JSONResponse) VisitCheckAnimeWatchOrdersR
 	return err
 }
 
+type CheckAnimeWatchOrders426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response CheckAnimeWatchOrders426JSONResponse) VisitCheckAnimeWatchOrdersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PatchWatchOrderRequestObject struct {
 	Body *PatchWatchOrderJSONRequestBody
 }
@@ -15470,6 +16621,23 @@ func (response PatchWatchOrder404JSONResponse) VisitPatchWatchOrderResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWatchOrder426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response PatchWatchOrder426JSONResponse) VisitPatchWatchOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -15536,6 +16704,23 @@ func (response SetWatchOrderEntryWatched404JSONResponse) VisitSetWatchOrderEntry
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWatchOrderEntryWatched426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response SetWatchOrderEntryWatched426JSONResponse) VisitSetWatchOrderEntryWatchedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -15660,6 +16845,23 @@ func (response SyncCalendar202JSONResponse) VisitSyncCalendarResponse(w http.Res
 	return err
 }
 
+type SyncCalendar426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response SyncCalendar426JSONResponse) VisitSyncCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SyncCalendar500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response SyncCalendar500JSONResponse) VisitSyncCalendarResponse(w http.ResponseWriter) error {
@@ -15735,6 +16937,23 @@ func (response SetCustomOrder400JSONResponse) VisitSetCustomOrderResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCustomOrder426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response SetCustomOrder426JSONResponse) VisitSetCustomOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -15953,6 +17172,23 @@ func (response RemoveHidden400JSONResponse) VisitRemoveHiddenResponse(w http.Res
 	return err
 }
 
+type RemoveHidden426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response RemoveHidden426JSONResponse) VisitRemoveHiddenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RemoveHidden500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response RemoveHidden500JSONResponse) VisitRemoveHiddenResponse(w http.ResponseWriter) error {
@@ -15993,6 +17229,23 @@ func (response AddHidden400JSONResponse) VisitAddHiddenResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddHidden426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response AddHidden426JSONResponse) VisitAddHiddenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -16062,6 +17315,23 @@ func (response RemoveIgnored400JSONResponse) VisitRemoveIgnoredResponse(w http.R
 	return err
 }
 
+type RemoveIgnored426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response RemoveIgnored426JSONResponse) VisitRemoveIgnoredResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RemoveIgnored500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response RemoveIgnored500JSONResponse) VisitRemoveIgnoredResponse(w http.ResponseWriter) error {
@@ -16102,6 +17372,23 @@ func (response AddIgnored400JSONResponse) VisitAddIgnoredResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddIgnored426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response AddIgnored426JSONResponse) VisitAddIgnoredResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -16268,6 +17555,23 @@ func (response CreateItem400JSONResponse) VisitCreateItemResponse(w http.Respons
 	return err
 }
 
+type CreateItem426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response CreateItem426JSONResponse) VisitCreateItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateItem500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response CreateItem500JSONResponse) VisitCreateItemResponse(w http.ResponseWriter) error {
@@ -16322,6 +17626,23 @@ func (response DeleteItem404JSONResponse) VisitDeleteItemResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteItem426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response DeleteItem426JSONResponse) VisitDeleteItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -16455,6 +17776,23 @@ func (response PatchItem409JSONResponse) VisitPatchItemResponse(w http.ResponseW
 	return err
 }
 
+type PatchItem426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response PatchItem426JSONResponse) VisitPatchItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PatchItem500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response PatchItem500JSONResponse) VisitPatchItemResponse(w http.ResponseWriter) error {
@@ -16514,6 +17852,23 @@ func (response SetBacklog404JSONResponse) VisitSetBacklogResponse(w http.Respons
 	return err
 }
 
+type SetBacklog426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response SetBacklog426JSONResponse) VisitSetBacklogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetBacklog500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response SetBacklog500JSONResponse) VisitSetBacklogResponse(w http.ResponseWriter) error {
@@ -16554,6 +17909,23 @@ func (response FullyIgnoreItem400JSONResponse) VisitFullyIgnoreItemResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FullyIgnoreItem426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response FullyIgnoreItem426JSONResponse) VisitFullyIgnoreItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -16617,6 +17989,23 @@ func (response UpdateNotes404JSONResponse) VisitUpdateNotesResponse(w http.Respo
 	return err
 }
 
+type UpdateNotes426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response UpdateNotes426JSONResponse) VisitUpdateNotesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateNotes500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response UpdateNotes500JSONResponse) VisitUpdateNotesResponse(w http.ResponseWriter) error {
@@ -16671,6 +18060,23 @@ func (response ClearProgress404JSONResponse) VisitClearProgressResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClearProgress426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response ClearProgress426JSONResponse) VisitClearProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -16730,6 +18136,23 @@ func (response SetProgress404JSONResponse) VisitSetProgressResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProgress426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response SetProgress426JSONResponse) VisitSetProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -16794,6 +18217,23 @@ func (response RefreshItemMetadata404JSONResponse) VisitRefreshItemMetadataRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshItemMetadata426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response RefreshItemMetadata426JSONResponse) VisitRefreshItemMetadataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -16876,6 +18316,23 @@ func (response RestoreItem404JSONResponse) VisitRestoreItemResponse(w http.Respo
 	return err
 }
 
+type RestoreItem426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response RestoreItem426JSONResponse) VisitRestoreItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RestoreItem500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response RestoreItem500JSONResponse) VisitRestoreItemResponse(w http.ResponseWriter) error {
@@ -16931,6 +18388,23 @@ func (response UpdateTags404JSONResponse) VisitUpdateTagsResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTags426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response UpdateTags426JSONResponse) VisitUpdateTagsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17002,6 +18476,23 @@ func (response SetLANServing400JSONResponse) VisitSetLANServingResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetLANServing426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response SetLANServing426JSONResponse) VisitSetLANServingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17087,6 +18578,23 @@ func (response RunMaintenance409JSONResponse) VisitRunMaintenanceResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunMaintenance426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response RunMaintenance426JSONResponse) VisitRunMaintenanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17261,6 +18769,23 @@ func (response RecordPlayback400JSONResponse) VisitRecordPlaybackResponse(w http
 	return err
 }
 
+type RecordPlayback426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response RecordPlayback426JSONResponse) VisitRecordPlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RecordPlayback500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response RecordPlayback500JSONResponse) VisitRecordPlaybackResponse(w http.ResponseWriter) error {
@@ -17360,6 +18885,23 @@ func (response CreatePlaylist409JSONResponse) VisitCreatePlaylistResponse(w http
 	return err
 }
 
+type CreatePlaylist426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response CreatePlaylist426JSONResponse) VisitCreatePlaylistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreatePlaylist500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response CreatePlaylist500JSONResponse) VisitCreatePlaylistResponse(w http.ResponseWriter) error {
@@ -17414,6 +18956,23 @@ func (response DeletePlaylist404JSONResponse) VisitDeletePlaylistResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePlaylist426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response DeletePlaylist426JSONResponse) VisitDeletePlaylistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17479,6 +19038,23 @@ func (response SetPlaylistItems404JSONResponse) VisitSetPlaylistItemsResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlaylistItems426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response SetPlaylistItems426JSONResponse) VisitSetPlaylistItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17584,6 +19160,23 @@ func (response UnhideRelatedItem400JSONResponse) VisitUnhideRelatedItemResponse(
 	return err
 }
 
+type UnhideRelatedItem426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response UnhideRelatedItem426JSONResponse) VisitUnhideRelatedItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UnhideRelatedItem500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response UnhideRelatedItem500JSONResponse) VisitUnhideRelatedItemResponse(w http.ResponseWriter) error {
@@ -17624,6 +19217,23 @@ func (response HideRelatedItem400JSONResponse) VisitHideRelatedItemResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HideRelatedItem426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response HideRelatedItem426JSONResponse) VisitHideRelatedItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17709,6 +19319,23 @@ func (response BatchUpdateShows400JSONResponse) VisitBatchUpdateShowsResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BatchUpdateShows426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response BatchUpdateShows426JSONResponse) VisitBatchUpdateShowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17836,6 +19463,23 @@ func (response ClearSeriesGraphOverride400JSONResponse) VisitClearSeriesGraphOve
 	return err
 }
 
+type ClearSeriesGraphOverride426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response ClearSeriesGraphOverride426JSONResponse) VisitClearSeriesGraphOverrideResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ClearSeriesGraphOverride500JSONResponse struct{ ServerErrorJSONResponse }
 
 func (response ClearSeriesGraphOverride500JSONResponse) VisitClearSeriesGraphOverrideResponse(w http.ResponseWriter) error {
@@ -17877,6 +19521,23 @@ func (response SetSeriesGraphOverride400JSONResponse) VisitSetSeriesGraphOverrid
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSeriesGraphOverride426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response SetSeriesGraphOverride426JSONResponse) VisitSetSeriesGraphOverrideResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -18071,6 +19732,23 @@ func (response AddTorrent415JSONResponse) VisitAddTorrentResponse(w http.Respons
 	return err
 }
 
+type AddTorrent426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response AddTorrent426JSONResponse) VisitAddTorrentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AddTorrent503JSONResponse TorrentErrorResponse
 
 func (response AddTorrent503JSONResponse) VisitAddTorrentResponse(w http.ResponseWriter) error {
@@ -18175,6 +19853,23 @@ func (response DropTorrent404JSONResponse) VisitDropTorrentResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DropTorrent426JSONResponse struct{ UpgradeRequiredJSONResponse }
+
+func (response DropTorrent426JSONResponse) VisitDropTorrentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XContractRevision != nil {
+		w.Header().Set("X-Contract-Revision", fmt.Sprint(*response.Headers.XContractRevision))
+	}
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -20402,125 +22097,127 @@ func (sh *strictHandler) Version(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"by5/+P6H79UV8X8GAA==",
+	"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",
+	"dSX9nwEA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

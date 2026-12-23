@@ -145,7 +145,12 @@ Verdict check(const QString &publishedPath) {
                   QStringLiteral("watchlistd installed here (%1)").arg(path));
 }
 
-Verdict checkStartup(const Options &options) {
+bool shouldCheckRemote(const Options &options) {
+  return isStamped(compiledRevision()) && !options.contractHasLocalChanges &&
+         options.remoteApiRoot.isValid() && !options.remoteApiRoot.isEmpty();
+}
+
+Verdict checkLocal(const Options &options) {
   const QString compiled = compiledRevision();
   if (!isStamped(compiled)) {
     return {};
@@ -169,55 +174,68 @@ Verdict checkStartup(const Options &options) {
                     QStringLiteral("watchlistd installed here (%1)").arg(path));
   }
 
+  return {};
+}
+
+Verdict checkRemote(const Options &options) {
+  const QString compiled = compiledRevision();
   // Also catches a machine where neither side was rebuilt, but only once a
   // newer release is actually published: unreleased main contract edits must
   // not disable installed releases.
-  if (!options.contractHasLocalChanges && options.remoteApiRoot.isValid() &&
-      !options.remoteApiRoot.isEmpty()) {
-    const QString token = DotfilesQt::gitHubToken();
-    const DotfilesQt::PublishedReleaseRef release =
-        DotfilesQt::resolvePublishedReleaseRef(
-            options.remoteApiRoot, options.remoteRepo, QStringLiteral("watchlistd"),
-            options.remoteTimeoutMs, token);
-    if (!release.available) {
-      qInfo("ContractGate: release check skipped: %s",
-            qUtf8Printable(release.notice));
-      return {};
+  if (!shouldCheckRemote(options)) {
+    return {};
+  }
+
+  const QString token = DotfilesQt::gitHubToken();
+  const DotfilesQt::PublishedReleaseRef release =
+      DotfilesQt::resolvePublishedReleaseRef(
+          options.remoteApiRoot, options.remoteRepo, QStringLiteral("watchlistd"),
+          options.remoteTimeoutMs, token);
+  if (!release.available) {
+    qInfo("ContractGate: release check skipped: %s",
+          qUtf8Printable(release.notice));
+    return {};
+  }
+  const DotfilesQt::PublishedContractRevision published =
+      DotfilesQt::fetchPublishedContractRevision(
+          options.remoteApiRoot, options.remoteRepo, options.remotePath,
+          release.tag, options.remoteTimeoutMs, token);
+  if (!published.available) {
+    qInfo("ContractGate: release contract check skipped: %s",
+          qUtf8Printable(published.notice));
+  }
+  if (published.available && published.revision != compiled) {
+    const QString source =
+        QStringLiteral("release %1 (%2)").arg(release.tag, options.remoteRepo);
+    if (options.buildHeadCommit.isEmpty()) {
+      // keep the conservative revision comparison rather than hide a
+      // possible newer release.
+      return mismatch(compiled, published.revision, source);
     }
-    const DotfilesQt::PublishedContractRevision published =
-        DotfilesQt::fetchPublishedContractRevision(
-            options.remoteApiRoot, options.remoteRepo, options.remotePath,
+    // A different revision alone does not mean the published release is
+    // newer. An unpushed commit or an unanswered probe is not evidence of
+    // newer content, the same rule the update checker uses.
+    const DotfilesQt::CommitOrder order =
+        DotfilesQt::compareBuildWithOrigin(
+            options.remoteApiRoot, options.remoteRepo, options.buildHeadCommit,
             release.tag, options.remoteTimeoutMs, token);
-    if (!published.available) {
-      qInfo("ContractGate: release contract check skipped: %s",
-            qUtf8Printable(published.notice));
+    if (order == DotfilesQt::CommitOrder::OriginAhead ||
+        order == DotfilesQt::CommitOrder::Diverged) {
+      return mismatch(compiled, published.revision, source);
     }
-    if (published.available && published.revision != compiled) {
-      const QString source =
-          QStringLiteral("release %1 (%2)").arg(release.tag, options.remoteRepo);
-      if (options.buildHeadCommit.isEmpty()) {
-        // keep the conservative revision comparison rather than hide a
-        // possible newer release.
-        return mismatch(compiled, published.revision, source);
-      }
-      // A different revision alone does not mean the published release is
-      // newer. An unpushed commit or an unanswered probe is not evidence of
-      // newer content, the same rule the update checker uses.
-      const DotfilesQt::CommitOrder order =
-          DotfilesQt::compareBuildWithOrigin(
-              options.remoteApiRoot, options.remoteRepo, options.buildHeadCommit,
-              release.tag, options.remoteTimeoutMs, token);
-      if (order == DotfilesQt::CommitOrder::OriginAhead ||
-          order == DotfilesQt::CommitOrder::Diverged) {
-        return mismatch(compiled, published.revision, source);
-      }
-      qInfo("ContractGate: release %s publishes a different contract but is not "
-            "ahead of this build; not blocking",
-            qUtf8Printable(release.tag));
-    }
+    qInfo("ContractGate: release %s publishes a different contract but is not "
+          "ahead of this build; not blocking",
+          qUtf8Printable(release.tag));
   }
 
   return {};
+}
+
+Verdict checkStartup(const Options &options) {
+  if (const Verdict local = checkLocal(options); local.blocked) {
+    return local;
+  }
+  return checkRemote(options);
 }
 
 } // namespace ContractGate

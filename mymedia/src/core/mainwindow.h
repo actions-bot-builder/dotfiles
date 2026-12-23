@@ -4,6 +4,7 @@
 #include "library/bookmarkservice.h"
 #include "media/streamassignments.h"
 #include "core/config.h"
+#include "core/contractgate.h"
 #include "media/foldermanager.h"
 #include "core/imdbapi.h"
 #include "media/mpvbrowserwidget.h"
@@ -28,6 +29,10 @@ public:
                       const QString &initialTitle = QString(), QWidget *parent = nullptr,
                       const QString &initialViewImdb = QString());
   ~MainWindow() override;
+
+  /// Runs the remote GitHub contract check in parallel with startup while
+  /// holding non-GET writes until it settles.
+  void startRemoteContractCheck(const ContractGate::Options &options);
 
 public slots:
   void activateExisting(const QString &command = QString());

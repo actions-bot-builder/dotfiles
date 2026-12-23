@@ -16,9 +16,11 @@ namespace WatchlistClientInternal {
 using MutationDone = std::function<void(const ApiCallResult &)>;
 
 /// A definitive refusal (4xx) is final, unlike an unreachable daemon; callers
-/// must not keep a deferred edit for it.
+/// must not keep a deferred edit for it. 426 (Upgrade Required) indicates a
+/// contract mismatch, so queued edits stay durable until the client is updated.
 inline bool isRefusalStatus(int httpStatus) {
-  return httpStatus >= 400 && httpStatus < 500 && httpStatus != 408 && httpStatus != 429;
+  return httpStatus >= 400 && httpStatus < 500 && httpStatus != 408 &&
+         httpStatus != 426 && httpStatus != 429;
 }
 
 /// Rejects a wrong-shaped or empty body instead of applying it as an empty snapshot.

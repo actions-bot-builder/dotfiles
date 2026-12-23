@@ -60,6 +60,7 @@ private slots:
   void tagReloadPreservesSelectionAndFocus();
   void toolbarArrowKeysEnterAndReturnFromList();
   void tagFilterAndPopupSearchUpdateLive();
+  void tagOptionsUpdateWhileContractCheckHoldsWrites();
   void playlistsFilterComposesWithExistingFilters();
   void titleEditEscapeCancelsAndReturnCommits();
   void backgroundRefreshPreservesScrollPositionAndSelection();
@@ -395,6 +396,27 @@ void WatchlistWidgetTest::tagFilterAndPopupSearchUpdateLive() {
   secondPopupSearch->setText("med");
   QVERIFY(!popup.findChild<QPushButton *>("COMEDY")->isHidden());
   QVERIFY(popup.findChild<QPushButton *>("ANIME")->isHidden());
+}
+
+void WatchlistWidgetTest::tagOptionsUpdateWhileContractCheckHoldsWrites() {
+  QVERIFY(seedPosterCache("tt_tag_deferred"));
+
+  WidgetHarness h([](Config &config) { config.availableTags = {"ANIME"}; });
+  QVERIFY(h.ready());
+  h.client->setWriteGate(WatchlistGateway::WriteGate::Deferred);
+
+  MediaItem show = makeShow("tt_tag_deferred", "Deferred tags", 1, 1);
+  show.tags = {"Comedy", "Drama"};
+  h.loadAndShow({show}, -1, false);
+
+  QVERIFY(h.config.availableTags.contains(QStringLiteral("COMEDY")));
+  QVERIFY(h.config.availableTags.contains(QStringLiteral("DRAMA")));
+  const QJsonObject savedConfig =
+      CommonUi::JsonStore::readObject(Config::configFilePath());
+  const QJsonArray savedTags =
+      savedConfig.value(QStringLiteral("available_tags")).toArray();
+  QVERIFY(savedTags.contains(QJsonValue(QStringLiteral("COMEDY"))));
+  QVERIFY(savedTags.contains(QJsonValue(QStringLiteral("DRAMA"))));
 }
 
 void WatchlistWidgetTest::playlistsFilterComposesWithExistingFilters() {
