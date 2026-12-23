@@ -1438,6 +1438,73 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             finally:
                 window.close()
 
+    def test_failed_ci_check_reports_failure_instead_of_waiting(self) -> None:
+        class Signal:
+            def connect(self, callback: Callable[..., object]) -> None:
+                callback()
+
+        class Reply(_FakeNetworkReply):
+            def __init__(self, payload: bytes) -> None:
+                self.body = payload
+                self.finished = Signal()
+
+            def attribute(self, _attribute: object) -> int:
+                return 200
+
+            def error(self) -> QNetworkReply.NetworkError:
+                return QNetworkReply.NetworkError.NoError
+
+            def readAll(self) -> bytes:
+                return self.body
+
+            def deleteLater(self) -> None:
+                pass
+
+        revision = "a" * 40
+        compare_payload = json.dumps(
+            {
+                "status": "ahead",
+                "files": [{"filename": "installer/commonui_installer/main.py"}],
+            }
+        ).encode()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                with patch(
+                    "commonui_installer.main.self_update.revision_check_runs_state",
+                    return_value="failed",
+                ), patch.object(window, "_start_installer_update") as start_update:
+                    window._installer_revision_compare_finished(  # noqa: SLF001
+                        revision, Reply(compare_payload)
+                    )
+                self.assertFalse(window.installer_ci_pending)
+                self.assertTrue(window.installer_ci_failed)
+                start_update.assert_not_called()
+                self.assertIn("Latest CI checks failed", window.installer_update_status)
+                self.assertNotIn(
+                    "waiting for successful CI checks", window.installer_update_status
+                )
+                status_label = window.findChild(QLabel, "installerUpdateStatus")
+                self.assertIsNotNone(status_label)
+                self.assertFalse(status_label.isHidden())
+                self.assertEqual(status_label.text(), window.installer_update_status)
+                self.assertEqual(
+                    status_label.palette().color(QPalette.ColorRole.WindowText),
+                    QColor(window.error_color),
+                )
+                log_text = window.log.read_all()
+                self.assertIn("WARNING", log_text)
+                self.assertIn("Latest CI checks failed", log_text)
+            finally:
+                window.close()
+
     def test_development_binary_is_identified_separately_from_published_release(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2109,7 +2176,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     self.assertFalse(window.installer_ci_pending)
                     self.assertTrue(window.installer_ci_failed)
                     self.assertTrue(window.ci_poll_timer.isActive())
-                    self.assertIn("successful CI checks", window.installer_update_status)
+                    self.assertIn("Latest CI checks failed", window.installer_update_status)
+                    self.assertNotIn(
+                        "waiting for successful CI checks", window.installer_update_status
+                    )
                     start_update.assert_not_called()
 
                 with patch.object(
@@ -2209,7 +2279,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 # Same HEAD does not re-fetch releases; amended/new HEAD clears failed state and refreshes even if release_checking was True.
                 window.last_remote_revision = old_revision
                 window.installer_ci_failed = True
-                window.installer_update_status = "Installer update is waiting for successful CI checks on the latest revision."
+                window.installer_update_status = (
+                    "Latest CI checks failed — installer update will retry when "
+                    "CI passes on the latest revision."
+                )
                 window.release_checking = True
                 with patch.object(window, "check_latest_manifest") as check_manifest:
                     window._remote_head_finished(  # noqa: SLF001
