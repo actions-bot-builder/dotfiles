@@ -56,7 +56,7 @@ Item {
     property int mgPressureFontSize: main.mgAxisFontSize - (trayMode ? 2 : 0)
     property int mgHoursFontSize: main.mgHoursFontSize - (trayMode ? 1 : 0)
     property int mgTrailingZeroesFontSize: main.mgTrailingZeroesFontSize
-    property bool trailingZeroesVisible: !trayMode && plasmoid.configuration.trailingZeroesVisible
+    property bool trailingZeroesVisible: false
     property bool weeklyForecastVisible: plasmoid.configuration.weeklyForecastVisible
 
     property int windarea: 45

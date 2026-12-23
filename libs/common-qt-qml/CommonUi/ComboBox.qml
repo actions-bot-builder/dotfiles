@@ -37,8 +37,6 @@ T.ComboBox {
     }
 
     contentItem: Text {
-        leftPadding: control.leftPadding
-        rightPadding: control.rightPadding
         text: control.displayText
         font: control.font
         renderType: Text.NativeRendering
@@ -47,16 +45,16 @@ T.ComboBox {
         elide: Text.ElideRight
     }
 
-    // Crisp vector chevron (2:1 aspect ratio, 90° angle) so it stays sharp at
+    // Crisp shallow vector chevron (120° angle) so it stays sharp at
     // every display scale without Canvas bitmap blur.
     indicator: Item {
         id: chevron
 
         readonly property color ink: control.enabled ? Theme.accentText : Theme.dimText
-        readonly property real strokeWidth: 1.5
-        readonly property real armLength: 5.0
+        readonly property real strokeWidth: 1.4
+        readonly property real armLength: 4.5
         readonly property real tipX: width / 2
-        readonly property real tipY: height / 2 + 1.75
+        readonly property real tipY: height / 2 + 1.125
 
         width: 10
         height: 6
@@ -75,7 +73,7 @@ T.ComboBox {
             transform: Rotation {
                 origin.x: chevron.armLength + chevron.strokeWidth / 2
                 origin.y: chevron.strokeWidth / 2
-                angle: 45
+                angle: 30
             }
         }
 
@@ -90,7 +88,7 @@ T.ComboBox {
             transform: Rotation {
                 origin.x: chevron.strokeWidth / 2
                 origin.y: chevron.strokeWidth / 2
-                angle: -45
+                angle: -30
             }
         }
     }

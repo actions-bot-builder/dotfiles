@@ -135,7 +135,7 @@
       <default>6</default>
     </entry>
     <entry name="trailingZeroesVisible" type="Bool">
-      <default>true</default>
+      <default>false</default>
     </entry>
     <entry name="weeklyForecastVisible" type="Bool">
       <default>true</default>

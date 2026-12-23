@@ -43,16 +43,19 @@ UI.Panel {
         anchors.fill: parent
         anchors.margins: UI.Theme.padding
 
-        RowLayout {
+        Item {
             id: headerBar
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.right: parent.right
-            spacing: UI.Theme.spacing
+            height: Math.max(locationComboBox.implicitHeight, currentLocationText.implicitHeight, nextDaysButton.height, meteogramButton.height)
 
             UI.ComboBox {
                 id: locationComboBox
                 visible: main.placesCount > 0
+                anchors.left: parent.left
+                anchors.leftMargin: meteogram3.visible ? Math.max(0, meteogram3.x + meteogram3.labelWidth) : 0
+                anchors.verticalCenter: parent.verticalCenter
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.fontSize
                 font.weight: Font.DemiBold
@@ -61,9 +64,8 @@ UI.Panel {
                 topPadding: 0
                 bottomPadding: 0
                 implicitHeight: Math.ceil(locationComboMetrics.height) + UI.Theme.space6
-                Layout.preferredWidth: Math.min(Math.max(100, contentFrame.width - 140),
-                                                Math.ceil(locationComboMetrics.advanceWidth) + leftPadding + rightPadding + UI.Theme.space2)
-                Layout.maximumWidth: Math.max(100, contentFrame.width - 140)
+                width: Math.min(Math.max(100, contentFrame.width - anchors.leftMargin - Math.max(nextDaysButton.width, meteogramButton.width) - UI.Theme.spacing),
+                                Math.round((Math.ceil(locationComboMetrics.advanceWidth) + leftPadding + rightPadding + UI.Theme.space2) * 1.4))
                 model: main.placeNames
                 currentIndex: main.currentPlaceIndex
                 popup.width: Math.max(width, Math.ceil(locationPopupMetrics.advanceWidth) + leftPadding + UI.Theme.space16)
@@ -98,7 +100,10 @@ UI.Panel {
             Text {
                 id: currentLocationText
                 visible: main.placesCount === 0
-                Layout.fillWidth: true
+                anchors.left: parent.left
+                anchors.right: nextDaysButton.visible ? nextDaysButton.left : meteogramButton.left
+                anchors.rightMargin: UI.Theme.spacing
+                anchors.verticalCenter: parent.verticalCenter
                 verticalAlignment: Text.AlignVCenter
                 color: UI.Theme.text
                 font.family: UI.Theme.fontFamily
@@ -116,26 +121,25 @@ UI.Panel {
 
             Text {
                 id: titleSuffixText
-                visible: main.placesCount > 0 && text.length > 0
-                Layout.fillWidth: true
+                visible: main.placesCount > 0 && UI.Theme.isDevelopment
+                anchors.left: locationComboBox.right
+                anchors.leftMargin: UI.Theme.spacing
+                anchors.right: nextDaysButton.visible ? nextDaysButton.left : meteogramButton.left
+                anchors.rightMargin: UI.Theme.spacing
+                anchors.verticalCenter: locationComboBox.verticalCenter
                 verticalAlignment: Text.AlignVCenter
                 color: UI.Theme.muted
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.smallFontSize
                 elide: Text.ElideRight
-                text: {
-                    var full = main.formatFullRepresentationTitle()
-                    if (!main.fullRepresentationAlias)
-                        return full
-                    return full.indexOf(main.fullRepresentationAlias) === 0
-                        ? full.slice(main.fullRepresentationAlias.length).trim()
-                        : ""
-                }
+                text: UI.Theme.developmentSuffix.trim()
             }
 
             UI.Button {
                 id: nextDaysButton
                 compact: true
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 text: i18n("List") + " >>"
 
                 onClicked: {
@@ -152,6 +156,8 @@ UI.Panel {
                 id: meteogramButton
                 compact: true
                 visible: false
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 text: i18n("Meteogram") + " >>"
 
                 onClicked: {
@@ -174,7 +180,7 @@ UI.Panel {
             anchors.right: parent.right
             anchors.bottom: frFooter.top
 
-            anchors.topMargin: UI.Theme.space8
+            anchors.topMargin: UI.Theme.space12
             anchors.leftMargin: -labelWidth / 2 + 2
             anchors.rightMargin: -labelWidth / 2 + 6
             anchors.bottomMargin: frFooter.height + 22
