@@ -1,0 +1,72 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "input": {
+      "padding-horizontal": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.10}"
+      },
+      "padding-horizontal-compact": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.8}"
+      },
+      "padding-horizontal-tight": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.6}"
+      },
+      "padding-vertical": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.4}"
+      },
+      "spinbox-padding": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.6}"
+      },
+      "spinbox-arrow-width": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.16}"
+      },
+      "radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-base}"
+      },
+      "radius-compact": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-sm}"
+      },
+      "underline-radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.focus-underline-radius}"
+      },
+      "underline-thickness-rest": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.focus-underline-rest}"
+      },
+      "underline-thickness-focused": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.focus-underline-active}"
+      },
+      "error-tint-amount": {
+        "$type": "number",
+        "$value": 0.18
+      },
+      "search-pill-fill": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.180392, 0.627451, 0.313725],
+          "alpha": 0.431373,
+          "hex": "#2ea050"
+        }
+      },
+      "search-pill-radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-sm}"
+      },
+      "search-pill-padding": {
+        "$type": "dimension",
+        "$value": "{primitive.spacing.2}"
+      }
+    }
+  }
+}

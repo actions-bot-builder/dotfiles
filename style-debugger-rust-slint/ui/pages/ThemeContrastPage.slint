@@ -1,0 +1,336 @@
+import { DesignTokens } from "../DesignTokens.slint";
+import { ScrollView } from "std-widgets.slint";
+import {
+    Badge,
+    Button,
+    GroupBox,
+    ScoreBadge,
+    SelectionPanel,
+    Slider,
+    TextField,
+} from "../components.slint";
+
+component TagChip inherits Rectangle {
+    in property <string> label: "";
+    in property <color> tone: DesignTokens.colorAccentPrimary;
+
+    height: 18px;
+    min-width: 54px;
+    preferred-width: 72px;
+    border-radius: DesignTokens.badgeRadius;
+    border-width: 0px;
+    background: root.tone;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: DesignTokens.colorSurfaceWindow;
+        font-size: DesignTokens.fontSize2xs;
+        font-weight: DesignTokens.fontWeightSemibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// The Theme & Contrast tab, driven by the same model as the C++ tab: the
+// slider feeds the score label and the badge, the two contrast pickers feed the
+// sample, the ratio and the WCAG badges, and the tag field feeds a live preview
+// chip. Before this, every one of those controls was painted but inert.
+export component ThemeContrastPage inherits Rectangle {
+    // The C++ slider's 0..100 range as a fraction, two-way with the shared
+    // Slider so a drag updates the page and a page change moves the handle.
+    in-out property <float> score-fraction: 0.75;
+    out property <float> score: root.score-fraction * 10.0;
+    out property <string> score-label: root.one-decimal(root.score) + " / 10.0";
+    out property <string> badge-label: "★ " + root.one-decimal(root.score);
+
+    // The contrast sample. The C++ tab starts on a fixed green and white pair
+    // (`QColor(46, 125, 50)` / white), so the same pair leads the palette and
+    // the reference's 5.13:1 reading stays exact at rest.
+    in-out property <int> sample-background-index: 0;
+    in-out property <int> sample-foreground-index: 1;
+    out property <color> sample-background: root.swatch-color(root.sample-background-index);
+    out property <color> sample-foreground: root.swatch-color(root.sample-foreground-index);
+    out property <float> ratio: root.contrast(root.sample-background, root.sample-foreground);
+    out property <bool> passes-aa: root.ratio >= 4.5;
+    out property <bool> passes-aaa: root.ratio >= 7.0;
+    out property <string> ratio-label: "Ratio: " + root.two-decimal(root.ratio) + ":1";
+
+    // The picker the two buttons open, in page coordinates: a swatch list can
+    // be a page-level panel, while the C++ tab's native colour dialog cannot be
+    // part of a page snapshot.
+    in-out property <bool> palette-open: false;
+    // 0 background, 1 foreground.
+    in-out property <int> palette-target: 0;
+    in-out property <length> palette-x: 0px;
+    in-out property <length> palette-y: 0px;
+
+    // getTagStyle()'s FNV-1a hash needs 64-bit integers, which neither Slint
+    // nor QML has, so the preview chip shows the live label on one theme tone
+    // rather than claiming to reproduce the C++ palette.
+    in-out property <string> tag-text: "";
+    out property <string> tag-preview: root.tag-text == ""
+        ? "SAMPLE" : root.tag-text.to-uppercase();
+    out property <color> tag-tone: DesignTokens.colorAccentViolet;
+
+    background: transparent;
+
+    function one-decimal(value: float) -> string {
+        let tenths = Math.round(value * 10);
+        let whole = Math.floor(tenths / 10);
+        return "\{whole}.\{tenths - whole * 10}";
+    }
+
+    function two-digits(value: int) -> string {
+        if value < 10 { return "0\{value}"; }
+        return "\{value}";
+    }
+
+    function two-decimal(value: float) -> string {
+        let hundredths = Math.round(value * 100);
+        let whole = Math.floor(hundredths / 100);
+        return "\{whole}.\{root.two-digits(hundredths - whole * 100)}";
+    }
+
+    // WCAG 2.1 relative luminance. Slint reads a colour's channels as 0..255
+    // floats (not the 0..1 the QML side uses), so they are normalised here.
+    function linear-channel(channel: float) -> float {
+        let value = channel / 255.0;
+        return value <= 0.03928 ? value / 12.92
+            : Math.pow((value + 0.055) / 1.055, 2.4);
+    }
+
+    function luminance(value: color) -> float {
+        return 0.2126 * root.linear-channel(value.red)
+            + 0.7152 * root.linear-channel(value.green)
+            + 0.0722 * root.linear-channel(value.blue);
+    }
+
+    function contrast(first: color, second: color) -> float {
+        let high = Math.max(root.luminance(first), root.luminance(second));
+        let low = Math.min(root.luminance(first), root.luminance(second));
+        return (high + 0.05) / (low + 0.05);
+    }
+
+    function is-selected(index: int) -> bool {
+        let current = root.palette-target == 0
+            ? root.sample-background-index : root.sample-foreground-index;
+        return current == index;
+    }
+
+    function swatch-color(index: int) -> color {
+        if index == 0 { return #2e7d32; }
+        if index == 1 { return #ffffff; }
+        if index == 2 { return DesignTokens.colorSurfaceWindow; }
+        if index == 3 { return DesignTokens.colorSurfaceDefault; }
+        if index == 4 { return DesignTokens.colorSurfaceElevated; }
+        if index == 5 { return DesignTokens.colorSurfaceButton; }
+        if index == 6 { return DesignTokens.colorSurfaceSelection; }
+        if index == 7 { return DesignTokens.colorAccentDanger; }
+        return DesignTokens.colorAccentPrimary;
+    }
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+
+        // C++ insets the page 14px and spaces the three groups 25px apart; the
+        // groups themselves are short rows inside their frames.
+        VerticalLayout {
+            width: parent.content-width;
+            padding-top: 21px;
+            padding-left: 13px;
+            padding-right: 13px;
+            padding-bottom: 12px;
+            spacing: 25px;
+            alignment: start;
+
+            GroupBox {
+                title: "Score Color Ramp & Contrast Interpolation (0.0 - 10.0)";
+                height: 54px;
+                content-padding-top: 8px;
+
+                HorizontalLayout {
+                    spacing: DesignTokens.space8;
+
+                    Text {
+                        text: "Adjust Rating:";
+                        color: DesignTokens.colorTextSecondary;
+                        font-size: DesignTokens.fontSizeSm;
+                        vertical-alignment: center;
+                    }
+                    Slider {
+                        value <=> root.score-fraction;
+                        label: "Score slider";
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.score-label;
+                        color: DesignTokens.colorTextSecondary;
+                        font-size: DesignTokens.fontSizeSm;
+                        vertical-alignment: center;
+                    }
+                    ScoreBadge {
+                        score: root.score;
+                        text: root.badge-label;
+                        min-width: 58px;
+                        max-width: 58px;
+                    }
+                }
+            }
+
+            GroupBox {
+                title: "Tag Style Semantic Hashing & Dynamic Preview";
+                height: 84px;
+                content-padding-top: 8px;
+
+                VerticalLayout {
+                    spacing: DesignTokens.space8;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: DesignTokens.space8;
+
+                        Text {
+                            text: "Type Any Tag:";
+                            color: DesignTokens.colorTextSecondary;
+                            font-size: DesignTokens.fontSizeSm;
+                            vertical-alignment: center;
+                        }
+                        TextField {
+                            placeholder: "Type any tag to view its deterministic palette…";
+                            text <=> root.tag-text;
+                            horizontal-stretch: 1;
+                        }
+                        // The C++ tab's live " PREVIEW " chip sits after the
+                        // field. The Slint page used to paint a dead SAMPLE
+                        // button here instead of the preview.
+                        TagChip {
+                            label: root.tag-preview;
+                            tone: root.tag-tone;
+                            min-width: 54px;
+                            max-width: 180px;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: DesignTokens.space6;
+                        alignment: start;
+
+                        TagChip { label: "ANIME"; tone: DesignTokens.colorAccentDanger; }
+                        TagChip { label: "MOVIE"; tone: DesignTokens.colorAccentSuccess; }
+                        TagChip { label: "COMEDY"; tone: DesignTokens.colorAccentSuccess; }
+                        TagChip { label: "THRILLER"; tone: DesignTokens.colorAccentInfo; }
+                        TagChip { label: "DRAMA"; tone: DesignTokens.colorAccentWarning; }
+                        TagChip { label: "SCI-FI"; tone: DesignTokens.colorAccentViolet; }
+                        TagChip { label: "URGENT"; tone: DesignTokens.colorAccentViolet; }
+                        TagChip { label: "CUSTOM"; tone: DesignTokens.colorAccentDanger; }
+                    }
+                }
+            }
+
+            GroupBox {
+                title: "WCAG 2.1 Contrast Ratio Calculator";
+                height: 82px;
+                content-padding-top: 8px;
+
+                HorizontalLayout {
+                    spacing: DesignTokens.space8;
+
+                    Button {
+                        text: "Pick Background";
+                        compact: true;
+                        // Wide enough for the label: the compact preferred width
+                        // elides "Pick Background".
+                        width: 112px;
+                        clicked => { root.open-palette(0, self.absolute-position.x, self.absolute-position.y + self.height); }
+                    }
+                    Button {
+                        text: "Pick Foreground";
+                        compact: true;
+                        width: 112px;
+                        clicked => { root.open-palette(1, self.absolute-position.x, self.absolute-position.y + self.height); }
+                    }
+
+                    Rectangle {
+                        height: 48px;
+                        border-radius: DesignTokens.radiusSm;
+                        background: root.sample-background;
+                        horizontal-stretch: 1;
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "WCAG Contrast Text";
+                            color: root.sample-foreground;
+                            font-size: DesignTokens.fontSizeBase;
+                            font-weight: DesignTokens.fontWeightSemibold;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: root.ratio-label;
+                        color: DesignTokens.colorTextSecondary;
+                        font-size: DesignTokens.fontSizeXs;
+                        vertical-alignment: center;
+                    }
+                    Badge {
+                        text: root.passes-aa ? "AA PASS" : "AA FAIL";
+                        variant: root.passes-aa ? "success" : "danger";
+                    }
+                    Badge {
+                        text: root.passes-aaa ? "AAA PASS" : "AAA FAIL";
+                        variant: root.passes-aaa ? "success" : "danger";
+                    }
+                }
+            }
+        }
+    }
+
+    function open-palette(target: int, x: length, y: length) {
+        root.palette-target = target;
+        root.palette-x = min(max(0px, x - root.absolute-position.x), root.width - 200px);
+        root.palette-y = min(max(0px, y - root.absolute-position.y),
+            max(0px, root.height - 340px));
+        root.palette-open = true;
+    }
+
+    // A press outside the palette dismisses it, like the C++ colour dialog.
+    if root.palette-open : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+
+        TouchArea {
+            clicked => { root.palette-open = false; }
+        }
+    }
+
+    if root.palette-open : SelectionPanel {
+        x: root.palette-x;
+        y: root.palette-y;
+        width: 200px;
+        heading: root.palette-target == 0 ? "Pick Background" : "Pick Foreground";
+        items: ["Success", "White", "Window", "Surface", "Elevated", "Button",
+            "Selection", "Danger", "Accent"];
+        selected-items: [
+            root.is-selected(0), root.is-selected(1), root.is-selected(2),
+            root.is-selected(3), root.is-selected(4), root.is-selected(5),
+            root.is-selected(6), root.is-selected(7), root.is-selected(8),
+        ];
+        item-toggled(index, selected) => {
+            if root.palette-target == 0 {
+                root.sample-background-index = index;
+            } else {
+                root.sample-foreground-index = index;
+            }
+            root.palette-open = false;
+        }
+    }
+}

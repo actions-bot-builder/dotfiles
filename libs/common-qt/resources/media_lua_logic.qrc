@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/common-qt/media">
+    <file alias="mymedia_media_logic.lua">../src/media/mymedia_media_logic.lua</file>
+  </qresource>
+</RCC>

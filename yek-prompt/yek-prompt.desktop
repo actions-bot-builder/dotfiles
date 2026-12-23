@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=yek-prompt
+GenericName=Prompt Context Builder
+Comment=Pick paths and exclusions, then generate a yek prompt for LLM context
+Exec=yek-prompt
+Terminal=false
+Categories=Development;Utility;
+Keywords=yek;prompt;context;llm;paths;files;
+StartupNotify=false
+Icon=yek-prompt

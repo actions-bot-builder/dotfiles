@@ -1,0 +1,158 @@
+import { DesignTokens } from "../DesignTokens.slint";
+import { ScrollView } from "std-widgets.slint";
+import {
+    GroupBox,
+    MeterBar,
+    ScoreBadge,
+} from "../components.slint";
+
+component MeterRow inherits HorizontalLayout {
+    in property <string> value-label: "";
+    in property <float> value: 0.0;
+    in property <color> tone: DesignTokens.meterFillColor;
+
+    spacing: DesignTokens.space8;
+
+    MeterBar {
+        value: root.value;
+        fill-color: root.tone;
+        horizontal-stretch: 1;
+    }
+    Text {
+        width: 64px;
+        text: root.value-label;
+        color: DesignTokens.colorTextSecondary;
+        font-size: DesignTokens.fontSizeXs;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// CommonUi::MediaCard at the gallery's own sample size: a 210px elevated frame
+// with an 8px inset 188x266 poster, then a centered title over an italic hint.
+component MediaCard inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+
+    width: 210px;
+    min-height: 332px;
+    max-height: 332px;
+    border-radius: DesignTokens.geometryRadiusCard;
+    background: DesignTokens.colorSurfaceElevated;
+
+    Rectangle {
+        x: (parent.width - 188px) / 2;
+        y: DesignTokens.space8;
+        width: 188px;
+        height: 266px;
+        border-radius: DesignTokens.radiusXs;
+        background: DesignTokens.colorAccentPrimary;
+    }
+
+    Text {
+        x: DesignTokens.space8;
+        y: DesignTokens.space8 + 266px + DesignTokens.space8;
+        width: parent.width - 2 * DesignTokens.space8;
+        height: 17px;
+        text: root.title;
+        color: DesignTokens.colorTextPrimary;
+        font-size: DesignTokens.fontSizeSm;
+        font-weight: DesignTokens.fontWeightSemibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: DesignTokens.space8;
+        y: DesignTokens.space8 + 266px + DesignTokens.space8 + 17px + DesignTokens.space8;
+        width: parent.width - 2 * DesignTokens.space8;
+        height: 15px;
+        text: root.subtitle;
+        color: DesignTokens.colorTextSecondary;
+        font-size: DesignTokens.fontSizeXs;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component RatingsMetersPage inherits Rectangle {
+    background: transparent;
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+
+        // The C++ tab stacks its four groups 8px in from the sides and 16px
+        // down the page, 16px apart, at the reference's measured heights.
+        VerticalLayout {
+            width: parent.content-width;
+            padding-top: 15px;
+            padding-bottom: 15px;
+            padding-left: DesignTokens.space8;
+            padding-right: DesignTokens.space8;
+            spacing: 16px;
+            alignment: start;
+
+            GroupBox {
+                title: "Score badges";
+                height: 64px;
+
+                HorizontalLayout {
+                    spacing: DesignTokens.space4;
+                    alignment: start;
+
+                    ScoreBadge { score: 2.4; text: "2.4"; min-width: 36px; max-width: 36px; }
+                    ScoreBadge { score: 6.8; text: "6.8"; min-width: 36px; max-width: 36px; }
+                    ScoreBadge { score: 8.2; text: "8.2"; min-width: 36px; max-width: 36px; }
+                    ScoreBadge { score: 9.4; text: "9.4"; min-width: 36px; max-width: 36px; }
+                    ScoreBadge { score: 10.0; text: "10"; min-width: 36px; max-width: 36px; }
+                    ScoreBadge { score: 8.7; text: "IMDB: 8.7"; min-width: 76px; max-width: 76px; }
+                }
+            }
+
+            GroupBox {
+                title: "Formatted scores";
+                height: 64px;
+
+                HorizontalLayout {
+                    spacing: DesignTokens.space4;
+                    alignment: start;
+
+                    ScoreBadge { score: 8.7; text: "IMDB: 8.7 (1M)"; min-width: 110px; max-width: 110px; }
+                    ScoreBadge { score: 8.2; text: "ANILIST: 8.2 S2 (4K)"; min-width: 152px; max-width: 152px; }
+                    ScoreBadge { score: 7.4; text: "ANILIST: 7.4 S? (1K)"; min-width: 152px; max-width: 152px; }
+                    ScoreBadge { score: 0.0; text: "IMDB: Loading…"; min-width: 110px; max-width: 110px; }
+                }
+            }
+
+            GroupBox {
+                title: "Meters";
+                height: 161px;
+
+                VerticalLayout {
+                    // The C++ meter rows sit on a 30px pitch, not the compact
+                    // 8px the other groups use.
+                    spacing: 16px;
+                    alignment: start;
+
+                    MeterRow { value: 0.0; value-label: "0%"; }
+                    MeterRow { value: 0.35; value-label: "35%"; }
+                    MeterRow { value: 1.0; value-label: "100%"; }
+                    MeterRow { value: 0.82; value-label: "Disk 82%"; tone: DesignTokens.colorAccentWarning; }
+                }
+            }
+
+            GroupBox {
+                title: "Media cards";
+                height: 377px;
+
+                HorizontalLayout {
+                    spacing: DesignTokens.space12;
+                    alignment: start;
+
+                    MediaCard { title: "Example Movie A"; subtitle: "Movie · 2020"; }
+                    MediaCard { title: "Example Series A"; subtitle: "TV · Season 2"; }
+                }
+            }
+        }
+    }
+}

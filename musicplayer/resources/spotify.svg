@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <circle cx="64" cy="64" r="62" fill="#1DB954"/>
+  <path d="M28 44 C48 35, 80 35, 100 46" fill="none" stroke="#121212" stroke-width="10" stroke-linecap="round"/>
+  <path d="M34 60 C50 52, 78 52, 94 61" fill="none" stroke="#121212" stroke-width="9" stroke-linecap="round"/>
+  <path d="M40 76 C54 70, 74 70, 88 77" fill="none" stroke="#121212" stroke-width="8" stroke-linecap="round"/>
+</svg>

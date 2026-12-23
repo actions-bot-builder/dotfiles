@@ -1,0 +1,132 @@
+name: Safe C++ checks
+
+# Runs separately from App releases and Common Qt extended checks so a Safe C++
+# failure is reported only by this workflow and never blocks or lengthens app
+# builds, tests, or release publication. Do not call this workflow from the
+# release/build workflows or add it to their required jobs.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    # BEGIN GENERATED: safecxx-paths (scripts/gen-release-automation.py)
+    paths:
+      - ".github/workflows/safecxx.yml"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "make/native-cpp-apps.mk"
+      - "release-components.json"
+      - "scripts/gen-release-automation.py"
+      - "scripts/safecxx-check.py"
+      - "scripts/check-safecxx-unsafes.py"
+      - "scripts/install-safecxx.sh"
+      - "scripts/cxx-compile-guard.sh"
+      - "libs/**"
+      - "audio-editor/**"
+      - "cliphist-gui/**"
+      - "everything-search-gui/**"
+      - "gitgui/**"
+      - "kanata-viewer/**"
+      - "musicplayer/**"
+      - "mymedia/**"
+      - "osd-overlay/**"
+      - "pie_menu/**"
+      - "prompter/**"
+      - "soundboard/**"
+      - "style-debugger/**"
+      - "yek-prompt/**"
+      - "zettelkasten-app/**"
+    # END GENERATED: safecxx-paths
+  pull_request:
+    branches: [main]
+    # BEGIN GENERATED: safecxx-paths (scripts/gen-release-automation.py)
+    paths:
+      - ".github/workflows/safecxx.yml"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "make/native-cpp-apps.mk"
+      - "release-components.json"
+      - "scripts/gen-release-automation.py"
+      - "scripts/safecxx-check.py"
+      - "scripts/check-safecxx-unsafes.py"
+      - "scripts/install-safecxx.sh"
+      - "scripts/cxx-compile-guard.sh"
+      - "libs/**"
+      - "audio-editor/**"
+      - "cliphist-gui/**"
+      - "everything-search-gui/**"
+      - "gitgui/**"
+      - "kanata-viewer/**"
+      - "musicplayer/**"
+      - "mymedia/**"
+      - "osd-overlay/**"
+      - "pie_menu/**"
+      - "prompter/**"
+      - "soundboard/**"
+      - "style-debugger/**"
+      - "yek-prompt/**"
+      - "zettelkasten-app/**"
+    # END GENERATED: safecxx-paths
+
+# Independent of every other workflow's concurrency group and permissions.
+concurrency:
+  group: safecxx-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SAFEC_HOME: ${{ github.workspace }}/.cache/safe-c
+  SAFEC_BIN: ${{ github.workspace }}/.cache/safe-c-bin
+
+jobs:
+  safecxx:
+    name: Safe C++ syntax and escape-hatch checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ghcr.io/archlinux/archlinux:base-devel
+    steps:
+      - name: Install build dependencies
+        run: |
+          sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            ca-certificates git curl cmake ninja extra-cmake-modules clang pkgconf python \
+            sqlite luajit taglib mpv rubberband libzip \
+            qt6-base qt6-multimedia syntax-highlighting alsa-lib
+
+      - uses: actions/checkout@v7
+
+      - name: Cache the pinned Safe C++ compiler
+        uses: actions/cache@v6
+        with:
+          path: .cache/safe-c
+          key: safecxx-safe-c-v0.5.10-${{ runner.os }}
+          restore-keys: |
+            safecxx-safe-c-v0.5.10-
+
+      - name: Install Safe C++
+        run: bash scripts/install-safecxx.sh
+
+      - name: Check Safe C++ escape-hatch ratchet
+        run: python3 scripts/check-safecxx-unsafes.py
+
+      - name: Configure compile database
+        run: |
+          cmake -S . -B build-safecxx -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DBUILD_TESTING=OFF \
+            -DCOMMON_QT_BUILD_TESTS=OFF \
+            -DCOMMON_QT_BUILD_GALLERY=OFF \
+            -DCOMMON_QT_BUILD_PYTHON_BINDINGS=OFF \
+            -DCOMMON_QT_BUILD_STYLE_PLUGIN=OFF
+
+      - name: Run Safe C++ checks
+        env:
+          SAFECXX: ${{ github.workspace }}/.cache/safe-c/bin/safec++
+        run: python3 scripts/safecxx-check.py --build-dir build-safecxx

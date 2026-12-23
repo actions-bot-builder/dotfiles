@@ -1,0 +1,1931 @@
+# Wire contract for the generated daemon handlers and client.
+# MediaItem property names are also persisted in storage, so they are additive only.
+openapi: 3.0.3
+info:
+  title: MyToolbox Media & Watchlist API
+  version: 2.0.0
+servers:
+  - url: http://127.0.0.1:8787
+paths:
+  /version:
+    get:
+      operationId: Version
+      responses:
+        '200':
+          description: Service version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionInfo' }
+  /api/ping:
+    get:
+      operationId: Ping
+      responses:
+        '200':
+          description: Service is available
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PingInfo' }
+  /api/maintenance/{action}:
+    parameters:
+      - name: action
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [calendar, tvmaze, anime, snapshot, history, related]
+    post:
+      operationId: RunMaintenance
+      summary: Queue a daemon maintenance action
+      description: |
+        Native clients only: a request carrying an Origin header is refused.
+        The action runs in the background; the reply only acknowledges it.
+      responses:
+        '202':
+          description: Action accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MaintenanceAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/health:
+    get:
+      operationId: GetHealth
+      responses:
+        '200':
+          description: Watchlist storage health
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthInfo' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/items:
+    get:
+      operationId: ListItems
+      parameters:
+        - name: include_trash
+          in: query
+          schema: { type: boolean, default: false }
+        - name: type
+          in: query
+          schema: { type: string, enum: [movie, tv, book, manga, novel, game] }
+      responses:
+        '200':
+          description: Active items
+          headers:
+            X-Watchlist-Revision:
+              description: Opaque revision of the returned watchlist state
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MediaItem' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    post:
+      operationId: CreateItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateItemInput' }
+      responses:
+        '201': { description: Item created or updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/media/untracked:
+    get:
+      operationId: ListUntrackedMedia
+      responses:
+        '200':
+          description: Unclaimed children of the marked media roots on this host
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/UntrackedMediaEntry' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/items/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    get:
+      operationId: GetItem
+      responses:
+        '200':
+          description: Item details
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: PatchItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatchItemInput' }
+      responses:
+        '200':
+          description: Item updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      operationId: DeleteItem
+      responses:
+        '204': { description: Item soft-deleted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/items/{id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: RestoreItem
+      responses:
+        '200':
+          description: Item restored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/items/{id}/progress:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: SetProgress
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetProgressInput' }
+      responses:
+        '200': { description: Progress updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      operationId: ClearProgress
+      responses:
+        '200': { description: Progress cleared }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/items/{id}/backlog:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: SetBacklog
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetBacklogInput' }
+      responses:
+        '200': { description: Backlog updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/items/{id}/fully-ignore:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: FullyIgnoreItem
+      responses:
+        '200': { description: Item purged from lists and marked ignored }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/items/{id}/refresh:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: RefreshItemMetadata
+      responses:
+        '200':
+          description: Metadata refreshed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/items/{id}/notes:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: UpdateNotes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [notes]
+              properties:
+                notes: { type: string }
+      responses:
+        '200': { description: Notes updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/items/{id}/tags:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: UpdateTags
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tags]
+              properties:
+                tags:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200': { description: Tags updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/titles/{id}/related:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    get:
+      operationId: GetRelatedTitles
+      summary: Narrative prequels, sequels, spin-offs and franchise titles
+      description: |
+        Related titles are cached per IMDb id and refreshed every two weeks.
+        A missing cache entry is fetched when requested for an eligible title.
+        With cache_only=true only the sidecar and stored scores are served;
+        Wikidata and OMDb are never queried.
+      parameters:
+        - name: cache_only
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Related titles
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RelatedTitle' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/related-items:
+    get:
+      operationId: ListRelatedItems
+      summary: Related titles that have already been released, newest first
+      description: |
+        Aggregates the cached related titles of every tracked film or series.
+        Only entries with a known release date on or before today are listed,
+        so the answer only grows as days pass. Missing poster URLs are resolved
+        here and remembered, so a client downloads images and never looks one up.
+      responses:
+        '200':
+          description: Released related titles, newest release first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RelatedItem' }
+
+  /api/related-items/hidden/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: HideRelatedItem
+      summary: Keep a related title out of the Related items list
+      description: |
+        Hiding is by title id, so the same relation found under another tracked
+        title is hidden too. The release feed keeps the row; only the answer is
+        filtered, which also keeps its poster lookup from running again.
+      responses:
+        '200': { description: Title hidden }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      operationId: UnhideRelatedItem
+      summary: Show a hidden related title in the Related items list again
+      responses:
+        '204': { description: Title shown again }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/shows/batch-update:
+    post:
+      operationId: BatchUpdateShows
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BatchUpdateShowsInput' }
+      responses:
+        '200':
+          description: Number of series whose metadata changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UpdatedCount' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/shows/batch-update/preview:
+    get:
+      operationId: PreviewBatchUpdateShows
+      parameters:
+        - name: force
+          in: query
+          required: false
+          schema: { type: boolean }
+        - name: include_ended
+          in: query
+          required: false
+          schema: { type: boolean }
+        - name: include_future
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: How many tracked series the next scan would update
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchUpdatePreview' }
+
+  /api/metadata/preview:
+    get:
+      operationId: GetMetadataPreview
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+        - name: type
+          in: query
+          required: false
+          schema: { type: string, enum: [movie, tv] }
+      responses:
+        '200':
+          description: Provider metadata for an item that is not saved yet
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetadataPreview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/games/search:
+    get:
+      operationId: SearchGames
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: IGDB search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/GameSearchResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/anime/search:
+    get:
+      operationId: SearchAnime
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: AniList anime search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AnimeSearchResult' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/books/search:
+    get:
+      operationId: SearchBooks
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: OpenLibrary search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BookSearchResult' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/imdb/search:
+    get:
+      operationId: SearchImdb
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: IMDb title suggestions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ImdbSearchResult' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/imdb/poster:
+    get:
+      operationId: GetImdbPoster
+      parameters:
+        - name: imdb_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: title
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Poster URL IMDb knows for the title
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImdbPoster' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/shows/search:
+    get:
+      operationId: SearchSeriesGraphShows
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: SeriesGraph title search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SeriesGraphSearchResult' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/shows/graph:
+    get:
+      operationId: GetSeriesGraph
+      parameters:
+        - name: title
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+        - name: imdb_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: show_id
+          in: query
+          required: false
+          schema: { type: integer, format: int64 }
+        - name: item_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: anime_id
+          in: query
+          required: false
+          schema: { type: integer, format: int64 }
+        - name: anime_title
+          in: query
+          required: false
+          schema: { type: string }
+        - name: watched_seasons
+          in: query
+          required: false
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Resolved SeriesGraph show with its season ratings and airing schedule
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SeriesGraphSeries' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/shows/overrides:
+    get:
+      operationId: GetSeriesGraphOverrides
+      responses:
+        '200':
+          description: Per-item SeriesGraph show overrides on this host
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SeriesGraphOverrides' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/shows/overrides/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    put:
+      operationId: SetSeriesGraphOverride
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SeriesGraphOverride' }
+      responses:
+        '200': { description: Override saved }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      operationId: ClearSeriesGraphOverride
+      responses:
+        '200': { description: Override cleared }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/reading/search:
+    get:
+      operationId: SearchReading
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+        - name: format
+          in: query
+          required: false
+          schema: { type: string, enum: [manga, novel] }
+      responses:
+        '200':
+          description: AniList reading media search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReadingSearchResult' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/anime/recommendations:
+    get:
+      operationId: GetAnimeRecommendations
+      parameters:
+        - name: id
+          in: query
+          required: false
+          schema: { type: integer, format: int64 }
+        - name: title
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: AniList anime recommendations
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AnimeRecommendation' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/anime/airing:
+    get:
+      operationId: GetAnimeAiring
+      parameters:
+        - name: id
+          in: query
+          required: false
+          schema: { type: integer, format: int64 }
+        - name: title
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: AniList airing schedule for an anime
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnimeAiringSchedule' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/anime/watch-order:
+    get:
+      operationId: GetWatchOrder
+      parameters:
+        - name: title
+          in: query
+          required: false
+          schema: { type: string }
+        - name: id
+          in: query
+          required: false
+          schema: { type: string }
+        # Re-fetches the franchise from AniList even when a stored record exists.
+        # A title AniList cannot match is re-searched at most once a day: it
+        # has no record to carry a check stamp, and reopening its card must not
+        # spend the rate-limited search budget.
+        - name: force
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Anime watch order record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WatchOrderRecord' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/anime/watch-orders:
+    get:
+      operationId: GetWatchOrders
+      responses:
+        '200':
+          description: All stored computed anime watch-order views
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WatchOrderRecord' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/anime/watch-order/mutation:
+    patch:
+      operationId: PatchWatchOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WatchOrderPatchInput' }
+      responses:
+        '200':
+          description: Updated daemon-owned watch-order record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WatchOrderRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/anime/watch-order/{id}/entries/{entry_id}/watched:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+      - name: entry_id
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      operationId: SetWatchOrderEntryWatched
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetWatchOrderEntryWatchedInput' }
+      responses:
+        '200':
+          description: Updated watch order and linked watchlist progress
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WatchOrderRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/anime/watch-order/check:
+    post:
+      operationId: CheckAnimeWatchOrders
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckWatchOrdersInput' }
+      responses:
+        '200':
+          description: Number of anime watch orders updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UpdatedCount' }
+
+  /api/lan/peers:
+    get:
+      operationId: GetLANPeers
+      responses:
+        '200':
+          description: Mytoolbox nodes discovered on the local network
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LANPeer' }
+  /api/lan/status:
+    get:
+      operationId: GetLANStatus
+      responses:
+        '200':
+          description: This host's LAN serving state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LANStatus' }
+  /api/lan/serving:
+    post:
+      operationId: SetLANServing
+      # Asks the other machines on the LAN to serve their media. Turning the
+      # switch off also releases this host if a peer had asked it to serve.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetLANServingInput' }
+      responses:
+        '200':
+          description: LAN serving state after the request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LANStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/ignored:
+    get:
+      operationId: GetIgnoredList
+      responses:
+        '200':
+          description: Ignored media IDs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+  /api/ignored/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: AddIgnored
+      responses:
+        '200': { description: ID ignored }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      operationId: RemoveIgnored
+      responses:
+        '204': { description: ID removed from ignored list }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/hidden:
+    get:
+      operationId: GetHiddenList
+      responses:
+        '200':
+          description: Media IDs hidden from display independently of watchlist and ignore status
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/hidden/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    post:
+      operationId: AddHidden
+      responses:
+        '200': { description: ID hidden }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      operationId: RemoveHidden
+      responses:
+        '204': { description: ID removed from hidden list }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/playlists:
+    get:
+      operationId: GetPlaylists
+      responses:
+        '200':
+          description: Every playlist, newest file first, each with the IDs it holds
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaylistList' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    post:
+      operationId: CreatePlaylist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePlaylistInput' }
+      responses:
+        '201':
+          description: Playlist created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Playlist' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/playlists/{name}:
+    parameters:
+      - $ref: '#/components/parameters/PlaylistName'
+    delete:
+      operationId: DeletePlaylist
+      responses:
+        '204': { description: Playlist and its file removed }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/playlists/{name}/items:
+    parameters:
+      - $ref: '#/components/parameters/PlaylistName'
+    post:
+      operationId: SetPlaylistItems
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetPlaylistItemsInput' }
+      responses:
+        '200':
+          description: Playlist after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Playlist' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/custom-order:
+    get:
+      operationId: GetCustomOrder
+      responses:
+        '200':
+          description: User-defined display order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomOrder' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    put:
+      operationId: SetCustomOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomOrder' }
+      responses:
+        '200': { description: Display order saved }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /api/events:
+    get:
+      operationId: SubscribeEvents
+      responses:
+        '200':
+          description: Server-sent event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+  /api/revision:
+    get:
+      operationId: GetRevision
+      responses:
+        '200':
+          description: Opaque watchlist revision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionInfo' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/trash:
+    get:
+      operationId: ListTrash
+      responses:
+        '200':
+          description: Trashed items
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MediaItem' }
+  /api/playback:
+    post:
+      operationId: RecordPlayback
+      # Players report their own stops here, so playback never has to be read
+      # back out of a log file.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlaybackReport' }
+      responses:
+        '200':
+          description: Playback recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaybackResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/calendar/sync:
+    post:
+      operationId: SyncCalendar
+      responses:
+        '200':
+          description: Calendar synchronized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusInfo' }
+        '202':
+          description: Calendar sync deferred
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusInfo' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/torrents:
+    get:
+      operationId: ListTorrents
+      responses:
+        '200':
+          description: Active torrents and their available files
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentStatusList' }
+        '400': { $ref: '#/components/responses/TorrentBadRequest' }
+        '503':
+          description: Torrent streaming is unavailable on this handler
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+    post:
+      operationId: AddTorrent
+      parameters:
+        - name: title
+          in: query
+          required: false
+          description: Fallback title for a multipart upload without a title field
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TorrentAddInput' }
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/TorrentUploadInput' }
+      responses:
+        '200':
+          description: Torrent registered for streaming
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentStatus' }
+        '400': { $ref: '#/components/responses/TorrentBadRequest' }
+        '415': { $ref: '#/components/responses/TorrentUnsupportedMediaType' }
+        '503':
+          description: Torrent streaming is unavailable on this handler
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+  /api/torrents/search:
+    get:
+      operationId: SearchTorrents
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Release title or search terms
+          schema: { type: string }
+        - name: engine
+          in: query
+          required: false
+          description: Search one engine or all configured engines
+          schema: { type: string }
+      responses:
+        '200':
+          description: Ranked releases and warnings from failed search engines
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentSearchResponse' }
+        '400': { $ref: '#/components/responses/TorrentBadRequest' }
+        '503':
+          description: Torrent search is unavailable on this handler
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+  /api/torrents/{hash}:
+    parameters:
+      - name: hash
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: GetTorrent
+      responses:
+        '200':
+          description: Torrent status and available files
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentStatus' }
+        '400': { $ref: '#/components/responses/TorrentBadRequest' }
+        '404':
+          description: Torrent is not registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+        '503':
+          description: Torrent streaming is unavailable on this handler
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+    delete:
+      operationId: DropTorrent
+      responses:
+        '204': { description: Torrent dropped and its cached pieces released }
+        '400': { $ref: '#/components/responses/TorrentBadRequest' }
+        '404':
+          description: Torrent is not registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+        '503':
+          description: Torrent streaming is unavailable on this handler
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+
+components:
+  parameters:
+    MediaId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+    PlaylistName:
+      name: name
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 80 }
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    BadGateway:
+      description: Upstream metadata provider failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    ServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    ServiceUnavailable:
+      description: Watchlist storage is unavailable
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Forbidden:
+      description: Native clients only
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: The action cannot start yet
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TorrentBadRequest:
+      description: Invalid torrent request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+    TorrentUnsupportedMediaType:
+      description: Content-Type must be application/json or multipart/form-data
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TorrentErrorResponse' }
+  schemas:
+    Playlist:
+      type: object
+      required: [name, item_ids]
+      properties:
+        name: { type: string }
+        item_ids:
+          type: array
+          items: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+    PlaylistList:
+      type: object
+      required: [playlists]
+      properties:
+        playlists:
+          type: array
+          items: { $ref: '#/components/schemas/Playlist' }
+    CreatePlaylistInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+    SetPlaylistItemsInput:
+      type: object
+      additionalProperties: false
+      required: [item_ids, present]
+      properties:
+        item_ids:
+          type: array
+          items: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+        present: { type: boolean }
+    MaintenanceAccepted:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [accepted] }
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details: { type: string, nullable: true }
+    VersionInfo:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string }
+        # Contract digest (scripts/contract-revision.sh). Optional: an older
+        # daemon omits it, and clients must not be blocked by that.
+        contract_revision: { type: string }
+    PingInfo:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+    StatusInfo:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+    HealthJob:
+      type: object
+      required: [name, status]
+      properties:
+        name: { type: string }
+        # ok | retrying (one failed pass) | failing (consecutive failures)
+        status: { type: string }
+        message: { type: string, nullable: true }
+        consecutive_failures: { type: integer, format: int64 }
+        failing_since: { type: string, format: date-time, nullable: true }
+    HealthInfo:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+        skipped_events: { type: integer, format: int64 }
+        jobs:
+          type: array
+          items: { $ref: '#/components/schemas/HealthJob' }
+    RevisionInfo:
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: string }
+    CustomOrder:
+      type: array
+      items: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+
+    UntrackedMediaEntry:
+      type: object
+      required: [path, name, root, is_file]
+      properties:
+        path: { type: string }
+        name: { type: string }
+        root: { type: string }
+        is_file: { type: boolean }
+
+    ViewHistoryEntry:
+      type: object
+      required: [path, at]
+      properties:
+        path: { type: string }
+        at: { type: string, format: date-time }
+        position: { type: number, format: double, nullable: true }
+        # "local" (default) or "torrent" describes playback mode. Hostname is
+        # the machine that recorded the play, which may own a path another host
+        # can only reopen through LAN discovery.
+        kind: { type: string, nullable: true }
+        hostname: { type: string, nullable: true }
+        source: { type: string, nullable: true }
+        hash: { type: string, nullable: true }
+        file_id: { type: integer, format: int64, nullable: true }
+
+    DerivedEvaluation:
+      type: object
+      required: [rule_id, priority, sort_rank, badge_text, subtitle]
+      properties:
+        # Derived from the daemon's watchlist_rules.json and
+        # watchlist_wording.json; never stored on the item or sent back.
+        rule_id: { type: string }
+        priority: { type: integer, format: int64 }
+        sort_rank: { type: integer, format: int64 }
+        badge_text: { type: string }
+        subtitle: { type: string }
+
+    MediaItem:
+      type: object
+      required: [id, type, title, added_at]
+      properties:
+        id: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+        type: { type: string, enum: [movie, tv, book, manga, novel, game] }
+        title: { type: string }
+        creator: { type: string, nullable: true }
+        added_at: { type: string, format: date-time }
+        release_date: { type: string, nullable: true }
+        next_release_date: { type: string, nullable: true }
+        # int64 so generated clients do not narrow these to a signed 32-bit int:
+        # the unit counters are uint32 on the daemon and tvmaze ids exceed 2^31.
+        next_release_unit: { type: integer, format: int64, nullable: true }
+        progress: { type: integer, format: int64, nullable: true }
+        total_units: { type: integer, format: int64, nullable: true }
+        unit_name: { type: string, nullable: true }
+        status: { type: string, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+        # When the user last marked units watched. Journal-derived, never provider-supplied.
+        progress_updated_at: { type: string, format: date-time, nullable: true }
+        last_checked_at: { type: string, format: date-time, nullable: true }
+        updated_at: { type: string, format: date-time, nullable: true }
+        last_watched_at: { type: string, format: date-time, nullable: true }
+        last_watched_path: { type: string, nullable: true }
+        last_watched_position: { type: number, format: double, nullable: true }
+        torrent_last_watched_at: { type: string, format: date-time, nullable: true }
+        torrent_last_watched_path: { type: string, nullable: true }
+        torrent_last_watched_position: { type: number, format: double, nullable: true }
+        # Magnet or .torrent path the stream came from, so the history frame can
+        # reopen the same release and file on any host.
+        torrent_last_watched_source: { type: string, nullable: true }
+        torrent_last_watched_hash: { type: string, nullable: true }
+        torrent_last_watched_file_id: { type: integer, format: int64, nullable: true }
+        view_history:
+          type: array
+          items: { $ref: '#/components/schemas/ViewHistoryEntry' }
+        local_path: { type: string, nullable: true }
+        remote_hosts:
+          type: array
+          items: { type: string }
+        notes: { type: string, nullable: true }
+        synopsis: { type: string, nullable: true }
+        cover_url: { type: string, nullable: true }
+        tags:
+          type: array
+          items: { type: string }
+        genres:
+          type: array
+          items: { type: string }
+        is_backlog: { type: boolean, nullable: true }
+        is_ignored: { type: boolean, nullable: true }
+        is_deleted: { type: boolean, nullable: true }
+        track_next_season: { type: boolean, nullable: true }
+        tvmaze_id: { type: integer, format: int64, nullable: true }
+        premiere_started_season: { type: integer, format: int64, nullable: true }
+        premiere_started_date: { type: string, nullable: true }
+        last_air_date: { type: string, nullable: true }
+        # This host's view of a shared title: never journaled, never synced.
+        collection: { type: string, nullable: true }
+        poster_status: { type: string, nullable: true }
+        last_read: { type: string, nullable: true }
+        kindle_ignored: { type: boolean, nullable: true }
+        # Provider scores overlaid from the daemon's machine-local ratings cache
+        # on every response. Refreshed on the provider-check schedule; never
+        # journaled. Each provider is independent, and an absent score means
+        # that provider has none, not a zero.
+        imdb_rating: { type: number, format: float, nullable: true }
+        imdb_votes: { type: integer, format: int64, nullable: true }
+        anilist_rating: { type: number, format: float, nullable: true }
+        anilist_votes: { type: integer, format: int64, nullable: true }
+        # The AniList season entry the score belongs to. The season is absent
+        # when the watch order cannot name it; the client shows "S?".
+        anilist_id: { type: integer, format: int64, nullable: true }
+        anilist_season: { type: integer, format: int64, nullable: true }
+        # Daemon-evaluated rule badge and ordering fields, overlaid on every
+        # response. Absent when no rule matches; clients keep local fallback.
+        derived: { $ref: '#/components/schemas/DerivedEvaluation' }
+
+    CreateItemInput:
+      type: object
+      additionalProperties: false
+      required: [id, type]
+      properties:
+        id: { type: string, pattern: '^[a-zA-Z0-9_\-:]+$' }
+        type: { type: string, enum: [movie, tv, book, manga, novel, game] }
+        title: { type: string }
+        creator: { type: string, nullable: true }
+        release_date: { type: string, nullable: true }
+        progress: { type: integer, format: int64, minimum: 0, maximum: 4294967295, nullable: true }
+        total_units: { type: integer, format: int64, minimum: 0, maximum: 4294967295, nullable: true }
+        unit_name: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        synopsis: { type: string, nullable: true }
+        cover_url: { type: string, nullable: true }
+        tags:
+          type: array
+          items: { type: string }
+        genres:
+          type: array
+          items: { type: string }
+        completed: { type: boolean }
+        completed_at: { type: string, format: date-time, nullable: true }
+        is_backlog: { type: boolean }
+        is_ignored: { type: boolean }
+        # Machine-local: the reading date accompanies an import, so it does not
+        # need a second request against an item that does not exist yet.
+        last_read: { type: string }
+
+    PatchItemInput:
+      type: object
+      additionalProperties: false
+      required: [operation_id]
+      properties:
+        # Stable client outbox ID; retries with this ID apply at most once.
+        operation_id: { type: string, minLength: 1, maxLength: 128 }
+        title: { type: string, minLength: 1 }
+        creator: { type: string }
+        notes: { type: string }
+        synopsis: { type: string }
+        cover_url: { type: string }
+        progress: { type: integer, format: int64, minimum: 0, maximum: 4294967295, nullable: true }
+        total_units: { type: integer, format: int64, minimum: 0, maximum: 4294967295, nullable: true }
+        unit_name: { type: string }
+        status: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        # The medium override: a film that a provider filed under TV, or the
+        # reverse. Only the two video kinds are accepted.
+        type: { type: string, enum: [movie, tv] }
+        track_next_season: { type: boolean, nullable: true }
+        # Machine-local; an empty string clears the field.
+        collection: { type: string }
+        poster_status: { type: string }
+        last_read: { type: string }
+        kindle_ignored: { type: boolean }
+
+    SetProgressInput:
+      type: object
+      additionalProperties: false
+      properties:
+        progress: { type: integer, format: int64, minimum: 0, maximum: 4294967295, nullable: true }
+        completed: { type: boolean }
+        completed_at: { type: string, format: date-time, nullable: true }
+
+    SetBacklogInput:
+      type: object
+      additionalProperties: false
+      required: [backlog]
+      properties:
+        backlog: { type: boolean }
+
+    BatchUpdateShowsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        force: { type: boolean }
+        include_ended: { type: boolean }
+        include_future: { type: boolean }
+
+    CheckWatchOrdersInput:
+      type: object
+      additionalProperties: false
+      properties:
+        force: { type: boolean }
+
+    BatchUpdatePreview:
+      type: object
+      required: [tracked_count, selected_count]
+      properties:
+        tracked_count: { type: integer, format: int64 }
+        selected_count: { type: integer, format: int64 }
+
+    UpdatedCount:
+      type: object
+      required: [updated_count]
+      properties:
+        updated_count: { type: integer, format: int64 }
+        failed_count: { type: integer, format: int64 }
+        failures:
+          type: array
+          items: { type: string }
+
+    SetLANServingInput:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+
+    LANPeer:
+      type: object
+      required: [hostname, address, port, serving, last_seen]
+      properties:
+        hostname: { type: string }
+        address: { type: string }
+        port: { type: integer, format: int64 }
+        serving: { type: boolean }
+        last_seen: { type: string, format: date-time }
+
+    LANStatus:
+      type: object
+      required: [hostname, serving, port, peer_count]
+      properties:
+        hostname: { type: string }
+        serving: { type: boolean }
+        port: { type: integer, format: int64 }
+        # Only set while this host is serving.
+        base_url: { type: string, nullable: true }
+        peer_count: { type: integer, format: int64 }
+
+    MetadataPreview:
+      type: object
+      properties:
+        synopsis: { type: string, nullable: true }
+        genres:
+          type: array
+          items: { type: string }
+        poster_url: { type: string, nullable: true }
+        status: { type: string, nullable: true }
+        total_units: { type: integer, format: int64, nullable: true }
+
+    PlaybackReport:
+      type: object
+      additionalProperties: false
+      required: [path, position]
+      properties:
+        # Absolute path of the played file.
+        path: { type: string, minLength: 1 }
+        # Where playback stopped, in seconds.
+        position: { type: number, format: double, minimum: 0 }
+        duration: { type: number, format: double, nullable: true }
+        # What the player was doing when it reported; "play" carries no stop.
+        event: { type: string, enum: [play, pause, stop, shutdown], nullable: true }
+        # Item id when the player was launched with one, avoiding title matching.
+        item_id: { type: string, nullable: true }
+        # When the playback happened, defaulting to the receipt time.
+        played_at: { type: string, format: date-time, nullable: true }
+        # Magnet or .torrent path for a stream, so the daemon can store how to
+        # reopen it (the stream URL alone only names the release by infohash).
+        torrent_source: { type: string, nullable: true }
+        # Torrent-relative path of the played file. The stream URL carries only
+        # its base name, which loses the season folder the launcher knows.
+        torrent_file: { type: string, nullable: true }
+
+    PlaybackResult:
+      type: object
+      required: [items]
+      properties:
+        # Ids whose stored playback record changed.
+        items:
+          type: array
+          items: { type: string }
+
+    GameSearchResult:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        creator: { type: string, nullable: true }
+        release_date: { type: string, nullable: true }
+        cover_url: { type: string, nullable: true }
+        platforms:
+          type: array
+          nullable: true
+          items: { type: string }
+        genres:
+          type: array
+          nullable: true
+          items: { type: string }
+        summary: { type: string, nullable: true }
+        rating: { type: number, nullable: true }
+
+    BookSearchResult:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: string } # "ol:<work or edition id>"
+        title: { type: string }
+        author: { type: string, nullable: true }
+        first_publish_year: { type: integer, nullable: true }
+        page_count: { type: integer, nullable: true }
+        cover_url: { type: string, nullable: true }
+
+    ImdbSearchResult:
+      type: object
+      required: [imdb_id, title]
+      properties:
+        imdb_id: { type: string }
+        title: { type: string }
+        type: { type: string, nullable: true }
+        year: { type: integer }
+        cast: { type: string, nullable: true }
+        image_url: { type: string, nullable: true }
+        is_movie: { type: boolean }
+
+    ImdbPoster:
+      type: object
+      properties:
+        image_url: { type: string, nullable: true }
+
+    RelatedTitle:
+      type: object
+      required: [id, title, relation]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        # prequel | sequel | spinoff | parent | franchise
+        relation: { type: string }
+        year: { type: integer, nullable: true }
+        # movie | tv | game | short | video
+        type: { type: string, nullable: true }
+        poster_url: { type: string, nullable: true }
+        # Provider release date (YYYY-MM-DD) when the lookup answers it for
+        # free; titles before the current year are not asked for one.
+        release_date: { type: string, nullable: true }
+        # IMDb score out of ten and its vote count, when OMDb knows the title.
+        imdb_rating: { type: number, nullable: true }
+        imdb_votes: { type: integer, nullable: true }
+
+    # One released related title next to the tracked title it was found under.
+    RelatedItem:
+      type: object
+      required: [source_id, source_title, id, title, relation, release_date]
+      properties:
+        source_id: { type: string }
+        source_title: { type: string }
+        id: { type: string }
+        title: { type: string }
+        relation: { type: string }
+        type: { type: string, nullable: true }
+        # The related title's artwork and the tracked title's own poster; the
+        # daemon resolves both so the client needs no lookup of its own.
+        poster_url: { type: string, nullable: true }
+        source_poster_url: { type: string, nullable: true }
+        # YYYY-MM-DD; the entry is only listed once this day has arrived.
+        release_date: { type: string }
+
+    SeriesGraphSearchResult:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        original_name: { type: string, nullable: true }
+        popularity: { type: number }
+        first_air_date: { type: string, nullable: true }
+        overview: { type: string, nullable: true }
+        poster_url: { type: string, nullable: true }
+
+    SeriesGraphShow:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        year: { type: string, nullable: true }
+        synopsis: { type: string, nullable: true }
+        imdb_id: { type: string, nullable: true }
+        expected_imdb_id: { type: string, nullable: true }
+        imdb_matched: { type: boolean }
+
+    SeriesGraphEpisode:
+      type: object
+      required: [season_number, episode_number]
+      properties:
+        season_number: { type: integer }
+        episode_number: { type: integer }
+        name: { type: string, nullable: true }
+        rating: { type: number }
+        votes: { type: integer }
+        air_date: { type: string, nullable: true }
+        overview: { type: string, nullable: true }
+        tconst: { type: string, nullable: true }
+        announced: { type: boolean }
+
+    SeriesGraphSeason:
+      type: object
+      required: [season_number, episodes]
+      properties:
+        season_number: { type: integer }
+        average_rating: { type: number }
+        episodes:
+          type: array
+          items: { $ref: '#/components/schemas/SeriesGraphEpisode' }
+
+    SeriesGraphSeries:
+      type: object
+      required: [show, seasons, start_season]
+      properties:
+        show: { $ref: '#/components/schemas/SeriesGraphShow' }
+        seasons:
+          type: array
+          items: { $ref: '#/components/schemas/SeriesGraphSeason' }
+        # First season the graph should show, from the item's progress.
+        start_season: { type: integer }
+        airing:
+          nullable: true
+          allOf:
+            - { $ref: '#/components/schemas/AnimeAiringSchedule' }
+
+    SeriesGraphOverride:
+      type: object
+      additionalProperties: false
+      required: [show_id]
+      properties:
+        show_id: { type: integer, format: int64 }
+
+    SeriesGraphOverrides:
+      type: object
+      required: [overrides]
+      properties:
+        overrides:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+
+    AnimeSearchResult:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: integer, format: int64 }
+        id_mal: { type: integer, format: int64, nullable: true }
+        title: { type: string }
+        title_romaji: { type: string, nullable: true }
+        title_english: { type: string, nullable: true }
+        site_url: { type: string, nullable: true }
+
+    ReadingSearchResult:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: string }
+        format: { type: string, nullable: true }
+        title: { type: string }
+        cover_url: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        status: { type: string, nullable: true }
+        start_date: { type: string, nullable: true }
+        chapters: { type: integer, nullable: true }
+        volumes: { type: integer, nullable: true }
+        genres:
+          type: array
+          items: { type: string }
+
+    AnimeRecommendation:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: integer, format: int64 }
+        id_mal: { type: integer, format: int64, nullable: true }
+        title: { type: string }
+        title_romaji: { type: string, nullable: true }
+        title_english: { type: string, nullable: true }
+        cover_image_url: { type: string, nullable: true }
+        average_score: { type: integer, nullable: true }
+        rating: { type: integer, nullable: true }
+        format: { type: string, nullable: true }
+        site_url: { type: string, nullable: true }
+        genres:
+          type: array
+          items: { type: string }
+        # Derived by the daemon against the shared watchlist and watch orders.
+        in_watchlist: { type: boolean }
+        target_url: { type: string, nullable: true }
+
+    AiringEpisode:
+      type: object
+      required: [episode, airing_at, time_until_airing]
+      properties:
+        episode: { type: integer }
+        # Unix seconds in UTC; int64 so far-future schedules survive the cast.
+        airing_at: { type: integer, format: int64 }
+        time_until_airing: { type: integer, format: int64 }
+
+    AnimeAiringSchedule:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: integer, format: int64 }
+        id_mal: { type: integer, format: int64, nullable: true }
+        site_url: { type: string, nullable: true }
+        title: { type: string }
+        status: { type: string, nullable: true }
+        format: { type: string, nullable: true }
+        # 0 while AniList has no announced total for an airing show.
+        episodes: { type: integer, nullable: true }
+        next:
+          nullable: true
+          allOf:
+            - { $ref: '#/components/schemas/AiringEpisode' }
+        upcoming:
+          type: array
+          items: { $ref: '#/components/schemas/AiringEpisode' }
+
+    WatchOrderStoredEntry:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, format: int64 }
+        id_mal: { type: integer, format: int64, nullable: true }
+        title_romaji: { type: string, nullable: true }
+        title_english: { type: string, nullable: true }
+        site_url: { type: string, nullable: true }
+        format: { type: string, nullable: true }
+        episodes: { type: integer, nullable: true }
+        status: { type: string, nullable: true }
+        start_date: { type: string, nullable: true }
+        cover_image: { type: string, nullable: true }
+        section: { type: string, enum: [main, side, alternative, summary, reading] }
+        anchor_id: { type: integer, format: int64, nullable: true }
+        new: { type: boolean }
+        seen: { type: boolean, nullable: true }
+        linked_watchlist_id: { type: string, nullable: true }
+        season: { type: integer }
+        season_started: { type: boolean }
+        has_season_override: { type: boolean }
+        ignored: { type: boolean }
+        has_link_override: { type: boolean }
+        status_state: { type: string, enum: [missing, not_started, in_progress, watched, ignored] }
+        status_text: { type: string }
+        released_after_mark: { type: boolean }
+        is_new_badge: { type: boolean }
+        display_order: { type: integer }
+        missing_earlier:
+          type: array
+          items: { type: string }
+
+    WatchOrderRecord:
+      type: object
+      required: [title]
+      properties:
+        anilist_id: { type: integer, format: int64, nullable: true }
+        watchlist_id: { type: string, nullable: true }
+        title: { type: string }
+        last_checked_at: { type: string, format: date-time, nullable: true }
+        manual_order: { type: boolean }
+        aired_units: { type: integer }
+        continuation: { type: string, nullable: true }
+        main_watchlist_id: { type: string, nullable: true }
+        latest_airing_anilist_id: { type: integer, format: int64, nullable: true }
+        overrides:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/WatchOrderStoredEntry' }
+
+    SetWatchOrderEntryWatchedInput:
+      type: object
+      additionalProperties: false
+      required: [watched]
+      properties:
+        watched: { type: boolean }
+
+    WatchOrderPatchInput:
+      type: object
+      additionalProperties: false
+      required: [watchlist_id]
+      properties:
+        watchlist_id: { type: string }
+        entry_id: { type: integer, format: int64, nullable: true }
+        field:
+          type: string
+          enum: [format, section, season, ignored, linked_watchlist_id, seen]
+        value: { type: string, nullable: true }
+        clear: { type: boolean }
+        order:
+          type: array
+          items: { type: integer, format: int64 }
+
+    TorrentFileStatus:
+      type: object
+      required: [id, path, length]
+      properties:
+        id: { type: integer, description: One-based torrent file id }
+        path: { type: string }
+        length: { type: integer, format: int64 }
+
+    TorrentStatus:
+      type: object
+      required: [hash, torrent_size, file_stats]
+      properties:
+        hash: { type: string }
+        name: { type: string }
+        title: { type: string }
+        torrent_size: { type: integer, format: int64 }
+        file_stats:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/TorrentFileStatus' }
+
+    TorrentStatusList:
+      type: object
+      required: [torrents]
+      properties:
+        torrents:
+          type: array
+          items: { $ref: '#/components/schemas/TorrentStatus' }
+
+    TorrentAddInput:
+      type: object
+      additionalProperties: false
+      required: [source]
+      properties:
+        source:
+          type: string
+          description: Magnet link, infohash, or path or URL to a .torrent file
+        title: { type: string }
+
+    TorrentUploadInput:
+      type: object
+      additionalProperties: false
+      description: Whole multipart request body, including boundaries and fields, is limited to 16 MiB.
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: .torrent file
+        title: { type: string }
+
+    TorrentSearchResult:
+      type: object
+      required: [name, size_bytes, seeders, leechers, source, engine]
+      properties:
+        name: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        seeders: { type: integer }
+        leechers: { type: integer }
+        source:
+          type: string
+          description: Magnet link, infohash, or .torrent URL accepted by AddTorrent
+        engine:
+          type: string
+          enum: [jackett, rutor, thepiratebay, nyaa]
+        page_url: { type: string }
+
+    TorrentSearchResponse:
+      type: object
+      required: [results, warnings]
+      properties:
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/TorrentSearchResult' }
+        warnings:
+          type: array
+          items: { type: string }
+
+    TorrentErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }

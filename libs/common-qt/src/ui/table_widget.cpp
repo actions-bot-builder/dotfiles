@@ -1,0 +1,486 @@
+#include <common-qt/table_widget.h>
+
+#include <common-qt/clipboard.h>
+#include <common-qt/column_persistence.h>
+#include <common-qt/design_tokens.h>
+#include <common-qt/theme.h>
+
+#include <common-qt/widgets.h>
+#include <QApplication>
+#include <QChildEvent>
+#include <QComboBox>
+#include <QCursor>
+#include <QGuiApplication>
+#include <QHoverEvent>
+#include <QDrag>
+#include <QLinearGradient>
+#include <QMouseEvent>
+#include <QTimer>
+
+#include <utility>
+
+namespace CommonUi {
+
+void paintRowHoverOverlay(QTableView *view, int row) {
+  if (!view->model() || row < 0 || row >= view->model()->rowCount()) {
+    return;
+  }
+  // Measured on the row, not on a cell: the first column may be hidden, and a
+  // hidden column's visualRect is empty.
+  const int top = view->rowViewportPosition(row);
+  const int height = view->rowHeight(row);
+  if (top < 0 || top >= view->viewport()->height()) {
+    return;
+  }
+  QPainter painter(view->viewport());
+  painter.fillRect(QRect(0, top, view->viewport()->width(), height), rowHoverColor());
+}
+
+
+void openCellEditorOnClick(QTableWidget *table, const QList<int> &columns) {
+  if (!table) {
+    return;
+  }
+  QObject::connect(table, &QTableWidget::cellClicked, table,
+                   [table, columns](int row, int column) {
+                     if (!columns.isEmpty() && !columns.contains(column)) {
+                       return;
+                     }
+                     QTableWidgetItem *item = table->item(row, column);
+                     if (!item || !(item->flags() & Qt::ItemIsEditable)) {
+                       return;
+                     }
+                     table->editItem(item);
+                     // The editor is created by the click's own event loop turn;
+                     // open its dropdown once it exists.
+                     QTimer::singleShot(0, table, []() {
+                       if (auto *combo = qobject_cast<QComboBox *>(QApplication::focusWidget())) {
+                         combo->showPopup();
+                       }
+                     });
+                   });
+}
+
+TableWidget::TableWidget(QWidget *parent) : QTableWidget(parent) {
+  setup();
+}
+
+TableWidget::TableWidget(int rows, int columns, QWidget *parent)
+    : QTableWidget(rows, columns, parent) {
+  setup();
+}
+
+void TableWidget::setup() {
+  applyTableStyle(this);
+  setSelectionBehavior(QAbstractItemView::SelectRows);
+  verticalHeader()->setVisible(false);
+
+  auto *header = horizontalHeader();
+  header->installEventFilter(this);
+  header->setSectionResizeMode(QHeaderView::Interactive);
+  header->setSectionsMovable(true);
+  header->setSectionsClickable(true);
+  header->setStretchLastSection(false);
+  header->setMinimumSectionSize(DesignTokens::Table::MinSectionSize);
+}
+
+void TableWidget::setResizableColumns(int flexColumn) {
+  horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+  setFlexColumn(flexColumn);
+}
+
+void TableWidget::enableColumnPersistence(const QString &appName, const QString &tableKey,
+                                          int flexColumn) {
+  if (m_columnPersistence) {
+    delete m_columnPersistence;
+  }
+  setFlexColumn(flexColumn);
+  m_columnPersistence = new ColumnPersistence(this, appName, tableKey, this);
+  connect(m_columnPersistence, &ColumnPersistence::columnsChanged, this, [this] {
+    // An older saved Qt header state can include its own resize modes.
+    setFlexColumn(m_flexColumn);
+  });
+  m_columnPersistence->restore();
+}
+
+void TableWidget::setFlexColumn(int column) {
+  auto *header = horizontalHeader();
+  if (m_flexColumn != column && m_flexColumn >= 0 && m_flexColumn < header->count() &&
+      header->sectionResizeMode(m_flexColumn) == QHeaderView::Stretch) {
+    header->setSectionResizeMode(m_flexColumn, QHeaderView::Interactive);
+  }
+  m_flexColumn = column;
+  if (column >= 0 && column < header->count() &&
+      header->sectionResizeMode(column) != QHeaderView::Stretch) {
+    header->setSectionResizeMode(column, QHeaderView::Stretch);
+  }
+}
+
+void TableWidget::setHoverRowHighlight(bool enabled) {
+  if (m_hoverHighlight == enabled) {
+    return;
+  }
+  m_hoverHighlight = enabled;
+  setMouseTracking(enabled);
+  viewport()->setMouseTracking(enabled);
+  if (enabled) {
+    // Cell widgets (a status combo, an action row) sit above the viewport, so
+    // the viewport never sees the mouse moving onto them; watch the viewport's
+    // children instead and follow their enter/move events.
+    viewport()->installEventFilter(this);
+    for (QWidget *child : viewport()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+      trackCellWidget(child);
+    }
+  } else {
+    for (const QPointer<QWidget> &widget : std::as_const(m_cellWidgets)) {
+      if (widget) {
+        widget->removeEventFilter(this);
+      }
+    }
+    m_cellWidgets.clear();
+    viewport()->removeEventFilter(this);
+    setHoveredRow(-1);
+  }
+  viewport()->update();
+}
+
+void TableWidget::enableRowReordering(const QString &mimeType) {
+  m_rowReordering = true;
+  m_rowMimeType = mimeType;
+  setDragEnabled(true);
+  setAcceptDrops(true);
+  viewport()->setAcceptDrops(true);
+  setDragDropMode(QAbstractItemView::InternalMove);
+  setDefaultDropAction(Qt::MoveAction);
+  setDragDropOverwriteMode(false);
+  setDropIndicatorShown(false);
+}
+
+void TableWidget::enablePathReorder(const QString &mimeType) {
+  m_pathReordering = true;
+  m_pathMimeType = mimeType;
+  setDragEnabled(true);
+  setAcceptDrops(true);
+  viewport()->setAcceptDrops(true);
+  setDragDropMode(QAbstractItemView::InternalMove);
+  setDefaultDropAction(Qt::MoveAction);
+  setDragDropOverwriteMode(false);
+  setDropIndicatorShown(false);
+}
+
+void TableWidget::setRowPathResolver(std::function<QString(int row)> resolver) {
+  m_rowPathResolver = std::move(resolver);
+}
+
+void TableWidget::setRowTitleResolver(std::function<QString(int row)> resolver) {
+  m_rowTitleResolver = std::move(resolver);
+}
+
+void TableWidget::setExternalDropAccepting(bool enabled) {
+  m_externalDrops = enabled;
+  if (enabled) {
+    setAcceptDrops(true);
+    viewport()->setAcceptDrops(true);
+  }
+}
+
+QString TableWidget::rowPath(int row) const {
+  if (m_rowPathResolver) {
+    return m_rowPathResolver(row);
+  }
+  const QTableWidgetItem *cell = item(row, 0);
+  return cell ? cell->text() : QString();
+}
+
+QString TableWidget::rowTitle(const QString &path) const {
+  if (m_rowTitleResolver) {
+    for (int row = 0; row < rowCount(); ++row) {
+      if (rowPath(row) == path) {
+        const QString title = m_rowTitleResolver(row);
+        if (!title.isEmpty()) {
+          return title;
+        }
+      }
+    }
+  }
+  return QFileInfo(path).completeBaseName();
+}
+
+bool TableWidget::dragHasPaths(const QMimeData *mimeData) const {
+  return m_pathReordering && !reorderPathsFrom(mimeData, m_pathMimeType).isEmpty();
+}
+
+void TableWidget::setCellCopyShortcutEnabled(bool enabled) {
+  if (enabled == (m_copyShortcut != nullptr)) {
+    return;
+  }
+  if (enabled) {
+    m_copyShortcut = new QShortcut(QKeySequence::Copy, this);
+    m_copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(m_copyShortcut, &QShortcut::activated, this, [this]() { copySelectedCells(); });
+  } else {
+    delete m_copyShortcut;
+    m_copyShortcut = nullptr;
+  }
+}
+
+void TableWidget::setRowDividerAfterRow(int row, const QColor &color) {
+  if (row < 0) {
+    clearRowDividers();
+    return;
+  }
+  const QColor resolved = color.isValid() ? color : themeColor(ColorRole::ElevatedSurface);
+  if (m_rowDividers.value(row) == resolved) {
+    return;
+  }
+  m_rowDividers.insert(row, resolved);
+  viewport()->update();
+}
+
+void TableWidget::clearRowDividers() {
+  if (m_rowDividers.isEmpty()) {
+    return;
+  }
+  m_rowDividers.clear();
+  viewport()->update();
+}
+
+void TableWidget::paintRowDividers() {
+  if (m_rowDividers.isEmpty() || rowCount() == 0) {
+    return;
+  }
+  QPainter painter(viewport());
+  for (auto it = m_rowDividers.cbegin(); it != m_rowDividers.cend(); ++it) {
+    const int row = it.key();
+    if (row < 0 || row >= rowCount()) {
+      continue;
+    }
+    const QRect cell = visualRect(model()->index(row, 0));
+    if (!cell.isValid() || cell.bottom() < 0 || cell.top() >= viewport()->height()) {
+      continue;
+    }
+    int y = cell.bottom() + 1;
+    if (y >= viewport()->height()) {
+      y = cell.bottom();
+    }
+    const int depth = scalePx(2);
+    QColor shade = it.value();
+    shade.setAlpha(28);
+    QLinearGradient gradient(0, y - depth, 0, y + depth + 1);
+    gradient.setColorAt(0.0, QColor(shade.red(), shade.green(), shade.blue(), 0));
+    gradient.setColorAt(0.5, shade);
+    gradient.setColorAt(1.0, QColor(shade.red(), shade.green(), shade.blue(), 0));
+    painter.fillRect(QRect(0, y - depth, viewport()->width(), depth * 2 + 1), gradient);
+  }
+}
+
+bool TableWidget::copySelectedCells() const {
+  QStringList lines;
+  const QList<QTableWidgetSelectionRange> ranges = selectedRanges();
+  for (const QTableWidgetSelectionRange &range : ranges) {
+    for (int row = range.topRow(); row <= range.bottomRow(); ++row) {
+      QStringList cells;
+      for (int column = range.leftColumn(); column <= range.rightColumn(); ++column) {
+        if (const QTableWidgetItem *cell = item(row, column)) {
+          cells.append(cell->text());
+        }
+      }
+      lines.append(cells.join(QLatin1Char('\t')));
+    }
+  }
+  if (lines.isEmpty()) {
+    if (const QTableWidgetItem *cell = currentItem()) {
+      lines.append(cell->text());
+    }
+  }
+  if (lines.isEmpty()) {
+    return false;
+  }
+  return Clipboard::copyText(lines.join(QLatin1Char('\n')));
+}
+
+void TableWidget::changeEvent(QEvent *event) {
+  // A window losing activation under the cursor reports no leave.
+  if (m_hoverHighlight && event->type() == QEvent::ActivationChange && !isActiveWindow()) {
+    setHoveredRow(-1);
+  }
+  QTableWidget::changeEvent(event);
+}
+
+void TableWidget::leaveEvent(QEvent *event) {
+  if (m_hoverHighlight) {
+    // The pointer left the table as a whole, whatever child had it last.
+    setHoveredRow(-1);
+  }
+  QTableWidget::leaveEvent(event);
+}
+
+void TableWidget::mouseMoveEvent(QMouseEvent *event) {
+  QTableWidget::mouseMoveEvent(event);
+  if (m_hoverHighlight) {
+    setHoveredRow(indexAt(event->position().toPoint()).row());
+  }
+}
+
+bool TableWidget::viewportEvent(QEvent *event) {
+  if (!m_hoverHighlight) {
+    return QTableWidget::viewportEvent(event);
+  }
+  if (event->type() == QEvent::Leave || event->type() == QEvent::HoverLeave) {
+    setHoveredRow(-1);
+  } else if (event->type() == QEvent::Enter || event->type() == QEvent::HoverEnter) {
+    // A popup grab ending sends an enter with no position; the pointer is what
+    // re-anchors the band after a menu closes without the mouse moving.
+    updateHoveredRowAtCursor();
+  } else if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
+    const QPoint position = event->type() == QEvent::HoverMove
+                                ? static_cast<const QHoverEvent *>(event)->position().toPoint()
+                                : static_cast<const QMouseEvent *>(event)->position().toPoint();
+    setHoveredRow(indexAt(position).row());
+  }
+  return QTableWidget::viewportEvent(event);
+}
+
+bool TableWidget::eventFilter(QObject *watched, QEvent *event) {
+  if (!m_hoverHighlight) {
+    return QTableWidget::eventFilter(watched, event);
+  }
+  if (watched == viewport()) {
+    // QAbstractItemView parents every cell widget (and an open editor) to the
+    // viewport, so track them as they come and go.
+    if (event->type() == QEvent::ChildAdded) {
+      const auto *childEvent = static_cast<const QChildEvent *>(event);
+      if (auto *widget = qobject_cast<QWidget *>(childEvent->child())) {
+        trackCellWidget(widget);
+      }
+    } else if (event->type() == QEvent::ChildRemoved) {
+      const auto *childEvent = static_cast<const QChildEvent *>(event);
+      if (childEvent->child()->isWidgetType()) {
+        // The QWidget part is already gone here, so the tracked QPointer has
+        // cleared; drop it without touching the object.
+        untrackCellWidget(static_cast<QWidget *>(childEvent->child()));
+      }
+    }
+    return QTableWidget::eventFilter(watched, event);
+  }
+
+  auto *widget = qobject_cast<QWidget *>(watched);
+  if (!widget || !tracksCellWidget(widget)) {
+    return QTableWidget::eventFilter(watched, event);
+  }
+  // A cell widget hides the viewport from the mouse, so the row highlight has
+  // to follow the widget's own enter/move/leave events to stay on the row under
+  // the cursor (otherwise it stays behind on the row the viewport last saw).
+  if (event->type() == QEvent::Leave || event->type() == QEvent::HoverLeave) {
+    setHoveredRow(-1);
+  } else if (event->type() == QEvent::Enter || event->type() == QEvent::MouseMove ||
+             event->type() == QEvent::HoverMove) {
+    QPoint position = widget->rect().center();
+    if (event->type() == QEvent::MouseMove) {
+      position = static_cast<const QMouseEvent *>(event)->position().toPoint();
+    } else if (event->type() == QEvent::HoverMove) {
+      position = static_cast<const QHoverEvent *>(event)->position().toPoint();
+    }
+    setHoveredRow(indexAt(widget->mapTo(viewport(), position)).row());
+  }
+  return QTableWidget::eventFilter(watched, event);
+}
+
+void TableWidget::trackCellWidget(QWidget *widget) {
+  if (!widget || widget == viewport() || tracksCellWidget(widget)) {
+    return;
+  }
+  m_cellWidgets.append(widget);
+  widget->setMouseTracking(true);
+  widget->installEventFilter(this);
+}
+
+bool TableWidget::tracksCellWidget(const QWidget *widget) const {
+  for (const QPointer<QWidget> &tracked : m_cellWidgets) {
+    if (tracked && tracked.data() == widget) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void TableWidget::untrackCellWidget(QWidget *widget) {
+  m_cellWidgets.removeIf([widget](const QPointer<QWidget> &tracked) {
+    return tracked.isNull() || tracked.data() == widget;
+  });
+}
+
+std::optional<QPoint> TableWidget::hoverPointerPosition() const {
+  // Offscreen reports a fixed (0, 0) that no pointer event ever delivered here.
+  if (QGuiApplication::platformName() == QLatin1String("offscreen")) {
+    return std::nullopt;
+  }
+  return viewport()->mapFromGlobal(QCursor::pos());
+}
+
+void TableWidget::updateHoveredRowAtCursor() {
+  if (const std::optional<QPoint> pointer = hoverPointerPosition()) {
+    setHoveredRow(indexAt(*pointer).row());
+  }
+}
+
+int TableWidget::hoverRowToPaint() const {
+  // The tracked row is only where the pointer was last reported, so the pointer
+  // decides which row it is. -1 (a leave, an inactive window) stays -1 even
+  // with the cursor inside.
+  if (m_hoveredRow < 0) {
+    return -1;
+  }
+  const std::optional<QPoint> pointer = hoverPointerPosition();
+  if (!pointer) {
+    return m_hoveredRow;
+  }
+  if (!viewport()->rect().contains(*pointer)) {
+    return -1;
+  }
+  return indexAt(*pointer).row();
+}
+
+void TableWidget::setHoveredRow(int row) {
+  if (row == m_hoveredRow) {
+    return;
+  }
+  const int previous = m_hoveredRow;
+  m_hoveredRow = row;
+
+  const auto updateRow = [this](int targetRow) {
+    if (!model() || targetRow < 0 || targetRow >= model()->rowCount()) {
+      return;
+    }
+    const int top = rowViewportPosition(targetRow);
+    viewport()->update(QRect(0, top, viewport()->width(), rowHeight(targetRow)));
+
+    for (int column = 0; column < columnCount(); ++column) {
+      if (QWidget *widget = cellWidget(targetRow, column)) {
+        widget->update();
+      }
+    }
+  };
+  updateRow(previous);
+  updateRow(m_hoveredRow);
+  if (m_hoveredRow < 0) {
+    // Clearing has to leave no trace, even when a cell widget covered the row
+    // while the pointer was over it; a full repaint is the cheapest guarantee.
+    viewport()->update();
+  }
+}
+
+void TableWidget::paintEvent(QPaintEvent *event) {
+  QTableWidget::paintEvent(event);
+  paintRowDividers();
+  if (m_showDropPhantom) {
+    paintDropPhantom(viewport(), m_dropPhantomRect, m_dropPhantomText);
+    return;
+  }
+  if (m_hoverHighlight) {
+    paintRowHoverOverlay(this, hoverRowToPaint());
+  }
+}
+
+
+}

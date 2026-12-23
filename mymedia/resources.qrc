@@ -1,0 +1,8 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/icons">
+    <file alias="television.svg">television.svg</file>
+    <file alias="qbittorrent.svg">src/resources/qbittorrent.svg</file>
+    <file alias="next-episode.svg">src/resources/next-episode.svg</file>
+  </qresource>
+</RCC>

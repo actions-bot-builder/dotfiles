@@ -1,0 +1,9 @@
+{
+  "name": "Watchers Discovery",
+  "icon": "icon.svg",
+  "active-icon": "icon-active.svg",
+  "subfiles": [
+    "src/watchers-music.js",
+    "src/api.js"
+  ]
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Key W (1 square above the middle square of the lower 3 row) -->
+  <rect x="49" y="30" width="30" height="30" rx="5" ry="5" fill="#ffffff" stroke="#2563eb" stroke-width="2.5" filter="url(#shadow)"/>
+  <text x="64" y="51" font-family="'JetBrains Mono', monospace, sans-serif" font-size="14" font-weight="bold" fill="#1d4ed8" text-anchor="middle">W</text>
+
+  <!-- Key A (Left square of the lower 3 row) -->
+  <rect x="13" y="66" width="30" height="30" rx="5" ry="5" fill="#ffffff" stroke="#2563eb" stroke-width="2.5" filter="url(#shadow)"/>
+  <text x="28" y="87" font-family="'JetBrains Mono', monospace, sans-serif" font-size="14" font-weight="bold" fill="#1d4ed8" text-anchor="middle">A</text>
+
+  <!-- Key S (Middle square of the lower 3 row) -->
+  <rect x="49" y="66" width="30" height="30" rx="5" ry="5" fill="#ffffff" stroke="#2563eb" stroke-width="2.5" filter="url(#shadow)"/>
+  <text x="64" y="87" font-family="'JetBrains Mono', monospace, sans-serif" font-size="14" font-weight="bold" fill="#1d4ed8" text-anchor="middle">S</text>
+
+  <!-- Key D (Right square of the lower 3 row) -->
+  <rect x="85" y="66" width="30" height="30" rx="5" ry="5" fill="#ffffff" stroke="#2563eb" stroke-width="2.5" filter="url(#shadow)"/>
+  <text x="100" y="87" font-family="'JetBrains Mono', monospace, sans-serif" font-size="14" font-weight="bold" fill="#1d4ed8" text-anchor="middle">D</text>
+</svg>

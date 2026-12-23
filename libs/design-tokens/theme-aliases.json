@@ -1,0 +1,14 @@
+{
+  "aliases": [
+    { "alias": "@button-bg", "target": "@button-surface" },
+    { "alias": "@button-text", "target": "@text" },
+    { "alias": "@button-border", "target": "@border" },
+    { "alias": "@button-hover-bg", "target": "@selection-hover" },
+    { "alias": "@button-hover-border", "target": "@border-hover" },
+    { "alias": "@input-bg", "target": "@surface" },
+    { "alias": "@input-border", "target": "@border" },
+    { "alias": "@input-focus-border", "target": "@accent" },
+    { "alias": "@accent-hover", "target": "@border-hover" },
+    { "alias": "@error-text", "target": "@danger-hover" }
+  ]
+}

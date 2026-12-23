@@ -1,0 +1,173 @@
+/* The canvas is the control's own geometry: the C++ item suite paints the
+   control on the window background at exactly this size, so the harness gives
+   it the same box and no extra padding. */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--semantic-color-surface-window);
+  overflow: hidden;
+}
+
+#snapshot {
+  position: absolute;
+  inset: 0;
+}
+
+/* Qt tab pages add a 6px layout margin above a QGroupBox's own 18px inset. */
+.snapshot-tab .cui-groupbox.cui-groupbox {
+  padding-top: 24px;
+}
+
+.snapshot-tab[data-tab="ratings"] .cui-groupbox.cui-groupbox {
+  padding-top: 27px;
+}
+
+.snapshot-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  background: var(--semantic-color-surface-window);
+}
+
+.snapshot-canvas > * {
+  flex: 0 0 auto;
+}
+
+/* Qt pins each control to the item's rectangle, so the ported control fills it
+   instead of taking its intrinsic width. */
+.snapshot-canvas[data-item^="button/"] > button,
+.snapshot-canvas[data-item^="text-field/"] > div,
+.snapshot-canvas[data-item^="combo/"] > div,
+.snapshot-canvas[data-item^="spin-box/"] > div,
+.snapshot-canvas[data-item^="meter/"] > div,
+.snapshot-canvas[data-item="score-badge/high"] > span,
+.snapshot-canvas[data-item="toast/error"] > button,
+.snapshot-canvas[data-item="footer/panel"] > div,
+.snapshot-canvas[data-item="tab-bar/pane"] > div,
+.snapshot-canvas[data-item="group-box/frame"] > section {
+  width: 100%;
+  height: 100%;
+}
+
+/* The tag badge is 76x20 here; its intrinsic compact size is the gallery's,
+   not the item's. */
+.snapshot-canvas[data-item="badge/tag"] > span {
+  width: 100%;
+  height: 100%;
+  justify-content: center;
+}
+
+/* The group box's content column starts under its 18px title band; the C++
+   fixture pins the nested field 6px lower, which is the round 24px inset. */
+.snapshot-canvas[data-item="group-box/frame"] .cui-groupbox__content {
+  margin-top: 6px;
+}
+
+.snapshot-footer-label {
+  color: var(--semantic-color-text-dim);
+  font-size: var(--semantic-font-size-xs);
+}
+
+/* QScrollBar is 12px wide in the C++ item; the browser's is styled by base.css
+   at the token extent, so widen this one to the item and let it scroll. */
+.snapshot-scroll {
+  overflow-x: hidden;
+  overflow-y: scroll;
+}
+
+.snapshot-scroll::-webkit-scrollbar {
+  width: 12px;
+}
+
+/* The C++ gallery photographs a tab page on its own 1200x1000 canvas; the page
+   mounts directly rather than inside the gallery shell. */
+.snapshot-tab {
+  display: block;
+  align-items: stretch;
+}
+
+/* The gallery shell renders at the canvas, not at the browser viewport: the
+   chrome's `100vh` would otherwise overflow the captured box. */
+.snapshot-shell {
+  display: block;
+  align-items: stretch;
+}
+
+.snapshot-shell .cui-window-chrome {
+  /* The chrome's scoped `height: 100vh` outranks this otherwise, and 100vh is
+     the whole browser viewport, not the captured canvas. */
+  height: 100% !important;
+}
+
+/* `gallery_snapshot_test.cpp` pins the editor to DejaVu Sans Mono. */
+.snapshot-tab[data-tab="editor"] {
+  --primitive-font-family-mono: "DejaVu Sans Mono", monospace;
+  --semantic-typography-mono-font-family: "DejaVu Sans Mono", monospace;
+}
+
+/* The debug tree scans live component nodes, so the fixture seeds a few behind
+   the dialog. */
+.debug-seed {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: var(--primitive-spacing-8);
+}
+
+.settings-fixture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--primitive-spacing-8);
+}
+
+.seed-node {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--semantic-geometry-border-width) solid var(--semantic-color-border-default);
+  border-radius: var(--primitive-radius-base);
+  color: var(--semantic-color-text-primary);
+  font-size: var(--semantic-font-size-xs);
+}
+
+/* Popup triggers sit at a fixed spot so the menu/tooltip position is stable. */
+.snapshot-popup {
+  display: block;
+  align-items: stretch;
+}
+
+.popup-stage {
+  position: absolute;
+  top: 120px;
+  left: 120px;
+  width: 320px;
+}
+
+/* The table fixture needs a real cell width to reproduce the inline editors. */
+.snapshot-popup[data-popup="table-combo"] .popup-stage,
+.snapshot-popup[data-popup="table-edit"] .popup-stage {
+  top: 60px;
+  left: 60px;
+  width: 700px;
+}
+
+.ctx-target {
+  padding: var(--primitive-spacing-24);
+  border: var(--semantic-geometry-border-width) solid var(--semantic-color-border-default);
+  border-radius: var(--primitive-radius-base);
+  color: var(--semantic-color-text-primary);
+  text-align: center;
+}
+
+.snapshot-unknown {
+  padding: 4px;
+  color: var(--semantic-color-text-error);
+  font-size: var(--semantic-font-size-sm);
+}

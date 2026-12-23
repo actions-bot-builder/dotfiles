@@ -1,0 +1,13 @@
+{
+  "KPackageStructure": "Plasma/Theme",
+  "KPlugin": {
+    "Category": "Plasma Theme",
+    "Description": "CommonUI Kanagawa Wave colors over stock Breeze SVGs",
+    "EnabledByDefault": true,
+    "Id": "CommonUiKanagawaWave",
+    "License": "GPL-2.0-or-later",
+    "Name": "CommonUI Kanagawa Wave",
+    "Version": "1.0"
+  },
+  "X-Plasma-API": "5.0"
+}

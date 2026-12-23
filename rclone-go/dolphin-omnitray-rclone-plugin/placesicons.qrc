@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/omnitray-rclone/places">
+    <file alias="mpv.svg">emblems/omnitray-rclone-emblem-media.svg</file>
+  </qresource>
+</RCC>

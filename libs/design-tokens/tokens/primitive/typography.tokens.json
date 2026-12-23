@@ -1,0 +1,37 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "primitive": {
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "sans": {
+          "$value": [
+            "Atkinson Hyperlegible Next",
+            "Atkinson Hyperlegible",
+            "Noto Sans",
+            "Sans Serif"
+          ]
+        },
+        "mono": {
+          "$value": [
+            "JetBrainsMono Nerd Font",
+            "JetBrainsMono Nerd Font Mono",
+            "monospace"
+          ]
+        }
+      },
+      "size": {
+        "$type": "dimension",
+        "base": { "$value": { "value": 13, "unit": "px" } },
+        "code": { "$value": { "value": 13, "unit": "px" } }
+      },
+      "weight": {
+        "$type": "fontWeight",
+        "normal": { "$value": 400 },
+        "medium": { "$value": 500 },
+        "semibold": { "$value": 600 },
+        "bold": { "$value": 700 }
+      }
+    }
+  }
+}

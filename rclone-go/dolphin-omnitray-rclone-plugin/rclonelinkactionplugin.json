@@ -1,0 +1,12 @@
+{
+  "KPlugin": {
+    "Name": "OmniTray Rclone Link",
+    "Description": "Share tracked rclone files and folders with a public link",
+    "Icon": "cloudstatus",
+    "License": "Apache-2.0",
+    "MimeTypes": [
+      "application/octet-stream",
+      "inode/directory"
+    ]
+  }
+}

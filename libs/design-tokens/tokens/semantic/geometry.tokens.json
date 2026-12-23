@@ -1,0 +1,26 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "semantic": {
+    "geometry": {
+      "$type": "dimension",
+      "base-font-px": { "$value": "{primitive.font.size.base}" },
+      "code-font-px": { "$value": "{primitive.font.size.code}" },
+      "hint-indent-px": { "$value": "{primitive.spacing.10}" },
+      "corner-radius-px": { "$value": "{primitive.radius.base}" },
+      "control-height-px": { "$value": "{primitive.spacing.24}" },
+      "control-content-height": { "$value": { "value": 20, "unit": "px" } },
+      "table-row-height-px": { "$value": { "value": 0, "unit": "px" } },
+      "radius-xs": { "$value": "{primitive.radius.xs}" },
+      "radius-sm": { "$value": "{primitive.radius.sm}" },
+      "radius-base": { "$value": "{primitive.radius.base}" },
+      "radius-lg": { "$value": "{primitive.radius.lg}" },
+      "radius-card": { "$value": "{primitive.radius.lg}" },
+      "radius-toast": { "$value": "{primitive.radius.xl}" },
+      "border-width": { "$value": { "value": 1, "unit": "px" } },
+      "emphasis-border-width": { "$value": { "value": 0.5, "unit": "px" } },
+      "focus-underline-rest": { "$value": { "value": 1, "unit": "px" } },
+      "focus-underline-active": { "$value": { "value": 2, "unit": "px" } },
+      "focus-underline-radius": { "$value": { "value": 2.5, "unit": "px" } }
+    }
+  }
+}

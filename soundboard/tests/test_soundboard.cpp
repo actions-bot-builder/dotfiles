@@ -1,0 +1,440 @@
+#include "audio_router.hpp"
+#include "keyboard_widget.hpp"
+#include "main_window.hpp"
+#include "midi_listener.hpp"
+#include "soundboard_core.hpp"
+
+#include <common-qt/widgets.h>
+#include <QtTest>
+#include <alsa/asoundlib.h>
+
+class SoundboardCoreTest : public QObject {
+  Q_OBJECT
+
+private slots:
+  void migratesLegacyConfiguration();
+  void persistsLegacyMigration();
+  void loadsBackupWhenPrimaryConfigIsCorrupt();
+  void savesTheActiveProfile();
+  void scopesWindowGeometryPerHost();
+  void saveKeepsKeysFromNewerBuilds();
+  void parsesPipeWireLinks();
+  void removesDiscordRoutesInGameMode();
+  void routesSoundboardOnlyToGameAndVoiceOnlyToDiscord();
+  void switchesRoutesAndReportsCompletion();
+  void mappingTableShowsMappingsInUserOrder();
+  void miniLabControlClick();
+  void miniLabMappingPresentation();
+  void loadedDestinationApplied();
+  void receivesAlsaSequencerEvents();
+  void ccProfileChangeIgnoresZero();
+  void ccUsesLeadingEdgeDebounce();
+};
+
+void SoundboardCoreTest::migratesLegacyConfiguration() {
+  QJsonObject data{
+      {QStringLiteral("destination_sink"), QStringLiteral("Virtual_Mic_Sink")},
+      {QStringLiteral("mappings"),
+       QJsonObject{{QStringLiteral("48"), QStringLiteral("sound.mp3")}}}};
+
+  QVERIFY(ConfigStore::migrate(data));
+  QCOMPARE(data.value(QStringLiteral("destination_sink")).toString(),
+           QStringLiteral("DISCORD_ONLY"));
+  const auto mappings = data.value(QStringLiteral("profiles"))
+                            .toObject()
+                            .value(QStringLiteral("Default"))
+                            .toObject()
+                            .value(QStringLiteral("mappings"))
+                            .toObject();
+  QVERIFY(mappings.contains(QStringLiteral("0_48")));
+  QCOMPARE(mappings.value(QStringLiteral("0_48"))
+               .toObject()
+               .value(QStringLiteral("volume"))
+               .toInt(),
+           80);
+}
+
+void SoundboardCoreTest::persistsLegacyMigration() {
+  QTemporaryDir directory;
+  const QString path = directory.filePath(QStringLiteral("config.json"));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  file.write(R"({"destination_sink":"BOTH","mappings":{"48":"sound.mp3"}})");
+  file.close();
+
+  AppConfig config;
+  QString error;
+  QVERIFY2(ConfigStore::load(path, config, &error), qPrintable(error));
+  QCOMPARE(config.destinationSink, QStringLiteral("BOTH_FULL"));
+
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  const QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
+  QVERIFY(saved.contains(QStringLiteral("profiles")));
+  QCOMPARE(saved.value(QStringLiteral("destination_sink")).toString(),
+           QStringLiteral("BOTH_FULL"));
+}
+
+void SoundboardCoreTest::loadsBackupWhenPrimaryConfigIsCorrupt() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("config.json"));
+
+  AppConfig backup;
+  backup.activeProfile = QStringLiteral("Studio");
+  backup.profiles.insert(QStringLiteral("Studio"), Profile{});
+  backup.profiles[backup.activeProfile].mappings.insert(
+      QStringLiteral("0_48"),
+      {QStringLiteral("recovered.mp3"), 63, QStringLiteral("Recovered"), 4});
+  QFile backupFile(path + QStringLiteral(".bak"));
+  QVERIFY(backupFile.open(QIODevice::WriteOnly));
+  backupFile.write(QJsonDocument(ConfigStore::toJson(backup)).toJson());
+  backupFile.close();
+
+  QFile primaryFile(path);
+  QVERIFY(primaryFile.open(QIODevice::WriteOnly));
+  primaryFile.write("{ malformed json");
+  primaryFile.close();
+
+  AppConfig loaded;
+  QString error;
+  QVERIFY2(ConfigStore::load(path, loaded, &error), qPrintable(error));
+  QCOMPARE(loaded.activeProfile, QStringLiteral("Studio"));
+  const SoundMapping mapping = loaded.profiles.value(QStringLiteral("Studio"))
+                                   .mappings.value(QStringLiteral("0_48"));
+  QCOMPARE(mapping.filePath, QStringLiteral("recovered.mp3"));
+  QCOMPARE(mapping.volume, 63);
+  QCOMPARE(mapping.alias, QStringLiteral("Recovered"));
+}
+
+void SoundboardCoreTest::savesTheActiveProfile() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  AppConfig config;
+  config.profiles.insert(QStringLiteral("Profile 2"), Profile{});
+  config.activeProfile = QStringLiteral("Profile 2");
+  config.profiles[config.activeProfile].mappings.insert(
+      QStringLiteral("0_48"), {QStringLiteral("profile-2.mp3"), 65,
+                               QStringLiteral("Profile sound"), 0});
+
+  const QString path = directory.filePath(QStringLiteral("config.json"));
+  QString error;
+  QVERIFY2(ConfigStore::save(path, config, &error), qPrintable(error));
+  AppConfig loaded;
+  QVERIFY2(ConfigStore::load(path, loaded, &error), qPrintable(error));
+  QCOMPARE(loaded.activeProfile, QStringLiteral("Profile 2"));
+  QCOMPARE(loaded.profiles.value(QStringLiteral("Profile 2"))
+               .mappings.value(QStringLiteral("0_48"))
+               .filePath,
+           QStringLiteral("profile-2.mp3"));
+}
+
+void SoundboardCoreTest::scopesWindowGeometryPerHost() {
+  QTemporaryDir directory;
+  const QString path = directory.filePath(QStringLiteral("config.json"));
+
+  AppConfig first;
+  first.windowGeometry = QByteArrayLiteral("host-geometry");
+  QVERIFY(ConfigStore::save(path, first));
+
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
+  file.close();
+  QVERIFY(saved.value(QStringLiteral("window_geometry")).isObject());
+  QJsonObject geometry = saved.value(QStringLiteral("window_geometry")).toObject();
+  QCOMPARE(geometry.size(), 1);
+  const QString host = geometry.keys().value(0);
+
+  // Another machine's entry must survive a save from this one.
+  geometry.insert(QStringLiteral("other-machine"), QStringLiteral("other"));
+  saved.insert(QStringLiteral("window_geometry"), geometry);
+  QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  file.write(QJsonDocument(saved).toJson());
+  file.close();
+
+  AppConfig loaded;
+  QVERIFY(ConfigStore::load(path, loaded));
+  QCOMPARE(loaded.windowGeometry, QByteArrayLiteral("host-geometry"));
+
+  loaded.windowGeometry = QByteArrayLiteral("updated");
+  QVERIFY(ConfigStore::save(path, loaded));
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  saved = QJsonDocument::fromJson(file.readAll()).object();
+  file.close();
+  geometry = saved.value(QStringLiteral("window_geometry")).toObject();
+  QCOMPARE(geometry.value(host).toString(),
+           QString::fromLatin1(QByteArrayLiteral("updated").toBase64()));
+  QCOMPARE(geometry.value(QStringLiteral("other-machine")).toString(),
+           QStringLiteral("other"));
+}
+
+void SoundboardCoreTest::saveKeepsKeysFromNewerBuilds() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("config.json"));
+
+  AppConfig config;
+  config.selectedKeyboard = QStringLiteral("Launchpad");
+  QVERIFY(ConfigStore::save(path, config));
+
+  // A newer build added this key; the config is synced between machines.
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
+  file.close();
+  saved.insert(QStringLiteral("a_setting_from_a_newer_build"),
+               QJsonObject{{QStringLiteral("nested"), true}});
+  QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  file.write(QJsonDocument(saved).toJson());
+  file.close();
+
+  config.selectedKeyboard = QStringLiteral("MPK mini");
+  QVERIFY(ConfigStore::save(path, config));
+
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  saved = QJsonDocument::fromJson(file.readAll()).object();
+  file.close();
+  QCOMPARE(saved.value(QStringLiteral("selected_keyboard")).toString(),
+           QStringLiteral("MPK mini"));
+  QVERIFY(saved.value(QStringLiteral("a_setting_from_a_newer_build")).isObject());
+}
+
+void SoundboardCoreTest::parsesPipeWireLinks() {
+  const QString output =
+      QStringLiteral("Soundboard_Sink:monitor_FL\n"
+                     "  |-> Virtual_Mic_Sink:playback_FL\n"
+                     "  |-> Game_Voice_Mic_Sink:playback_FL\n"
+                     "Virtual_Mic_Source:capture_FL\n"
+                     "  |-> WEBRTC VoiceEngine:input_FL\n");
+  const QVector<AudioLink> active = parseActiveLinks(output);
+  QVERIFY(active.contains({QStringLiteral("Soundboard_Sink:monitor_FL"),
+                           QStringLiteral("Virtual_Mic_Sink:playback_FL")}));
+  QVERIFY(active.contains({QStringLiteral("Virtual_Mic_Source:capture_FL"),
+                           QStringLiteral("WEBRTC VoiceEngine:input_FL")}));
+}
+
+void SoundboardCoreTest::removesDiscordRoutesInGameMode() {
+  const QVector<AudioLink> required =
+      requiredLinks(QStringLiteral("GAME_ONLY"));
+  QVERIFY(!required.contains({QStringLiteral("Soundboard_Sink:monitor_FL"),
+                              QStringLiteral("Virtual_Mic_Sink:playback_FL")}));
+  QVERIFY(
+      required.contains({QStringLiteral("Soundboard_Sink:monitor_FL"),
+                         QStringLiteral("Game_Voice_Mic_Sink:playback_FL")}));
+}
+
+void SoundboardCoreTest::routesSoundboardOnlyToGameAndVoiceOnlyToDiscord() {
+  const QVector<AudioLink> required =
+      requiredLinks(QStringLiteral("GAME_SB_ONLY_VOICE_DISCORD"));
+  QVERIFY(
+      required.contains({QStringLiteral("Soundboard_Sink:monitor_FL"),
+                         QStringLiteral("Game_Voice_Mic_Sink:playback_FL")}));
+  QVERIFY(required.contains({QStringLiteral("easyeffects_source:capture_FL"),
+                             QStringLiteral("Virtual_Mic_Sink:playback_FL")}));
+  QVERIFY(!required.contains({QStringLiteral("Soundboard_Sink:monitor_FL"),
+                              QStringLiteral("Virtual_Mic_Sink:playback_FL")}));
+  QVERIFY(
+      !required.contains({QStringLiteral("easyeffects_source:capture_FL"),
+                          QStringLiteral("Game_Voice_Mic_Sink:playback_FL")}));
+  QCOMPARE(required.size(), 6);
+}
+
+void SoundboardCoreTest::switchesRoutesAndReportsCompletion() {
+  QVector<AudioLink> active = requiredLinks(QStringLiteral("DISCORD_ONLY"));
+  const QString outputs = QStringLiteral(
+      "easyeffects_source:capture_FL\neasyeffects_source:capture_FR\n"
+      "Soundboard_Sink:monitor_FL\nSoundboard_Sink:monitor_FR\n");
+  const QString inputs = QStringLiteral(
+      "Virtual_Mic_Sink:playback_FL\nVirtual_Mic_Sink:playback_FR\n"
+      "Game_Voice_Mic_Sink:playback_FL\nGame_Voice_Mic_Sink:playback_FR\n"
+      "easyeffects_sink:playback_FL\neasyeffects_sink:playback_FR\n");
+  const auto runner = [&active, &outputs, &inputs](const QString &program,
+                                                   const QStringList &arguments,
+                                                   int) {
+    if (program != QStringLiteral("pw-link"))
+      return AudioRouter::CommandResult{0, {}, {}};
+    if (arguments == QStringList{QStringLiteral("-o")})
+      return AudioRouter::CommandResult{0, outputs, {}};
+    if (arguments == QStringList{QStringLiteral("-i")})
+      return AudioRouter::CommandResult{0, inputs, {}};
+    if (arguments == QStringList{QStringLiteral("-l")}) {
+      QString listed;
+      for (const AudioLink &link : active)
+        listed += link.first + QStringLiteral("\n  |-> ") + link.second +
+                  QLatin1Char('\n');
+      return AudioRouter::CommandResult{0, listed, {}};
+    }
+    if (arguments.size() == 3 && arguments.first() == QStringLiteral("-d")) {
+      active.removeAll({arguments.at(1), arguments.at(2)});
+      return AudioRouter::CommandResult{0, {}, {}};
+    }
+    if (arguments.size() == 2) {
+      const AudioLink link{arguments.at(0), arguments.at(1)};
+      if (!active.contains(link))
+        active.append(link);
+      return AudioRouter::CommandResult{0, {}, {}};
+    }
+    return AudioRouter::CommandResult{
+        1, {}, QStringLiteral("Unexpected command")};
+  };
+
+  AudioRouter router(runner);
+  QSignalSpy messages(&router, &AudioRouter::routingMessage);
+  router.setDestination(QStringLiteral("DISCORD_ONLY"));
+  QCOMPARE(router.updateRoutesOnce(), QString{});
+  messages.clear();
+
+  router.setDestination(QStringLiteral("GAME_SB_ONLY_VOICE_DISCORD"));
+  QCOMPARE(messages.count(), 1);
+  QCOMPARE(messages.first().first().toString(),
+           QStringLiteral("Updating soundboard virtual-microphone route..."));
+  QCOMPARE(router.updateRoutesOnce(), QString{});
+  QCOMPARE(active, requiredLinks(QStringLiteral("GAME_SB_ONLY_VOICE_DISCORD")));
+  QCOMPARE(messages.count(), 2);
+  QCOMPARE(messages.last().first().toString(),
+           QStringLiteral("Audio routing updated."));
+}
+
+void SoundboardCoreTest::mappingTableShowsMappingsInUserOrder() {
+  QTemporaryDir directory;
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  Profile profile;
+  profile.mappings.insert(
+    QStringLiteral("CC_0_87"),
+    {QStringLiteral("/sounds/second.mp3"), 50, QStringLiteral("Second"), 1});
+  profile.mappings.insert(
+    QStringLiteral("0_48"),
+    {QStringLiteral("/sounds/third.mp3"), 50, QStringLiteral("Third"), 2});
+  profile.mappings.insert(
+    QStringLiteral("CC_0_86"),
+    {QStringLiteral("/sounds/first.mp3"), 50, QStringLiteral("First"), 0});
+  window.setProfilesForTest({{QStringLiteral("Default"), profile}},
+              QStringLiteral("Default"));
+
+  auto *table = window.findChild<QTableWidget *>(QStringLiteral("mappingTable"));
+  QVERIFY(table);
+  QCOMPARE(table->rowCount(), 3);
+  QCOMPARE(table->item(0, 1)->text(), QStringLiteral("first.mp3"));
+  QCOMPARE(table->item(0, 4)->text(), QStringLiteral("First"));
+  QCOMPARE(table->item(1, 1)->text(), QStringLiteral("second.mp3"));
+  QCOMPARE(table->item(1, 4)->text(), QStringLiteral("Second"));
+  QCOMPARE(table->item(2, 1)->text(), QStringLiteral("third.mp3"));
+  QCOMPARE(table->item(2, 4)->text(), QStringLiteral("Third"));
+}
+
+void SoundboardCoreTest::miniLabControlClick() {
+  KeyboardMapWidget widget;
+  widget.resize(900, 370);
+  QSignalSpy spy(&widget, &KeyboardMapWidget::controlClicked);
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, QPoint(40, 60));
+  QCOMPARE(spy.count(), 1);
+  const QList<QVariant> arguments = spy.takeFirst();
+  QCOMPARE(arguments.at(0).toInt(), 0);
+  QCOMPARE(arguments.at(1).toInt(), 118);
+  QCOMPARE(arguments.at(2).toInt(), 127);
+}
+
+void SoundboardCoreTest::miniLabMappingPresentation() {
+  KeyboardMapWidget widget;
+  const QMap<QString, SoundMapping> mappings{
+      {QStringLiteral("CC_0_86"),
+       {QStringLiteral("/path/to/sound.mp3"), 80, QStringLiteral("AIRHORN"),
+        1}}};
+  widget.setMappings(mappings, QStringLiteral("9_43"), QStringLiteral("9_42"));
+  QCOMPARE(widget.controlMappingKey(86), QStringLiteral("CC_0_86"));
+  QVERIFY(widget.isMapped(QStringLiteral("CC_0_86")));
+  QCOMPARE(widget.mappingLabel(QStringLiteral("CC_0_86")),
+           QStringLiteral("AIRHORN"));
+  QVERIFY(widget.isToggleKey(QStringLiteral("9_42")));
+  QVERIFY(widget.isToggleKey(widget.padMappingKey(43)));
+}
+
+void SoundboardCoreTest::loadedDestinationApplied() {
+  QTemporaryDir directory;
+  AppConfig config;
+  config.destinationSink = QStringLiteral("GAME_SB_ONLY_VOICE_DISCORD");
+  const QString path = directory.filePath(QStringLiteral("config.json"));
+  QVERIFY(ConfigStore::save(path, config));
+  MainWindow window(false, path);
+  QCOMPARE(window.routingDestinationForTest(),
+           QStringLiteral("GAME_SB_ONLY_VOICE_DISCORD"));
+}
+
+void SoundboardCoreTest::receivesAlsaSequencerEvents() {
+  snd_seq_t *sequence = nullptr;
+  const int openResult =
+      snd_seq_open(&sequence, "default", SND_SEQ_OPEN_OUTPUT, SND_SEQ_NONBLOCK);
+  if (openResult < 0) {
+    QSKIP(
+        qPrintable(QStringLiteral("ALSA sequencer unavailable: %1")
+                       .arg(QString::fromLocal8Bit(snd_strerror(openResult)))));
+  }
+  snd_seq_set_client_name(sequence, "soundboard-test-source");
+  const int sourcePort = snd_seq_create_simple_port(
+      sequence, "Output", SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ,
+      SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_APPLICATION);
+  QVERIFY(sourcePort >= 0);
+
+  const int sourceClient = snd_seq_client_id(sequence);
+  const auto ports = MidiListener::availablePorts();
+  const auto selected = std::find_if(
+      ports.cbegin(), ports.cend(),
+      [sourceClient, sourcePort](const MidiPortInfo &port) {
+        return port.client == sourceClient && port.port == sourcePort;
+      });
+  QVERIFY(selected != ports.cend());
+
+  MidiListener listener(selected->name);
+  QSignalSpy notes(&listener, &MidiListener::noteReceived);
+  QSignalSpy errors(&listener, &MidiListener::listenerError);
+  listener.start();
+  QTRY_VERIFY_WITH_TIMEOUT(listener.isRunning(), 1000);
+  QTest::qWait(50);
+
+  snd_seq_event_t event;
+  snd_seq_ev_clear(&event);
+  snd_seq_ev_set_source(&event, sourcePort);
+  snd_seq_ev_set_subs(&event);
+  snd_seq_ev_set_direct(&event);
+  snd_seq_ev_set_noteon(&event, 3, 64, 100);
+  QVERIFY(snd_seq_event_output_direct(sequence, &event) >= 0);
+
+  QTRY_COMPARE_WITH_TIMEOUT(notes.count(), 1, 2000);
+  QCOMPARE(notes.takeFirst(), QList<QVariant>({3, 64}));
+  QVERIFY2(errors.isEmpty(),
+           errors.isEmpty() ? ""
+                            : qPrintable(errors.first().first().toString()));
+  listener.stop();
+  QVERIFY(listener.wait(1000));
+  snd_seq_close(sequence);
+}
+
+void SoundboardCoreTest::ccProfileChangeIgnoresZero() {
+  QTemporaryDir directory;
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  window.setProfilesForTest({{QStringLiteral("Profile A"), Profile{}},
+                             {QStringLiteral("Profile B"), Profile{}}},
+                            QStringLiteral("Profile A"));
+  window.onMidiControlReceived(0, 28, 65);
+  QCOMPARE(window.activeProfileForTest(), QStringLiteral("Profile B"));
+  window.onMidiControlReceived(0, 28, 0);
+  QCOMPARE(window.activeProfileForTest(), QStringLiteral("Profile B"));
+}
+
+void SoundboardCoreTest::ccUsesLeadingEdgeDebounce() {
+  QTemporaryDir directory;
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  window.setPendingLearnFileForTest(QStringLiteral("/fake/sound.mp3"));
+  window.onMidiControlReceived(0, 86, 65);
+  QVERIFY(window.mappingsForTest().contains(QStringLiteral("CC_0_86")));
+  QVERIFY(window.ccActiveForTest(QStringLiteral("CC_0_86")));
+  window.onMidiControlReceived(0, 86, 67);
+  QVERIFY(window.ccActiveForTest(QStringLiteral("CC_0_86")));
+  window.onMidiControlReceived(0, 86, 0);
+  QVERIFY(!window.ccActiveForTest(QStringLiteral("CC_0_86")));
+  window.onMidiControlReceived(0, 86, 68);
+  QVERIFY(window.ccActiveForTest(QStringLiteral("CC_0_86")));
+}
+
+QTEST_MAIN(SoundboardCoreTest)
+#include "test_soundboard.moc"

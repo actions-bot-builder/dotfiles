@@ -1,0 +1,41 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - gocritic
+    - govet
+    - ineffassign
+    - noctx
+    - revive
+    - sloglint
+    - staticcheck
+    - unconvert
+    - unused
+    - whitespace
+  settings:
+    errcheck:
+      check-type-assertions: true
+
+    govet:
+      enable:
+        - nilness
+        - reflectvaluecompare
+  exclusions:
+    rules:
+      # Doc comments are not mandated: the ones this rule asked for only
+      # restated the identifier ("NewFoo creates a new Foo").
+      - linters:
+          - revive
+        text: "should have comment|should be of the form|stutters"
+      - path: "_test\\.go"
+        linters:
+          - errcheck
+          - exhaustruct
+          - funlen
+          - cyclop
+
+formatters:
+  enable:
+    - gofmt

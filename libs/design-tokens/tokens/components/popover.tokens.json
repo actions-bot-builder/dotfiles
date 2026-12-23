@@ -1,0 +1,18 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "popover": {
+      "$type": "dimension",
+      "radius": { "$value": "{semantic.geometry.radius-lg}" },
+      "padding-x": { "$value": { "value": 14, "unit": "px" } },
+      "padding-y": { "$value": "{primitive.spacing.10}" },
+      "toast-radius": { "$value": "{semantic.geometry.radius-toast}" },
+      "toast-accent-width": { "$value": "{primitive.spacing.4}" },
+      "toast-margin": { "$value": "{primitive.spacing.16}" },
+      "toast-stack-spacing": { "$value": "{primitive.spacing.8}" },
+      "toast-min-width": { "$value": { "value": 240, "unit": "px" } },
+      "toast-min-height": { "$value": { "value": 42, "unit": "px" } },
+      "toast-max-width": { "$value": { "value": 380, "unit": "px" } }
+    }
+  }
+}

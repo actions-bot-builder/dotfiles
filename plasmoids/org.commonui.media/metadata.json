@@ -1,0 +1,12 @@
+{
+  "KPlugin": {
+    "Id": "org.commonui.media",
+    "Name": "Media (Pie Menu)",
+    "Version": "1.0",
+    "Category": "Multimedia",
+    "Icon": "media-playback-start",
+    "Description": "Unified browser and MPRIS media controls reusing pie_menu's MediaHubClient"
+  },
+  "KPackageStructure": "Plasma/Applet",
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

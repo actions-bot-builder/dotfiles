@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Bookmark Searcher
+GenericName=Bookmark Manager
+Comment=Fast Chrome bookmarks search and launcher
+Exec=dotfiles-sync-gate --app mymedia -- mymedia --tab=bookmarks
+Terminal=false
+Categories=Utility;Network;WebBrowser;
+Keywords=bookmark;search;chrome;url;browser;
+StartupNotify=false
+Icon=bookmarks

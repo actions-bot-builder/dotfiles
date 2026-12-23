@@ -1,0 +1,18 @@
+POST /api/anime/watch-order/check narrowed 'additionalProperties' of the request body from `true` to `false`
+PATCH /api/anime/watch-order/mutation narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/anime/watch-order/{id}/entries/{entry_id}/watched narrowed 'additionalProperties' of the request body from `true` to `false`
+GET /api/games/search the response property `items/genres` became nullable for the status `200`
+GET /api/games/search the response property `items/platforms` became nullable for the status `200`
+POST /api/items narrowed 'additionalProperties' of the request body from `true` to `false`
+PATCH /api/items/{id} narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/items/{id}/backlog narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/items/{id}/notes narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/items/{id}/progress narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/items/{id}/tags narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/lan/serving narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/playback narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/playlists narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/playlists/{name}/items narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/shows/batch-update narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /api/torrents narrowed 'additionalProperties' of the request body from `true` to `false` (media type: application/json)
+POST /api/torrents narrowed 'additionalProperties' of the request body from `true` to `false` (media type: multipart/form-data)

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <rect width="512" height="512" rx="64" fill="#282828"/>
+
+  <!-- White Piano Keys -->
+  <rect x="40" y="64" width="45" height="280" rx="4" fill="#f5e0dc" stroke="#282828" stroke-width="4"/>
+  <rect x="85" y="64" width="45" height="280" rx="4" fill="#f5e0dc" stroke="#282828" stroke-width="4"/>
+  <rect x="130" y="64" width="45" height="280" rx="4" fill="#f5e0dc" stroke="#282828" stroke-width="4"/>
+  <rect x="175" y="64" width="45" height="280" rx="4" fill="#f5e0dc" stroke="#282828" stroke-width="4"/>
+  <rect x="220" y="64" width="45" height="280" rx="4" fill="#f5e0dc" stroke="#282828" stroke-width="4"/>
+
+  <!-- Black Piano Keys -->
+  <rect x="70" y="64" width="28" height="170" rx="3" fill="#11111b"/>
+  <rect x="115" y="64" width="28" height="170" rx="3" fill="#11111b"/>
+  <rect x="205" y="64" width="28" height="170" rx="3" fill="#11111b"/>
+
+  <!-- Colored Wires -->
+  <path d="M 280 160 C 360 100, 440 220, 420 300 C 400 380, 260 400, 320 440" fill="none" stroke-linecap="round" stroke-width="16" stroke="#f38ba8"/>
+  <path d="M 280 230 C 330 180, 480 180, 440 320 C 410 420, 290 350, 350 440" fill="none" stroke-linecap="round" stroke-width="16" stroke="#f9e2af"/>
+  <path d="M 280 300 C 380 250, 400 350, 360 380 C 320 410, 360 460, 400 440" fill="none" stroke-linecap="round" stroke-width="16" stroke="#89b4fa"/>
+</svg>

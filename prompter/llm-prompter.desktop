@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LLM Patch Prompter
+GenericName=LLM Repository Patch Editor
+Comment=Edit, validate and apply structured LLM repository patches
+Exec=prompter
+Icon=ai
+Terminal=false
+Categories=Development;Utility;Qt;
+Keywords=llm;json;patch;git;repository;prompter;
+StartupNotify=true

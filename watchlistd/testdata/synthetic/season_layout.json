@@ -1,0 +1,677 @@
+[
+  {
+    "watchlist_id": "test:franchise-a",
+    "anilist_id": 920001,
+    "title": "Example Franchise A",
+    "count": 4,
+    "aired_units": 4,
+    "items": [
+      {
+        "id": 920001,
+        "title_english": "Example Franchise A Season 1",
+        "title_romaji": "Example Franchise A Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2018-06-03",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920002,
+        "title_english": "Example Franchise A Season 2",
+        "title_romaji": "Example Franchise A Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2018-09-08",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920003,
+        "title_english": "Example Franchise A Season 3",
+        "title_romaji": "Example Franchise A Season 3",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2023-09-10",
+        "group": 3,
+        "number": 3
+      },
+      {
+        "id": 920004,
+        "title_english": "Example Franchise A Season 4",
+        "title_romaji": "Example Franchise A Season 4",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2023-10-01",
+        "group": 4,
+        "number": 4
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-b",
+    "anilist_id": 920005,
+    "title": "Example Franchise B",
+    "count": 3,
+    "aired_units": 5,
+    "continuation": {
+      "1": "2021-10-04",
+      "2": "2024-04-08"
+    },
+    "items": [
+      {
+        "id": 920005,
+        "title_english": "Example Franchise B Season 1",
+        "title_romaji": "Example Franchise B Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2021-01-11",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920006,
+        "title_english": "Example Franchise B Season 1 Part 2",
+        "title_romaji": "Example Franchise B Season 1 Part 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2021-10-04",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920007,
+        "title_english": "Example Franchise B Season 2",
+        "title_romaji": "Example Franchise B Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2023-07-03",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920008,
+        "title_english": "Example Franchise B Season 2 Part 2",
+        "title_romaji": "Example Franchise B Season 2 Part 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2024-04-08",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920009,
+        "title_english": "Example Franchise B Season 3",
+        "title_romaji": "Example Franchise B Season 3",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2026-07-04",
+        "group": 3,
+        "number": 3
+      },
+      {
+        "id": 920010,
+        "title_romaji": "Example Franchise B Season 3 Part 2",
+        "format": "TV",
+        "section": "main",
+        "status": "NOT_YET_RELEASED",
+        "start_date": "2027-01-01",
+        "group": 3,
+        "number": 4
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-c",
+    "anilist_id": 920011,
+    "title": "Example Franchise C",
+    "count": 9,
+    "aired_units": 9,
+    "items": [
+      {
+        "id": 920011,
+        "title_english": "Example Franchise C Season 1",
+        "title_romaji": "Example Franchise C Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2009-07-03",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920012,
+        "title_english": "Example Franchise C Season 2",
+        "title_romaji": "Example Franchise C Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2012-01-08",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920013,
+        "title_english": "Example Franchise C Season 3",
+        "title_romaji": "Example Franchise C Season 3",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2012-12-31",
+        "group": 3,
+        "number": 3
+      },
+      {
+        "id": 920014,
+        "title_english": "Example Franchise C Season 4",
+        "title_romaji": "Example Franchise C Season 4",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2013-07-07",
+        "group": 4,
+        "number": 4
+      },
+      {
+        "id": 920015,
+        "title_english": "Example Franchise C Season 5",
+        "title_romaji": "Example Franchise C Season 5",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2014-08-16",
+        "group": 5,
+        "number": 5
+      },
+      {
+        "id": 920016,
+        "title_english": "Example Franchise C Season 6",
+        "title_romaji": "Example Franchise C Season 6",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2014-12-31",
+        "group": 6,
+        "number": 6
+      },
+      {
+        "id": 920017,
+        "title_english": "Example Franchise C Season 7",
+        "title_romaji": "Example Franchise C Season 7",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2015-10-04",
+        "group": 7,
+        "number": 7
+      },
+      {
+        "id": 920018,
+        "title_english": "Example Franchise C Season 8",
+        "title_romaji": "Example Franchise C Season 8",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2017-08-12",
+        "group": 8,
+        "number": 8
+      },
+      {
+        "id": 920019,
+        "title_english": "Example Franchise C Season 9",
+        "title_romaji": "Example Franchise C Season 9",
+        "format": "ONA",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2024-07-06",
+        "group": 9,
+        "number": 9
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-d",
+    "anilist_id": 920020,
+    "title": "Example Franchise D",
+    "count": 2,
+    "aired_units": 2,
+    "items": [
+      {
+        "id": 920020,
+        "title_english": "Example Franchise D Season 1",
+        "title_romaji": "Example Franchise D Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2014-01-05",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920021,
+        "title_english": "Example Franchise D Season 2",
+        "title_romaji": "Example Franchise D Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2014-07-06",
+        "group": 2,
+        "number": 2
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-e",
+    "anilist_id": 920022,
+    "title": "Example Franchise E",
+    "count": 6,
+    "aired_units": 9,
+    "continuation": {
+      "2": "2015-01-11",
+      "5": "2022-09-01",
+      "6": "2026-09-25"
+    },
+    "items": [
+      {
+        "id": 920022,
+        "title_english": "Example Franchise E 1st Stage",
+        "title_romaji": "Example Franchise E 1st Stage",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2012-10-06",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920023,
+        "title_english": "Example Franchise E 2nd Stage",
+        "title_romaji": "Example Franchise E 2nd Stage",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2014-04-05",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920024,
+        "title_english": "Example Franchise E 2nd Stage Part 2",
+        "title_romaji": "Example Franchise E 2nd Stage Part 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2015-01-11",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920025,
+        "title_english": "Example Franchise E 3rd Stage",
+        "title_romaji": "Example Franchise E 3rd Stage",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2016-04-02",
+        "group": 3,
+        "number": 3
+      },
+      {
+        "id": 920026,
+        "title_english": "Example Franchise E 4th Stage",
+        "title_romaji": "Example Franchise E 4th Stage",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2018-10-06",
+        "group": 4,
+        "number": 4
+      },
+      {
+        "id": 920027,
+        "title_english": "Example Franchise E 5th Stage",
+        "title_romaji": "Example Franchise E 5th Stage",
+        "format": "ONA",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2021-12-01",
+        "group": 5,
+        "number": 5
+      },
+      {
+        "id": 920028,
+        "title_english": "Example Franchise E 5th Stage Part 2",
+        "title_romaji": "Example Franchise E 5th Stage Part 2",
+        "format": "ONA",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2022-09-01",
+        "group": 5,
+        "number": 5
+      },
+      {
+        "id": 920029,
+        "title_english": "Example Franchise E 6th Stage",
+        "title_romaji": "Example Franchise E 6th Stage",
+        "format": "ONA",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2026-03-19",
+        "group": 6,
+        "number": 6
+      },
+      {
+        "id": 920030,
+        "title_english": "Example Franchise E 6th Stage Part 2",
+        "title_romaji": "Example Franchise E 6th Stage Part 2",
+        "format": "ONA",
+        "section": "main",
+        "status": "RELEASING",
+        "start_date": "2026-09-25",
+        "group": 6,
+        "number": 7
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-f",
+    "anilist_id": 920031,
+    "title": "Example Franchise F",
+    "count": 1,
+    "aired_units": 1,
+    "items": [
+      {
+        "id": 920031,
+        "title_english": "Example Franchise F Season 1",
+        "title_romaji": "Example Franchise F Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2026-07-12",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920032,
+        "title_romaji": "Example Franchise F Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "NOT_YET_RELEASED",
+        "start_date": "2027-01-01",
+        "group": 2,
+        "number": 2
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-g",
+    "anilist_id": 920033,
+    "title": "Example Franchise G",
+    "count": 5,
+    "aired_units": 6,
+    "continuation": {
+      "3": "2018-04-09"
+    },
+    "items": [
+      {
+        "id": 920033,
+        "title_english": "Example Franchise G Season 1",
+        "title_romaji": "Example Franchise G Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2015-04-04",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920034,
+        "title_english": "Example Franchise G Season 2",
+        "title_romaji": "Example Franchise G Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2016-07-02",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920035,
+        "title_english": "Example Franchise G Season 3",
+        "title_romaji": "Example Franchise G Season 3",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2017-10-04",
+        "group": 3,
+        "number": 3
+      },
+      {
+        "id": 920036,
+        "title_english": "Example Franchise G Season 3 Part 2",
+        "title_romaji": "Example Franchise G Season 3 Part 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2018-04-09",
+        "group": 3,
+        "number": 3
+      },
+      {
+        "id": 920037,
+        "title_english": "Example Franchise G Season 4",
+        "title_romaji": "Example Franchise G Season 4",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2019-10-12",
+        "group": 4,
+        "number": 4
+      },
+      {
+        "id": 920038,
+        "title_english": "Example Franchise G Season 5",
+        "title_romaji": "Example Franchise G Season 5",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2020-04-11",
+        "group": 5,
+        "number": 5
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-h",
+    "anilist_id": 920039,
+    "title": "Example Franchise H",
+    "count": 4,
+    "aired_units": 5,
+    "continuation": {
+      "2": "2021-07-06"
+    },
+    "items": [
+      {
+        "id": 920039,
+        "title_english": "Example Franchise H Season 1",
+        "title_romaji": "Example Franchise H Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2018-10-02",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920040,
+        "title_english": "Example Franchise H Season 2",
+        "title_romaji": "Example Franchise H Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2021-01-12",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920041,
+        "title_english": "Example Franchise H Season 2 Part 2",
+        "title_romaji": "Example Franchise H Season 2 Part 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2021-07-06",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920042,
+        "title_english": "Example Franchise H Season 3",
+        "title_romaji": "Example Franchise H Season 3",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2024-04-05",
+        "group": 3,
+        "number": 3
+      },
+      {
+        "id": 920043,
+        "title_english": "Example Franchise H Season 4",
+        "title_romaji": "Example Franchise H Season 4",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2026-04-03",
+        "group": 4,
+        "number": 4
+      },
+      {
+        "id": 920044,
+        "title_romaji": "Example Franchise H Season 4 Part 2",
+        "format": "TV",
+        "section": "main",
+        "status": "NOT_YET_RELEASED",
+        "start_date": "2027-07-01",
+        "group": 4,
+        "number": 5
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-i",
+    "anilist_id": 920045,
+    "title": "Example Franchise I",
+    "count": 4,
+    "aired_units": 5,
+    "continuation": {
+      "2": "2021-12-05"
+    },
+    "items": [
+      {
+        "id": 920045,
+        "title_english": "Example Franchise I Season 1",
+        "title_romaji": "Example Franchise I Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2019-04-06",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920046,
+        "title_english": "Example Franchise I Season 2",
+        "title_romaji": "Example Franchise I Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2021-10-10",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920047,
+        "title_english": "Example Franchise I Season 2 Part 2",
+        "title_romaji": "Example Franchise I Season 2 Part 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2021-12-05",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920048,
+        "title_english": "Example Franchise I Season 3",
+        "title_romaji": "Example Franchise I Season 3",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2023-04-09",
+        "group": 3,
+        "number": 3
+      },
+      {
+        "id": 920049,
+        "title_english": "Example Franchise I Season 4",
+        "title_romaji": "Example Franchise I Season 4",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2024-05-12",
+        "group": 4,
+        "number": 4
+      }
+    ]
+  },
+  {
+    "watchlist_id": "test:franchise-j",
+    "anilist_id": 920050,
+    "title": "Example Franchise J",
+    "count": 2,
+    "aired_units": 2,
+    "items": [
+      {
+        "id": 920050,
+        "title_english": "Example Franchise J Season 1",
+        "title_romaji": "Example Franchise J Season 1",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2019-01-11",
+        "group": 1,
+        "number": 1
+      },
+      {
+        "id": 920051,
+        "title_english": "Example Franchise J Season 2",
+        "title_romaji": "Example Franchise J Season 2",
+        "format": "TV",
+        "section": "main",
+        "status": "FINISHED",
+        "start_date": "2021-01-08",
+        "group": 2,
+        "number": 2
+      },
+      {
+        "id": 920052,
+        "title_romaji": "Example Franchise J Season 3",
+        "format": "TV",
+        "section": "main",
+        "status": "NOT_YET_RELEASED",
+        "group": 3,
+        "number": 3
+      }
+    ]
+  }
+]

@@ -1,0 +1,38 @@
+component: TextInput
+
+variants:
+  - default
+  - compact
+  - valid
+  - error
+
+states:
+  - default
+  - hovered
+  - focused
+  - disabled
+  - error
+
+geometry:
+  padding-horizontal: component.input.padding-horizontal
+  padding-horizontal-compact: component.input.padding-horizontal-compact
+  padding-vertical: component.input.padding-vertical
+  radius: component.input.radius
+  radius-compact: component.input.radius-compact
+  underline-radius: component.input.underline-radius
+  underline-thickness-rest: component.input.underline-thickness-rest
+  underline-thickness-focused: component.input.underline-thickness-focused
+
+colors:
+  rest: semantic.color.surface.input-idle
+  hover: semantic.color.surface.input-hover
+  focus: semantic.color.surface.input
+  disabled: semantic.color.surface.elevated
+  underline-rest: semantic.color.border.default
+  underline-focus: semantic.color.accent.primary
+  underline-error: semantic.color.accent.danger-hover
+
+rendering:
+  border: none
+  underline: curved-arc
+  focus-transition: primitive.motion.duration.hover

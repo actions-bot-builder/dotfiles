@@ -1,0 +1,2452 @@
+// Shared controls ported from `libs/common-qt-qml/CommonUi`.
+//
+// The shapes, paddings, radii, state fills and inks follow the QML controls,
+// which in turn document the C++ QProxyStyle painters. Every value below is a
+// generated DesignTokens property; the only literals are translucent relief
+// bands, which the QML controls also express as rgba overlays.
+
+import { DesignTokens } from "DesignTokens.slint";
+import { ButtonIntent, ControlSize, ElevationLevel, FocusRingStyle, KitButton } from "@kit";
+
+export struct RowData {
+    title: string,
+    subtitle: string,
+    tag: string,
+    selected: bool,
+    accent: color,
+}
+
+export component SectionTitle inherits Text {
+    color: DesignTokens.colorTextPrimary;
+    font-size: DesignTokens.fontSizeTitle;
+    font-weight: DesignTokens.fontWeightSemibold;
+}
+
+export component Caption inherits Text {
+    color: DesignTokens.colorTextSecondary;
+    font-size: DesignTokens.fontSizeSm;
+    wrap: word-wrap;
+}
+
+// drawInsetShadow() in `style_paint.cpp`: a raised surface carries its shade
+// inside its own rounded outline - a 5px fade down from the top edge, a 5px
+// fade in from each side below it, and a 10px lip rising from the bottom. The
+// C++ painter clips it to the surface path, so the ports clip it to the same
+// radius instead of approximating it with one vertical gradient.
+//
+// `strength` is the painter's own multiplier: 1.0 for a button, 0.45 for the
+// panels and badges that use the quieter panel shading.
+export component InsetShadow inherits Rectangle {
+    in property <float> strength: 1.0;
+    in property <length> corner-radius: 0px;
+
+    background: transparent;
+    border-radius: root.corner-radius;
+    clip: true;
+
+    property <length> depth: min(5px, min(root.width, root.height) / 2);
+    property <length> lip: min(10px, root.height / 2);
+
+    // Top edge. Every band is positioned explicitly: a child with no x/y is
+    // centred, which would put the top shade across the middle of the surface.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.depth;
+        background: @linear-gradient(180deg,
+            rgba(0, 0, 0, 0.20 * root.strength) 0%,
+            rgba(0, 0, 0, 0.0 * root.strength) 100%);
+    }
+    // Sides start below the top band, where the top gradient has faded out.
+    Rectangle {
+        x: 0px;
+        y: root.depth;
+        width: root.depth;
+        height: parent.height - root.depth;
+        background: @linear-gradient(90deg,
+            rgba(0, 0, 0, 0.09 * root.strength) 0%,
+            rgba(0, 0, 0, 0.0 * root.strength) 100%);
+    }
+    Rectangle {
+        x: parent.width - root.depth;
+        y: root.depth;
+        width: root.depth;
+        height: parent.height - root.depth;
+        background: @linear-gradient(90deg,
+            rgba(0, 0, 0, 0.0 * root.strength) 0%,
+            rgba(0, 0, 0, 0.09 * root.strength) 100%);
+    }
+    // Bottom lip.
+    Rectangle {
+        x: 0px;
+        y: parent.height - root.lip;
+        width: parent.width;
+        height: root.lip;
+        background: @linear-gradient(180deg,
+            rgba(0, 0, 0, 0.0 * root.strength) 0%,
+            rgba(0, 0, 0, 0.25 * root.strength) 100%);
+    }
+}
+
+// QML Button / drawButtonPanel + drawRaisedRelief.
+export component Button inherits Rectangle {
+    in property <string> text: "Button";
+    in property <bool> enabled: true;
+    in property <bool> checkable: false;
+    in-out property <bool> checked: false;
+    in property <bool> change-pending: false;
+    in property <bool> compact: false;
+    // default | primary | success | warning | danger | muted | accent | flat
+    in property <string> variant: "default";
+    // 0 standalone, 1 first, 2 middle, 3 last in a segmented row.
+    in property <int> segment-position: 0;
+    callback clicked();
+
+    property <length> radius: compact ? DesignTokens.buttonRadiusCompact : DesignTokens.buttonRadius;
+    property <length> side-padding: compact
+        ? DesignTokens.buttonPaddingHorizontalCompact
+        : DesignTokens.buttonPaddingHorizontal;
+    property <bool> hovered: kit.hovered;
+
+    property <color> rest-fill:
+        variant == "primary" ? DesignTokens.colorAccentPrimary :
+        variant == "success" ? DesignTokens.colorAccentSuccess :
+        variant == "warning" ? DesignTokens.colorAccentWarning :
+        variant == "danger" ? DesignTokens.colorAccentDanger :
+        variant == "muted" ? DesignTokens.colorSurfaceRaised :
+        variant == "accent" ? DesignTokens.colorSurfaceFocused :
+        variant == "flat" ? transparent :
+        DesignTokens.colorSurfaceButton;
+
+    property <color> hover-fill:
+        variant == "primary" ? DesignTokens.colorAccentHover :
+        variant == "success" ? DesignTokens.colorAccentSuccessHover :
+        variant == "warning" ? DesignTokens.colorAccentWarningHover :
+        variant == "danger" ? DesignTokens.colorAccentDangerHover :
+        variant == "muted" ? DesignTokens.colorSurfaceSelectionInactive :
+        variant == "accent" ? DesignTokens.colorSurfaceSelection :
+        variant == "flat" ? transparent :
+        compact ? DesignTokens.colorSurfaceFocused : DesignTokens.colorSurfaceSelectionHover;
+
+    property <color> ink:
+        !enabled ? DesignTokens.colorTextDim :
+        change-pending ? DesignTokens.colorAccentDanger :
+        variant == "primary" || variant == "success" || variant == "warning" || variant == "danger"
+            ? DesignTokens.colorTextOnAccent :
+        variant == "muted" ? DesignTokens.colorTextSecondary :
+        DesignTokens.colorTextPrimary;
+
+    property <color> fill:
+        !enabled ? DesignTokens.colorSurfaceWindow :
+        checked ? (hovered ? DesignTokens.colorSurfaceSelectionToggledHover : DesignTokens.colorSurfaceSelection) :
+        kit.pressed ? (variant == "default" || variant == "muted" || variant == "flat"
+            ? DesignTokens.colorSurfacePressed : hover-fill) :
+        hovered ? hover-fill : rest-fill;
+
+    min-width: compact ? DesignTokens.buttonMinWidthCompact : DesignTokens.buttonMinWidthDefault;
+    preferred-width: compact ? 84px : 132px;
+    // controlHeight(): the 13px font's line box plus the style's 8px + 2px.
+    min-height: compact ? DesignTokens.buttonHeightCompact
+        : DesignTokens.geometryControlHeightPx + DesignTokens.space2;
+    preferred-height: compact ? DesignTokens.buttonHeightCompact
+        : DesignTokens.geometryControlHeightPx + DesignTokens.space2;
+    background: fill;
+    border-top-left-radius: segment-position == 2 || segment-position == 3 ? 0px : radius;
+    border-top-right-radius: segment-position == 1 || segment-position == 2 ? 0px : radius;
+    border-bottom-left-radius: segment-position == 2 || segment-position == 3 ? 0px : radius;
+    border-bottom-right-radius: segment-position == 1 || segment-position == 2 ? 0px : radius;
+
+    // drawRaisedRelief(): a 2px light band along the top and a 2px dark one
+    // along the bottom, both *gradients* - a flat band reads as a printed
+    // stripe instead of a rounded edge. 16% white (20% hovered) and 20% black.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: DesignTokens.buttonReliefDepth;
+        visible: root.enabled && root.variant != "flat";
+        background: @linear-gradient(180deg,
+            rgba(255, 255, 255, root.hovered ? 0.20 : 0.16) 0%,
+            rgba(255, 255, 255, 0.0) 100%);
+        border-top-left-radius: root.border-top-left-radius;
+        border-top-right-radius: root.border-top-right-radius;
+    }
+    Rectangle {
+        x: 0px;
+        y: parent.height - DesignTokens.buttonReliefDepth;
+        width: parent.width;
+        height: DesignTokens.buttonReliefDepth;
+        visible: root.enabled && root.variant != "flat";
+        background: @linear-gradient(180deg,
+            rgba(0, 0, 0, 0.0) 0%,
+            rgba(0, 0, 0, 0.20) 100%);
+        border-bottom-left-radius: root.border-bottom-left-radius;
+        border-bottom-right-radius: root.border-bottom-right-radius;
+    }
+
+    // A primary action is the panel's one raised surface: the style shades it
+    // inside the fill instead of lightening it.
+    if root.variant == "primary" && root.enabled : InsetShadow {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        corner-radius: root.border-top-left-radius;
+    }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.ink;
+        font-size: DesignTokens.fontSizeBase;
+        font-weight: DesignTokens.fontWeightNormal;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // BadgeButton paints the pending-change marker after the button face.
+    Rectangle {
+        x: parent.width - DesignTokens.buttonChangeIndicatorInset
+            - DesignTokens.buttonChangeIndicatorSize;
+        y: parent.height - DesignTokens.buttonChangeIndicatorInset
+            - DesignTokens.buttonChangeIndicatorSize;
+        width: DesignTokens.buttonChangeIndicatorSize;
+        height: DesignTokens.buttonChangeIndicatorSize;
+        border-radius: 0.5 * DesignTokens.buttonChangeIndicatorSize;
+        background: DesignTokens.colorAccentDanger;
+        visible: root.change-pending;
+    }
+
+    // Kit owns the button's behavior: pointer and keyboard activation, focus
+    // ring, disabled handling and the accessible name. Its recipe is fully
+    // transparent and its label empty, so the QProxyStyle fill, relief and text
+    // above stay the paint and the layout keeps this component's own width.
+    kit := KitButton {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        text: "";
+        accessible-name: root.text;
+        disabled: !root.enabled;
+        intent: root.variant == "primary" ? ButtonIntent.primary
+            : root.variant == "success" ? ButtonIntent.success
+            : root.variant == "danger" ? ButtonIntent.destructive
+            : root.variant == "flat" ? ButtonIntent.quiet
+            : ButtonIntent.secondary;
+        control-size: root.compact ? ControlSize.compact : ControlSize.medium;
+        min-width: 0px;
+        recipe: {
+            border: transparent,
+            border-width: 0px,
+            busy-mark-size: 12px,
+            busy-mark-stroke: 2px,
+            disabled-fill: transparent,
+            disabled-foreground: transparent,
+            elevation: ElevationLevel.none,
+            fill: transparent,
+            focus: {
+                color: DesignTokens.colorAccentPrimary,
+                invalid-color: DesignTokens.colorAccentDanger,
+                offset: 0px,
+                style: FocusRingStyle.inside,
+                width: DesignTokens.geometryFocusUnderlineActive,
+            },
+            font-size: DesignTokens.fontSizeBase,
+            font-weight: DesignTokens.fontWeightNormal,
+            foreground: transparent,
+            height: root.compact ? DesignTokens.buttonHeightCompact
+                : DesignTokens.geometryControlHeightPx + DesignTokens.space2,
+            hover-fill: transparent,
+            padding-block: 0px,
+            padding-inline: 0px,
+            pressed-fill: transparent,
+            radius: root.radius,
+            shadow: {
+                blur: 0px,
+                color: transparent,
+                offset-y: 0px,
+                spread: 0px,
+            },
+            underline: false,
+        };
+        activated => {
+            if root.checkable {
+                root.checked = !root.checked;
+            }
+            root.clicked();
+        }
+    }
+}
+
+// QML TextField / drawEditorPanel + drawEditorUnderline.
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "";
+    in property <bool> compact: false;
+    in property <bool> enabled: true;
+    in property <bool> focus-on-create: false;
+    // none | valid | error
+    in property <string> validation: "none";
+    // Lets a gallery show the focus underline without a real focus grab.
+    in property <bool> preview-focus: false;
+    // QLineEdit::setClearButtonEnabled(): a × at the field's right edge that
+    // empties it. Off by default, so the rest of the gallery is unchanged.
+    in property <bool> clearable: false;
+    callback edited();
+    callback cleared();
+
+    property <length> h-padding: compact
+        ? DesignTokens.inputPaddingHorizontalCompact
+        : DesignTokens.inputPaddingHorizontal;
+    property <bool> focused: input.has-focus || preview-focus;
+    property <bool> invalid: validation == "error";
+    property <bool> dirty: false;
+    property <bool> commit-sent: false;
+    callback committed(string);
+
+    function commit() {
+        if (!root.commit-sent) {
+            root.commit-sent = true;
+            root.committed(root.text);
+        }
+    }
+
+    init => {
+        if (root.focus-on-create) {
+            input.focus();
+        }
+    }
+
+    changed focused => {
+        if (root.focus-on-create && !focused && root.dirty) {
+            root.commit();
+        }
+    }
+
+    // The focus underline is part of the frame: clipping here trims it (and the
+    // text) at the rounded edge, the way drawEditorUnderline's rounded clip
+    // does, instead of letting a rule run under the corners.
+    clip: true;
+
+    min-width: 80px;
+    preferred-width: 160px;
+    min-height: compact ? DesignTokens.buttonHeightCompact : 26px;
+    preferred-height: compact ? DesignTokens.buttonHeightCompact : 26px;
+    // tintedSurface(@error, 18%): the field keeps the window under its tint, so
+    // an invalid field reads as this theme's error, not as a fixed red panel.
+    // Slint has no colour-mix function, so the tint is the @error fill laid over
+    // the window fill at the token's amount - the same composite, computed by
+    // the compositor instead of by hand.
+    background: !enabled ? DesignTokens.colorSurfaceElevated
+        : invalid ? DesignTokens.colorSurfaceWindow
+        : focused ? DesignTokens.colorSurfaceInput
+        : DesignTokens.colorSurfaceInputIdle;
+
+    Rectangle {
+        visible: root.invalid && root.enabled;
+        width: 100%;
+        height: 100%;
+        border-radius: root.border-radius;
+        background: DesignTokens.colorAccentDanger;
+        opacity: DesignTokens.inputErrorTintAmount;
+    }
+    border-radius: compact ? DesignTokens.inputRadiusCompact : DesignTokens.inputRadius;
+
+    Text {
+        x: root.h-padding;
+        width: parent.width - 2 * root.h-padding;
+        height: parent.height;
+        visible: root.text == "";
+        text: root.placeholder;
+        color: DesignTokens.colorTextDim;
+        font-size: DesignTokens.fontSizeBase;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    input := TextInput {
+        x: root.h-padding;
+        y: 0px;
+        // The clear affordance reserves its gutter even while the field is
+        // empty, so the text does not jump when the first character arrives.
+        width: parent.width - 2 * root.h-padding
+            - (root.clearable ? DesignTokens.space24 : 0px);
+        height: parent.height;
+        text <=> root.text;
+        single-line: true;
+        enabled: root.enabled;
+        color: !root.enabled ? DesignTokens.colorTextDim
+            : root.validation == "valid" ? DesignTokens.colorAccentSuccessHover
+            : DesignTokens.colorTextPrimary;
+        font-size: DesignTokens.fontSizeBase;
+        selection-background-color: DesignTokens.colorSurfaceSelection;
+        selection-foreground-color: DesignTokens.colorTextPrimary;
+        vertical-alignment: center;
+        edited => {
+            root.dirty = true;
+            root.edited();
+        }
+        accepted => { root.commit(); }
+    }
+
+    if root.clearable && root.enabled && root.text != "" : Text {
+        x: parent.width - root.h-padding - 14px;
+        width: 14px;
+        height: parent.height;
+        text: "×";
+        color: clear-touch.has-hover ? DesignTokens.colorTextPrimary : DesignTokens.colorTextDim;
+        font-size: DesignTokens.fontSizeMd;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: button;
+        accessible-label: "Clear";
+
+        clear-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.text = "";
+                root.cleared();
+            }
+        }
+    }
+
+    // drawEditorUnderline(): the 1px border underline becomes a 2px accent one on
+    // focus, an invalid field keeps the danger ink while focused. The line sits
+    // *inside* the field, one pixel up from the bottom edge, and climbs the
+    // bottom corners with the style's 2.5px cap radius - so it is clipped by the
+    // rounded frame instead of running under it. `clip` keeps the corner arcs
+    // inside the border-radius.
+    underline := Rectangle {
+        // Two pixels in from each edge, so the rule ends where the bottom
+        // corners start to curve; the field clips the rest.
+        x: 2px;
+        y: parent.height - self.height;
+        width: parent.width - 4px;
+        height: root.focused
+            ? DesignTokens.inputUnderlineThicknessFocused
+            : DesignTokens.inputUnderlineThicknessRest;
+        visible: root.enabled;
+        border-radius: DesignTokens.inputUnderlineRadius;
+        background: root.invalid ? DesignTokens.colorTextError
+            : root.focused ? DesignTokens.colorAccentPrimary
+            : DesignTokens.colorBorderDefault;
+    }
+}
+
+// QML CheckBox / PE_IndicatorCheckBox.
+export component CheckBox inherits Rectangle {
+    in-out property <bool> checked: false;
+    // QCheckBox labels are one type step below the UI text.
+    in property <length> label-font-size: DesignTokens.fontSizeSm;
+    // QCheckBox's third state: the box is marked, but with three dots instead
+    // of the tick, so "some of the children" is not read as "all of them".
+    in property <bool> partial: false;
+    in property <string> text: "";
+    in property <bool> enabled: true;
+    callback toggled();
+
+    min-height: DesignTokens.choiceCheckboxSize;
+    preferred-height: DesignTokens.choiceCheckboxSize;
+    background: transparent;
+
+    box := Rectangle {
+        x: 0px;
+        y: (parent.height - DesignTokens.choiceCheckboxSize) / 2;
+        width: DesignTokens.choiceCheckboxSize;
+        height: DesignTokens.choiceCheckboxSize;
+        border-radius: DesignTokens.choiceCheckboxRadius;
+        border-width: 1px;
+        border-color: root.checked || touch.has-hover
+            ? DesignTokens.colorAccentPrimary : DesignTokens.colorBorderDefault;
+        background: root.checked
+            ? DesignTokens.colorSurfaceSelection : DesignTokens.colorSurfaceDefault;
+        opacity: root.enabled ? 1.0 : 0.55;
+
+        if root.checked && !root.partial : Path {
+            width: parent.width;
+            height: parent.height;
+            commands: "M 3.2 8.2 L 6.4 11.4 L 12.8 4.4";
+            stroke: DesignTokens.colorTextPrimary;
+            stroke-width: 1.5px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: transparent;
+        }
+
+        // drawCheckMark()'s partial state: three dots across the middle.
+        if root.checked && root.partial : HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            alignment: center;
+            spacing: parent.width / 4;
+
+            for dot in 3 : Rectangle {
+                width: max(1.5px, parent.width / 14);
+                height: self.width;
+                border-radius: self.width / 2;
+                background: DesignTokens.colorTextPrimary;
+            }
+        }
+    }
+
+    // CE_CheckBoxLabel: the text starts at indicator.right() + 1 + 6px and is
+    // painted one type step down from the UI text.
+    Text {
+        x: DesignTokens.choiceCheckboxSize + 1px + DesignTokens.choiceCheckboxLabelSpacing;
+        width: parent.width - self.x;
+        height: parent.height;
+        text: root.text;
+        color: root.enabled ? DesignTokens.colorTextPrimary : DesignTokens.colorTextDim;
+        font-size: root.label-font-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}
+
+// QML RadioButton / PE_IndicatorRadioButton.
+export component RadioButton inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <length> label-font-size: DesignTokens.fontSizeSm;
+    in property <string> text: "";
+    in property <bool> enabled: true;
+    /// A radio in a `QButtonGroup`: the owner owns `checked`, so a click must not
+    /// toggle it here (that would break the owner's binding and leave two radios
+    /// selected).
+    in property <bool> managed: false;
+    callback toggled();
+
+    min-height: DesignTokens.choiceRadioSize;
+    preferred-height: DesignTokens.choiceRadioSize;
+    background: transparent;
+
+    Rectangle {
+        x: 0px;
+        y: (parent.height - DesignTokens.choiceRadioSize) / 2;
+        width: DesignTokens.choiceRadioSize;
+        height: DesignTokens.choiceRadioSize;
+        border-radius: DesignTokens.choiceRadioSize / 2;
+        border-width: 1px;
+        border-color: root.checked || touch.has-hover
+            ? DesignTokens.colorAccentPrimary : DesignTokens.colorBorderDefault;
+        background: root.checked
+            ? DesignTokens.colorSurfaceSelection : DesignTokens.colorSurfaceDefault;
+        opacity: root.enabled ? 1.0 : 0.55;
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Math.round(parent.width / 1px * 0.42) * 1px;
+            height: Math.round(parent.height / 1px * 0.42) * 1px;
+            border-radius: self.width / 2;
+            background: DesignTokens.colorTextPrimary;
+            visible: root.checked;
+        }
+    }
+
+    Text {
+        x: DesignTokens.choiceRadioSize + 1px + DesignTokens.choiceRadioLabelSpacing;
+        width: parent.width - self.x;
+        height: parent.height;
+        text: root.text;
+        color: root.enabled ? DesignTokens.colorTextPrimary : DesignTokens.colorTextDim;
+        font-size: root.label-font-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            if (!root.managed) {
+                root.checked = !root.checked;
+            }
+            root.toggled();
+        }
+    }
+}
+
+// QML TabBar + TabButton, pane variant: a shape open at the bottom, the right
+// tabsGap left clear, a demi-bold label that turns accent when selected.
+component TabButton inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> selected: false;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+    property <color> fill: selected
+        ? DesignTokens.colorSurfaceWindow
+        : hovered ? DesignTokens.colorSurfaceSelection : DesignTokens.colorSurfaceDefault;
+
+    preferred-width: 150px;
+    preferred-height: 30px;
+    background: transparent;
+
+    shape := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width - DesignTokens.tabsGap;
+        height: parent.height + 1px;
+        background: root.fill;
+        border-top-left-radius: DesignTokens.tabsPaneRadius;
+        border-top-right-radius: DesignTokens.tabsPaneRadius;
+        border-bottom-left-radius: 0px;
+        border-bottom-right-radius: 0px;
+
+        // Three sides only: the bottom stays open into the pane.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 1px;
+            background: DesignTokens.tabsPaneBorder;
+        }
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 1px;
+            height: parent.height;
+            background: DesignTokens.tabsPaneBorder;
+        }
+        Rectangle {
+            x: parent.width - 1px;
+            y: 0px;
+            width: 1px;
+            height: parent.height;
+            background: DesignTokens.tabsPaneBorder;
+        }
+    }
+
+    Text {
+        x: DesignTokens.tabsPaddingLeft;
+        width: parent.width - DesignTokens.tabsGap - DesignTokens.tabsPaddingLeft - DesignTokens.tabsPaddingRight;
+        height: parent.height;
+        text: root.text;
+        color: root.selected ? DesignTokens.colorAccentPrimary
+            : root.hovered ? DesignTokens.colorTextPrimary : DesignTokens.colorTextDim;
+        font-size: DesignTokens.fontSizeSm;
+        font-weight: DesignTokens.fontWeightSemibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The bar the shared TabWidget installs: tabs size to their label and sit on
+// the bar's top row, leaving the connector rows below them for the pane frame.
+export component TabBar inherits Rectangle {
+    in property <[string]> tabs: [];
+    in property <int> current-index: 0;
+    callback tab-clicked(int);
+
+    // controlHeight() + 4: the pane skin's tab row.
+    height: 30px;
+    background: transparent;
+
+    HorizontalLayout {
+        y: 0px;
+        height: min(30px, parent.height);
+        spacing: 0px;
+        alignment: start;
+
+        for title[i] in root.tabs : TabButton {
+            text: title;
+            selected: i == root.current-index;
+            clicked => { root.tab-clicked(i); }
+        }
+    }
+}
+
+// QML GroupBox / PE_FrameGroupBox: a 1px frame with the title interrupting the
+// top edge rather than a filled header.
+export component GroupBox inherits Rectangle {
+    in property <string> title: "";
+    in property <bool> checkable: false;
+    in-out property <bool> checked: true;
+    // PE_FrameGroupBox starts the frame at the title's mid-line, not at the
+    // widget's top edge: the title sits *on* the line, interrupting it.
+    in property <length> content-padding-top: 18px;
+
+    property <length> title-band: 16px;
+
+    background: transparent;
+
+    // The frame itself, starting at the title's mid-line.
+    Rectangle {
+        x: 0px;
+        y: root.title-band / 2;
+        width: parent.width;
+        height: parent.height - root.title-band / 2;
+        background: transparent;
+        border-width: 1px;
+        border-color: DesignTokens.colorBorderArtwork;
+        border-radius: root.border-radius;
+    }
+
+    VerticalLayout {
+        padding: DesignTokens.space12;
+        padding-top: root.content-padding-top;
+        spacing: DesignTokens.space8;
+        alignment: start;
+        @children
+    }
+
+    // The gap the title occupies in the frame's top edge, painted in the surface
+    // the group sits on rather than clipped out of the border.
+    Rectangle {
+        x: DesignTokens.space12 - DesignTokens.space4;
+        y: 0px;
+        height: root.title-band;
+        width: title-label.width + 2 * DesignTokens.space4
+            + (root.checkable ? DesignTokens.choiceCheckboxSize + DesignTokens.space6 : 0px);
+        background: DesignTokens.colorSurfaceWindow;
+
+        if root.checkable : Rectangle {
+            x: DesignTokens.space4;
+            y: (parent.height - DesignTokens.choiceCheckboxSize) / 2;
+            width: DesignTokens.choiceCheckboxSize;
+            height: DesignTokens.choiceCheckboxSize;
+            border-width: DesignTokens.geometryBorderWidth;
+            border-radius: DesignTokens.choiceCheckboxRadius;
+            border-color: root.checked ? DesignTokens.colorAccentPrimary
+                : DesignTokens.colorBorderDefault;
+            background: root.checked ? DesignTokens.colorSurfaceSelection
+                : DesignTokens.colorSurfaceDefault;
+
+            Path {
+                width: parent.width;
+                height: parent.height;
+                commands: "M 3 8 L 6 11 L 13 3";
+                stroke: DesignTokens.colorTextPrimary;
+                stroke-width: 1.5px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+                visible: root.checked;
+            }
+        }
+
+        title-label := Text {
+            x: DesignTokens.space4
+                + (root.checkable ? DesignTokens.choiceCheckboxSize + DesignTokens.space6 : 0px);
+            y: 0px;
+            height: parent.height;
+            text: root.title;
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.fontSizeBase;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            visible: root.checkable;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: pointer;
+            clicked => { root.checked = !root.checked; }
+        }
+    }
+}
+
+// QML Card: surface fill, card border, 4px shade along the top and an optional
+// accent stripe on the leading edge.
+export component Card inherits Rectangle {
+    in property <string> heading: "";
+    in property <string> body: "";
+    in property <color> accent-color: transparent;
+
+    background: DesignTokens.colorSurfaceDefault;
+    border-radius: DesignTokens.cardRadius;
+    border-width: DesignTokens.geometryBorderWidth;
+    border-color: DesignTokens.cardBorderColor;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 4px;
+        background: @linear-gradient(180deg, #00000033 0%, #00000000 100%);
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: DesignTokens.cardAccentStripeWidth;
+        height: parent.height;
+        background: root.accent-color;
+        visible: root.accent-color != transparent;
+    }
+
+    VerticalLayout {
+        padding: DesignTokens.space12;
+        spacing: DesignTokens.space6;
+        @children
+    }
+}
+
+// QML Badge: uppercase status pill; the caller owns the label text.
+export component Badge inherits Rectangle {
+    in property <string> text: "";
+    // success | warning | danger | neutral
+    in property <string> variant: "neutral";
+
+    preferred-height: 18px;
+    min-width: 34px;
+    preferred-width: 76px;
+    border-radius: DesignTokens.badgeRadius;
+    background: variant == "success" ? DesignTokens.colorAccentSuccess
+        : variant == "warning" ? DesignTokens.colorAccentWarning
+        : variant == "danger" ? DesignTokens.colorAccentDanger
+        : DesignTokens.colorSurfaceRaised;
+    border-width: 0px;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.variant == "neutral" ? DesignTokens.colorTextPrimary : DesignTokens.colorTextOnAccent;
+        font-size: DesignTokens.fontSize2xs;
+        font-weight: DesignTokens.fontWeightSemibold;
+        letter-spacing: 0.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// ScoreBadge: the score band chooses the fill and the ink; the pill carries the
+// quiet panel shading (drawInsetShadow at 0.45) the C++ label paints.
+export component ScoreBadge inherits Rectangle {
+    in property <float> score: 0.0;
+    in property <string> text: "";
+
+    property <color> fill:
+        score <= 0.0 ? DesignTokens.colorSurfaceElevated :
+        score < DesignTokens.badgeScoreThresholdMid ? DesignTokens.colorAccentDanger :
+        score < DesignTokens.badgeScoreThresholdHigh ? DesignTokens.colorAccentOrange :
+        score < DesignTokens.badgeScoreThresholdExcellent ? DesignTokens.colorScoreHigh :
+        score < DesignTokens.badgeScoreThresholdExceptional ? DesignTokens.colorScoreExcellent :
+        DesignTokens.colorScoreExceptional;
+
+    preferred-height: 18px;
+    min-width: 34px;
+    preferred-width: 66px;
+    border-radius: DesignTokens.badgeRadius;
+    background: fill;
+
+    InsetShadow {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        strength: 0.45;
+        corner-radius: DesignTokens.badgeRadius;
+    }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.score >= DesignTokens.badgeScoreThresholdExcellent
+            ? DesignTokens.colorScoreExcellentInk : DesignTokens.colorTextOnAccent;
+        font-size: DesignTokens.fontSizeBase;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// MeterBar: an 8px recessed track and a rounded chunk. The chunk's face is a
+// vertical gradient from lightened(queryColor 1.12) to the fill, so a bar this
+// thin still reads as a solid object rather than a flat stripe.
+export component MeterBar inherits Rectangle {
+    in property <float> value: 0.0;
+    in property <color> fill-color: DesignTokens.meterFillColor;
+
+    height: DesignTokens.meterHeight;
+    border-radius: DesignTokens.meterHeight / 2;
+    background: DesignTokens.meterTrackColor;
+    clip: true;
+
+    // The chunk's face: QColor::lighter(112) at the top, the fill at the
+    // bottom. Slint has no colour arithmetic, so the lightened stop is a
+    // literal derived from the default @meter-fill; a caller that changes the
+    // fill passes the matching highlight instead of taking the accent's.
+    // The position is explicit: a child with no x/y is centred, and the chunk
+    // has to grow from the track's left end.
+    in property <color> highlight-color: #a6caff;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width * max(0.0, min(1.0, root.value));
+        height: parent.height;
+        border-radius: DesignTokens.meterHeight / 2;
+        background: @linear-gradient(180deg,
+            root.highlight-color 0%,
+            root.fill-color 100%);
+    }
+}
+
+export component Meter inherits Rectangle {
+    in property <string> label: "";
+    in property <string> value-label: "";
+    in property <float> value: 0.0;
+    in property <color> fill-color: DesignTokens.meterFillColor;
+
+    height: DesignTokens.meterHeight + DesignTokens.meterCaptionGap + DesignTokens.fontSizeSm + 4px;
+    background: transparent;
+
+    VerticalLayout {
+        spacing: DesignTokens.meterCaptionGap;
+        HorizontalLayout {
+            Text {
+                text: root.label;
+                color: DesignTokens.colorTextSecondary;
+                font-size: DesignTokens.fontSizeXs;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.value-label;
+                color: DesignTokens.colorTextDim;
+                font-size: DesignTokens.fontSizeXs;
+            }
+        }
+        MeterBar { value: root.value; fill-color: root.fill-color; }
+    }
+}
+
+// CC_Slider: a 4px rail inset by the handle's radius at both ends (the painted
+// rail stops where the handle's centre can travel), the accent fill running to
+// that centre, and a 12px accent disc ringed in the panel surface.
+export component Slider inherits Rectangle {
+    in-out property <float> value: 0.45;
+    in property <bool> enabled: true;
+    in property <bool> vertical: false;
+    /// Overrides the assistive label, so a page with more than one slider (or a
+    /// hidden page's slider) still has a unique name for a test to find.
+    in property <string> label: "";
+
+    height: vertical ? DesignTokens.sliderVerticalLength : DesignTokens.geometryControlHeightPx;
+    min-width: vertical ? DesignTokens.geometryControlHeightPx : 120px;
+    preferred-width: vertical ? DesignTokens.geometryControlHeightPx : DesignTokens.sliderPreferredLength;
+    background: transparent;
+
+    property <float> fraction: max(0.0, min(1.0, root.value));
+    property <length> knob-radius: DesignTokens.sliderHandleRadius;
+    out property <length> travel: max(0px,
+        (root.vertical ? root.height : root.width) - 2 * root.knob-radius);
+    // QRect::center().y() of the widget rect, which is what the style centres
+    // the rail and the handle on: for 24 rows that is row 11, not 12.
+    property <length> center-y: floor((root.height - 1px) / 1px / 2) * 1px;
+    property <length> center-x: floor((root.width - 1px) / 1px / 2) * 1px;
+
+    accessible-role: slider;
+    accessible-label: root.label != "" ? root.label : (root.vertical ? "Vertical slider" : "Slider");
+
+    Rectangle {
+        x: root.vertical ? root.center-x - DesignTokens.sliderGrooveThickness / 2
+                          : root.knob-radius;
+        y: root.vertical ? root.knob-radius
+                         : root.center-y - DesignTokens.sliderGrooveThickness / 2;
+        width: root.vertical ? DesignTokens.sliderGrooveThickness : root.travel;
+        height: root.vertical ? root.travel : DesignTokens.sliderGrooveThickness;
+        border-radius: DesignTokens.sliderGrooveThickness / 2;
+        background: DesignTokens.colorBorderSubtle;
+
+        Rectangle {
+            x: 0px;
+            y: root.vertical ? parent.height * (1 - root.fraction) : 0px;
+            width: root.vertical ? parent.width : parent.width * root.fraction;
+            height: root.vertical ? parent.height * root.fraction : parent.height;
+            border-radius: parent.border-radius;
+            background: root.enabled ? DesignTokens.colorAccentPrimary : DesignTokens.colorTextDim;
+        }
+    }
+
+    Rectangle {
+        x: root.vertical ? root.center-x - root.knob-radius : root.fraction * root.travel;
+        y: root.vertical ? (1 - root.fraction) * root.travel : root.center-y - root.knob-radius;
+        width: 2 * root.knob-radius;
+        height: 2 * root.knob-radius;
+        border-radius: root.knob-radius;
+        background: root.enabled ? DesignTokens.colorAccentPrimary : DesignTokens.colorTextDim;
+        border-width: DesignTokens.sliderHandleBorderWidth;
+        border-color: DesignTokens.colorSurfaceWindow;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        moved => {
+            root.value = root.vertical
+                ? max(0.0, min(1.0, 1 - (touch.mouse-y - root.knob-radius) / root.travel))
+                : max(0.0, min(1.0, (touch.mouse-x - root.knob-radius) / root.travel));
+        }
+        clicked => {
+            root.value = root.vertical
+                ? max(0.0, min(1.0, 1 - (touch.mouse-y - root.knob-radius) / root.travel))
+                : max(0.0, min(1.0, (touch.mouse-x - root.knob-radius) / root.travel));
+        }
+    }
+}
+
+// The option card a combo opens: QML's ComboBox popup, @combo-popup-background
+// with a 1px @border hairline and 6px corners, its rows filling the panel edge
+// to edge and the chosen row on the selection fill.
+export component ComboDropdown inherits Rectangle {
+    in property <[string]> options: [];
+    in property <int> current-index: 0;
+    in property <length> row-height: DesignTokens.geometryControlHeightPx + DesignTokens.space2;
+    in property <length> popup-inset: DesignTokens.geometryBorderWidth + DesignTokens.space2;
+    callback chosen(int);
+
+    background: DesignTokens.colorSurfaceComboPopupBackground;
+    border-radius: DesignTokens.popoverRadius;
+    border-width: DesignTokens.geometryBorderWidth;
+    border-color: DesignTokens.colorBorderDefault;
+    // Ten rows, the same cap the QML popup sets with its 260px max height.
+    height: min(10 * root.row-height, root.options.length * root.row-height + 2 * root.popup-inset);
+
+    VerticalLayout {
+        padding: root.popup-inset;
+        spacing: 0px;
+
+        for option[i] in root.options : Rectangle {
+            height: root.row-height;
+            border-radius: DesignTokens.radiusXs;
+            background: i == root.current-index
+                ? DesignTokens.colorSurfaceSelection
+                : row-touch.has-hover ? DesignTokens.colorSurfaceRowHover
+                : DesignTokens.colorSurfaceComboPopupBackground;
+
+            Text {
+                x: DesignTokens.space8;
+                width: parent.width - 2 * DesignTokens.space8;
+                height: parent.height;
+                text: option;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeBase;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            row-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.chosen(i); }
+            }
+        }
+    }
+}
+
+// QML ComboBox / CC_ComboBox: the field sits on the combo surface with the
+// editor underline and an accent chevron; the popup is the combo card.
+export component ComboBox inherits Rectangle {
+    in property <[string]> options: ["One", "Two", "Three"];
+    in-out property <int> current-index: 0;
+    in property <bool> enabled: true;
+    /// An editor that fills a table cell: no field padding or radius, so the
+    /// value and the chevron fit the 95px status column the widget table uses.
+    in property <bool> inline: false;
+    /// When true the owner draws a `ComboDropdown` itself and this control only
+    /// reports where it should go. The QML popup is an in-window card that is
+    /// clamped to the page; a native popup window cannot be clamped, is not part
+    /// of the page and so never appears in a page snapshot, so a page that needs
+    /// the real thing hosts the card instead.
+    in property <bool> host-popup: false;
+    callback selected(int);
+    /// open-requested(window-x, window-y, width): the card's top-left in window
+    /// coordinates, under the field, and the width the field sets.
+    callback open-requested(length, length, length);
+
+    property <length> row-height: DesignTokens.geometryControlHeightPx + DesignTokens.space2;
+    property <length> popup-inset: DesignTokens.geometryBorderWidth + DesignTokens.space2;
+
+    property <string> display-text: root.options.length > 0
+        ? root.options[max(0, min(root.options.length - 1, root.current-index))] : "";
+    property <bool> open: popup.is-open;
+
+    min-width: 120px;
+    preferred-width: 180px;
+    min-height: row-height;
+    preferred-height: row-height;
+    background: enabled ? DesignTokens.colorSurfaceComboPopup : DesignTokens.colorSurfaceElevated;
+    border-radius: root.inline ? 0px : DesignTokens.inputRadius;
+    clip: true;
+
+    Text {
+        x: root.inline ? DesignTokens.inputPaddingHorizontalTight
+            : DesignTokens.inputPaddingHorizontal;
+        width: parent.width - self.x - (root.inline ? DesignTokens.space16
+            : DesignTokens.inputPaddingHorizontal + DesignTokens.space10);
+        height: parent.height;
+        text: root.display-text;
+        color: root.enabled ? DesignTokens.colorTextPrimary : DesignTokens.colorTextDim;
+        font-size: DesignTokens.fontSizeBase;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // drawChevron(): a 1.6px round-capped accent chevron.
+    Path {
+        x: parent.width - (root.inline ? DesignTokens.space16
+            : DesignTokens.inputPaddingHorizontal + DesignTokens.space10);
+        y: (parent.height - DesignTokens.space10) / 2;
+        width: DesignTokens.space10;
+        height: DesignTokens.space10;
+        commands: "M 1 2 L 5 8 L 9 2";
+        stroke: root.enabled ? DesignTokens.colorTextAccent : DesignTokens.colorTextDim;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+
+    // The field's rest underline (the popup open state lifts it to 2px accent).
+    Rectangle {
+        x: root.inline ? 0px : DesignTokens.space2;
+        y: parent.height - (root.open ? DesignTokens.inputUnderlineThicknessFocused : DesignTokens.inputUnderlineThicknessRest);
+        width: parent.width - 2 * self.x;
+        height: root.open ? DesignTokens.inputUnderlineThicknessFocused : DesignTokens.inputUnderlineThicknessRest;
+        border-radius: root.inline ? 0px : DesignTokens.inputUnderlineRadius;
+        visible: root.enabled;
+        background: root.open ? DesignTokens.colorAccentPrimary : DesignTokens.colorBorderDefault;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            if (root.host-popup) {
+                root.open-requested(root.absolute-position.x, root.absolute-position.y + root.height, root.width);
+            } else {
+                popup.show();
+            }
+        }
+    }
+
+    popup := PopupWindow {
+        x: root.absolute-position.x;
+        y: root.absolute-position.y + root.height;
+        width: root.width;
+        height: min(10 * root.row-height,
+            root.options.length * root.row-height + 2 * root.popup-inset);
+        // Click-outside closes it; Slint's policy also closes on Escape.
+        close-policy: close-on-click-outside;
+
+        ComboDropdown {
+            width: 100%;
+            height: 100%;
+            options: root.options;
+            current-index: root.current-index;
+            chosen(index) => {
+                root.current-index = index;
+                root.selected(index);
+                popup.close();
+            }
+        }
+    }
+}
+
+// QML Table row chrome: standard list delegate row with a selection band.
+// StandardListItemDelegate: a 36px list row - the title in the body face, the
+// subtitle one scale down in the muted ink, both left at the 8px gutter, with a
+// hairline under the row. There is no leading swatch and no status pill: the
+// C++ delegate leaves the row to its two lines of text, and a caller that wants
+// a badge sets `tag`.
+export component ListRow inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    /// Optional trailing pill; empty draws nothing, as the delegate does.
+    in property <string> tag: "";
+    in property <bool> selected: false;
+    in property <bool> alternate: false;
+    // The standard delegate is 36px; a gallery can ask for a taller row.
+    in property <length> row-height: DesignTokens.listRowHeightMedium;
+    /// Kept for callers that tint a row's tag; unused when `tag` is empty.
+    in property <color> accent: DesignTokens.colorAccentPrimary;
+
+    height: root.row-height;
+    background: selected
+        ? DesignTokens.colorSurfaceSelection
+        : touch.has-hover ? DesignTokens.colorSurfaceRowHover
+        : alternate ? DesignTokens.tableRowAlternateBg : DesignTokens.colorSurfaceDefault;
+
+    Text {
+        x: DesignTokens.listPaddingHorizontal;
+        width: parent.width - 2 * DesignTokens.listPaddingHorizontal
+            - (root.tag == "" ? 0px : 84px);
+        y: 3px;
+        height: 18px;
+        text: root.title;
+        color: DesignTokens.colorTextPrimary;
+        font-size: DesignTokens.fontSizeBase;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: DesignTokens.listPaddingHorizontal;
+        width: parent.width - 2 * DesignTokens.listPaddingHorizontal
+            - (root.tag == "" ? 0px : 84px);
+        y: parent.height - 20px;
+        height: 16px;
+        text: root.subtitle;
+        // The delegate inks the subtitle in the accent colour while the row is
+        // current, and in the muted ink otherwise.
+        color: root.selected ? DesignTokens.colorTextPrimary : DesignTokens.colorTextSecondary;
+        font-size: DesignTokens.fontSizeXs;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // A child with no width fills its parent, so the pill's own width is
+    // explicit here rather than left to the badge's preferred size.
+    if root.tag != "" : Badge {
+        x: parent.width - DesignTokens.listPaddingHorizontal - 72px;
+        y: (parent.height - 18px) / 2;
+        width: 72px;
+        height: 18px;
+        text: root.tag;
+        variant: root.selected ? "success" : "neutral";
+    }
+
+    // CE_ItemViewItem: the row hairline, absent under the last row.
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: DesignTokens.colorBorderSubtle;
+        visible: !root.selected;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+    }
+}
+
+// C++ InAppToast::paintEvent(): the card is the plain surface with the
+// severity's own colour as a 4px stripe down its leading edge and the panel
+// inset shade over the fill. It is *not* a tinted card and carries no stroke:
+// the severity reads from the stripe and the glyph alone, which is what the
+// exported gallery reference paints.
+export component ToastCard inherits Rectangle {
+    in property <string> heading: "";
+    in property <string> body: "";
+    // success | warning | error | info
+    in property <string> severity: "info";
+    /// The dismiss affordance the caller's stack turns on when a toast can be
+    /// closed by hand; the C++ error toast paints none and leaves it off.
+    in property <bool> close-visible: false;
+    callback dismissed();
+    /// A click anywhere on the card, the way the in-app toast is dismissed.
+    callback clicked();
+
+    property <color> accent: severity == "error" ? DesignTokens.colorAccentDanger
+        : severity == "warning" ? DesignTokens.colorAccentWarning
+        : severity == "success" ? DesignTokens.colorAccentSuccess
+        : DesignTokens.colorAccentInfo;
+    // InAppToast::severityGlyph(): the mark that precedes the title, empty for a
+    // neutral toast.
+    property <string> glyph: severity == "success" ? "✓"
+        : severity == "warning" ? "⚠"
+        : severity == "error" ? "✕" : "";
+
+    min-width: DesignTokens.popoverToastMinWidth;
+    // InAppToast sizes itself to its text and never shrinks below the token's
+    // 42px, so the height is the content or that floor, whichever is larger.
+    height: max(DesignTokens.popoverToastMinHeight, content.preferred-height);
+    border-radius: DesignTokens.popoverToastRadius;
+    background: DesignTokens.colorSurfaceDefault;
+    clip: true;
+
+    // The accent stripe is clipped by the card's radius, as the C++ painter
+    // clips it to the rounded path.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: DesignTokens.popoverToastAccentWidth;
+        height: parent.height;
+        background: root.accent;
+    }
+
+    InsetShadow {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        strength: 1.0;
+        corner-radius: DesignTokens.popoverToastRadius;
+    }
+
+    // The card is a dismiss target of its own: a click on the body closes the
+    // toast, and the close glyph inside `content` (drawn later, so above this)
+    // keeps its own, smaller hit region.
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    // InAppToast's layout: 14px sides, 10px top and bottom, a 6px gap between
+    // the glyph and the text column, and 3px between title and message.
+    content := HorizontalLayout {
+        padding-left: DesignTokens.popoverPaddingX;
+        padding-right: DesignTokens.popoverPaddingX;
+        padding-top: DesignTokens.popoverPaddingY;
+        padding-bottom: DesignTokens.popoverPaddingY;
+        spacing: DesignTokens.space6;
+        alignment: start;
+
+        Text {
+            width: 16px;
+            visible: root.glyph != "";
+            text: root.glyph;
+            color: root.accent;
+            font-size: DesignTokens.fontSizeBase;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+        }
+
+        VerticalLayout {
+            spacing: 3px;
+            alignment: start;
+            horizontal-stretch: 1;
+
+            Text {
+                visible: root.heading != "";
+                text: root.heading;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeBase;
+                font-weight: DesignTokens.fontWeightSemibold;
+                wrap: word-wrap;
+            }
+            Text {
+                visible: root.body != "";
+                text: root.body;
+                color: DesignTokens.colorTextSecondary;
+                font-size: DesignTokens.fontSizeSm;
+                wrap: word-wrap;
+            }
+        }
+
+        Text {
+            width: 14px;
+            visible: root.close-visible;
+            text: "×";
+            color: close-touch.has-hover ? DesignTokens.colorTextPrimary : DesignTokens.colorTextDim;
+            font-size: DesignTokens.fontSizeMd;
+            vertical-alignment: top;
+
+            close-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+}
+
+// CommonUi::ErrorToast: a red-washed panel with a danger hairline and one
+// wrapped message. It is the tinted toast variant the item reference publishes,
+// distinct from the in-app toast stack above: no severity stripe and no glyph,
+// the tint *is* the card.
+export component ErrorToastCard inherits Rectangle {
+    in property <string> message: "Request failed";
+    property <color> tint: DesignTokens.colorAccentDanger;
+    // The panel painter lightens the stroke it is given one step, so the
+    // ErrorText hairline lands on the danger's hover accent.
+    property <color> stroke: DesignTokens.colorAccentDangerHover;
+
+    background: DesignTokens.colorSurfaceWindow;
+    border-radius: DesignTokens.radiusSm;
+    border-width: DesignTokens.geometryBorderWidth;
+    border-color: root.stroke;
+    clip: true;
+
+    // tintedSurface(@error, 18%): the error laid over the window fill.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        border-radius: root.border-radius;
+        background: root.tint;
+        opacity: DesignTokens.inputErrorTintAmount;
+    }
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        alignment: start;
+
+        Text {
+            width: 100%;
+            text: root.message;
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.fontSizeBase;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// QML TagBadge: the tag pill, with the tag's own fill and ink. The palette is
+// data (`getTagStyle()`), so the two colours are the caller's, not theme roles.
+export component TagBadge inherits Rectangle {
+    in property <string> text: "";
+    in property <color> fill-color: DesignTokens.colorSurfaceRaised;
+    in property <color> ink-color: DesignTokens.colorTextPrimary;
+
+    preferred-width: 76px;
+    preferred-height: 20px;
+    border-radius: DesignTokens.radiusBase;
+    background: root.fill-color;
+
+    InsetShadow {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        strength: 0.35;
+        corner-radius: DesignTokens.radiusBase;
+    }
+
+    // The C++ badge is a QLabel with 8/2 contents margins and left-aligned
+    // text: the tag ink starts at the padding, not at the pill's centre.
+    Text {
+        x: DesignTokens.badgeTagPaddingX;
+        y: 0px;
+        width: parent.width - 2 * DesignTokens.badgeTagPaddingX;
+        height: parent.height;
+        text: root.text;
+        color: root.ink-color;
+        font-size: DesignTokens.fontSizeXs;
+        font-weight: DesignTokens.fontWeightBold;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+}
+
+// QML SpinBox / CC_SpinBox: the shared editor panel (idle/hover/focus fills and
+// the curved focus underline) with two stroked accent chevrons in a 16px arrow
+// column on the right. The value is shown by the panel's text; stepping is the
+// page's job, as in the gallery.
+export component SpinBox inherits Rectangle {
+    in property <int> value: 0;
+    in property <int> from: 0;
+    in property <int> to: 100;
+    in property <bool> enabled: true;
+
+    property <length> arrow-width: DesignTokens.inputSpinboxArrowWidth;
+    property <color> arrow-ink: root.enabled
+        ? DesignTokens.colorAccentPrimary : DesignTokens.colorTextDim;
+
+    TextField {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        text: "\{root.value}";
+        enabled: root.enabled;
+    }
+
+    // drawChevron(): a 6x3 chevron with a 1.6px round-capped stroke, centred in
+    // the 16px arrow cell. `Path` scales its commands to the element box, so the
+    // box is the chevron's own 6x4 ink, not the whole cell.
+    Path {
+        x: root.width - root.arrow-width + 4.5px;
+        y: 5px;
+        width: 6px;
+        height: 4px;
+        commands: "M 0 4 L 3 0 L 6 4";
+        stroke: root.arrow-ink;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+    Path {
+        x: root.width - root.arrow-width + 4.5px;
+        y: 16px;
+        width: 6px;
+        height: 4px;
+        commands: "M 0 0 L 3 4 L 6 0";
+        stroke: root.arrow-ink;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+}
+
+// QML ScrollBar: the groove and the inset handle. `position` and `size` are the
+// scroll bar's own fractions, so a page binds them to its flickable.
+export component VerticalScrollBar inherits Rectangle {
+    in property <float> position: 0.0;
+    in property <float> size: 0.3;
+    in property <bool> hovered: false;
+
+    background: DesignTokens.scrollbarTrackColor;
+    border-radius: DesignTokens.scrollbarHandleRadius;
+
+    property <length> inset: DesignTokens.scrollbarHandleInset;
+    property <length> travel: max(0px, root.height - 2 * root.inset);
+    property <length> handle-length: max(DesignTokens.scrollbarHandleMinLength,
+        root.travel * min(1.0, max(0.0, root.size)));
+
+    Rectangle {
+        x: root.inset;
+        // A child with no x/y is centred, so the handle's offset is explicit.
+        y: root.inset + root.position * max(0px, root.travel - root.handle-length);
+        width: max(1px, root.width - 2 * root.inset);
+        height: root.handle-length;
+        border-radius: DesignTokens.scrollbarHandleRadius;
+        background: root.hovered
+            ? DesignTokens.scrollbarHandleHoverColor
+            : DesignTokens.scrollbarHandleColor;
+    }
+}
+
+// QML FooterPanel: the status strip along the bottom of a window - a hairline on
+// the surface, a left label, an optional divider and an optional action.
+export component FooterPanel inherits Rectangle {
+    in property <string> left-label: "";
+    in property <string> right-label: "";
+    in property <bool> left-divider: false;
+
+    background: DesignTokens.colorSurfaceDefault;
+    border-radius: DesignTokens.radiusBase;
+
+    // drawInsetShadow(): the panel shade the footer strip carries. The top band
+    // is the dark fade the C++ panel paints at its edge, not a lighter hairline.
+    InsetShadow {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        strength: 0.5;
+        corner-radius: DesignTokens.radiusBase;
+    }
+
+    Text {
+        x: DesignTokens.space8;
+        width: max(0px, parent.width / 2 - DesignTokens.space8);
+        height: parent.height;
+        text: root.left-label;
+        color: DesignTokens.colorTextSecondary;
+        font-size: DesignTokens.fontSizeXs;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    action := Button {
+        x: parent.width - DesignTokens.space8 - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 60px;
+        height: 24px;
+        text: root.right-label;
+        compact: true;
+        variant: "flat";
+        visible: root.right-label != "";
+    }
+
+    Rectangle {
+        x: action.x - DesignTokens.space8 - 1px;
+        y: 3px;
+        width: 1px;
+        height: max(0px, parent.height - 6px);
+        background: DesignTokens.colorBorderSubtle;
+        visible: root.left-divider;
+    }
+}
+
+// A folder tree row: the chrome the QML gallery's ListView delegate draws - a
+// 26px row indented by its depth, a chevron on the branches that opens and
+// closes them, the label in the body ink, the count and type in the caption
+// ink, and the selection fill instead of a leading swatch when current.
+export component TreeRow inherits Rectangle {
+    in property <int> depth: 0;
+    in property <string> name: "";
+    in property <string> count-text: "";
+    in property <string> kind: "";
+    in property <bool> branch: false;
+    in property <bool> open: true;
+    in property <bool> selected: false;
+    callback clicked();
+    callback toggled();
+
+    height: 26px;
+    border-radius: DesignTokens.radiusXs;
+    background: selected ? DesignTokens.colorSurfaceSelection
+        : row-hover.has-hover ? DesignTokens.colorSurfaceRowHover : transparent;
+
+    // One hit area for the row: a click in the 12px chevron slot of a branch
+    // opens or closes it, and every other click selects the row. One area that
+    // decides by x keeps the chevron from losing the click to the row, which is
+    // what two overlapping areas do here.
+    property <length> chevron-slot: DesignTokens.space8 + root.depth * 16px;
+
+    row-hover := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if (root.branch && row-hover.mouse-x >= root.chevron-slot
+                    && row-hover.mouse-x < root.chevron-slot + 12px) {
+                root.toggled();
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: root.chevron-slot;
+        padding-right: DesignTokens.space8;
+        spacing: DesignTokens.space8;
+
+        Rectangle {
+            width: 12px;
+            height: 12px;
+            background: transparent;
+
+            if root.branch : Path {
+                width: 100%;
+                height: 100%;
+                commands: root.open ? "M 2 4 L 6 8 L 10 4" : "M 4 2 L 8 6 L 4 10";
+                stroke: DesignTokens.colorTextDim;
+                stroke-width: 1.4px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+
+        }
+
+        Text {
+            text: root.name;
+            horizontal-stretch: 1;
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.fontSizeBase;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            width: 84px;
+            text: root.count-text;
+            color: DesignTokens.colorTextSecondary;
+            font-size: DesignTokens.fontSizeXs;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            width: 70px;
+            text: root.kind;
+            color: DesignTokens.colorTextSecondary;
+            font-size: DesignTokens.fontSizeXs;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// QML Table / QTableView: a header strip and rows whose cells open an editor in
+// place. The reference table the C++ gallery exports is the shape ported here:
+// a 26px header on @elevated with a 2px white highlight, 1px @border-default
+// section rules, 26px rows on @surface / @alternate, the current row a 2px
+// inset @selection band, and the editable status column painted as a combo
+// field (its own fill and a chevron) even while it is at rest.
+
+export struct TableRowData {
+    id: string,
+    title: string,
+    rating: string,
+    status: string,
+}
+
+export component TableHeaderCell inherits Rectangle {
+    in property <string> text: "";
+    in property <length> cell-width: 60px;
+    in property <bool> stretching: false;
+    in property <bool> last: false;
+
+    preferred-width: root.cell-width;
+    horizontal-stretch: root.stretching ? 1 : 0;
+    background: transparent;
+
+    Text {
+        x: DesignTokens.tableCellInsetHorizontal;
+        width: parent.width - 2 * DesignTokens.tableCellInsetHorizontal;
+        height: parent.height;
+        text: root.text;
+        color: DesignTokens.colorTextSecondary;
+        font-size: DesignTokens.fontSizeSm;
+        font-weight: DesignTokens.fontWeightSemibold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // CE_HeaderSection: a 1px divider on every section but the last.
+    Rectangle {
+        x: parent.width - 1px;
+        y: 0px;
+        width: 1px;
+        height: parent.height;
+        background: DesignTokens.colorBorderTableHeaderSeparator;
+        visible: !root.last;
+    }
+}
+
+export component TableHeader inherits Rectangle {
+    in property <[string]> titles: [];
+    in property <[length]> widths: [];
+    /// The section that takes the leftover width; -1 keeps every cell fixed.
+    in property <int> stretch-index: -1;
+    in property <length> row-height: 26px;
+
+    height: root.row-height;
+    background: DesignTokens.tableHeaderBg;
+
+    // CE_HeaderSection: a 2px white gradient along the top edge.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 2px;
+        background: @linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.0) 100%);
+    }
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        for title[index] in root.titles : TableHeaderCell {
+            text: title;
+            cell-width: index < root.widths.length ? root.widths[index] : 60px;
+            stretching: index == root.stretch-index;
+            last: index == root.titles.length - 1;
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: DesignTokens.colorBorderTableHeaderSeparator;
+    }
+}
+
+// One table row. The four cells are the widget table's own columns: an ID, the
+// title (which stretches), a centred rating and the status section, whose fill
+// and chevron read as the combo editor that opens on it.
+export component TableRow inherits Rectangle {
+    in property <string> id-text: "";
+    in property <string> title-text: "";
+    in property <string> rating-text: "";
+    in property <string> status-text: "";
+    in property <bool> alternate: false;
+    in property <bool> selected: false;
+    /// 0 ID, 1 title, 2 rating, 3 status; -1 when the row is at rest.
+    in property <int> editing-column: -1;
+    /// The open line editor's live text. The field binds to it two-way, so a
+    /// click outside the editor can commit what was typed without Enter.
+    in-out property <string> editing-text: "";
+    in property <[string]> status-options: ["Running", "Ended", "Completed", "Archived"];
+    /// The option the status editor opens on (the row's own value).
+    in property <int> status-index: 0;
+    in property <length> row-height: 26px;
+    in property <length> id-width: 117px;
+    in property <length> rating-width: 114px;
+    in property <length> status-width: 95px;
+    callback clicked();
+    /// A double click on an editable cell asks the owner to open its editor.
+    callback edit-requested(int);
+    callback edited(int, string);
+    /// The status field was clicked while its editor is open: the owner toggles
+    /// the option card it hosts for the cell.
+    callback popup-requested();
+
+    // The editor opens on this cell's own value, never on the previous edit.
+    changed editing-column => {
+        if (root.editing-column == 0) { root.editing-text = root.id-text; }
+        if (root.editing-column == 1) { root.editing-text = root.title-text; }
+        if (root.editing-column == 2) { root.editing-text = root.rating-text; }
+    }
+
+    // A click on another cell commits the open line editor first, the way the
+    // widget table's focus-out edit trigger does: typing a value and then
+    // clicking away must not throw the edit out. Column 3 is the option cell,
+    // whose value only changes when an option is chosen.
+    public function commit-open-editor() {
+        if (root.editing-column >= 0 && root.editing-column < 3) {
+            root.edited(root.editing-column, root.editing-text);
+        }
+    }
+
+    height: root.row-height;
+    background: root.alternate ? DesignTokens.tableRowAlternateBg : DesignTokens.colorSurfaceDefault;
+
+    // CE_ItemViewItem: the current row is @selection, inset 2px and rounded at
+    // the small radius, so it does not touch its neighbours.
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: DesignTokens.radiusXs;
+        background: DesignTokens.colorSurfaceSelection;
+        visible: root.selected;
+    }
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        // --- ID -------------------------------------------------------------
+        Rectangle {
+            width: root.id-width;
+            background: transparent;
+
+            if root.editing-column == 0 : TextField {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                text <=> root.editing-text;
+                focus-on-create: true;
+                committed(value) => { root.edited(0, value); }
+            }
+            if root.editing-column != 0 : Text {
+                x: DesignTokens.tableCellInsetHorizontal;
+                width: parent.width - 2 * DesignTokens.tableCellInsetHorizontal;
+                height: parent.height;
+                text: root.id-text;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeSm;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                x: parent.width - 1px;
+                y: 0px;
+                width: 1px;
+                height: parent.height;
+                background: DesignTokens.colorBorderDefault;
+            }
+
+            cell-touch := TouchArea {
+                enabled: root.editing-column != 0;
+                mouse-cursor: pointer;
+                clicked => { root.commit-open-editor(); root.clicked(); }
+                double-clicked => { root.commit-open-editor(); root.edit-requested(0); }
+            }
+        }
+
+        // --- Title ----------------------------------------------------------
+        title-cell := Rectangle {
+            horizontal-stretch: 1;
+            background: transparent;
+            accessible-role: button;
+            accessible-label: root.title-text;
+
+            if root.editing-column == 1 : TextField {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                text <=> root.editing-text;
+                focus-on-create: true;
+                committed(value) => { root.edited(1, value); }
+            }
+            if root.editing-column != 1 : Text {
+                x: DesignTokens.tableCellInsetHorizontal;
+                width: parent.width - 2 * DesignTokens.tableCellInsetHorizontal;
+                height: parent.height;
+                text: root.title-text;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeSm;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                x: parent.width - 1px;
+                y: 0px;
+                width: 1px;
+                height: parent.height;
+                background: DesignTokens.colorBorderDefault;
+            }
+
+            TouchArea {
+                enabled: root.editing-column != 1;
+                mouse-cursor: pointer;
+                clicked => { root.commit-open-editor(); root.clicked(); }
+                double-clicked => { root.commit-open-editor(); root.edit-requested(1); }
+            }
+        }
+
+        // --- Rating ---------------------------------------------------------
+        Rectangle {
+            width: root.rating-width;
+            background: transparent;
+
+            if root.editing-column == 2 : TextField {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                text <=> root.editing-text;
+                focus-on-create: true;
+                committed(value) => { root.edited(2, value); }
+            }
+            if root.editing-column != 2 : Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.rating-text;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeSm;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                x: parent.width - 1px;
+                y: 0px;
+                width: 1px;
+                height: parent.height;
+                background: DesignTokens.colorBorderDefault;
+            }
+
+            TouchArea {
+                enabled: root.editing-column != 2;
+                mouse-cursor: pointer;
+                clicked => { root.commit-open-editor(); root.clicked(); }
+                double-clicked => { root.commit-open-editor(); root.edit-requested(2); }
+            }
+        }
+
+        // --- Status ---------------------------------------------------------
+        status-cell := Rectangle {
+            width: root.status-width;
+            background: DesignTokens.colorSurfaceComboPopup;
+            accessible-role: button;
+            accessible-label: root.status-text;
+
+            if root.editing-column == 3 : ComboBox {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                inline: true;
+                // The table draws the option card inside its own bounds, so the
+                // list is part of the page instead of a separate popup window
+                // that lands wherever the compositor puts it.
+                host-popup: true;
+                options: root.status-options;
+                current-index: root.status-index;
+                open-requested(x, y, width) => { root.popup-requested(); }
+                selected(index) => { root.edited(3, root.status-options[index]); }
+            }
+            if root.editing-column != 3 : Text {
+                x: DesignTokens.space6;
+                width: parent.width - DesignTokens.space6 - DesignTokens.space16;
+                height: parent.height;
+                text: root.status-text;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeSm;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            // drawChevron(): the affordance an option cell carries at rest.
+            if root.editing-column != 3 : Path {
+                x: parent.width - DesignTokens.space6 - 10px;
+                y: (parent.height - 10px) / 2;
+                width: 10px;
+                height: 10px;
+                commands: "M 1 2 L 5 8 L 9 2";
+                stroke: DesignTokens.colorTextAccent;
+                stroke-width: 1.6px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+
+            TouchArea {
+                enabled: root.editing-column != 3;
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+                double-clicked => { root.edit-requested(3); }
+            }
+        }
+    }
+
+    // The row's own hairline, absent under the last row of the table.
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: DesignTokens.colorBorderDefault;
+    }
+}
+
+// The table the pages use: the header, the rows and the edit state they share,
+// so a cell editor cannot be left open by a page that forgot to wire it. A
+// double click on an editable cell opens its editor; a click
+// anywhere else selects the row and closes the open editor. The edited value is
+// committed to the row data and reported to the owner.
+export component Table inherits Rectangle {
+    in-out property <[TableRowData]> rows: [];
+    in property <[string]> status-options: ["Running", "Ended", "Completed", "Archived"];
+    in-out property <int> current-row: -1;
+    in-out property <int> editing-row: -1;
+    in-out property <int> editing-column: -1;
+    /// True while the status cell's option card should show. The card itself is
+    /// hosted by the page, in page coordinates: a card drawn inside the table
+    /// would be clipped by the last row, and the QML popup is a window-level
+    /// card that can extend past its control.
+    out property <bool> status-dropdown-open: root.status-card-shown;
+    /// The card's geometry in window coordinates: under the status cell, at the
+    /// cell's width.
+    out property <length> status-card-x: root.absolute-position.x + root.width - root.status-width;
+    out property <length> status-card-y: root.absolute-position.y
+        + DesignTokens.tableHeaderHeight + (root.editing-row + 1) * root.row-height;
+    out property <int> status-card-index: root.rows.length == 0 || root.editing-row < 0 ? 0
+        : root.status-option-index(root.rows[root.editing-row].status);
+    out property <[string]> status-card-options: root.status-options;
+    callback row-clicked(int);
+    callback cell-edited(int, int, string);
+
+    property <length> row-height: 26px;
+    out property <length> status-width: 95px;
+    property <length> card-row-height: DesignTokens.geometryControlHeightPx + DesignTokens.space2;
+    property <length> card-inset: DesignTokens.geometryBorderWidth + DesignTokens.space2;
+    // The card's own height, so the page that hosts it can pull it up when the
+    // last rows would push it past the window, as the QML popup is clamped.
+    out property <length> card-height: min(10 * root.card-row-height,
+        root.status-options.length * root.card-row-height + 2 * root.card-inset);
+    property <bool> status-card-shown: root.status-open
+        && root.editing-row >= 0 && root.editing-column == 3;
+    property <bool> status-open: false;
+    height: DesignTokens.tableHeaderHeight + root.rows.length * root.row-height;
+
+    // The current option index for a status value. Slint 1.19 arrays expose no
+    // search member here, so the four known options are compared in order.
+    function status-option-index(text: string) -> int {
+        if root.status-options.length > 0 && text == root.status-options[0] { return 0; }
+        if root.status-options.length > 1 && text == root.status-options[1] { return 1; }
+        if root.status-options.length > 2 && text == root.status-options[2] { return 2; }
+        if root.status-options.length > 3 && text == root.status-options[3] { return 3; }
+        return 0;
+    }
+    function updated-row(row: TableRowData, column: int, value: string) -> TableRowData {
+        return {
+            id: column == 0 ? value : row.id,
+            title: column == 1 ? value : row.title,
+            rating: column == 2 ? value : row.rating,
+            status: column == 3 ? value : row.status,
+        };
+    }
+    background: DesignTokens.colorSurfaceDefault;
+    border-radius: DesignTokens.radiusXs;
+    border-width: DesignTokens.geometryBorderWidth;
+    border-color: DesignTokens.colorBorderSubtle;
+    clip: true;
+
+    VerticalLayout {
+        spacing: 0px;
+        alignment: start;
+
+        TableHeader {
+            titles: ["ID", "Title", "Rating", "Status"];
+            widths: [117px, 114px, 114px, 95px];
+            stretch-index: 1;
+            row-height: root.row-height;
+        }
+
+        for row[index] in root.rows : TableRow {
+            id-text: row.id;
+            title-text: row.title;
+            rating-text: row.rating;
+            status-text: row.status;
+            status-options: root.status-options;
+            alternate: Math.mod(index, 2) == 1;
+            selected: root.current-row == index;
+            editing-column: root.editing-row == index ? root.editing-column : -1;
+            row-height: root.row-height;
+            status-width: root.status-width;
+            status-index: root.status-option-index(row.status);
+            clicked => {
+                root.current-row = index;
+                // A click on any cell of any row is a click away from the open
+                // editor: the cell's own touch area already committed a line
+                // edit, and the option editor has nothing to commit. Leaving
+                // the status cell's combo open without its card made the table
+                // look stuck after a click on a different cell of that row.
+                root.editing-row = -1;
+                root.editing-column = -1;
+                root.status-open = false;
+                root.row-clicked(index);
+            }
+            edit-requested(column) => {
+                root.current-row = index;
+                root.editing-row = index;
+                root.editing-column = column;
+                root.status-open = column == 3;
+            }
+            popup-requested => {
+                root.status-open = !root.status-open;
+            }
+            edited(column, value) => {
+                if root.editing-row == index && root.editing-column == column {
+                    root.editing-row = -1;
+                    root.editing-column = -1;
+                    root.status-open = false;
+                    root.rows[index] = root.updated-row(root.rows[index], column, value);
+                    root.cell-edited(index, column, value);
+                }
+            }
+        }
+    }
+
+    /// Applies an option chosen in the card the page hosts under the status
+    /// cell, then closes the editor. The row is the one being edited, so a click
+    /// that lands after the editor closed cannot write to another row.
+    public function choose-status(index: int) {
+        if (root.editing-row >= 0 && root.editing-row < root.rows.length
+                && index >= 0 && index < root.status-options.length) {
+            let row = root.editing-row;
+            root.rows[row] = root.updated-row(root.rows[row], 3, root.status-options[index]);
+            root.editing-row = -1;
+            root.editing-column = -1;
+            root.status-open = false;
+            root.cell-edited(row, 3, root.status-options[index]);
+        }
+    }
+}
+
+// --- Popups, menus and dialogs ---------------------------------------------
+//
+// The C++ popups are `Qt::Popup` frames placed at the widget that opened them.
+// A Slint `PopupWindow` is a separate native window, which cannot be snapped by
+// the page renderer and does not take the page's own coordinate space, so these
+// ports place an in-page card at an absolute page coordinate instead: a click
+// opens the panel *under the pointer*, which is the behaviour the widget popups
+// have and the reason the old centred imitations were wrong.
+
+// CommonUi::SelectionPopupBox's body: a rounded card on the elevated surface,
+// an optional heading, the compact search field and one 24px row per item.
+export component SelectionPanel inherits Rectangle {
+    in property <[string]> items: [];
+    /// One flag per item, in the same order: the chosen rows carry the
+    /// selection fill and a tick. A parallel array keeps the panel working
+    /// without a per-item lookup, which Slint arrays do not offer here.
+    in property <[bool]> selected-items: [];
+    in property <string> heading: "";
+    in property <string> search-placeholder: "";
+    in property <bool> show-clear-option: false;
+    in property <string> clear-option-label: "Clear";
+    in-out property <string> search-text: "";
+    callback item-toggled(int, bool);
+    callback clear-requested();
+
+    // The C++ search box hides every row whose label does not contain the
+    // query. Slint 1.19 has no string search builtin, but removing the query
+    // with `replace-all` changes the label exactly when it was present.
+    function matches(item: string) -> bool {
+        if root.search-text == "" {
+            return true;
+        }
+        let query = root.search-text.to-lowercase();
+        let folded = item.to-lowercase();
+        return folded.replace-all(query, "") != folded;
+    }
+
+    preferred-width: 260px;
+    min-width: 260px;
+    height: panel-layout.preferred-height + 2 * DesignTokens.space8;
+    background: DesignTokens.colorSurfaceDefault;
+    border-radius: DesignTokens.cardRadius;
+    border-width: DesignTokens.geometryBorderWidth;
+    border-color: DesignTokens.colorBorderDefault;
+    clip: true;
+
+    panel-layout := VerticalLayout {
+        x: DesignTokens.space8;
+        y: DesignTokens.space8;
+        width: parent.width - 2 * DesignTokens.space8;
+        spacing: DesignTokens.space6;
+        alignment: start;
+
+        Text {
+            visible: root.heading != "";
+            text: root.heading;
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.fontSizeSm;
+            font-weight: DesignTokens.fontWeightSemibold;
+            overflow: elide;
+        }
+
+        if root.search-placeholder != "" : TextField {
+            compact: true;
+            width: parent.width;
+            placeholder: root.search-placeholder;
+            text <=> root.search-text;
+        }
+
+        if root.show-clear-option : Rectangle {
+            height: 24px;
+            border-radius: DesignTokens.radiusXs;
+            background: clear-touch.has-hover ? DesignTokens.colorSurfaceRowHover : transparent;
+
+            Text {
+                x: DesignTokens.space8;
+                width: parent.width - 2 * DesignTokens.space8;
+                height: parent.height;
+                text: root.clear-option-label;
+                color: DesignTokens.colorTextSecondary;
+                font-size: DesignTokens.fontSizeBase;
+                vertical-alignment: center;
+            }
+
+            clear-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.clear-requested(); }
+            }
+        }
+
+        for item[index] in root.items : Rectangle {
+            visible: root.matches(item);
+            height: 24px;
+            border-radius: DesignTokens.radiusXs;
+            // A picker row is a toggle button: publishing the role and the
+            // label lets assistive tech (and the interaction test) reach it.
+            accessible-role: button;
+            accessible-label: item;
+            background: index < root.selected-items.length && root.selected-items[index]
+                ? DesignTokens.colorSurfaceSelection
+                : row-touch.has-hover ? DesignTokens.colorSurfaceRowHover
+                : transparent;
+
+            Text {
+                x: DesignTokens.space8;
+                width: parent.width - DesignTokens.space8 - 22px;
+                height: parent.height;
+                text: item;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeBase;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            // The chosen row carries a tick, so a multiple choice reads without
+            // relying on the fill alone.
+            Text {
+                x: parent.width - DesignTokens.space8 - 14px;
+                width: 14px;
+                height: parent.height;
+                visible: index < root.selected-items.length && root.selected-items[index];
+                text: "✓";
+                color: DesignTokens.colorAccentPrimary;
+                font-size: DesignTokens.fontSizeSm;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            row-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.item-toggled(index, !(index < root.selected-items.length && root.selected-items[index]));
+                }
+            }
+        }
+
+        Text {
+            visible: root.items.length == 0;
+            height: 24px;
+            text: "No matches";
+            color: DesignTokens.colorTextDim;
+            font-size: DesignTokens.fontSizeBase;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// QQC.Menu with the themed popover chrome: rows over the combo popup surface,
+// an optional rule before one entry and the pointer's own placement.
+export component MenuPanel inherits Rectangle {
+    in property <[string]> items: [];
+    /// Draws a divider above this entry; -1 for none.
+    in property <int> divider-before: -1;
+    callback activated(int);
+
+    preferred-width: 200px;
+    height: menu-layout.preferred-height + 2 * DesignTokens.space4;
+    background: DesignTokens.colorSurfaceComboPopupBackground;
+    border-radius: DesignTokens.popoverRadius;
+    border-width: DesignTokens.geometryBorderWidth;
+    border-color: DesignTokens.colorBorderDefault;
+    clip: true;
+
+    menu-layout := VerticalLayout {
+        x: DesignTokens.space4;
+        y: DesignTokens.space4;
+        width: parent.width - 2 * DesignTokens.space4;
+        spacing: 0px;
+        alignment: start;
+
+        for label[index] in root.items : Rectangle {
+            height: index == root.divider-before ? 25px : 24px;
+            border-radius: DesignTokens.radiusXs;
+            accessible-role: button;
+            accessible-label: label;
+            background: entry-touch.has-hover ? DesignTokens.colorSurfaceSelection : transparent;
+
+            if index == root.divider-before : Rectangle {
+                x: DesignTokens.space4;
+                y: 0px;
+                width: parent.width - 2 * DesignTokens.space4;
+                height: 1px;
+                background: DesignTokens.colorBorderSubtle;
+            }
+
+            Text {
+                x: DesignTokens.space8;
+                y: index == root.divider-before ? 1px : 0px;
+                width: parent.width - 2 * DesignTokens.space8;
+                height: parent.height - (index == root.divider-before ? 1px : 0px);
+                text: label;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeBase;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            entry-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.activated(index); }
+            }
+        }
+    }
+}
+
+// HoverPopover: a popover card anchored to a point, dismissed on a timer.
+export component HoverPopover inherits Rectangle {
+    in property <string> heading: "";
+    in property <string> body: "";
+
+    width: 240px;
+    height: popover-layout.preferred-height;
+    background: DesignTokens.colorSurfaceDefault;
+    border-radius: DesignTokens.cardRadius;
+    border-width: DesignTokens.geometryBorderWidth;
+    border-color: DesignTokens.colorBorderDefault;
+    clip: true;
+
+    popover-layout := VerticalLayout {
+        padding-left: DesignTokens.popoverPaddingX;
+        padding-right: DesignTokens.popoverPaddingX;
+        padding-top: DesignTokens.popoverPaddingY;
+        padding-bottom: DesignTokens.popoverPaddingY;
+        spacing: DesignTokens.space4;
+        alignment: start;
+
+        Text {
+            text: root.heading;
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.fontSizeBase;
+            font-weight: DesignTokens.fontWeightSemibold;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.body;
+            color: DesignTokens.colorTextSecondary;
+            font-size: DesignTokens.fontSizeSm;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// QML ChromeDialog / CommonUi::applyDialogChrome: an in-app dialog framed like
+// the application window - the 24px titlebar, the title and the close cell -
+// with the dialog's content below the bar. The owner lays its content out at
+// `content-top` + `content-inset`, because Slint accepts `@children` only in a
+// component's root, exactly as WindowChrome does with its own content-top.
+export component ChromeDialog inherits Rectangle {
+    in property <string> heading: "";
+    callback closed();
+
+    out property <length> content-top: DesignTokens.windowTitlebarHeight;
+    out property <length> content-inset: DesignTokens.space12;
+
+    background: DesignTokens.colorSurfaceWindow;
+    border-radius: DesignTokens.windowCornerRadius;
+    border-width: DesignTokens.geometryBorderWidth;
+    border-color: DesignTokens.colorBorderDefault;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: DesignTokens.windowTitlebarHeight;
+        background: DesignTokens.colorSurfaceElevated;
+
+        Text {
+            x: DesignTokens.windowTitlebarSideInset;
+            width: parent.width - 2 * DesignTokens.windowTitlebarSideInset
+                - (DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset);
+            height: parent.height;
+            text: root.heading;
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.windowTitlebarFontSize;
+            font-weight: DesignTokens.fontWeightSemibold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // The chrome's close cell: a 9x9 cross centred in the titlebar.
+        Path {
+            x: parent.width - (DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset) / 2 - 4.5px;
+            y: (parent.height - 9px) / 2;
+            width: 9px;
+            height: 9px;
+            commands: "M 0 0 L 9 9 M 9 0 L 0 9";
+            stroke: close-touch.has-hover ? DesignTokens.colorAccentDanger : DesignTokens.colorTextPrimary;
+            stroke-width: 1.6px;
+            stroke-line-cap: round;
+            fill: transparent;
+        }
+
+        close-touch := TouchArea {
+            x: parent.width - (DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset);
+            y: 0px;
+            width: DesignTokens.windowButtonSize + 2 * DesignTokens.windowTitlebarSideInset;
+            height: parent.height;
+            mouse-cursor: pointer;
+            clicked => { root.closed(); }
+        }
+    }
+
+    @children
+}

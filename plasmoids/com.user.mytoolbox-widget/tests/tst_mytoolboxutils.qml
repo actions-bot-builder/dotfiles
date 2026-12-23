@@ -1,0 +1,257 @@
+import QtQuick
+import QtTest
+import "../contents/ui/MytoolboxUtils.js" as Utils
+
+TestCase {
+    name: "MyToolboxPlasmoidUtils"
+
+    function test_relativeTimestampBuckets() {
+        const now = 1_800_000_000_000
+        compare(Utils.relativeTimestamp(0, now), "")
+        compare(Utils.relativeTimestamp(undefined, now), "")
+        compare(Utils.relativeTimestamp(now - 1000, now), "Just now")
+        compare(Utils.relativeTimestamp(now - 42000, now), "42s ago")
+        compare(Utils.relativeTimestamp(now - 5 * 60000, now), "5m ago")
+        compare(Utils.relativeTimestamp(now - 3 * 3600000, now), "3h ago")
+        compare(Utils.relativeTimestamp(now - 2 * 86400000, now), "2d ago")
+        // Clock skew must not produce a negative age.
+        compare(Utils.relativeTimestamp(now + 60000, now), "Just now")
+    }
+
+    function test_parseTimestampKeepsOnlyMilliseconds() {
+        compare(Utils.parseTimestampMs(""), 0)
+        compare(Utils.parseTimestampMs("not a date"), 0)
+        compare(Utils.parseTimestampMs("2026-12-08T10:00:00Z"), Date.UTC(2026, 11, 8, 10, 0, 0))
+        // Go emits nanosecond fractions that Date.parse cannot handle.
+        compare(Utils.parseTimestampMs("2026-12-08T10:00:00.123456789Z"),
+                Date.UTC(2026, 11, 8, 10, 0, 0) + 123)
+    }
+
+    function test_parseRcloneDurationAcceptsCompoundValues() {
+        compare(Utils.parseRcloneDurationMs("1h30m"), 90 * 60000)
+        compare(Utils.parseRcloneDurationMs("7d"), 7 * 86400000)
+        compare(Utils.parseRcloneDurationMs("2w"), 2 * 604800000)
+        compare(Utils.parseRcloneDurationMs("500ms"), 500)
+        compare(Utils.parseRcloneDurationMs(""), 0)
+        // Bare numbers and trailing text are not durations rclone accepts.
+        compare(Utils.parseRcloneDurationMs("7"), 0)
+        compare(Utils.parseRcloneDurationMs("7d later"), 0)
+    }
+
+    function _expectedDateTime(ms) {
+        const date = new Date(ms)
+        const pad = value => value < 10 ? "0" + value : String(value)
+        return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
+            + " " + pad(date.getHours()) + ":" + pad(date.getMinutes())
+    }
+
+    function test_linkExpiryResolvesTheLifetimeAgainstCreation() {
+        const created = Date.UTC(2026, 11, 1, 12, 0, 0)
+        const link = {
+            created_at: new Date(created).toISOString(),
+            expire: "7d",
+            url: "https://example.invalid/file"
+        }
+        compare(Utils.linkExpiryMs(link), created + 7 * 86400000)
+        compare(Utils.linkExpiryText(link, created), Utils.formatDateTime(created + 7 * 86400000))
+        compare(Utils.linkExpiryText(link, created), _expectedDateTime(created + 7 * 86400000))
+        compare(Utils.linkExpiryText(link, created + 30 * 86400000).indexOf("expired "), 0)
+        // No expire field stays explicit rather than pretending it never ends.
+        compare(Utils.linkExpiryText({ created_at: "2026-12-01T12:00:00Z" }, created), "no expiry")
+        compare(Utils.linkExpiryText(null, created), "no expiry")
+    }
+
+    function test_linkUrlAndTargetPreferTheProviderUrl() {
+        const link = {
+            target: "pcloud:sync/file.pdf",
+            remote_path: "file.pdf",
+            url: " https://example.invalid/file "
+        }
+        compare(Utils.linkTarget(link), "pcloud:sync/file.pdf")
+        compare(Utils.linkUrl(link), "https://example.invalid/file")
+        compare(Utils.linkUrl({}), "")
+        compare(Utils.linkUrl(null), "")
+        compare(Utils.linkTarget({ url: "https://example.invalid/only-url" }),
+                "https://example.invalid/only-url")
+    }
+
+    function test_fileStatusAcceptsLettersAndBytes() {
+        compare(Utils.fileStatusCode("A"), "A")
+        compare(Utils.fileStatusCode(65), "A")
+        compare(Utils.fileStatusCode("D"), "D")
+        compare(Utils.fileStatusCode(68), "D")
+        compare(Utils.fileStatusCode("M"), "M")
+        compare(Utils.fileStatusCode(77), "M")
+        compare(Utils.fileStatusCode(undefined), "M")
+        compare(Utils.fileGlyph(65), "+")
+        compare(Utils.fileGlyph(68), "-")
+        compare(Utils.fileGlyph(77), "~")
+    }
+
+    function test_remoteStatusLabelStripsThePathPrefix() {
+        compare(Utils.remoteStatusLabel(null), "Idle")
+        compare(Utils.remoteStatusLabel({}), "Idle")
+        compare(Utils.remoteStatusLabel({ name: "sync", status: {} }), "Idle")
+        compare(Utils.remoteStatusLabel({
+            name: "sync",
+            status: { path_name: "sync", display_text: "sync: Failing 1/5" }
+        }), "Failing 1/5")
+        compare(Utils.remoteStatusLabel({
+            name: "sync",
+            status: { path_name: "sync", display_text: "sync:" }
+        }), "Idle")
+    }
+
+    function test_storageHelpersClampAndFormat() {
+        compare(Utils.hasStorageInfo(null), false)
+        compare(Utils.hasStorageInfo({ total_space: 0, used_space: 10 }), false)
+
+        const st = { total_space: 1000, used_space: 900 }
+        compare(Utils.hasStorageInfo(st), true)
+        compare(Utils.storageFraction(st), 0.9)
+        compare(Utils.storageFreeBytes(st), 100)
+        compare(Utils.storageText(st), "900/1000 B")
+
+        compare(Utils.storageFraction({ total_space: 100, used_space: 200 }), 1)
+        compare(Utils.storageText({ total_space: 2048, used_space: 1024 }), "1.0/2.0 KiB")
+        // An explicit free_space wins over deriving it from total - used.
+        compare(Utils.storageFreeBytes({ total_space: 100, used_space: 10, free_space: 50 }), 50)
+    }
+
+    function test_latestFilesAcceptsArraysAndListLikes() {
+        const files = [{ path: "a" }, { path: "b" }]
+        compare(Utils.asList(files).length, 2)
+        compare(Utils.latestFiles({ latest_files: files }).length, 2)
+        // Repeater delegates hand nested lists over as list-like wrappers.
+        const wrapped = { length: 2, 0: { path: "a" }, 1: { path: "b" } }
+        compare(Array.isArray(wrapped), false)
+        compare(Utils.asList(wrapped).length, 2)
+        compare(Utils.asList(wrapped)[1].path, "b")
+        compare(Utils.latestFiles({ latest_files: wrapped }).length, 2)
+        compare(Utils.latestFiles({ latest_files: null }).length, 0)
+        compare(Utils.latestFiles({ latest_files: "nope" }).length, 0)
+        compare(Utils.latestFiles(null).length, 0)
+    }
+
+    function test_isDeletedRecognisesLetterAndCode() {
+        compare(Utils.isDeleted("D"), true)
+        compare(Utils.isDeleted(68), true)
+        compare(Utils.isDeleted("M"), false)
+        compare(Utils.isDeleted(65), false)
+        compare(Utils.isDeleted(undefined), false)
+    }
+
+    function test_localFileUrlEncodesPercentAndSpaces() {
+        compare(Utils.localFileUrl("/home/testuser/Music/a b.mp3"),
+                "file:///home/testuser/Music/a%20b.mp3")
+        compare(Utils.localFileUrl("home/x"), "file:///home/x")
+        compare(Utils.localFileUrl("/a/b#c"), "file:///a/b%23c")
+        compare(Utils.localFileUrl("  "), "")
+        compare(Utils.localFileUrl(null), "")
+    }
+
+    function test_dolphinSelectCommandQuotesAbsolutePaths() {
+        compare(Utils.dolphinSelectCommand("/home/testuser/Music/a b.mp3"),
+                "exec dolphin --select '/home/testuser/Music/a b.mp3'")
+        compare(Utils.dolphinSelectCommand("/home/testuser/a'b;$(touch nope)"),
+                "exec dolphin --select '/home/testuser/a'\\''b;$(touch nope)'")
+        compare(Utils.dolphinSelectCommand("relative/file.mp3"), "")
+        compare(Utils.dolphinSelectCommand(""), "")
+        compare(Utils.dolphinSelectCommand(null), "")
+    }
+
+    function test_fileLocalPathRootsListingPathsAtTheRemote() {
+        const remote = { local_path: "/home/testuser/Music/" }
+        compare(Utils.remoteLocalPath(remote), "/home/testuser/Music/")
+        compare(Utils.fileLocalPath(remote, { path: "albums/one.mp3" }),
+                "/home/testuser/Music/albums/one.mp3")
+        compare(Utils.fileLocalPath(remote, { path: "/leading.mp3" }),
+                "/home/testuser/Music/leading.mp3")
+        compare(Utils.fileLocalPath(remote, null), "/home/testuser/Music")
+        compare(Utils.fileLocalPath({ local_path: "" }, { path: "x" }), "x")
+        compare(Utils.remoteLocalPath(null), "")
+    }
+
+    function test_twitchUrlOnlyBuildsForALogin() {
+        compare(Utils.twitchUrl("some_streamer"), "https://www.twitch.tv/some_streamer")
+        compare(Utils.twitchUrl("  "), "")
+        compare(Utils.twitchUrl(null), "")
+    }
+
+    function test_l4d2ServerEntriesKeepExporterOrderAndHighlight() {
+        const servers = Utils.normalizeL4D2Servers([
+            { name: "Custom A", map: "uf1_rooftops", players: 18.9, highlight: true },
+            { name: "Custom B", map: "uf2_town", players: 12, highlight: true },
+            { name: "Regular Z", map: "Dead Center (Hotel)", players: 7, highlight: false },
+            { name: "Regular A", map: "Dark Carnival (Barns)", players: 5, highlight: false }
+        ])
+        compare(servers.length, 4)
+        compare(servers[0].name, "Custom A")
+        compare(servers[0].players, 18)
+        compare(servers[0].highlight, true)
+        compare(servers[1].name, "Custom B")
+        compare(servers[2].name, "Regular Z")
+        compare(servers[2].highlight, false)
+        compare(servers[3].name, "Regular A")
+    }
+
+    function test_l4d2ServerEntriesDecodeLegacyWatcherObjects() {
+        const servers = Utils.normalizeL4D2Servers([
+            '{"name":"Custom","map":"uf1_map","players":8,"highlight":true}'
+        ])
+        compare(servers.length, 1)
+        compare(servers[0].map, "uf1_map")
+        compare(servers[0].players, 8)
+        compare(servers[0].ip, "")
+        compare(servers[0].port, 0)
+        compare(servers[0].highlight, true)
+    }
+
+    function test_l4d2ServerEntriesKeepAddressAndHideQuietServers() {
+        const servers = Utils.normalizeL4D2Servers([
+            { name: "Active", map: "c1m1_hotel", players: 10, ip: " 192.0.2.10 ", port: 27015 },
+            { name: "Quiet", map: "c1m2_streets", players: 9, ip: "192.0.2.11", port: 27015 },
+            { name: "Bad port", map: "c1m3_mall", players: 12, ip: "192.0.2.12", port: 70000 }
+        ])
+        compare(servers[0].ip, "192.0.2.10")
+        compare(servers[0].port, 27015)
+        compare(servers[2].port, 0)
+
+        const visible = Utils.visibleL4D2Servers(servers)
+        compare(visible.length, 2)
+        compare(visible[0].name, "Active")
+        compare(visible[1].name, "Bad port")
+        compare(Utils.visibleL4D2Servers(null).length, 0)
+    }
+
+    function test_l4d2ConnectCommandStartsSteamWithTheServerUrl() {
+        compare(Utils.l4d2ConnectCommand({ ip: "164.132.201.202", port: 27017 }),
+                "steam 'steam://connect/164.132.201.202:27017'")
+        compare(Utils.l4d2ConnectCommand({ ip: "2001:db8::1", port: 27015 }),
+                "steam 'steam://connect/[2001:db8::1]:27015'")
+        compare(Utils.l4d2ConnectCommand({ ip: "192.0.2.10'$(touch nope)", port: 27015 }),
+                "steam 'steam://connect/192.0.2.10'\\''$(touch nope):27015'")
+        compare(Utils.l4d2ConnectCommand({ ip: "192.0.2.10", port: 0 }), "")
+        compare(Utils.l4d2ConnectCommand({ ip: "", port: 27015 }), "")
+        compare(Utils.l4d2ConnectCommand(null), "")
+    }
+
+    // The collapsed Twitch row: a small gap while the avatars fit, overlapping
+    // positions once they no longer do, and never a negative offset.
+    function test_avatarRowStepGapsUntilTheyNoLongerFit() {
+        // 3 avatars of 25px with a 6px gap in 500px: room for the natural step.
+        compare(Utils.avatarRowStep(3, 500, 25, 6), 31)
+        // 10 avatars in 100px cannot keep the gap: (100 - 25) / 9 per slot.
+        compare(Utils.avatarRowStep(10, 100, 25, 6), 75 / 9)
+        // A widget narrower than one avatar stacks them instead of going negative.
+        compare(Utils.avatarRowStep(4, 10, 25, 6), 0)
+        // A single streamer needs no step, and bad input never produces NaN.
+        compare(Utils.avatarRowStep(1, 500, 25, 6), 0)
+        compare(Utils.avatarRowStep(0, 500, 25, 6), 0)
+        compare(Utils.avatarRowStep(undefined, 500, 25, 6), 0)
+        compare(Utils.avatarRowStep(3, NaN, 25, 6), 0)
+        compare(Utils.avatarRowStep(3, 500, 0, 6), 0)
+        // A missing gap still spaces them by their own diameter.
+        compare(Utils.avatarRowStep(3, 500, 25, undefined), 25)
+    }
+}

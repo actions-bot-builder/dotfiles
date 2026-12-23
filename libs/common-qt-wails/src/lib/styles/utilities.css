@@ -1,0 +1,49 @@
+/* Small layout helpers. There is deliberately no utility framework: the tokens
+   already carry the spacing scale, and a page composes components. */
+
+.cui-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--primitive-spacing-6);
+  min-width: 0;
+}
+
+.cui-cluster {
+  display: flex;
+  align-items: center;
+  gap: var(--primitive-spacing-4);
+  min-width: 0;
+}
+
+.cui-grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cui-scroll {
+  overflow: auto;
+  min-height: 0;
+}
+
+.cui-grid {
+  display: grid;
+  gap: var(--primitive-spacing-12);
+  align-items: start;
+}
+
+.cui-divider {
+  height: var(--semantic-geometry-border-width);
+  background: var(--semantic-color-border-subtle);
+}
+
+.cui-divider-v {
+  width: 1px;
+  align-self: stretch;
+  background-color: color-mix(in srgb, var(--semantic-color-text-dim) 60%, transparent);
+  flex-shrink: 0;
+}
+
+.cui-row-hairline {
+  height: var(--semantic-geometry-border-width);
+  background: var(--semantic-color-border-subtle);
+}

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Mock wl-copy: drains stdin and honours ES_MOCK_WLCOPY_FAIL so tests can cover
+# the "copied nothing" path without a compositor.
+if [ -n "${ES_MOCK_WLCOPY_MARKER:-}" ]; then
+  printf '%s\n' "$*" >"$ES_MOCK_WLCOPY_MARKER.args"
+  cat >"$ES_MOCK_WLCOPY_MARKER.content"
+else
+  cat >/dev/null
+fi
+
+if [ "${ES_MOCK_WLCOPY_FAIL:-0}" = "1" ]; then
+  echo "mock wl-copy: no compositor" >&2
+  exit 1
+fi
+
+exit 0

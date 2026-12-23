@@ -1,0 +1,11 @@
+#!/bin/sh
+# Mock wl-copy: records the invocation so tests can assert the offered MIME
+# type and the exact payload, and never touches the real clipboard.
+out="${CLIPHIST_MOCK_WLCOPY_MARKER:-}"
+if [ -n "$out" ]; then
+  printf '%s\n' "$*" >"$out.args"
+  cat >"$out.content"
+else
+  cat >/dev/null
+fi
+exit 0

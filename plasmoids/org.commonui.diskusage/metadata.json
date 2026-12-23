@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "org.commonui.diskusage",
+        "Name": "Disk Usage (CommonUI)",
+        "Description": "Lightweight filesystem capacity monitor",
+        "Icon": "drive-harddisk",
+        "Category": "System Information",
+        "Version": "1.0",
+        "License": "MIT"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

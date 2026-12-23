@@ -1,0 +1,125 @@
+{
+  "data": {
+    "Media": {
+      "id": 172463,
+      "idMal": 57658,
+      "siteUrl": "https://example.invalid/catalog/172463",
+      "title": {
+        "romaji": "Example Series N Season 3",
+        "english": "Example Series N Season 3"
+      },
+      "format": "TV",
+      "episodes": 12,
+      "status": "FINISHED",
+      "startDate": {
+        "year": 2026,
+        "month": 1,
+        "day": 9
+      },
+      "coverImage": {
+        "large": null,
+        "medium": null
+      },
+      "relations": {
+        "edges": [
+          {
+            "relationType": "SOURCE",
+            "node": {
+              "id": 101517,
+              "idMal": 113138,
+              "siteUrl": "https://example.invalid/catalog/101517",
+              "title": {
+                "romaji": "Example Source N",
+                "english": "Example Source N"
+              },
+              "format": "MANGA",
+              "episodes": null,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          },
+          {
+            "relationType": "PREQUEL",
+            "node": {
+              "id": 145064,
+              "idMal": 51009,
+              "siteUrl": "https://example.invalid/catalog/145064",
+              "title": {
+                "romaji": "Example Series N Season 2",
+                "english": "Example Series N Season 2"
+              },
+              "format": "TV",
+              "episodes": 23,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2023,
+                "month": 7,
+                "day": 6
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          },
+          {
+            "relationType": "PREQUEL",
+            "node": {
+              "id": 204066,
+              "idMal": 62392,
+              "siteUrl": "https://example.invalid/catalog/204066",
+              "title": {
+                "romaji": "Example Series N Film A",
+                "english": "Example Series N Film A"
+              },
+              "format": "MOVIE",
+              "episodes": 1,
+              "status": "FINISHED",
+              "startDate": {
+                "year": 2025,
+                "month": 11,
+                "day": 7
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          },
+          {
+            "relationType": "SEQUEL",
+            "node": {
+              "id": 209895,
+              "idMal": 63824,
+              "siteUrl": "https://example.invalid/catalog/209895",
+              "title": {
+                "romaji": "Example Series N Season 4",
+                "english": "Example Series N Season 4"
+              },
+              "format": null,
+              "episodes": null,
+              "status": "NOT_YET_RELEASED",
+              "startDate": {
+                "year": null,
+                "month": null,
+                "day": null
+              },
+              "coverImage": {
+                "large": null,
+                "medium": null
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

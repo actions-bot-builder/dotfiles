@@ -1,0 +1,76 @@
+{
+  "manifest_version": 3,
+  "name": "Watchers Media Controller",
+  "version": "0.7.0",
+  "minimum_chrome_version": "134",
+  "description": "Browser media controls, Key Jump navigation, per-site volume, Chrome bookmark operations, local music history sync, and Spotify downloads for Watchers.",
+  "icons": {
+    "128": "icons/icon.png"
+  },
+  "permissions": [
+    "alarms",
+    "bookmarks",
+    "clipboardRead",
+    "nativeMessaging",
+    "storage",
+    "unlimitedStorage",
+    "tabs",
+    "windows"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Watchers media, Key Jump, site volume, and Spotify downloader",
+    "default_popup": "popup.html",
+    "default_icon": "icons/icon.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content_main.js", "content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content_relay.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": ["https://soundcloud.com/*", "https://open.spotify.com/*"],
+      "js": ["music_relay.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://spotidown.app/*",
+        "https://*.spotidown.app/*",
+        "https://ost-songs.app/*",
+        "https://*.ost-songs.app/*"
+      ],
+      "js": ["spotify_download_capture.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://spotidown.app/*",
+        "https://*.spotidown.app/*",
+        "https://ost-songs.app/*",
+        "https://*.ost-songs.app/*"
+      ],
+      "js": ["spotify_download.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["keyjump-bootstrap.js", "keyjump-content.js"],
+      "css": ["keyjump-content.css"],
+      "run_at": "document_start"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+component: InAppToast
+
+severities:
+  - neutral
+  - success
+  - warning
+  - error
+
+geometry:
+  radius: component.popover.toast-radius
+  accent-width: component.popover.toast-accent-width
+  margin: component.popover.toast-margin
+  stack-spacing: component.popover.toast-stack-spacing
+  min-width: component.popover.toast-min-width
+  max-width: component.popover.toast-max-width
+
+motion:
+  default-duration: primitive.motion.duration.toast-default

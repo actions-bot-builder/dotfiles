@@ -1,0 +1,517 @@
+import { DesignTokens } from "../DesignTokens.slint";
+import {
+    Badge,
+    Button,
+    ComboDropdown,
+    ListRow,
+    Table,
+    TableRowData,
+    TextField,
+    TreeRow,
+} from "../components.slint";
+
+// CommonUi::GripSplitter draws a 10px handle with two grip lines between the
+// panes, not a 1px rule.
+component SplitterGrip inherits Rectangle {
+    width: 10px;
+    background: transparent;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+
+        Rectangle {
+            height: 1px;
+            background: DesignTokens.colorBorderDefault;
+        }
+        Rectangle {
+            height: 1px;
+            background: DesignTokens.colorBorderDefault;
+        }
+    }
+}
+
+component PanelTitle inherits Text {
+    height: 20px;
+    color: DesignTokens.colorTextSecondary;
+    font-size: DesignTokens.fontSizeXs;
+    vertical-alignment: center;
+}
+
+component ToolSquare inherits Rectangle {
+    in property <string> glyph: "";
+    callback clicked();
+    width: 26px;
+    height: 26px;
+    border-radius: DesignTokens.radiusSm;
+    border-width: 1px;
+    border-color: DesignTokens.colorBorderDefault;
+    background: DesignTokens.colorSurfaceElevated;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.glyph;
+        color: DesignTokens.colorTextSecondary;
+        font-size: DesignTokens.fontSizeXs;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MediaRow inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in property <color> tone: DesignTokens.colorAccentSuccess;
+    // The card's index in the media list, so its action reports the row the C++
+    // gallery names.
+    in property <int> card-index: 0;
+    callback action(string);
+
+    height: 48px;
+    border-radius: DesignTokens.radiusBase;
+    border-width: 1px;
+    border-color: DesignTokens.colorBorderDefault;
+    background: DesignTokens.colorSurfaceDefault;
+    clip: true;
+
+    // The delegate's leading accent stripe, as in the C++ card rows.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 3px;
+        height: parent.height;
+        background: root.tone;
+    }
+
+    HorizontalLayout {
+        padding-left: DesignTokens.space8;
+        padding-right: DesignTokens.space6;
+        padding-top: DesignTokens.space4;
+        padding-bottom: DesignTokens.space4;
+        spacing: DesignTokens.space8;
+
+        Rectangle {
+            width: 30px;
+            height: 30px;
+            border-radius: DesignTokens.radiusSm;
+            background: DesignTokens.colorSurfaceElevated;
+            border-width: 1px;
+            border-color: DesignTokens.colorBorderDefault;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "MEDIA";
+                color: DesignTokens.colorTextDim;
+                font-size: 8px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            spacing: 1px;
+            horizontal-stretch: 1;
+
+            Text {
+                text: root.title;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeSm;
+                font-weight: DesignTokens.fontWeightSemibold;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                color: DesignTokens.colorTextSecondary;
+                font-size: DesignTokens.fontSizeXs;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+
+            ToolSquare { glyph: "▣"; clicked => { root.action("Details"); } }
+            ToolSquare { glyph: "↙"; clicked => { root.action("Pin"); } }
+            ToolSquare { glyph: "▶"; clicked => { root.action("Play"); } }
+        }
+    }
+}
+
+component BaseCardRow inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in property <string> state: "";
+    in property <color> tone: DesignTokens.colorAccentSuccess;
+    callback opened();
+
+    height: 44px;
+    border-radius: DesignTokens.radiusSm;
+    border-width: 1px;
+    border-color: DesignTokens.colorBorderDefault;
+    background: DesignTokens.colorSurfaceDefault;
+
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: parent.height;
+        background: root.tone;
+    }
+    HorizontalLayout {
+        padding-left: DesignTokens.space8;
+        padding-right: DesignTokens.space6;
+        spacing: DesignTokens.space8;
+
+        VerticalLayout {
+            spacing: 1px;
+            horizontal-stretch: 1;
+
+            Text {
+                text: root.title;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeSm;
+                font-weight: DesignTokens.fontWeightSemibold;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                color: DesignTokens.colorTextSecondary;
+                font-size: DesignTokens.fontSizeXs;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Badge {
+                text: root.state;
+                variant: root.state == "ENDED" ? "danger" : "success";
+            }
+        }
+        Button { text: "Open"; compact: true; clicked => { root.opened(); } }
+    }
+}
+
+component TreeHeader inherits Rectangle {
+    height: 24px;
+    background: DesignTokens.colorSurfaceElevated;
+
+    HorizontalLayout {
+        padding-left: DesignTokens.space6;
+        padding-right: DesignTokens.space6;
+        spacing: DesignTokens.space4;
+
+        Text { width: 200px; text: "Name"; color: DesignTokens.colorTextSecondary; font-size: DesignTokens.fontSizeXs; vertical-alignment: center; }
+        Text { width: 80px; text: "Count"; color: DesignTokens.colorTextSecondary; font-size: DesignTokens.fontSizeXs; vertical-alignment: center; }
+        Text { text: "Type"; color: DesignTokens.colorTextSecondary; font-size: DesignTokens.fontSizeXs; vertical-alignment: center; horizontal-stretch: 1; }
+    }
+}
+
+export component ViewsDelegatesPage inherits Rectangle {
+    background: transparent;
+
+    in-out property <[TableRowData]> table-rows: [
+        { id: "tt01", title: "Example Series A", rating: "8.7", status: "Running" },
+        { id: "tt02", title: "Example Novel C: Part Two", rating: "8.6", status: "Ended" },
+        { id: "tt03", title: "Friren: Beyond Journey", rating: "9.1", status: "Completed" },
+        { id: "tt04", title: "Boring Film", rating: "4.8", status: "Archived" },
+    ];
+
+    // The table's own state, published for the interaction test: an editor is
+    // open only after a cell has been double-clicked, never at rest.
+    out property <int> table-editing-row: page-table.editing-row;
+    out property <int> table-editing-column: page-table.editing-column;
+    out property <string> table-action: "";
+    out property <string> table-second-title: root.table-rows[1].title;
+    out property <string> table-second-rating: root.table-rows[1].rating;
+    out property <string> table-fourth-status: root.table-rows[3].status;
+    /// True while the status cell's option card is on the page.
+    out property <bool> table-status-card-open: page-table.status-dropdown-open;
+
+    // The tree's own state, published for the interaction test: the branches
+    // open and close, and the current row follows a click.
+    in-out property <bool> tree-root-open: true;
+    in-out property <bool> tree-shows-open: true;
+    // Movies starts closed, as the reference tree shows it.
+    in-out property <bool> tree-movies-open: false;
+    in-out property <int> tree-current-row: 0;
+    out property <bool> tree-shows-visible: root.tree-root-open;
+    out property <bool> tree-show-leaf-visible: root.tree-root-open && root.tree-shows-open;
+
+    // A media card's tool button names its action and the row it belongs to.
+    function media-action(row: int, what: string) {
+        root.table-action = "Card action '" + what + "' fired on row " + row;
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: DesignTokens.space8;
+        spacing: DesignTokens.space6;
+
+        HorizontalLayout {
+            height: 30px;
+            spacing: DesignTokens.space4;
+
+            TextField {
+                placeholder: "Filter items...";
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Switch view";
+                compact: true;
+                clicked => { root.table-action = "Switched view mode"; }
+            }
+            Button {
+                text: "Copy selection";
+                compact: true;
+                clicked => { root.table-action = "Copied selected list row to clipboard"; }
+            }
+        }
+
+        // The C++ splitter is 560px tall under the search row: the tree and
+        // table split that, and the rest of the tab stays empty.
+        HorizontalLayout {
+            spacing: 0px;
+            height: 560px;
+
+            // --- List column ------------------------------------------------
+            VerticalLayout {
+                width: 348px;
+                vertical-stretch: 1;
+                spacing: 0px;
+
+                PanelTitle { text: "List items"; }
+
+                ListRow {
+                    title: "Media library";
+                    subtitle: "~/Videos";
+                    tag: "128 items";
+                }
+                ListRow {
+                    title: "Catalog provider";
+                    subtitle: "External metadata";
+                }
+                ListRow {
+                    title: "The Last Garden";
+                    subtitle: "Poster not found";
+                    tag: "ERROR";
+                }
+                ListRow {
+                    title: "Theme accent";
+                    subtitle: "Blue palette token";
+                }
+                ListRow {
+                    title: "Recently added";
+                    subtitle: "3 of 8 selected";
+                    selected: true;
+                }
+                ListRow {
+                    title: "Pinned titles";
+                    subtitle: "Always shown first";
+                }
+            }
+
+            SplitterGrip {}
+
+            // --- Card column ------------------------------------------------
+            VerticalLayout {
+                width: 370px;
+                vertical-stretch: 1;
+                padding-left: DesignTokens.space4;
+                spacing: DesignTokens.space4;
+
+                PanelTitle { text: "InteractiveCardDelegate & BaseCardDelegate"; }
+
+                MediaRow {
+                    card-index: 0;
+                    title: "Media Card Entry 1";
+                    subtitle: "Card Row 0 · Interactive Area";
+                    action(what) => { root.media-action(self.card-index, what); }
+                }
+                MediaRow {
+                    card-index: 1;
+                    title: "Media Card Entry 2";
+                    subtitle: "Card Row 1 · Interactive Area";
+                    tone: DesignTokens.colorAccentWarning;
+                    action(what) => { root.media-action(self.card-index, what); }
+                }
+                MediaRow {
+                    card-index: 2;
+                    title: "Media Card Entry 3";
+                    subtitle: "Card Row 2 · Interactive Area";
+                    tone: DesignTokens.colorAccentInfo;
+                    action(what) => { root.media-action(self.card-index, what); }
+                }
+                MediaRow {
+                    card-index: 3;
+                    title: "Media Card Entry 4";
+                    subtitle: "Card Row 3 · Interactive Area";
+                    tone: DesignTokens.colorAccentViolet;
+                    action(what) => { root.media-action(self.card-index, what); }
+                }
+                MediaRow {
+                    card-index: 4;
+                    title: "Media Card Entry 5";
+                    subtitle: "Card Row 4 · Interactive Area";
+                    tone: DesignTokens.colorAccentDanger;
+                    action(what) => { root.media-action(self.card-index, what); }
+                }
+                MediaRow {
+                    card-index: 5;
+                    title: "Media Card Entry 6";
+                    subtitle: "Card Row 5 · Interactive Area";
+                    tone: DesignTokens.colorAccentPrimary;
+                    action(what) => { root.media-action(self.card-index, what); }
+                }
+
+                Rectangle { vertical-stretch: 1; background: transparent; }
+
+                BaseCardRow {
+                    title: "BaseCard Model Item #1";
+                    subtitle: "BaseCard subtitle · Season 1";
+                    state: "ACTIVE";
+                    opened => { root.table-action = "Card action 'Open' fired on BaseCard row 0"; }
+                }
+                BaseCardRow {
+                    title: "BaseCard Model Item #2";
+                    subtitle: "BaseCard subtitle · Season 2";
+                    state: "ENDED";
+                    tone: DesignTokens.colorAccentWarning;
+                    opened => { root.table-action = "Card action 'Open' fired on BaseCard row 1"; }
+                }
+                BaseCardRow {
+                    title: "BaseCard Model Item #3";
+                    subtitle: "BaseCard subtitle · Season 3";
+                    state: "ACTIVE";
+                    opened => { root.table-action = "Card action 'Open' fired on BaseCard row 2"; }
+                }
+            }
+
+            SplitterGrip {}
+
+            // --- Tree and table column -------------------------------------
+            VerticalLayout {
+                padding-left: DesignTokens.space4;
+                spacing: DesignTokens.space4;
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+
+                PanelTitle { text: "Folders and items"; }
+
+                TreeHeader {}
+
+                Rectangle {
+                    // The tree pane's height in the C++ gallery: the pane above
+                    // the table, so the table lands at the reference's y.
+                    height: 430px;
+                    border-width: 1px;
+                    border-color: DesignTokens.colorBorderDefault;
+                    border-radius: DesignTokens.radiusSm;
+                    background: DesignTokens.colorSurfaceDefault;
+
+                    VerticalLayout {
+                        padding: DesignTokens.space4;
+                        spacing: 2px;
+                        alignment: start;
+
+                        tree-root-row := TreeRow {
+                            name: "Media library";
+                            count-text: "28 items";
+                            kind: "Folder";
+                            branch: true;
+                            open: root.tree-root-open;
+                            selected: root.tree-current-row == 0;
+                            clicked => { root.tree-current-row = 0; }
+                            toggled => { root.tree-root-open = !root.tree-root-open; }
+                        }
+                        if root.tree-shows-visible : TreeRow {
+                            depth: 1;
+                            name: "Shows";
+                            count-text: "21 items";
+                            kind: "Folder";
+                            branch: true;
+                            open: root.tree-shows-open;
+                            selected: root.tree-current-row == 1;
+                            clicked => { root.tree-current-row = 1; }
+                            toggled => { root.tree-shows-open = !root.tree-shows-open; }
+                        }
+                        if root.tree-show-leaf-visible : TreeRow {
+                            depth: 2;
+                            name: "True Detective";
+                            count-text: "24 episodes";
+                            kind: "Show";
+                            selected: root.tree-current-row == 2;
+                            clicked => { root.tree-current-row = 2; }
+                        }
+                        if root.tree-root-open : TreeRow {
+                            depth: 1;
+                            name: "Movies";
+                            count-text: "7 items";
+                            kind: "Folder";
+                            branch: true;
+                            open: root.tree-movies-open;
+                            selected: root.tree-current-row == 3;
+                            clicked => { root.tree-current-row = 3; }
+                            toggled => { root.tree-movies-open = !root.tree-movies-open; }
+                        }
+                        if root.tree-root-open && root.tree-movies-open : TreeRow {
+                            depth: 2;
+                            name: "Blade Runner 2049";
+                            count-text: "1 file";
+                            kind: "Movie";
+                            selected: root.tree-current-row == 4;
+                            clicked => { root.tree-current-row = 4; }
+                        }
+                    }
+                }
+
+                Text {
+                    height: 20px;
+                    text: "Editable table cells:";
+                    color: DesignTokens.colorTextSecondary;
+                    font-size: DesignTokens.fontSizeXs;
+                    vertical-alignment: center;
+                }
+
+                // The widget table keeps the box the C++ pane gives it: the
+                // header and the four sections sit at the top of the space left
+                // under the tree, and the pane below stays empty, as in the
+                // reference.
+                Rectangle {
+                    vertical-stretch: 1;
+                    // The table is placed at the top of this box; the box itself
+                    // must not claim its child's height, or the tree above it
+                    // shrinks by that much.
+                    preferred-height: 0px;
+                    background: transparent;
+
+                    page-table := Table {
+                        y: 0px;
+                        width: 100%;
+                        rows <=> root.table-rows;
+                        row-clicked(index) => { root.table-action = "Selected a row"; }
+                        cell-edited(row, column, value) => { root.table-action = "Edited " + value; }
+                    }
+                }
+            }
+        }
+    }
+
+    // The status cell's option card: a page-level card, not something clipped
+    // to the table, so it opens under the cell and stays inside the page the way
+    // the QML popup is clamped to its window.
+    if page-table.status-dropdown-open : ComboDropdown {
+        x: max(0px, page-table.status-card-x - root.absolute-position.x);
+        y: max(0px, min(page-table.status-card-y - root.absolute-position.y,
+            root.height - page-table.card-height - DesignTokens.space8));
+        width: page-table.status-width;
+        options: page-table.status-card-options;
+        current-index: page-table.status-card-index;
+        chosen(index) => { page-table.choose-status(index); }
+    }
+}

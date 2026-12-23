@@ -1,0 +1,185 @@
+# Maintainer: actions-bot-builder <358771438+actions-bot-builder@users.noreply.github.com>
+pkgname=commonui-sdk
+pkgver=0.0.17
+pkgrel=1
+pkgdesc='CommonUI Python widgets, Qt style, reusable QML module, and Python gallery'
+arch=('x86_64')
+url='https://github.com/actions-bot-builder/dotfiles'
+license=('GPL-3.0-or-later')
+_runtime_minimum() {
+  local package="$1" installed_version
+  installed_version="$(pacman -Q "$package" 2>/dev/null | awk 'NR == 1 {print $2}')"
+  if [[ -z "$installed_version" ]]; then
+    error "could not read the installed runtime version for ${package}"
+    return 1
+  fi
+  printf '%s>=%s' "$package" "${installed_version%-*}"
+}
+depends=(
+  'luajit'
+  'mpv'
+  'taglib'
+  'wayland'
+)
+_runtime_minor_range() {
+  local package="$1" min_mode="${2:-full}" installed_version epoch="" version_body major minor min_version
+  installed_version="$(pacman -Q "$package" 2>/dev/null | awk 'NR == 1 {print $2}')"
+  if [[ -z "$installed_version" ]]; then
+    error "could not read the installed ABI version for ${package}"
+    return 1
+  fi
+  version_body="${installed_version%-*}"
+  if [[ "$version_body" =~ ^([0-9]+:)?([0-9]+)\.([0-9]+)([^0-9]|$) ]]; then
+    epoch="${BASH_REMATCH[1]}"
+    major="${BASH_REMATCH[2]}"
+    minor="${BASH_REMATCH[3]}"
+  else
+    error "could not read the installed ABI version for ${package}"
+    return 1
+  fi
+  if [[ "$min_mode" == "minor" ]]; then
+    min_version="${epoch}${major}.${minor}"
+  else
+    min_version="$version_body"
+  fi
+  printf '%s>=%s\n%s<%s%s.%s\n' \
+    "$package" "$min_version" \
+    "$package" "$epoch" "$major" "$((minor + 1))"
+}
+# The SDK builds Qt/QML plugins against public Qt APIs only so newer Qt 6
+# releases remain compatible, while pinning minimums from the build stack.
+# Python, PySide6, and Shiboken6 ship minor-versioned ABIs/SONAMEs, so cap
+# them to the same major.minor release.
+for _package in kirigami kwindowsystem syntax-highlighting \
+  qt6-base qt6-declarative qt6-svg qt6-wayland; do
+  _runtime_dependency="$(_runtime_minimum "$_package")" || return 1
+  depends+=("$_runtime_dependency")
+done
+for _package in pyside6 shiboken6; do
+  _abi_raw="$(_runtime_minor_range "$_package" full)" || return 1
+  mapfile -t _abi_dependencies <<< "$_abi_raw"
+  (( ${#_abi_dependencies[@]} == 2 )) || return 1
+  depends+=("${_abi_dependencies[@]}")
+done
+_python_raw="$(_runtime_minor_range python minor)" || return 1
+mapfile -t _python_dependencies <<< "$_python_raw"
+(( ${#_python_dependencies[@]} == 2 )) || return 1
+depends+=("${_python_dependencies[@]}")
+optdepends=(
+  'qt6-webengine: QtQuick.Pdf support for CommonUi.FilePreviewPane'
+)
+makedepends=(
+  'cmake'
+  'extra-cmake-modules'
+  'git'
+  'ninja'
+  'pkgconf'
+  'qt6-tools'
+  'shiboken6-generator'
+  'wayland-protocols'
+)
+# Keep the checkout usable before the release workflow has published the SDK
+# tag for this commit. prepare() checks out the immutable version tag when it
+# exists; update helpers may instead pin the exact repository revision.
+source=("dotfiles::git+https://github.com/actions-bot-builder/dotfiles.git#branch=main")
+sha256sums=('SKIP')
+
+prepare() {
+  local source_root="${srcdir}/dotfiles"
+  local revision="${COMMONUI_SDK_REVISION:-}"
+  local sdk_tag="${pkgname}-v${pkgver}"
+
+  if [[ -n "${revision}" ]]; then
+    [[ "${revision}" =~ ^[0-9a-f]{40}$ ]] || {
+      printf 'commonui-sdk: COMMONUI_SDK_REVISION must be a full Git commit hash\n' >&2
+      return 1
+    }
+    git -C "${source_root}" fetch --depth=1 origin "${revision}"
+    git -C "${source_root}" checkout --detach FETCH_HEAD
+  elif git -C "${source_root}" ls-remote --exit-code origin "refs/tags/${sdk_tag}" >/dev/null 2>&1; then
+    git -C "${source_root}" fetch --depth=1 origin "refs/tags/${sdk_tag}"
+    git -C "${source_root}" checkout --detach FETCH_HEAD
+  else
+    printf 'commonui-sdk: %s is not published yet; using main only if its SDK version matches\n' \
+      "${sdk_tag}" >&2
+  fi
+
+  local source_version
+  source_version="$(<"${source_root}/commonui-sdk/VERSION")"
+  local source_pkgver
+  source_pkgver="$(sed -n 's/^pkgver=//p' "${source_root}/commonui-sdk/PKGBUILD")"
+  [[ "${source_version}" == "${pkgver}" && "${source_pkgver}" == "${pkgver}" ]] || {
+    printf 'commonui-sdk: source version mismatch (package %s, source %s, recipe %s)\n' \
+      "${pkgver}" "${source_version}" "${source_pkgver}" >&2
+    return 1
+  }
+}
+
+build() {
+  local source_root="${srcdir}/dotfiles"
+  local build_jobs="${COMMONUI_SDK_BUILD_JOBS:-2}"
+  [[ "${pkgver}" =~ ^0\.0\.[1-9][0-9]*$ ]] || {
+    printf 'commonui-sdk: invalid version: %s\n' "${pkgver}" >&2
+    return 1
+  }
+  [[ "${build_jobs}" =~ ^[1-9][0-9]*$ ]] || {
+    printf 'commonui-sdk: COMMONUI_SDK_BUILD_JOBS must be a positive integer\n' >&2
+    return 1
+  }
+
+  printf 'STATUS: Building CommonQt widgets, bindings, and style plugin.\n'
+  cmake -S "${source_root}/libs/common-qt" -B "${srcdir}/build-common-qt" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DPython_EXECUTABLE=/usr/bin/python \
+    -DCOMMON_QT_BUILD_PYTHON_BINDINGS=ON \
+    -DCOMMON_QT_BUILD_STYLE_PLUGIN=ON \
+    -DCOMMON_QT_BUILD_QML_PLUGINS=ON \
+    -DCOMMON_QT_USE_PRIVATE_WAYLAND_API=OFF \
+    -DCOMMON_QT_BUILD_TESTS=OFF \
+    -DBUILD_TESTING=OFF \
+    -DCOMMON_QT_BUILD_GALLERY=OFF \
+    -DCOMMON_QT_BUILD_API_DOCS=OFF \
+    -DCOMMON_QT_INSTALL_DEVELOPMENT=OFF
+  cmake --build "${srcdir}/build-common-qt" --parallel "${build_jobs}" \
+    --target commonui_widgets commonui_widgets_stub commonui-style-plugin \
+      commonui-qml-plugins
+}
+
+package() {
+  local source_root="${srcdir}/dotfiles"
+  local debugger_dir="${pkgdir}/usr/lib/commonui-sdk/style-debugger-py"
+
+  DESTDIR="${pkgdir}" cmake --install "${srcdir}/build-common-qt" --prefix /usr
+
+  install -d "${debugger_dir}/tabs"
+  install -m644 "${source_root}/style-debugger-py/main.py" \
+    "${source_root}/style-debugger-py/theme_editor.py" \
+    "${source_root}/style-debugger-py/widget_inspector.py" \
+    "${debugger_dir}/"
+  install -m644 "${source_root}"/style-debugger-py/tabs/*.py \
+    "${debugger_dir}/tabs/"
+  install -Dm755 /dev/stdin "${pkgdir}/usr/bin/style-debugger-py" <<'SH'
+#!/bin/sh
+export PYTHONPATH="/usr/lib/commonui-sdk/style-debugger-py${PYTHONPATH:+:${PYTHONPATH}}"
+exec /usr/bin/python /usr/lib/commonui-sdk/style-debugger-py/main.py "$@"
+SH
+  install -Dm644 "${source_root}/style-debugger-py/style-debugger-py.desktop" \
+    "${pkgdir}/usr/share/applications/style-debugger-py.desktop"
+  install -Dm644 "${source_root}/style-debugger/style-debugger.svg" \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/style-debugger.svg"
+
+  install -Dm644 "${source_root}/LICENSES/GPL-3.0-or-later.txt" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "${source_root}/libs/common-qt/THIRD_PARTY_NOTICES.md" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
+  install -Dm644 "${source_root}/commonui-sdk/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 "${source_root}/libs/common-qt-qml/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/QML.md"
+  install -Dm644 "${source_root}/libs/common-qt/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/Python.md"
+  install -Dm644 "${source_root}/style-debugger-py/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/Style-Debugger.md"
+}
