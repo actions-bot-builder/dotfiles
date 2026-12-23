@@ -1,3 +1,5 @@
+// Reads and validates the dotfiles-sync readiness marker.
+
 package dotfiles
 
 import (

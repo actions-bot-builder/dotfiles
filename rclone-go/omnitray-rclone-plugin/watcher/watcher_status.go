@@ -1,3 +1,5 @@
+// Resolves enabled remotes and reports watcher status.
+
 package watcher
 
 import (

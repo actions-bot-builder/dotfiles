@@ -1,3 +1,5 @@
+// Renders the userscript API client from the OpenAPI operations.
+
 package main
 
 import (

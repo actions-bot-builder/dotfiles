@@ -5,6 +5,8 @@
 #include <QUndoStack>
 #include <QStringList>
 
+// State manager for pending audio tag edits.
+
 class AudioEditManager : public QObject {
     Q_OBJECT
 public:

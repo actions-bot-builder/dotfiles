@@ -7,6 +7,8 @@
 #include <Qt>
 #include <QStringList>
 
+// Internal role, icon and path helpers for the player main window.
+
 class QMimeData;
 
 inline constexpr int kDuplicateCountRole = Qt::UserRole + 2;

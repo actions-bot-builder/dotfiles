@@ -2,6 +2,8 @@
 
 #include <common-qt/standard_list_item_delegate.h>
 
+// Delegate for bookmark rows.
+
 class BookmarkItemDelegate : public CommonUi::StandardListItemDelegate {
   Q_OBJECT
 public:

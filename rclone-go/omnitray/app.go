@@ -1,3 +1,5 @@
+// OmniTray application builder, tray icon controller and action dispatch.
+
 package omnitray
 
 import (

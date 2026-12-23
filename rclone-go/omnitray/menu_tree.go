@@ -1,3 +1,5 @@
+// Menu tree node types and reconciliation helpers.
+
 package omnitray
 
 import (

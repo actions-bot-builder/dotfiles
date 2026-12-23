@@ -1,3 +1,5 @@
+// Rclone plugin configuration types, defaults and parsing.
+
 package config
 
 import (

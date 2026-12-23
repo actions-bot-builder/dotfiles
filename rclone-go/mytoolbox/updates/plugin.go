@@ -1,3 +1,5 @@
+// OmniTray plugin for update checks and installs.
+
 package updates
 
 import (

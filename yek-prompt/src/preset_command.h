@@ -4,6 +4,8 @@
 
 #include <QUndoCommand>
 
+// Builds preset commands and command line arguments.
+
 class PresetCommand : public QUndoCommand {
 public:
   enum Action { Overwrite, Add, Delete };

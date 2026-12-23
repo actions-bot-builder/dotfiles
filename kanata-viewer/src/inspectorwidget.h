@@ -7,6 +7,8 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+// Inspector panel showing details for the selected key.
+
 class InspectorWidget : public QWidget {
     Q_OBJECT
 public:

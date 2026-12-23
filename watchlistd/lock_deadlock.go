@@ -1,5 +1,7 @@
 //go:build deadlock
 
+// Deadlock-detecting mutex aliases enabled with the deadlock build tag.
+
 package watchlist
 
 import "github.com/sasha-s/go-deadlock"

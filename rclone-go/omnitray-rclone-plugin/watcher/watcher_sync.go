@@ -1,3 +1,5 @@
+// Runs rclone bisync cycles and handles exit codes.
+
 package watcher
 
 import (

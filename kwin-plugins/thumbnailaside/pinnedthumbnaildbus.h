@@ -9,6 +9,8 @@
 #include <QStringList>
 #include <QUuid>
 
+// D-Bus interface exposing pinned thumbnail state to Plasma.
+
 namespace KWin
 {
 

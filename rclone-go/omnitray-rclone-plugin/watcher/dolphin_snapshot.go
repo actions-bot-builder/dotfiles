@@ -1,3 +1,5 @@
+// Snapshots file changes for Dolphin's pending indicators.
+
 package watcher
 
 import (

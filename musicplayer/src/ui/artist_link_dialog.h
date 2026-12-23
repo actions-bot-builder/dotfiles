@@ -6,6 +6,8 @@
 
 #include <optional>
 
+// Dialog for linking Spotify artist identities.
+
 class QWidget;
 
 struct SpotifyArtistLink {

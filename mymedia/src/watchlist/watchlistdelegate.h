@@ -10,6 +10,8 @@
 #include <QPointer>
 #include <QStyledItemDelegate>
 
+// Delegate painting watchlist item rows.
+
 class CatalogueController;
 
 namespace CommonUi {

@@ -10,6 +10,8 @@
 
 #include <functional>
 
+// IMDb suggestion and artwork client.
+
 class WatchlistClient;
 
 class ImdbApi : public QObject {

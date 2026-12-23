@@ -4,6 +4,8 @@
 
 #include <QDialog>
 
+// Dialog for removing silence from clips.
+
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;

@@ -8,6 +8,8 @@
 
 #include <stdexcept>
 
+// Applies operation plans as patches with structured errors.
+
 namespace Prompter {
 
 class PatchError : public std::runtime_error {

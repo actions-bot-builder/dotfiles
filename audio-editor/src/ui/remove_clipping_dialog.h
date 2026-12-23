@@ -7,6 +7,8 @@
 #include <atomic>
 #include <memory>
 
+// Dialog for choosing clipping repair settings.
+
 class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;

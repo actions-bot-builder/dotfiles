@@ -22,6 +22,8 @@
 
 #include <optional>
 
+// Dialog for choosing files to import as bookmarks.
+
 namespace CommonUi {
 class MediaHeaderPanel;
 class TagChipEditor;

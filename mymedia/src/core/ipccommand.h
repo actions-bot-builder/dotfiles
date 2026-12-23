@@ -4,6 +4,8 @@
 #include <QString>
 #include <QUrl>
 
+// Single-instance URL command payload for opening MyMedia.
+
 enum class MymediaUrlAction { Add, View };
 
 struct MymediaUrlRequest {

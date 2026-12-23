@@ -1,3 +1,5 @@
+// Action identifiers dispatched by the rclone plugin menu.
+
 package rclone
 
 // Plugin action identifiers dispatched via [pluginapi.PluginAction].

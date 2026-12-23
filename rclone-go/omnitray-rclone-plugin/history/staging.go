@@ -1,3 +1,5 @@
+// Stages incoming files for atomic publish into history.
+
 package history
 
 import (

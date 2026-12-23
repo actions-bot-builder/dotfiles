@@ -8,6 +8,8 @@
 #include <QString>
 #include <QStringList>
 
+// Binds watchlist items and local streams to playback targets.
+
 struct MediaItem;
 struct WatchOrderRecord;
 

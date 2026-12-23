@@ -1,3 +1,5 @@
+// Builds terminal scripts for quick actions.
+
 package utilities
 
 import "strings"

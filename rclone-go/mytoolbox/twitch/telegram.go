@@ -1,3 +1,5 @@
+// Sends Twitch notifications through Telegram.
+
 package twitch
 
 import (

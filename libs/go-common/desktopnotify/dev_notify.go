@@ -1,3 +1,5 @@
+// Development-build desktop startup notifications.
+
 package desktopnotify
 
 import (

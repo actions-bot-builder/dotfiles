@@ -8,6 +8,8 @@
 #include <functional>
 #include <memory>
 
+// Decode result type and ffmpeg-backed audio decoding API.
+
 struct DecodeResult {
   bool ok = false;
   QString error;

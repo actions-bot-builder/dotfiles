@@ -6,6 +6,8 @@
 #include <QList>
 #include <QString>
 
+// Dialog listing media availability or metadata issues.
+
 class QLabel;
 class QScrollArea;
 class QVBoxLayout;

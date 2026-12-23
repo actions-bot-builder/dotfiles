@@ -1,3 +1,5 @@
+// Public OmniTray tray plugin, menu, widget and notification API.
+
 package pluginapi
 
 import (

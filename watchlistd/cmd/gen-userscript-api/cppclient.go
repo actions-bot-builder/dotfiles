@@ -1,3 +1,5 @@
+// Renders the generated C++ API client header.
+
 package main
 
 import (

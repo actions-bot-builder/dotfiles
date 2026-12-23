@@ -12,6 +12,8 @@
 #include <optional>
 #include <vector>
 
+// Pie menu overlay window and submenu state.
+
 namespace CommonUi {
 }
 

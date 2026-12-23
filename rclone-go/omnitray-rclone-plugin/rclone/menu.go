@@ -1,3 +1,5 @@
+// Builds the rclone plugin tray menu and remote submenus.
+
 package rclone
 
 import (

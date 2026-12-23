@@ -9,6 +9,8 @@
 #include <QSet>
 #include <optional>
 
+// Clipboard history list model with search filters.
+
 class ClipListModel : public CommonUi::EntityListModel<ClipEntry> {
     Q_OBJECT
 public:

@@ -1,3 +1,5 @@
+// Persists and compares remote disk state snapshots.
+
 package watcher
 
 import (

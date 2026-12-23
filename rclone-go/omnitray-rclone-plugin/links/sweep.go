@@ -1,3 +1,5 @@
+// Sweeps public-link records whose remote shares disappeared.
+
 package links
 
 import (

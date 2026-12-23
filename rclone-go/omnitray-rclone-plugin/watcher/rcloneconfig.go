@@ -1,3 +1,5 @@
+// Backs up and repairs rclone configuration files.
+
 package watcher
 
 import (

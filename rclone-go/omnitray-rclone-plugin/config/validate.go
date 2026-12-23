@@ -1,3 +1,5 @@
+// Validates rclone plugin configuration and history filters.
+
 package config
 
 import (

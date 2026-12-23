@@ -8,6 +8,8 @@
 
 #include "rootsconfig.h"
 
+// Trash listing and restore helpers for tracked rclone roots.
+
 struct RcloneTrashItem {
   QString name;
   QString path;

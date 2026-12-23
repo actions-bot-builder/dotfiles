@@ -3,6 +3,8 @@
 #include <QThread>
 #include <QVector>
 
+// MIDI port discovery and listener.
+
 struct MidiPortInfo {
     QString name;
     int client = -1;

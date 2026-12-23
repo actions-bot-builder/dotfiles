@@ -9,6 +9,8 @@
 #include <QTimer>
 #include <QUrl>
 
+// Server-sent event stream of watchlist revisions.
+
 class WatchlistRevisionStream : public QObject {
   Q_OBJECT
 public:

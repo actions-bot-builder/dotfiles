@@ -15,6 +15,8 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+// Artist hint and playlist popovers for the track table.
+
 class ArtistHintPopover : public CommonUi::HoverPopover {
 public:
   explicit ArtistHintPopover(QWidget *parent = nullptr) : CommonUi::HoverPopover(parent) {

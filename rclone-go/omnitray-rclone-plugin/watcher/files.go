@@ -1,3 +1,5 @@
+// File existence, exclusion and sorting helpers for watched trees.
+
 package watcher
 
 import (

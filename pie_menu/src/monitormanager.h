@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <optional>
 
+// Monitor discovery and geometry manager.
+
 enum class MonitorType {
     InternalBacklight,
     Ddc

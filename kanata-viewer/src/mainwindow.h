@@ -11,6 +11,8 @@
 #include <QStatusBar>
 #include <QWidget>
 
+// Kanata Viewer main window.
+
 class MainWindow : public QWidget {
     Q_OBJECT
 public:

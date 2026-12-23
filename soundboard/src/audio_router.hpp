@@ -8,6 +8,8 @@
 #include <atomic>
 #include <functional>
 
+// Routes MIDI sound mappings to audio output devices.
+
 class AudioRouter final : public QThread {
     Q_OBJECT
 

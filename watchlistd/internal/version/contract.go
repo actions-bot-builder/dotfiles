@@ -1,3 +1,5 @@
+// Published release manifest contract and version ordering.
+
 package version
 
 import (

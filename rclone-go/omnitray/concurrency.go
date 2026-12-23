@@ -1,3 +1,5 @@
+// Debounce helper for coalescing rapid events.
+
 package omnitray
 
 import (

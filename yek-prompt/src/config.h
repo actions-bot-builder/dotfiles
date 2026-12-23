@@ -8,6 +8,8 @@
 #include <QStringList>
 #include <tuple>
 
+// Persisted Yek Prompt presets and application config.
+
 struct Preset {
     QString name;
     QStringList paths;

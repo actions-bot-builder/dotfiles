@@ -7,6 +7,8 @@
 
 #include <optional>
 
+// Persisted torrent playback history entries.
+
 struct TorrentHistoryFile {
   int id = 0;
   QString path;

@@ -4,6 +4,8 @@
 #include <QList>
 #include <QString>
 
+// M3U playlist import/export and change tracking.
+
 class M3uSync {
 public:
   struct Metadata {

@@ -17,6 +17,8 @@
 #include <optional>
 #include <vector>
 
+// Clip playback engine and gain reporting.
+
 class ClipPlaybackEngine : public QObject {
   Q_OBJECT
 

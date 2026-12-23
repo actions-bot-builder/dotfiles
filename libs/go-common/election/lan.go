@@ -1,3 +1,5 @@
+// LAN discovery and broadcast-based master election.
+
 package election
 
 import (

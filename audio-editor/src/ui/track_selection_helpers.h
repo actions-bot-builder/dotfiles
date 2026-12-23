@@ -4,6 +4,8 @@
 #include <QString>
 #include <QtGlobal>
 
+// Track list and time-formatting helpers for the editor UI.
+
 class QListWidget;
 class TimelineDocument;
 

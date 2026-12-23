@@ -1,3 +1,5 @@
+// Validates design tokens and component contracts.
+
 package main
 
 import (

@@ -4,6 +4,8 @@
 
 #include <common-qt/standard_list_item_delegate.h>
 
+// Delegate for the aggregate cross-repository change list.
+
 class AggregateGitItemDelegate : public CommonUi::StandardListItemDelegate {
   Q_OBJECT
 public:

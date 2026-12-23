@@ -1,3 +1,5 @@
+// Fetches and displays recent watchlist items in the media server.
+
 package mediaserver
 
 import (

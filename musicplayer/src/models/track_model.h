@@ -5,6 +5,8 @@
 #include <QList>
 #include <QStringList>
 
+// Track table model and its columns and roles.
+
 class QMimeData;
 
 class TrackModel : public QAbstractTableModel {

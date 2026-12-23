@@ -1,3 +1,5 @@
+// Restores an archived file version to its tracked path.
+
 package history
 
 import (

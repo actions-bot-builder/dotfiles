@@ -1,3 +1,5 @@
+// Operation model parsed from the OpenAPI document for code generation.
+
 package main
 
 import (

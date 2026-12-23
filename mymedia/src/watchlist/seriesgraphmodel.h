@@ -7,6 +7,8 @@
 #include <QString>
 #include <optional>
 
+// SeriesGraph show, season and episode models.
+
 namespace CommonUi {
 class HeatmapGridWidget;
 }

@@ -5,6 +5,8 @@
 
 #include <functional>
 
+// Catalog of shared UI components shown by the style debugger.
+
 class QWidget;
 
 namespace StyleDebugger {

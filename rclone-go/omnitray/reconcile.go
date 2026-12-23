@@ -1,3 +1,5 @@
+// Reconciles plugin menu changes against the live tray menu.
+
 package omnitray
 
 import (

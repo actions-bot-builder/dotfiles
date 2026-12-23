@@ -1,3 +1,5 @@
+// History store layout, exclusions and retention settings.
+
 package history
 
 import (

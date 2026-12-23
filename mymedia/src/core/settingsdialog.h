@@ -8,6 +8,8 @@
 #include <common-qt/app_ui_scale.h>
 #include <QLineEdit>
 
+// MyMedia settings dialog.
+
 class QPushButton;
 class QSpinBox;
 class FolderManager;

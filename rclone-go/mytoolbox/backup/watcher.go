@@ -1,3 +1,5 @@
+// Watches configured backup sources and debounces syncs.
+
 package backup
 
 import (

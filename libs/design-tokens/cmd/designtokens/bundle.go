@@ -1,3 +1,5 @@
+// Builds the combined design-token bundle outputs.
+
 package main
 
 import (

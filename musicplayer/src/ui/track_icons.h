@@ -4,6 +4,8 @@
 #include <QPixmap>
 #include <QtGlobal>
 
+// Icon rendering helpers for track table rows.
+
 namespace TrackIcons {
 
 /// The playlist icon's square side in logical pixels. The "In Playlist" column

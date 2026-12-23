@@ -4,6 +4,8 @@
 #include <QList>
 #include <QString>
 
+// S-expression parser for Kanata configuration files.
+
 struct SExpr {
     bool isList = false;
     QString stringVal;

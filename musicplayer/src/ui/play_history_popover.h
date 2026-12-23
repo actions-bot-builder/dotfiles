@@ -4,6 +4,8 @@
 #include <common-qt/popover_card.h>
 #include <QList>
 
+// Popover listing recently played tracks.
+
 class QListWidget;
 
 class PlayHistoryPopover : public CommonUi::PopoverCard {

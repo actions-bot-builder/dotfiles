@@ -1,3 +1,5 @@
+// Coordinates dotfiles git sync, conflict handling and status.
+
 package dotfiles
 
 import (

@@ -1,3 +1,5 @@
+// Normalizes Telegram channel filter configuration.
+
 package config
 
 import (

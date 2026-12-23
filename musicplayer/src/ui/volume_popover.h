@@ -2,6 +2,8 @@
 
 #include <common-qt/effect_slider_popover.h>
 
+// Volume slider popover.
+
 class VolumePopover : public CommonUi::EffectSliderPopover {
   Q_OBJECT
 

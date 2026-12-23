@@ -9,6 +9,8 @@
 
 #include <functional>
 
+// Midi Soundboard main window and mapping snapshot.
+
 class AudioRouter;
 class KeyboardMapWidget;
 class MidiListener;

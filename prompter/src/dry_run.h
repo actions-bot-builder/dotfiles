@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QVector>
 
+// Dry-run findings and result reporting.
+
 namespace Prompter {
 
 struct Finding {

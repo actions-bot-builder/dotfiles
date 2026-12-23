@@ -5,6 +5,8 @@
 #include <QSet>
 #include <QWidget>
 
+// Widget showing the active keyboard mapping.
+
 class QPainter;
 
 class KeyboardMapWidget final : public QWidget {

@@ -1,3 +1,5 @@
+// Checks rclone provider status and reports degradation.
+
 package watcher
 
 import (

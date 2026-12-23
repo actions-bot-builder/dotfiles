@@ -1,3 +1,5 @@
+// Parses Telegram channel preview pages into posts.
+
 package telegramfilter
 
 import (

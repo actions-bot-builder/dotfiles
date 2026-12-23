@@ -1,3 +1,5 @@
+// Runs background sweeps for stale public-link records.
+
 package watcher
 
 import (

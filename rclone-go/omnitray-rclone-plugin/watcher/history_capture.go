@@ -1,3 +1,5 @@
+// Captures remote file metadata before sync overwrites.
+
 package watcher
 
 import (

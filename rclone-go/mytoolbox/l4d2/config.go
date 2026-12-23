@@ -1,3 +1,5 @@
+// Configuration for the L4D2 server scraper plugin.
+
 package l4d2
 
 import toolboxconfig "github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/config"

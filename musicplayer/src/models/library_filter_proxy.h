@@ -9,6 +9,8 @@
 #include <QSortFilterProxyModel>
 #include <QStringList>
 
+// Filter proxy for music library searches.
+
 class LibraryFilterProxy : public QSortFilterProxyModel {
   Q_OBJECT
 

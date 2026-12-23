@@ -17,6 +17,8 @@
 #include <functional>
 #include <optional>
 
+// Dialog for adding movies, shows, books and games to the watchlist.
+
 class CatalogueController;
 
 class QKeyEvent;

@@ -2,6 +2,8 @@
 
 #include <QWidget>
 
+// Tab showcasing editor and syntax-highlighting components.
+
 namespace CommonUi {
 class CodeTextEdit;
 class SyntaxHighlighter;

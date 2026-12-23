@@ -1,3 +1,5 @@
+// Process liveness checks for watcher commands.
+
 package watcher
 
 import (

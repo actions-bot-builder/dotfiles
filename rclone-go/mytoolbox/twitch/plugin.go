@@ -1,3 +1,5 @@
+// OmniTray plugin for Twitch stream monitoring.
+
 package twitch
 
 import (

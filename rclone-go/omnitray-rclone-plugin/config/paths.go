@@ -1,3 +1,5 @@
+// Default configuration, cache, log and shared-memory paths.
+
 package config
 
 import (

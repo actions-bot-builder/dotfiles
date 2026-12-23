@@ -1,3 +1,5 @@
+// Resolves config and state paths for watched remotes.
+
 package watcher
 
 import "github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/config"

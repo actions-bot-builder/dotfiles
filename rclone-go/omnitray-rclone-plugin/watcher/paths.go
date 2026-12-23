@@ -1,3 +1,5 @@
+// Watcher exclude-prefix normalization and path filtering.
+
 package watcher
 
 import (

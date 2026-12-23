@@ -4,6 +4,8 @@
 #include "models.h"
 #include <QFrame>
 
+// Widget rendering one keyboard keycap.
+
 class KeyCapWidget : public QFrame {
     Q_OBJECT
 public:

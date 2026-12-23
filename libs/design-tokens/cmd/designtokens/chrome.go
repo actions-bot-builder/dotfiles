@@ -1,3 +1,5 @@
+// Renders Chrome extension theme manifest and token assets.
+
 package main
 
 import (

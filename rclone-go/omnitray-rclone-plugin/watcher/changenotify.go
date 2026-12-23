@@ -1,3 +1,5 @@
+// Spawns and manages rclone change-notify workers.
+
 package watcher
 
 import (

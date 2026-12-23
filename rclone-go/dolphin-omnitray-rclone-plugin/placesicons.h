@@ -8,6 +8,8 @@
 #include <QString>
 #include <QTimer>
 
+// Dolphin places entries and icons for tracked rclone roots.
+
 class QJsonArray;
 
 class PlacesIcons : public QObject {

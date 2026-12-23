@@ -11,6 +11,8 @@
 #include <QStringList>
 #include <QVector>
 
+// Internal path, theme and formatting helpers for the Prompter window.
+
 namespace Prompter {
 
 QString schemaFilePath(const QString &applicationDirectory = QString());

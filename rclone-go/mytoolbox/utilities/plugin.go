@@ -1,3 +1,5 @@
+// OmniTray plugin exposing system utilities and quick actions.
+
 package utilities
 
 import (

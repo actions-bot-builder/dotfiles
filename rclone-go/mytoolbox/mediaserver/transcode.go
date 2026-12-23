@@ -1,3 +1,5 @@
+// ffprobe inspection and audio/subtitle transcoding helpers.
+
 package mediaserver
 
 import (

@@ -5,6 +5,8 @@
 #include <common-qt/app_ui_scale.h>
 #include <common-qt/settings_dialog_base.h>
 
+// Application settings dialog.
+
 class QComboBox;
 class QDoubleSpinBox;
 

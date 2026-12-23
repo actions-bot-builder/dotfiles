@@ -1,3 +1,5 @@
+// Default watcher command, notification and cache implementations.
+
 package watcher
 
 import (

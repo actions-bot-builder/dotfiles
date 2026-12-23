@@ -1,3 +1,5 @@
+// Trace logging helper for OmniTray plugins.
+
 package omnitray
 
 import (

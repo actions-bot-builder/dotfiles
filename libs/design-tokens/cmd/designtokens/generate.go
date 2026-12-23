@@ -1,3 +1,5 @@
+// Writes generated design-token outputs for each configured target.
+
 package main
 
 import (

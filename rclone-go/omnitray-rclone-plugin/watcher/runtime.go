@@ -1,3 +1,5 @@
+// Runtime state, controls and cached about data for the watcher.
+
 package watcher
 
 import (

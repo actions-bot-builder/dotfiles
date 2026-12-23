@@ -1,3 +1,5 @@
+// Application configuration types and defaults for mytoolbox.
+
 package config
 
 import (

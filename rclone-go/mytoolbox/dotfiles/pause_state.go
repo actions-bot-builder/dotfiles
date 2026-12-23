@@ -1,3 +1,5 @@
+// Persists the dotfiles watcher's paused state.
+
 package dotfiles
 
 import (

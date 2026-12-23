@@ -8,6 +8,8 @@
 
 #include <optional>
 
+// Bookmark bridge action, status and result types.
+
 namespace BookmarkBridge {
 
 enum class Action { Create, Delete };

@@ -1,3 +1,5 @@
+// Polls Telegram channel previews and forwards matches.
+
 package telegramfilter
 
 import (

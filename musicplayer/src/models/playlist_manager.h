@@ -7,6 +7,8 @@
 #include <QSet>
 #include <QString>
 
+// Playlist, library index and sync state management.
+
 class QUndoStack;
 
 struct PlaylistData {

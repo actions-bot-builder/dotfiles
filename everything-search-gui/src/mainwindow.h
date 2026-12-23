@@ -10,6 +10,8 @@
 #include <QTableView>
 #include <Qt>
 
+// Everything Search main window.
+
 class QCheckBox;
 class QComboBox;
 class QFrame;

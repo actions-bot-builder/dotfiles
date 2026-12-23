@@ -1,3 +1,5 @@
+// Settings service and session state for the Wails app.
+
 package services
 
 import (

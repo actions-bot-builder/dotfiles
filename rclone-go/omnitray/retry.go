@@ -1,3 +1,5 @@
+// Exponential backoff and context-aware sleep helpers.
+
 package omnitray
 
 import (

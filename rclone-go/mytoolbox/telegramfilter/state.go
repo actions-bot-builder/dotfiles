@@ -1,3 +1,5 @@
+// Persists the Telegram filter monitor state.
+
 package telegramfilter
 
 import (

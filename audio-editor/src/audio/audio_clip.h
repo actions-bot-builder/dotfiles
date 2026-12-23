@@ -14,6 +14,8 @@
 #include <memory>
 #include <vector>
 
+// Audio clip ranges, fades, gain edits and repair spans.
+
 enum class FadeCurve {
   Linear = 0,
   EqualPower = 1,

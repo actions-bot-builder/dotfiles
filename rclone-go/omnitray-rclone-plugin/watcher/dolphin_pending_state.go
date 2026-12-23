@@ -1,3 +1,5 @@
+// Tracks Dolphin pending sync state per root.
+
 package watcher
 
 import (

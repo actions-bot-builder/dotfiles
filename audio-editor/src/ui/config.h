@@ -5,6 +5,8 @@
 #include <QString>
 #include <tuple>
 
+// Persisted audio-editor configuration values.
+
 class EditorConfig : public CommonUi::AppConfigBase<EditorConfig> {
 public:
   static constexpr int kDataRevision = 2;

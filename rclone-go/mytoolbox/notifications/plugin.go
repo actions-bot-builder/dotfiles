@@ -1,3 +1,5 @@
+// OmniTray plugin for startup notifications.
+
 package notifications
 
 import (

@@ -1,3 +1,5 @@
+// Builds theme role definitions from resolved tokens.
+
 package main
 
 import (

@@ -1,3 +1,5 @@
+// Twitch OAuth token exchange and refresh helpers.
+
 package twitch
 
 import (

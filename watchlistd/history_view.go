@@ -1,3 +1,5 @@
+// View-history entries and snapshot trimming helpers.
+
 package watchlist
 
 import (

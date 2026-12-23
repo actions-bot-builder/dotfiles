@@ -1,3 +1,5 @@
+// Backup job state, checksum comparison and sync execution.
+
 package backup
 
 import (

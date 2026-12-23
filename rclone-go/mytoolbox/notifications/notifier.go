@@ -1,3 +1,5 @@
+// Fetches startup notifications from a GitHub Gist and deduplicates them.
+
 package notifications
 
 import (

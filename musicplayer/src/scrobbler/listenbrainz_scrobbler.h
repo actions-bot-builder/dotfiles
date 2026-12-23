@@ -9,6 +9,8 @@
 
 #include <functional>
 
+// ListenBrainz scrobble submission client.
+
 class ListenBrainzScrobbler : public QObject {
   Q_OBJECT
 

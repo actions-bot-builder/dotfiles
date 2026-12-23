@@ -11,6 +11,8 @@
 #include <functional>
 #include <utility>
 
+// Internal request and mutation structures for WatchlistClient.
+
 namespace WatchlistClientInternal {
 
 using MutationDone = std::function<void(const ApiCallResult &)>;

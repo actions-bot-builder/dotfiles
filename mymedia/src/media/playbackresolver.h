@@ -10,6 +10,8 @@
 
 #include <optional>
 
+// Resolves playback targets, positions and probed media.
+
 class QObject;
 class QProcess;
 

@@ -1,3 +1,5 @@
+// Exports watcher state for Dolphin places and badges.
+
 package watcher
 
 import (

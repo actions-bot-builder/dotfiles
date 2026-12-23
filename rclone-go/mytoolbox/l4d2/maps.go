@@ -1,3 +1,5 @@
+// L4D2 map name normalization and display helpers.
+
 package l4d2
 
 import "strings"

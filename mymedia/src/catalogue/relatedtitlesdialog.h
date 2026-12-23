@@ -16,6 +16,8 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
+// Dialog listing related titles and their watchlist status.
+
 namespace CommonUi {
 class MediaHeaderPanel;
 }

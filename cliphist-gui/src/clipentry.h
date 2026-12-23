@@ -8,6 +8,8 @@
 #include <QString>
 #include <optional>
 
+// Clipboard history entry data model.
+
 struct ClipEntry {
   QByteArray rawLine;
   QString entryId;

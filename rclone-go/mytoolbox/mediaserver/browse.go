@@ -1,3 +1,5 @@
+// Directory browsing responses for the LAN media server.
+
 package mediaserver
 
 import (

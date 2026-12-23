@@ -1,3 +1,5 @@
+// Renders CSS, TypeScript and JS token outputs for web targets.
+
 package main
 
 import (

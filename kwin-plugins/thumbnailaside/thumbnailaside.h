@@ -22,6 +22,8 @@
 #include <QVariantMap>
 #include <QVector>
 
+// KWin Thumbnail Aside effect and pinned window model.
+
 class QAbstractItemModel;
 
 namespace KWin

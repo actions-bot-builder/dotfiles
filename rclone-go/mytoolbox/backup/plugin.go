@@ -1,3 +1,5 @@
+// OmniTray plugin implementation for the Backup tool.
+
 package backup
 
 import (

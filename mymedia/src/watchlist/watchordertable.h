@@ -7,6 +7,8 @@
 
 #include <functional>
 
+// Shared column definitions and cell helpers for watch-order tables.
+
 class QTableWidgetItem;
 
 namespace CommonUi {

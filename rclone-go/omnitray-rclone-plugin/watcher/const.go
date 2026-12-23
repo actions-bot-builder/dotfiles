@@ -1,3 +1,5 @@
+// Watcher constants, hostname and ignored directory rules.
+
 package watcher
 
 import (

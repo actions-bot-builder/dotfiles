@@ -1,3 +1,5 @@
+// OmniTray plugin exposing the LAN media server.
+
 package mediaserver
 
 import (

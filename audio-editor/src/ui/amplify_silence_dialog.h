@@ -7,6 +7,8 @@
 #include <atomic>
 #include <memory>
 
+// Dialog for amplifying quiet regions of a clip.
+
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;

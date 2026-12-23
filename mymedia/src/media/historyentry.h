@@ -5,6 +5,8 @@
 
 #include <QtGlobal>
 
+// Watch-history entry data model.
+
 struct HistoryEntry {
   QString rawPath;
   QString fileName;

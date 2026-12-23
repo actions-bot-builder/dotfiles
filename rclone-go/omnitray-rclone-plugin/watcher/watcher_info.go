@@ -1,3 +1,5 @@
+// Parses rclone lsjson listings and file info.
+
 package watcher
 
 import (

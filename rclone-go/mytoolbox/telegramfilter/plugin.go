@@ -1,3 +1,5 @@
+// OmniTray plugin for the Telegram filter monitor.
+
 package telegramfilter
 
 import (

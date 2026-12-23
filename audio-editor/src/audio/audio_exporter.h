@@ -8,6 +8,8 @@
 
 #include <functional>
 
+// Mixdown export options, clipping policy and result types.
+
 enum class ExportClippingPolicy {
   WarnAndAbort = 0,
   ReduceGain = 1,

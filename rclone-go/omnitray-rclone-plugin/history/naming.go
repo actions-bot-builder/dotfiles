@@ -1,3 +1,5 @@
+// Archive file naming, parsing and path validation.
+
 package history
 
 import (

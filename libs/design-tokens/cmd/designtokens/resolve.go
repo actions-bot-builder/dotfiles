@@ -1,3 +1,5 @@
+// Resolves token references, aliases and color values.
+
 package main
 
 import (

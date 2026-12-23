@@ -8,6 +8,8 @@
 #include <functional>
 #include <utility>
 
+// Shared request runner and callback wrapper for watchlist API calls.
+
 namespace WatchlistApiCall {
 
 /// Runs a generated request and delivers its result while `context` lives.

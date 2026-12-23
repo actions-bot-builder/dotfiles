@@ -1,3 +1,5 @@
+// Shared watcher command, status and history types.
+
 package watcher
 
 import (

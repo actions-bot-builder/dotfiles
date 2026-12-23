@@ -5,6 +5,8 @@
 #include <QVector>
 #include <QWidget>
 
+// Zettelkasten notes main window and note/sync types.
+
 class QTextDocument;
 class QUndoStack;
 

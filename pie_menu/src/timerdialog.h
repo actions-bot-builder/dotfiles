@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QTimer>
 
+// Dialog for setting pie menu timers.
+
 class QLabel;
 class QSpinBox;
 class QPushButton;

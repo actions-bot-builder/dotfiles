@@ -1,5 +1,7 @@
 //go:build linux
 
+// Linux file identity checks for journal scan cache validity.
+
 package watchlist
 
 import (

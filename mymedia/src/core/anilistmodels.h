@@ -7,6 +7,8 @@
 #include <QList>
 #include <optional>
 
+// AniList media, recommendation, airing and relation models.
+
 struct AniListMediaSearchResult {
   /// Watchlist id (\"al:manga:123\" / \"al:novel:123\"), assigned by the daemon.
   QString id;

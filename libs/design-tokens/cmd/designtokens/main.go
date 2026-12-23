@@ -1,3 +1,5 @@
+// Command-line entry point and flags for the design-token generator.
+
 package main
 
 import (

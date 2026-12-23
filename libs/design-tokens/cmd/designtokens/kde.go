@@ -1,3 +1,5 @@
+// Renders KDE colour schemes and Plasma theme metadata.
+
 package main
 
 import (

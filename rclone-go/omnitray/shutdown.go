@@ -1,3 +1,5 @@
+// Coordinates plugin shutdown draining with a deadline.
+
 package omnitray
 
 import (

@@ -1,3 +1,5 @@
+// SNI tray setup and icon controller implementation.
+
 package omnitray
 
 import (

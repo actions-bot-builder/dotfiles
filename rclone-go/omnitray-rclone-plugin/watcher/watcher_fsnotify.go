@@ -1,3 +1,5 @@
+// Recursive filesystem watch registration for sync roots.
+
 package watcher
 
 import (

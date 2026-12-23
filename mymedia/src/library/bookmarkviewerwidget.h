@@ -13,6 +13,8 @@
 #include <QTimer>
 #include <QWidget>
 
+// Widget displaying and editing document bookmarks.
+
 using BookmarkEntry = CommonUi::BookmarkItem;
 
 class BookmarkService;

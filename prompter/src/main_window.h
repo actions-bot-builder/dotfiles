@@ -10,6 +10,8 @@
 #include <QMainWindow>
 #include <QPair>
 
+// Prompter main window and repository tabs.
+
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;

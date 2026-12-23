@@ -5,6 +5,8 @@
 #include <QList>
 #include <QString>
 
+// Play history entries and persistence helpers.
+
 struct PlayHistoryEntry {
   TrackItem track;
   QString playlistName;

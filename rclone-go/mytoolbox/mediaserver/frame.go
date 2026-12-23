@@ -1,3 +1,5 @@
+// Extracted media-frame cache and HTTP frame handler.
+
 package mediaserver
 
 import (

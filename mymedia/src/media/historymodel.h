@@ -4,6 +4,8 @@
 #include <common-qt/multi_token_filter_proxy_model.h>
 #include <QStringList>
 
+// Watch-history table model and roles.
+
 class HistoryModel : public CommonUi::MultiTokenFilterProxyModel {
   Q_OBJECT
 public:

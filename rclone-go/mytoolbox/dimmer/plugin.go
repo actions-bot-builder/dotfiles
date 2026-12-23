@@ -1,3 +1,5 @@
+// OmniTray plugin controlling the wl-dimmer screen dimmer.
+
 package dimmer
 
 import (

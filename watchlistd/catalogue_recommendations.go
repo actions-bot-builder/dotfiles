@@ -1,3 +1,5 @@
+// Recommendation lookup helpers matching watchlist and watch-order entries.
+
 package watchlist
 
 import (

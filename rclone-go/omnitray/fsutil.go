@@ -1,3 +1,5 @@
+// Atomic file, JSON and durable write helpers.
+
 package omnitray
 
 import (

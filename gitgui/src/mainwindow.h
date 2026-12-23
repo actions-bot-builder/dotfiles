@@ -10,6 +10,8 @@
 #include <common-qt/lru_cache.h>
 #include <common-qt/standard_list_item_delegate.h>
 
+// Per-repository Git GUI window and its views.
+
 class GitStatusWatcher;
 class FileEditorPane;
 class DiffView;

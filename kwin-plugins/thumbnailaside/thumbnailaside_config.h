@@ -13,6 +13,8 @@
 
 #include "ui_thumbnailaside_config.h"
 
+// Configuration form for the Thumbnail Aside KWin effect.
+
 class KActionCollection;
 
 namespace KWin

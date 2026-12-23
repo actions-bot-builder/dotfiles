@@ -1,3 +1,5 @@
+// Runs the startup-only version check and update notification flow.
+
 package versioncheck
 
 import (
