@@ -96,7 +96,9 @@ install-symlinks:
 
 install-plasmoids:
 	@$(PYTHON) scripts/setup_symlinks.py --plasmoids $(SETUP_SYMLINKS_ARGS)
-	@systemctl --user restart plasma-plasmashell.service
+	@if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet plasma-plasmashell.service 2>/dev/null; then \
+		systemctl --user restart plasma-plasmashell.service; \
+	fi
 
 # Opt-in development builds. Every indicator is compiled only when DEV=1 and
 # the default is OFF so CI, commonui-sdk, release binaries, and snapshot

@@ -47,17 +47,20 @@ UI.Panel {
         anchors.fill: parent
         anchors.margins: UI.Theme.padding
 
-        RowLayout {
+        Item {
             id: headerBar
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            spacing: UI.Theme.spacing
+            height: Math.max(weatherIcon.height, locationComboBox.implicitHeight, currentLocationText.implicitHeight)
 
             Image {
+                id: weatherIcon
                 source: UI.Theme.iconUrl("weather.svg")
-                Layout.preferredWidth: 18
-                Layout.preferredHeight: 18
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18
+                height: 18
                 sourceSize.width: 36
                 sourceSize.height: 36
                 fillMode: Image.PreserveAspectFit
@@ -66,6 +69,10 @@ UI.Panel {
             UI.ComboBox {
                 id: locationComboBox
                 visible: main.placesCount > 0
+                anchors.left: parent.left
+                anchors.leftMargin: Math.max(weatherIcon.width + UI.Theme.spacing,
+                                             meteogram2.x + meteogram2.labelWidth)
+                anchors.verticalCenter: parent.verticalCenter
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.fontSize
                 font.weight: Font.DemiBold
@@ -74,9 +81,8 @@ UI.Panel {
                 topPadding: 0
                 bottomPadding: 0
                 implicitHeight: Math.ceil(locationComboMetrics.height) + UI.Theme.space6
-                Layout.preferredWidth: Math.min(Math.max(120, contentFrame.width - 140),
-                                                Math.ceil(locationComboMetrics.advanceWidth) + leftPadding + rightPadding + UI.Theme.space2)
-                Layout.maximumWidth: Math.max(120, contentFrame.width - 140)
+                width: Math.min(Math.max(120, contentFrame.width - anchors.leftMargin - UI.Theme.space16),
+                                Math.round((Math.ceil(locationComboMetrics.advanceWidth) + leftPadding + rightPadding + UI.Theme.space2) * 1.4))
                 model: main.placeNames
                 currentIndex: main.currentPlaceIndex
                 popup.width: Math.max(width, Math.ceil(locationPopupMetrics.advanceWidth) + leftPadding + UI.Theme.space16)
@@ -111,7 +117,10 @@ UI.Panel {
             Text {
                 id: currentLocationText
                 visible: main.placesCount === 0
-                Layout.fillWidth: true
+                anchors.left: weatherIcon.right
+                anchors.leftMargin: UI.Theme.spacing
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 verticalAlignment: Text.AlignVCenter
                 color: UI.Theme.text
                 font.family: UI.Theme.fontFamily
@@ -130,28 +139,24 @@ UI.Panel {
 
             Text {
                 id: titleSuffixText
-                visible: main.placesCount > 0 && text.length > 0
-                Layout.fillWidth: true
+                visible: main.placesCount > 0 && UI.Theme.isDevelopment
+                anchors.left: locationComboBox.right
+                anchors.leftMargin: UI.Theme.spacing
+                anchors.right: parent.right
+                anchors.verticalCenter: locationComboBox.verticalCenter
                 verticalAlignment: Text.AlignVCenter
                 color: UI.Theme.muted
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.smallFontSize
                 elide: Text.ElideRight
-                text: {
-                    var full = main.formatFullRepresentationTitle()
-                    if (!main.fullRepresentationAlias)
-                        return full
-                    return full.indexOf(main.fullRepresentationAlias) === 0
-                        ? full.slice(main.fullRepresentationAlias.length).trim()
-                        : ""
-                }
+                text: UI.Theme.developmentSuffix.trim()
             }
         }
 
         Meteogram {
             id: meteogram2
             anchors.top: headerBar.bottom
-            anchors.topMargin: UI.Theme.space8
+            anchors.topMargin: UI.Theme.space12
             anchors.left: parent.left
             anchors.leftMargin: -4
             anchors.right: parent.right
