@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lint the QML that consumes the shared CommonUi module: the module itself and
-# the in-tree plasmoids that import it. Vendored plasmoids (eventcalendar) keep
-# their own upstream lint state and are intentionally out of scope.
+# the in-tree plasmoids that import it, including the maintained Event Calendar
+# fork. The click-cursor check still exempts eventcalendar's upstream markup.
 set -euo pipefail
 
 apps_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

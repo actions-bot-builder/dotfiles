@@ -55,9 +55,10 @@ else
 endif
 
 # The superbuild is also where common-qt's own test suites live, so
-# `make test-common-qt` reuses this tree instead of configuring a second one.
+# `make -C libs/common-qt test` reuses this tree instead of configuring a
+# second one.
 #
-# This variable is only for extra flags a caller adds (test-cpp-asan, the
+# This variable is only for extra flags a caller adds (sanitizer runs, the
 # fuzzers). The two switches every target toggles come from the caller instead:
 # install passes SUPERBUILD_NO_TESTS_FLAG, test passes SUPERBUILD_TESTS_FLAG, and
 # a bare `superbuild_configure` gets the test pair from
@@ -109,7 +110,7 @@ SUPERBUILD_TESTS_FLAG := -DBUILD_TESTING=ON -DCOMMON_QT_BUILD_TESTS=ON
 
 # Extra arguments forwarded to every ctest invocation:
 #   make -C cliphist-gui test ARGS="-R pin" (from the apps directory)
-#   make test-cpp-asan ARGS="--repeat until-fail:20"
+#   make -C mymedia test ARGS="--repeat until-fail:20"
 # TEST_ARGS is an alias for callers that want to name it explicitly; both are
 # appended, so either spelling works. ctest owns the selection semantics
 # (-R/-L/-E, --rerun-failed, --repeat, --stop-on-failure, -j).
@@ -179,29 +180,31 @@ endef
 # Targets that only exist in a tree configured with the Python bindings. One
 # tree serves every app, so `make -C <app> install` in another shell reconfigures
 # it with the bindings off (an app install passes only SUPERBUILD_NO_TESTS_FLAG).
-# The SUPERBUILD_PRECONFIGURED steps of install-native would then ask ninja for
-# targets CMake never generated, so they check the cache instead of trusting the
-# configure that ran earlier.
+# A caller that passes SUPERBUILD_PRECONFIGURED=1 would then ask ninja for
+# targets CMake never generated, so those steps check the cache instead of
+# trusting the configure that ran earlier.
 superbuild_python_bindings_configured = $(shell grep -qx 'COMMON_QT_BUILD_PYTHON_BINDINGS:BOOL=ON' \
 	$(SUPERBUILD_DIR)/CMakeCache.txt 2>/dev/null && echo yes)
 
-# $(call superbuild_configure_python_bindings) -- same flags install-native uses.
+# $(call superbuild_configure_python_bindings) -- same flags the Python-binding
+# install steps use.
 define superbuild_configure_python_bindings
 	$(if $(call superbuild_python_bindings_configured),,\
 		$(call superbuild_configure_run,$(SUPERBUILD_NO_TESTS_FLAG) $(SUPERBUILD_PYTHON_BINDINGS_FLAGS) -DCOMMON_QT_BUILD_STYLE_PLUGIN=ON))
 endef
 
-# Batch entry points (install-native, test-cpp) configure this one tree and then
-# call each app's Makefile. A bare `cmake -B` re-generates the build system on
-# every call (~2.8 s), so eleven apps spent ~30 s re-generating a tree the batch
-# target had just configured. Those callers pass SUPERBUILD_PRECONFIGURED=1 and
-# the per-app configure becomes a no-op. The build step stays in place, so an app
-# whose binary is missing still builds itself instead of failing at install.
+# Batch entry points configure this one tree and then call each app's Makefile.
+# A bare `cmake -B` re-generates the build system on every call (~2.8 s), so
+# calling every app Makefile directly re-generated a tree the batch had just
+# configured. Callers that configure the tree first pass
+# SUPERBUILD_PRECONFIGURED=1 and the per-app configure becomes a no-op. The
+# build step stays in place, so an app whose binary is missing still builds
+# itself instead of failing at install.
 #
-# A caller that sets SUPERBUILD_PRECONFIGURED must therefore have configured with
-# the right test flags: test-cpp configures the superbuild with
-# SUPERBUILD_TESTS_FLAG first, and install-native configures with tests off
-# and Python bindings enabled.
+# A caller that sets SUPERBUILD_PRECONFIGURED must therefore configure with the
+# right test flags for the steps it will run: test builds need
+# SUPERBUILD_TESTS_FLAG, while installs use tests off and Python bindings
+# enabled.
 #
 # Standalone `make -C <app>` keeps the full configure: that is what applies a
 # changed FAST_LD or CMAKE_BUILD_TYPE to the existing cache.
@@ -230,11 +233,11 @@ define superbuild_build
 	bash $(BUILD_SCOPE_SCRIPT) $(CMAKE) --build $(SUPERBUILD_DIR) --parallel $(BUILD_JOBS) --target $(1)
 endef
 
-# install-native builds everything it installs in one `cmake --build` before its
-# per-app loop, then passes SUPERBUILD_PREBUILT=1, and the loop only installs.
-# Without it each app ran a `cmake --build` that Ninja reported as no work eleven
-# times over. A standalone `make -C <app> install` never sets the flag, so it
-# still builds whatever it is about to install.
+# A batch install driver builds everything it installs in one `cmake --build`
+# before its per-app loop, then passes SUPERBUILD_PREBUILT=1, and the loop only
+# installs. Without it each app ran a `cmake --build` that Ninja reported as no
+# work repeatedly. A standalone `make -C <app> install` never sets the flag, so
+# it still builds whatever it is about to install.
 #
 # A missing artifact is not hidden by this: install_binary fails on it, and the
 # batch build that was supposed to produce it fails first.

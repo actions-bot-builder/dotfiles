@@ -50,6 +50,8 @@ reviewer opens the images instead of trusting the diff stat.
 
 ## Generated files — never edit by hand
 
+Run the Make targets in this section from `libs/common-qt/`.
+
 | File | Regenerate | Verify |
 | --- | --- | --- |
 | `API.md` and locally generated `api/<stem>.md` | `make docs` (`scripts/gen_api_docs.py`) | `make check-docs` |
@@ -120,6 +122,6 @@ no real clipboard, notification bus or window manager.
 
 ## Licence
 
-Contributions are MIT, the project's licence (`LICENSE`). Third-party code is
-listed in `THIRD_PARTY_NOTICES.md`; adding a dependency with a different licence
-needs a note there and a mention in the PR.
+Contributions are licensed under GPL-3.0-or-later, the project's licence
+(`LICENSE`). Third-party code is listed in `THIRD_PARTY_NOTICES.md`; adding a
+dependency with a different licence needs a note there and a mention in the PR.

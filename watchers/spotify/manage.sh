@@ -169,7 +169,7 @@ check_backup() {
 		ok "Spicetify backup matches the installed build ($backup)"
 	else
 		bad "Spicetify backup (${backup:-missing}) does not match the installed build (${current:-unknown}), or its archive is missing"
-		note "make install-spotify"
+		note "make -C watchers install-spotify"
 	fi
 }
 
@@ -178,13 +178,13 @@ check_entries() {
 		ok "extension enabled: $extension_name"
 	else
 		bad "extension not enabled: $extension_name"
-		note "make install-spotify"
+		note "make -C watchers install-spotify"
 	fi
 	if list_has "$(read_key custom_apps)" "$custom_app_name"; then
 		ok "custom app enabled: $custom_app_name"
 	else
 		bad "custom app not enabled: $custom_app_name"
-		note "make install-spotify"
+		note "make -C watchers install-spotify"
 	fi
 }
 
@@ -195,13 +195,13 @@ check_links() {
 		ok "linked: $extension_link"
 	else
 		bad "missing or foreign link: $extension_link"
-		note "make link-spotify"
+		note "make -C watchers link-spotify"
 	fi
 	if symlink_points_to "$app_link" "$repo_dir/CustomApps/$custom_app_name"; then
 		ok "linked: $app_link"
 	else
 		bad "missing or foreign link: $app_link"
-		note "make link-spotify"
+		note "make -C watchers link-spotify"
 	fi
 }
 
@@ -273,7 +273,7 @@ doctor() {
 		ok "SpotX marker present in the extracted client"
 	else
 		bad "SpotX marker missing from the extracted client"
-		note "make install-spotify"
+		note "make -C watchers install-spotify"
 	fi
 	# The daemon can be down during package reconciliation.
 	check_api "${1:-}"
@@ -295,7 +295,7 @@ require_apply_prereqs() {
 		check_writable >&2
 		exit 1
 	}
-	[[ -n "$(read_section_key Backup version)" ]] || die "no Spicetify backup yet; run: make install-spotify"
+	[[ -n "$(read_section_key Backup version)" ]] || die "no Spicetify backup yet; run: make -C watchers install-spotify"
 }
 
 has_spotx_marker() {
@@ -347,7 +347,7 @@ reconcile_before_launch() {
 	local root build
 	root="$(spotify_root)"
 	spotify_running "$root/spotify" && return 0
-	build="$(spotify_build_version "$root/spotify")" || die "could not identify the Spotify build at $root; check the package and run 'make install-spotify'"
+	build="$(spotify_build_version "$root/spotify")" || die "could not identify the Spotify build at $root; check the package and run 'make -C watchers install-spotify'"
 	if ! installation_current "$root" "$build"; then
 		SPOTIFY_LAUNCH_RECONCILE=1 make -C "$watchers_dir" install-spotify ||
 			die "Spotify patch setup failed. Resolve the error above, then run 'make -C watchers install-spotify' from this repository checkout."
@@ -390,13 +390,6 @@ archive_unneeded_spotx_backup() {
 	[[ "$has_spa" == 0 ]] || mv -- "$spa_backup" "$archive/xpui.bak" || die "could not preserve $spa_backup"
 	[[ "$has_info" == 0 ]] || mv -- "$info_backup" "$archive/xpui.bak.info" || die "could not preserve $info_backup"
 	printf 'Preserved an incomplete SpotX backup at %s\n' "$archive"
-}
-
-ensure_spotify_permissions() {
-	local root="$1"
-	[[ "$root" == /opt/spotify ]] || die "the passwordless Spotify permission helper is restricted to /opt/spotify; update the sudoers helper for $root"
-	(( EUID != 0 )) || die "run 'make install-spotify' as your regular user, without sudo"
-	sudo -n /usr/local/bin/dotfiles-spotify-permissions || die "dotfiles sudoers setup is missing; run 'make setup-sudoers' once"
 }
 
 run_spotx() (
@@ -461,6 +454,7 @@ spicetify_for_build() (
 )
 
 setup() {
+	(( EUID != 0 )) || die "run 'make -C watchers install-spotify' as your regular user, without sudo"
 	require_cli
 	[[ -f "$config_file" ]] || die "$config_file does not exist; start Spicetify once first"
 	local root apps backup_version current_version spotx_already_applied=0
@@ -474,16 +468,15 @@ setup() {
 			return 0
 		fi
 	elif spotify_running "$root/spotify"; then
-		die "Quit Spotify, then run 'make install-spotify' again"
+		die "Quit Spotify, then run 'make -C watchers install-spotify' again"
 	fi
-	ensure_spotify_permissions "$root"
 	if ! check_writable; then
 		die "Spotify files are not writable; run the chmod commands above and retry"
 	fi
 
 	if [[ -n "$backup_version" ]]; then
 		if [[ ! -f "$apps/xpui.spa" ]]; then
-			[[ "$current_version" == "$backup_version" && -f "$(backup_archive)" ]] || die "Spotify's original archive is missing and its Spicetify backup cannot restore $current_version. Reinstall the current Spotify package and run 'make install-spotify'."
+			[[ "$current_version" == "$backup_version" && -f "$(backup_archive)" ]] || die "Spotify's original archive is missing and its Spicetify backup cannot restore $current_version. Reinstall the current Spotify package and run 'make -C watchers install-spotify'."
 			printf 'Restoring the current Spicetify backup before SpotX\n'
 			spicetify_for_build "$current_version" restore
 		else
@@ -498,7 +491,7 @@ setup() {
 	if (( spotx_already_applied == 0 )) && ! has_spotx_marker "$apps/xpui.spa"; then
 		run_spotx "$root"
 	fi
-	has_spotx_marker "$apps/xpui.spa" || die "SpotX's marker is missing in $apps/xpui.spa. Check the SpotX output, then run 'make install-spotify'."
+	has_spotx_marker "$apps/xpui.spa" || die "SpotX's marker is missing in $apps/xpui.spa. Check the SpotX output, then run 'make -C watchers install-spotify'."
 
 	printf '\nLinking Watchers Spotify files\n'
 	link_files
@@ -522,9 +515,9 @@ apply() {
 	enable_entry custom_apps "$custom_app_name" >/dev/null
 	require_apply_prereqs
 	local build
-	build="$(spotify_build_version "$(spotify_root)/spotify")" || die "could not identify the Spotify build; run 'make install-spotify'"
+	build="$(spotify_build_version "$(spotify_root)/spotify")" || die "could not identify the Spotify build; run 'make -C watchers install-spotify'"
 	[[ "$build" == "$(read_section_key Backup version)" && ! -f "$(apps_dir)/xpui.spa" ]] ||
-		die "Spotify needs to be reconciled first. Run 'make install-spotify'."
+		die "Spotify needs to be reconciled first. Run 'make -C watchers install-spotify'."
 	spicetify_for_build "$build" apply
 	printf '\nVerifying\n'
 	doctor
@@ -547,7 +540,7 @@ uninstall() {
 	disable_entry custom_apps "$custom_app_name"
 	unlink_files
 	if [[ -z "$(read_section_key Backup version)" ]] || ! check_writable >/dev/null 2>&1; then
-		warn "skipped spicetify apply; run make install-spotify once the client is writable"
+		warn "skipped spicetify apply; run make -C watchers install-spotify once the client is writable"
 		return 0
 	fi
 	spicetify apply

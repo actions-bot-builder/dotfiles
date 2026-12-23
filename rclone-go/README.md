@@ -27,6 +27,9 @@ the binary built from that source tree.
 - `rclone` for manual sync verification.
 
 ## Quick Start
+
+Run these from `rclone-go/`:
+
 ```bash
 make build
 make test

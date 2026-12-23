@@ -36,8 +36,8 @@ test-fuzz:
 endif
 
 # Tests and the plugin, bindings off. Callers that configure the shared tree
-# themselves (install-native, test-cpp) pass SUPERBUILD_PRECONFIGURED=1, which
-# turns the configure step into a no-op.
+# themselves pass SUPERBUILD_PRECONFIGURED=1, which turns the configure step
+# into a no-op.
 COMMON_QT_CONFIGURE_FLAGS := $(SUPERBUILD_TESTS_FLAG) -DCOMMON_QT_BUILD_STYLE_PLUGIN=ON
 COMMON_QT_BUILD_FLAGS := $(SUPERBUILD_NO_TESTS_FLAG) -DCOMMON_QT_BUILD_STYLE_PLUGIN=ON
 

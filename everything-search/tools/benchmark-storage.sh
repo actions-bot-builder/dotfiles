@@ -69,7 +69,7 @@ done
 }
 
 command -v fio >/dev/null || {
-	echo "fio is required; run make perf-setup" >&2
+	echo "fio is required; run 'make perf-setup' from the everything-search directory" >&2
 	exit 127
 }
 

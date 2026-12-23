@@ -11,13 +11,14 @@ shared `commonui` QStyle plugin, and uses Shiboken bindings for native
 components such as `SearchLineEdit`, `MasterDetailView`, `TagChipEditor`,
 `PathCompleter`, and `ResizableTextEdit`.
 
-When run from the parent repository, its Make targets install the user plugin
-and gallery and run the in-tree integration tests:
+From this repository root, `make -C style-debugger-py install` builds and
+installs the user plugin and gallery, and `make -C style-debugger-py test` runs
+the in-tree integration tests:
 
 ```sh
-make install-commonui-style install-style-debugger-py
+make -C style-debugger-py install
 style-debugger-py
-make test-python-bindings
+make -C style-debugger-py test
 ```
 
 Outside that checkout, install CommonUI and run `python3 main.py` against it (see
@@ -36,7 +37,7 @@ python3 main.py
 
 The wheel is distribution-stack-specific, not a generic PyPI wheel. Its helper
 adds the package-local style plugin before creating `QApplication`. The
-parent-repository `wheel-smoke` Make target checks the built wheel in a
+`make -C libs/common-qt wheel-smoke` target checks the built wheel in a
 temporary environment with the host's matching system Qt/PySide6 packages. The current tested stack is Qt, PySide6, and Shiboken 6.12.
 
 Python applications can use the plugin and the reusable native components
@@ -56,7 +57,7 @@ search.setDebounceInterval(200)
 search.filterQueued.connect(lambda: print(search.text()))
 ```
 
-App integration tests live in the parent repository's `tests/python`.
+App integration tests live in this repository's `tests/python`.
 The CommonQt package runs its library C++ and Python tests independently.
 
 The Python gallery includes the same live theme editor (preview, undo/redo,

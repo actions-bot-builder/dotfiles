@@ -131,13 +131,14 @@ probe_value() {
 	# that mean to exercise CI pass CI=... in "$@", which wins over the -u.
 	#
 	# The rust-cache variables are cleared for the same reason: the usual caller
-	# is `make test-shell`, and the root Makefile includes ram-build.mk, which
-	# exports them to every recipe. A probe that means "without sccache" has to
-	# start without the wrapper this host's outer make already found.
+	# is a root Make target such as `make test-ram-build-budget`, and the root
+	# Makefile includes ram-build.mk, which exports them to every recipe. A probe
+	# that means "without sccache" has to start without the wrapper this host's
+	# outer make already found.
 	#
 	# The exported build-tuning values (the job count and the budget the build
-	# slice gets) are cleared as well, so an outer `make test-shell` cannot pin
-	# the numbers a case is trying to compute.
+	# slice gets) are cleared as well, so an outer root make invocation cannot
+	# pin the numbers a case is trying to compute.
 	env -u CI -u RAM_BUILD -u RAM_BUILD_CACHES_ON_DISK -u RAM_BUILD_PROJECT \
 		-u BUILD_JOBS -u RAM_BUILD_JOBS -u PARALLEL -u BUILD_JOB_MAX \
 		-u BUILD_RAM_BUDGET_MB -u BUILD_RAM_BUDGET_PERCENT -u BUILD_RAM_BUDGET_MAX_MB \

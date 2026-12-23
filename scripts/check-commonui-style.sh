@@ -38,7 +38,7 @@ fi
 
 [[ -n $styles_dir ]] || fail "could not locate the plugin directory; pass it as the first argument"
 plugin="$styles_dir/qcommonuistyle.so"
-[[ -f $plugin ]] || fail "missing $plugin (run 'make install-commonui-style' or build commonui-style-plugin)"
+[[ -f $plugin ]] || fail "missing $plugin (run 'make -C libs/common-qt plugin' or 'make -C libs/common-qt install-python-bindings', or pass the plugin styles directory)"
 
 echo "checking $plugin ($source_kind)"
 printf '  size: %s bytes\n' "$(stat -c %s "$plugin")"

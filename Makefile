@@ -38,7 +38,7 @@ include make/native-cpp-apps.mk
 	run-commonui-installer install-commonui-installer install-commonui-sdk \
 	install-plasmoids install-dev-plasmoid-libs clean-dev \
 	install-symlinks setup-ram-build-mounts clean-ram \
-	install-design-tokens check-design-tokens test-eventcalendar test-eventcalendar-qml test-plasmoids \
+	install-design-tokens check-design-tokens test-eventcalendar test-eventcalendar-qml test-plasmoids lint-qml print-commonui-style-dir \
 	test-ram-build-dirs test-ram-build-budget test-ram-build-reaper test-ram-build-units \
 	test-ctest-selection test-clean-ram \
 	test-contract-revision test-git-tree-id test-desktop-contracts test-version-stamp-prefix \
@@ -70,6 +70,7 @@ help:
 		'$(APP_MAKE) install-commonui-sdk' \
 		'$(APP_MAKE) install-plasmoids' \
 		'$(APP_MAKE) test-plasmoids' \
+		'$(APP_MAKE) lint-qml' \
 		'$(APP_MAKE) generate-all' \
 		'$(APP_MAKE) generate-tokens' \
 		'$(APP_MAKE) generate-dependency-graph  # update the generated README dependency map' \
@@ -268,6 +269,16 @@ test-plasmoids:
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.bottleneck-widget/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.diskusage/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.mytoolbox-widget/tests -o -,txt
+
+# Lint the shared CommonUi QML module and in-tree plasmoids, including the
+# clickable-element cursor check, before qmllint.
+lint-qml:
+	@bash scripts/lint-qml.sh
+
+# Print the shared superbuild's style plugin directory for
+# scripts/check-commonui-style.sh instead of guessing the RAM-build layout.
+print-commonui-style-dir:
+	@printf '%s\n' '$(abspath $(if $(filter 0,$(RAM_BUILD)),$(REPO_ROOT)/dotfiles-apps/apps-build,$(call ram_build_dir,dotfiles-apps,apps-build)))/plugins/styles'
 
 generate-repo-map:
 	@$(PYTHON) scripts/gen-repo-map.py

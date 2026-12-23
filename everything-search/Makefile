@@ -46,7 +46,7 @@ setup-rust:
 	fi
 
 setup: setup-rust setup-arch
-	@echo "Setup complete. Run make install-everything-search from the repo root."
+	@echo "Setup complete. Run make -C everything-search-gui install from the repo root."
 
 perf-setup:
 	sudo pacman -S --needed --noconfirm fio ioping smartmontools util-linux python
@@ -67,7 +67,7 @@ index-hdd:
 	elif [ -x "$(DEBUGDIR)/$(BINNAME)" ]; then \
 		"$(DEBUGDIR)/$(BINNAME)" --index-hdd; \
 	else \
-		echo "Error: $(BINNAME) is not installed. Run make install-everything-search from the repo root."; \
+		echo "Error: $(BINNAME) is not installed. Run make -C everything-search-gui install from the repo root."; \
 		exit 1; \
 	fi
 
@@ -118,7 +118,7 @@ bench-baseline:
 
 bench-compare:
 	@test -d $(TARGET_DIR)/criterion || { \
-		echo "No Criterion output exists. Run: make bench-baseline"; \
+		echo "No Criterion output exists. Run 'make bench-baseline' from the everything-search directory"; \
 		exit 1; \
 	}
 	@set -e; \

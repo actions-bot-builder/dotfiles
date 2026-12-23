@@ -95,8 +95,8 @@ fn resolve_git_dir(repo: &Path) -> Option<PathBuf> {
     git_dir.is_dir().then_some(git_dir)
 }
 
-/// Acquire the same exclusive writer lock used by `dotfiles-sync-gate`, `setup-symlinks.sh`
-/// and MyToolbox whenever `path` lives inside the configured shared repository.
+/// Acquire the same exclusive writer lock used by `dotfiles-sync-gate` and
+/// MyToolbox whenever `path` lives inside the configured shared repository.
 pub(crate) fn lock_sync_repo_for_path(path: &Path) -> Result<Option<RepoLock>, String> {
     let Some(repo) = sync_repo_root() else {
         return Ok(None);

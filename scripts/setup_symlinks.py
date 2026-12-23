@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Install app-owned runtime symlinks and Plasma widget packages.
 
-This is the public app-tree replacement for the app-owned parts of the private
-``setup-symlinks.sh``:
+This standalone app-tree helper performs these actions:
 
 * link app launchers, locally shipped icons, and systemd user units from this
   checkout into the user's XDG directories (including the RAM-build slice and
@@ -29,9 +28,9 @@ Guards:
 * an already-correct link is left alone, preserving its timestamp and inode;
 * ``--dry-run`` and ``--check`` never mutate the filesystem.
 
-The module is importable so the CommonUI Apps Installer and the private
-``setup-symlinks.sh`` can use the same API.  CLI exit codes: 0 success, 1 a
-conflict or ``--check`` mismatch, 2 invalid arguments.
+The module is importable so the CommonUI Apps Installer can use the same API.
+CLI exit codes: 0 success, 1 a conflict or ``--check`` mismatch, 2 invalid
+arguments.
 """
 
 from __future__ import annotations

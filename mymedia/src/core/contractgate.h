@@ -3,9 +3,11 @@
 #include <QString>
 #include <QUrl>
 
-/// Refuses to run when this build's stamped contract revision differs from an
-/// installed/running watchlistd or from a newer published watchlistd release:
-/// both writers would otherwise drop fields they do not know.
+/// Detects when this build's stamped contract revision differs from an
+/// installed/running watchlistd or from a newer published watchlistd release.
+/// Local mismatches block startup; the newer-release check runs after the
+/// window starts with shared-file writes deferred, then blocks writes and exits
+/// on a mismatch. Both writers would otherwise drop fields they do not know.
 namespace ContractGate {
 
 struct Verdict {
@@ -54,8 +56,9 @@ Verdict checkLocal(const Options &options);
 /// Remote GitHub release check; safe to run on a worker thread.
 Verdict checkRemote(const Options &options);
 
-/// Live daemon, then marker, then the latest published watchlistd release;
-/// unreadable sources are skipped.
+/// Synchronous composition of checkLocal() then checkRemote(); unreadable
+/// sources are skipped. Startup uses the split checks so the remote request
+/// runs off the UI thread while writes are deferred.
 Verdict checkStartup(const Options &options);
 
 } // namespace ContractGate

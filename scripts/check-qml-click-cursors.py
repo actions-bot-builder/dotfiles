@@ -33,8 +33,9 @@ AUDITED_ROOTS = (
     APPS_ROOT / "libs/common-qt-qml/CommonUi",
     APPS_ROOT / "plasmoids",
 )
-# Vendored third-party widgets keep their own upstream state, exactly like
-# lint-qml.sh excludes them; the shared module and our widgets are in scope.
+# The maintained Event Calendar fork is linted by scripts/lint-qml.sh, but its
+# upstream clickable markup is exempt from this cursor audit. common-ui is the
+# module symlink, already covered by the shared-module root.
 EXCLUDED_DIRECTORIES = {"org.kde.plasma.eventcalendarfork", "common-ui", "build", "tests"}
 CLICK_SIGNALS = ("onClicked", "onDoubleClicked", "onPressed", "onReleased", "onTapped")
 IDENTIFIER = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*)\s*:?\s*$")

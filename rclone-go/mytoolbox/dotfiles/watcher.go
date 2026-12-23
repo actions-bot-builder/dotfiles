@@ -604,7 +604,7 @@ func (w *Watcher) doSync(ctx context.Context) error {
 }
 
 // lockRepo serialises every writer of the dotfiles-sync worktree on the same
-// file setup-symlinks.sh and the rclone plugin flock. The loop polls because
+// file dotfiles-sync-gate and the rclone plugin flock. The loop polls because
 // filelock.LockPaths blocks inside flock(2) and would ignore ctx cancellation.
 func (w *Watcher) lockRepo(ctx context.Context) (func(), error) {
 	gitDir, err := resolveGitDirPath(w.repoPath)

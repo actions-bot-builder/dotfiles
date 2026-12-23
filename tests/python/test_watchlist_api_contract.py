@@ -146,11 +146,59 @@ def test_the_daemon_gates_startup_on_the_contract_revision():
 
 def test_mymedia_checks_the_contract_before_shared_state():
     main = (APP_ROOT / "mymedia/src/core/main.cpp").read_text(encoding="utf-8")
-    assert "ContractGate::checkStartup" in main, (
-        "mymedia no longer checks the published contract revision at startup"
+    assert "ContractGate::checkStartup" not in main, (
+        "mymedia must not block startup on the remote GitHub contract check"
     )
-    assert main.index("checkStartup") < main.index("runSingleInstanceApp"), (
-        "the contract gate runs after the single-instance socket is opened"
+    assert "ContractGate::checkLocal" in main, (
+        "mymedia no longer runs the fast local contract check at startup"
+    )
+    assert main.index("checkLocal") < main.index("runSingleInstanceApp"), (
+        "the local contract gate runs after the single-instance socket is opened"
+    )
+
+
+def test_mymedia_starts_the_remote_contract_check_after_the_window_exists():
+    main = (APP_ROOT / "mymedia/src/core/main.cpp").read_text(encoding="utf-8")
+    window_factory_start = main.index("options.makeWindow")
+    window_factory_end = main.index("return CommonUi::runSingleInstanceApp")
+    factory = main[window_factory_start:window_factory_end]
+    assert "new MainWindow" in factory, "the window factory no longer creates MainWindow"
+    assert "startRemoteContractCheck" in factory, (
+        "mymedia no longer starts the remote contract check after the window exists"
+    )
+    assert factory.index("new MainWindow") < factory.index("startRemoteContractCheck")
+
+
+def test_mymedia_defers_writes_until_the_remote_contract_check_settles():
+    window = (APP_ROOT / "mymedia/src/core/mainwindow.cpp").read_text(encoding="utf-8")
+    start = window.index("void MainWindow::startRemoteContractCheck")
+    end = window.index("void MainWindow::shutdown", start)
+    check = window[start:end]
+    assert check.index("WriteGate::Deferred") < check.index("AsyncTask"), (
+        "shared-file writes must be deferred before the remote check starts"
+    )
+    assert "WriteGate::Blocked" in check, "a blocked remote check must refuse writes"
+    assert "QCoreApplication::exit(1)" in check, "a blocked remote check must exit the app"
+    assert check.count("WriteGate::Allowed") == 2, (
+        "both the success and failure callbacks must release deferred writes"
+    )
+
+
+def test_the_daemon_wires_contract_revision_write_rejection():
+    handler = (APP_ROOT / "watchlistd/generated_handler.go").read_text(encoding="utf-8")
+    assert "contractRevisionMiddleware" in handler, (
+        "watchlistd no longer installs the contract revision middleware"
+    )
+    middleware = (APP_ROOT / "watchlistd/contract_revision_middleware.go").read_text(
+        encoding="utf-8"
+    )
+    assert "StatusUpgradeRequired" in middleware
+    assert "CONTRACT_MISMATCH" in (APP_ROOT / "watchlistd/api_errors.go").read_text(
+        encoding="utf-8"
+    )
+    readme = (APP_ROOT / "watchlistd/README.md").read_text(encoding="utf-8")
+    assert "426" in readme and "CONTRACT_MISMATCH" in readme, (
+        "watchlistd README no longer documents contract write rejection"
     )
 
 

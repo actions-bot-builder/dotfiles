@@ -37,6 +37,11 @@ Unreleased `main` contract edits therefore do not block installed releases. If
 origin comparison is skipped with a warning; the checkout marker check still
 runs. A missing or unreachable marker or origin response fails open.
 
+The daemon also checks `X-Contract-Revision` on mutating API requests: a
+request stamped for a different contract is rejected with HTTP 426
+`CONTRACT_MISMATCH` before validation or storage. Reads remain available, and
+legacy clients that omit the header pass through.
+
 OMDb synopsis and metadata lookups require an API key supplied by the user.
 The CommonUI Apps Installer supplies `DOTFILES_PRIVATE_REPO` to generated app
 launchers and the `watchlistd` user service; MyMedia and `watchlistd` read
@@ -61,7 +66,7 @@ Install the binary and user service with `make -C watchlistd install`. The
 target installs `watchlistd.service`, the shared `dotfiles-sync-gate` helper,
 and reconciles the user service. The build consumes the checked-in generated Go
 OpenAPI bindings (`api/gen.go`); regenerate them deliberately with
-`make generate-watchlist-api` when their inputs change.
+`make -C watchlistd generate-watchlist-api` when their inputs change.
 
 `watchlistd` reads shared configuration/state from the same `dotfiles-sync`
 checkout used on the user's other machines. The installed service runs
@@ -74,7 +79,7 @@ an existing absolute Git worktree with an upstream branch and non-interactive
 credentials. Directly invoking the binary bypasses the service gate unless the
 app-side hook described in `docs/dotfiles-sync-readiness.md` is implemented.
 
-`make install` writes local build provenance beside the installed binary so
+`make -C watchlistd install` writes local build provenance beside the installed binary so
 the CommonUI installer can distinguish it from a published release. The marker
 is outside the daemon; development builds run the same app logic as the binary
 built from that source tree.

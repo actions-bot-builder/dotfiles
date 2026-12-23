@@ -7,7 +7,7 @@
 # This is the release gate for the Python half: a wheel that imports but renders
 # with the fallback style is the failure it exists to catch. It is a script
 # rather than a Makefile recipe so CI and a workstation run the same commands;
-# the monorepo's `make wheel-smoke` delegates here.
+# the `libs/common-qt` Makefile's `wheel-smoke` target delegates here.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

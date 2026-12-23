@@ -2,6 +2,8 @@
 
 This directory contains checks and benchmarks for Everything Search.
 
+Run the commands in this file from the parent `everything-search/` directory.
+
 There are two separate performance workflows:
 
 1. Criterion benchmarks measure application code paths, such as matching, recent-file scanning, and HDD-index operations.

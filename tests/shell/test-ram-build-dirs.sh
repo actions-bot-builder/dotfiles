@@ -15,7 +15,7 @@
 #     because a runner's memory is the job's memory
 #   * Rust apps compile in RAM
 #     without writing build outputs or target/ artifacts to disk
-#   * test builds (per-app `make test`, i.e. what `make test-cpp` runs) also
+#   * per-app test builds (`make test`, as run by the root `make test`) also
 #     land in the RAM tree
 # #
 # The app list is read from make/native-cpp-apps.mk, so an app is covered here
@@ -261,8 +261,8 @@ test_cpp_apps_build_in_ram() {
 }
 
 test_app_test_builds_land_in_the_ram_tree() {
-  # `make test` is what `make test-cpp` runs per app; it has to reuse the shared
-  # tree instead of a second directory that recompiles everything.
+  # The root `make test` runs this per app; it has to reuse the shared tree
+  # instead of a second directory that recompiles everything.
   local app out
   parallel_app_probes app app-test test -- "${CMAKE_APPS[@]}"
   for app in "${CMAKE_APPS[@]}"; do

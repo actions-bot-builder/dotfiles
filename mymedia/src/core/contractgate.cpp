@@ -45,8 +45,8 @@ Verdict mismatch(const QString &compiled, const QString &published, const QStrin
           "Update it with the CommonUI Apps Installer or update the app checkout "
           "and install matching mymedia and watchlistd builds. If this build is "
           "the newer side, run `scripts/contract-revision.sh --write` from the "
-          "apps root, commit the result and publish it so every machine compares "
-          "against the same contract.")
+          "repository root, commit the result and publish it so every machine "
+          "compares against the same contract.")
           .arg(compiled, source, published);
   return verdict;
 }

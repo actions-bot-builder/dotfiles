@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(style-debugger LANGUAGES CXX)
 
-# A standalone checkout of this app has no ../cmake (the monorepo build
+# A standalone checkout of this app has no ../cmake (the repository build
 # helpers), so it defaults to the installed CommonQt package and configures with
-# no extra flags. Inside the monorepo the in-tree library stays the default.
+# no extra flags. Inside this repository the in-tree library stays the default.
 if(NOT DEFINED STYLE_DEBUGGER_USE_INSTALLED_COMMONQT)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/ProjectDefaults.cmake")
         set(STYLE_DEBUGGER_USE_INSTALLED_COMMONQT OFF)
@@ -129,7 +129,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/tests/snapshots/fonts")
 endif()
 option(STYLE_DEBUGGER_SNAPSHOTS "Build the gallery snapshot test" ${_style_debugger_snapshot_default})
 
-# dotfiles_add_qt_test() exists only in the monorepo superbuild. A standalone
+# dotfiles_add_qt_test() exists only in the repository superbuild. A standalone
 # checkout (STYLE_DEBUGGER_USE_INSTALLED_COMMONQT=ON) still builds the same
 # suites, against the installed CommonQt package.
 function(style_debugger_add_qt_test name)

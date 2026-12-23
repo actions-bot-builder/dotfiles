@@ -6,6 +6,8 @@ A fast, desktop-agnostic file search application for Linux — inspired by [Ever
 
 Everything Search answers from a warm in-RAM metadata index, with **fd** as both a cold-start fallback and an explicit live "all files, no exclusions" escape hatch.
 
+Run the commands in this file from this `everything-search/` directory unless a section says to run from the repository root.
+
 ---
 
 ## Architecture & System Design
@@ -113,16 +115,20 @@ here builds only the search core it links against.
 
 ### Arch Linux / CachyOS (Recommended)
 
+From the repository root:
+
 ```bash
-make setup-arch
-make install-everything-search
+make -C everything-search setup-arch
+make -C everything-search-gui install
 ```
 
 ### Ubuntu / Debian
 
+From the repository root:
+
 ```bash
-make setup-debian
-make install-everything-search
+make -C everything-search setup-debian
+make -C everything-search-gui install
 ```
 
 ---

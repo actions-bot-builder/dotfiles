@@ -156,8 +156,9 @@ windows and dialogs. Call `enable_window_chrome()` on the app's custom main
 widget before its first `show()`; standard CommonQt C++ bootstraps do this for
 their returned main window.
 
-The Python Style Debugger is an example consumer. `make wheel-smoke` builds a
-wheel with the host's matching system Qt/PySide6/KF6 packages, installs it in a
+The Python Style Debugger is an example consumer. From this directory,
+`make wheel-smoke` builds a wheel with the host's matching system
+Qt/PySide6/KF6 packages, installs it in a
 temporary environment, and checks that the installed module and style plugin
 load without importing from this source tree. It requires the distribution's
 PySide6, Shiboken6, and Shiboken generator packages; it does not install a
@@ -202,13 +203,14 @@ KF6 rendering, so a distro package can pass `-DCOMMON_QT_BUILD_SNAPSHOT_TESTS=OF
 The `commonui-gallery` executable is the manual visual pass for the style
 plugin.
 
-The source package also provides standalone Make targets. `make test` runs
-the C++ CTest suite, `make test-all` adds the Python binding suite (which needs
-the matching distribution PySide6/Shiboken stack), and `make wheel-smoke` builds
-and installs the Python wheel in a temporary environment. The Python suite uses
-`build-python` in a standalone checkout. Set `PYTHON_BUILD_DIR` to use another tree.
-The standalone Makefile defaults to snapshots off. Use `make test-snapshots`
-in the pinned CI toolchain to check the reference images.
+The source package also provides standalone Make targets. Run these commands
+from `libs/common-qt/`; `make test` runs the C++ CTest suite, `make test-all`
+adds the Python binding suite (which needs the matching distribution
+PySide6/Shiboken stack), and `make wheel-smoke` builds and installs the Python
+wheel in a temporary environment. The Python suite uses `build-python` in a
+standalone checkout. Set `PYTHON_BUILD_DIR` to use another tree. The standalone
+Makefile defaults to snapshots off. Use `make test-snapshots` in the pinned CI
+toolchain to check the reference images.
 
 ```sh
 make test

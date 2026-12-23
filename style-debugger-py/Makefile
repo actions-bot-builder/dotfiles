@@ -66,9 +66,9 @@ wheel-smoke:
 
 install: all
 ifneq ($(SUPERBUILD_PREBUILT),)
-	# install-native installs the bindings once, before it reaches this app.
+	# A batch install with SUPERBUILD_PREBUILT=1 installs the bindings first.
 else
-	@$(MAKE) -C $(REPO_ROOT) install-commonui-widgets SUPERBUILD_PRECONFIGURED=1
+	@$(MAKE) -C $(APP_ROOT)/libs/common-qt install-python-bindings PYTHON="$(PYTHON)"
 endif
 	@install -d "$(LIBDIR)" "$(LIBDIR)/tabs" "$(BINDIR)"
 	@set -eu; for file in main.py theme_editor.py widget_inspector.py; do \

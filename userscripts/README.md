@@ -14,10 +14,12 @@ node userscripts/build.mjs
 node --test userscripts/tests/*.test.mjs
 ```
 
-The standalone build writes to `userscripts/dist/`. The private local
-development Makefile can pass another output directory and regenerate the
-watchlist API client from its OpenAPI schema before bundling. Building these
-app-owned scripts directly needs only this directory and Node.js.
+The standalone build writes to `userscripts/dist/`. `make build APP=userscripts`
+regenerates the watchlist API client from `watchlistd/openapi.yaml` first and
+stages the bundles under `.build/artifacts/<cpu>/userscripts/`; pass another
+output directory to `node userscripts/build.mjs [output-dir]` for a direct
+build. Building these app-owned scripts directly needs only this directory and
+Node.js.
 
 For source-only edits, run `node userscripts/build.mjs [output-dir]` and
 `node --test userscripts/tests/*.test.mjs`. Node 22 or newer is required.
