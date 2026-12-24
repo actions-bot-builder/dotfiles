@@ -210,4 +210,30 @@ TestCase {
         bridge.togglePlayPause()
         compare(startupSpy.count, 1)
     }
+
+    function test_staleLaunchPlayAfterStartDoesNotAutoPlayOnRestart() {
+        const watcher = findChild(bridge, "playerServiceSignalWatcher")
+        verify(watcher)
+        bridge.applyStatus(null)
+        startupSpy.clear()
+
+        // First click starts minimized; second click queues play while launch is pending.
+        bridge.startMinimized()
+        bridge.togglePlayPause()
+        verify(bridge.launchPending)
+        verify(bridge.launchPlayAfterStart)
+
+        // Status arriving directly clears the deferred play flag so a later restart
+        // cannot unexpectedly start playback.
+        bridge.applyStatus({ active: true, playbackState: "Paused", title: "Track" })
+        compare(bridge.launchPending, false)
+        compare(bridge.launchPendingWillPlay, false)
+        compare(bridge.launchPlayAfterStart, false)
+
+        watcher.dbusNameOwnerChanged("org.dotfiles.musicplayer", ":1.1", "")
+        compare(bridge.isPlayerActive, false)
+        watcher.dbusNameOwnerChanged("org.dotfiles.musicplayer", "", ":1.2")
+        compare(bridge.launchPlayAfterStart, false)
+        compare(bridge.playbackState, "Stopped")
+    }
 }

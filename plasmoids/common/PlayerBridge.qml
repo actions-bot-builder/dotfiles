@@ -145,6 +145,7 @@ Item {
         searchQuery = String(s.searchQuery || "")
         launchPending = false
         launchPendingWillPlay = false
+        launchPlayAfterStart = false
         launchTimeout.stop()
         volume = s.volume !== undefined ? s.volume : 100
         repeatMode = s.repeatMode !== undefined ? s.repeatMode : 0
@@ -498,12 +499,13 @@ Item {
                 if (!String(newOwner))
                     bridge.applyStatus(null)
                 else {
+                    const playAfterStart = bridge.launchPlayAfterStart
                     bridge.launchPending = false
+                    bridge.launchPendingWillPlay = false
+                    bridge.launchPlayAfterStart = false
                     launchTimeout.stop()
-                    if (bridge.launchPlayAfterStart) {
-                        bridge.launchPlayAfterStart = false
+                    if (playAfterStart)
                         bridge.callPlayer("togglePlayPause", [])
-                    }
                     bridge.requestStatus()
                 }
             } else if (name === "org.mpris.MediaPlayer2.musicplayer" && !String(newOwner)) {
@@ -534,7 +536,11 @@ Item {
         id: launchTimeout
         interval: 30000
         repeat: false
-        onTriggered: bridge.launchPending = false
+        onTriggered: {
+            bridge.launchPending = false
+            bridge.launchPendingWillPlay = false
+            bridge.launchPlayAfterStart = false
+        }
     }
 
     Timer {

@@ -30,6 +30,7 @@ private slots:
   void testEofRepeatsOne();
   void testPausedLoadDoesNotStartPlayback();
   void pauseDuringLoadRemainsPausedAfterFileLoaded();
+  void stoppedAndOverlappingPausedLoadsNeverStartPlayback();
   void failedAudioSaveKeepsOriginalAndUnsavedEdit();
   void stagedEditsStayFloatAndPreserveMetadataAndPictures();
   void testAudioEffectsAreStoredAndAnnounced();
@@ -193,6 +194,72 @@ void AudioTest::pauseDuringLoadRemainsPausedAfterFileLoaded() {
     // First two notifications are load=playing and the immediate pause;
     // the third is mpv's FILE_LOADED acknowledgement.
     QTRY_VERIFY_WITH_TIMEOUT(stateSpy.count() >= 3, 5000);
+    QCOMPARE(engine.state(), PlaybackState::Paused);
+  }
+  if (oldSandbox.isNull()) {
+    qunsetenv("DOTFILES_TEST_SANDBOX_ACTIVE");
+  } else {
+    qputenv("DOTFILES_TEST_SANDBOX_ACTIVE", oldSandbox);
+  }
+}
+
+void AudioTest::stoppedAndOverlappingPausedLoadsNeverStartPlayback() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString wavPath = temp.filePath(QStringLiteral("silent.wav"));
+
+  QByteArray wav;
+  QDataStream stream(&wav, QIODevice::WriteOnly);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  stream.writeRawData("RIFF", 4);
+  stream << quint32(36 + 16000);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(16000)
+         << quint16(2) << quint16(16);
+  stream.writeRawData("data", 4);
+  stream << quint32(16000);
+  wav.append(QByteArray(16000, '\0'));
+  QFile file(wavPath);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  QCOMPARE(file.write(wav), qint64(wav.size()));
+  file.close();
+
+  const QByteArray oldSandbox = qgetenv("DOTFILES_TEST_SANDBOX_ACTIVE");
+  qputenv("DOTFILES_TEST_SANDBOX_ACTIVE", "1");
+  {
+    AudioEngine engine;
+    QSignalSpy stateSpy(&engine, &AudioEngine::stateChanged);
+    QSignalSpy finishedSpy(&engine, &AudioEngine::trackFinished);
+
+    // Idle mpv must not flip a stopped engine to Playing via initial pause=0.
+    QTest::qWait(100);
+    QCOMPARE(engine.state(), PlaybackState::Stopped);
+    QCOMPARE(stateSpy.count(), 0);
+
+    // stop() issued before FILE_LOADED arrives must keep the engine stopped.
+    QVERIFY(engine.loadFile(wavPath, StartMode::Play));
+    engine.stop();
+    QCOMPARE(engine.state(), PlaybackState::Stopped);
+    QTest::qWait(200);
+    QCOMPARE(engine.state(), PlaybackState::Stopped);
+    QCOMPARE(stateSpy.count(), 2);
+
+    // Overlapping play -> paused loads and swaps must stay paused across FILE_LOADED.
+    stateSpy.clear();
+    QVERIFY(engine.loadFile(wavPath, StartMode::Play));
+    QVERIFY(engine.loadFile(wavPath, StartMode::Paused));
+    QTRY_VERIFY_WITH_TIMEOUT(stateSpy.count() >= 3, 5000);
+    for (int i = 1; i < stateSpy.count(); ++i) {
+      QCOMPARE(stateSpy.at(i).at(0).value<PlaybackState>(), PlaybackState::Paused);
+    }
+    QVERIFY(engine.swapActiveFile(wavPath, wavPath, AudioEffects::flat()));
+    QTest::qWait(200);
+    QCOMPARE(engine.state(), PlaybackState::Paused);
+
+    // Seeking to EOF while paused must not emit trackFinished() and auto-advance.
+    engine.seek(1000);
+    QTest::qWait(200);
+    QCOMPARE(finishedSpy.count(), 0);
     QCOMPARE(engine.state(), PlaybackState::Paused);
   }
   if (oldSandbox.isNull()) {

@@ -116,7 +116,7 @@ private:
   PlaybackState m_state = PlaybackState::Stopped;
   // Start mode the pending MPV_EVENT_FILE_LOADED must honour; mpv clears the
   // pause flag itself once the file is loaded.
-  StartMode m_pendingStart = StartMode::Play;
+  StartMode m_pendingStart = StartMode::Paused;
   qint64 m_pendingSeekMs = -1;
   double m_pendingSeekRatio = -1.0;
   qint64 m_swapOldDurationMs = 0;
