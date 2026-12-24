@@ -37,9 +37,6 @@ class StreamAssignmentService;
 class QMenu;
 class QSpacerItem;
 class QVBoxLayout;
-class QHBoxLayout;
-class QListWidget;
-class QListWidgetItem;
 
 namespace CommonUi {
 class AsyncVideoFrameExtractor;
@@ -127,8 +124,8 @@ public:
   /// The icon-only next-episode action; exposed for tests.
   CommonUi::SmallButton *nextEpisodeButton() const { return m_nextEpisodeBtn; }
   QString nextEpisodePath() const { return m_nextEpisodePath; }
-  /// The playlist panel beside the artwork; exposed for tests.
-  QListWidget *playlistsList() const { return m_playlistsList; }
+  /// The playlist multiselect button in the action column; exposed for tests.
+  QPushButton *playlistsButton() const { return m_playlistsBtn; }
   /// Hover popover over the frame preview; exposed for tests.
   CommonUi::TextPopover *framePathPopover() const { return m_framePopover; }
   /// Exposed for tests.
@@ -202,11 +199,11 @@ private slots:
 private:
   void setupUi();
   void setupPosterRow(QVBoxLayout *detailsLayout);
-  /// The playlist checklist beside the poster: one checkable row per playlist,
-  /// a tick meaning the selected title is in it.
-  void setupPlaylistsPanel(QHBoxLayout *posterRow);
-  /// Re-reads the client's copy of the playlists into the panel.
+  /// The playlist multiselect button in the action column.
+  void setupPlaylistsPanel(QVBoxLayout *actionColumn);
+  /// Updates the playlist button label and enabled state from cached playlists.
   void refreshPlaylistPanel();
+  void openPlaylistsPopup();
   void showPlaylistContextMenu(const QPoint &pos);
   void addPlaylistInteractively();
   void deletePlaylistInteractively(const QString &name);
@@ -311,12 +308,7 @@ private:
   CommonUi::AutoSaveBuffer<QString> *m_titleSaver = nullptr;
   QString m_titleEditImdbId;
 
-  QWidget *m_playlistsPanel = nullptr;
-  QLabel *m_playlistsLabel = nullptr;
-  QListWidget *m_playlistsList = nullptr;
-  /// Set while the panel rebuilds its rows: a programmatic tick is not the
-  /// user assigning the title to a playlist.
-  bool m_updatingPlaylists = false;
+  QPushButton *m_playlistsBtn = nullptr;
   QLabel *m_posterLabel = nullptr;
   QPixmap m_posterSource;
   QPixmap m_posterDisplay;

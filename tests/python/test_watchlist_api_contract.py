@@ -185,15 +185,15 @@ def test_mymedia_defers_writes_until_the_remote_contract_check_settles():
 
 
 def test_the_daemon_wires_contract_revision_write_rejection():
-    handler = (APP_ROOT / "watchlistd/generated_handler.go").read_text(encoding="utf-8")
+    handler = (APP_ROOT / "watchlistd/app/generated_handler.go").read_text(encoding="utf-8")
     assert "contractRevisionMiddleware" in handler, (
         "watchlistd no longer installs the contract revision middleware"
     )
-    middleware = (APP_ROOT / "watchlistd/contract_revision_middleware.go").read_text(
+    middleware = (APP_ROOT / "watchlistd/app/contract_revision_middleware.go").read_text(
         encoding="utf-8"
     )
     assert "StatusUpgradeRequired" in middleware
-    assert "CONTRACT_MISMATCH" in (APP_ROOT / "watchlistd/api_errors.go").read_text(
+    assert "CONTRACT_MISMATCH" in (APP_ROOT / "watchlistd/core/api_errors.go").read_text(
         encoding="utf-8"
     )
     readme = (APP_ROOT / "watchlistd/README.md").read_text(encoding="utf-8")

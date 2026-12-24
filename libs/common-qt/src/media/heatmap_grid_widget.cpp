@@ -10,12 +10,25 @@
 
 namespace CommonUi {
 namespace {
-constexpr int kRowHeaderWidth = 112;
+constexpr int kMaxRowHeaderWidth = 112;
+constexpr int kRowHeaderHorizontalPadding = 12;
 constexpr int kColumnHeaderHeight = 32;
 constexpr int kCellWidth = 42;
 constexpr int kCellHeight = 28;
 constexpr int kCellHorizontalPadding = 3;
 constexpr int kCellVerticalPadding = 5;
+
+int computeRowHeaderWidth(const QStringList &visualRows, const QFont &font) {
+  if (visualRows.isEmpty()) {
+    return 0;
+  }
+  const QFontMetrics metrics(font);
+  int maxWidth = 0;
+  for (const QString &label : visualRows) {
+    maxWidth = qMax(maxWidth, metrics.horizontalAdvance(label));
+  }
+  return qMin(kMaxRowHeaderWidth, maxWidth + kRowHeaderHorizontalPadding);
+}
 }
 HeatmapGridWidget::HeatmapGridWidget(QWidget *parent) : QWidget(parent) {
   setMouseTracking(true);
@@ -76,9 +89,11 @@ void HeatmapGridWidget::setColorRamp(std::function<QColor(double)> colorFn) {
 }
 
 QSize HeatmapGridWidget::sizeHint() const {
-  const int rows = m_transposed ? m_colHeaders.size() : m_rowHeaders.size();
-  const int cols = m_transposed ? m_rowHeaders.size() : m_colHeaders.size();
-  return QSize(kRowHeaderWidth + cols * kCellWidth, kColumnHeaderHeight + rows * kCellHeight);
+  const QStringList &visualRows = m_transposed ? m_colHeaders : m_rowHeaders;
+  const QStringList &visualCols = m_transposed ? m_rowHeaders : m_colHeaders;
+  const int rowHeaderWidth = computeRowHeaderWidth(visualRows, font());
+  return QSize(rowHeaderWidth + visualCols.size() * kCellWidth,
+               kColumnHeaderHeight + visualRows.size() * kCellHeight);
 }
 
 QSize HeatmapGridWidget::minimumSizeHint() const { return sizeHint(); }
@@ -88,21 +103,25 @@ HeatmapGridWidget::Coordinate HeatmapGridWidget::coordinateKey(int row, int col)
 }
 
 QRect HeatmapGridWidget::cellRect(int row, int col) const {
+  const QStringList &visualRows = m_transposed ? m_colHeaders : m_rowHeaders;
+  const int rowHeaderWidth = computeRowHeaderWidth(visualRows, font());
   const int visualRow = m_transposed ? col : row;
   const int visualCol = m_transposed ? row : col;
-  return QRect(kRowHeaderWidth + visualCol * kCellWidth,
+  return QRect(rowHeaderWidth + visualCol * kCellWidth,
                kColumnHeaderHeight + visualRow * kCellHeight,
                kCellWidth - kCellHorizontalPadding,
                kCellHeight - kCellVerticalPadding);
 }
 
 bool HeatmapGridWidget::coordinateAt(const QPoint &position, int *row, int *col) const {
-  if (position.x() < kRowHeaderWidth || position.y() < kColumnHeaderHeight) {
+  const QStringList &visualRows = m_transposed ? m_colHeaders : m_rowHeaders;
+  const int rowHeaderWidth = computeRowHeaderWidth(visualRows, font());
+  if (position.x() < rowHeaderWidth || position.y() < kColumnHeaderHeight) {
     return false;
   }
-  const int visualCol = (position.x() - kRowHeaderWidth) / kCellWidth;
+  const int visualCol = (position.x() - rowHeaderWidth) / kCellWidth;
   const int visualRow = (position.y() - kColumnHeaderHeight) / kCellHeight;
-  const int rowCount = m_transposed ? m_colHeaders.size() : m_rowHeaders.size();
+  const int rowCount = visualRows.size();
   const int colCount = m_transposed ? m_rowHeaders.size() : m_colHeaders.size();
   if (visualRow < 0 || visualRow >= rowCount || visualCol < 0 || visualCol >= colCount) {
     return false;
@@ -132,9 +151,10 @@ void HeatmapGridWidget::paintEvent(QPaintEvent *) {
   const QStringList &visualRows = m_transposed ? m_colHeaders : m_rowHeaders;
   const QStringList &visualCols = m_transposed ? m_rowHeaders : m_colHeaders;
   const QFontMetrics metrics(font());
+  const int rowHeaderWidth = computeRowHeaderWidth(visualRows, font());
   painter.setPen(themeColor(ColorRole::PrimaryText));
   for (int col = 0; col < visualCols.size(); ++col) {
-    const QRect header(kRowHeaderWidth + col * kCellWidth, 0,
+    const QRect header(rowHeaderWidth + col * kCellWidth, 0,
                        kCellWidth - kCellHorizontalPadding,
                        kColumnHeaderHeight);
     const bool marked = m_transposed ? col == m_markedRow : col == m_markedCol;
@@ -145,7 +165,7 @@ void HeatmapGridWidget::paintEvent(QPaintEvent *) {
   }
 
   for (int row = 0; row < visualRows.size(); ++row) {
-    const QRect header(0, kColumnHeaderHeight + row * kCellHeight, kRowHeaderWidth - 4,
+    const QRect header(0, kColumnHeaderHeight + row * kCellHeight, rowHeaderWidth - 4,
                        kCellHeight - kCellVerticalPadding);
     const bool marked = m_transposed ? row == m_markedCol : row == m_markedRow;
     painter.setPen(marked && m_markedColor.isValid() ? m_markedColor

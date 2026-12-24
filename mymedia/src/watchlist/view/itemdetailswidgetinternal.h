@@ -21,7 +21,6 @@ inline constexpr int kSaveDebounceMs = 3000;
 inline constexpr int kPosterMinWidth = 211;
 inline constexpr int kActionColumnWidth = 160;
 inline constexpr int kFrameColumnWidth = 265;
-inline constexpr int kPlaylistsPanelWidth = 180;
 inline constexpr int kFramePreviewHeight = 160;
 
 inline QString providerName(const MediaItem &item) { return item.providerDisplayName(); }
