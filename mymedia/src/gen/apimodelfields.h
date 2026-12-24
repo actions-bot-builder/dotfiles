@@ -6,7 +6,7 @@
 
 #include "core/anilistmodels.h"
 #include "core/models.h"
-#include "watchlist/seriesgraphmodel.h"
+#include "seriesgraph/seriesgraphmodel.h"
 
 namespace CommonUi::JsonMapping {
 

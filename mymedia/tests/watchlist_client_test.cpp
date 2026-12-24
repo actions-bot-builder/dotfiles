@@ -1,14 +1,14 @@
 // Watchlist client integration tests against a local mock daemon, including
 // cache reconciliation, offline edits, and event-stream recovery.
 #include "core/config.h"
-#include "core/imdbapi.h"
+#include "catalogue/imdbapi.h"
 #include "core/models.h"
-#include "core/watchlistcache.h"
+#include "api/watchlistcache.h"
 #include "mock_http_server.h"
 #include "support/test_support.h"
 #include "test_environment.h"
-#include "watchlist/watchlistclient.h"
-#include "watchlist/watchlistpoller.h"
+#include "api/watchlistclient.h"
+#include "api/watchlistpoller.h"
 #include <QHash>
 #include <QSignalSpy>
 #include <QUrl>

@@ -1,4 +1,4 @@
-#include "library/kindlelibrary.h"
+#include "kindle/kindlelibrary.h"
 
 #include "fuzz_sandbox.h"
 

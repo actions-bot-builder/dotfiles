@@ -4,12 +4,12 @@
 #include "test_environment.h"
 
 #include "core/config.h"
-#include "core/imdbapi.h"
-#include "watchlist/itemdetailswidget.h"
-#include "watchlist/watchlistclient.h"
-#include "watchlist/watchlistdelegate.h"
-#include "watchlist/watchlistmodel.h"
-#include "watchlist/watchlistwidget.h"
+#include "catalogue/imdbapi.h"
+#include "watchlist/view/itemdetailswidget.h"
+#include "api/watchlistclient.h"
+#include "watchlist/view/watchlistdelegate.h"
+#include "watchlist/model/watchlistmodel.h"
+#include "watchlist/view/watchlistwidget.h"
 
 #include <common-qt/widgets.h>
 

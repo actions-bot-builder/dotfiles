@@ -1,9 +1,9 @@
 #pragma once
 
 #include "core/models.h"
-#include "core/watchlistcache.h"
-#include "watchlist/watchlistgateway.h"
-#include "watchlist/watchordermodels.h"
+#include "api/watchlistcache.h"
+#include "api/watchlistgateway.h"
+#include "watchorder/watchordermodels.h"
 
 #include <QAbstractItemModel>
 #include <QAbstractItemModelTester>

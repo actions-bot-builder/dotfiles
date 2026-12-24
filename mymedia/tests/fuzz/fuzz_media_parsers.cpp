@@ -1,8 +1,8 @@
-#include "media/historyloader.h"
-#include "core/ipccommand.h"
-#include "library/kindlelibrary.h"
+#include "media/history/historyloader.h"
+#include "app/ipccommand.h"
+#include "kindle/kindlelibrary.h"
 #include "core/models.h"
-#include "media/playbackresolver.h"
+#include "media/playback/playbackresolver.h"
 
 #include "fuzz_sandbox.h"
 

@@ -259,7 +259,7 @@ def test_spotify_setup_uses_manual_permission_guidance():
 
 
 def test_mymedia_contract_mismatch_recommends_the_repository_root_script():
-    gate = (APP_ROOT / "mymedia/src/core/contractgate.cpp").read_text(encoding="utf-8")
+    gate = (APP_ROOT / "mymedia/src/app/contractgate.cpp").read_text(encoding="utf-8")
     assert "scripts/contract-revision.sh --write" in gate
     assert "repository root" in gate
     assert "apps root" not in gate

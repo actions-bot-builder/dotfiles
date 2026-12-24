@@ -3,8 +3,8 @@
 // path it falls back to. Both are GoogleTest fixtures so a failure in one case
 // leaves the other untouched.
 
-#include "core/watchlistcache.h"
-#include "watchlist/watchlistrepository.h"
+#include "api/watchlistcache.h"
+#include "api/watchlistrepository.h"
 
 #include <common-qt/gtest_printers.h>
 #include <common-qt/prelude.h>
