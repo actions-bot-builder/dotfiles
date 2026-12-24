@@ -43,12 +43,12 @@ source "$SCRIPT_DIR/test-helpers.sh"
 
 # cmake apps driven by ram-build.mk: app directory -> build target to dry-run.
 declare -A CMAKE_APPS=(
-	[cliphist - gui]="all"
+	[cliphist-gui]="all"
 	[mymedia]="all"
-	[zettelkasten - app]="all"
-	[kanata - viewer]="all"
-	[osd - overlay]="build"
-	[libs / common - qt - qml]="build-native"
+	[zettelkasten-app]="all"
+	[kanata-viewer]="all"
+	[osd-overlay]="build"
+	[libs/common-qt-qml]="build-native"
 )
 
 WORK_DIR="$(mktemp -d)"
