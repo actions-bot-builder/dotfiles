@@ -14,7 +14,10 @@ import (
 	"testing"
 	"time"
 
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 	"github.com/actions-bot-builder/dotfiles/watchlistd/internal/config"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,44 +28,44 @@ func TestCalendarUsesMediumPrefixesAndIgnoresHistoricalReleaseDates(t *testing.T
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 
-	SaveItem(MediaItem{
+	storage.SaveItem(core.MediaItem{
 		ID:              "igdb:990001",
-		Type:            MediaTypeGame,
+		Type:            core.MediaTypeGame,
 		Title:           "Example Game A",
 		NextReleaseDate: ptr("2026-11-05"),
 	})
-	SaveItem(MediaItem{
+	storage.SaveItem(core.MediaItem{
 		ID:              "ol:OL17076470W",
-		Type:            MediaTypeBook,
+		Type:            core.MediaTypeBook,
 		Title:           "Example Book",
 		NextReleaseDate: ptr("2026-11-06"),
 		NextReleaseUnit: ptr(uint32(2)),
 		UnitName:        ptr("Volume"),
 	})
-	SaveItem(MediaItem{
+	storage.SaveItem(core.MediaItem{
 		ID:              "al:manga:9930013",
-		Type:            MediaTypeManga,
+		Type:            core.MediaTypeManga,
 		Title:           "Example Novel X",
 		NextReleaseDate: ptr("2026-11-07"),
 		NextReleaseUnit: ptr(uint32(42)),
 		UnitName:        ptr("Chapter"),
 	})
-	SaveItem(MediaItem{
+	storage.SaveItem(core.MediaItem{
 		ID:              "al:novel:900001",
-		Type:            MediaTypeNovel,
+		Type:            core.MediaTypeNovel,
 		Title:           "Example Novel A",
 		NextReleaseDate: ptr("2026-11-08"),
 	})
 	// A historical release date alone must never reach the calendar.
-	SaveItem(MediaItem{
+	storage.SaveItem(core.MediaItem{
 		ID:          "ol:OL0000001W",
-		Type:        MediaTypeBook,
+		Type:        core.MediaTypeBook,
 		Title:       "Old Book",
 		ReleaseDate: ptr("1999-01-01"),
 	})
 
 	repoPath := t.TempDir()
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, true))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, true))
 	data, err := os.ReadFile(filepath.Join(baseDir, "media.ics"))
 	require.NoError(t, err)
 	content := string(data)
@@ -83,21 +86,21 @@ func TestTVMazeOnlyEverTouchesTVItems(t *testing.T) {
 		return jsonResponse(http.StatusOK, `{"id":1}`)
 	})
 
-	for _, item := range []MediaItem{
-		{ID: "ol:OL17076470W", Type: MediaTypeBook, Title: "Book"},
-		{ID: "al:manga:9930013", Type: MediaTypeManga, Title: "Manga"},
-		{ID: "al:novel:900001", Type: MediaTypeNovel, Title: "Novel"},
-		{ID: "igdb:990001", Type: MediaTypeGame, Title: "Game"},
-		{ID: "tt1234567", Type: MediaTypeMovie, Title: "Movie"},
+	for _, item := range []core.MediaItem{
+		{ID: "ol:OL17076470W", Type: core.MediaTypeBook, Title: "Book"},
+		{ID: "al:manga:9930013", Type: core.MediaTypeManga, Title: "Manga"},
+		{ID: "al:novel:900001", Type: core.MediaTypeNovel, Title: "Novel"},
+		{ID: "igdb:990001", Type: core.MediaTypeGame, Title: "Game"},
+		{ID: "tt1234567", Type: core.MediaTypeMovie, Title: "Movie"},
 	} {
-		changed, completed := refreshShowTVMaze(context.Background(), &item)
+		changed, completed := catalogue.RefreshShowTVMazeStatus(context.Background(), &item)
 		require.False(t, changed)
 		require.True(t, completed)
 	}
 	require.Zero(t, requests.Load(), "non-TV items must never reach TVMaze")
-	require.False(t, isRoutineScanCandidate(&MediaItem{ID: "igdb:990001", Type: MediaTypeGame}))
-	require.False(t, shouldCheckShowWithStamp(&MediaItem{ID: "ol:1", Type: MediaTypeBook},
-		TriggerUpdatesPayload{Force: ptr(true)}, 5, 7, providerCheckStamp{}))
+	require.False(t, catalogue.IsRoutineScanCandidate(&core.MediaItem{ID: "igdb:990001", Type: core.MediaTypeGame}))
+	require.False(t, catalogue.ShouldCheckShowWithStamp(&core.MediaItem{ID: "ol:1", Type: core.MediaTypeBook},
+		core.TriggerUpdatesPayload{Force: ptr(true)}, 5, 7, core.ProviderCheckStamp{}))
 }
 
 func TestProgressEndpointTracksPagesForBooks(t *testing.T) {
@@ -116,9 +119,9 @@ func TestProgressEndpointTracksPagesForBooks(t *testing.T) {
 	handler.ServeHTTP(progressResult, progress)
 	require.Equal(t, http.StatusOK, progressResult.Code, progressResult.Body.String())
 
-	item := GetItem("ol:OL17076470W")
+	item := storage.GetItem("ol:OL17076470W")
 	require.NotNil(t, item)
-	require.Equal(t, MediaTypeBook, item.Type)
+	require.Equal(t, core.MediaTypeBook, item.Type)
 	require.NotNil(t, item.Progress)
 	require.Equal(t, uint32(150), *item.Progress)
 	require.Nil(t, item.CompletedAt)
@@ -130,7 +133,7 @@ func TestProgressEndpointTracksPagesForBooks(t *testing.T) {
 	handler.ServeHTTP(completeResult, complete)
 	require.Equal(t, http.StatusOK, completeResult.Code, completeResult.Body.String())
 
-	item = GetItem("ol:OL17076470W")
+	item = storage.GetItem("ol:OL17076470W")
 	require.NotNil(t, item)
 	require.True(t, item.IsCompleted())
 	require.NotNil(t, item.CompletedAt)
@@ -155,12 +158,12 @@ func stubIGDBServer(t *testing.T, onGames func(w http.ResponseWriter, r *http.Re
 		}
 	}))
 	t.Cleanup(fake.Close)
-	previousTokenURL, previousGamesURL := igdbTokenURL, igdbGamesURL
-	igdbTokenURL = fake.URL + "/oauth2/token"
-	igdbGamesURL = fake.URL + "/v4/games"
+	previousTokenURL, previousGamesURL := catalogue.IgdbTokenURL, catalogue.IgdbGamesURL
+	catalogue.IgdbTokenURL = fake.URL + "/oauth2/token"
+	catalogue.IgdbGamesURL = fake.URL + "/v4/games"
 	t.Cleanup(func() {
-		igdbTokenURL = previousTokenURL
-		igdbGamesURL = previousGamesURL
+		catalogue.IgdbTokenURL = previousTokenURL
+		catalogue.IgdbGamesURL = previousGamesURL
 	})
 	return &tokenRequests
 }
@@ -172,7 +175,7 @@ func TestIGDBClientEscapesSearchLiteral(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[]`))
 	})
-	client := NewIGDBClient("test-client", "test-secret")
+	client := catalogue.NewIGDBClient("test-client", "test-secret")
 	for _, query := range []string{"Example Game B", `Say "Hi"`, `A\B`, "Line1\nLine2", "A\x01B", "Tab\tHere"} {
 		_, err := client.SearchGames(context.Background(), query)
 		require.NoError(t, err)
@@ -200,7 +203,7 @@ func TestIGDBClientMapsSearchResults(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"id":990001,"name":"Example Game B","summary":"Roguelike dungeon crawler","total_rating":88.5,"first_release_date":1576540800,"cover":{"image_id":"co1abc"},"platforms":[{"name":"PC"}],"genres":[{"name":"Role-playing (RPG)"}],"involved_companies":[{"company":{"name":"Example Studio"}}]}]`))
 	})
 
-	client := NewIGDBClient("test-client", "test-secret")
+	client := catalogue.NewIGDBClient("test-client", "test-secret")
 	results, err := client.SearchGames(context.Background(), "Example Game B")
 	require.NoError(t, err)
 	require.EqualValues(t, 1, tokenRequests.Load(), "the client must exchange Twitch application credentials")
@@ -247,14 +250,14 @@ func TestListItemsFiltersByEveryMediaType(t *testing.T) {
 	handler, _, _ := setupTestApp(t)
 	seeds := []struct {
 		id  string
-		typ MediaType
+		typ core.MediaType
 	}{
-		{"tt7000001", MediaTypeTV},
-		{"tt7000003", MediaTypeMovie},
-		{"ol:OL893415W", MediaTypeBook},
-		{"al:manga:9930013", MediaTypeManga},
-		{"al:novel:900001", MediaTypeNovel},
-		{"igdb:990001", MediaTypeGame},
+		{"tt7000001", core.MediaTypeTV},
+		{"tt7000003", core.MediaTypeMovie},
+		{"ol:OL893415W", core.MediaTypeBook},
+		{"al:manga:9930013", core.MediaTypeManga},
+		{"al:novel:900001", core.MediaTypeNovel},
+		{"igdb:990001", core.MediaTypeGame},
 	}
 	for _, seed := range seeds {
 		create := newTestRequest(http.MethodPost, "/api/items", strings.NewReader(
@@ -273,8 +276,8 @@ func TestListItemsFiltersByEveryMediaType(t *testing.T) {
 			require.Equal(t, http.StatusOK, listed.Code, listed.Body.String())
 
 			var items []struct {
-				ID   string    `json:"id"`
-				Type MediaType `json:"type"`
+				ID   string         `json:"id"`
+				Type core.MediaType `json:"type"`
 			}
 			require.NoError(t, json.Unmarshal(listed.Body.Bytes(), &items))
 			require.Len(t, items, 1, "type filter must isolate %s", seed.typ)
@@ -303,7 +306,7 @@ func TestGameStatusPatchRoundTrips(t *testing.T) {
 		handler.ServeHTTP(patched, patch)
 		require.Equal(t, http.StatusOK, patched.Code, patched.Body.String())
 
-		item := GetItem("igdb:990001")
+		item := storage.GetItem("igdb:990001")
 		require.NotNil(t, item)
 		if status == "" {
 			require.Nil(t, item.Status, "an empty status must clear the field")
@@ -316,20 +319,20 @@ func TestGameStatusPatchRoundTrips(t *testing.T) {
 
 // Snapshot serialization must round-trip every media type.
 func TestSnapshotRoundTripsUnifiedItems(t *testing.T) {
-	state := emptyWatchlistState()
-	state.Items["ol:OL17076470W"] = MediaItem{
-		ID: "ol:OL17076470W", Type: MediaTypeBook, Title: "Example Book",
+	state := core.EmptyWatchlistState()
+	state.Items["ol:OL17076470W"] = core.MediaItem{
+		ID: "ol:OL17076470W", Type: core.MediaTypeBook, Title: "Example Book",
 		Creator: ptr("Carlos Sisí"), AddedAt: time.Now().UTC(),
 		Progress: ptr(uint32(120)), TotalUnits: ptr(uint32(300)), UnitName: ptr("Page"),
 	}
-	state.Items["igdb:990001"] = MediaItem{
-		ID: "igdb:990001", Type: MediaTypeGame, Title: "Example Game B", AddedAt: time.Now().UTC(),
+	state.Items["igdb:990001"] = core.MediaItem{
+		ID: "igdb:990001", Type: core.MediaTypeGame, Title: "Example Game B", AddedAt: time.Now().UTC(),
 	}
-	state.Trash["al:manga:9930013"] = MediaItem{
-		ID: "al:manga:9930013", Type: MediaTypeManga, Title: "Example Novel X", AddedAt: time.Now().UTC(),
+	state.Trash["al:manga:9930013"] = core.MediaItem{
+		ID: "al:manga:9930013", Type: core.MediaTypeManga, Title: "Example Novel X", AddedAt: time.Now().UTC(),
 	}
 
-	encoded, err := json.Marshal(snapshotFromState(state))
+	encoded, err := json.Marshal(storage.SnapshotFromState(state))
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"schema_version":2`)
 	require.Contains(t, string(encoded), `"items"`)
@@ -337,12 +340,12 @@ func TestSnapshotRoundTripsUnifiedItems(t *testing.T) {
 
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(root, 0o755))
-	require.NoError(t, writeSnapshot(root, snapshotFromState(state)))
-	snapshot, err := readSnapshot(root)
+	require.NoError(t, storage.WriteSnapshot(root, storage.SnapshotFromState(state)))
+	snapshot, err := storage.ReadSnapshot(root)
 	require.NoError(t, err)
-	roundTripped := stateFromSnapshot(snapshot)
-	require.Equal(t, MediaTypeBook, roundTripped.Items["ol:ol17076470w"].Type)
+	roundTripped := storage.StateFromSnapshot(snapshot)
+	require.Equal(t, core.MediaTypeBook, roundTripped.Items["ol:ol17076470w"].Type)
 	require.Equal(t, uint32(300), *roundTripped.Items["ol:ol17076470w"].TotalUnits)
-	require.Equal(t, MediaTypeGame, roundTripped.Items["igdb:990001"].Type)
-	require.Equal(t, MediaTypeManga, roundTripped.Trash["al:manga:9930013"].Type)
+	require.Equal(t, core.MediaTypeGame, roundTripped.Items["igdb:990001"].Type)
+	require.Equal(t, core.MediaTypeManga, roundTripped.Trash["al:manga:9930013"].Type)
 }

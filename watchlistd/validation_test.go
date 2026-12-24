@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	streaming "github.com/actions-bot-builder/dotfiles/watchlistd/streaming"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,10 +30,10 @@ func TestGeneratedRequestErrorsUseTorrentResponseForTorrentRoutes(t *testing.T) 
 			request.Pattern = pattern
 			recorder := httptest.NewRecorder()
 
-			writeGeneratedRequestError(recorder, request, apiErrorInvalidRequest, errors.New("invalid request"))
+			app.WriteGeneratedRequestError(recorder, request, core.ApiErrorInvalidRequest, errors.New("invalid request"))
 
 			require.Equal(t, http.StatusBadRequest, recorder.Code)
-			var response torrentErrorResponse
+			var response streaming.TorrentErrorResponse
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 			require.Equal(t, "invalid request", response.Error)
 		})

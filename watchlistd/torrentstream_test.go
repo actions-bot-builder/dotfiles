@@ -18,7 +18,9 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
 	"github.com/actions-bot-builder/dotfiles/watchlistd/internal/config"
+	streaming "github.com/actions-bot-builder/dotfiles/watchlistd/streaming"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
@@ -31,9 +33,9 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-func newTestTorrentService(t *testing.T, cacheBytes int64) *torrentService {
+func newTestTorrentService(t *testing.T, cacheBytes int64) *streaming.TorrentService {
 	t.Helper()
-	service := newTorrentService(torrentServiceConfig{
+	service := streaming.NewTorrentService(streaming.TorrentServiceConfig{
 		CacheBytes:      cacheBytes,
 		DisableDHT:      true,
 		DisableTrackers: true,
@@ -43,20 +45,20 @@ func newTestTorrentService(t *testing.T, cacheBytes int64) *torrentService {
 	return service
 }
 
-func decodeTorrentStatus(t *testing.T, recorder *httptest.ResponseRecorder) torrentStatus {
+func decodeTorrentStatus(t *testing.T, recorder *httptest.ResponseRecorder) streaming.TorrentStatus {
 	t.Helper()
-	var status torrentStatus
+	var status streaming.TorrentStatus
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &status))
 	return status
 }
 
-func newTorrentTestHandler(t *testing.T, streams *torrentService, search *torrentSearchService) http.Handler {
+func newTorrentTestHandler(t *testing.T, streams *streaming.TorrentService, search *streaming.TorrentSearchService) http.Handler {
 	t.Helper()
-	api, server, err := newWatchlistRouterWithLAN(
+	api, server, err := app.NewWatchlistRouterWithLAN(
 		context.Background(), &config.Settings{}, nil, newTestItemRatingsCache(t))
 	require.NoError(t, err)
-	server.torrents = streams
-	server.torrentSearch = search
+	server.Torrents = streams
+	server.TorrentSearch = search
 
 	mux := http.NewServeMux()
 	if streams != nil {
@@ -87,7 +89,7 @@ func TestTorrentRoutesAddListGetDrop(t *testing.T) {
 	mux.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/api/torrents", nil))
 	require.Equal(t, http.StatusOK, list.Code)
 	var listed struct {
-		Torrents []torrentStatus `json:"torrents"`
+		Torrents []streaming.TorrentStatus `json:"torrents"`
 	}
 	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &listed))
 	require.Len(t, listed.Torrents, 1)
@@ -134,7 +136,7 @@ func TestTorrentRoutesRequireAnAddBody(t *testing.T) {
 	handler.ServeHTTP(recorder, request)
 
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
-	var response torrentErrorResponse
+	var response streaming.TorrentErrorResponse
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	assert.NotEmpty(t, response.Error)
 }
@@ -160,7 +162,7 @@ func TestTorrentRoutesRejectUnsupportedContentTypes(t *testing.T) {
 			handler.ServeHTTP(recorder, request)
 
 			require.Equal(t, http.StatusUnsupportedMediaType, recorder.Code)
-			var response torrentErrorResponse
+			var response streaming.TorrentErrorResponse
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 			assert.Contains(t, response.Error, "application/json")
 			assert.Contains(t, response.Error, "multipart/form-data")
@@ -197,7 +199,7 @@ func TestTorrentRoutesRejectInvalidMultipartUpload(t *testing.T) {
 	}{
 		{name: "missing file"},
 		{name: "invalid torrent file", includeFile: true, fileData: []byte("not bencoded metainfo")},
-		{name: "upload over limit", includeFile: true, fileData: bytes.Repeat([]byte("x"), torrentUploadLimit+1)},
+		{name: "upload over limit", includeFile: true, fileData: bytes.Repeat([]byte("x"), streaming.TorrentUploadLimit+1)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			body := &bytes.Buffer{}
@@ -216,7 +218,7 @@ func TestTorrentRoutesRejectInvalidMultipartUpload(t *testing.T) {
 			handler.ServeHTTP(recorder, request)
 
 			assert.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
-			var response torrentErrorResponse
+			var response streaming.TorrentErrorResponse
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 			assert.NotEmpty(t, response.Error)
 		})
@@ -254,8 +256,8 @@ func newTorrentUploadRequest(t *testing.T, target string, torrentFile []byte, ti
 }
 
 func TestTorrentServiceMergesPublicTrackers(t *testing.T) {
-	trackers := &trackerList{trackers: []string{"udp://public.example.test:1337/announce"}}
-	service := newTorrentService(torrentServiceConfig{
+	trackers := &streaming.TrackerList{Trackers: []string{"udp://public.example.test:1337/announce"}}
+	service := streaming.NewTorrentService(streaming.TorrentServiceConfig{
 		CacheBytes:      1 << 20,
 		DisableDHT:      true,
 		DisableTrackers: true,
@@ -267,7 +269,7 @@ func TestTorrentServiceMergesPublicTrackers(t *testing.T) {
 	stream, err := service.AddSource(strings.Repeat("ab", 20), "Tracked release")
 	require.NoError(t, err)
 	announce := []string{}
-	for _, tier := range stream.handle.Metainfo().AnnounceList {
+	for _, tier := range stream.Handle.Metainfo().AnnounceList {
 		announce = append(announce, tier...)
 	}
 	assert.Contains(t, announce, "udp://public.example.test:1337/announce")
@@ -298,8 +300,8 @@ func TestTorrentServiceAddsRemoteTorrentFile(t *testing.T) {
 	service := newTestTorrentService(t, 1<<20)
 	stream, err := service.AddSource(server.URL+"/movie.torrent", "Remote release")
 	require.NoError(t, err)
-	assert.Equal(t, metainfoFile.HashInfoBytes().HexString(), stream.hash)
-	assert.Equal(t, "Remote release", stream.displayTitle())
+	assert.Equal(t, metainfoFile.HashInfoBytes().HexString(), stream.Hash)
+	assert.Equal(t, "Remote release", stream.DisplayTitle())
 }
 
 func TestTorrentServiceRejectsFailedRemoteTorrent(t *testing.T) {
@@ -316,7 +318,7 @@ func TestTorrentServiceRejectsFailedRemoteTorrent(t *testing.T) {
 
 func TestParseInfoHashAcceptsHexAndBase32(t *testing.T) {
 	hex := strings.Repeat("1f", 20)
-	parsed, err := parseInfoHash(hex)
+	parsed, err := streaming.ParseInfoHash(hex)
 	require.NoError(t, err)
 	assert.Equal(t, hex, parsed.HexString())
 
@@ -326,11 +328,11 @@ func TestParseInfoHashAcceptsHexAndBase32(t *testing.T) {
 		raw[index] = 0x1f
 	}
 	base32Text := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
-	parsed, err = parseInfoHash(base32Text)
+	parsed, err = streaming.ParseInfoHash(base32Text)
 	require.NoError(t, err)
 	assert.Equal(t, hex, parsed.HexString())
 
-	_, err = parseInfoHash("movie.mkv")
+	_, err = streaming.ParseInfoHash("movie.mkv")
 	assert.Error(t, err)
 }
 
@@ -397,8 +399,8 @@ func TestTorrentStreamServesFileAndRanges(t *testing.T) {
 	service := newTestTorrentService(t, 4<<20)
 	stream, err := service.AddMetainfo(metainfoFile, "movie")
 	require.NoError(t, err)
-	require.Equal(t, hash.HexString(), stream.hash)
-	stream.handle.AddPeers([]torrent.PeerInfo{{Addr: torrent.StringAddr(peer)}})
+	require.Equal(t, hash.HexString(), stream.Hash)
+	stream.Handle.AddPeers([]torrent.PeerInfo{{Addr: torrent.StringAddr(peer)}})
 
 	mux := newTorrentTestHandler(t, service, nil)
 	url := "/api/torrents/" + hash.HexString() + "/stream/1/" + fileName
@@ -417,34 +419,34 @@ func TestTorrentStreamServesFileAndRanges(t *testing.T) {
 	assert.Equal(t, data[1000:2000], rangeRecorder.Body.Bytes())
 
 	// The stream is bounded: the whole file never has to fit in the cache.
-	assert.LessOrEqual(t, service.storage.usedBytes(), int64(4<<20))
+	assert.LessOrEqual(t, service.Storage.UsedBytes(), int64(4<<20))
 	// The served bytes live in the RAM cache, not in a download file.
-	assert.Equal(t, int64(len(data)), service.storage.usedBytes())
+	assert.Equal(t, int64(len(data)), service.Storage.UsedBytes())
 	entries, err := os.ReadDir(tempDir)
 	require.NoError(t, err)
 	assert.Empty(t, entries, "streaming must not write media to disk")
 
 	// An idle stream hands its pieces back but stays registered, so the open
 	// file list keeps working for the next episode.
-	stream.mu.Lock()
-	stream.lastUsed = time.Now().Add(-torrentIdleTimeout - time.Second)
-	stream.mu.Unlock()
-	service.reapIdle()
-	require.NotNil(t, service.get(hash.HexString()))
-	assert.Zero(t, service.storage.usedBytes(), "an idle stream must free its pieces")
+	stream.Mu.Lock()
+	stream.LastUsed = time.Now().Add(-streaming.TorrentIdleTimeout - time.Second)
+	stream.Mu.Unlock()
+	service.ReapIdle()
+	require.NotNil(t, service.Get(hash.HexString()))
+	assert.Zero(t, service.Storage.UsedBytes(), "an idle stream must free its pieces")
 
 	// Dropping the stream must give the piece cache back too, otherwise a
 	// closed player leaves a full cache resident until the daemon exits.
-	require.True(t, service.drop(hash.HexString()))
-	assert.Zero(t, service.storage.usedBytes(), "dropping the stream must free its pieces")
+	require.True(t, service.Drop(hash.HexString()))
+	assert.Zero(t, service.Storage.UsedBytes(), "dropping the stream must free its pieces")
 }
 
 func TestTorrentStreamWaitsForMetadata(t *testing.T) {
 	service := newTestTorrentService(t, 1<<20)
 	stream, err := service.AddSource(strings.Repeat("cd", 20), "x")
 	require.NoError(t, err)
-	_, _, err = stream.openFile(1)
-	assert.ErrorIs(t, err, errTorrentMetadataPending)
+	_, _, err = stream.OpenFile(1)
+	assert.ErrorIs(t, err, streaming.ErrTorrentMetadataPending)
 }
 
 func TestTorrentServicePurgesIdleStreamsThenDropsThem(t *testing.T) {
@@ -454,72 +456,72 @@ func TestTorrentServicePurgesIdleStreamsThenDropsThem(t *testing.T) {
 	require.NoError(t, err)
 
 	now := time.Now()
-	assert.False(t, stream.needsPurge(now))
+	assert.False(t, stream.NeedsPurge(now))
 
 	// Idle long enough: pieces are released, the torrent stays registered so
 	// the still-open file list can play another episode.
-	stream.mu.Lock()
-	stream.lastUsed = now.Add(-torrentIdleTimeout - time.Second)
-	stream.mu.Unlock()
-	assert.True(t, stream.needsPurge(time.Now()))
-	service.reapIdle()
-	require.NotNil(t, service.get(hash))
-	stream.mu.Lock()
-	assert.True(t, stream.purged)
-	stream.mu.Unlock()
+	stream.Mu.Lock()
+	stream.LastUsed = now.Add(-streaming.TorrentIdleTimeout - time.Second)
+	stream.Mu.Unlock()
+	assert.True(t, stream.NeedsPurge(time.Now()))
+	service.ReapIdle()
+	require.NotNil(t, service.Get(hash))
+	stream.Mu.Lock()
+	assert.True(t, stream.Purged)
+	stream.Mu.Unlock()
 
-	stream.beginRead()
-	assert.False(t, stream.needsPurge(time.Now()), "an active reader keeps the pieces")
-	stream.endRead()
+	stream.BeginRead()
+	assert.False(t, stream.NeedsPurge(time.Now()), "an active reader keeps the pieces")
+	stream.EndRead()
 
-	stream.mu.Lock()
-	stream.lastUsed = time.Now().Add(-torrentRemoveTimeout - time.Second)
-	stream.mu.Unlock()
-	service.reapIdle()
-	assert.Nil(t, service.get(hash))
+	stream.Mu.Lock()
+	stream.LastUsed = time.Now().Add(-streaming.TorrentRemoveTimeout - time.Second)
+	stream.Mu.Unlock()
+	service.ReapIdle()
+	assert.Nil(t, service.Get(hash))
 }
 
 func TestTorrentServiceCapsIdleTorrentHandles(t *testing.T) {
 	service := newTestTorrentService(t, 1<<20)
-	streams := make([]*torrentStream, torrentMaxRetainedIdle+2)
+	streams := make([]*streaming.TorrentStream, streaming.TorrentMaxRetainedIdle+2)
 	for index := range streams {
 		hash := fmt.Sprintf("%040x", index+1)
 		stream, err := service.AddSource(hash, hash)
 		require.NoError(t, err)
-		stream.mu.Lock()
-		stream.lastUsed = time.Now().Add(-time.Duration(len(streams)-index) * time.Minute)
-		stream.mu.Unlock()
+		stream.Mu.Lock()
+		stream.LastUsed = time.Now().Add(-time.Duration(len(streams)-index) * time.Minute)
+		stream.Mu.Unlock()
 		streams[index] = stream
 	}
 	// An active reader is never one of the idle entries considered for eviction.
-	require.True(t, streams[0].beginRead())
+	require.True(t, streams[0].BeginRead())
 
-	service.reapIdle()
+	service.ReapIdle()
 
-	assert.Same(t, streams[0], service.get(streams[0].hash))
-	assert.Nil(t, service.get(streams[1].hash), "the least-recently-used idle handle is dropped")
+	assert.Same(t, streams[0], service.Get(streams[0].Hash))
+	assert.Nil(t, service.Get(streams[1].Hash), "the least-recently-used idle handle is dropped")
 	for _, stream := range streams[2:] {
-		assert.Same(t, stream, service.get(stream.hash))
+		assert.Same(t, stream, service.Get(stream.Hash))
 	}
-	service.mu.Lock()
-	assert.Equal(t, torrentMaxRetainedIdle+1, len(service.streams))
-	service.mu.Unlock()
-	streams[0].endRead()
+	service.Mu.Lock()
+	assert.Equal(t, streaming.TorrentMaxRetainedIdle+1, len(service.Streams))
+	service.Mu.Unlock()
+	streams[0].EndRead()
 }
 
 func TestTorrentServiceDefersClientAndTrackersUntilStream(t *testing.T) {
-	service := newTorrentService(torrentServiceConfig{
+	service := streaming.NewTorrentService(streaming.TorrentServiceConfig{
 		CacheBytes: 1 << 20,
 		DisableDHT: true,
 		Logger:     discardLogger(),
 	})
-	assert.Nil(t, service.client)
-	assert.Nil(t, service.trackers)
+	assert.Nil(t, service.Client)
+	assert.Nil(t, service.Trackers)
 
 	service.Close()
-	assert.Nil(t, service.client)
-	assert.Nil(t, service.trackers)
-	assert.ErrorContains(t, service.ensureClient(), "closed")
+	assert.Nil(t, service.Client)
+	assert.Nil(t, service.Trackers)
+	assert.ErrorContains(t, service.EnsureClient(), "closed")
 }
 
 func TestTorrentServiceSerializesAddReapAndClose(t *testing.T) {
@@ -536,7 +538,7 @@ func TestTorrentServiceSerializesAddReapAndClose(t *testing.T) {
 		for i := range 50 {
 			stream, err := service.AddSource(hash, "concurrent")
 			if err != nil {
-				if !errors.Is(err, errTorrentServiceClosed) {
+				if !errors.Is(err, streaming.ErrTorrentServiceClosed) {
 					errs <- err
 				}
 				return
@@ -544,10 +546,10 @@ func TestTorrentServiceSerializesAddReapAndClose(t *testing.T) {
 			if i == 0 {
 				close(firstAdded)
 			}
-			stream.mu.Lock()
-			stream.lastUsed = time.Now().Add(-torrentRemoveTimeout - time.Second)
-			stream.mu.Unlock()
-			service.reapIdle()
+			stream.Mu.Lock()
+			stream.LastUsed = time.Now().Add(-streaming.TorrentRemoveTimeout - time.Second)
+			stream.Mu.Unlock()
+			service.ReapIdle()
 		}
 	}()
 	go func() {
@@ -555,7 +557,7 @@ func TestTorrentServiceSerializesAddReapAndClose(t *testing.T) {
 		<-start
 		<-firstAdded
 		for range 50 {
-			service.reapIdle()
+			service.ReapIdle()
 		}
 	}()
 	go func() {
@@ -572,5 +574,5 @@ func TestTorrentServiceSerializesAddReapAndClose(t *testing.T) {
 	}
 	service.Close()
 	_, err := service.AddSource(hash, "after close")
-	require.ErrorIs(t, err, errTorrentServiceClosed)
+	require.ErrorIs(t, err, streaming.ErrTorrentServiceClosed)
 }

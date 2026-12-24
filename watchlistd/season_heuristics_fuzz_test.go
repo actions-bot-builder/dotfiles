@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,8 +31,8 @@ func FuzzParseSeasonNumber(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, title string) {
-		season := parseSeasonNumber(title)
-		if again := parseSeasonNumber(title); again != season {
+		season := watchorder.ParseSeasonNumber(title)
+		if again := watchorder.ParseSeasonNumber(title); again != season {
 			t.Fatalf("parseSeasonNumber(%q) is not deterministic: %d then %d", title, season, again)
 		}
 		// The marker is matched case-insensitively; a client that lowercases
@@ -44,7 +45,7 @@ func FuzzParseSeasonNumber(f *testing.F) {
 			}
 			return r
 		}, title)
-		if lower := parseSeasonNumber(asciiLower); lower != season {
+		if lower := watchorder.ParseSeasonNumber(asciiLower); lower != season {
 			t.Fatalf("parseSeasonNumber(%q)=%d but lowercased=%d", title, season, lower)
 		}
 		asciiUpper := strings.Map(func(r rune) rune {
@@ -53,7 +54,7 @@ func FuzzParseSeasonNumber(f *testing.F) {
 			}
 			return r
 		}, title)
-		if upper := parseSeasonNumber(asciiUpper); upper != season {
+		if upper := watchorder.ParseSeasonNumber(asciiUpper); upper != season {
 			t.Fatalf("parseSeasonNumber(%q)=%d but uppercased=%d", title, season, upper)
 		}
 	})
@@ -86,14 +87,14 @@ func TestParseSeasonNumberReadsEveryNumberedSpelling(t *testing.T) {
 		}
 	}
 	for n := 1; n <= 300; n++ {
-		require.Equal(t, uint32(n), parseSeasonNumber(fmt.Sprintf("Show Season %d", n)))
-		require.Equal(t, uint32(n), parseSeasonNumber(fmt.Sprintf("Show season %d Part 2", n)))
-		require.Equal(t, uint32(n), parseSeasonNumber(fmt.Sprintf("Show %d%s Season", n, ordinal(n))))
+		require.Equal(t, uint32(n), watchorder.ParseSeasonNumber(fmt.Sprintf("Show Season %d", n)))
+		require.Equal(t, uint32(n), watchorder.ParseSeasonNumber(fmt.Sprintf("Show season %d Part 2", n)))
+		require.Equal(t, uint32(n), watchorder.ParseSeasonNumber(fmt.Sprintf("Show %d%s Season", n, ordinal(n))))
 	}
 	for roman, expected := range romanSeasonNumbers {
-		require.Equal(t, expected, parseSeasonNumber("Show "+roman), roman)
-		require.Equal(t, expected, parseSeasonNumber("Show "+strings.ToLower(roman)), roman)
-		require.Equal(t, expected, parseSeasonNumber("Show "+roman+": Subtitle"), roman)
+		require.Equal(t, expected, watchorder.ParseSeasonNumber("Show "+roman), roman)
+		require.Equal(t, expected, watchorder.ParseSeasonNumber("Show "+strings.ToLower(roman)), roman)
+		require.Equal(t, expected, watchorder.ParseSeasonNumber("Show "+roman+": Subtitle"), roman)
 	}
 }
 
@@ -110,12 +111,12 @@ func FuzzBuildWatchOrderSeasons(f *testing.F) {
 
 	const today = "2026-11-18"
 	f.Fuzz(func(t *testing.T, data []byte) {
-		var record WatchOrderRecord
+		var record watchorder.WatchOrderRecord
 		if err := json.Unmarshal(data, &record); err != nil {
 			return
 		}
-		first := buildWatchOrderSeasons(record, today)
-		if !reflect.DeepEqual(first, buildWatchOrderSeasons(record, today)) {
+		first := watchorder.BuildWatchOrderSeasonsForDate(record, today)
+		if !reflect.DeepEqual(first, watchorder.BuildWatchOrderSeasonsForDate(record, today)) {
 			t.Fatal("buildWatchOrderSeasons is not deterministic")
 		}
 
@@ -126,8 +127,8 @@ func FuzzBuildWatchOrderSeasons(f *testing.F) {
 		ids := make(map[uint64]bool, len(record.Items))
 		duplicateIDs := false
 		for _, entry := range record.Items {
-			if watchOrderEntryIgnored(record, entry) ||
-				entry.Section != WatchOrderSectionMain || !isSeriesSeasonFormat(entry.Format) {
+			if watchorder.WatchOrderEntryIgnored(record, entry) ||
+				entry.Section != watchorder.WatchOrderSectionMain || !watchorder.IsSeriesSeasonFormat(entry.Format) {
 				continue
 			}
 			if ids[uint64(entry.ID)] {
@@ -139,11 +140,11 @@ func FuzzBuildWatchOrderSeasons(f *testing.F) {
 		newestAired := 0
 		seenIDs := make(map[uint64]bool, len(record.Items))
 		for _, entry := range record.Items {
-			if watchOrderEntryIgnored(record, entry) ||
-				entry.Section != WatchOrderSectionMain || !isSeriesSeasonFormat(entry.Format) {
+			if watchorder.WatchOrderEntryIgnored(record, entry) ||
+				entry.Section != watchorder.WatchOrderSectionMain || !watchorder.IsSeriesSeasonFormat(entry.Format) {
 				continue
 			}
-			if pinned, ok := watchOrderSeasonOverride(record, entry); ok && pinned == 0 {
+			if pinned, ok := watchorder.WatchOrderSeasonOverride(record, entry); ok && pinned == 0 {
 				continue
 			}
 			if seenIDs[uint64(entry.ID)] {
@@ -158,7 +159,7 @@ func FuzzBuildWatchOrderSeasons(f *testing.F) {
 			if season < 1 {
 				t.Fatalf("series row %d got season %d", entry.ID, season)
 			}
-			if watchOrderEntryAired(entry, today) && season > newestAired {
+			if watchorder.WatchOrderEntryAired(entry, today) && season > newestAired {
 				newestAired = season
 			}
 		}

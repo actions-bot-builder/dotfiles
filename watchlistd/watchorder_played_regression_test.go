@@ -7,55 +7,57 @@ import (
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
 	"github.com/actions-bot-builder/dotfiles/watchlistd/api"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
-func enrichedRows(t *testing.T, record WatchOrderRecord, orders map[string]WatchOrderRecord,
-	media []MediaItem) *[]api.WatchOrderStoredEntry {
+func enrichedRows(t *testing.T, record watchorder.WatchOrderRecord, orders map[string]watchorder.WatchOrderRecord,
+	media []core.MediaItem) *[]api.WatchOrderStoredEntry {
 	t.Helper()
-	return enrichWatchOrderView(apiWatchOrderRecordWithMedia(record, media), record, orders, media).Items
+	return watchorder.EnrichWatchOrderView(watchorder.ApiWatchOrderRecordWithMedia(record, media), record, orders, media).Items
 }
 
-func syntheticPlayedAnime() ([]MediaItem, map[string]WatchOrderRecord) {
+func syntheticPlayedAnime() ([]core.MediaItem, map[string]watchorder.WatchOrderRecord) {
 	watchedAt := time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)
-	items := []MediaItem{
+	items := []core.MediaItem{
 		{
-			ID: "test:series-a", Type: MediaTypeTV, Title: "Example Series",
+			ID: "test:series-a", Type: core.MediaTypeTV, Title: "Example Series",
 			LastWatchedAt: &watchedAt, LastWatchedPath: new("/media/example/episode-01.mkv"),
 		},
-		{ID: "test:series-b", Type: MediaTypeTV, Title: "Another Example"},
+		{ID: "test:series-b", Type: core.MediaTypeTV, Title: "Another Example"},
 	}
-	seriesA := WatchOrderRecord{
+	seriesA := watchorder.WatchOrderRecord{
 		AniListID: 7001, WatchlistID: "test:series-a", Title: "Example Series",
-		Items: []WatchOrderStoredEntry{
+		Items: []watchorder.WatchOrderStoredEntry{
 			syntheticPlayedSeasonEntry(701, "Example Series Season 1", "2020-01-01"),
 			syntheticPlayedSeasonEntry(702, "Example Series Season 2", "2021-01-01"),
 			syntheticPlayedSeasonEntry(703, "Example Series Season 3", "2022-01-01"),
 		},
 	}
-	seriesB := WatchOrderRecord{
+	seriesB := watchorder.WatchOrderRecord{
 		AniListID: 7002, WatchlistID: "test:series-b", Title: "Another Example",
-		Items: []WatchOrderStoredEntry{
+		Items: []watchorder.WatchOrderStoredEntry{
 			syntheticPlayedSeasonEntry(704, "Another Example Season 1", "2020-01-01"),
 		},
 	}
-	orders := map[string]WatchOrderRecord{
-		recordKey(seriesA): seriesA,
-		recordKey(seriesB): seriesB,
+	orders := map[string]watchorder.WatchOrderRecord{
+		watchorder.RecordKey(seriesA): seriesA,
+		watchorder.RecordKey(seriesB): seriesB,
 	}
 	return items, orders
 }
 
-func syntheticPlayedSeasonEntry(id uint64, title, startDate string) WatchOrderStoredEntry {
-	return WatchOrderStoredEntry{
-		ID: FlexUint64(id), TitleEnglish: title, TitleRomaji: title,
+func syntheticPlayedSeasonEntry(id uint64, title, startDate string) watchorder.WatchOrderStoredEntry {
+	return watchorder.WatchOrderStoredEntry{
+		ID: watchorder.FlexUint64(id), TitleEnglish: title, TitleRomaji: title,
 		Format: anilist.MediaFormatTv, Status: anilist.MediaStatusFinished,
-		StartDate: startDate, Section: WatchOrderSectionMain,
+		StartDate: startDate, Section: watchorder.WatchOrderSectionMain,
 	}
 }
 
-func syntheticPlayedItem(t *testing.T, items []MediaItem, id string) MediaItem {
+func syntheticPlayedItem(t *testing.T, items []core.MediaItem, id string) core.MediaItem {
 	t.Helper()
 	for _, item := range items {
 		if item.ID == id {
@@ -63,11 +65,11 @@ func syntheticPlayedItem(t *testing.T, items []MediaItem, id string) MediaItem {
 		}
 	}
 	require.FailNowf(t, "missing synthetic item", "no item %s", id)
-	return MediaItem{}
+	return core.MediaItem{}
 }
 
-func apiRow(t *testing.T, record WatchOrderRecord, orders map[string]WatchOrderRecord,
-	items []MediaItem, id uint64) *apiRowView {
+func apiRow(t *testing.T, record watchorder.WatchOrderRecord, orders map[string]watchorder.WatchOrderRecord,
+	items []core.MediaItem, id uint64) *apiRowView {
 	t.Helper()
 	for _, row := range *enrichedRows(t, record, orders, items) {
 		if uint64(row.Id) == id {

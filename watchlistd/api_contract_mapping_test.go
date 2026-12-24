@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -14,7 +17,7 @@ import (
 
 // fullyPopulatedMediaItem sets every MediaItem field, so a mapping that forgets
 // one cannot pass by accident.
-func fullyPopulatedMediaItem() MediaItem {
+func fullyPopulatedMediaItem() core.MediaItem {
 	stamp := time.Date(2026, 2, 3, 4, 5, 6, 7, time.UTC)
 	text := "text"
 	unit := uint32(12)
@@ -24,9 +27,9 @@ func fullyPopulatedMediaItem() MediaItem {
 	tags := []string{"tag-a", "tag-b"}
 	genres := []string{"drama"}
 	tvmazeID := uint64(4321)
-	return MediaItem{
+	return core.MediaItem{
 		ID:                         "tt1234567",
-		Type:                       MediaTypeTV,
+		Type:                       core.MediaTypeTV,
 		Title:                      "Example Show",
 		Creator:                    &text,
 		AddedAt:                    stamp,
@@ -78,7 +81,7 @@ func fullyPopulatedMediaItem() MediaItem {
 	}
 }
 
-func contractItemViaJSON(t *testing.T, item MediaItem) watchlistapi.MediaItem {
+func contractItemViaJSON(t *testing.T, item core.MediaItem) watchlistapi.MediaItem {
 	t.Helper()
 	data, err := json.Marshal(item)
 	require.NoError(t, err)
@@ -94,30 +97,30 @@ func contractItemViaJSON(t *testing.T, item MediaItem) watchlistapi.MediaItem {
 // direct mapping does not, so this test fails.
 func TestAPIItemMappingMatchesTheContractEncoding(t *testing.T) {
 	emptyTags := []string{}
-	cases := map[string]MediaItem{
+	cases := map[string]core.MediaItem{
 		"fully populated": fullyPopulatedMediaItem(),
 		"zero value":      {},
 		"pointers to zero times stay absent": {
-			ID: "tt4", Type: MediaTypeTV, Title: "Zero times",
+			ID: "tt4", Type: core.MediaTypeTV, Title: "Zero times",
 			CompletedAt: &time.Time{}, LastWatchedAt: lo.ToPtr(time.Time{}),
 			TorrentLastWatchedAt: lo.ToPtr(time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)),
 		},
 		"empty path and hosts stay absent": {
-			ID: "tt1", Type: MediaTypeMovie, Title: "Film",
+			ID: "tt1", Type: core.MediaTypeMovie, Title: "Film",
 			LocalPath: "", RemoteHosts: []string{},
 		},
 		"empty tag list is kept as an empty array": {
-			ID: "tt2", Type: MediaTypeBook, Title: "Book", Tags: &emptyTags,
+			ID: "tt2", Type: core.MediaTypeBook, Title: "Book", Tags: &emptyTags,
 		},
 		"nil slice behind a pointer stays absent": {
-			ID: "tt3", Type: MediaTypeBook, Title: "Book", Tags: new([]string), Genres: new([]string),
+			ID: "tt3", Type: core.MediaTypeBook, Title: "Book", Tags: new([]string), Genres: new([]string),
 		},
 		"times keep their instant, not their zone": {
-			ID: "tt5", Type: MediaTypeTV, Title: "Zoned",
+			ID: "tt5", Type: core.MediaTypeTV, Title: "Zoned",
 			CompletedAt: lo.ToPtr(time.Date(2026, 3, 4, 5, 6, 7, 8, time.FixedZone("X", 5*3600))),
 		},
 		"other media types": {
-			ID: "al:anime:1", Type: MediaTypeNovel, Title: "Novel",
+			ID: "al:anime:1", Type: core.MediaTypeNovel, Title: "Novel",
 			AnilistID: lo.ToPtr(int64(1)), AnilistSeason: lo.ToPtr(int64(2)),
 		},
 	}
@@ -125,7 +128,7 @@ func TestAPIItemMappingMatchesTheContractEncoding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			want, err := json.Marshal(contractItemViaJSON(t, item))
 			require.NoError(t, err)
-			got, err := json.Marshal(apiItem(item))
+			got, err := json.Marshal(app.ApiItem(item))
 			require.NoError(t, err)
 			require.Equal(t, string(want), string(got))
 		})
@@ -142,7 +145,7 @@ func maybeValue[T any](random *rand.Rand, value func() T) *T {
 	return &v
 }
 
-func randomizedMediaItem(random *rand.Rand) MediaItem {
+func randomizedMediaItem(random *rand.Rand) core.MediaItem {
 	text := func() string { return []string{"", "x", "Some Title", "é ü"}[random.Intn(4)] }
 	unit := func() uint32 { return []uint32{0, 1, 12, math.MaxUint32}[random.Intn(4)] }
 	maybeSlice := func() *[]string {
@@ -164,8 +167,8 @@ func randomizedMediaItem(random *rand.Rand) MediaItem {
 			random.Intn(24), random.Intn(60), random.Intn(60), random.Intn(1e9),
 			zones[random.Intn(len(zones))])
 	}
-	return MediaItem{
-		ID: text(), Type: MediaType(text()), Title: text(),
+	return core.MediaItem{
+		ID: text(), Type: core.MediaType(text()), Title: text(),
 		Creator: maybeValue(random, text), AddedAt: stamp(), ReleaseDate: maybeValue(random, text),
 		NextReleaseDate: maybeValue(random, text), NextReleaseUnit: maybeValue(random, unit),
 		Progress: maybeValue(random, unit), TotalUnits: maybeValue(random, unit), UnitName: maybeValue(random, text),
@@ -206,23 +209,23 @@ func TestAPIItemMappingMatchesTheContractEncodingOverRandomItems(t *testing.T) {
 		item := randomizedMediaItem(random)
 		want, err := json.Marshal(contractItemViaJSON(t, item))
 		require.NoError(t, err, "case %d", i)
-		got, err := json.Marshal(apiItem(item))
+		got, err := json.Marshal(app.ApiItem(item))
 		require.NoError(t, err, "case %d", i)
 		require.Equalf(t, string(want), string(got), "case %d: %+v", i, item)
 	}
 }
 
 func TestEncodeAPIItemsPreservesOrderAndLength(t *testing.T) {
-	items := []MediaItem{
-		{ID: "tt3", Type: MediaTypeMovie, Title: "Three"},
-		{ID: "tt1", Type: MediaTypeTV, Title: "One"},
+	items := []core.MediaItem{
+		{ID: "tt3", Type: core.MediaTypeMovie, Title: "Three"},
+		{ID: "tt1", Type: core.MediaTypeTV, Title: "One"},
 	}
-	converted := encodeAPIItems(items)
+	converted := app.EncodeAPIItems(items)
 	require.Len(t, converted, len(items))
 	for i, item := range items {
 		require.Equal(t, item.ID, converted[i].Id)
 	}
-	require.Empty(t, encodeAPIItems(nil))
+	require.Empty(t, app.EncodeAPIItems(nil))
 }
 
 // The contract types units as int64 within uint32, and the domain converts to
@@ -233,25 +236,25 @@ func TestContractUnitPtrRejectsValuesOutsideTheContractRange(t *testing.T) {
 	negative := int64(-1)
 	tooLarge := int64(math.MaxUint32) + 1
 
-	converted, err := contractUnitPtr(&valid, contractUnitFieldProgress)
+	converted, err := app.ContractUnitPtr(&valid, app.ContractUnitFieldProgress)
 	require.NoError(t, err)
 	require.Equal(t, uint32(12), *converted)
 
-	nothing, err := contractUnitPtr(nil, contractUnitFieldProgress)
+	nothing, err := app.ContractUnitPtr(nil, app.ContractUnitFieldProgress)
 	require.NoError(t, err)
 	require.Nil(t, nothing)
 
-	_, err = contractUnitPtr(&negative, contractUnitFieldProgress)
+	_, err = app.ContractUnitPtr(&negative, app.ContractUnitFieldProgress)
 	require.EqualError(t, err, "progress cannot be negative")
 
-	_, err = contractUnitPtr(&tooLarge, contractUnitFieldTotalUnits)
+	_, err = app.ContractUnitPtr(&tooLarge, app.ContractUnitFieldTotalUnits)
 	require.EqualError(t, err, "total_units exceeds the maximum supported value")
 }
 
 // The generated router rejects an unknown media type with 400; the domain repeats
 // the check so an import tool or a future transport cannot create an untyped item.
 func TestCreateItemPayloadRejectsAnUnknownMediaType(t *testing.T) {
-	_, err := createItemPayloadFromInput(watchlistapi.CreateItemInput{Id: "tt7200099", Type: "podcast"})
+	_, err := app.CreateItemPayloadFromInput(watchlistapi.CreateItemInput{Id: "tt7200099", Type: "podcast"})
 	require.EqualError(t, err, `unsupported media type "podcast"`)
 }
 
@@ -278,7 +281,7 @@ func TestCreateItemPayloadSurfacesUnitErrors(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := createItemPayloadFromInput(tc.input)
+			_, err := app.CreateItemPayloadFromInput(tc.input)
 			require.EqualError(t, err, tc.want)
 		})
 	}

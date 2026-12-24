@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,8 +20,8 @@ func TestAppendSeparatesTornJournalLine(t *testing.T) {
 	writeRawJournal(t, root, "node-a", `{"torn":`)
 
 	store := mustStore(t, root, "node-a")
-	_, err := store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+	_, err := store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 
@@ -34,7 +36,7 @@ func TestAppendSeparatesNULTerminatedJournalLine(t *testing.T) {
 	root := t.TempDir()
 	writeRawJournal(t, root, "node-a", "{\x00")
 	store := mustStore(t, root, "node-a")
-	_, err := store.Append(context.Background(), Event{Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{}})
+	_, err := store.Append(context.Background(), core.Event{Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{}})
 	require.NoError(t, err)
 	_, ignored := loadState(t, mustStore(t, root, "node-a")).Ignored["tt1234567"]
 	require.True(t, ignored)
@@ -43,10 +45,10 @@ func TestAppendSeparatesNULTerminatedJournalLine(t *testing.T) {
 // Journals must never be rewritten; torn fragments stay isolated.
 func TestCompactionNeverRewritesJournalBytes(t *testing.T) {
 	root := t.TempDir()
-	encoded := mustJSON(t, Event{
+	encoded := mustJSON(t, core.Event{
 		ID: "survivor", Lamport: 1, Sequence: 1, Timestamp: regressionTimestamp,
-		NodeID: "node-b", Type: EventItemUpsert, ItemID: "tt1234567",
-		Payload: upsertPayload(t, MediaItem{ID: "tt1234567", Title: "Intact", AddedAt: regressionTimestamp}),
+		NodeID: "node-b", Type: core.EventItemUpsert, ItemID: "tt1234567",
+		Payload: upsertPayload(t, core.MediaItem{ID: "tt1234567", Title: "Intact", AddedAt: regressionTimestamp}),
 	})
 	contents := string(encoded) + "\n{this line is corrupt\nfragment-without-newline"
 	journalPath := filepath.Join(root, "events", "node-b.jsonl")
@@ -62,8 +64,8 @@ func TestCompactionNeverRewritesJournalBytes(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, contents, string(afterCompaction), "compaction must never rewrite journal bytes")
 
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt7654321", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt7654321", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	afterAppend, err := os.ReadFile(journalPath)
@@ -76,21 +78,21 @@ func TestCompactionNeverRewritesJournalBytes(t *testing.T) {
 
 func TestConcurrentStoresSameNodeKeepUniqueSequences(t *testing.T) {
 	root := t.TempDir()
-	stores := []*JSONLStore{mustStore(t, root, "same-node"), mustStore(t, root, "same-node")}
+	stores := []*storage.JSONLStore{mustStore(t, root, "same-node"), mustStore(t, root, "same-node")}
 
 	const perStore = 20
-	results := make(chan Event, perStore*2)
+	results := make(chan core.Event, perStore*2)
 	errors := make(chan error, perStore*2)
 	var wg sync.WaitGroup
 	for storeIndex, store := range stores {
 		for index := range perStore {
 			wg.Add(1)
-			go func(store *JSONLStore, storeIndex, index int) {
+			go func(store *storage.JSONLStore, storeIndex, index int) {
 				defer wg.Done()
-				event, appendErr := store.Append(context.Background(), Event{
-					Type:    EventIgnoredAdd,
+				event, appendErr := store.Append(context.Background(), core.Event{
+					Type:    core.EventIgnoredAdd,
 					ItemID:  fmt.Sprintf("tt%07d", 1000000+storeIndex*perStore+index),
-					Payload: eventPayloadData{},
+					Payload: core.EventPayloadData{},
 				})
 				if appendErr != nil {
 					errors <- appendErr
@@ -150,10 +152,10 @@ func TestConcurrentAppendAndCompactionPreservesEvents(t *testing.T) {
 			defer wg.Done()
 			ready.Done()
 			<-start
-			if _, appendErr := store.Append(context.Background(), Event{
-				Type:    EventIgnoredAdd,
+			if _, appendErr := store.Append(context.Background(), core.Event{
+				Type:    core.EventIgnoredAdd,
 				ItemID:  fmt.Sprintf("tt%07d", 2000000+index),
-				Payload: eventPayloadData{},
+				Payload: core.EventPayloadData{},
 			}); appendErr != nil {
 				errors <- appendErr
 			}

@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -16,19 +19,19 @@ func TestPatchRejectsInvalidRequestsWithoutChangingTheItem(t *testing.T) {
 	handler, _, _ := setupTestApp(t)
 	const id, titleOperation = "tt9200010", "edit-title"
 	const path = "/api/items/" + id
-	addItem(t, handler, CreateItemPayload{
-		ID: id, Type: MediaTypeBook, Title: "Original", Notes: ptr("Keep this note"),
+	addItem(t, handler, core.CreateItemPayload{
+		ID: id, Type: core.MediaTypeBook, Title: "Original", Notes: ptr("Keep this note"),
 	})
 
-	notes := PatchItemPayload{Notes: ptr("should not apply")}
+	notes := core.PatchItemPayload{Notes: ptr("should not apply")}
 	tests := []struct {
 		name string
 		body any
 	}{
 		{"missing operation ID", notes},
 		{"blank operation ID", patchRequestBody(" ", notes)},
-		{"long operation ID", patchRequestBody(strings.Repeat("a", patchOperationIDMaxRunes+1), notes)},
-		{"blank title", patchRequestBody(titleOperation, PatchItemPayload{Title: ptr(" "), Notes: notes.Notes})},
+		{"long operation ID", patchRequestBody(strings.Repeat("a", storage.PatchOperationIDMaxRunes+1), notes)},
+		{"blank title", patchRequestBody(titleOperation, core.PatchItemPayload{Title: ptr(" "), Notes: notes.Notes})},
 		{"negative progress", watchlistapi.PatchItemInput{
 			OperationId: "edit-progress", Progress: ptr(int64(-1)), Notes: notes.Notes,
 		}},
@@ -42,7 +45,7 @@ func TestPatchRejectsInvalidRequestsWithoutChangingTheItem(t *testing.T) {
 			requireStatus(t, response, http.StatusBadRequest)
 			response = do(t, handler, http.MethodGet, path, nil)
 			requireStatus(t, response, http.StatusOK)
-			item := decodeJSON[MediaItem](t, response)
+			item := decodeJSON[core.MediaItem](t, response)
 			require.Equal(t, "Original", item.Title)
 			require.Equal(t, "Keep this note", lo.FromPtr(item.Notes))
 			require.Nil(t, item.Progress)
@@ -51,35 +54,35 @@ func TestPatchRejectsInvalidRequestsWithoutChangingTheItem(t *testing.T) {
 	}
 
 	response := doJSON(t, handler, http.MethodPatch, path,
-		patchRequestBody(titleOperation, PatchItemPayload{Title: ptr("Valid edit")}))
+		patchRequestBody(titleOperation, core.PatchItemPayload{Title: ptr("Valid edit")}))
 	requireStatus(t, response, http.StatusOK)
-	require.Equal(t, "Valid edit", decodeJSON[MediaItem](t, response).Title)
+	require.Equal(t, "Valid edit", decodeJSON[core.MediaItem](t, response).Title)
 
-	longestID := strings.Repeat("é", patchOperationIDMaxRunes)
+	longestID := strings.Repeat("é", storage.PatchOperationIDMaxRunes)
 	response = doJSON(t, handler, http.MethodPatch, path,
-		patchRequestBody(longestID, PatchItemPayload{Notes: ptr("Long operation accepted")}))
+		patchRequestBody(longestID, core.PatchItemPayload{Notes: ptr("Long operation accepted")}))
 	requireStatus(t, response, http.StatusOK)
-	require.Equal(t, "Long operation accepted", lo.FromPtr(decodeJSON[MediaItem](t, response).Notes))
+	require.Equal(t, "Long operation accepted", lo.FromPtr(decodeJSON[core.MediaItem](t, response).Notes))
 }
 
 func TestPatchValidatesDirectCalls(t *testing.T) {
 	setupEventStoreTest(t)
 	const id = "tt9200018"
-	SaveItem(MediaItem{ID: id, Title: "Original"})
+	storage.SaveItem(core.MediaItem{ID: id, Title: "Original"})
 
-	_, err := PatchItemWithOperationID(id, PatchItemPayload{Notes: ptr("bad edit")}, " ")
-	require.ErrorIs(t, err, errInvalidOperationID)
+	_, err := storage.PatchItemWithOperationID(id, core.PatchItemPayload{Notes: ptr("bad edit")}, " ")
+	require.ErrorIs(t, err, storage.ErrInvalidOperationID)
 	const invalidUTF8 = "\xff"
-	_, err = PatchItemWithOperationID(id, PatchItemPayload{Notes: ptr("bad edit")}, invalidUTF8)
-	require.ErrorIs(t, err, errInvalidOperationID)
-	_, err = PatchItemWithOperationID("invalid/id", PatchItemPayload{}, "valid-operation")
-	require.ErrorIs(t, err, errInvalidItemPatch)
-	_, err = PatchItemWithOperationID(id, PatchItemPayload{Title: ptr(" "), Notes: ptr("bad edit")}, "valid-operation")
-	require.ErrorIs(t, err, errInvalidItemPatch)
-	require.Equal(t, "Original", GetItem(id).Title)
-	require.Nil(t, GetItem(id).Notes)
+	_, err = storage.PatchItemWithOperationID(id, core.PatchItemPayload{Notes: ptr("bad edit")}, invalidUTF8)
+	require.ErrorIs(t, err, storage.ErrInvalidOperationID)
+	_, err = storage.PatchItemWithOperationID("invalid/id", core.PatchItemPayload{}, "valid-operation")
+	require.ErrorIs(t, err, storage.ErrInvalidItemPatch)
+	_, err = storage.PatchItemWithOperationID(id, core.PatchItemPayload{Title: ptr(" "), Notes: ptr("bad edit")}, "valid-operation")
+	require.ErrorIs(t, err, storage.ErrInvalidItemPatch)
+	require.Equal(t, "Original", storage.GetItem(id).Title)
+	require.Nil(t, storage.GetItem(id).Notes)
 
-	item, err := PatchItemWithOperationID(" TT9200018 ", PatchItemPayload{Notes: ptr("accepted")}, " "+strings.Repeat("é", patchOperationIDMaxRunes)+" ")
+	item, err := storage.PatchItemWithOperationID(" TT9200018 ", core.PatchItemPayload{Notes: ptr("accepted")}, " "+strings.Repeat("é", storage.PatchOperationIDMaxRunes)+" ")
 	require.NoError(t, err)
 	require.Equal(t, "accepted", lo.FromPtr(item.Notes))
 }
@@ -88,35 +91,35 @@ func TestPatchItemReadFailureIsRetryable(t *testing.T) {
 	store := setupEventStoreTest(t)
 	const id = "tt9200019"
 	const path = "/api/items/" + id
-	SaveItem(MediaItem{ID: id, Type: MediaTypeBook, Title: "Read failure"})
+	storage.SaveItem(core.MediaItem{ID: id, Type: core.MediaTypeBook, Title: "Read failure"})
 	handler := newTestHandler(t)
-	edit := patchRequestBody("edit-through-read-failure", PatchItemPayload{Notes: ptr("accepted")})
+	edit := patchRequestBody("edit-through-read-failure", core.PatchItemPayload{Notes: ptr("accepted")})
 
-	SetEventStore(&patchFailureStore{JSONLStore: store, loadItemErr: errors.New("item read unavailable")})
+	core.SetEventStore(&patchFailureStore{JSONLStore: store, loadItemErr: errors.New("item read unavailable")})
 	failed := doJSON(t, handler, http.MethodPatch, path, edit)
 	requireStatus(t, failed, http.StatusInternalServerError)
 
-	SetEventStore(store)
+	core.SetEventStore(store)
 	retried := doJSON(t, handler, http.MethodPatch, path, edit)
 	requireStatus(t, retried, http.StatusOK)
-	require.Equal(t, "accepted", lo.FromPtr(decodeJSON[MediaItem](t, retried).Notes))
+	require.Equal(t, "accepted", lo.FromPtr(decodeJSON[core.MediaItem](t, retried).Notes))
 }
 
 func TestPatchProgressZeroClearsTheCompletionMark(t *testing.T) {
 	store := setupEventStoreTest(t)
 	const id = "tt9200012"
-	addItem(t, newTestHandler(t), CreateItemPayload{
-		ID: id, Type: MediaTypeTV, Title: "Patched Back",
+	addItem(t, newTestHandler(t), core.CreateItemPayload{
+		ID: id, Type: core.MediaTypeTV, Title: "Patched Back",
 		TotalUnits: ptr(uint32(5)), Completed: ptr(true),
 	})
-	require.True(t, GetItem(id).IsCompleted())
+	require.True(t, storage.GetItem(id).IsCompleted())
 
-	patched, err := PatchItemWithOperationID(id, PatchItemPayload{Progress: ptr(uint32(0))}, "reset-progress")
+	patched, err := storage.PatchItemWithOperationID(id, core.PatchItemPayload{Progress: ptr(uint32(0))}, "reset-progress")
 	require.NoError(t, err)
 	require.False(t, patched.IsCompleted())
 
 	store.InvalidateCache()
-	reloaded := GetItem(id)
+	reloaded := storage.GetItem(id)
 	require.Nil(t, reloaded.Progress)
 	require.Nil(t, reloaded.CompletedAt)
 	require.Equal(t, uint32(5), lo.FromPtr(reloaded.TotalUnits))

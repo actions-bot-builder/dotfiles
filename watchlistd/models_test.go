@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,11 +19,11 @@ const mediaItemFieldCount = 51
 var cloneFixtureTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 func TestCloneMediaItemCopiesEveryField(t *testing.T) {
-	require.Equal(t, mediaItemFieldCount, reflect.TypeFor[MediaItem]().NumField(),
+	require.Equal(t, mediaItemFieldCount, reflect.TypeFor[core.MediaItem]().NumField(),
 		"MediaItem changed: make cloneMediaItem copy the new field, then update mediaItemFieldCount")
 
 	original := populatedMediaItem(t)
-	cloned := cloneMediaItem(original)
+	cloned := core.CloneMediaItem(original)
 	require.Equal(t, original, cloned, "the clone must keep every field value")
 
 	// Walk the clone against the original: any pointer, slice or nested
@@ -37,9 +38,9 @@ func TestCloneMediaItemCopiesEveryField(t *testing.T) {
 
 // populatedMediaItem fills every field through reflection, so a field added to
 // MediaItem is exercised without touching this file.
-func populatedMediaItem(t *testing.T) MediaItem {
+func populatedMediaItem(t *testing.T) core.MediaItem {
 	t.Helper()
-	var item MediaItem
+	var item core.MediaItem
 	value := reflect.ValueOf(&item).Elem()
 	for i := range value.NumField() {
 		populateField(t, value.Field(i), value.Type().Field(i).Name)

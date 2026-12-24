@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	watchlistpkg "github.com/actions-bot-builder/dotfiles/watchlistd/watchlist"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,7 +17,7 @@ func TestPlaylistRoundTripOnOneFile(t *testing.T) {
 	dir := t.TempDir()
 	useTestStorage(t, dir)
 
-	created, err := createPlaylist("  Weekend Binge  ")
+	created, err := watchlistpkg.CreatePlaylist("  Weekend Binge  ")
 	require.NoError(t, err)
 	require.Equal(t, "Weekend Binge", created.Name)
 	require.Empty(t, created.ItemIDs)
@@ -24,7 +25,7 @@ func TestPlaylistRoundTripOnOneFile(t *testing.T) {
 	path := filepath.Join(dir, "playlists", "Weekend_Binge.json")
 	require.FileExists(t, path)
 
-	updated, err := setPlaylistItems("Weekend Binge", []string{"tt1000002", "tt1000001"}, true)
+	updated, err := watchlistpkg.SetPlaylistItems("Weekend Binge", []string{"tt1000002", "tt1000001"}, true)
 	require.NoError(t, err)
 	require.Equal(t, []string{"tt1000001", "tt1000002"}, updated.ItemIDs)
 	require.JSONEq(t,
@@ -33,22 +34,22 @@ func TestPlaylistRoundTripOnOneFile(t *testing.T) {
 
 	// Adding an id that is already there rewrites the same set, and removal only
 	// drops the id it was asked about.
-	updated, err = setPlaylistItems("Weekend Binge", []string{"tt1000002", "tt1000003"}, true)
+	updated, err = watchlistpkg.SetPlaylistItems("Weekend Binge", []string{"tt1000002", "tt1000003"}, true)
 	require.NoError(t, err)
 	require.Equal(t, []string{"tt1000001", "tt1000002", "tt1000003"}, updated.ItemIDs)
-	updated, err = setPlaylistItems("Weekend Binge", []string{"tt1000002"}, false)
+	updated, err = watchlistpkg.SetPlaylistItems("Weekend Binge", []string{"tt1000002"}, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"tt1000001", "tt1000003"}, updated.ItemIDs)
 
-	stored, err := loadPlaylists()
+	stored, err := watchlistpkg.LoadPlaylists()
 	require.NoError(t, err)
 	require.Len(t, stored, 1)
 	require.Equal(t, "Weekend Binge", stored[0].Name)
 	require.Equal(t, []string{"tt1000001", "tt1000003"}, stored[0].ItemIDs)
 
-	require.NoError(t, deletePlaylist("Weekend Binge"))
+	require.NoError(t, watchlistpkg.DeletePlaylist("Weekend Binge"))
 	require.NoFileExists(t, path)
-	stored, err = loadPlaylists()
+	stored, err = watchlistpkg.LoadPlaylists()
 	require.NoError(t, err)
 	require.Empty(t, stored)
 }
@@ -61,11 +62,11 @@ func TestPlaylistsAreOrderedByNameAndSkipOtherFiles(t *testing.T) {
 		[]byte("not a playlist"), 0o644))
 
 	for _, name := range []string{"zebra", "Alpha", "middle"} {
-		_, err := createPlaylist(name)
+		_, err := watchlistpkg.CreatePlaylist(name)
 		require.NoError(t, err)
 	}
 
-	stored, err := loadPlaylists()
+	stored, err := watchlistpkg.LoadPlaylists()
 	require.NoError(t, err)
 	names := make([]string, 0, len(stored))
 	for _, value := range stored {
@@ -79,38 +80,38 @@ func TestPlaylistRejectsBadNamesAndMissingFiles(t *testing.T) {
 	useTestStorage(t, dir)
 
 	for _, name := range []string{"", "   ", "a/b", `a\b`, ".."} {
-		_, err := createPlaylist(name)
-		require.ErrorIs(t, err, errInvalidPlaylistName, name)
+		_, err := watchlistpkg.CreatePlaylist(name)
+		require.ErrorIs(t, err, watchlistpkg.ErrInvalidPlaylistName, name)
 	}
 	require.NoDirExists(t, filepath.Join(dir, "playlists"))
 
-	_, err := setPlaylistItems("missing", []string{"tt1000001"}, true)
-	require.ErrorIs(t, err, errPlaylistNotFound)
-	require.ErrorIs(t, deletePlaylist("missing"), errPlaylistNotFound)
+	_, err := watchlistpkg.SetPlaylistItems("missing", []string{"tt1000001"}, true)
+	require.ErrorIs(t, err, watchlistpkg.ErrPlaylistNotFound)
+	require.ErrorIs(t, watchlistpkg.DeletePlaylist("missing"), watchlistpkg.ErrPlaylistNotFound)
 
-	_, err = createPlaylist("twice")
+	_, err = watchlistpkg.CreatePlaylist("twice")
 	require.NoError(t, err)
-	_, err = createPlaylist("twice")
-	require.ErrorIs(t, err, errPlaylistExists)
+	_, err = watchlistpkg.CreatePlaylist("twice")
+	require.ErrorIs(t, err, watchlistpkg.ErrPlaylistExists)
 
-	_, err = setPlaylistItems("twice", []string{"not a media id"}, true)
-	require.ErrorIs(t, err, errInvalidPlaylistItem)
+	_, err = watchlistpkg.SetPlaylistItems("twice", []string{"not a media id"}, true)
+	require.ErrorIs(t, err, watchlistpkg.ErrInvalidPlaylistItem)
 }
 
 func TestPlaylistFilenameCollisionsCannotTargetTheOtherPlaylist(t *testing.T) {
 	dir := t.TempDir()
 	useTestStorage(t, dir)
 
-	created, err := createPlaylist("Weekend Binge")
+	created, err := watchlistpkg.CreatePlaylist("Weekend Binge")
 	require.NoError(t, err)
 
-	_, err = createPlaylist("Weekend_Binge")
-	require.ErrorIs(t, err, errPlaylistExists)
-	_, err = setPlaylistItems("Weekend_Binge", []string{"tt1000001"}, true)
-	require.ErrorIs(t, err, errPlaylistNotFound)
-	require.ErrorIs(t, deletePlaylist("Weekend_Binge"), errPlaylistNotFound)
+	_, err = watchlistpkg.CreatePlaylist("Weekend_Binge")
+	require.ErrorIs(t, err, watchlistpkg.ErrPlaylistExists)
+	_, err = watchlistpkg.SetPlaylistItems("Weekend_Binge", []string{"tt1000001"}, true)
+	require.ErrorIs(t, err, watchlistpkg.ErrPlaylistNotFound)
+	require.ErrorIs(t, watchlistpkg.DeletePlaylist("Weekend_Binge"), watchlistpkg.ErrPlaylistNotFound)
 
-	stored, err := findPlaylist(created.Name)
+	stored, err := watchlistpkg.FindPlaylist(created.Name)
 	require.NoError(t, err)
 	require.Empty(t, stored.ItemIDs)
 	require.FileExists(t, filepath.Join(dir, "playlists", "Weekend_Binge.json"))
@@ -120,8 +121,8 @@ func TestPlaylistRejectsNamesWhoseEncodedFilenameExceedsFilesystemLimit(t *testi
 	dir := t.TempDir()
 	useTestStorage(t, dir)
 
-	_, err := createPlaylist(strings.Repeat("🎞", playlistNameMaxRunes))
-	require.ErrorIs(t, err, errInvalidPlaylistName)
+	_, err := watchlistpkg.CreatePlaylist(strings.Repeat("🎞", watchlistpkg.PlaylistNameMaxRunes))
+	require.ErrorIs(t, err, watchlistpkg.ErrInvalidPlaylistName)
 	require.NoDirExists(t, filepath.Join(dir, "playlists"))
 }
 
@@ -134,7 +135,7 @@ func TestPlaylistFileWithInvalidIDFailsToLoad(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "playlists", "broken.json"),
 		[]byte(`{"name":"broken","item_ids":["../etc"]}`), 0o644))
 
-	_, err := loadPlaylists()
+	_, err := watchlistpkg.LoadPlaylists()
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "broken.json")
 }

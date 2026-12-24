@@ -8,19 +8,22 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 )
 
 const syntheticJournalFixture = "synthetic.jsonl"
 
-func loadSyntheticJournal(t *testing.T) (WatchlistState, []Event) {
+func loadSyntheticJournal(t *testing.T) (core.WatchlistState, []core.Event) {
 	t.Helper()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "events"), 0o755))
 	data, err := os.ReadFile(filepath.Join("testdata", "journal", syntheticJournalFixture))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "events", "test-host.jsonl"), data, 0o644))
-	store, err := NewJSONLStore(root, "test-host")
+	store, err := storage.NewJSONLStore(root, "test-host")
 	require.NoError(t, err)
 	state, err := store.LoadState(context.Background())
 	require.NoError(t, err)
@@ -36,7 +39,7 @@ func TestSyntheticJournalReplayRebuildsItems(t *testing.T) {
 	cases := []struct {
 		id          string
 		title       string
-		mediaType   MediaType
+		mediaType   core.MediaType
 		creator     string
 		progress    *uint32
 		totalUnits  *uint32
@@ -47,17 +50,17 @@ func TestSyntheticJournalReplayRebuildsItems(t *testing.T) {
 		notes       string
 	}{
 		{
-			id: "test:series-a", title: "Example Series", mediaType: MediaTypeTV,
+			id: "test:series-a", title: "Example Series", mediaType: core.MediaTypeTV,
 			progress: new(uint32(3)), totalUnits: new(uint32(3)), unitName: "Season",
-			status: string(mediaStatusEnded), completedAt: &completedAt,
+			status: string(core.MediaStatusEnded), completedAt: &completedAt,
 			tags: []string{"DRAMA", "THRILLER"},
 		},
 		{
-			id: "test:series-b", title: "Example Series Two", mediaType: MediaTypeTV,
+			id: "test:series-b", title: "Example Series Two", mediaType: core.MediaTypeTV,
 			unitName: "Season", tags: []string{}, notes: "Example note",
 		},
 		{
-			id: "test:book-a", title: "Example Book", mediaType: MediaTypeBook,
+			id: "test:book-a", title: "Example Book", mediaType: core.MediaTypeBook,
 			creator: "Example Author", totalUnits: new(uint32(240)), unitName: "Page",
 			tags: []string{},
 		},
@@ -114,8 +117,8 @@ func TestSyntheticJournalReplayIsIdempotentAndOrderIndependent(t *testing.T) {
 func TestSyntheticJournalReplayRefusesUnappliableEvents(t *testing.T) {
 	_, events := loadSyntheticJournal(t)
 
-	state := emptyWatchlistState()
-	skipped, refused := replayEventsIntoStateDetailed(&state, events)
+	state := core.EmptyWatchlistState()
+	skipped, refused := core.ReplayEventsIntoStateDetailed(&state, events)
 
 	var refusedSequences []uint64
 	for _, event := range events {
@@ -130,8 +133,8 @@ func TestSyntheticJournalReplayRefusesUnappliableEvents(t *testing.T) {
 
 func TestJournalReplayKeepsLaterFullUpsertOfTrashedItemTrashed(t *testing.T) {
 	_, events := loadSyntheticJournal(t)
-	state := emptyWatchlistState()
-	replayEventsIntoState(&state, events)
+	state := core.EmptyWatchlistState()
+	core.ReplayEventsIntoState(&state, events)
 	item, ok := state.Items["test:series-a"]
 	require.True(t, ok)
 	require.Nil(t, item.IsDeleted)
@@ -146,21 +149,21 @@ func TestAnimeSweepSkipsRecentlyCheckedRecords(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "events", "test-host.jsonl"), journal, 0o644))
 	orders, err := os.ReadFile(filepath.Join("testdata", "journal", watchOrderFixture))
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(root, watchOrdersFilename), orders, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, watchorder.WatchOrdersFilename), orders, 0o644))
 
-	store, err := NewJSONLStore(root, "test-host")
+	store, err := storage.NewJSONLStore(root, "test-host")
 	require.NoError(t, err)
 	useTestStorageWithStore(t, root, store)
-	t.Cleanup(func() { SetStorageConfig(nil) })
+	t.Cleanup(func() { storage.SetStorageConfig(nil) })
 
-	loaded, err := LoadWatchOrders(root)
+	loaded, err := watchorder.LoadWatchOrders(root)
 	require.NoError(t, err)
 	now := time.Now().UTC()
 	for key, record := range loaded {
 		record.LastCheckedAt = &now
 		loaded[key] = record
 	}
-	require.NoError(t, ReplaceWatchOrders(root, loaded))
+	require.NoError(t, watchorder.ReplaceWatchOrders(root, loaded))
 
 	requests := 0
 	stubDefaultAniListEndpoint(t, func(string, uint64, string) (int, string) {
@@ -168,12 +171,12 @@ func TestAnimeSweepSkipsRecentlyCheckedRecords(t *testing.T) {
 		return 0, `{"data":{"Media":{"id":101,"status":"FINISHED","episodes":12,"title":{"romaji":"Example Series"},"relations":{"edges":[]}}}}`
 	})
 
-	updated, failures := CheckAllAnimeWatchOrdersReportErrors(context.Background(), root, false)
+	updated, failures := watchorder.CheckAllAnimeWatchOrdersReportErrors(context.Background(), root, false)
 	require.Zero(t, updated)
 	require.Empty(t, failures)
 	require.Zero(t, requests, "a title checked today must not be asked about again")
 
-	_, _ = CheckAllAnimeWatchOrdersReportErrors(context.Background(), root, true)
+	_, _ = watchorder.CheckAllAnimeWatchOrdersReportErrors(context.Background(), root, true)
 	require.Positive(t, requests, "a forced check still refreshes the graph")
 }
 

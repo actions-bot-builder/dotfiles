@@ -8,7 +8,12 @@ import (
 	"testing"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 	"github.com/actions-bot-builder/dotfiles/watchlistd/internal/config"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,41 +32,41 @@ func imdbGraphQLRating(rating float64, votes int64) string {
 
 const syntheticRatingAiringID uint64 = 900102
 
-func itemRatingsAnimeFixture() (MediaItem, map[string]WatchOrderRecord) {
-	tags := []string{animeTag}
-	item := MediaItem{
-		ID: "tt9000001", Type: MediaTypeTV, Title: "Example Series A",
+func itemRatingsAnimeFixture() (core.MediaItem, map[string]watchorder.WatchOrderRecord) {
+	tags := []string{core.AnimeTag}
+	item := core.MediaItem{
+		ID: "tt9000001", Type: core.MediaTypeTV, Title: "Example Series A",
 		Tags: &tags, Progress: new(uint32(1)), TotalUnits: new(uint32(3)),
 	}
-	season := func(id uint64, number int, status anilist.MediaStatus, startDate string) WatchOrderStoredEntry {
+	season := func(id uint64, number int, status anilist.MediaStatus, startDate string) watchorder.WatchOrderStoredEntry {
 		title := fmt.Sprintf("Example Series A Season %d", number)
-		return WatchOrderStoredEntry{
-			ID: FlexUint64(id), TitleEnglish: title, TitleRomaji: title,
+		return watchorder.WatchOrderStoredEntry{
+			ID: watchorder.FlexUint64(id), TitleEnglish: title, TitleRomaji: title,
 			Format: anilist.MediaFormatTv, Status: status,
-			StartDate: startDate, Section: WatchOrderSectionMain,
+			StartDate: startDate, Section: watchorder.WatchOrderSectionMain,
 		}
 	}
-	record := WatchOrderRecord{
+	record := watchorder.WatchOrderRecord{
 		AniListID: 900101, WatchlistID: item.ID, Title: item.Title,
-		Items: []WatchOrderStoredEntry{
+		Items: []watchorder.WatchOrderStoredEntry{
 			season(900101, 1, anilist.MediaStatusFinished, "2020-01-01"),
 			season(syntheticRatingAiringID, 2, anilist.MediaStatusReleasing, "2026-01-01"),
 		},
 	}
-	return item, map[string]WatchOrderRecord{recordKey(record): record}
+	return item, map[string]watchorder.WatchOrderRecord{watchorder.RecordKey(record): record}
 }
 
 // Scores cached while item ratings came from OMDb can predate the live IMDb
 // summary by weeks. The version bump is what makes the fix visible on the
 // first scheduled pass instead of after the old record expires.
 func TestItemRatingsCacheDiscardsOMDbEraScores(t *testing.T) {
-	path := filepath.Join(t.TempDir(), itemRatingsFileName)
+	path := filepath.Join(t.TempDir(), catalogue.ItemRatingsFileName)
 	stale := `{"version":1,"entries":{"tt45368240":{` +
 		`"imdb_rating":7.9,"imdb_votes":165,"fetched_at":"2026-12-09T00:00:00Z"}}}`
 	require.NoError(t, os.WriteFile(path, []byte(stale), 0o644))
 
-	cache := newItemRatingsCacheAt(path)
-	_, cached := cache.peek("tt45368240")
+	cache := catalogue.NewItemRatingsCacheAt(path)
+	_, cached := cache.Peek("tt45368240")
 
 	require.False(t, cached, "an OMDb-era score must not survive the live IMDb switch")
 }
@@ -70,14 +75,14 @@ func TestItemRatingsCacheDiscardsOMDbEraScores(t *testing.T) {
 // scheduled pass constructs.
 func stubSharedAniListHTTP(t *testing.T) {
 	t.Helper()
-	anilistSharedMu.Lock()
-	previous := anilistSharedClient
-	anilistSharedClient = newAniListHTTPClient(0, 0)
-	anilistSharedMu.Unlock()
+	watchorder.AnilistSharedMu.Lock()
+	previous := watchorder.AnilistSharedClient
+	watchorder.AnilistSharedClient = watchorder.NewAniListHTTPClient(0, 0)
+	watchorder.AnilistSharedMu.Unlock()
 	t.Cleanup(func() {
-		anilistSharedMu.Lock()
-		anilistSharedClient = previous
-		anilistSharedMu.Unlock()
+		watchorder.AnilistSharedMu.Lock()
+		watchorder.AnilistSharedClient = previous
+		watchorder.AnilistSharedMu.Unlock()
 	})
 }
 
@@ -98,8 +103,8 @@ func TestRefreshItemRatingsCachesBothProvidersForAnAnime(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
 	anime, orders := itemRatingsAnimeFixture()
-	SaveItem(anime)
-	require.NoError(t, ReplaceWatchOrders(getBaseDir(), orders))
+	storage.SaveItem(anime)
+	require.NoError(t, watchorder.ReplaceWatchOrders(core.GetBaseDir(), orders))
 	stubSharedAniListHTTP(t)
 
 	imdbCalls := 0
@@ -110,9 +115,9 @@ func TestRefreshItemRatingsCachesBothProvidersForAnAnime(t *testing.T) {
 	anilistCalls := 0
 	stubDefaultAniListEndpoint(t, rampartsAniListStub(t, &anilistCalls))
 
-	require.Equal(t, 1, ratings.refreshAll(t.Context()))
+	require.Equal(t, 1, ratings.RefreshAll(t.Context()))
 
-	record, ok := ratings.peek(anime.ID)
+	record, ok := ratings.Peek(anime.ID)
 	require.True(t, ok)
 	require.NotNil(t, record.ImdbRating)
 	require.InDelta(t, 6.9, *record.ImdbRating, 0.001)
@@ -129,70 +134,70 @@ func TestRefreshItemRatingsCachesBothProvidersForAnAnime(t *testing.T) {
 
 	// The item query carries the scores, and the stored item stays untouched:
 	// ratings are response-only derived data, never journaled.
-	item := (&watchlistServer{itemRatings: ratings}).apiItems(LoadItems())[0]
+	item := (&app.WatchlistServer{ItemRatings: ratings}).ApiItems(storage.LoadItems())[0]
 	require.NotNil(t, item.ImdbRating)
 	require.InDelta(t, 6.9, *item.ImdbRating, 0.001)
 	require.NotNil(t, item.AnilistRating)
 	require.InDelta(t, 8.2, *item.AnilistRating, 0.001)
 	require.NotNil(t, item.AnilistSeason)
 	require.Equal(t, int64(2), *item.AnilistSeason)
-	require.Nil(t, GetItem(anime.ID).ImdbRating)
-	require.Nil(t, GetItem(anime.ID).AnilistRating)
+	require.Nil(t, storage.GetItem(anime.ID).ImdbRating)
+	require.Nil(t, storage.GetItem(anime.ID).AnilistRating)
 
 	// A fresh entry is not fetched again on the next scheduled pass.
-	require.Equal(t, 0, ratings.refreshAll(t.Context()))
+	require.Equal(t, 0, ratings.RefreshAll(t.Context()))
 	require.Equal(t, 1, imdbCalls)
 	require.Equal(t, 1, anilistCalls)
 }
 
 func TestDaemonItemRatingsCachesStayWithTheirOwner(t *testing.T) {
 	_, _, _ = setupTestApp(t)
-	item := MediaItem{ID: "tt7812345", Type: MediaTypeMovie, Title: "Cache Ownership"}
-	SaveItem(item)
+	item := core.MediaItem{ID: "tt7812345", Type: core.MediaTypeMovie, Title: "Cache Ownership"}
+	storage.SaveItem(item)
 	stubIMDbGraphQL(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK, imdbGraphQLRating(7.3, 1200))
 	})
 
-	daemonA := NewDaemon(&config.Settings{})
-	daemonA.itemRatings = newItemRatingsCacheAt(filepath.Join(t.TempDir(), itemRatingsFileName))
-	daemonB := NewDaemon(&config.Settings{})
-	daemonB.itemRatings = newItemRatingsCacheAt(filepath.Join(t.TempDir(), itemRatingsFileName))
+	daemonA := app.NewDaemon(&config.Settings{})
+	daemonA.ItemRatings = catalogue.NewItemRatingsCacheAt(filepath.Join(t.TempDir(), catalogue.ItemRatingsFileName))
+	daemonB := app.NewDaemon(&config.Settings{})
+	daemonB.ItemRatings = catalogue.NewItemRatingsCacheAt(filepath.Join(t.TempDir(), catalogue.ItemRatingsFileName))
 
-	_, apiA, err := newWatchlistRouterWithLAN(t.Context(), &config.Settings{}, nil, daemonA.itemRatings)
+	_, apiA, err := app.NewWatchlistRouterWithLAN(t.Context(), &config.Settings{}, nil, daemonA.ItemRatings)
 	require.NoError(t, err)
-	require.Same(t, daemonA.itemRatings, apiA.itemRatings)
-	_, apiB, err := newWatchlistRouterWithLAN(t.Context(), &config.Settings{}, nil, daemonB.itemRatings)
+	require.Same(t, daemonA.ItemRatings, apiA.ItemRatings)
+	_, apiB, err := app.NewWatchlistRouterWithLAN(t.Context(), &config.Settings{}, nil, daemonB.ItemRatings)
 	require.NoError(t, err)
-	require.Same(t, daemonB.itemRatings, apiB.itemRatings)
+	require.Same(t, daemonB.ItemRatings, apiB.ItemRatings)
 
-	require.Equal(t, 1, daemonA.itemRatings.refreshAll(t.Context()))
-	responseA := apiA.apiItems([]MediaItem{item})[0]
+	require.Equal(t, 1, daemonA.ItemRatings.RefreshAll(t.Context()))
+	responseA := apiA.ApiItems([]core.MediaItem{item})[0]
 	require.NotNil(t, responseA.ImdbRating)
 	require.InDelta(t, 7.3, *responseA.ImdbRating, 0.001)
 
-	cacheA, err := os.ReadFile(daemonA.itemRatings.path)
+	cacheA, err := os.ReadFile(daemonA.ItemRatings.Path)
 	require.NoError(t, err)
-	responseB := apiB.apiItems([]MediaItem{item})[0]
+	responseB := apiB.ApiItems([]core.MediaItem{item})[0]
 	require.Nil(t, responseB.ImdbRating)
-	require.NoFileExists(t, daemonB.itemRatings.path)
-	cacheAAfter, err := os.ReadFile(daemonA.itemRatings.path)
+	require.NoFileExists(t, daemonB.ItemRatings.Path)
+	cacheAAfter, err := os.ReadFile(daemonA.ItemRatings.Path)
 	require.NoError(t, err)
 	require.Equal(t, cacheA, cacheAAfter)
 }
 
 func TestDaemonItemRatingsCacheUsesStorageSetAfterConstruction(t *testing.T) {
-	daemon := NewDaemon(&config.Settings{})
+	daemon := app.NewDaemon(&config.Settings{})
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 
-	require.Equal(t, filepath.Join(baseDir, itemRatingsFileName), daemon.ratingsCache().path)
+	require.Equal(t, filepath.Join(baseDir, catalogue.ItemRatingsFileName), daemon.RatingsCache().Path)
 }
 
 func TestServerWithoutItemRatingsCacheStillSerializesItems(t *testing.T) {
 	_, _, _ = setupTestApp(t)
-	item := MediaItem{ID: "tt7812345", Type: MediaTypeMovie, Title: "No ratings cache"}
+	item := core.MediaItem{ID: "tt7812345", Type: core.MediaTypeMovie, Title: "No ratings cache"}
 
-	got := (&watchlistServer{}).apiItems([]MediaItem{item})
+	got := (&app.WatchlistServer{}).ApiItems([]core.MediaItem{item})
 
 	require.Len(t, got, 1)
 	require.Equal(t, item.Title, got[0].Title)
@@ -202,7 +207,7 @@ func TestServerWithoutItemRatingsCacheStillSerializesItems(t *testing.T) {
 func TestRefreshItemRatingsSkipsAniListForANonAnimeSeries(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
-	SaveItem(MediaItem{ID: "tt_regular", Type: MediaTypeTV, Title: "A Regular Show"})
+	storage.SaveItem(core.MediaItem{ID: "tt_regular", Type: core.MediaTypeTV, Title: "A Regular Show"})
 	stubSharedAniListHTTP(t)
 	stubIMDbGraphQL(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK, imdbGraphQLRating(7.8, 21318))
@@ -213,8 +218,8 @@ func TestRefreshItemRatingsSkipsAniListForANonAnimeSeries(t *testing.T) {
 		return 0, `{"data":{"Media":{"id":1,"status":"FINISHED","averageScore":80}}}`
 	})
 
-	require.Equal(t, 1, ratings.refreshAll(t.Context()))
-	record, ok := ratings.peek("tt_regular")
+	require.Equal(t, 1, ratings.RefreshAll(t.Context()))
+	record, ok := ratings.Peek("tt_regular")
 	require.True(t, ok)
 	require.NotNil(t, record.ImdbRating)
 	require.InDelta(t, 7.8, *record.ImdbRating, 0.001)
@@ -228,8 +233,8 @@ func TestRefreshItemRatingsKeepsImdbWhenAniListFails(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
 	anime, orders := itemRatingsAnimeFixture()
-	SaveItem(anime)
-	require.NoError(t, ReplaceWatchOrders(getBaseDir(), orders))
+	storage.SaveItem(anime)
+	require.NoError(t, watchorder.ReplaceWatchOrders(core.GetBaseDir(), orders))
 	stubSharedAniListHTTP(t)
 	stubIMDbGraphQL(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK, imdbGraphQLRating(6.9, 6000))
@@ -238,8 +243,8 @@ func TestRefreshItemRatingsKeepsImdbWhenAniListFails(t *testing.T) {
 		return http.StatusInternalServerError, `{"errors":[{"message":"boom"}]}`
 	})
 
-	require.Equal(t, 1, ratings.refreshAll(t.Context()))
-	record, ok := ratings.peek(anime.ID)
+	require.Equal(t, 1, ratings.RefreshAll(t.Context()))
+	record, ok := ratings.Peek(anime.ID)
 	require.True(t, ok)
 	require.NotNil(t, record.ImdbRating)
 	require.InDelta(t, 6.9, *record.ImdbRating, 0.001)
@@ -251,18 +256,18 @@ func TestRefreshItemRatingsKeepsImdbWhenAniListFails(t *testing.T) {
 func TestRefreshItemRatingsCachesATitleIMDbDoesNotKnow(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
-	SaveItem(MediaItem{ID: "tt_unknown", Type: MediaTypeTV, Title: "An Unknown Show"})
+	storage.SaveItem(core.MediaItem{ID: "tt_unknown", Type: core.MediaTypeTV, Title: "An Unknown Show"})
 	imdbCalls := 0
 	stubIMDbGraphQL(t, func(*http.Request) *http.Response {
 		imdbCalls++
 		return jsonResponse(http.StatusOK, `{"data":{"title":null}}`)
 	})
 
-	require.Equal(t, 1, ratings.refreshAll(t.Context()))
-	record, ok := ratings.peek("tt_unknown")
+	require.Equal(t, 1, ratings.RefreshAll(t.Context()))
+	record, ok := ratings.Peek("tt_unknown")
 	require.True(t, ok, "a definitive miss is cached")
 	require.Nil(t, record.ImdbRating)
-	require.Equal(t, 0, ratings.refreshAll(t.Context()))
+	require.Equal(t, 0, ratings.RefreshAll(t.Context()))
 	require.Equal(t, 1, imdbCalls)
 }
 
@@ -271,7 +276,7 @@ func TestRefreshItemRatingsCachesATitleIMDbDoesNotKnow(t *testing.T) {
 func TestRefreshItemRatingsRetriesAfterAnIMDbFailure(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
-	SaveItem(MediaItem{ID: "tt4000080", Type: MediaTypeMovie, Title: "A Retried Movie"})
+	storage.SaveItem(core.MediaItem{ID: "tt4000080", Type: core.MediaTypeMovie, Title: "A Retried Movie"})
 	imdbCalls := 0
 	stubIMDbGraphQL(t, func(*http.Request) *http.Response {
 		imdbCalls++
@@ -281,13 +286,13 @@ func TestRefreshItemRatingsRetriesAfterAnIMDbFailure(t *testing.T) {
 		return jsonResponse(http.StatusOK, imdbGraphQLRating(8.7, 83471))
 	})
 
-	require.Zero(t, ratings.refreshAll(t.Context()),
+	require.Zero(t, ratings.RefreshAll(t.Context()),
 		"a failed provider call did not refresh a cache entry")
-	_, cached := ratings.peek("tt4000080")
+	_, cached := ratings.Peek("tt4000080")
 	require.False(t, cached, "a provider failure must not be stored as a miss")
 
-	require.Equal(t, 1, ratings.refreshAll(t.Context()))
-	record, ok := ratings.peek("tt4000080")
+	require.Equal(t, 1, ratings.RefreshAll(t.Context()))
+	record, ok := ratings.Peek("tt4000080")
 	require.True(t, ok)
 	require.NotNil(t, record.ImdbRating)
 	require.InDelta(t, 8.7, *record.ImdbRating, 0.001)
@@ -300,7 +305,7 @@ func TestRefreshItemRatingsRetriesAfterAnIMDbFailure(t *testing.T) {
 func TestRefreshItemRatingsTakesTheLiveIMDbScoreNotTheStaleOMDbOne(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
-	SaveItem(MediaItem{ID: "tt45368240", Type: MediaTypeMovie, Title: "You Can See Everything"})
+	storage.SaveItem(core.MediaItem{ID: "tt45368240", Type: core.MediaTypeMovie, Title: "You Can See Everything"})
 	omdbCalls := 0
 	stubOMDb(t, func(*http.Request) *http.Response {
 		omdbCalls++
@@ -314,8 +319,8 @@ func TestRefreshItemRatingsTakesTheLiveIMDbScoreNotTheStaleOMDbOne(t *testing.T)
 		return jsonResponse(http.StatusOK, imdbGraphQLRating(8.7, 83471))
 	})
 
-	require.Equal(t, 1, ratings.refreshAll(t.Context()))
-	record, ok := ratings.peek("tt45368240")
+	require.Equal(t, 1, ratings.RefreshAll(t.Context()))
+	record, ok := ratings.Peek("tt45368240")
 	require.True(t, ok)
 	require.NotNil(t, record.ImdbRating)
 	require.InDelta(t, 8.7, *record.ImdbRating, 0.001)
@@ -330,15 +335,15 @@ func TestRefreshItemRatingsTakesTheLiveIMDbScoreNotTheStaleOMDbOne(t *testing.T)
 func TestRefreshItemRatingsCachesAnItemNoProviderCanAnswer(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
-	SaveItem(MediaItem{ID: "custom-1", Type: MediaTypeTV, Title: "A Local Show"})
+	storage.SaveItem(core.MediaItem{ID: "custom-1", Type: core.MediaTypeTV, Title: "A Local Show"})
 	imdbCalls := 0
 	stubIMDbGraphQL(t, func(*http.Request) *http.Response {
 		imdbCalls++
 		return jsonResponse(http.StatusOK, `{"data":{"title":null}}`)
 	})
 
-	require.Equal(t, 1, ratings.refreshAll(t.Context()))
-	require.Equal(t, 0, ratings.refreshAll(t.Context()))
+	require.Equal(t, 1, ratings.RefreshAll(t.Context()))
+	require.Equal(t, 0, ratings.RefreshAll(t.Context()))
 	require.Zero(t, imdbCalls, "a non-IMDb id never reaches IMDb")
 }
 
@@ -347,10 +352,10 @@ func TestRefreshItemRatingsCachesAnItemNoProviderCanAnswer(t *testing.T) {
 func TestRefreshItemRatingsLeavesTheSeasonUnknownWithoutAWatchOrder(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
-	animeTags := []string{animeTag}
-	SaveItem(MediaItem{
+	animeTags := []string{core.AnimeTag}
+	storage.SaveItem(core.MediaItem{
 		ID:    "al:anime:12345",
-		Type:  MediaTypeTV,
+		Type:  core.MediaTypeTV,
 		Title: "An Anime",
 		Tags:  &animeTags,
 	})
@@ -363,8 +368,8 @@ func TestRefreshItemRatingsLeavesTheSeasonUnknownWithoutAWatchOrder(t *testing.T
 			`"stats":{"scoreDistribution":[{"score":80,"amount":1200}]}}}}`
 	})
 
-	require.Equal(t, 1, ratings.refreshAll(t.Context()))
-	record, ok := ratings.peek("al:anime:12345")
+	require.Equal(t, 1, ratings.RefreshAll(t.Context()))
+	record, ok := ratings.Peek("al:anime:12345")
 	require.True(t, ok)
 	require.NotNil(t, record.AnilistRating)
 	require.InDelta(t, 7.4, *record.AnilistRating, 0.001)
@@ -380,11 +385,11 @@ func TestRefreshItemRatingsScoresTheSeasonItsRowStandsFor(t *testing.T) {
 	_, _, _ = setupTestApp(t)
 	ratings := newTestItemRatingsCache(t)
 	anime, orders := itemRatingsAnimeFixture()
-	SaveItem(anime)
-	seasonTags := []string{animeTag}
-	seasonTwo := MediaItem{ID: "test:series-ratings-season-2", Type: MediaTypeTV,
+	storage.SaveItem(anime)
+	seasonTags := []string{core.AnimeTag}
+	seasonTwo := core.MediaItem{ID: "test:series-ratings-season-2", Type: core.MediaTypeTV,
 		Title: "Example Series A Season 2", Tags: &seasonTags}
-	SaveItem(seasonTwo)
+	storage.SaveItem(seasonTwo)
 
 	record := orders[anime.ID]
 	for index := range record.Items {
@@ -392,7 +397,7 @@ func TestRefreshItemRatingsScoresTheSeasonItsRowStandsFor(t *testing.T) {
 			record.Items[index].LinkedWatchlistID = seasonTwo.ID
 		}
 	}
-	require.NoError(t, ReplaceWatchOrders(getBaseDir(), orders))
+	require.NoError(t, watchorder.ReplaceWatchOrders(core.GetBaseDir(), orders))
 	stubSharedAniListHTTP(t)
 	stubIMDbGraphQL(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK, `{"data":{"title":null}}`)
@@ -402,8 +407,8 @@ func TestRefreshItemRatingsScoresTheSeasonItsRowStandsFor(t *testing.T) {
 			`"stats":{"scoreDistribution":[{"score":100,"amount":4000}]}}}}`
 	})
 
-	require.Equal(t, 2, ratings.refreshAll(t.Context()))
-	seasonRecord, ok := ratings.peek(seasonTwo.ID)
+	require.Equal(t, 2, ratings.RefreshAll(t.Context()))
+	seasonRecord, ok := ratings.Peek(seasonTwo.ID)
 	require.True(t, ok)
 	require.NotNil(t, seasonRecord.AnilistID)
 	require.Equal(t, int64(syntheticRatingAiringID), *seasonRecord.AnilistID)

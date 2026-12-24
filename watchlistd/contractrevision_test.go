@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 	"github.com/actions-bot-builder/dotfiles/watchlistd/internal/version"
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +29,7 @@ func TestRecordContractRevisionPublishesTheStampedRevision(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", cache)
 	withContractRevision(t, "sha256:built-for-this")
 
-	require.NoError(t, RecordContractRevision())
+	require.NoError(t, core.RecordContractRevision())
 
 	path := filepath.Join(cache, "mymedia", "contract.json")
 	payload, err := os.ReadFile(path)
@@ -53,10 +54,10 @@ func TestRecordContractRevisionReplacesAPreviousMarker(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 	withContractRevision(t, "sha256:old")
-	require.NoError(t, RecordContractRevision())
+	require.NoError(t, core.RecordContractRevision())
 
 	withContractRevision(t, "sha256:new")
-	require.NoError(t, RecordContractRevision())
+	require.NoError(t, core.RecordContractRevision())
 
 	payload, err := os.ReadFile(filepath.Join(cache, "mymedia", "contract.json"))
 	require.NoError(t, err)
@@ -74,7 +75,7 @@ func TestRecordContractRevisionWritesNothingWithoutAStampedBuild(t *testing.T) {
 		t.Setenv("XDG_CACHE_HOME", cache)
 		withContractRevision(t, revision)
 
-		require.NoError(t, RecordContractRevision())
+		require.NoError(t, core.RecordContractRevision())
 
 		// Publishing an empty revision would block every client.
 		_, err := os.Stat(filepath.Join(cache, "mymedia", "contract.json"))

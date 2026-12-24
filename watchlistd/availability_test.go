@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	lan "github.com/actions-bot-builder/dotfiles/watchlistd/media/lan"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,7 +20,7 @@ func TestCollectLocalAvailabilityStopsWhenCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := collectLocalAvailability(ctx, baseDir)
+	_, err := lan.CollectLocalAvailability(ctx, baseDir)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -30,19 +33,19 @@ func TestCollectLocalAvailabilityWithHundredsOfShows(t *testing.T) {
 		showDir := filepath.Join(mediaRoot, title)
 		require.NoError(t, os.MkdirAll(showDir, 0755))
 		require.NoError(t, os.WriteFile(filepath.Join(showDir, "S01E01.mkv"), []byte("x"), 0644))
-		SaveItem(MediaItem{
+		storage.SaveItem(core.MediaItem{
 			ID:    fmt.Sprintf("tt%07d", i),
-			Type:  MediaTypeTV,
+			Type:  core.MediaTypeTV,
 			Title: title,
 		})
 	}
 	require.NoError(t, os.WriteFile(
-		filepath.Join(baseDir, markedFoldersFilename),
+		filepath.Join(baseDir, lan.MarkedFoldersFilename),
 		[]byte(`["`+mediaRoot+`"]`),
 		0644,
 	))
 
-	items, err := collectLocalAvailability(context.Background(), baseDir)
+	items, err := lan.CollectLocalAvailability(context.Background(), baseDir)
 	require.NoError(t, err)
 	require.Len(t, items, showCount)
 	for i, item := range items {
@@ -54,7 +57,7 @@ func TestCollectLocalAvailabilityWithHundredsOfShows(t *testing.T) {
 
 func BenchmarkCollectLocalAvailabilityHundreds(b *testing.B) {
 	baseDir := b.TempDir()
-	SetStorageConfig(&StorageConfig{BaseDir: baseDir})
+	storage.SetStorageConfig(&core.StorageConfig{BaseDir: baseDir})
 	defer resetWatchlistTestState()
 	mediaRoot := filepath.Join(baseDir, "media")
 	const showCount = 120
@@ -67,10 +70,10 @@ func BenchmarkCollectLocalAvailabilityHundreds(b *testing.B) {
 		if err := os.WriteFile(filepath.Join(showDir, "S01E01.mkv"), []byte("x"), 0644); err != nil {
 			b.Fatal(err)
 		}
-		SaveItem(MediaItem{ID: fmt.Sprintf("tt%07d", i), Type: MediaTypeTV, Title: title})
+		storage.SaveItem(core.MediaItem{ID: fmt.Sprintf("tt%07d", i), Type: core.MediaTypeTV, Title: title})
 	}
 	if err := os.WriteFile(
-		filepath.Join(baseDir, markedFoldersFilename),
+		filepath.Join(baseDir, lan.MarkedFoldersFilename),
 		[]byte(`["`+mediaRoot+`"]`),
 		0644,
 	); err != nil {
@@ -80,7 +83,7 @@ func BenchmarkCollectLocalAvailabilityHundreds(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := collectLocalAvailability(context.Background(), baseDir); err != nil {
+		if _, err := lan.CollectLocalAvailability(context.Background(), baseDir); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -94,25 +97,25 @@ func TestExportLocalAvailabilityWritesSnapshotAndEnforces24hInterval(t *testing.
 	require.NoError(t, os.MkdirAll(showDir, 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(showDir, "ep1.mkv"), []byte("dummy"), 0644))
 	require.NoError(t, os.WriteFile(
-		filepath.Join(baseDir, markedFoldersFilename),
+		filepath.Join(baseDir, lan.MarkedFoldersFilename),
 		[]byte(`["`+mediaDir+`"]`),
 		0644,
 	))
 
-	SaveItem(MediaItem{ID: "tt7000001", Type: MediaTypeTV, Title: "Example Series A"})
-	SaveItem(MediaItem{ID: "tt9999999", Type: MediaTypeTV, Title: "Missing Show"})
+	storage.SaveItem(core.MediaItem{ID: "tt7000001", Type: core.MediaTypeTV, Title: "Example Series A"})
+	storage.SaveItem(core.MediaItem{ID: "tt9999999", Type: core.MediaTypeTV, Title: "Missing Show"})
 
 	ctx := context.Background()
-	exported, err := ExportLocalAvailability(ctx, baseDir, "test-host", false)
+	exported, err := lan.ExportLocalAvailability(ctx, baseDir, "test-host", false)
 	require.NoError(t, err)
 	require.True(t, exported)
 
-	snapshotFile := GetAvailabilityFilePath(baseDir, "test-host")
+	snapshotFile := lan.GetAvailabilityFilePath(baseDir, "test-host")
 	require.FileExists(t, snapshotFile)
 
 	data, err := os.ReadFile(snapshotFile)
 	require.NoError(t, err)
-	var snapshot LocalAvailabilitySnapshot
+	var snapshot lan.LocalAvailabilitySnapshot
 	require.NoError(t, json.Unmarshal(data, &snapshot))
 	require.Equal(t, "test-host", snapshot.Hostname)
 	require.False(t, snapshot.ExportedAt.IsZero())
@@ -121,18 +124,18 @@ func TestExportLocalAvailabilityWritesSnapshotAndEnforces24hInterval(t *testing.
 	require.Equal(t, "Example Series A", snapshot.Shows[0].Title)
 	require.Equal(t, filepath.Join(mediaDir, "Example Series A"), snapshot.Shows[0].LocalPath)
 
-	exportedAgain, err := ExportLocalAvailability(ctx, baseDir, "test-host", false)
+	exportedAgain, err := lan.ExportLocalAvailability(ctx, baseDir, "test-host", false)
 	require.NoError(t, err)
 	require.False(t, exportedAgain, "export should be throttled within 24 hours")
 
-	exportedForced, err := ExportLocalAvailability(ctx, baseDir, "test-host", true)
+	exportedForced, err := lan.ExportLocalAvailability(ctx, baseDir, "test-host", true)
 	require.NoError(t, err)
 	require.True(t, exportedForced, "force should bypass the 24-hour throttle")
 
 	// An unchanged inventory must not rewrite the snapshot just for exported_at.
 	before, err := os.ReadFile(snapshotFile)
 	require.NoError(t, err)
-	_, err = ExportLocalAvailability(ctx, baseDir, "test-host", true)
+	_, err = lan.ExportLocalAvailability(ctx, baseDir, "test-host", true)
 	require.NoError(t, err)
 	after, err := os.ReadFile(snapshotFile)
 	require.NoError(t, err)
@@ -149,23 +152,23 @@ func TestExportLocalAvailabilityKeepsSnapshotWhenAMarkedFolderIsUnreadable(t *te
 	require.NoError(t, os.MkdirAll(showDir, 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(showDir, "ep1.mkv"), []byte("dummy"), 0644))
 	require.NoError(t, os.WriteFile(
-		filepath.Join(baseDir, markedFoldersFilename),
+		filepath.Join(baseDir, lan.MarkedFoldersFilename),
 		[]byte(`["`+mediaDir+`"]`),
 		0644,
 	))
-	SaveItem(MediaItem{ID: "tt7000001", Type: MediaTypeTV, Title: "Example Series A"})
+	storage.SaveItem(core.MediaItem{ID: "tt7000001", Type: core.MediaTypeTV, Title: "Example Series A"})
 
-	exported, err := ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
+	exported, err := lan.ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
 	require.NoError(t, err)
 	require.True(t, exported)
-	snapshotFile := GetAvailabilityFilePath(baseDir, "test-host")
+	snapshotFile := lan.GetAvailabilityFilePath(baseDir, "test-host")
 	populated, err := os.ReadFile(snapshotFile)
 	require.NoError(t, err)
 	require.Contains(t, string(populated), "tt7000001")
 
 	// The drive holding the marked folder is not mounted yet.
 	require.NoError(t, os.RemoveAll(mediaDir))
-	_, err = ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
+	_, err = lan.ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
 	require.Error(t, err, "an unreadable marked folder must fail the export")
 
 	after, err := os.ReadFile(snapshotFile)
@@ -186,20 +189,20 @@ func TestExportLocalAvailabilityIncludesLocalBooks(t *testing.T) {
 	))
 	t.Setenv("MYMEDIA_BOOKS_DIR", booksDir)
 
-	SaveItem(MediaItem{ID: "ol:ol0000001w", Type: MediaTypeBook, Title: "Example Novel C"})
-	SaveItem(MediaItem{ID: "ol:ol0000002w", Type: MediaTypeBook, Title: "Children of Example Novel C"})
+	storage.SaveItem(core.MediaItem{ID: "ol:ol0000001w", Type: core.MediaTypeBook, Title: "Example Novel C"})
+	storage.SaveItem(core.MediaItem{ID: "ol:ol0000002w", Type: core.MediaTypeBook, Title: "Children of Example Novel C"})
 
-	exported, err := ExportLocalAvailability(context.Background(), baseDir, "book-host", false)
+	exported, err := lan.ExportLocalAvailability(context.Background(), baseDir, "book-host", false)
 	require.NoError(t, err)
 	require.True(t, exported)
 
-	data, err := os.ReadFile(GetAvailabilityFilePath(baseDir, "book-host"))
+	data, err := os.ReadFile(lan.GetAvailabilityFilePath(baseDir, "book-host"))
 	require.NoError(t, err)
-	var snapshot LocalAvailabilitySnapshot
+	var snapshot lan.LocalAvailabilitySnapshot
 	require.NoError(t, json.Unmarshal(data, &snapshot))
 	require.Len(t, snapshot.Shows, 1)
 	require.Equal(t, "ol:ol0000001w", snapshot.Shows[0].ID)
-	require.Equal(t, MediaTypeBook, snapshot.Shows[0].Type)
+	require.Equal(t, core.MediaTypeBook, snapshot.Shows[0].Type)
 }
 
 // The same rule holds for the books directory: it usually lives on a synced
@@ -215,19 +218,19 @@ func TestExportLocalAvailabilityKeepsSnapshotWhenTheBooksDirectoryIsMissing(t *t
 		0644,
 	))
 	t.Setenv("MYMEDIA_BOOKS_DIR", booksDir)
-	SaveItem(MediaItem{ID: "ol:ol0000001w", Type: MediaTypeBook, Title: "Example Novel C"})
+	storage.SaveItem(core.MediaItem{ID: "ol:ol0000001w", Type: core.MediaTypeBook, Title: "Example Novel C"})
 
-	exported, err := ExportLocalAvailability(context.Background(), baseDir, "book-host", true)
+	exported, err := lan.ExportLocalAvailability(context.Background(), baseDir, "book-host", true)
 	require.NoError(t, err)
 	require.True(t, exported)
-	snapshotFile := GetAvailabilityFilePath(baseDir, "book-host")
+	snapshotFile := lan.GetAvailabilityFilePath(baseDir, "book-host")
 	populated, err := os.ReadFile(snapshotFile)
 	require.NoError(t, err)
 	require.Contains(t, string(populated), "ol:ol0000001w")
 
 	// The OneDrive mount holding the books is offline.
 	require.NoError(t, os.RemoveAll(booksDir))
-	_, err = ExportLocalAvailability(context.Background(), baseDir, "book-host", true)
+	_, err = lan.ExportLocalAvailability(context.Background(), baseDir, "book-host", true)
 	require.Error(t, err, "an unreadable books directory must fail the export")
 
 	after, err := os.ReadFile(snapshotFile)
@@ -248,17 +251,17 @@ func TestExportLocalAvailabilitySkipsAFolderThatIsNotOnThisHost(t *testing.T) {
 	// The laptop's drive, listed in the shared file but never mounted here.
 	otherHostDir := filepath.Join(baseDir, "other_host_root")
 	require.NoError(t, os.WriteFile(
-		filepath.Join(baseDir, markedFoldersFilename),
+		filepath.Join(baseDir, lan.MarkedFoldersFilename),
 		[]byte(`["`+otherHostDir+`","`+mediaDir+`"]`),
 		0644,
 	))
-	SaveItem(MediaItem{ID: "tt7000001", Type: MediaTypeTV, Title: "Example Series A"})
+	storage.SaveItem(core.MediaItem{ID: "tt7000001", Type: core.MediaTypeTV, Title: "Example Series A"})
 
-	exported, err := ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
+	exported, err := lan.ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
 	require.NoError(t, err)
 	require.True(t, exported)
 
-	data, err := os.ReadFile(GetAvailabilityFilePath(baseDir, "test-host"))
+	data, err := os.ReadFile(lan.GetAvailabilityFilePath(baseDir, "test-host"))
 	require.NoError(t, err)
 	require.Contains(t, string(data), "tt7000001")
 }
@@ -273,22 +276,22 @@ func TestExportLocalAvailabilityDropsAFileDeletedInsideAMountedFolder(t *testing
 	episode := filepath.Join(showDir, "ep1.mkv")
 	require.NoError(t, os.WriteFile(episode, []byte("dummy"), 0644))
 	require.NoError(t, os.WriteFile(
-		filepath.Join(baseDir, markedFoldersFilename),
+		filepath.Join(baseDir, lan.MarkedFoldersFilename),
 		[]byte(`["`+mediaDir+`"]`),
 		0644,
 	))
-	SaveItem(MediaItem{ID: "tt7000001", Type: MediaTypeTV, Title: "Example Series A"})
+	storage.SaveItem(core.MediaItem{ID: "tt7000001", Type: core.MediaTypeTV, Title: "Example Series A"})
 
-	exported, err := ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
+	exported, err := lan.ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
 	require.NoError(t, err)
 	require.True(t, exported)
 
 	require.NoError(t, os.RemoveAll(showDir))
-	exported, err = ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
+	exported, err = lan.ExportLocalAvailability(context.Background(), baseDir, "test-host", true)
 	require.NoError(t, err)
 	require.True(t, exported)
 
-	data, err := os.ReadFile(GetAvailabilityFilePath(baseDir, "test-host"))
+	data, err := os.ReadFile(lan.GetAvailabilityFilePath(baseDir, "test-host"))
 	require.NoError(t, err)
 	require.NotContains(t, string(data), "tt7000001")
 }
@@ -301,32 +304,32 @@ func TestCollectLocalAvailabilityIgnoresAnUnconfiguredDefaultBooksDirectory(t *t
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	shows, err := collectLocalAvailability(context.Background(), baseDir)
+	shows, err := lan.CollectLocalAvailability(context.Background(), baseDir)
 	require.NoError(t, err)
 	require.Empty(t, shows)
 }
 
 func TestShouldExportLocalAvailabilityUsesExportedAt(t *testing.T) {
 	baseDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(GetAvailabilityDir(baseDir), 0755))
-	path := GetAvailabilityFilePath(baseDir, "host-a")
+	require.NoError(t, os.MkdirAll(lan.GetAvailabilityDir(baseDir), 0755))
+	path := lan.GetAvailabilityFilePath(baseDir, "host-a")
 
 	write := func(exportedAt time.Time) {
-		snapshot := LocalAvailabilitySnapshot{Hostname: "host-a", ExportedAt: exportedAt}
-		data, err := marshalIndent(snapshot, json.Deterministic(true))
+		snapshot := lan.LocalAvailabilitySnapshot{Hostname: "host-a", ExportedAt: exportedAt}
+		data, err := core.MarshalIndent(snapshot, json.Deterministic(true))
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(path, data, 0644))
 	}
 
 	now := time.Now().UTC()
-	require.True(t, ShouldExportLocalAvailability(baseDir, "missing-host", now))
-	require.True(t, ShouldExportLocalAvailability(baseDir, "host-a", now), "no snapshot yet")
+	require.True(t, lan.ShouldExportLocalAvailability(baseDir, "missing-host", now))
+	require.True(t, lan.ShouldExportLocalAvailability(baseDir, "host-a", now), "no snapshot yet")
 
 	write(now.Add(-25 * time.Hour))
-	require.True(t, ShouldExportLocalAvailability(baseDir, "host-a", now), "older than 24h")
+	require.True(t, lan.ShouldExportLocalAvailability(baseDir, "host-a", now), "older than 24h")
 
 	write(now.Add(-23 * time.Hour))
-	require.False(t, ShouldExportLocalAvailability(baseDir, "host-a", now), "younger than 24h")
+	require.False(t, lan.ShouldExportLocalAvailability(baseDir, "host-a", now), "younger than 24h")
 }
 
 func TestBookMatchesTitle(t *testing.T) {
@@ -348,7 +351,7 @@ func TestBookMatchesTitle(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
-			require.Equal(t, tc.want, bookMatchesTitle(tc.file, tc.title, tc.creator))
+			require.Equal(t, tc.want, core.BookMatchesTitle(tc.file, tc.title, tc.creator))
 		})
 	}
 }
@@ -365,11 +368,11 @@ func TestFindMatchingBookUsesPreparedFiles(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte("x"), 0644))
 	}
 
-	files := prepareBookFiles(booksDir)
+	files := core.PrepareBookFiles(booksDir)
 	require.Len(t, files, 2)
-	require.Equal(t, paths[0], findMatchingBook(prepareBookTitle("Example Novel C", ""), files))
-	require.Empty(t, findMatchingBook(prepareBookTitle("Unrelated Novel X", "Example Author A"), files))
-	require.Empty(t, findMatchingBook(prepareBookTitle("Example Novel C", ""), nil))
+	require.Equal(t, paths[0], core.FindMatchingBook(core.PrepareBookTitle("Example Novel C", ""), files))
+	require.Empty(t, core.FindMatchingBook(core.PrepareBookTitle("Unrelated Novel X", "Example Author A"), files))
+	require.Empty(t, core.FindMatchingBook(core.PrepareBookTitle("Example Novel C", ""), nil))
 }
 
 func TestNameMatchesTitle(t *testing.T) {
@@ -396,9 +399,9 @@ func TestNameMatchesTitle(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		require.Equal(t, tc.want, nameMatchesTitle(tc.candidate, tc.title),
+		require.Equal(t, tc.want, core.NameMatchesTitle(tc.candidate, tc.title),
 			"nameMatchesTitle(candidate=%q, title=%q)", tc.candidate, tc.title)
-		require.Equal(t, tc.want, prepareName(tc.candidate).matches(prepareTitle(tc.title)),
+		require.Equal(t, tc.want, core.PrepareName(tc.candidate).Matches(core.PrepareTitle(tc.title)),
 			"prepared matching diverged from nameMatchesTitle for candidate=%q title=%q", tc.candidate, tc.title)
 	}
 }
@@ -422,13 +425,13 @@ func TestMovieNameMatchesTitle(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		require.Equal(t, tc.want, prepareName(tc.candidate).matchesMovie(prepareTitle(tc.title)),
+		require.Equal(t, tc.want, core.PrepareName(tc.candidate).MatchesMovie(core.PrepareTitle(tc.title)),
 			"matchesMovie(candidate=%q, title=%q)", tc.candidate, tc.title)
 	}
 
 	// The series matcher stays lenient: it still finds the show behind an episode
 	// file, including a numbered cour.
-	require.True(t, nameMatchesTitle("Example Series K Part 2 - 01.mkv", "Example Series K"))
+	require.True(t, core.NameMatchesTitle("Example Series K Part 2 - 01.mkv", "Example Series K"))
 }
 
 func TestFindMatchingMovieKeepsNumberedFilmsApart(t *testing.T) {
@@ -442,33 +445,33 @@ func TestFindMatchingMovieKeepsNumberedFilmsApart(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(sequelDir, "Example Novel C.Part.Two.2024.2160p.4K.WEB.x265.mkv"),
 		[]byte("x"), 0644))
 
-	indexed, err := indexMediaDir(context.Background(), root, 0)
+	indexed, err := core.IndexMediaDir(context.Background(), root, 0)
 	require.NoError(t, err)
-	require.True(t, indexed.containsMedia)
-	roots := []indexedMediaDir{indexed}
+	require.True(t, indexed.ContainsMedia)
+	roots := []core.IndexedMediaDir{indexed}
 
 	// The sequel release is not the 2021 film, and the base film is not the sequel.
-	require.Equal(t, firstDir, findMatchingMovie("Example Novel C", roots))
-	require.Equal(t, sequelDir, findMatchingMovie("Example Novel C: Part Two", roots))
-	require.Empty(t, findMatchingMovie("Example Novel C: Part Three", roots))
+	require.Equal(t, firstDir, core.FindMatchingMovie("Example Novel C", roots))
+	require.Equal(t, sequelDir, core.FindMatchingMovie("Example Novel C: Part Two", roots))
+	require.Empty(t, core.FindMatchingMovie("Example Novel C: Part Three", roots))
 
 	// The series scan still matches the first root it sees for a base title.
-	require.Equal(t, firstDir, findMatchingMedia("Example Novel C", roots))
+	require.Equal(t, firstDir, core.FindMatchingMedia("Example Novel C", roots))
 }
 
 func TestPreparedMatchesAllocateNothing(t *testing.T) {
-	pt := prepareTitle("Example Series F")
-	candidates := []preparedName{
-		prepareName("[ExampleGroup] Example Series F - 85 (1080p) [B765103E].mkv"),
-		prepareName("Example Series F (Localized Series Name) - S04E28.mkv"),
-		prepareName("Totally Unrelated Show S01E01.mkv"),
-		prepareName("Example Series F Final Season Part 2.mkv"),
+	pt := core.PrepareTitle("Example Series F")
+	candidates := []core.PreparedName{
+		core.PrepareName("[ExampleGroup] Example Series F - 85 (1080p) [B765103E].mkv"),
+		core.PrepareName("Example Series F (Localized Series Name) - S04E28.mkv"),
+		core.PrepareName("Totally Unrelated Show S01E01.mkv"),
+		core.PrepareName("Example Series F Final Season Part 2.mkv"),
 	}
 
 	var matched int
 	allocs := testing.AllocsPerRun(100, func() {
 		for _, cand := range candidates {
-			if cand.matches(pt) {
+			if cand.Matches(pt) {
 				matched++
 			}
 		}
@@ -480,19 +483,19 @@ func TestPreparedMatchesAllocateNothing(t *testing.T) {
 }
 
 func BenchmarkMatchesOverPrecomputedTitle(b *testing.B) {
-	pt := prepareTitle("Example Series F")
-	candidates := []preparedName{
-		prepareName("[ExampleGroup] Example Series F - 85 (1080p) [B765103E].mkv"),
-		prepareName("Example Series F (Localized Series Name) - S04E28.mkv"),
-		prepareName("Totally Unrelated Show S01E01.mkv"),
-		prepareName("Example Series F Final Season Part 2.mkv"),
+	pt := core.PrepareTitle("Example Series F")
+	candidates := []core.PreparedName{
+		core.PrepareName("[ExampleGroup] Example Series F - 85 (1080p) [B765103E].mkv"),
+		core.PrepareName("Example Series F (Localized Series Name) - S04E28.mkv"),
+		core.PrepareName("Totally Unrelated Show S01E01.mkv"),
+		core.PrepareName("Example Series F Final Season Part 2.mkv"),
 	}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		for _, cand := range candidates {
-			_ = cand.matches(pt)
+			_ = cand.Matches(pt)
 		}
 	}
 }

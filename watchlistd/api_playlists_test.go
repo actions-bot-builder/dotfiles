@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	watchlistpkg "github.com/actions-bot-builder/dotfiles/watchlistd/watchlist"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/require"
 )
@@ -38,7 +40,7 @@ func TestGeneratedClientPlaylistRoutesStoreEveryMediaIDInOneFile(t *testing.T) {
 	require.Equal(t, "Reading and Watching", listed.JSON200.Playlists[0].Name)
 	require.Equal(t, updated.JSON200.ItemIds, listed.JSON200.Playlists[0].ItemIds)
 
-	path := filepath.Join(playlistsDir(), "Reading_and_Watching.json")
+	path := filepath.Join(watchlistpkg.PlaylistsDir(), "Reading_and_Watching.json")
 	require.FileExists(t, path)
 	require.JSONEq(t,
 		`{"name":"Reading and Watching","item_ids":["igdb:42","ol:ol123w","tt1234567"]}`,

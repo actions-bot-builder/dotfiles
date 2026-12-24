@@ -5,29 +5,31 @@ import (
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
 // timelineFromWatchOrder rebuilds the timeline a refresh would receive from the
 // stored rows. Merging it back is the no-network version of a watch order check.
-func timelineFromWatchOrder(record WatchOrderRecord) AnimeWatchOrderTimeline {
-	timeline := AnimeWatchOrderTimeline{SideStoryAnchorByID: make(map[uint64]uint64)}
+func timelineFromWatchOrder(record watchorder.WatchOrderRecord) watchorder.AnimeWatchOrderTimeline {
+	timeline := watchorder.AnimeWatchOrderTimeline{SideStoryAnchorByID: make(map[uint64]uint64)}
 	for _, entry := range record.Items {
 		node := entry.ToNode()
 		switch entry.Section {
-		case WatchOrderSectionMain:
+		case watchorder.WatchOrderSectionMain:
 			timeline.MainStoryline = append(timeline.MainStoryline, node)
-		case WatchOrderSectionSideStory:
+		case watchorder.WatchOrderSectionSideStory:
 			timeline.SideStories = append(timeline.SideStories, node)
 			if entry.AnchorID > 0 {
 				timeline.SideStoryAnchorByID[node.ID] = uint64(entry.AnchorID)
 			}
-		case WatchOrderSectionAlternative:
+		case watchorder.WatchOrderSectionAlternative:
 			timeline.Alternatives = append(timeline.Alternatives, node)
-		case WatchOrderSectionSummary:
+		case watchorder.WatchOrderSectionSummary:
 			timeline.Summaries = append(timeline.Summaries, node)
-		case WatchOrderSectionReading:
+		case watchorder.WatchOrderSectionReading:
 			timeline.ReadingSources = append(timeline.ReadingSources, node)
 		}
 		if uint64(entry.ID) == uint64(record.AniListID) {
@@ -40,7 +42,7 @@ func timelineFromWatchOrder(record WatchOrderRecord) AnimeWatchOrderTimeline {
 	return timeline
 }
 
-func withoutWatchOrderEntries(record WatchOrderRecord, ids ...uint64) WatchOrderRecord {
+func withoutWatchOrderEntries(record watchorder.WatchOrderRecord, ids ...uint64) watchorder.WatchOrderRecord {
 	drop := make(map[uint64]bool, len(ids))
 	for _, id := range ids {
 		drop[id] = true
@@ -57,7 +59,7 @@ func withoutWatchOrderEntries(record WatchOrderRecord, ids ...uint64) WatchOrder
 	return filtered
 }
 
-func indexOfWatchOrderEntry(t *testing.T, record WatchOrderRecord, id uint64) int {
+func indexOfWatchOrderEntry(t *testing.T, record watchorder.WatchOrderRecord, id uint64) int {
 	t.Helper()
 	for i, entry := range record.Items {
 		if uint64(entry.ID) == id {
@@ -68,7 +70,7 @@ func indexOfWatchOrderEntry(t *testing.T, record WatchOrderRecord, id uint64) in
 	return -1
 }
 
-func watchOrderEntry(t *testing.T, record WatchOrderRecord, id uint64) WatchOrderStoredEntry {
+func watchOrderEntry(t *testing.T, record watchorder.WatchOrderRecord, id uint64) watchorder.WatchOrderStoredEntry {
 	t.Helper()
 	for _, entry := range record.Items {
 		if uint64(entry.ID) == id {
@@ -76,23 +78,23 @@ func watchOrderEntry(t *testing.T, record WatchOrderRecord, id uint64) WatchOrde
 		}
 	}
 	require.FailNowf(t, "missing entry", "record %q has no AniList id %d", record.Title, id)
-	return WatchOrderStoredEntry{}
+	return watchorder.WatchOrderStoredEntry{}
 }
 
-func syntheticLayoutEntry(id uint64, title, format, section, startDate string, anchorID uint64) WatchOrderStoredEntry {
-	return WatchOrderStoredEntry{
-		ID: FlexUint64(id), TitleEnglish: title, TitleRomaji: title,
+func syntheticLayoutEntry(id uint64, title, format, section, startDate string, anchorID uint64) watchorder.WatchOrderStoredEntry {
+	return watchorder.WatchOrderStoredEntry{
+		ID: watchorder.FlexUint64(id), TitleEnglish: title, TitleRomaji: title,
 		Format: anilist.MediaFormat(format), Status: anilist.MediaStatusFinished,
-		Section: WatchOrderSection(section), StartDate: startDate, AnchorID: FlexUint64(anchorID),
+		Section: watchorder.WatchOrderSection(section), StartDate: startDate, AnchorID: watchorder.FlexUint64(anchorID),
 	}
 }
 
-func syntheticSplitCourRecord() WatchOrderRecord {
+func syntheticSplitCourRecord() watchorder.WatchOrderRecord {
 	sixthPartTwo := syntheticLayoutEntry(210482, "Example Franchise 6th Stage Part 2", "TV", "main", "2026-09-25", 0)
 	sixthPartTwo.Status = anilist.MediaStatusReleasing
-	return WatchOrderRecord{
+	return watchorder.WatchOrderRecord{
 		AniListID: 14719, WatchlistID: "test:franchise", Title: "Example Franchise",
-		Items: []WatchOrderStoredEntry{
+		Items: []watchorder.WatchOrderStoredEntry{
 			syntheticLayoutEntry(14719, "Example Franchise 1st Stage", "TV", "main", "2017-01-01", 0),
 			syntheticLayoutEntry(20474, "Example Franchise 2nd Stage", "TV", "main", "2018-01-01", 0),
 			syntheticLayoutEntry(20799, "Example Franchise 2nd Stage Part 2", "TV", "main", "2018-06-01", 0),
@@ -107,10 +109,10 @@ func syntheticSplitCourRecord() WatchOrderRecord {
 	}
 }
 
-func syntheticOVARecord() WatchOrderRecord {
-	return WatchOrderRecord{
+func syntheticOVARecord() watchorder.WatchOrderRecord {
+	return watchorder.WatchOrderRecord{
 		AniListID: 3455, WatchlistID: "test:series-a", Title: "Example Series",
-		Items: []WatchOrderStoredEntry{
+		Items: []watchorder.WatchOrderStoredEntry{
 			syntheticLayoutEntry(3455, "Example Series Season 1", "TV", "main", "2010-01-01", 0),
 			syntheticLayoutEntry(9181, "Example Series Season 2", "TV", "main", "2011-01-01", 0),
 			syntheticLayoutEntry(13663, "Example Series Season 3", "TV", "main", "2012-01-01", 0),
@@ -126,7 +128,7 @@ func syntheticOVARecord() WatchOrderRecord {
 
 func TestProviderLayoutGroupsSplitCours(t *testing.T) {
 	record := syntheticSplitCourRecord()
-	seasons := BuildWatchOrderSeasons(record)
+	seasons := watchorder.BuildWatchOrderSeasons(record)
 	require.Equal(t, 6, seasons.Count)
 
 	expected := map[uint64]int{
@@ -147,32 +149,32 @@ func TestProviderLayoutGroupsSplitCours(t *testing.T) {
 		"a side-story OVA is not a mainline season")
 
 	// A stale pinned season outside the synthetic layout is cleared.
-	item := MediaItem{
+	item := core.MediaItem{
 		ID:                    "test:franchise",
 		Title:                 "Example Franchise",
-		Type:                  MediaTypeTV,
+		Type:                  core.MediaTypeTV,
 		Progress:              ptr(uint32(5)),
 		TotalUnits:            ptr(uint32(3)),
 		PremiereStartedSeason: ptr(uint32(3)),
 		PremiereStartedDate:   ptr("2012-10-06"),
 	}
-	require.True(t, applyFranchiseSeasonCount(&item, seasons))
+	require.True(t, watchorder.ApplyFranchiseSeasonCount(&item, seasons))
 	require.Equal(t, uint32(6), *item.TotalUnits,
 		"the season picker counts the six aired seasons")
-	require.True(t, reconcilePremiereState(&item, seasons))
+	require.True(t, watchorder.ReconcilePremiereState(&item, seasons))
 	require.Nil(t, item.PremiereStartedSeason)
 	require.Nil(t, item.PremiereStartedDate)
 }
 
 func TestPremierePinFromASplitCourSurvivesRepair(t *testing.T) {
 	record := syntheticSplitCourRecord()
-	seasons := BuildWatchOrderSeasons(record)
-	item := MediaItem{ID: "test:franchise", Title: "Example Franchise",
-		Type: MediaTypeTV, Progress: ptr(uint32(5)), TotalUnits: ptr(uint32(6)),
+	seasons := watchorder.BuildWatchOrderSeasons(record)
+	item := core.MediaItem{ID: "test:franchise", Title: "Example Franchise",
+		Type: core.MediaTypeTV, Progress: ptr(uint32(5)), TotalUnits: ptr(uint32(6)),
 		PremiereStartedSeason: ptr(uint32(5)),
 		PremiereStartedDate:   new("2022-09-01")}
 	require.Contains(t, seasons.StartsBySeason[5], "2022-09-01")
-	require.False(t, reconcilePremiereState(&item, seasons))
+	require.False(t, watchorder.ReconcilePremiereState(&item, seasons))
 	require.NotNil(t, item.PremiereStartedSeason)
 	require.Equal(t, "2022-09-01", *item.PremiereStartedDate)
 }
@@ -182,15 +184,15 @@ func TestMergeOnlyFlagsReleasesAfterTheWatchedMark(t *testing.T) {
 	timeline := timelineFromWatchOrder(full)
 
 	marked := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
-	merged, added := MergeWatchOrderTimeline(timeline, full, marked)
+	merged, added := watchorder.MergeWatchOrderTimeline(timeline, full, marked)
 	require.Empty(t, added, "nothing about this record is new after the mark")
 	for _, entry := range merged.Items {
 		require.Falsef(t, entry.IsNew, "entry %d must not stay NEW", uint64(entry.ID))
 	}
 
 	prior := withoutWatchOrderEntries(full, 190327, 210482)
-	prior, _ = MergeWatchOrderTimeline(timelineFromWatchOrder(prior), prior, time.Time{})
-	_, added = MergeWatchOrderTimeline(timeline, prior,
+	prior, _ = watchorder.MergeWatchOrderTimeline(timelineFromWatchOrder(prior), prior, time.Time{})
+	_, added = watchorder.MergeWatchOrderTimeline(timeline, prior,
 		time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
 	require.Len(t, added, 2)
 	for _, entry := range added {
@@ -198,14 +200,14 @@ func TestMergeOnlyFlagsReleasesAfterTheWatchedMark(t *testing.T) {
 	}
 
 	missingFirst := withoutWatchOrderEntries(full, 14719)
-	missingFirst, _ = MergeWatchOrderTimeline(timelineFromWatchOrder(missingFirst), missingFirst, time.Time{})
-	_, added = MergeWatchOrderTimeline(timeline, missingFirst, marked)
+	missingFirst, _ = watchorder.MergeWatchOrderTimeline(timelineFromWatchOrder(missingFirst), missingFirst, time.Time{})
+	_, added = watchorder.MergeWatchOrderTimeline(timeline, missingFirst, marked)
 	require.Empty(t, added, "an old prequel is not a new release")
 }
 
 func TestOVAsAreNotSeasonsOrNew(t *testing.T) {
 	record := syntheticOVARecord()
-	seasons := BuildWatchOrderSeasons(record)
+	seasons := watchorder.BuildWatchOrderSeasons(record)
 	require.Equal(t, 4, seasons.Count)
 	require.Equal(t, 1, seasons.NumberByEntry[3455])
 	require.Equal(t, 2, seasons.NumberByEntry[9181])
@@ -215,16 +217,16 @@ func TestOVAsAreNotSeasonsOrNew(t *testing.T) {
 	require.NotContains(t, seasons.NumberByEntry, uint64(21853), "an OVA is not a season")
 	require.NotContains(t, seasons.NumberByEntry, uint64(100659), "an OVA is not a season")
 
-	item := MediaItem{ID: "test:series-a", Title: "Example Series", Type: MediaTypeTV,
+	item := core.MediaItem{ID: "test:series-a", Title: "Example Series", Type: core.MediaTypeTV,
 		Progress: ptr(uint32(0)), TotalUnits: ptr(uint32(5))}
-	require.True(t, applyFranchiseSeasonCount(&item, seasons))
+	require.True(t, watchorder.ApplyFranchiseSeasonCount(&item, seasons))
 	require.Equal(t, uint32(4), *item.TotalUnits,
 		"the phantom fifth season came from the two OVAs in the main section")
 
 	timeline := timelineFromWatchOrder(record)
 	prior := withoutWatchOrderEntries(record, 121848, 21853, 100659)
-	prior, _ = MergeWatchOrderTimeline(timelineFromWatchOrder(prior), prior, time.Time{})
-	merged, added := MergeWatchOrderTimeline(timeline, prior,
+	prior, _ = watchorder.MergeWatchOrderTimeline(timelineFromWatchOrder(prior), prior, time.Time{})
+	merged, added := watchorder.MergeWatchOrderTimeline(timeline, prior,
 		time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC))
 	require.Empty(t, added, "the 2016/2017 OVAs are not new after an October 2026 mark")
 	for _, id := range []uint64{21853, 100659} {
@@ -232,7 +234,7 @@ func TestOVAsAreNotSeasonsOrNew(t *testing.T) {
 		require.Falsef(t, entry.IsNew, "OVA %d must not be NEW", id)
 	}
 	for _, entry := range merged.Items {
-		if entry.Section == WatchOrderSectionReading {
+		if entry.Section == watchorder.WatchOrderSectionReading {
 			require.Falsef(t, entry.IsNew, "reading entry %d must never be NEW", uint64(entry.ID))
 		}
 	}
@@ -240,35 +242,35 @@ func TestOVAsAreNotSeasonsOrNew(t *testing.T) {
 
 func TestPhantomOVAPremiereIsCleared(t *testing.T) {
 	record := syntheticOVARecord()
-	seasons := BuildWatchOrderSeasons(record)
+	seasons := watchorder.BuildWatchOrderSeasons(record)
 	require.Equal(t, 4, seasons.Count)
 
-	item := MediaItem{ID: "test:series-a", Title: "Example Series", Type: MediaTypeTV,
+	item := core.MediaItem{ID: "test:series-a", Title: "Example Series", Type: core.MediaTypeTV,
 		TotalUnits:            ptr(uint32(4)),
 		PremiereStartedSeason: ptr(uint32(5)),
 		PremiereStartedDate:   ptr("2016-01-04")}
-	require.True(t, reconcilePremiereState(&item, seasons))
+	require.True(t, watchorder.ReconcilePremiereState(&item, seasons))
 	require.Nil(t, item.PremiereStartedSeason)
 	require.Nil(t, item.PremiereStartedDate)
 
 	// A season 5 date the record does not know at all is a provider-first
 	// announcement and keeps its alert.
-	announced := MediaItem{ID: "test:series-a", Title: "Example Series", Type: MediaTypeTV,
+	announced := core.MediaItem{ID: "test:series-a", Title: "Example Series", Type: core.MediaTypeTV,
 		TotalUnits:            ptr(uint32(4)),
 		PremiereStartedSeason: ptr(uint32(5)),
 		PremiereStartedDate:   ptr("2027-01-08")}
-	require.False(t, reconcilePremiereState(&announced, seasons))
+	require.False(t, watchorder.ReconcilePremiereState(&announced, seasons))
 	require.NotNil(t, announced.PremiereStartedSeason)
 }
 
 func TestOVAAdditionCannotRaiseSeasonCount(t *testing.T) {
 	record := syntheticOVARecord()
-	seasons := BuildWatchOrderSeasons(record)
+	seasons := watchorder.BuildWatchOrderSeasons(record)
 	ova := watchOrderEntry(t, record, 21853)
-	item := MediaItem{ID: "test:series-a", Type: MediaTypeTV,
+	item := core.MediaItem{ID: "test:series-a", Type: core.MediaTypeTV,
 		Progress: ptr(uint32(4)), TotalUnits: ptr(uint32(4))}
 
-	require.False(t, markMainShowAsNew(&item, []WatchOrderStoredEntry{ova}, seasons, "2026-11-12"))
+	require.False(t, watchorder.MarkMainShowAsNew(&item, []watchorder.WatchOrderStoredEntry{ova}, seasons, "2026-11-12"))
 	require.Equal(t, uint32(4), *item.TotalUnits)
 	require.Nil(t, item.PremiereStartedSeason)
 	require.Nil(t, item.NextReleaseDate)
@@ -276,13 +278,13 @@ func TestOVAAdditionCannotRaiseSeasonCount(t *testing.T) {
 
 func TestBackCatalogueAdditionDoesNotRepinAPremiere(t *testing.T) {
 	record := syntheticSplitCourRecord()
-	seasons := BuildWatchOrderSeasons(record)
+	seasons := watchorder.BuildWatchOrderSeasons(record)
 	stoneOcean := watchOrderEntry(t, record, 131942)
 	stoneOcean.IsNew = false
 
-	item := MediaItem{ID: "test:franchise", Title: "Example Franchise",
-		Type: MediaTypeTV, Progress: ptr(uint32(3)), TotalUnits: ptr(uint32(6))}
-	require.False(t, markMainShowAsNew(&item, []WatchOrderStoredEntry{stoneOcean}, seasons,
+	item := core.MediaItem{ID: "test:franchise", Title: "Example Franchise",
+		Type: core.MediaTypeTV, Progress: ptr(uint32(3)), TotalUnits: ptr(uint32(6))}
+	require.False(t, watchorder.MarkMainShowAsNew(&item, []watchorder.WatchOrderStoredEntry{stoneOcean}, seasons,
 		"2026-11-12"))
 	require.Nil(t, item.PremiereStartedSeason)
 	require.Nil(t, item.PremiereStartedDate)
@@ -292,28 +294,28 @@ func TestNewMainSeasonUsesFranchiseSeasonNumber(t *testing.T) {
 	full := syntheticSplitCourRecord()
 	timeline := timelineFromWatchOrder(full)
 	prior := withoutWatchOrderEntries(full, 210482)
-	prior, _ = MergeWatchOrderTimeline(timelineFromWatchOrder(prior), prior, time.Time{})
-	merged, added := MergeWatchOrderTimeline(timeline, prior,
+	prior, _ = watchorder.MergeWatchOrderTimeline(timelineFromWatchOrder(prior), prior, time.Time{})
+	merged, added := watchorder.MergeWatchOrderTimeline(timeline, prior,
 		time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
 	require.Len(t, added, 1)
 	require.Equal(t, uint64(210482), uint64(added[0].ID))
 	require.True(t, added[0].IsNew)
 
-	item := MediaItem{ID: "test:franchise", Title: "Example Franchise",
-		Type: MediaTypeTV, Progress: ptr(uint32(5)), TotalUnits: ptr(uint32(6))}
-	seasons := BuildWatchOrderSeasons(merged)
+	item := core.MediaItem{ID: "test:franchise", Title: "Example Franchise",
+		Type: core.MediaTypeTV, Progress: ptr(uint32(5)), TotalUnits: ptr(uint32(6))}
+	seasons := watchorder.BuildWatchOrderSeasons(merged)
 	require.Equal(t, 6, seasons.NumberByEntry[210482])
-	require.True(t, markMainShowAsNew(&item, added, seasons, "2026-11-12"))
+	require.True(t, watchorder.MarkMainShowAsNew(&item, added, seasons, "2026-11-12"))
 	require.NotNil(t, item.PremiereStartedSeason)
 	require.Equal(t, uint32(6), *item.PremiereStartedSeason,
 		"the 2nd-3rd STAGE is still season 6, not a phantom seventh season")
 	require.Equal(t, "2026-09-25", lo.FromPtr(item.PremiereStartedDate))
 	require.Equal(t, uint32(6), *item.TotalUnits)
-	require.Equal(t, string(mediaStatusAiring), lo.FromPtr(item.Status))
+	require.Equal(t, string(core.MediaStatusAiring), lo.FromPtr(item.Status))
 
 	item.Progress = ptr(uint32(6))
 	item.PremiereStartedSeason = nil
 	item.PremiereStartedDate = nil
-	require.False(t, markMainShowAsNew(&item, added, seasons, "2026-11-12"))
+	require.False(t, watchorder.MarkMainShowAsNew(&item, added, seasons, "2026-11-12"))
 	require.Nil(t, item.PremiereStartedSeason)
 }

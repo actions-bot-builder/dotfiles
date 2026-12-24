@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,11 +23,11 @@ func TestLookupIMDbRatingReadsTheLiveTitleSummary(t *testing.T) {
 			`{"data":{"title":{"ratingsSummary":{"aggregateRating":8.7,"voteCount":83471}}}}`)
 	})
 
-	score, err := lookupIMDbRating(t.Context(), "tt45368240")
+	score, err := catalogue.LookupIMDbRating(t.Context(), "tt45368240")
 
 	require.NoError(t, err)
-	require.InDelta(t, 8.7, float64(score.rating), 0.001)
-	require.Equal(t, 83471, score.votes)
+	require.InDelta(t, 8.7, float64(score.Rating), 0.001)
+	require.Equal(t, 83471, score.Votes)
 }
 
 func TestLookupIMDbRatingTreatsAMissingTitleAsAnAnswer(t *testing.T) {
@@ -33,9 +35,9 @@ func TestLookupIMDbRatingTreatsAMissingTitleAsAnAnswer(t *testing.T) {
 		return jsonResponse(http.StatusOK, `{"data":{"title":null}}`)
 	})
 
-	_, err := lookupIMDbRating(t.Context(), "tt0000000")
+	_, err := catalogue.LookupIMDbRating(t.Context(), "tt0000000")
 
-	require.ErrorIs(t, err, errIMDbTitleMissing)
+	require.ErrorIs(t, err, catalogue.ErrIMDbTitleMissing)
 }
 
 func TestLookupIMDbRatingTreatsNoVotesAsNoScore(t *testing.T) {
@@ -43,11 +45,11 @@ func TestLookupIMDbRatingTreatsNoVotesAsNoScore(t *testing.T) {
 		return jsonResponse(http.StatusOK, `{"data":{"title":{"ratingsSummary":null}}}`)
 	})
 
-	score, err := lookupIMDbRating(t.Context(), "tt0000000")
+	score, err := catalogue.LookupIMDbRating(t.Context(), "tt0000000")
 
 	require.NoError(t, err)
-	require.Zero(t, score.rating)
-	require.Zero(t, score.votes)
+	require.Zero(t, score.Rating)
+	require.Zero(t, score.Votes)
 }
 
 func TestLookupIMDbRatingSurfacesGraphQLErrors(t *testing.T) {
@@ -56,7 +58,7 @@ func TestLookupIMDbRatingSurfacesGraphQLErrors(t *testing.T) {
 			`{"errors":[{"message":"Cannot query field ratingsSummary"}]}`)
 	})
 
-	_, err := lookupIMDbRating(t.Context(), "tt0000000")
+	_, err := catalogue.LookupIMDbRating(t.Context(), "tt0000000")
 
 	require.ErrorContains(t, err, "Cannot query field ratingsSummary")
 }
@@ -66,10 +68,10 @@ func TestLookupIMDbRatingMapsStatusFailuresToProviderErrors(t *testing.T) {
 		return jsonResponse(http.StatusServiceUnavailable, `{"errors":[{"message":"busy"}]}`)
 	})
 
-	_, err := lookupIMDbRating(t.Context(), "tt0000000")
+	_, err := catalogue.LookupIMDbRating(t.Context(), "tt0000000")
 
-	var statusErr providerStatusError
+	var statusErr core.ProviderStatusError
 	require.ErrorAs(t, err, &statusErr)
-	require.Equal(t, http.StatusServiceUnavailable, statusErr.status)
-	require.True(t, isTransientProviderError(err))
+	require.Equal(t, http.StatusServiceUnavailable, statusErr.Status)
+	require.True(t, core.IsTransientProviderError(err))
 }

@@ -14,6 +14,9 @@ import (
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/require"
 )
@@ -46,9 +49,9 @@ func stubAniListServer(t *testing.T, fn func(op string, id uint64, body string) 
 func stubDefaultAniListEndpoint(t *testing.T, fn func(op string, id uint64, body string) (int, string)) {
 	t.Helper()
 	server := stubAniListServer(t, fn)
-	previous := defaultAniListEndpoint
-	defaultAniListEndpoint = server.URL
-	t.Cleanup(func() { defaultAniListEndpoint = previous })
+	previous := watchorder.DefaultAniListEndpoint
+	watchorder.DefaultAniListEndpoint = server.URL
+	t.Cleanup(func() { watchorder.DefaultAniListEndpoint = previous })
 }
 
 func TestAniListClientSearchAnimeAndReading(t *testing.T) {
@@ -63,7 +66,7 @@ func TestAniListClientSearchAnimeAndReading(t *testing.T) {
 		}
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 	ctx := context.Background()
 
 	animeResults, err := client.SearchAnime(ctx, "Example Series F")
@@ -78,7 +81,7 @@ func TestAniListClientSearchAnimeAndReading(t *testing.T) {
 	require.Equal(t, "al:manga:930013", mangaResults[0].ID)
 	require.Equal(t, "Example Novel X", mangaResults[0].Title)
 	require.Equal(t, "2020-01-08", mangaResults[0].StartDate)
-	require.Equal(t, mediaStatusRunning, mangaResults[0].Status)
+	require.Equal(t, core.MediaStatusRunning, mangaResults[0].Status)
 	require.Equal(t, 376, mangaResults[0].Chapters)
 }
 
@@ -128,13 +131,13 @@ func TestAniListClientAiringSchedule(t *testing.T) {
 		name    string
 		id      uint64
 		payload string
-		check   func(*testing.T, *AniListAiringSchedule)
+		check   func(*testing.T, *watchorder.AniListAiringSchedule)
 	}{
 		{
 			name:    "by id",
 			id:      213805,
 			payload: airingScheduleFixtureJSON(first),
-			check: func(t *testing.T, s *AniListAiringSchedule) {
+			check: func(t *testing.T, s *watchorder.AniListAiringSchedule) {
 				require.Equal(t, uint64(213805), s.ID)
 				require.Equal(t, uint64(64534), s.IDMal)
 				require.Equal(t, "Example Series A Season 2", s.Title)
@@ -154,7 +157,7 @@ func TestAniListClientAiringSchedule(t *testing.T) {
 			name:    "falls back to first upcoming episode",
 			id:      7,
 			payload: fmt.Sprintf(`{"data":{"Media":{"id":7,"status":"RELEASING","episodes":12,"title":{"romaji":"R","english":""},"nextAiringEpisode":null,"airingSchedule":{"pageInfo":{"total":2},"nodes":[{"airingAt":%d,"timeUntilAiring":100,"episode":3},{"airingAt":%d,"timeUntilAiring":0,"episode":2}]}}}}`, later, first),
-			check: func(t *testing.T, s *AniListAiringSchedule) {
+			check: func(t *testing.T, s *watchorder.AniListAiringSchedule) {
 				require.Equal(t, "R", s.Title)
 				require.Equal(t, 12, s.Episodes)
 				require.NotNil(t, s.Next)
@@ -166,7 +169,7 @@ func TestAniListClientAiringSchedule(t *testing.T) {
 			name:    "dates newest aired episode",
 			id:      7,
 			payload: fmt.Sprintf(`{"data":{"Media":{"id":7,"status":"RELEASING","episodes":12,"title":{"romaji":"R","english":""},"nextAiringEpisode":{"airingAt":%d,"timeUntilAiring":100,"episode":7},"airingSchedule":{"pageInfo":{"total":7},"nodes":[{"airingAt":%d,"timeUntilAiring":0,"episode":6},{"airingAt":%d,"timeUntilAiring":100,"episode":7}]}}}}`, soon, aired, soon),
-			check: func(t *testing.T, s *AniListAiringSchedule) {
+			check: func(t *testing.T, s *watchorder.AniListAiringSchedule) {
 				require.NotNil(t, s.LastAired)
 				require.Equal(t, 6, s.LastAired.Episode)
 				require.Equal(t, aired, s.LastAired.AiringAt)
@@ -179,7 +182,7 @@ func TestAniListClientAiringSchedule(t *testing.T) {
 			server := stubAniListServer(t, func(string, uint64, string) (int, string) {
 				return 0, tc.payload
 			})
-			client := NewAniListClient(server.URL, server.Client())
+			client := watchorder.NewAniListClient(server.URL, server.Client())
 			schedule, err := client.FetchAiringSchedule(context.Background(), tc.id, "")
 			require.NoError(t, err)
 			require.NotNil(t, schedule)
@@ -213,7 +216,7 @@ func TestAniListClientAiringScheduleTitleResolution(t *testing.T) {
 				}
 				return 0, fixture
 			})
-			client := NewAniListClient(server.URL, server.Client())
+			client := watchorder.NewAniListClient(server.URL, server.Client())
 			schedule, err := client.FetchAiringSchedule(context.Background(), 0, tc.title)
 			if tc.wantErr {
 				require.Error(t, err)
@@ -246,7 +249,7 @@ func TestAniListClientCachesTitleResolutionAndAiringSchedule(t *testing.T) {
 		}
 		return 0, `{"data":{}}`
 	})
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 
 	for i := 0; i < 2; i++ {
 		schedule, err := client.FetchAiringSchedule(context.Background(), 0, "Example Series A Season 2")
@@ -267,7 +270,7 @@ func TestAniListClientCachesUnmatchedTitleLookup(t *testing.T) {
 		}
 		return 0, `{"data":{}}`
 	})
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 
 	for i := 0; i < 2; i++ {
 		schedule, err := client.FetchAiringSchedule(context.Background(), 0, "No Such Anime")
@@ -297,11 +300,11 @@ func TestAniListClientCoalescesConcurrentAiringLookups(t *testing.T) {
 		}
 		return 0, `{"data":{}}`
 	})
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 
 	const callers = 4
 	var wg sync.WaitGroup
-	results := make([]*AniListAiringSchedule, callers)
+	results := make([]*watchorder.AniListAiringSchedule, callers)
 	errs := make([]error, callers)
 	for i := 0; i < callers; i++ {
 		wg.Add(1)
@@ -329,7 +332,7 @@ func TestGetAnimeAiringHandler(t *testing.T) {
 	fixture := stubAniListServer(t, func(string, uint64, string) (int, string) {
 		return 0, fixtureJSON
 	})
-	server := newWatchOrderTestServer(t, NewAniListClient(fixture.URL, fixture.Client()))
+	server := newWatchOrderTestServer(t, watchorder.NewAniListClient(fixture.URL, fixture.Client()))
 
 	id := int64(213805)
 	response, err := server.GetAnimeAiring(context.Background(),
@@ -350,7 +353,7 @@ func TestGetAnimeAiringHandler(t *testing.T) {
 	require.NoError(t, err)
 	badGateway, isBadGateway := empty.(watchlistapi.GetAnimeAiring502JSONResponse)
 	require.True(t, isBadGateway, "expected a 502 response, got %T", empty)
-	require.Equal(t, string(apiErrorInvalidQuery), badGateway.Code)
+	require.Equal(t, string(core.ApiErrorInvalidQuery), badGateway.Code)
 }
 
 // A title AniList does not know is reported as a miss, not as an empty schedule
@@ -359,7 +362,7 @@ func TestGetAnimeAiringHandlerReportsAnUnmatchedTitle(t *testing.T) {
 	fixture := stubAniListServer(t, func(string, uint64, string) (int, string) {
 		return 0, `{"data":{"Page":{"media":[]}}}`
 	})
-	server := newWatchOrderTestServer(t, NewAniListClient(fixture.URL, fixture.Client()))
+	server := newWatchOrderTestServer(t, watchorder.NewAniListClient(fixture.URL, fixture.Client()))
 
 	title := "Nothing Like It"
 	response, err := server.GetAnimeAiring(context.Background(),
@@ -368,14 +371,14 @@ func TestGetAnimeAiringHandlerReportsAnUnmatchedTitle(t *testing.T) {
 
 	badGateway, isBadGateway := response.(watchlistapi.GetAnimeAiring502JSONResponse)
 	require.True(t, isBadGateway, "expected a 502 response, got %T", response)
-	require.Equal(t, string(apiErrorAnilistNotFound), badGateway.Code)
+	require.Equal(t, string(core.ApiErrorAnilistNotFound), badGateway.Code)
 }
 
 func TestGetAnimeAiringHandlerReportsAniListFailures(t *testing.T) {
 	fixture := stubAniListServer(t, func(string, uint64, string) (int, string) {
 		return 0, `{"errors":[{"message":"Too many requests"}]}`
 	})
-	server := newWatchOrderTestServer(t, NewAniListClient(fixture.URL, fixture.Client()))
+	server := newWatchOrderTestServer(t, watchorder.NewAniListClient(fixture.URL, fixture.Client()))
 
 	id := int64(213805)
 	response, err := server.GetAnimeAiring(context.Background(),
@@ -384,7 +387,7 @@ func TestGetAnimeAiringHandlerReportsAniListFailures(t *testing.T) {
 
 	badGateway, isBadGateway := response.(watchlistapi.GetAnimeAiring502JSONResponse)
 	require.True(t, isBadGateway, "expected a 502 response, got %T", response)
-	require.Equal(t, string(apiErrorAniList), badGateway.Code)
+	require.Equal(t, string(core.ApiErrorAniList), badGateway.Code)
 	require.Contains(t, badGateway.Message, "Too many requests")
 }
 
@@ -486,7 +489,7 @@ func TestAniListClientWatchOrderResolution(t *testing.T) {
 			title:           "Example Series D",
 			searchJSON:      `{"data":{"Page":{"media":[{"id":113813,"title":{"romaji":"Kanojo, Okarishimasu","english":"Rent-a-Girlfriend"}}]}}}`,
 			relations:       map[uint64]string{113813: rentRel},
-			wantErr:         errAniListTitleMissing,
+			wantErr:         core.ErrAniListTitleMissing,
 			wantNoRelations: true,
 		},
 		{
@@ -514,7 +517,7 @@ func TestAniListClientWatchOrderResolution(t *testing.T) {
 					return 0, `{}`
 				}
 			})
-			client := NewAniListClient(server.URL, server.Client())
+			client := watchorder.NewAniListClient(server.URL, server.Client())
 			timeline, err := client.FetchWatchOrderGraph(context.Background(), tc.anilistID, tc.title)
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
@@ -565,7 +568,7 @@ func TestAniListClientWatchOrderTraversesLongMainline(t *testing.T) {
 			id, strings.Join(edges, ","))
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 	timeline, err := client.FetchWatchOrderGraph(context.Background(), firstID, "Long Franchise")
 	require.NoError(t, err)
 	require.NotNil(t, timeline)
@@ -599,7 +602,7 @@ func TestAniListClientWatchOrderTraversesAlternativeTimeline(t *testing.T) {
 			id, strings.Join(edges, ","))
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 	timeline, err := client.FetchWatchOrderGraph(context.Background(), rootID, "Branch Franchise")
 	require.NoError(t, err)
 	require.NotNil(t, timeline)
@@ -655,7 +658,7 @@ func TestAniListClientRecommendations(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 	recs, err := client.FetchRecommendations(context.Background(), 930154)
 	require.NoError(t, err)
 	require.Len(t, recs, 1)
@@ -676,7 +679,7 @@ func TestAniListClientCachesRecommendations(t *testing.T) {
 		]}}}}`
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 	first, err := client.FetchRecommendations(context.Background(), 930154)
 	require.NoError(t, err)
 	require.Len(t, first, 1)
@@ -702,27 +705,27 @@ func TestAniListClientSearchReadingMapsTitlesAndStatuses(t *testing.T) {
 			{"id":12,"title":{"english":"","romaji":"Example Series F"},"status":"NOT_YET_RELEASED","format":"MANGA"}
 		]}}}`
 	})
-	client := NewAniListClient(fixture.URL, fixture.Client())
+	client := watchorder.NewAniListClient(fixture.URL, fixture.Client())
 
 	results, err := client.SearchReadingMedia(context.Background(), "example-novel-x", false)
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 
-	require.Equal(t, providerPrefixAniListManga+"11", results[0].ID)
+	require.Equal(t, core.ProviderPrefixAniListManga+"11", results[0].ID)
 	require.Equal(t, "Example Novel X", results[0].Title)
-	require.Equal(t, mediaStatusRunning, results[0].Status)
+	require.Equal(t, core.MediaStatusRunning, results[0].Status)
 	require.Equal(t, "1989-10-26", results[0].StartDate)
 	require.Equal(t, 380, results[0].Chapters)
 
 	require.Equal(t, "Example Series F", results[1].Title, "a manga without an English title falls back to the romaji one")
-	require.Equal(t, mediaStatusUpcoming, results[1].Status)
+	require.Equal(t, core.MediaStatusUpcoming, results[1].Status)
 }
 
 func TestAniListClientSearchReadingTreatsMissingMediaAsNoResults(t *testing.T) {
 	fixture := stubAniListServer(t, func(string, uint64, string) (int, string) {
 		return 0, `{"data":{"Page":{"media":null}}}`
 	})
-	client := NewAniListClient(fixture.URL, fixture.Client())
+	client := watchorder.NewAniListClient(fixture.URL, fixture.Client())
 
 	results, err := client.SearchReadingMedia(context.Background(), "nothing", true)
 	require.NoError(t, err)

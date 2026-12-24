@@ -8,6 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -26,9 +30,9 @@ func TestPatchItemStoresMachineLocalFields(t *testing.T) {
 			`"kindle_ignored":true}`))
 	require.Equal(t, http.StatusOK, patched.Code)
 
-	stored, err := os.ReadFile(filepath.Join(storageDir, localStateFilename))
+	stored, err := os.ReadFile(filepath.Join(storageDir, storage.LocalStateFilename))
 	require.NoError(t, err, "machine-local state must be persisted beside the watchlist")
-	var state localState
+	var state storage.LocalState
 	require.NoError(t, json.Unmarshal(stored, &state))
 	require.Equal(t, "Sci-fi", state.Items["tt9100001"].Collection)
 	require.Equal(t, "review", state.Items["tt9100001"].Poster)
@@ -53,10 +57,10 @@ func TestPatchItemStoresMachineLocalFields(t *testing.T) {
 	listed = do(t, handler, http.MethodGet, "/api/items", nil)
 	var afterClear []map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(listed.Body.Bytes(), &afterClear))
-	require.NotContains(t, afterClear[0], mediaItemJSONStructFields.key("Collection"))
-	require.NotContains(t, afterClear[0], mediaItemJSONStructFields.key("PosterStatus"))
-	require.Contains(t, afterClear[0], mediaItemJSONStructFields.key("LastRead"))
-	require.Equal(t, `"2020-11-01"`, string(afterClear[0][mediaItemJSONStructFields.key("LastRead")]))
+	require.NotContains(t, afterClear[0], core.MediaItemJSONStructFields.Key("Collection"))
+	require.NotContains(t, afterClear[0], core.MediaItemJSONStructFields.Key("PosterStatus"))
+	require.Contains(t, afterClear[0], core.MediaItemJSONStructFields.Key("LastRead"))
+	require.Equal(t, `"2020-11-01"`, string(afterClear[0][core.MediaItemJSONStructFields.Key("LastRead")]))
 }
 
 // A Kindle import has the date before the item exists; a patch would 404.
@@ -66,9 +70,9 @@ func TestCreateItemStoresTheReadingDateFromThePayload(t *testing.T) {
 		`{"id":"tt9100002","type":"book","title":"Example Novel D","last_read":"2020-10-03"}`))
 	require.Equal(t, http.StatusCreated, created.Code)
 
-	stored, err := os.ReadFile(filepath.Join(storageDir, localStateFilename))
+	stored, err := os.ReadFile(filepath.Join(storageDir, storage.LocalStateFilename))
 	require.NoError(t, err)
-	var state localState
+	var state storage.LocalState
 	require.NoError(t, json.Unmarshal(stored, &state))
 	require.Equal(t, "2020-10-03", state.Items["tt9100002"].LastRead)
 
@@ -86,7 +90,7 @@ func TestUnreadableLocalStateIsQuarantinedInsteadOfBlockingEdits(t *testing.T) {
 	require.Equal(t, http.StatusCreated, created.Code)
 
 	unreadable := []byte("{\"revision\":1,\"items\":{\"tt9100003\":{\"collection\":")
-	require.NoError(t, os.WriteFile(filepath.Join(storageDir, localStateFilename), unreadable, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(storageDir, storage.LocalStateFilename), unreadable, 0o644))
 
 	patched := do(t, handler, http.MethodPatch, "/api/items/tt9100003", strings.NewReader(
 		`{"operation_id":"local-after-corruption","collection":"Repaired shelf"}`))
@@ -96,16 +100,16 @@ func TestUnreadableLocalStateIsQuarantinedInsteadOfBlockingEdits(t *testing.T) {
 	require.Equal(t, http.StatusOK, listed.Code)
 	require.Contains(t, listed.Body.String(), `"collection":"Repaired shelf"`)
 
-	recovered, err := os.ReadDir(filepath.Join(storageDir, localStateRecoveryDirName))
+	recovered, err := os.ReadDir(filepath.Join(storageDir, storage.LocalStateRecoveryDirName))
 	require.NoError(t, err, "the unreadable bytes must be kept for a human")
 	require.Len(t, recovered, 1)
-	preserved, err := os.ReadFile(filepath.Join(storageDir, localStateRecoveryDirName, recovered[0].Name()))
+	preserved, err := os.ReadFile(filepath.Join(storageDir, storage.LocalStateRecoveryDirName, recovered[0].Name()))
 	require.NoError(t, err)
 	require.Equal(t, unreadable, preserved)
 
-	stored, err := os.ReadFile(filepath.Join(storageDir, localStateFilename))
+	stored, err := os.ReadFile(filepath.Join(storageDir, storage.LocalStateFilename))
 	require.NoError(t, err)
-	var state localState
+	var state storage.LocalState
 	require.NoError(t, json.Unmarshal(stored, &state))
 	require.Equal(t, "Repaired shelf", state.Items["tt9100003"].Collection)
 }
@@ -119,15 +123,15 @@ func TestUnreadablePatchIntentIsQuarantinedAndTheEditGoesThrough(t *testing.T) {
 	require.Equal(t, http.StatusCreated, created.Code)
 
 	unreadable := []byte(`{"operation_id":"unfinished","fingerprint":`)
-	require.NoError(t, os.WriteFile(filepath.Join(storageDir, patchWALFilename), unreadable, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(storageDir, storage.PatchWALFilename), unreadable, 0o600))
 
 	patched := do(t, handler, http.MethodPatch, "/api/items/tt9100004", strings.NewReader(
 		`{"operation_id":"notes-after-broken-wal","notes":"recovered"}`))
 	require.Equal(t, http.StatusOK, patched.Code, patched.Body.String())
 
-	_, err := os.Stat(filepath.Join(storageDir, patchWALFilename))
+	_, err := os.Stat(filepath.Join(storageDir, storage.PatchWALFilename))
 	require.True(t, os.IsNotExist(err), "the quarantined intent must leave the live path")
-	recovered, err := os.ReadDir(filepath.Join(storageDir, localStateRecoveryDirName))
+	recovered, err := os.ReadDir(filepath.Join(storageDir, storage.LocalStateRecoveryDirName))
 	require.NoError(t, err)
 	require.Len(t, recovered, 1)
 
@@ -138,13 +142,13 @@ func TestUnreadablePatchIntentIsQuarantinedAndTheEditGoesThrough(t *testing.T) {
 
 func TestPatchLocalStatePreservesUnknownFieldsAndRejectsFutureRevision(t *testing.T) {
 	root := t.TempDir()
-	path := localStatePath(root)
+	path := storage.LocalStatePath(root)
 	require.NoError(t, os.WriteFile(path, []byte(`{"revision":1,"future_root":{"keep":true},"items":{"tt1":{"future_item":7,"collection":"old"}}}`), 0o644))
-	state := loadLocalState(root)
+	state := storage.LoadLocalState(root)
 	item := state.Items["tt1"]
 	item.Collection = "new"
 	state.Items["tt1"] = item
-	require.NoError(t, saveLocalState(root, state))
+	require.NoError(t, storage.SaveLocalState(root, state))
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Contains(t, string(data), `"future_root":{"keep":true}`)
@@ -153,7 +157,7 @@ func TestPatchLocalStatePreservesUnknownFieldsAndRejectsFutureRevision(t *testin
 
 	future := []byte(`{"revision":2,"future_root":true,"items":{}}`)
 	require.NoError(t, os.WriteFile(path, future, 0o644))
-	require.Error(t, saveLocalState(root, state))
+	require.Error(t, storage.SaveLocalState(root, state))
 	data, err = os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, future, data)
@@ -175,17 +179,17 @@ func TestLocalStatePatchChangesWatchlistRevision(t *testing.T) {
 func TestMachineLocalStateIgnoresConfigRootLegacyFile(t *testing.T) {
 	root := t.TempDir()
 	stateDir := t.TempDir()
-	legacyPath := filepath.Join(root, localStateFilename)
+	legacyPath := filepath.Join(root, storage.LocalStateFilename)
 	legacy := []byte(`{"revision":1,"items":{"tt9200003":{"collection":"Legacy Shelf"}},"ignored_kindle_books":[]}`)
 	require.NoError(t, os.WriteFile(legacyPath, legacy, 0o600))
-	SetStorageConfig(&StorageConfig{BaseDir: root, StateDir: stateDir})
-	t.Cleanup(func() { SetStorageConfig(nil); SetEventStore(nil) })
-	activePath := localStatePath(root)
+	storage.SetStorageConfig(&core.StorageConfig{BaseDir: root, StateDir: stateDir})
+	t.Cleanup(func() { storage.SetStorageConfig(nil); core.SetEventStore(nil) })
+	activePath := storage.LocalStatePath(root)
 	require.NoError(t, os.MkdirAll(filepath.Dir(activePath), 0o700))
 	active := []byte(`{"revision":1,"items":{"tt9200003":{"collection":"Current Shelf"}},"ignored_kindle_books":[]}`)
 	require.NoError(t, os.WriteFile(activePath, active, 0o600))
 
-	state := loadLocalState(root)
+	state := storage.LoadLocalState(root)
 	require.Equal(t, "Current Shelf", state.Items["tt9200003"].Collection)
 	activeBytes, err := os.ReadFile(activePath)
 	require.NoError(t, err)
@@ -200,9 +204,9 @@ func TestMachineLocalStateIgnoresConfigRootLegacyFile(t *testing.T) {
 // a change: json/v2 iterates maps randomly unless told otherwise.
 func TestSaveLocalStateRewritesIdenticalBytes(t *testing.T) {
 	root := t.TempDir()
-	state := localState{
-		Revision: localStateRevision,
-		Items: map[string]localItemState{
+	state := storage.LocalState{
+		Revision: storage.LocalStateRevision,
+		Items: map[string]storage.LocalItemState{
 			"tt9300001": {Collection: "a", LastRead: "2026-01-01", Poster: "auto"},
 			"tt9300002": {Collection: "b", LastRead: "2026-01-02", Poster: "review"},
 			"tt9300003": {Collection: "c", LastRead: "2026-01-03", Poster: "manual"},
@@ -210,28 +214,28 @@ func TestSaveLocalStateRewritesIdenticalBytes(t *testing.T) {
 		},
 		IgnoredKindleBooks: []string{"tt9300004"},
 	}
-	require.NoError(t, saveLocalState(root, state))
-	first, err := os.ReadFile(localStatePath(root))
+	require.NoError(t, storage.SaveLocalState(root, state))
+	first, err := os.ReadFile(storage.LocalStatePath(root))
 	require.NoError(t, err)
-	revision := decorateWatchlistRevision(root, "journal-revision")
+	revision := app.DecorateWatchlistRevision(root, "journal-revision")
 
 	for save := 0; save < 4; save++ {
-		require.NoError(t, saveLocalState(root, state))
-		next, err := os.ReadFile(localStatePath(root))
+		require.NoError(t, storage.SaveLocalState(root, state))
+		next, err := os.ReadFile(storage.LocalStatePath(root))
 		require.NoError(t, err)
 		require.Equal(t, string(first), string(next), "save %d rewrote a different byte order", save)
-		require.Equal(t, revision, decorateWatchlistRevision(root, "journal-revision"))
+		require.Equal(t, revision, app.DecorateWatchlistRevision(root, "journal-revision"))
 	}
 }
 
 func TestSaveLocalStateKeepsLegacyNullSliceEncoding(t *testing.T) {
 	root := t.TempDir()
-	state := localState{
-		Revision: localStateRevision,
-		Items:    map[string]localItemState{},
+	state := storage.LocalState{
+		Revision: storage.LocalStateRevision,
+		Items:    map[string]storage.LocalItemState{},
 	}
-	require.NoError(t, saveLocalState(root, state))
-	data, err := os.ReadFile(localStatePath(root))
+	require.NoError(t, storage.SaveLocalState(root, state))
+	data, err := os.ReadFile(storage.LocalStatePath(root))
 	require.NoError(t, err)
 	require.Contains(t, string(data), `"ignored_kindle_books":null`)
 }

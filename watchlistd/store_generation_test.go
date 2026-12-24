@@ -8,22 +8,24 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 )
 
-func upsertShowEvent(t *testing.T, id, title string) Event {
+func upsertShowEvent(t *testing.T, id, title string) core.Event {
 	t.Helper()
-	payload, err := json.Marshal(MediaItem{
+	payload, err := json.Marshal(core.MediaItem{
 		ID:      id,
 		Title:   title,
 		AddedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 	})
 	require.NoError(t, err)
-	return Event{
-		Type: EventItemUpsert, ItemID: id,
-		Payload: eventPayloadData{
-			itemUpsertItemKey:    payload,
-			itemUpsertPartialKey: jsontext.Value("false"),
+	return core.Event{
+		Type: core.EventItemUpsert, ItemID: id,
+		Payload: core.EventPayloadData{
+			core.ItemUpsertItemKey:    payload,
+			core.ItemUpsertPartialKey: jsontext.Value("false"),
 		},
 	}
 }
@@ -33,9 +35,9 @@ func upsertShowEvent(t *testing.T, id, title string) Event {
 func TestAppendReplaysWhenAnotherNodeWroteSinceTheCacheWasBuilt(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	local, err := NewJSONLStore(root, "node-local")
+	local, err := storage.NewJSONLStore(root, "node-local")
 	require.NoError(t, err)
-	peer, err := NewJSONLStore(root, "node-peer")
+	peer, err := storage.NewJSONLStore(root, "node-peer")
 	require.NoError(t, err)
 
 	// Warm both caches, then let only the peer write.
@@ -61,7 +63,7 @@ func TestAppendReplaysWhenAnotherNodeWroteSinceTheCacheWasBuilt(t *testing.T) {
 func TestRefreshCacheKeepsTheCacheWhenNothingChangedOnDisk(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "node-local")
+	store, err := storage.NewJSONLStore(root, "node-local")
 	require.NoError(t, err)
 	for i := 0; i < 200; i++ {
 		_, err = store.Append(ctx, upsertShowEvent(t, fmt.Sprintf("tt%07d", i), fmt.Sprintf("Show %d", i)))
@@ -72,7 +74,7 @@ func TestRefreshCacheKeepsTheCacheWhenNothingChangedOnDisk(t *testing.T) {
 	require.Less(t, allocs, 100.0,
 		"an unchanged refresh allocated %.0f times; the journals are being replayed", allocs)
 
-	peer, err := NewJSONLStore(root, "node-peer")
+	peer, err := storage.NewJSONLStore(root, "node-peer")
 	require.NoError(t, err)
 	_, err = peer.Append(ctx, upsertShowEvent(t, "tt2000000", "Peer Show"))
 	require.NoError(t, err)
@@ -87,7 +89,7 @@ func TestRefreshCacheKeepsTheCacheWhenNothingChangedOnDisk(t *testing.T) {
 // size of the library. Applying to the cached state keeps it flat.
 func TestAppendDoesNotRebuildTheWholeLibrary(t *testing.T) {
 	ctx := context.Background()
-	store, err := NewJSONLStore(t.TempDir(), "node-a")
+	store, err := storage.NewJSONLStore(t.TempDir(), "node-a")
 	require.NoError(t, err)
 	for i := 0; i < 300; i++ {
 		_, err = store.Append(ctx, upsertShowEvent(t, fmt.Sprintf("tt%07d", i), fmt.Sprintf("Show %d", i)))

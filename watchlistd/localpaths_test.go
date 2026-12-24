@@ -4,6 +4,9 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	lan "github.com/actions-bot-builder/dotfiles/watchlistd/media/lan"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -13,51 +16,51 @@ import (
 // the next listing. Only identity metadata may invalidate it.
 func TestLocalPathMarkerTracksIdentityNotProgress(t *testing.T) {
 	baseDir := newTestStorage(t)
-	store, err := NewJSONLStore(baseDir, "node-test")
+	store, err := storage.NewJSONLStore(baseDir, "node-test")
 	require.NoError(t, err)
-	SetEventStore(store)
+	core.SetEventStore(store)
 
-	item := MediaItem{
-		ID: "tt1234567", Title: "Some Show", Type: MediaTypeTV,
+	item := core.MediaItem{
+		ID: "tt1234567", Title: "Some Show", Type: core.MediaTypeTV,
 		AddedAt:  time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 		Progress: ptr(uint32(1)),
 	}
-	SaveItem(item)
-	before := localPathConfigMarker(baseDir)
+	storage.SaveItem(item)
+	before := lan.LocalPathConfigMarker(baseDir)
 
 	item.Progress = ptr(uint32(2))
-	SaveItem(item)
-	require.Equal(t, before, localPathConfigMarker(baseDir),
+	storage.SaveItem(item)
+	require.Equal(t, before, lan.LocalPathConfigMarker(baseDir),
 		"a progress update must not invalidate the local path inventory")
 
 	item.Title = "Renamed Show"
-	SaveItem(item)
-	require.NotEqual(t, before, localPathConfigMarker(baseDir),
+	storage.SaveItem(item)
+	require.NotEqual(t, before, lan.LocalPathConfigMarker(baseDir),
 		"a rename changes which local file matches")
 }
 
 func TestPruneExpiredLocalPathCacheDropsStaleEntries(t *testing.T) {
-	invalidateLocalPathCache()
-	t.Cleanup(invalidateLocalPathCache)
+	lan.InvalidateLocalPathCache()
+	t.Cleanup(lan.InvalidateLocalPathCache)
 
 	now := time.Now()
-	localPathCacheMu.Lock()
-	localPathCache["stale"] = localPathIndexEntry{
-		loadedAt: now.Add(-localPathCacheTTL - time.Second),
-		paths:    map[string]string{"tt1": "/tmp/a"},
+	lan.LocalPathCacheMu.Lock()
+	lan.LocalPathCache["stale"] = lan.LocalPathIndexEntry{
+		LoadedAt: now.Add(-lan.LocalPathCacheTTL - time.Second),
+		Paths:    map[string]string{"tt1": "/tmp/a"},
 	}
-	localPathCache["fresh"] = localPathIndexEntry{
-		loadedAt: now,
-		paths:    map[string]string{"tt2": "/tmp/b"},
+	lan.LocalPathCache["fresh"] = lan.LocalPathIndexEntry{
+		LoadedAt: now,
+		Paths:    map[string]string{"tt2": "/tmp/b"},
 	}
-	localPathCacheMu.Unlock()
+	lan.LocalPathCacheMu.Unlock()
 
-	pruneExpiredLocalPathCache()
+	lan.PruneExpiredLocalPathCache()
 
-	localPathCacheMu.Lock()
-	_, hasStale := localPathCache["stale"]
-	_, hasFresh := localPathCache["fresh"]
-	localPathCacheMu.Unlock()
+	lan.LocalPathCacheMu.Lock()
+	_, hasStale := lan.LocalPathCache["stale"]
+	_, hasFresh := lan.LocalPathCache["fresh"]
+	lan.LocalPathCacheMu.Unlock()
 
 	assert.False(t, hasStale)
 	assert.True(t, hasFresh)

@@ -15,6 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 )
 
@@ -70,10 +73,10 @@ func setupPublishableCalendar(t *testing.T) (string, string) {
 	return repoPath, remotePath
 }
 
-func commitCalendarItems(t *testing.T, repoPath string, items ...MediaItem) {
+func commitCalendarItems(t *testing.T, repoPath string, items ...core.MediaItem) {
 	t.Helper()
 	for _, item := range items {
-		SaveItem(item)
+		storage.SaveItem(item)
 	}
 	commitCalendarSource(t, repoPath)
 }
@@ -145,18 +148,18 @@ func newCalendarStorage(t *testing.T) {
 	newTestStorage(t)
 }
 
-func generateCalendar(t *testing.T, items ...MediaItem) string {
+func generateCalendar(t *testing.T, items ...core.MediaItem) string {
 	t.Helper()
 	for _, item := range items {
-		SaveItem(item)
+		storage.SaveItem(item)
 	}
-	require.NoError(t, SyncCalendar(context.Background(), t.TempDir(), true))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), t.TempDir(), true))
 	return readCalendarFile(t)
 }
 
 func readCalendarFile(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(getICSPath())
+	data, err := os.ReadFile(catalogue.GetICSPath())
 	require.NoError(t, err)
 	return string(data)
 }
@@ -165,14 +168,14 @@ func TestSyncCalendarContent(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		ignored  []string
-		items    []MediaItem
+		items    []core.MediaItem
 		contains []string
 		absent   []string
 	}{
 		{
 			name:    "renders releases with seasons and skips ignored shows",
 			ignored: []string{"tt2000009"},
-			items: []MediaItem{
+			items: []core.MediaItem{
 				{ID: "tt2000005", Title: "Short Title", NextReleaseDate: ptr("2026-10-31"), NextReleaseUnit: ptr(uint32(3))},
 				{ID: "tt2000006", Title: "Very Long Title That Needs Truncating", NextReleaseDate: ptr("2026-11-01"), TotalUnits: ptr(uint32(1))},
 				{ID: "tt2000008", Title: "No Premiere"},
@@ -192,7 +195,7 @@ func TestSyncCalendarContent(t *testing.T) {
 		},
 		{
 			name: "escapes reserved characters",
-			items: []MediaItem{
+			items: []core.MediaItem{
 				{ID: "tt2000007", Title: "A;B,C\\D", NextReleaseDate: ptr("2026-12-25"), NextReleaseUnit: ptr(uint32(1))},
 				{ID: "tt1000072", Title: "A,B; C\\D\nE", NextReleaseDate: ptr("2026-11-20"), NextReleaseUnit: ptr(uint32(1))},
 			},
@@ -200,7 +203,7 @@ func TestSyncCalendarContent(t *testing.T) {
 		},
 		{
 			name: "skips empty and invalid release dates",
-			items: []MediaItem{
+			items: []core.MediaItem{
 				{ID: "tt1000058", Title: "Blank Date", NextReleaseDate: ptr("")},
 				{ID: "tt1000059", Title: "Space Date", NextReleaseDate: ptr("   ")},
 				{ID: "tt1000060", Title: "Bad Date", NextReleaseDate: ptr("not-a-date")},
@@ -211,7 +214,7 @@ func TestSyncCalendarContent(t *testing.T) {
 		},
 		{
 			name:     "empty calendar when nothing is upcoming",
-			items:    []MediaItem{{ID: "tt1000076", Title: "No Date MediaItem"}},
+			items:    []core.MediaItem{{ID: "tt1000076", Title: "No Date MediaItem"}},
 			contains: []string{"BEGIN:VCALENDAR\r\n", "END:VCALENDAR\r\n"},
 			absent:   []string{"BEGIN:VEVENT"},
 		},
@@ -219,7 +222,7 @@ func TestSyncCalendarContent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			newCalendarStorage(t)
 			for _, id := range tc.ignored {
-				AddIgnored(id)
+				storage.AddIgnored(id)
 			}
 			content := generateCalendar(t, tc.items...)
 			for _, want := range tc.contains {
@@ -234,10 +237,10 @@ func TestSyncCalendarContent(t *testing.T) {
 
 func TestSyncCalendarRateLimiting(t *testing.T) {
 	newCalendarStorage(t)
-	content := generateCalendar(t, MediaItem{
+	content := generateCalendar(t, core.MediaItem{
 		ID: "tt2000005", Title: "Test", NextReleaseDate: ptr("2026-10-31"), NextReleaseUnit: ptr(uint32(3))})
 	require.Contains(t, content, "Test")
-	icsPath := getICSPath()
+	icsPath := catalogue.GetICSPath()
 	// Pin the mtime in the past: a rewrite inside the rate-limit window would
 	// then show up as a changed time instead of hiding behind a clock tick.
 	pinned := time.Now().Add(-time.Hour)
@@ -245,12 +248,12 @@ func TestSyncCalendarRateLimiting(t *testing.T) {
 	info1, err := os.Stat(icsPath)
 	require.NoError(t, err)
 
-	require.NoError(t, SyncCalendar(context.Background(), t.TempDir(), false))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), t.TempDir(), false))
 	info2, err := os.Stat(icsPath)
 	require.NoError(t, err)
 	require.Equal(t, info1.ModTime(), info2.ModTime())
 
-	require.NoError(t, SyncCalendar(context.Background(), t.TempDir(), true))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), t.TempDir(), true))
 	info3, err := os.Stat(icsPath)
 	require.NoError(t, err)
 	require.NotEqual(t, info1.ModTime(), info3.ModTime())
@@ -258,7 +261,7 @@ func TestSyncCalendarRateLimiting(t *testing.T) {
 
 func TestSyncCalendarRefreshesChangedDataWithinRateLimitWindow(t *testing.T) {
 	repoPath, _ := setupPublishableCalendar(t)
-	commitCalendarItems(t, repoPath, MediaItem{
+	commitCalendarItems(t, repoPath, core.MediaItem{
 		ID:              "tt1000062",
 		Title:           "Calendar Changed MediaItem",
 		NextReleaseDate: ptr("2026-11-01"),
@@ -271,22 +274,22 @@ func TestSyncCalendarRefreshesChangedDataWithinRateLimitWindow(t *testing.T) {
 			require.Equal(t, `"revision-1"`, req.Header.Get("If-Match"))
 		},
 	})
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, true))
-	calendarPath := getICSPath()
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, true))
+	calendarPath := catalogue.GetICSPath()
 	first, err := os.ReadFile(calendarPath)
 	require.NoError(t, err)
 	require.Contains(t, string(first), "DTSTART;VALUE=DATE:20261101")
 
-	show := GetItem("tt1000062")
+	show := storage.GetItem("tt1000062")
 	require.NotNil(t, show)
 	show.NextReleaseDate = ptr("2026-11-08")
-	SaveItem(*show)
+	storage.SaveItem(*show)
 	commitCalendarSource(t, repoPath)
 	info, err := os.Stat(calendarPath)
 	require.NoError(t, err)
 	require.NoError(t, os.Chtimes(calendarPath, time.Now(), info.ModTime()))
 
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, false))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, false))
 	updated, err := os.ReadFile(calendarPath)
 	require.NoError(t, err)
 	require.Contains(t, string(updated), "DTSTART;VALUE=DATE:20261108")
@@ -296,7 +299,7 @@ func TestSyncCalendarRefreshesChangedDataWithinRateLimitWindow(t *testing.T) {
 
 func TestSyncCalendarGistConflictKeepsLocalCalendarRetryable(t *testing.T) {
 	repoPath, _ := setupPublishableCalendar(t)
-	commitCalendarItems(t, repoPath, MediaItem{
+	commitCalendarItems(t, repoPath, core.MediaItem{
 		ID:              "tt1000063",
 		Title:           "Calendar Retry MediaItem",
 		NextReleaseDate: ptr("2026-11-01"),
@@ -306,25 +309,25 @@ func TestSyncCalendarGistConflictKeepsLocalCalendarRetryable(t *testing.T) {
 		require.Equal(t, `"revision-1"`, req.Header.Get("If-Match"))
 	}}
 	stubGistServer(t, stub)
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, true))
-	calendarPath := getICSPath()
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, true))
+	calendarPath := catalogue.GetICSPath()
 	previous, err := os.ReadFile(calendarPath)
 	require.NoError(t, err)
 
-	show := GetItem("tt1000063")
+	show := storage.GetItem("tt1000063")
 	require.NotNil(t, show)
 	show.NextReleaseDate = ptr("2026-11-08")
-	SaveItem(*show)
+	storage.SaveItem(*show)
 	commitCalendarSource(t, repoPath)
 	stub.patchStatus = http.StatusPreconditionFailed
-	require.Error(t, SyncCalendar(context.Background(), repoPath, false))
+	require.Error(t, catalogue.SyncCalendar(context.Background(), repoPath, false))
 	updatedLocal, err := os.ReadFile(calendarPath)
 	require.NoError(t, err)
 	require.NotEqual(t, previous, updatedLocal, "local calendar should update even when Gist publication conflicts")
 	require.Contains(t, string(updatedLocal), "DTSTART;VALUE=DATE:20261108")
 
 	stub.patchStatus = http.StatusOK
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, false))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, false))
 	updated, err := os.ReadFile(calendarPath)
 	require.NoError(t, err)
 	require.Contains(t, string(updated), "DTSTART;VALUE=DATE:20261108")
@@ -332,32 +335,32 @@ func TestSyncCalendarGistConflictKeepsLocalCalendarRetryable(t *testing.T) {
 
 func TestSyncCalendarDefersDirtySourceButWritesLocalFile(t *testing.T) {
 	repoPath, _ := setupPublishableCalendar(t)
-	SaveItem(MediaItem{ID: "tt1000064", Title: "Dirty Source", NextReleaseDate: ptr("2026-11-01")})
+	storage.SaveItem(core.MediaItem{ID: "tt1000064", Title: "Dirty Source", NextReleaseDate: ptr("2026-11-01")})
 	stub := &gistStub{}
 	stubGistServer(t, stub)
 
-	scheduleCalendarSync(repoPath)
-	require.ErrorIs(t, SyncCalendar(context.Background(), repoPath, true), ErrCalendarPublishDeferred)
+	catalogue.ScheduleCalendarSyncAfterMutation(repoPath)
+	require.ErrorIs(t, catalogue.SyncCalendar(context.Background(), repoPath, true), core.ErrCalendarPublishDeferred)
 	require.Contains(t, readCalendarFile(t), "Dirty Source")
 	require.Zero(t, stub.patches)
 
-	calendarSourceStateMu.Lock()
-	delete(calendarSourceDirty, filepath.Clean(repoPath))
-	calendarSourceStateMu.Unlock()
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, true))
+	catalogue.CalendarSourceStateMu.Lock()
+	delete(catalogue.CalendarSourceDirty, filepath.Clean(repoPath))
+	catalogue.CalendarSourceStateMu.Unlock()
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, true))
 	require.Equal(t, 1, stub.patches)
 }
 
 func TestSyncCalendarRefusesEmptyReplacementOfPopulatedCalendar(t *testing.T) {
 	newCalendarStorage(t)
-	before := generateCalendar(t, MediaItem{ID: "tt1000065", Title: "Keep This Event", NextReleaseDate: ptr("2026-11-01")})
+	before := generateCalendar(t, core.MediaItem{ID: "tt1000065", Title: "Keep This Event", NextReleaseDate: ptr("2026-11-01")})
 	require.Contains(t, before, "Keep This Event")
 
-	show := GetItem("tt1000065")
+	show := storage.GetItem("tt1000065")
 	require.NotNil(t, show)
 	show.NextReleaseDate = nil
-	SaveItem(*show)
-	require.NoError(t, SyncCalendar(context.Background(), "", true))
+	storage.SaveItem(*show)
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), "", true))
 	require.Equal(t, before, readCalendarFile(t))
 }
 
@@ -386,8 +389,8 @@ func TestSyncCalendarDefersWhenPublishedCalendarCannotBeTrusted(t *testing.T) {
 			stub := &gistStub{getBody: tc.getBody}
 			stubGistServer(t, stub)
 
-			err := SyncCalendar(context.Background(), t.TempDir(), true)
-			require.ErrorIs(t, err, ErrCalendarPublishDeferred)
+			err := catalogue.SyncCalendar(context.Background(), t.TempDir(), true)
+			require.ErrorIs(t, err, core.ErrCalendarPublishDeferred)
 			require.Equal(t, 1, stub.gets)
 			require.Zero(t, stub.patches, "an untrusted published calendar must not be overwritten")
 		})
@@ -396,7 +399,7 @@ func TestSyncCalendarDefersWhenPublishedCalendarCannotBeTrusted(t *testing.T) {
 
 func TestCalendarPublishWaitsForSuccessfulDotfilesSync(t *testing.T) {
 	repoPath, remotePath := setupPublishableCalendar(t)
-	SaveItem(MediaItem{
+	storage.SaveItem(core.MediaItem{
 		ID:              "tt1000066",
 		Title:           "Source Policy",
 		NextReleaseDate: ptr("2026-11-01"),
@@ -404,19 +407,19 @@ func TestCalendarPublishWaitsForSuccessfulDotfilesSync(t *testing.T) {
 
 	stub := &gistStub{}
 	stubGistServer(t, stub)
-	scheduleCalendarSync(repoPath)
-	require.ErrorIs(t, SyncCalendar(context.Background(), repoPath, true), ErrCalendarPublishDeferred)
+	catalogue.ScheduleCalendarSyncAfterMutation(repoPath)
+	require.ErrorIs(t, catalogue.SyncCalendar(context.Background(), repoPath, true), core.ErrCalendarPublishDeferred)
 	require.Zero(t, stub.patches, "dirty local watchlist data must not be published")
-	calendarSourceStateMu.Lock()
-	delete(calendarSourceDirty, filepath.Clean(repoPath))
-	calendarSourceStateMu.Unlock()
+	catalogue.CalendarSourceStateMu.Lock()
+	delete(catalogue.CalendarSourceDirty, filepath.Clean(repoPath))
+	catalogue.CalendarSourceStateMu.Unlock()
 
 	commitCalendarSource(t, repoPath)
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, true))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, true))
 	require.Equal(t, 1, stub.patches)
 
 	commitRemoteWatchlistEvent(t, cloneCalendarRepo(t, remotePath), "remote-node.jsonl")
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, true))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, true))
 	require.Equal(t, 2, stub.patches, "calendar publishing no longer performs Git fetch/rev-list checks")
 }
 
@@ -438,13 +441,13 @@ func TestCalendarPublishDoesNotRequireGitAncestry(t *testing.T) {
 	)}
 	stubGistServer(t, stub)
 	content := []byte("BEGIN:VCALENDAR\r\nX-MYMEDIA-SOURCE-REVISION:" + olderRevision + "\r\nEND:VCALENDAR\r\n")
-	require.NoError(t, patchCalendarGist(context.Background(), content, "test-token"))
+	require.NoError(t, catalogue.PatchCalendarGist(context.Background(), content, "test-token"))
 	require.Equal(t, 1, stub.patches)
 }
 
 func TestCalendarPublishDoesNotFetchUpstreamDuringGistRead(t *testing.T) {
 	repoPath, remotePath := setupPublishableCalendar(t)
-	commitCalendarItems(t, repoPath, MediaItem{
+	commitCalendarItems(t, repoPath, core.MediaItem{
 		ID:              "tt1000068",
 		Title:           "Calendar Race",
 		NextReleaseDate: ptr("2026-11-01"),
@@ -462,7 +465,7 @@ func TestCalendarPublishDoesNotFetchUpstreamDuringGistRead(t *testing.T) {
 	}
 	stubGistServer(t, stub)
 
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, true))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, true))
 	require.Equal(t, 1, stub.patches, "publishing uses the watchlist revision instead of a Git fetch")
 }
 
@@ -501,7 +504,7 @@ func TestConcurrentCalendarPublishersUseConditionalGistUpdates(t *testing.T) {
 	results := make(chan error, 2)
 	for _, content := range [][]byte{[]byte("machine-a"), []byte("machine-b")} {
 		go func(content []byte) {
-			results <- patchCalendarGist(context.Background(), content, "test-token")
+			results <- catalogue.PatchCalendarGist(context.Background(), content, "test-token")
 		}(content)
 	}
 
@@ -520,7 +523,7 @@ func TestConcurrentCalendarPublishersUseConditionalGistUpdates(t *testing.T) {
 
 func TestSyncCalendarGistRecoversFrom400WithoutIfMatch(t *testing.T) {
 	repoPath, _ := setupPublishableCalendar(t)
-	commitCalendarItems(t, repoPath, MediaItem{
+	commitCalendarItems(t, repoPath, core.MediaItem{
 		ID:              "tt1000070",
 		Title:           "Recover 400",
 		NextReleaseDate: ptr("2026-11-01"),
@@ -544,14 +547,14 @@ func TestSyncCalendarGistRecoversFrom400WithoutIfMatch(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(`{}`))}
 	})
 
-	require.NoError(t, SyncCalendar(context.Background(), repoPath, true))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), repoPath, true))
 	require.Equal(t, 2, stub.patches, "expected initial attempt with If-Match followed by retry without If-Match")
 	require.Contains(t, readCalendarFile(t), "Recover 400")
 }
 
 func TestSyncCalendarDeterministicDTSTAMP(t *testing.T) {
 	newCalendarStorage(t)
-	content := generateCalendar(t, MediaItem{
+	content := generateCalendar(t, core.MediaItem{
 		ID:              "tt1000071",
 		Title:           "Deterministic MediaItem",
 		AddedAt:         time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC),
@@ -560,7 +563,7 @@ func TestSyncCalendarDeterministicDTSTAMP(t *testing.T) {
 	})
 	require.Contains(t, content, "DTSTAMP:20260501T100000Z\r\n")
 
-	require.NoError(t, SyncCalendar(context.Background(), t.TempDir(), true))
+	require.NoError(t, catalogue.SyncCalendar(context.Background(), t.TempDir(), true))
 	synced := readCalendarFile(t)
 	for _, line := range strings.Split(synced, "\r\n") {
 		if stamp, ok := strings.CutPrefix(line, "DTSTAMP:"); ok {
@@ -578,7 +581,7 @@ func TestCalendarICSFoldsLongLinesWithoutSplittingRunes(t *testing.T) {
 	asciiTitle := "A" + strings.Repeat("b", 60)
 	firstDate, secondDate := "2026-11-20", "2026-11-21"
 	unit := uint32(1)
-	content := string(renderCalendarICS([]*MediaItem{
+	content := string(catalogue.RenderCalendarICS([]*core.MediaItem{
 		{ID: "tt2000100", Title: emojiTitle, NextReleaseDate: &firstDate, NextReleaseUnit: &unit},
 		{ID: "tt2000101", Title: asciiTitle, NextReleaseDate: &secondDate, NextReleaseUnit: &unit},
 	}, sourceRevision))
@@ -592,7 +595,7 @@ func TestCalendarICSFoldsLongLinesWithoutSplittingRunes(t *testing.T) {
 	require.Contains(t, unfolded, "SUMMARY:🎬 "+asciiTitle[:19]+"… S01\r\n")
 
 	var direct bytes.Buffer
-	writeICSLine(&direct, "SUMMARY:"+strings.Repeat("é", 80))
+	catalogue.WriteICSLine(&direct, "SUMMARY:"+strings.Repeat("é", 80))
 	for line := range strings.SplitSeq(strings.TrimSuffix(direct.String(), "\r\n"), "\r\n") {
 		require.LessOrEqual(t, len(line), 75)
 		require.True(t, utf8.ValidString(line), "folding must not split a UTF-8 rune")
@@ -602,7 +605,7 @@ func TestCalendarICSFoldsLongLinesWithoutSplittingRunes(t *testing.T) {
 
 func TestGistClientDirectGetAndPatch(t *testing.T) {
 	var lastHeader http.Header
-	client := NewGistClient(&http.Client{
+	client := catalogue.NewGistClient(&http.Client{
 		Transport: roundTripFunc(func(req *http.Request) *http.Response {
 			lastHeader = req.Header
 			return &http.Response{
@@ -630,7 +633,7 @@ func TestSyncCalendarKeepsTrackedUnwatchedShow(t *testing.T) {
 	newCalendarStorage(t)
 	next := time.Now().UTC().AddDate(0, 0, 14).Format(time.DateOnly)
 
-	ics := generateCalendar(t, MediaItem{ID: "tt2000090", Title: "Never Started", Type: MediaTypeTV,
+	ics := generateCalendar(t, core.MediaItem{ID: "tt2000090", Title: "Never Started", Type: core.MediaTypeTV,
 		TotalUnits: ptr(uint32(4)), NextReleaseUnit: ptr(uint32(5)), NextReleaseDate: ptr(next),
 		TrackNextSeason: ptr(true)})
 

@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	watchlistpkg "github.com/actions-bot-builder/dotfiles/watchlistd/watchlist"
 	"github.com/stretchr/testify/require"
 )
 
 func TestAPIHiddenIsIndependentOfWatchlistAndIgnored(t *testing.T) {
 	handler, _, _ := setupTestApp(t)
 	const id = "tt9900002"
-	addItem(t, handler, CreateItemPayload{ID: id, Title: "Example Novel C: Part Two", Type: MediaTypeMovie})
+	addItem(t, handler, core.CreateItemPayload{ID: id, Title: "Example Novel C: Part Two", Type: core.MediaTypeMovie})
 	requireStatus(t, do(t, handler, http.MethodPost, "/api/ignored/"+id, nil), http.StatusOK)
 
 	initial := do(t, handler, http.MethodGet, "/api/hidden", nil)
@@ -29,7 +31,7 @@ func TestAPIHiddenIsIndependentOfWatchlistAndIgnored(t *testing.T) {
 
 	items := do(t, handler, http.MethodGet, "/api/items", nil)
 	requireStatus(t, items, http.StatusOK)
-	require.Len(t, decodeJSON[[]MediaItem](t, items), 1)
+	require.Len(t, decodeJSON[[]core.MediaItem](t, items), 1)
 	require.Equal(t, revision.Body.String(), do(t, handler, http.MethodGet, "/api/revision", nil).Body.String())
 
 	requireStatus(t, do(t, handler, http.MethodDelete, "/api/hidden/"+id, nil), http.StatusNoContent)
@@ -45,7 +47,7 @@ func TestAPIHiddenRejectsInvalidIDAndPreservesCorruptFile(t *testing.T) {
 	handler, dir, _ := setupTestApp(t)
 	requireStatus(t, do(t, handler, http.MethodPost, "/api/hidden/invalid.id", nil), http.StatusBadRequest)
 
-	path := filepath.Join(dir, hiddenFilename)
+	path := filepath.Join(dir, watchlistpkg.HiddenFilename)
 	const invalid = `{"tt9900002": true}`
 	require.NoError(t, os.WriteFile(path, []byte(invalid), 0o644))
 	requireStatus(t, do(t, handler, http.MethodGet, "/api/hidden", nil), http.StatusInternalServerError)

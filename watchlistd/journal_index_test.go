@@ -12,16 +12,18 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 )
 
-func appendIndexedShow(t *testing.T, store *JSONLStore, id, title string, at time.Time) {
+func appendIndexedShow(t *testing.T, store *storage.JSONLStore, id, title string, at time.Time) {
 	t.Helper()
-	payload, err := json.Marshal(MediaItem{ID: id, Title: title, AddedAt: at})
+	payload, err := json.Marshal(core.MediaItem{ID: id, Title: title, AddedAt: at})
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventItemUpsert, ItemID: id,
-		Payload: eventPayloadData{itemUpsertItemKey: payload, itemUpsertPartialKey: jsontext.Value("false")},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventItemUpsert, ItemID: id,
+		Payload: core.EventPayloadData{core.ItemUpsertItemKey: payload, core.ItemUpsertPartialKey: jsontext.Value("false")},
 	})
 	require.NoError(t, err)
 }
@@ -30,7 +32,7 @@ func appendIndexedShow(t *testing.T, store *JSONLStore, id, title string, at tim
 // size or indexed mtime.
 func corruptJournalPreservingStamp(t *testing.T, path string) {
 	t.Helper()
-	index, ok := readJournalIndex(path)
+	index, ok := storage.ReadJournalIndex(path)
 	require.True(t, ok, "journal index must exist before corrupting %s", path)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -45,7 +47,7 @@ func corruptJournalPreservingStamp(t *testing.T, path string) {
 func TestJournalIndexDoesNotSkipEventsAboveSnapshotOffset(t *testing.T) {
 	root := t.TempDir()
 	timestamp := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
-	author, err := NewJSONLStore(root, "node-a")
+	author, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
 	appendIndexedShow(t, author, "tt1111111", "One", timestamp)
 	appendIndexedShow(t, author, "tt2222222", "Two", timestamp)
@@ -55,11 +57,11 @@ func TestJournalIndexDoesNotSkipEventsAboveSnapshotOffset(t *testing.T) {
 
 	appendIndexedShow(t, author, "tt3333333", "Late", timestamp)
 	journalPath := filepath.Join(root, "events", "node-a.jsonl")
-	index, ok := readJournalIndex(journalPath)
+	index, ok := storage.ReadJournalIndex(journalPath)
 	require.True(t, ok)
 	require.Equal(t, uint64(3), index.MaxSequence)
 
-	reader, err := NewJSONLStore(root, "node-b")
+	reader, err := storage.NewJSONLStore(root, "node-b")
 	require.NoError(t, err)
 	state, err := reader.LoadState(context.Background())
 	require.NoError(t, err)
@@ -74,7 +76,7 @@ func TestJournalIndexDoesNotSkipEventsAboveSnapshotOffset(t *testing.T) {
 func TestStaleJournalIndexFallsBackToFullScan(t *testing.T) {
 	root := t.TempDir()
 	timestamp := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
-	author, err := NewJSONLStore(root, "node-a")
+	author, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
 	appendIndexedShow(t, author, "tt1111111", "One", timestamp)
 	appendIndexedShow(t, author, "tt2222222", "Two", timestamp)
@@ -83,12 +85,12 @@ func TestStaleJournalIndexFallsBackToFullScan(t *testing.T) {
 	require.True(t, compacted)
 
 	// Append directly to the journal, bypassing the index refresh.
-	external, err := json.Marshal(Event{
+	external, err := json.Marshal(core.Event{
 		ID: "external-event", Lamport: 10, Sequence: 3, Timestamp: timestamp, NodeID: "node-a",
-		Type: EventItemUpsert, ItemID: "tt4444444",
-		Payload: eventPayloadData{
-			itemUpsertItemKey:    mustJSON(t, MediaItem{ID: "tt4444444", Title: "External", AddedAt: timestamp}),
-			itemUpsertPartialKey: jsontext.Value("false"),
+		Type: core.EventItemUpsert, ItemID: "tt4444444",
+		Payload: core.EventPayloadData{
+			core.ItemUpsertItemKey:    mustJSON(t, core.MediaItem{ID: "tt4444444", Title: "External", AddedAt: timestamp}),
+			core.ItemUpsertPartialKey: jsontext.Value("false"),
 		},
 	})
 	require.NoError(t, err)
@@ -99,17 +101,17 @@ func TestStaleJournalIndexFallsBackToFullScan(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
 
-	appended, err := author.Append(context.Background(), Event{
-		Type: EventItemUpsert, ItemID: "tt5555555",
-		Payload: eventPayloadData{
-			itemUpsertItemKey:    mustJSON(t, MediaItem{ID: "tt5555555", Title: "Fifth", AddedAt: timestamp}),
-			itemUpsertPartialKey: jsontext.Value("false"),
+	appended, err := author.Append(context.Background(), core.Event{
+		Type: core.EventItemUpsert, ItemID: "tt5555555",
+		Payload: core.EventPayloadData{
+			core.ItemUpsertItemKey:    mustJSON(t, core.MediaItem{ID: "tt5555555", Title: "Fifth", AddedAt: timestamp}),
+			core.ItemUpsertPartialKey: jsontext.Value("false"),
 		},
 	})
 	require.NoError(t, err)
 	require.Equal(t, uint64(4), appended.Sequence, "a stale index must not let sequences be reused")
 
-	reader, err := NewJSONLStore(root, "node-b")
+	reader, err := storage.NewJSONLStore(root, "node-b")
 	require.NoError(t, err)
 	state, err := reader.LoadState(context.Background())
 	require.NoError(t, err)
@@ -131,26 +133,26 @@ func TestDisjointLiveAndArchivedJournalsRemainSkippable(t *testing.T) {
 	writeJournalLines(t, livePath, [][]byte{
 		indexedEventLine(t, 3, "tt3000003", timestamp),
 	})
-	require.NoError(t, writeSnapshot(root, Snapshot{
-		SchemaVersion:    SnapshotSchemaVersion,
+	require.NoError(t, storage.WriteSnapshot(root, core.Snapshot{
+		SchemaVersion:    storage.SnapshotSchemaVersion,
 		SnapshotID:       "disjoint-files",
 		Timestamp:        timestamp.Format(time.RFC3339Nano),
 		Lamport:          3,
 		CompactedOffsets: map[string]uint64{"node-a": 3},
 	}))
 
-	store, err := NewJSONLStore(root, "node-b")
+	store, err := storage.NewJSONLStore(root, "node-b")
 	require.NoError(t, err)
 	_, err = store.Load(context.Background())
 	require.NoError(t, err)
 
-	sources, found, err := journalSources(root, true)
+	sources, found, err := storage.JournalSources(root, true)
 	require.NoError(t, err)
 	require.True(t, found)
 	for _, source := range sources {
-		require.True(t, source.indexed, "every journal must have a fresh identity-bearing index")
+		require.True(t, source.Indexed, "every journal must have a fresh identity-bearing index")
 	}
-	require.True(t, indexedJournalsAreDisjoint(sources), "disjoint sequence ranges must stay skippable")
+	require.True(t, storage.IndexedJournalsAreDisjoint(sources), "disjoint sequence ranges must stay skippable")
 
 	state, err := store.LoadState(context.Background())
 	require.NoError(t, err)
@@ -161,14 +163,14 @@ func TestDisjointLiveAndArchivedJournalsRemainSkippable(t *testing.T) {
 func TestArchivedJournalIndexSkipsCoveredArchives(t *testing.T) {
 	root := t.TempDir()
 	timestamp := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
-	author, err := NewJSONLStore(root, "node-a")
+	author, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
 	appendIndexedShow(t, author, "tt1111111", "One", timestamp)
 	appendIndexedShow(t, author, "tt2222222", "Two", timestamp)
 	compacted, err := author.Compact(context.Background(), true, 1)
 	require.NoError(t, err)
 	require.True(t, compacted)
-	_, err = RenewLease(root, "node-a", 100, timestamp.Add(-10*time.Hour))
+	_, err = core.RenewLease(root, "node-a", 100, timestamp.Add(-10*time.Hour))
 	require.NoError(t, err)
 	require.NoError(t, pruneJournalWithTestLeases(root, "node-a", root, false))
 
@@ -177,21 +179,21 @@ func TestArchivedJournalIndexSkipsCoveredArchives(t *testing.T) {
 	require.Len(t, entries, 1)
 	archivePath := filepath.Join(root, "events", "archive", "node-a", entries[0].Name())
 
-	reader, err := NewJSONLStore(root, "node-b")
+	reader, err := storage.NewJSONLStore(root, "node-b")
 	require.NoError(t, err)
 	state, err := reader.LoadState(context.Background())
 	require.NoError(t, err)
 	require.Len(t, state.Items, 2)
-	index, ok := readJournalIndex(archivePath)
+	index, ok := storage.ReadJournalIndex(archivePath)
 	require.True(t, ok)
 	require.Equal(t, uint64(2), index.MaxSequence)
 	require.Zero(t, index.CorruptLines)
 	archiveInfo, err := os.Stat(archivePath)
 	require.NoError(t, err)
-	_, matched := matchingJournalIndex(archivePath, archiveInfo)
+	_, matched := storage.MatchingJournalIndex(archivePath, archiveInfo)
 	require.True(t, matched, "a fresh archive index must match its identity")
 
-	skipping, err := NewJSONLStore(root, "node-c")
+	skipping, err := storage.NewJSONLStore(root, "node-c")
 	require.NoError(t, err)
 	skippedState, err := skipping.LoadState(context.Background())
 	require.NoError(t, err)
@@ -213,50 +215,50 @@ func TestOverlappingLiveAndArchivedJournalsAreNeverSkippedTogether(t *testing.T)
 	archivePath := filepath.Join(root, "events", "archive", "node-a", "20260101T000000.000000000.jsonl")
 	livePath := filepath.Join(root, "events", "node-a.jsonl")
 
-	eventLine := func(id string, lamport, sequence uint64, imdbID string, eventType EventType, payload eventPayloadData) []byte {
+	eventLine := func(id string, lamport, sequence uint64, imdbID string, eventType core.EventType, payload core.EventPayloadData) []byte {
 		t.Helper()
-		line, err := json.Marshal(Event{
+		line, err := json.Marshal(core.Event{
 			ID: id, Lamport: lamport, Sequence: sequence, Timestamp: timestamp,
 			NodeID: "node-a", Type: eventType, ItemID: imdbID, Payload: payload,
 		})
 		require.NoError(t, err)
 		return line
 	}
-	fullShow := func(id, title string) eventPayloadData {
+	fullShow := func(id, title string) core.EventPayloadData {
 		t.Helper()
-		return eventPayloadData{
-			itemUpsertItemKey:    mustJSON(t, MediaItem{ID: id, Title: title, AddedAt: timestamp}),
-			itemUpsertPartialKey: jsontext.Value("false"),
+		return core.EventPayloadData{
+			core.ItemUpsertItemKey:    mustJSON(t, core.MediaItem{ID: id, Title: title, AddedAt: timestamp}),
+			core.ItemUpsertPartialKey: jsontext.Value("false"),
 		}
 	}
 	archiveLines := [][]byte{
-		eventLine("archive-1", 1, 1, "tt2000001", EventItemUpsert, fullShow("tt2000001", "Archive One")),
-		eventLine("archive-2", 2, 2, "tt2000002", EventItemUpsert, fullShow("tt2000002", "Archive Two")),
-		eventLine("archive-3", 3, 3, "tt2000003", EventItemUpsert, fullShow("tt2000003", "Archive Three")),
+		eventLine("archive-1", 1, 1, "tt2000001", core.EventItemUpsert, fullShow("tt2000001", "Archive One")),
+		eventLine("archive-2", 2, 2, "tt2000002", core.EventItemUpsert, fullShow("tt2000002", "Archive Two")),
+		eventLine("archive-3", 3, 3, "tt2000003", core.EventItemUpsert, fullShow("tt2000003", "Archive Three")),
 	}
 	// The live journal reuses sequence 2 for an edit of a different show.
 	liveLines := [][]byte{
-		eventLine("live-2", 4, 2, "tt2000001", EventItemUpsert, eventPayloadData{
-			itemUpsertItemKey:    jsontext.Value(`{"notes":"written while offline"}`),
-			itemUpsertPartialKey: jsontext.Value("true"),
+		eventLine("live-2", 4, 2, "tt2000001", core.EventItemUpsert, core.EventPayloadData{
+			core.ItemUpsertItemKey:    jsontext.Value(`{"notes":"written while offline"}`),
+			core.ItemUpsertPartialKey: jsontext.Value("true"),
 		}),
 	}
 	writeJournalLines(t, archivePath, archiveLines)
 	writeJournalLines(t, livePath, liveLines)
-	require.NoError(t, writeSnapshot(root, Snapshot{
-		SchemaVersion:    SnapshotSchemaVersion,
+	require.NoError(t, storage.WriteSnapshot(root, core.Snapshot{
+		SchemaVersion:    storage.SnapshotSchemaVersion,
 		SnapshotID:       "overlapping-files",
 		Timestamp:        timestamp.Format(time.RFC3339Nano),
 		Lamport:          3,
 		CompactedOffsets: map[string]uint64{"node-a": 3},
-		Items: []MediaItem{
+		Items: []core.MediaItem{
 			{ID: "tt2000001", Title: "Archive One", AddedAt: timestamp},
 			{ID: "tt2000002", Title: "Archive Two", AddedAt: timestamp},
 			{ID: "tt2000003", Title: "Archive Three", AddedAt: timestamp},
 		},
 	}))
 
-	store, err := NewJSONLStore(root, "node-b")
+	store, err := storage.NewJSONLStore(root, "node-b")
 	require.NoError(t, err)
 	// Prime both indexes; each file then individually looks fully covered.
 	_, err = store.Load(context.Background())
@@ -279,15 +281,15 @@ func mustJSON(t *testing.T, value any) jsontext.Value {
 // indexedEventLine builds an IGNORED_ADD journal line at the given sequence.
 func indexedEventLine(t *testing.T, sequence uint64, imdbID string, at time.Time) []byte {
 	t.Helper()
-	line, err := json.Marshal(Event{
+	line, err := json.Marshal(core.Event{
 		ID:        fmt.Sprintf("event-%d", sequence),
 		Lamport:   sequence,
 		Sequence:  sequence,
 		Timestamp: at,
 		NodeID:    "node-a",
-		Type:      EventIgnoredAdd,
+		Type:      core.EventIgnoredAdd,
 		ItemID:    imdbID,
-		Payload:   eventPayloadData{},
+		Payload:   core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	return line
@@ -309,7 +311,7 @@ func writeJournalLines(t *testing.T, path string, lines [][]byte) int64 {
 // the file size and indexed mtime unchanged.
 func corruptJournalPrefixPreservingStamp(t *testing.T, path string, end int64) {
 	t.Helper()
-	index, ok := readJournalIndex(path)
+	index, ok := storage.ReadJournalIndex(path)
 	require.True(t, ok, "journal index must exist before corrupting %s", path)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -362,21 +364,21 @@ func TestJournalIndexRejectsSameSizeSameMtimeReplacement(t *testing.T) {
 				indexedEventLine(t, 2, "tt3000002", timestamp),
 			}
 			writeJournalLines(t, targetPath, oldLines)
-			require.NoError(t, writeSnapshot(root, Snapshot{
-				SchemaVersion:    SnapshotSchemaVersion,
+			require.NoError(t, storage.WriteSnapshot(root, core.Snapshot{
+				SchemaVersion:    storage.SnapshotSchemaVersion,
 				SnapshotID:       "replacement-" + name,
 				Timestamp:        timestamp.Format(time.RFC3339Nano),
 				Lamport:          2,
 				CompactedOffsets: map[string]uint64{"node-a": 2},
 			}))
 
-			primed, err := NewJSONLStore(root, "node-b")
+			primed, err := storage.NewJSONLStore(root, "node-b")
 			require.NoError(t, err)
 			_, err = primed.Load(context.Background())
 			require.NoError(t, err)
 			info, err := os.Stat(targetPath)
 			require.NoError(t, err)
-			_, indexedBefore := matchingJournalIndex(targetPath, info)
+			_, indexedBefore := storage.MatchingJournalIndex(targetPath, info)
 			require.True(t, indexedBefore, "the old journal must be indexed before replacement")
 
 			replacement := [][]byte{
@@ -388,19 +390,19 @@ func TestJournalIndexRejectsSameSizeSameMtimeReplacement(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, info.Size(), newInfo.Size())
 			require.Equal(t, info.ModTime(), newInfo.ModTime())
-			_, indexedAfter := matchingJournalIndex(targetPath, newInfo)
+			_, indexedAfter := storage.MatchingJournalIndex(targetPath, newInfo)
 			require.False(t, indexedAfter, "replaced journal must not match its old index")
 
-			indexedStore, err := NewJSONLStore(root, "node-b")
+			indexedStore, err := storage.NewJSONLStore(root, "node-b")
 			require.NoError(t, err)
 			indexedState, err := indexedStore.LoadState(context.Background())
 			require.NoError(t, err)
 			require.Contains(t, indexedState.Ignored, "tt3000003",
 				"the event above the snapshot offset must be replayed despite the stale index")
 
-			indexPath := journalIndexPath(targetPath)
+			indexPath := storage.JournalIndexPath(targetPath)
 			require.NoError(t, os.Remove(indexPath))
-			controlStore, err := NewJSONLStore(root, "node-c")
+			controlStore, err := storage.NewJSONLStore(root, "node-c")
 			require.NoError(t, err)
 			controlState, err := controlStore.LoadState(context.Background())
 			require.NoError(t, err)
@@ -412,16 +414,16 @@ func TestJournalIndexRejectsSameSizeSameMtimeReplacement(t *testing.T) {
 
 func TestAppendRejectsReplacedJournalAndUsesItsMaximumSequence(t *testing.T) {
 	root := t.TempDir()
-	author, err := NewJSONLStore(root, "node-a")
+	author, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
-	_, err = author.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt5000001", Payload: eventPayloadData{},
+	_, err = author.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt5000001", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	journalPath := filepath.Join(root, "events", "node-a.jsonl")
 	data, err := os.ReadFile(journalPath)
 	require.NoError(t, err)
-	var existing Event
+	var existing core.Event
 	require.NoError(t, json.Unmarshal(bytes.TrimSpace(data), &existing))
 
 	// Replace the cached journal with a same-size, same-mtime event carrying a
@@ -435,8 +437,8 @@ func TestAppendRejectsReplacedJournalAndUsesItsMaximumSequence(t *testing.T) {
 	require.Len(t, encoded, len(bytes.TrimSpace(data)), "replacement must keep the journal size")
 	replaceJournalPreservingStamp(t, journalPath, [][]byte{encoded})
 
-	appended, err := author.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt5000002", Payload: eventPayloadData{},
+	appended, err := author.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt5000002", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	require.Equal(t, uint64(6), appended.Sequence,
@@ -460,10 +462,10 @@ func TestAppendRefusesExhaustedEventClocks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeJournalEventsForTest(t, root, "node-a", Event{
+			writeJournalEventsForTest(t, root, "node-a", core.Event{
 				ID: "max-clock", Lamport: tc.lamport, Sequence: tc.sequence,
 				Timestamp: regressionTimestamp, NodeID: "node-a",
-				Type: EventIgnoredAdd, ItemID: "tt9000001", Payload: eventPayloadData{},
+				Type: core.EventIgnoredAdd, ItemID: "tt9000001", Payload: core.EventPayloadData{},
 			})
 			store := mustStore(t, root, "node-a")
 			_, err := store.LoadState(context.Background())
@@ -472,8 +474,8 @@ func TestAppendRefusesExhaustedEventClocks(t *testing.T) {
 			before, err := os.ReadFile(journalPath)
 			require.NoError(t, err)
 
-			_, err = store.Append(context.Background(), Event{
-				Type: EventIgnoredAdd, ItemID: "tt9000002", Payload: eventPayloadData{},
+			_, err = store.Append(context.Background(), core.Event{
+				Type: core.EventIgnoredAdd, ItemID: "tt9000002", Payload: core.EventPayloadData{},
 			})
 			require.ErrorContains(t, err, tc.wantError)
 			after, err := os.ReadFile(journalPath)
@@ -484,8 +486,8 @@ func TestAppendRefusesExhaustedEventClocks(t *testing.T) {
 }
 
 func TestJournalTailStartFindsBoundary(t *testing.T) {
-	oldWindow := journalTailWindow
-	t.Cleanup(func() { journalTailWindow = oldWindow })
+	oldWindow := storage.JournalTailWindow
+	t.Cleanup(func() { storage.JournalTailWindow = oldWindow })
 
 	timestamp := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
 	build := func(sequences []uint64) ([][]byte, []int64, int64) {
@@ -508,8 +510,8 @@ func TestJournalTailStartFindsBoundary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "journal.jsonl")
 	require.Equal(t, size, writeJournalLines(t, path, lines))
 
-	journalTailWindow = size - 1
-	boundary, ok := journalTailStart(path, size, 15)
+	storage.JournalTailWindow = size - 1
+	boundary, ok := storage.JournalTailStart(path, size, 15)
 	require.True(t, ok)
 	require.Equal(t, starts[16], boundary)
 
@@ -519,22 +521,22 @@ func TestJournalTailStartFindsBoundary(t *testing.T) {
 	swapped[9], swapped[10] = swapped[10], swapped[9]
 	lines, _, size = build(swapped)
 	require.Equal(t, size, writeJournalLines(t, path, lines))
-	journalTailWindow = size - 1
-	_, ok = journalTailStart(path, size, 5)
+	storage.JournalTailWindow = size - 1
+	_, ok = storage.JournalTailStart(path, size, 5)
 	require.False(t, ok)
 
 	// A corrupt line inside the scanned range must fall back to a full scan.
 	lines, _, size = build(sequences)
 	lines[11] = bytes.Repeat([]byte("x"), len(lines[11]))
 	require.Equal(t, size, writeJournalLines(t, path, lines))
-	journalTailWindow = size - 1
-	_, ok = journalTailStart(path, size, 5)
+	storage.JournalTailWindow = size - 1
+	_, ok = storage.JournalTailStart(path, size, 5)
 	require.False(t, ok)
 }
 
 func TestJournalIndexSkipsCoveredPrefixAndAppliesTail(t *testing.T) {
-	oldWindow := journalTailWindow
-	t.Cleanup(func() { journalTailWindow = oldWindow })
+	oldWindow := storage.JournalTailWindow
+	t.Cleanup(func() { storage.JournalTailWindow = oldWindow })
 
 	root := t.TempDir()
 	timestamp := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
@@ -551,19 +553,19 @@ func TestJournalIndexSkipsCoveredPrefixAndAppliesTail(t *testing.T) {
 	}
 	journalPath := filepath.Join(root, "events", "node-a.jsonl")
 	require.Equal(t, size, writeJournalLines(t, journalPath, lines))
-	require.NoError(t, writeSnapshot(root, Snapshot{
-		SchemaVersion:    SnapshotSchemaVersion,
+	require.NoError(t, storage.WriteSnapshot(root, core.Snapshot{
+		SchemaVersion:    storage.SnapshotSchemaVersion,
 		SnapshotID:       "prefix-skip",
 		Timestamp:        timestamp.Format(time.RFC3339Nano),
 		CompactedOffsets: map[string]uint64{"node-a": compacted},
 	}))
 
-	reader, err := NewJSONLStore(root, "node-b")
+	reader, err := storage.NewJSONLStore(root, "node-b")
 	require.NoError(t, err)
 	state, err := reader.LoadState(context.Background())
 	require.NoError(t, err)
 	require.Len(t, state.Ignored, count-compacted)
-	index, ok := readJournalIndex(journalPath)
+	index, ok := storage.ReadJournalIndex(journalPath)
 	require.True(t, ok)
 	require.Equal(t, uint64(count), index.MaxSequence)
 	require.True(t, index.Monotonic)
@@ -575,9 +577,9 @@ func TestJournalIndexSkipsCoveredPrefixAndAppliesTail(t *testing.T) {
 	corruptJournalPrefixPreservingStamp(t, journalPath, starts[21])
 
 	// The window starts at line 25, after the damage and before covered line 30.
-	journalTailWindow = size - starts[25]
+	storage.JournalTailWindow = size - starts[25]
 
-	skipping, err := NewJSONLStore(root, "node-c")
+	skipping, err := storage.NewJSONLStore(root, "node-c")
 	require.NoError(t, err)
 	skippedState, err := skipping.LoadState(context.Background())
 	require.NoError(t, err)
@@ -590,7 +592,7 @@ func TestJournalIndexSkipsCoveredPrefixAndAppliesTail(t *testing.T) {
 	require.Len(t, events, 20, "the 20 uncorrupted lines are all readable")
 	require.Equal(t, uint64(20), skipping.SkippedEventCount(),
 		"raw scans must preserve the last state replay report")
-	require.Equal(t, uint64(20), skipping.journalCorruptLines)
+	require.Equal(t, uint64(20), skipping.JournalCorruptLines)
 }
 
 // cacheJournalScan must drop a scan whose journal changed on disk meanwhile.
@@ -608,14 +610,14 @@ func TestCacheJournalScanSkipsChangedFile(t *testing.T) {
 
 	// A concurrent append invalidates the scan that was just collected.
 	writeJournalLines(t, path, double)
-	cacheJournalScan(path, before, journalScan{MinSequence: 1, MaxSequence: 1, Monotonic: true})
-	_, ok := readJournalIndex(path)
+	storage.CacheJournalScan(path, before, storage.JournalScan{MinSequence: 1, MaxSequence: 1, Monotonic: true})
+	_, ok := storage.ReadJournalIndex(path)
 	require.False(t, ok, "a scan of a changed journal must not be cached")
 
 	after, err := os.Stat(path)
 	require.NoError(t, err)
-	cacheJournalScan(path, after, journalScan{MinSequence: 1, MaxSequence: 2, Monotonic: true})
-	index, ok := readJournalIndex(path)
+	storage.CacheJournalScan(path, after, storage.JournalScan{MinSequence: 1, MaxSequence: 2, Monotonic: true})
+	index, ok := storage.ReadJournalIndex(path)
 	require.True(t, ok)
 	require.Equal(t, after.Size(), index.Size)
 	require.Equal(t, after.ModTime().UnixNano(), index.ModTimeNano)
@@ -623,7 +625,7 @@ func TestCacheJournalScanSkipsChangedFile(t *testing.T) {
 	require.Equal(t, uint64(2), index.MaxSequence)
 	require.True(t, index.Monotonic)
 
-	matched, ok := matchingJournalIndex(path, after)
+	matched, ok := storage.MatchingJournalIndex(path, after)
 	require.True(t, ok, "a fresh index must match the journal it describes")
 	require.Equal(t, index, matched)
 
@@ -632,13 +634,13 @@ func TestCacheJournalScanSkipsChangedFile(t *testing.T) {
 	writeJournalLines(t, path, grown)
 	grownInfo, err := os.Stat(path)
 	require.NoError(t, err)
-	_, ok = matchingJournalIndex(path, grownInfo)
+	_, ok = storage.MatchingJournalIndex(path, grownInfo)
 	require.False(t, ok, "a grown journal must invalidate its index")
 
 	// An index with inverted sequence bounds is unusable even when its stamps match.
-	device, inode, ctimeNano, haveIdentity := fileIdentity(grownInfo)
+	device, inode, ctimeNano, haveIdentity := storage.FileIdentity(grownInfo)
 	require.True(t, haveIdentity)
-	writeJournalIndex(path, journalIndex{
+	storage.WriteJournalIndex(path, storage.JournalIndex{
 		Size:        grownInfo.Size(),
 		ModTimeNano: grownInfo.ModTime().UnixNano(),
 		Device:      device,
@@ -648,6 +650,6 @@ func TestCacheJournalScanSkipsChangedFile(t *testing.T) {
 		MaxSequence: 4,
 		Monotonic:   true,
 	})
-	_, ok = matchingJournalIndex(path, grownInfo)
+	_, ok = storage.MatchingJournalIndex(path, grownInfo)
 	require.False(t, ok, "an index whose minimum sequence exceeds its maximum is invalid")
 }

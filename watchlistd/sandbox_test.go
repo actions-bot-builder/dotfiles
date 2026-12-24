@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 )
@@ -120,11 +123,11 @@ func runWithTestSandbox(parent string, run func() int) (code int, err error) {
 		}
 	}()
 
-	journalIndexDirOverride = filepath.Join(dir, "journal-index")
-	imdbRequestInterval = time.Millisecond
-	anilistSharedMu.Lock()
-	anilistSharedClient = newAniListHTTPClient(time.Millisecond, anilistMaxRetries)
-	anilistSharedMu.Unlock()
+	storage.JournalIndexDirOverride = filepath.Join(dir, "journal-index")
+	catalogue.ImdbRequestInterval = time.Millisecond
+	watchorder.AnilistSharedMu.Lock()
+	watchorder.AnilistSharedClient = watchorder.NewAniListHTTPClient(time.Millisecond, watchorder.AnilistMaxRetries)
+	watchorder.AnilistSharedMu.Unlock()
 	return run(), nil
 }
 
@@ -144,7 +147,7 @@ func TestMain(m *testing.M) {
 	code, err := runWithTestSandbox(testSandboxRoot(), func() int {
 		code := m.Run()
 		if code == 0 {
-			CloseIdleConnections()
+			catalogue.CloseIdleConnections()
 			if leakErr := goleak.Find(); leakErr != nil {
 				fmt.Fprintf(os.Stderr, "watchlistd goroutine leak check: %v\n", leakErr)
 				return 1
@@ -177,7 +180,7 @@ func TestMainSandboxesWritesToRam(t *testing.T) {
 		require.Falsef(t, relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)),
 			"%s=%q must live under the test sandbox %q", name, value, root)
 	}
-	relative, err := filepath.Rel(root, journalIndexDirOverride)
+	relative, err := filepath.Rel(root, storage.JournalIndexDirOverride)
 	require.NoError(t, err)
 	require.False(t, relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)))
 }

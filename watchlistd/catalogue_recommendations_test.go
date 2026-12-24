@@ -3,18 +3,20 @@ package watchlist
 import (
 	"testing"
 
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRecommendationLookupMatchesWatchlistItemAndWatchOrderRows(t *testing.T) {
-	lookup := recommendationLookup{
-		items: []recommendationTargetItem{
-			{id: "tt_anime_recs", title: "Example Series F"},
+	lookup := catalogue.RecommendationLookup{
+		Items: []catalogue.RecommendationTargetItem{
+			{Id: "tt_anime_recs", Title: "Example Series F"},
 		},
-		watchOrders: []recommendationWatchOrderEntry{
+		WatchOrders: []catalogue.RecommendationWatchOrderEntry{
 			{
-				watchlistID: "tt_show",
-				entry: WatchOrderStoredEntry{
+				WatchlistID: "tt_show",
+				Entry: watchorder.WatchOrderStoredEntry{
 					ID:           501,
 					IDMal:        47864,
 					TitleRomaji:  "Example Series F",
@@ -22,9 +24,9 @@ func TestRecommendationLookupMatchesWatchlistItemAndWatchOrderRows(t *testing.T)
 				},
 			},
 			{
-				watchlistID: "tt_ignored",
-				ignored:     true,
-				entry: WatchOrderStoredEntry{
+				WatchlistID: "tt_ignored",
+				Ignored:     true,
+				Entry: watchorder.WatchOrderStoredEntry{
 					ID:           777,
 					TitleEnglish: "Ignored Season",
 				},
@@ -32,40 +34,40 @@ func TestRecommendationLookupMatchesWatchlistItemAndWatchOrderRows(t *testing.T)
 		},
 	}
 
-	byTitle := AniListRecommendation{ID: 154587, IDMal: 47864, TitleRomaji: "Example Series F",
+	byTitle := watchorder.AniListRecommendation{ID: 154587, IDMal: 47864, TitleRomaji: "Example Series F",
 		TitleEnglish: "Example Series F"}
-	inWatchlist, target := lookup.resolve(byTitle)
+	inWatchlist, target := lookup.Resolve(byTitle)
 	require.True(t, inWatchlist)
 	require.Equal(t, "https://www.imdb.com/title/tt_anime_recs/", target)
 
-	byWatchOrder := AniListRecommendation{ID: 501, TitleEnglish: "Tracked Show 2nd Season"}
-	inWatchlist, target = lookup.resolve(byWatchOrder)
+	byWatchOrder := watchorder.AniListRecommendation{ID: 501, TitleEnglish: "Tracked Show 2nd Season"}
+	inWatchlist, target = lookup.Resolve(byWatchOrder)
 	require.True(t, inWatchlist)
 	require.Equal(t, "https://www.imdb.com/title/tt_show/", target)
 
-	ignored := AniListRecommendation{ID: 777, TitleEnglish: "Ignored Season"}
-	inWatchlist, target = lookup.resolve(ignored)
+	ignored := watchorder.AniListRecommendation{ID: 777, TitleEnglish: "Ignored Season"}
+	inWatchlist, target = lookup.Resolve(ignored)
 	require.False(t, inWatchlist)
 	require.Empty(t, target)
 
-	malOnly := AniListRecommendation{IDMal: 12345, SiteURL: "https://anilist.co/anime/99999"}
-	inWatchlist, target = lookup.resolve(malOnly)
+	malOnly := watchorder.AniListRecommendation{IDMal: 12345, SiteURL: "https://anilist.co/anime/99999"}
+	inWatchlist, target = lookup.Resolve(malOnly)
 	require.False(t, inWatchlist)
 	require.Equal(t, "https://myanimelist.net/anime/12345", target)
 
-	aniListOnly := AniListRecommendation{SiteURL: "https://anilist.co/anime/54321"}
-	inWatchlist, target = lookup.resolve(aniListOnly)
+	aniListOnly := watchorder.AniListRecommendation{SiteURL: "https://anilist.co/anime/54321"}
+	inWatchlist, target = lookup.Resolve(aniListOnly)
 	require.False(t, inWatchlist)
 	require.Equal(t, "https://anilist.co/anime/54321", target)
 }
 
 func TestRecommendationLookupLinksWatchOrderRowToItsWatchlistItem(t *testing.T) {
-	lookup := recommendationLookup{
-		items: []recommendationTargetItem{{id: "tt_show", title: "Tracked Show"}},
-		watchOrders: []recommendationWatchOrderEntry{
+	lookup := catalogue.RecommendationLookup{
+		Items: []catalogue.RecommendationTargetItem{{Id: "tt_show", Title: "Tracked Show"}},
+		WatchOrders: []catalogue.RecommendationWatchOrderEntry{
 			{
-				watchlistID: "tt_show",
-				entry: WatchOrderStoredEntry{
+				WatchlistID: "tt_show",
+				Entry: watchorder.WatchOrderStoredEntry{
 					ID:                501,
 					TitleEnglish:      "Tracked Show Season 2",
 					LinkedWatchlistID: "tt_linked",
@@ -74,7 +76,7 @@ func TestRecommendationLookupLinksWatchOrderRowToItsWatchlistItem(t *testing.T) 
 		},
 	}
 
-	inWatchlist, target := lookup.resolve(AniListRecommendation{ID: 501})
+	inWatchlist, target := lookup.Resolve(watchorder.AniListRecommendation{ID: 501})
 	require.True(t, inWatchlist)
 	require.Equal(t, "https://www.imdb.com/title/tt_linked/", target)
 }

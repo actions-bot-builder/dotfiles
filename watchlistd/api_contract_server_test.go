@@ -3,6 +3,7 @@ package watchlist
 import (
 	"bufio"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,8 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"encoding/json/v2"
-
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
@@ -30,12 +32,12 @@ func TestGeneratedClientHealthRevisionAndVersion(t *testing.T) {
 	ping, err := client.PingWithResponse(ctx)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, ping.StatusCode())
-	require.Equal(t, string(backgroundStatusOK), ping.JSON200.Status)
+	require.Equal(t, string(core.BackgroundStatusOK), ping.JSON200.Status)
 
 	health, err := client.GetHealthWithResponse(ctx)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, health.StatusCode())
-	require.Equal(t, string(backgroundStatusOK), health.JSON200.Status)
+	require.Equal(t, string(core.BackgroundStatusOK), health.JSON200.Status)
 
 	title := "Revision Check"
 	_, err = client.CreateItemWithResponse(ctx, watchlistapi.CreateItemJSONRequestBody{
@@ -121,7 +123,7 @@ func TestGeneratedClientRejectsContractViolations(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusNotFound, missingDelete.StatusCode())
 	require.NotNil(t, missingDelete.JSON404)
-	require.Equal(t, string(apiErrorItemNotFound), missingDelete.JSON404.Code)
+	require.Equal(t, string(core.ApiErrorItemNotFound), missingDelete.JSON404.Code)
 }
 
 func TestGeneratedRouterRejectsSchemaInvalidPatchFields(t *testing.T) {
@@ -201,8 +203,8 @@ func TestConcurrentWritesSSERevisionMatchesRevisionEndpoint(t *testing.T) {
 	wait.Add(3)
 	go func() {
 		defer wait.Done()
-		_, appendErr := currentEventStore().Append(ctx, Event{
-			Type: EventIgnoredAdd, ItemID: "tt3000056", Payload: eventPayloadData{},
+		_, appendErr := core.CurrentEventStore().Append(ctx, core.Event{
+			Type: core.EventIgnoredAdd, ItemID: "tt3000056", Payload: core.EventPayloadData{},
 		})
 		errs <- appendErr
 	}()
@@ -220,9 +222,9 @@ func TestConcurrentWritesSSERevisionMatchesRevisionEndpoint(t *testing.T) {
 	go func() {
 		defer wait.Done()
 		now := time.Now().UTC()
-		saveErr := SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+		saveErr := app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 			WatchlistID: itemID, Title: title, LastCheckedAt: &now,
-			Items: []WatchOrderStoredEntry{{ID: FlexUint64(43), TitleEnglish: title, Section: WatchOrderSectionMain}},
+			Items: []watchorder.WatchOrderStoredEntry{{ID: watchorder.FlexUint64(43), TitleEnglish: title, Section: watchorder.WatchOrderSectionMain}},
 		})
 		errs <- saveErr
 	}()

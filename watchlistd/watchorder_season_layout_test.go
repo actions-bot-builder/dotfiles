@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,15 +22,15 @@ type watchOrderLayoutCase struct {
 	AiredUnits   int               `json:"aired_units"`
 	Continuation map[string]string `json:"continuation"`
 	Items        []struct {
-		ID           uint64              `json:"id"`
-		TitleEnglish string              `json:"title_english"`
-		TitleRomaji  string              `json:"title_romaji"`
-		Format       anilist.MediaFormat `json:"format"`
-		Section      WatchOrderSection   `json:"section"`
-		Status       anilist.MediaStatus `json:"status"`
-		StartDate    string              `json:"start_date"`
-		Group        int                 `json:"group"`
-		Number       int                 `json:"number"`
+		ID           uint64                       `json:"id"`
+		TitleEnglish string                       `json:"title_english"`
+		TitleRomaji  string                       `json:"title_romaji"`
+		Format       anilist.MediaFormat          `json:"format"`
+		Section      watchorder.WatchOrderSection `json:"section"`
+		Status       anilist.MediaStatus          `json:"status"`
+		StartDate    string                       `json:"start_date"`
+		Group        int                          `json:"group"`
+		Number       int                          `json:"number"`
 	} `json:"items"`
 }
 
@@ -43,15 +44,15 @@ func loadWatchOrderLayoutCases(t fixtureTestingT) []watchOrderLayoutCase {
 	return cases
 }
 
-func layoutRecord(test watchOrderLayoutCase) WatchOrderRecord {
-	record := WatchOrderRecord{
-		AniListID:   FlexUint64(test.AniListID),
+func layoutRecord(test watchOrderLayoutCase) watchorder.WatchOrderRecord {
+	record := watchorder.WatchOrderRecord{
+		AniListID:   watchorder.FlexUint64(test.AniListID),
 		WatchlistID: test.WatchlistID,
 		Title:       test.Title,
 	}
 	for _, item := range test.Items {
-		record.Items = append(record.Items, WatchOrderStoredEntry{
-			ID:           FlexUint64(item.ID),
+		record.Items = append(record.Items, watchorder.WatchOrderStoredEntry{
+			ID:           watchorder.FlexUint64(item.ID),
 			TitleEnglish: item.TitleEnglish,
 			TitleRomaji:  item.TitleRomaji,
 			Format:       item.Format,
@@ -66,7 +67,7 @@ func layoutRecord(test watchOrderLayoutCase) WatchOrderRecord {
 func TestWatchOrderSeasonLayoutOnSyntheticRecords(t *testing.T) {
 	const capturedOn = "2026-11-22"
 	for _, test := range loadWatchOrderLayoutCases(t) {
-		seasons := buildWatchOrderSeasons(layoutRecord(test), capturedOn)
+		seasons := watchorder.BuildWatchOrderSeasonsForDate(layoutRecord(test), capturedOn)
 		require.Equal(t, test.Count, seasons.Count, "%s: season count", test.Title)
 		require.Equal(t, test.AiredUnits, seasons.AiredUnits(), "%s: aired units", test.Title)
 		require.Len(t, seasons.Continuation, len(test.Continuation), "%s: continuations", test.Title)

@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	streaming "github.com/actions-bot-builder/dotfiles/watchlistd/streaming"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestParseTrackerLinesSkipsBlanksCommentsAndDuplicates(t *testing.T) {
-	trackers := parseTrackerLines([]byte(`
+	trackers := streaming.ParseTrackerLines([]byte(`
 # comment
 udp://tracker.opentrackr.org:1337/announce
 
@@ -29,12 +30,12 @@ not a tracker
 }
 
 func TestTrackerListMergesTorrentTrackersFirst(t *testing.T) {
-	list := &trackerList{trackers: []string{
+	list := &streaming.TrackerList{Trackers: []string{
 		"udp://tracker.opentrackr.org:1337/announce",
 		"udp://open.stealth.si:80/announce",
 	}}
 
-	merged := list.merge([][]string{
+	merged := list.Merge([][]string{
 		{"udp://own.example.test:1337/announce", "UDP://TRACKER.OPENTRACKR.ORG:1337/ANNOUNCE"},
 		{},
 	})
@@ -58,31 +59,31 @@ func TestTrackerListRefreshesAndCaches(t *testing.T) {
 	defer server.Close()
 
 	cachePath := filepath.Join(t.TempDir(), "trackers_best_ip.txt")
-	list := newTrackerList(trackerListConfig{
+	list := streaming.NewTrackerList(streaming.TrackerListConfig{
 		URL:       server.URL,
 		CachePath: cachePath,
 		Logger:    discardLogger(),
 	})
 
-	require.NoError(t, list.refresh(context.Background()))
+	require.NoError(t, list.Refresh(context.Background()))
 	assert.Equal(t, 1, requests)
 	assert.Equal(t, []string{
 		"udp://tracker.opentrackr.org:1337/announce",
 		"udp://open.stealth.si:80/announce",
-	}, list.all())
+	}, list.All())
 
 	cached, err := os.ReadFile(cachePath)
 	require.NoError(t, err)
 	assert.Contains(t, string(cached), "udp://open.stealth.si:80/announce")
 
 	// A fresh cache is loaded without another request.
-	fresh := newTrackerList(trackerListConfig{
+	fresh := streaming.NewTrackerList(streaming.TrackerListConfig{
 		URL:       server.URL,
 		CachePath: cachePath,
 		Logger:    discardLogger(),
 	})
-	assert.Equal(t, list.all(), fresh.all())
-	assert.False(t, fresh.stale(time.Now()))
+	assert.Equal(t, list.All(), fresh.All())
+	assert.False(t, fresh.Stale(time.Now()))
 	assert.Equal(t, 1, requests)
 }
 
@@ -92,13 +93,13 @@ func TestTrackerListKeepsFallbackWhenTheFetchFails(t *testing.T) {
 	}))
 	defer server.Close()
 
-	list := newTrackerList(trackerListConfig{
+	list := streaming.NewTrackerList(streaming.TrackerListConfig{
 		URL:       server.URL,
 		CachePath: filepath.Join(t.TempDir(), "trackers.txt"),
 		Logger:    discardLogger(),
 	})
-	require.Error(t, list.refresh(context.Background()))
-	assert.Equal(t, fallbackTrackers, list.all())
+	require.Error(t, list.Refresh(context.Background()))
+	assert.Equal(t, streaming.FallbackTrackers, list.All())
 }
 
 func TestTrackerListStaleCacheIsUsedUntilRefresh(t *testing.T) {
@@ -109,14 +110,14 @@ func TestTrackerListStaleCacheIsUsedUntilRefresh(t *testing.T) {
 
 	cachePath := filepath.Join(t.TempDir(), "trackers.txt")
 	require.NoError(t, os.WriteFile(cachePath, []byte("udp://cached.example.test:1337/announce\n"), 0o644))
-	old := time.Now().Add(-2 * trackerListTTL)
+	old := time.Now().Add(-2 * streaming.TrackerListTTL)
 	require.NoError(t, os.Chtimes(cachePath, old, old))
 
-	list := newTrackerList(trackerListConfig{
+	list := streaming.NewTrackerList(streaming.TrackerListConfig{
 		URL:       server.URL,
 		CachePath: cachePath,
 		Logger:    discardLogger(),
 	})
-	assert.Equal(t, []string{"udp://cached.example.test:1337/announce"}, list.all())
-	assert.True(t, list.stale(time.Now()))
+	assert.Equal(t, []string{"udp://cached.example.test:1337/announce"}, list.All())
+	assert.True(t, list.Stale(time.Now()))
 }

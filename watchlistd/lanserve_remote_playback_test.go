@@ -17,21 +17,24 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	lan "github.com/actions-bot-builder/dotfiles/watchlistd/media/lan"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 )
 
 // newRemoteHost builds one machine's view of the LAN on a loopback port.
-func newRemoteHost(t *testing.T, hostname, baseDir string) *LANService {
+func newRemoteHost(t *testing.T, hostname, baseDir string) *lan.LANService {
 	t.Helper()
-	service := NewLANService(baseDir)
-	service.hostname = hostname
-	service.servePort = 0
-	service.now = time.Now
+	service := lan.NewLANService(baseDir)
+	service.Hostname = hostname
+	service.ServePort = 0
+	service.Now = time.Now
 	t.Cleanup(service.Stop)
 	return service
 }
 
-func loopbackBaseURL(service *LANService) string {
+func loopbackBaseURL(service *lan.LANService) string {
 	return fmt.Sprintf("http://127.0.0.1:%d", service.Port())
 }
 
@@ -84,7 +87,7 @@ func folderNames(t *testing.T, baseURL, path string) []string {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusMultiStatus, response.StatusCode)
 
-	var multistatus davMultistatus
+	var multistatus lan.DavMultistatus
 	require.NoError(t, xml.Unmarshal(body, &multistatus), "listing body: %q", body)
 	names := make([]string, 0, len(multistatus.Responses))
 	for _, entry := range multistatus.Responses {
@@ -129,11 +132,11 @@ func TestTwoDaemonsResumeAnEpisodeOverTheLAN(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(seasonDir, name), content, 0o644))
 	}
 	require.NoError(t, os.WriteFile(
-		filepath.Join(servingRoot, markedFoldersFilename),
+		filepath.Join(servingRoot, lan.MarkedFoldersFilename),
 		[]byte(`["`+servingRoot+`"]`),
 		0o644,
 	))
-	SaveItem(MediaItem{ID: "tt7000004", Type: MediaTypeTV, Title: "Example Series L"})
+	storage.SaveItem(core.MediaItem{ID: "tt7000004", Type: core.MediaTypeTV, Title: "Example Series L"})
 
 	serving := newRemoteHost(t, "laptop", servingRoot)
 	require.NoError(t, serving.SetServing(true))
@@ -146,16 +149,16 @@ func TestTwoDaemonsResumeAnEpisodeOverTheLAN(t *testing.T) {
 
 	// What the announcement socket delivers: the message plus the address the
 	// datagram came from.
-	requesting.handleMessage("127.0.0.1", lanMessage{
-		Hostname: serving.hostname,
-		Action:   lanActionAnnounce,
+	requesting.HandleMessage("127.0.0.1", lan.LanMessage{
+		Hostname: serving.Hostname,
+		Action:   lan.LanActionAnnounce,
 		Port:     serving.Port(),
 		Serving:  true,
 	})
 
 	peers := requesting.Peers()
 	require.Len(t, peers, 1)
-	require.Equal(t, serving.hostname, peers[0].Hostname)
+	require.Equal(t, serving.Hostname, peers[0].Hostname)
 	require.Equal(t, "127.0.0.1", peers[0].Address, "the address is the one the announcement arrived on")
 	require.Equal(t, serving.Port(), peers[0].Port)
 	require.True(t, peers[0].Serving)
@@ -217,18 +220,18 @@ func TestPeerThatStopsServingIsNoLongerPlayable(t *testing.T) {
 	t.Cleanup(func() { _ = server.Close() })
 
 	requesting := newRemoteHost(t, "desktop", t.TempDir())
-	requesting.handleMessage("127.0.0.1", lanMessage{
-		Hostname: serving.hostname,
-		Action:   lanActionAnnounce,
+	requesting.HandleMessage("127.0.0.1", lan.LanMessage{
+		Hostname: serving.Hostname,
+		Action:   lan.LanActionAnnounce,
 		Port:     listener.Addr().(*net.TCPAddr).Port,
 		Serving:  true,
 	})
 	require.True(t, requesting.Peers()[0].Serving)
 
 	require.NoError(t, server.Close())
-	requesting.handleMessage("127.0.0.1", lanMessage{
-		Hostname: serving.hostname,
-		Action:   lanActionAnnounce,
+	requesting.HandleMessage("127.0.0.1", lan.LanMessage{
+		Hostname: serving.Hostname,
+		Action:   lan.LanActionAnnounce,
 		Port:     0,
 		Serving:  false,
 	})
