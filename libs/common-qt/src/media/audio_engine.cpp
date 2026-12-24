@@ -76,6 +76,7 @@ void AudioEngine::initMpv() {
   }
   mpv_set_option_string(m_mpv, "keep-open", "yes");
   mpv_set_option_string(m_mpv, "idle", "yes");
+  mpv_set_option_string(m_mpv, "pause", "yes");
   // Local audio needs only a short read-ahead; cap mpv's demuxer caches.
   mpv_set_option_string(m_mpv, "demuxer-max-bytes", "4MiB");
   mpv_set_option_string(m_mpv, "demuxer-max-back-bytes", "1MiB");
@@ -138,7 +139,11 @@ bool AudioEngine::loadFileWithTemp(const QString &filePath, const QString &actua
   if (err < 0) {
     qWarning() << "[AudioEngine] loadfile error:" << mpv_error_string(err) << filePath;
     m_fileLoading = false;
+    m_isSwappingFile = false;
+    m_pendingStart = StartMode::Paused;
     m_pendingSeekMs = -1;
+    m_pendingSeekRatio = -1.0;
+    m_swapOldDurationMs = 0;
     m_state = PlaybackState::Stopped;
     emit stateChanged(m_state);
     return false;
@@ -229,14 +234,11 @@ void AudioEngine::play() {
 }
 
 void AudioEngine::pause() {
+  // Always record the paused intent so any in-flight FILE_LOADED or queued
+  // pause/eof notification cannot resume playback after pause().
+  m_pendingStart = StartMode::Paused;
   if (m_state == PlaybackState::Paused) {
     return;
-  }
-  // FILE_LOADED applies the most recent requested state. Without updating
-  // this while a load is pending, pausing a newly selected track can be
-  // undone when mpv finishes opening it.
-  if (m_fileLoading) {
-    m_pendingStart = StartMode::Paused;
   }
   if (m_mpv) {
     mpv_set_property_string(m_mpv, "pause", "yes");
@@ -255,13 +257,14 @@ void AudioEngine::togglePause() {
 }
 
 void AudioEngine::stop() {
-  m_pendingStart = StartMode::Play;
+  m_pendingStart = StartMode::Paused;
   m_fileLoading = false;
   m_isSwappingFile = false;
   m_pendingSeekMs = -1;
   m_pendingSeekRatio = -1.0;
   m_swapOldDurationMs = 0;
   if (m_mpv) {
+    mpv_set_property_string(m_mpv, "pause", "yes");
     const char *cmd[] = {"stop", nullptr};
     mpv_command(m_mpv, cmd);
   }
@@ -467,6 +470,17 @@ void AudioEngine::onMpvEvents() {
       const bool wasSwapping = m_isSwappingFile;
       m_fileLoading = false;
       m_isSwappingFile = false;
+      if (m_state == PlaybackState::Stopped) {
+        // A stop() issued while loadfile was queued or in flight must win over
+        // the late FILE_LOADED notification.
+        m_pendingStart = StartMode::Paused;
+        m_pendingSeekMs = -1;
+        m_pendingSeekRatio = -1.0;
+        m_swapOldDurationMs = 0;
+        mpv_set_property_string(m_mpv, "pause", "yes");
+        m_pollTimer->stop();
+        continue;
+      }
       m_hasAppliedAudioFilter = false;
       m_hasAppliedTempo = false;
       applyAudioEffects();
@@ -517,8 +531,11 @@ void AudioEngine::onMpvEvents() {
         m_pendingSeekRatio = -1.0;
       }
 
-      const bool startPaused = m_pendingStart == StartMode::Paused;
-      m_pendingStart = StartMode::Play;
+      // Preserve the requested pause state instead of resetting to Play so a
+      // stale FILE_LOADED from an earlier queued load cannot unpause the next.
+      const bool startPaused = (m_pendingStart == StartMode::Paused) ||
+                               (m_state != PlaybackState::Playing);
+      m_pendingStart = startPaused ? StartMode::Paused : StartMode::Play;
       mpv_set_property_string(m_mpv, "pause", startPaused ? "yes" : "no");
       const PlaybackState newState = startPaused ? PlaybackState::Paused : PlaybackState::Playing;
       if (!wasSwapping || m_state != newState) {
@@ -567,11 +584,15 @@ void AudioEngine::onMpvEvents() {
           }
         }
       } else if (strcmp(prop->name, "pause") == 0 && prop->format == MPV_FORMAT_FLAG) {
-        if (m_fileLoading || m_isSwappingFile) {
+        if (m_fileLoading || m_isSwappingFile || m_state == PlaybackState::Stopped) {
           continue;
         }
         const int isPaused = *static_cast<int *>(prop->data);
         const PlaybackState newState = isPaused ? PlaybackState::Paused : PlaybackState::Playing;
+        if (newState == PlaybackState::Playing && m_pendingStart == StartMode::Paused) {
+          mpv_set_property_string(m_mpv, "pause", "yes");
+          continue;
+        }
         if (m_state != newState) {
           m_state = newState;
           emit stateChanged(m_state);
@@ -582,6 +603,10 @@ void AudioEngine::onMpvEvents() {
           m_pollTimer->stop();
         }
       } else if (strcmp(prop->name, "eof-reached") == 0 && prop->format == MPV_FORMAT_FLAG) {
+        if (m_fileLoading || m_isSwappingFile || m_state == PlaybackState::Stopped ||
+            m_pendingStart == StartMode::Paused) {
+          continue;
+        }
         const int eof = *static_cast<int *>(prop->data);
         if (eof) {
           if (m_repeatMode == RepeatMode::One) {
