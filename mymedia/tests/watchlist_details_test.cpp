@@ -373,30 +373,31 @@ void WatchlistDetailsTest::
 
   auto *details = h.widget.findChild<ItemDetailsWidget *>();
   QVERIFY(details);
-  auto *panel = h.control<QWidget>("watchlistPlaylistsPanel");
-  auto *poster = h.control<QLabel>("watchlistPoster");
-  QListWidget *list = details->playlistsList();
+  QPushButton *playlistsButton = details->playlistsButton();
   QWidget *posterActionsRow = h.widget.findChild<QWidget *>(
       QStringLiteral("watchlistPosterActionsRow"));
   QWidget *actionColumn =
       h.widget.findChild<QWidget *>(QStringLiteral("watchlistActionColumn"));
-  QVERIFY(panel);
-  QVERIFY(poster);
-  QVERIFY(list);
+  QVERIFY(playlistsButton);
   QVERIFY(posterActionsRow);
   QVERIFY(actionColumn);
-  QTRY_COMPARE(list->count(), 1);
-  QCOMPARE(list->item(0)->text(), QStringLiteral("Reading Club"));
-  QCOMPARE(list->item(0)->checkState(), Qt::Unchecked);
-  QCOMPARE(panel->width(), 180);
-  QCOMPARE(panel->parentWidget(), poster->parentWidget());
-  QVERIFY(actionColumn->geometry().right() < panel->geometry().left());
+  QCOMPARE(h.widget.findChild<QWidget *>(
+               QStringLiteral("watchlistPlaylistsPanel")),
+           nullptr);
+  QCOMPARE(playlistsButton->parentWidget(), actionColumn);
+  QCOMPARE(playlistsButton->text(), QStringLiteral("Playlists"));
   QCOMPARE(posterActionsRow->minimumSizeHint().height(),
            actionColumn->sizeHint().height());
 
   h.clickButton("watchlistCategoryPill2");
   h.selectId(book.id);
-  list->item(0)->setCheckState(Qt::Checked);
+  QTRY_COMPARE(h.client->cachedPlaylists().size(), 1);
+  QVERIFY(playlistsButton->isEnabled());
+  QTest::mouseClick(playlistsButton, Qt::LeftButton);
+  auto *readingClub = details->findChild<QPushButton *>(
+      QStringLiteral("Reading Club"));
+  QVERIFY(readingClub);
+  QTest::mouseClick(readingClub, Qt::LeftButton);
   const MockHttpServer::Request request = waitForRequest(
       daemon, QStringLiteral("/api/playlists/Reading%20Club/items"),
       QStringLiteral("POST"));
@@ -405,9 +406,10 @@ void WatchlistDetailsTest::
   const QJsonArray itemIds = body.value(QStringLiteral("item_ids")).toArray();
   QCOMPARE(itemIds.size(), 1);
   QCOMPARE(itemIds.first().toString(), book.id);
-  QTRY_VERIFY(list->item(0)->checkState() == Qt::Checked);
+  QTRY_COMPARE(playlistsButton->text(), QStringLiteral("Playlists (1)"));
   QTRY_COMPARE(h.client->cachedPlaylists().size(), 1);
   QTRY_VERIFY(h.client->cachedPlaylists().first().contains(book.id));
+  readingClub->window()->close();
 }
 
 void WatchlistDetailsTest::detailsPresenterGuardsMissingClientAndDeletedState() {

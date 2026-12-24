@@ -142,7 +142,7 @@ void WatchlistWidget::setupDetailsPane() {
     splitter->setStretchFactor(1, 0);
   }
   m_masterDetail->enableStatePersistence(QStringLiteral("mymedia"),
-                                         QStringLiteral("watchlist_split"));
+                                         QStringLiteral("watchlist_split_v2"));
 }
 
 void WatchlistWidget::setupLatestWatchedPane(QVBoxLayout *rootLayout) {

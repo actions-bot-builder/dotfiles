@@ -4,74 +4,28 @@
 #include "api/watchlistclient.h"
 
 #include <common-qt/dialog_helpers.h>
+#include <common-qt/tag_popup.h>
 #include <common-qt/ui.h>
 
 #include <common-qt/widgets.h>
 
-#include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMenu>
 #include <QVBoxLayout>
 
 using namespace ItemDetails;
 
-namespace {
-
-/// The playlist a row stands for. The label alone is not an identity: two
-/// names can differ only in case.
-constexpr int kPlaylistNameRole = Qt::UserRole + 1;
-
-} // namespace
-
-void ItemDetailsWidget::setupPlaylistsPanel(QHBoxLayout *posterRow) {
-  m_playlistsPanel = new QWidget(posterRow->parentWidget());
-  m_playlistsPanel->setObjectName(QStringLiteral("watchlistPlaylistsPanel"));
-  m_playlistsPanel->setFixedWidth(kPlaylistsPanelWidth);
-  auto *panelLayout = new QVBoxLayout(m_playlistsPanel);
-  panelLayout->setContentsMargins(0, 0, 0, 0);
-  panelLayout->setSpacing(4);
-
-  m_playlistsLabel = new QLabel(QStringLiteral("Playlists:"), m_playlistsPanel);
-  CommonUi::setStyleVariant(m_playlistsLabel, CommonUi::StyleVariant::Section);
-  panelLayout->addWidget(m_playlistsLabel);
-
-  m_playlistsList = new QListWidget(m_playlistsPanel);
-  m_playlistsList->setObjectName(QStringLiteral("watchlistPlaylists"));
-  // QListWidget's default vertical size hint is much taller than this row's
-  // action column. Let the buttons set the row height and let the list use the
-  // space that height provides.
-  m_playlistsList->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
-  m_playlistsList->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  m_playlistsList->setSelectionMode(QAbstractItemView::NoSelection);
-  m_playlistsList->setContextMenuPolicy(Qt::CustomContextMenu);
-  connect(m_playlistsList, &QListWidget::customContextMenuRequested, this,
+void ItemDetailsWidget::setupPlaylistsPanel(QVBoxLayout *actionColumn) {
+  m_playlistsBtn = new QPushButton(QStringLiteral("Playlists"), actionColumn->parentWidget());
+  m_playlistsBtn->setObjectName(QStringLiteral("watchlistPlaylists"));
+  m_playlistsBtn->setToolTip(
+      QStringLiteral("Assign this title to playlists (right-click to add or delete playlists)"));
+  m_playlistsBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(m_playlistsBtn, &QPushButton::clicked, this, &ItemDetailsWidget::openPlaylistsPopup);
+  connect(m_playlistsBtn, &QPushButton::customContextMenuRequested, this,
           &ItemDetailsWidget::showPlaylistContextMenu);
-  connect(m_playlistsList, &QListWidget::itemChanged, this, [this](QListWidgetItem *item) {
-    if (m_updatingPlaylists || !m_presenter->hasClient() || !item || m_activeImdbId.isEmpty()) {
-      return;
-    }
-    const QString name = item->data(kPlaylistNameRole).toString();
-    if (name.isEmpty()) {
-      return;
-    }
-    const bool present = item->checkState() == Qt::Checked;
-    m_presenter->setPlaylistMembership(
-        name, {m_activeImdbId}, present,
-        [this](bool success, const QString &error) {
-          if (success) {
-            return;
-          }
-          // The tick would otherwise claim an assignment the daemon refused.
-          refreshPlaylistPanel();
-          CommonUi::showWarning(this, QStringLiteral("Playlists"), error);
-        });
-  });
-  panelLayout->addWidget(m_playlistsList, 1);
-
-  // The playlist checklist follows the action column at the far right.
-  posterRow->addWidget(m_playlistsPanel, 0);
+  actionColumn->addWidget(m_playlistsBtn);
 
   if (m_presenter->hasClient()) {
     connect(m_presenter, &ItemDetailsPresenter::playlistsUpdated, this,
@@ -82,43 +36,97 @@ void ItemDetailsWidget::setupPlaylistsPanel(QHBoxLayout *posterRow) {
 }
 
 void ItemDetailsWidget::refreshPlaylistPanel() {
-  if (!m_playlistsList) {
+  if (!m_playlistsBtn) {
     return;
   }
-  const QSignalBlocker blocker(m_playlistsList);
-  m_updatingPlaylists = true;
-  m_playlistsList->clear();
-
   const QString itemId = m_activeImdbId;
-  const QList<PlaylistEntry> playlists = m_presenter->cachedPlaylists();
-  for (const PlaylistEntry &playlist : playlists) {
-    auto *item = new QListWidgetItem(playlist.name, m_playlistsList);
-    item->setData(kPlaylistNameRole, playlist.name);
-    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
-    item->setCheckState(!itemId.isEmpty() && playlist.contains(itemId) ? Qt::Checked
-                                                                     : Qt::Unchecked);
+  int memberCount = 0;
+  if (!itemId.isEmpty()) {
+    for (const PlaylistEntry &playlist : m_presenter->cachedPlaylists()) {
+      if (playlist.contains(itemId)) {
+        ++memberCount;
+      }
+    }
   }
-  // Nothing to assign without a selection; the list stays readable.
-  m_playlistsList->setEnabled(!itemId.isEmpty());
-  m_updatingPlaylists = false;
+  m_playlistsBtn->setText(memberCount > 0 ? QStringLiteral("Playlists (%1)").arg(memberCount)
+                                          : QStringLiteral("Playlists"));
+  m_playlistsBtn->setEnabled(!itemId.isEmpty());
+}
+
+void ItemDetailsWidget::openPlaylistsPopup() {
+  if (!m_playlistsBtn || !m_presenter->hasClient() || m_activeImdbId.isEmpty()) {
+    return;
+  }
+  const QString itemId = m_activeImdbId;
+  QStringList availablePlaylists;
+  QStringList selectedPlaylists;
+  for (const PlaylistEntry &playlist : m_presenter->cachedPlaylists()) {
+    if (playlist.name.trimmed().isEmpty()) {
+      continue;
+    }
+    availablePlaylists.append(playlist.name);
+    if (playlist.contains(itemId)) {
+      selectedPlaylists.append(playlist.name);
+    }
+  }
+  auto *popup = new CommonUi::SelectionPopupBox(
+      availablePlaylists, selectedPlaylists, this, false,
+      QStringLiteral("Playlists"), QStringLiteral("Filter playlists..."));
+  connect(popup, &CommonUi::SelectionPopupBox::selectionChanged, this,
+          [this, itemId](const QStringList &selected) {
+            if (!m_presenter->hasClient() || itemId.isEmpty() || itemId != m_activeImdbId) {
+              return;
+            }
+            for (const PlaylistEntry &playlist : m_presenter->cachedPlaylists()) {
+              const QString name = playlist.name;
+              if (name.trimmed().isEmpty()) {
+                continue;
+              }
+              const bool wasPresent = playlist.contains(itemId);
+              const bool isPresent = selected.contains(name);
+              if (wasPresent == isPresent) {
+                continue;
+              }
+              m_presenter->setPlaylistMembership(
+                  name, {itemId}, isPresent,
+                  [this](bool success, const QString &error) {
+                    if (success) {
+                      return;
+                    }
+                    refreshPlaylistPanel();
+                    CommonUi::showWarning(this, QStringLiteral("Playlists"), error);
+                  });
+            }
+          });
+  const QPoint globalPos =
+      m_playlistsBtn->mapToGlobal(QPoint(0, m_playlistsBtn->height() + 2));
+  popup->move(globalPos);
+  popup->show();
+  popup->focusSearch();
 }
 
 void ItemDetailsWidget::showPlaylistContextMenu(const QPoint &pos) {
-  if (!m_playlistsList || !m_presenter->hasClient()) {
+  if (!m_playlistsBtn || !m_presenter->hasClient()) {
     return;
   }
   QMenu menu(this);
-  QListWidgetItem *hit = m_playlistsList->itemAt(pos);
-  if (hit) {
-    const QString name = hit->data(kPlaylistNameRole).toString();
-    QAction *deleteAction = menu.addAction(QStringLiteral("Delete playlist"));
-    connect(deleteAction, &QAction::triggered, this,
-            [this, name]() { deletePlaylistInteractively(name); });
-  } else {
-    QAction *addAction = menu.addAction(QStringLiteral("Add new playlist"));
-    connect(addAction, &QAction::triggered, this, &ItemDetailsWidget::addPlaylistInteractively);
+  QAction *addAction = menu.addAction(QStringLiteral("Add new playlist"));
+  connect(addAction, &QAction::triggered, this, &ItemDetailsWidget::addPlaylistInteractively);
+
+  const QList<PlaylistEntry> playlists = m_presenter->cachedPlaylists();
+  if (!playlists.isEmpty()) {
+    QMenu *deleteMenu = menu.addMenu(QStringLiteral("Delete playlist"));
+    for (const PlaylistEntry &playlist : playlists) {
+      const QString name = playlist.name;
+      if (name.trimmed().isEmpty()) {
+        continue;
+      }
+      QAction *deleteAction = deleteMenu->addAction(name);
+      connect(deleteAction, &QAction::triggered, this,
+              [this, name]() { deletePlaylistInteractively(name); });
+    }
   }
-  menu.exec(m_playlistsList->viewport()->mapToGlobal(pos));
+  menu.exec(m_playlistsBtn->mapToGlobal(pos));
 }
 
 void ItemDetailsWidget::addPlaylistInteractively() {

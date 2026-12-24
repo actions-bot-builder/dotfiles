@@ -80,10 +80,8 @@ void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
   m_posterLabel->setMargin(CommonUi::scalePx(4));
   m_posterLabel->installEventFilter(this);
 
-  // The poster uses the same portrait shape for every title; the slack moves
-  // to the gap before the frame.
+  // The poster keeps its fixed 2:3 crop; any extra width goes to frame/notes.
   posterActionsRow->addWidget(m_posterLabel, 0);
-  posterActionsRow->addStretch(1);
 
   // All actions live in one fixed-width rightmost column; the frame/notes
   // stack sits between it and the poster.
@@ -94,11 +92,11 @@ void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
   actionColumn->setContentsMargins(0, 0, 0, 0);
   actionColumn->setSpacing(4);
 
-  // The frame fixes this column's width; the notes match it and any frame is
-  // scaled to fit.
+  // Keep the frame/notes column at least kFrameColumnWidth wide and let it
+  // absorb any extra details-pane width instead of leaving a gap.
   auto *frameAndNotesWidget = new QWidget(posterActionsWidget);
   frameAndNotesWidget->setObjectName("watchlistFrameAndNotes");
-  frameAndNotesWidget->setFixedWidth(kFrameColumnWidth);
+  frameAndNotesWidget->setMinimumWidth(kFrameColumnWidth);
   auto *frameAndNotes = new QVBoxLayout(frameAndNotesWidget);
   frameAndNotes->setContentsMargins(0, 0, 0, 0);
   frameAndNotes->setSpacing(6);
@@ -199,10 +197,10 @@ void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
           &ItemDetailsWidget::queueNotesSave);
   frameAndNotes->addWidget(m_notesEdit, 1);
 
-  posterActionsRow->addWidget(frameAndNotesWidget, 0);
+  posterActionsRow->addWidget(frameAndNotesWidget, 1);
   setupActionButtons(actionColumn);
+  setupPlaylistsPanel(actionColumn);
   posterActionsRow->addWidget(actionColumnWidget, 0);
-  setupPlaylistsPanel(posterActionsRow);
   // The button column is the tallest fixed content in the row, so its own
   // height is what the row above the horizontal splitter opens at.
   actionColumnWidget->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
