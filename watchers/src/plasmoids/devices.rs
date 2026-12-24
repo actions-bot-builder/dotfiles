@@ -10,10 +10,8 @@ use std::ffi::{c_void, CString};
 use std::fs::{self, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::OnceLock;
-use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 use zbus::blocking::Connection;
 
 const UPOWER_DEST: &str = "org.freedesktop.UPower";
@@ -24,14 +22,11 @@ const BTRFS_IOCTL_MAGIC: u32 = 0x94;
 const BTRFS_SPACE_INFO_NR: u32 = 20;
 const BTRFS_GET_DEV_STATS_NR: u32 = 52;
 const BTRFS_METADATA_FLAG: u64 = 1 << 1;
-const SOLAAR_REFRESH: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug, Default)]
 pub struct DeviceState {
     cpu_sample: Option<CpuSample>,
     last_mouse_notifications: HashMap<String, Value>,
-    last_solaar_refresh: Option<Instant>,
-    solaar_batteries: Vec<Battery>,
     system_bus: Option<Connection>,
     session_bus: Option<Connection>,
 }
@@ -442,18 +437,8 @@ impl DeviceState {
     }
 
     fn collect_batteries(&mut self, low_threshold: f64) -> Vec<Battery> {
-        let (mut batteries, mouse_in_upower) = self.upower_batteries();
-        if mouse_in_upower {
-            self.solaar_batteries.clear();
-            self.last_solaar_refresh = Some(Instant::now());
-        } else if self
-            .last_solaar_refresh
-            .is_none_or(|last| last.elapsed() >= SOLAAR_REFRESH)
-        {
-            self.solaar_batteries = solaar_batteries();
-            self.last_solaar_refresh = Some(Instant::now());
-        }
-        batteries.extend(self.solaar_batteries.clone());
+        let (mut batteries, _mouse_in_upower) = self.upower_batteries();
+        batteries.extend(logitech_batteries());
         if batteries.is_empty() {
             batteries = sysfs_batteries();
         }
@@ -656,33 +641,16 @@ fn sysfs_batteries() -> Vec<Battery> {
         .collect()
 }
 
-fn solaar_batteries() -> Vec<Battery> {
-    let Some(output) = run_command("solaar", &["show".into()], Duration::from_secs(2)) else {
-        return Vec::new();
-    };
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut model = String::new();
-    let mut batteries = Vec::new();
-    for line in text.lines().map(str::trim) {
-        if let Some((_, codename)) = line.split_once("Codename") {
-            model = codename.trim_start_matches(':').trim().to_string();
-        } else if line.contains("Battery") && line.contains('%') {
-            if let Some(percentage) = line
-                .split_whitespace()
-                .find_map(|part| part.trim_end_matches('%').parse::<u32>().ok())
-            {
-                if !model.is_empty() {
-                    batteries.push(Battery {
-                        model: std::mem::take(&mut model),
-                        percentage,
-                        is_low: false,
-                        battery_type: String::new(),
-                    });
-                }
-            }
-        }
-    }
-    batteries
+fn logitech_batteries() -> Vec<Battery> {
+    crate::logitech::cached_batteries()
+        .into_iter()
+        .map(|battery| Battery {
+            model: battery.model,
+            percentage: battery.percentage,
+            is_low: false,
+            battery_type: String::new(),
+        })
+        .collect()
 }
 
 fn device_type(model: &str) -> &'static str {
@@ -716,27 +684,6 @@ fn device_type(model: &str) -> &'static str {
         "mouse"
     } else {
         "battery"
-    }
-}
-
-fn run_command(program: &str, args: &[String], timeout: Duration) -> Option<std::process::Output> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let start = Instant::now();
-    loop {
-        match child.try_wait().ok()? {
-            Some(_) => return child.wait_with_output().ok(),
-            None if start.elapsed() < timeout => thread::sleep(Duration::from_millis(25)),
-            None => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
     }
 }
 
@@ -900,7 +847,7 @@ fn iso_timestamp(seconds: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{memory_usage, parse_cpu_sample, percent};
+    use super::{memory_usage, normalize_batteries, parse_cpu_sample, percent, Battery};
     use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -932,5 +879,24 @@ mod tests {
         assert_eq!(usage.mem_total - usage.mem_available, 900);
         assert_eq!(usage.swap_total - usage.swap_free, 300);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn normalizes_logitech_battery_as_mouse_and_marks_low_battery() {
+        let battery = |percentage| Battery {
+            model: "G502 X PLUS".to_string(),
+            percentage,
+            is_low: false,
+            battery_type: String::new(),
+        };
+        let ok = normalize_batteries(vec![battery(58)], 20.0);
+        assert_eq!(ok.len(), 1);
+        assert_eq!(ok[0].model, "G502 X PLUS");
+        assert_eq!(ok[0].percentage, 58);
+        assert_eq!(ok[0].battery_type, "mouse");
+        assert!(!ok[0].is_low);
+
+        let low = normalize_batteries(vec![battery(15)], 20.0);
+        assert!(low[0].is_low);
     }
 }

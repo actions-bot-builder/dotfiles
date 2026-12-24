@@ -33,6 +33,7 @@ pub fn run_all() -> ! {
         spawn("media", || crate::media::run_daemon()),
         spawn("chrome-cache", || crate::chrome_cache::run_daemon()),
         spawn("openlinkhub", || crate::openlinkhub::run_daemon()),
+        spawn("logitech", || crate::logitech::run_daemon()),
         spawn("plasmoids", || crate::plasmoids::run_daemon()),
         spawn("userscripts", || {
             crate::userscripts::run();
