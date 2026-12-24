@@ -64,7 +64,8 @@ symlinked `.env` is ignored.
 
 ## Diagnostics
 
-The **Logs** button shows the complete installer log, including captured
+The **Logs** button defaults to showing the last 12 hours of installer logs
+(adjustable with the **Show last** hours filter), including captured
 stdout and stderr from app installs and installer self-updates. The same lines
 are written to stdout when the installer is launched from a terminal. The
 persistent log is `${XDG_DATA_HOME:-~/.local/share}/commonui-apps-launcher/installer.log`

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 from unittest.mock import patch
@@ -19,9 +20,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QProcess, QUrl, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtNetwork import QNetworkReply
-from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPlainTextEdit, QPushButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+)
 
-from commonui_installer.installer_logging import InstallerLog
+from commonui_installer.installer_logging import DEFAULT_LOG_HOURS, InstallerLog
 from commonui_installer import model, self_update
 from commonui_installer.main import (
     InstallerSingleInstance,
@@ -132,6 +140,108 @@ class InstallerWindowStatusTests(unittest.TestCase):
 
                 window._log("PROCESS", "musicplayer install stderr: later output")
                 self.assertIn("later output", viewer.toPlainText())
+            finally:
+                window.close()
+
+    def test_installer_log_read_recent_filters_by_hours_and_keeps_continuations(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "installer.log"
+            now = datetime(2026, 12, 24, 16, 0, 0, tzinfo=timezone(timedelta(hours=1)))
+            ts_30h = (now - timedelta(hours=30)).isoformat(timespec="seconds")
+            ts_13h_utc = (
+                (now - timedelta(hours=13))
+                .astimezone(timezone.utc)
+                .isoformat(timespec="seconds")
+                .replace("+00:00", "Z")
+            )
+            ts_6h = (now - timedelta(hours=6)).isoformat(timespec="seconds")
+            ts_2h_naive = (now - timedelta(hours=2)).replace(tzinfo=None).isoformat(timespec="seconds")
+            path.write_text(
+                f"{ts_30h} INFO    old entry\n"
+                "old continuation\n"
+                f"{ts_13h_utc} WARNING thirteen hours old\n"
+                f"{ts_6h} ERROR   recent entry\n"
+                "recent continuation\n"
+                f"{ts_2h_naive} INFO    naive recent entry\n",
+                encoding="utf-8",
+            )
+            log = InstallerLog(path)
+
+            recent_12 = log.read_recent(12, now=now)
+            self.assertNotIn("old entry", recent_12)
+            self.assertNotIn("old continuation", recent_12)
+            self.assertNotIn("thirteen hours old", recent_12)
+            self.assertIn("recent entry", recent_12)
+            self.assertIn("recent continuation", recent_12)
+            self.assertIn("naive recent entry", recent_12)
+
+            recent_24 = log.read_recent(24, now=now)
+            self.assertNotIn("old entry", recent_24)
+            self.assertIn("thirteen hours old", recent_24)
+            self.assertIn("recent entry", recent_24)
+
+            full = log.read_all()
+            self.assertIn("old entry", full)
+            self.assertIn("old continuation", full)
+
+            with self.assertRaises(ValueError):
+                log.read_recent(-1)
+
+    def test_logs_dialog_defaults_to_12h_filter_and_reloads_on_spinbox_and_refresh(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=root / "data",
+                install_dir=root / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                now = datetime.now().astimezone()
+                old_ts = (now - timedelta(hours=20)).isoformat(timespec="seconds")
+                recent_ts = (now - timedelta(hours=2)).isoformat(timespec="seconds")
+                window.log.path.parent.mkdir(parents=True, exist_ok=True)
+                window.log.path.write_text(
+                    f"{old_ts} INFO    older than default\n"
+                    f"{recent_ts} INFO    within default\n",
+                    encoding="utf-8",
+                )
+                with patch("commonui_installer.main.QDialog.exec", return_value=0):
+                    window.show_logs()
+
+                hours_spin = window.findChild(QSpinBox, "installerLogsHoursSpin")
+                viewer = window.findChild(QPlainTextEdit, "installerLogsText")
+                self.assertIsNotNone(hours_spin)
+                self.assertIsNotNone(viewer)
+                self.assertEqual(hours_spin.value(), DEFAULT_LOG_HOURS)
+                self.assertEqual(DEFAULT_LOG_HOURS, 12)
+                self.assertNotIn("older than default", viewer.toPlainText())
+                self.assertIn("within default", viewer.toPlainText())
+
+                hours_spin.setValue(24)
+                self.assertIn("older than default", viewer.toPlainText())
+                self.assertIn("within default", viewer.toPlainText())
+
+                hours_spin.setValue(1)
+                self.assertEqual(viewer.toPlainText(), "")
+
+                fresh_ts = now.isoformat(timespec="seconds")
+                with window.log.path.open("a", encoding="utf-8") as stream:
+                    stream.write(f"{fresh_ts} INFO    refreshed entry\n")
+                refresh_button = next(
+                    button
+                    for button in window._logs_dialog.findChildren(QPushButton)
+                    if button.text() == "Refresh"
+                )
+                refresh_button.click()
+                self.assertIn("refreshed entry", viewer.toPlainText())
+                self.assertNotIn("within default", viewer.toPlainText())
+                self.assertNotIn("older than default", viewer.toPlainText())
             finally:
                 window.close()
 
