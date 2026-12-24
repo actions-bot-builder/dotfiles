@@ -1,4 +1,4 @@
-#include "media/foldermanager.h"
+#include "media/playback/foldermanager.h"
 #include "support/contract_fixtures.h"
 
 #include <common-qt/prelude.h>

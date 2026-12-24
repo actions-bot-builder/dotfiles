@@ -1,6 +1,6 @@
 #include "catalogue/relatedtitlesdialog.h"
 
-#include "core/styles.h"
+#include "app/styles.h"
 #include "catalogue/cataloguecontroller.h"
 
 #include <common-qt/core.h>

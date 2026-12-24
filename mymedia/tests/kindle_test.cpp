@@ -1,6 +1,6 @@
-#include "library/kindlecontroller.h"
-#include "library/kindleimportdialog.h"
-#include "library/kindlelibrary.h"
+#include "kindle/kindlecontroller.h"
+#include "kindle/kindleimportdialog.h"
+#include "kindle/kindlelibrary.h"
 
 #include <common-qt/widgets.h>
 #include <QSignalSpy>

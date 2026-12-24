@@ -1,7 +1,7 @@
 #include "catalogue/recommendationsdialog.h"
 #include <common-qt/core.h>
 #include <common-qt/ui.h>
-#include "core/styles.h"
+#include "app/styles.h"
 #include "catalogue/cataloguecontroller.h"
 #include <common-qt/media_header_panel.h>
 #include <common-qt/color_utils.h>

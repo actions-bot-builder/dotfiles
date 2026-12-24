@@ -1,10 +1,10 @@
 // Fuzzes JSON parsing and model round trips used by MyMedia's API contracts.
 
 #include "core/models.h"
-#include "media/playbackresolver.h"
-#include "watchlist/seriesgraphdialog.h"
-#include "watchlist/watchordermodels.h"
-#include "watchlist/watchlistrule.h"
+#include "media/playback/playbackresolver.h"
+#include "seriesgraph/seriesgraphdialog.h"
+#include "watchorder/watchordermodels.h"
+#include "rules/watchlistrule.h"
 
 #include "fuzz_sandbox.h"
 

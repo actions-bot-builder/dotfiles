@@ -3,8 +3,8 @@
 #include "support/test_support.h"
 #include "support/widget_harness.h"
 #include "core/config.h"
-#include "watchlist/watchlistclient.h"
-#include "watchlist/watchlistmodel.h"
+#include "api/watchlistclient.h"
+#include "watchlist/model/watchlistmodel.h"
 
 #include <common-qt/prelude.h>
 #include <QSignalSpy>

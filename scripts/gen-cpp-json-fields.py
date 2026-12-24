@@ -75,7 +75,7 @@ MODELS: tuple[Model, ...] = (
 HEADER_INCLUDES: tuple[str, ...] = (
     "core/anilistmodels.h",
     "core/models.h",
-    "watchlist/seriesgraphmodel.h",
+    "seriesgraph/seriesgraphmodel.h",
 )
 
 

@@ -1,11 +1,11 @@
 #pragma once
 
 #include "core/config.h"
-#include "core/imdbapi.h"
-#include "watchlist/watchlistclient.h"
-#include "watchlist/watchlistmodel.h"
-#include "watchlist/watchlistservices.h"
-#include "watchlist/watchlistwidget.h"
+#include "catalogue/imdbapi.h"
+#include "api/watchlistclient.h"
+#include "watchlist/model/watchlistmodel.h"
+#include "watchlist/controller/watchlistservices.h"
+#include "watchlist/view/watchlistwidget.h"
 #include "support/test_support.h"
 
 #include <QTemporaryDir>

@@ -1,7 +1,7 @@
-#include "watchlist/watchlistclient.h"
+#include "api/watchlistclient.h"
 #include "catalogue/cataloguecontroller.h"
 
-#include "core/imdbapi.h"
+#include "catalogue/imdbapi.h"
 
 #include <common-qt/json_store.h>
 

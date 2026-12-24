@@ -1,6 +1,6 @@
 #include "catalogue/addshowdialog.h"
 #include <common-qt/ui.h>
-#include "core/styles.h"
+#include "app/styles.h"
 #include "catalogue/cataloguecontroller.h"
 
 #include <common-qt/preview_dialog.h>

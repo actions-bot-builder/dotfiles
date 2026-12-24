@@ -14,7 +14,7 @@ dotfiles_load_app_sources(mymedia MYMEDIA)
 
 # --- Shared watchlist data contract ------------------------------------------
 # Bakes the digest of openapi.yaml + contracts/ into the binary for
-# src/core/contractgate.cpp. The configure dependencies force a re-configure on
+# src/app/contractgate.cpp. The configure dependencies force a re-configure on
 # a contract edit, so the stamp cannot go stale.
 set(MYMEDIA_WATCHLIST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../watchlistd")
 set(MYMEDIA_CONTRACT_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/contract-revision.sh")
@@ -72,7 +72,7 @@ set(MYMEDIA_CONTRACT_DEFINITIONS
 if(MYMEDIA_CONTRACT_LOCAL_CHANGES)
     list(APPEND MYMEDIA_CONTRACT_DEFINITIONS MYMEDIA_CONTRACT_LOCAL_CHANGES=1)
 endif()
-set_source_files_properties(src/core/contractgate.cpp PROPERTIES
+set_source_files_properties(src/app/contractgate.cpp PROPERTIES
     COMPILE_DEFINITIONS "${MYMEDIA_CONTRACT_DEFINITIONS}")
 target_link_libraries(mymedia-core PUBLIC
     Qt6::Core

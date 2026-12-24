@@ -1,11 +1,11 @@
-#include "watchlist/mediaissuesdialog.h"
+#include "watchlist/view/mediaissuesdialog.h"
 #include "core/models.h"
 #include "support/test_support.h"
 #include "support/widget_harness.h"
-#include "watchlist/watchlistdaemonstatus.h"
-#include "watchlist/watchlistpoller.h"
-#include "watchlist/watchlistwidget.h"
-#include "watchlist/watchlistclient.h"
+#include "watchlist/controller/watchlistdaemonstatus.h"
+#include "api/watchlistpoller.h"
+#include "watchlist/view/watchlistwidget.h"
+#include "api/watchlistclient.h"
 
 #include <QLabel>
 #include <QPushButton>

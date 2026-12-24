@@ -1,7 +1,7 @@
 #include "support/widget_harness.h"
 
-#include "media/foldermanager.h"
-#include "watchlist/itemdetailswidget.h"
+#include "media/playback/foldermanager.h"
+#include "watchlist/view/itemdetailswidget.h"
 #include "support/test_support.h"
 
 #include <QListView>

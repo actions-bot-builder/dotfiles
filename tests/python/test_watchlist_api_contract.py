@@ -14,7 +14,7 @@ GENERATED_OUTPUTS = (
     APP_ROOT / "userscripts/libs/watchlist-api.js",
     APP_ROOT / "userscripts/libs/api-client.js",
 )
-CLIENT_DIR = APP_ROOT / "mymedia/src/watchlist"
+CLIENT_DIR = APP_ROOT / "mymedia/src/api"
 SOURCE_DIR = APP_ROOT / "mymedia/src"
 
 # Server-sent events use WatchlistRevisionStream rather than the JSON request
@@ -124,7 +124,7 @@ def test_both_readers_point_at_the_published_revision():
     published = "watchlistd/contract.revision"
     assert (APP_ROOT / published).is_file()
     sources = {
-        "mymedia": (APP_ROOT / "mymedia/src/core/contractgate.h").read_text(
+        "mymedia": (APP_ROOT / "mymedia/src/app/contractgate.h").read_text(
             encoding="utf-8"
         ),
         "watchlistd": (
@@ -145,7 +145,7 @@ def test_the_daemon_gates_startup_on_the_contract_revision():
 
 
 def test_mymedia_checks_the_contract_before_shared_state():
-    main = (APP_ROOT / "mymedia/src/core/main.cpp").read_text(encoding="utf-8")
+    main = (APP_ROOT / "mymedia/src/app/main.cpp").read_text(encoding="utf-8")
     assert "ContractGate::checkStartup" not in main, (
         "mymedia must not block startup on the remote GitHub contract check"
     )
@@ -158,7 +158,7 @@ def test_mymedia_checks_the_contract_before_shared_state():
 
 
 def test_mymedia_starts_the_remote_contract_check_after_the_window_exists():
-    main = (APP_ROOT / "mymedia/src/core/main.cpp").read_text(encoding="utf-8")
+    main = (APP_ROOT / "mymedia/src/app/main.cpp").read_text(encoding="utf-8")
     window_factory_start = main.index("options.makeWindow")
     window_factory_end = main.index("return CommonUi::runSingleInstanceApp")
     factory = main[window_factory_start:window_factory_end]
@@ -170,7 +170,7 @@ def test_mymedia_starts_the_remote_contract_check_after_the_window_exists():
 
 
 def test_mymedia_defers_writes_until_the_remote_contract_check_settles():
-    window = (APP_ROOT / "mymedia/src/core/mainwindow.cpp").read_text(encoding="utf-8")
+    window = (APP_ROOT / "mymedia/src/app/mainwindow.cpp").read_text(encoding="utf-8")
     start = window.index("void MainWindow::startRemoteContractCheck")
     end = window.index("void MainWindow::shutdown", start)
     check = window[start:end]

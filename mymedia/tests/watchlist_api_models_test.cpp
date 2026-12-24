@@ -3,8 +3,8 @@
 #include "mock_http_server.h"
 #include "support/test_support.h"
 #include "test_environment.h"
-#include "watchlist/watchlistmodels.h"
-#include "watchlist/watchlistpoller.h"
+#include "api/watchlistmodels.h"
+#include "api/watchlistpoller.h"
 
 
 #include <QtTest>

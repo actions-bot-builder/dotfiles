@@ -2,7 +2,7 @@
 
 #include "core/anilistmodels.h"
 #include "core/models.h"
-#include "core/openlibraryclient.h"
+#include "catalogue/openlibraryclient.h"
 #include <common-qt/tab_widget.h>
 
 #include <QCheckBox>

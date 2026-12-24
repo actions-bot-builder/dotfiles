@@ -1,7 +1,7 @@
-#include "media/foldermanager.h"
-#include "media/historyloader.h"
+#include "media/playback/foldermanager.h"
+#include "media/history/historyloader.h"
 #include "core/models.h"
-#include "media/playbackresolver.h"
+#include "media/playback/playbackresolver.h"
 
 #include <common-qt/prelude.h>
 #include <QTextStream>

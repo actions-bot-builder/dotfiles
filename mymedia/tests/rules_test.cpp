@@ -1,9 +1,9 @@
 #include "core/models.h"
-#include "watchlist/rulebuilderwidget.h"
+#include "rules/rulebuilderwidget.h"
 #include "support/test_support.h"
-#include "watchlist/watchlistmodel.h"
-#include "watchlist/watchlistrule.h"
-#include "watchlist/watchlistwording.h"
+#include "watchlist/model/watchlistmodel.h"
+#include "rules/watchlistrule.h"
+#include "rules/watchlistwording.h"
 
 #include <common-qt/combo_box_delegate.h>
 #include <common-qt/json_store.h>
