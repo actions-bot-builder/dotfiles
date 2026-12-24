@@ -516,7 +516,8 @@ void ItemDetailsWidget::updateDetails() {
   const QPair<int, int> watchedEpisode = torrentPlayback
                                              ? qMakePair(torrentEpisode.season, torrentEpisode.episode)
                                              : seasonEpisodeNumbersFromPath(recordedHistoryPath);
-  m_seriesGraphPanel->setWatchedEpisode(watchedEpisode.first, watchedEpisode.second);
+  m_seriesGraphPanel->setWatchedEpisode(watchedEpisode.first, watchedEpisode.second,
+                                        m_currentEpisodeFinished);
   const QString historyEpisodeCode = watchedEpisode.first > 0 && watchedEpisode.second > 0
                                          ? QStringLiteral("S%1E%2")
                                                .arg(watchedEpisode.first, 2, 10, QLatin1Char('0'))

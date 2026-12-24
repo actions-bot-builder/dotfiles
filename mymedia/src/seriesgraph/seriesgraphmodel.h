@@ -78,7 +78,8 @@ QList<SeriesGraphSeason> seriesGraphMergeUpcomingEpisodes(
 void populateSeriesGraphHeatmap(CommonUi::HeatmapGridWidget *grid,
                  const QList<SeriesGraphSeason> &seasons, quint32 startSeason,
                  int watchedSeason = 0, int watchedEpisode = 0,
-                 quint32 watchedSeasons = 0);
+                 quint32 watchedSeasons = 0,
+                 bool watchedEpisodeFinished = false);
 std::optional<SeriesGraphEpisode> seriesGraphEpisodeAt(
   const QList<SeriesGraphSeason> &seasons, quint32 startSeason, int episodeRow,
   int seasonColumn);

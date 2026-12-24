@@ -108,6 +108,35 @@ void ItemDetailsWidget::resolveHistoryPath(const QString &recordedPath, const QS
         if (cancelled->load()) {
           return resolution;
         }
+        if (resolution.hasHistoryFile && !cancelled->load()) {
+          const QString probeTarget =
+              resolution.streamUrl.isEmpty() ? resolution.historyPath : resolution.streamUrl;
+          PlaybackPosition position;
+          if (jobInput.positionSeconds.has_value()) {
+            position.timeSeconds = *jobInput.positionSeconds;
+            position.found = true;
+          } else if (resolution.streamUrl.isEmpty()) {
+            position = PlaybackResolver::latestPositionForPath(
+                PlaybackResolver::defaultHistoryLogPath(), resolution.historyPath);
+          }
+          if (position.found && position.timeSeconds > 0.0 && !cancelled->load()) {
+            const ProbedMedia probed = PlaybackResolver::probeMedia(probeTarget);
+            if (probed.durationSeconds > 0.0) {
+              position.lengthSeconds = probed.durationSeconds;
+            } else if (resolution.streamUrl.isEmpty() &&
+                       jobInput.positionSeconds.has_value() &&
+                       position.lengthSeconds <= 0.0) {
+              position.lengthSeconds = PlaybackResolver::latestPositionForPath(
+                  PlaybackResolver::defaultHistoryLogPath(), resolution.historyPath)
+                  .lengthSeconds;
+            }
+            resolution.currentEpisodeFinished =
+                PlaybackResolver::isEpisodeFinished(position, probed.chapters);
+          }
+        }
+        if (cancelled->load()) {
+          return resolution;
+        }
         if (resolution.streamUrl.isEmpty() && QDir::isAbsolutePath(resolution.historyPath)) {
           const SeasonEpisodeNumber current =
               PlaybackResolver::seasonEpisodeFromPath(resolution.historyPath);
@@ -150,6 +179,7 @@ void ItemDetailsWidget::resetFramePreview() {
   m_historyRevealTarget.clear();
   m_framePlayable = false;
   m_frameIsTorrent = false;
+  m_currentEpisodeFinished = false;
   setNextEpisodePath(QString());
   updateFramePreview(QString(), false, std::nullopt);
 }
@@ -183,6 +213,7 @@ void ItemDetailsWidget::showTorrentFramePreview(const QString &torrentFileName,
   m_framePlayable = true;
   hideFramePathPopover();
   m_frameIsTorrent = true;
+  m_currentEpisodeFinished = false;
   setNextEpisodePath(QString());
   m_frameLoader->cancel();
   m_framePath.clear();
@@ -206,9 +237,17 @@ void ItemDetailsWidget::applyHistoryResolution(const HistoryResolution &resoluti
   }
   m_historyPath = resolution.historyPath;
   m_historyRevealTarget = resolution.revealTarget;
+  m_currentEpisodeFinished = resolution.currentEpisodeFinished;
   setNextEpisodePath(resolution.nextEpisodePath);
   updateFramePreview(resolution.historyPath, resolution.hasHistoryFile,
                      resolution.positionSeconds, resolution.streamUrl);
+  if (m_seriesGraphPanel && !m_frameIsTorrent) {
+    const QPair<int, int> watchedEpisode = seasonEpisodeNumbersFromPath(resolution.historyPath);
+    if (watchedEpisode.first > 0 && watchedEpisode.second > 0) {
+      m_seriesGraphPanel->setWatchedEpisode(watchedEpisode.first, watchedEpisode.second,
+                                            m_currentEpisodeFinished);
+    }
+  }
 }
 
 void ItemDetailsWidget::updateFramePreview(const QString &historyPath, bool playable,

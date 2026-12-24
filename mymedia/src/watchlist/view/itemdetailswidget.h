@@ -73,6 +73,8 @@ struct HistoryResolution {
   /// The sibling episode a local history file advances to, when both the
   /// current and next names carry a valid season/episode.
   QString nextEpisodePath;
+  /// True only when chapter/EOF analysis verified the recorded episode finished.
+  bool currentEpisodeFinished = false;
 };
 
 class ItemDetailsWidget : public QWidget {
@@ -296,6 +298,7 @@ private:
   std::unique_ptr<HistoryQueue> m_historyQueue;
   bool m_framePlayable = false;
   bool m_frameIsTorrent = false;
+  bool m_currentEpisodeFinished = false;
   /// The recorded path unless a LAN peer serves the title.
   QString m_frameInput;
   QString m_remoteItemId;

@@ -364,13 +364,18 @@ QString PlaybackResolver::relocateRecordedPath(const QString &recordedPath,
   return {};
 }
 
+bool PlaybackResolver::isEpisodeFinished(const PlaybackPosition &position,
+                                         const QList<MediaChapter> &chapters) {
+  return position.found &&
+         (isInsideCreditsChapter(chapters, position.timeSeconds) ||
+          isInsideShortFinalChapter(chapters, position.timeSeconds) ||
+          isNearEndOfFile(position));
+}
+
 QString PlaybackResolver::choosePlayTarget(const QString &currentPath,
                                            const PlaybackPosition &position,
                                            const QList<MediaChapter> &chapters) {
-  const bool finished = isInsideCreditsChapter(chapters, position.timeSeconds) ||
-                        isInsideShortFinalChapter(chapters, position.timeSeconds) ||
-                        isNearEndOfFile(position);
-  if (!position.found || !finished) {
+  if (!isEpisodeFinished(position, chapters)) {
     return currentPath;
   }
   const QString next = findNextEpisodeFile(currentPath, seasonEpisodeFromPath(currentPath));

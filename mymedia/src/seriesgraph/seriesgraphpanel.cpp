@@ -118,12 +118,13 @@ void SeriesGraphPanel::setController(WatchlistClient *controller) {
   }
 }
 
-void SeriesGraphPanel::setWatchedEpisode(int seasonNumber, int episodeNumber) {
+void SeriesGraphPanel::setWatchedEpisode(int seasonNumber, int episodeNumber, bool finished) {
   m_watchedSeason = seasonNumber;
   m_watchedEpisode = episodeNumber;
+  m_watchedEpisodeFinished = finished;
   if (!m_seasons.isEmpty()) {
     populateSeriesGraphHeatmap(m_graphView, m_seasons, 1, seasonNumber, episodeNumber,
-                               m_watchedSeasons);
+                               m_watchedSeasons, finished);
   }
 }
 
@@ -135,7 +136,8 @@ void SeriesGraphPanel::setShow(const MediaItem *show) {
       m_watchedSeasons = watchedSeasons;
       if (!m_seasons.isEmpty()) {
         populateSeriesGraphHeatmap(m_graphView, m_seasons, 1, m_watchedSeason,
-                                   m_watchedEpisode, m_watchedSeasons);
+                                   m_watchedEpisode, m_watchedSeasons,
+                                   m_watchedEpisodeFinished);
       }
     }
     return;
@@ -147,6 +149,7 @@ void SeriesGraphPanel::setShow(const MediaItem *show) {
   m_seasons.clear();
   m_watchedSeason = 0;
   m_watchedEpisode = 0;
+  m_watchedEpisodeFinished = false;
   m_resolvedShow = {};
   m_airing = {};
   m_loader->setAnimeContext(QString());
@@ -237,7 +240,7 @@ void SeriesGraphPanel::reload() {
   m_resolvedShow = {};
   m_airing = {};
   populateSeriesGraphHeatmap(m_graphView, {}, 1, m_watchedSeason, m_watchedEpisode,
-                             m_watchedSeasons);
+                             m_watchedSeasons, m_watchedEpisodeFinished);
   m_graphView->hide();
   m_scrollArea->hide();
   m_showLabel->clear();
@@ -318,7 +321,7 @@ void SeriesGraphPanel::onSeasonsReady(const QList<SeriesGraphSeason> &seasons,
                                      quint32) {
   m_seasons = seasons;
   populateSeriesGraphHeatmap(m_graphView, seasons, 1, m_watchedSeason, m_watchedEpisode,
-                             m_watchedSeasons);
+                             m_watchedSeasons, m_watchedEpisodeFinished);
   m_graphView->show();
   m_scrollArea->show();
   m_statusLabel->clear();
