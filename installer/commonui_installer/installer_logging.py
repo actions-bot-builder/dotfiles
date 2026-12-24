@@ -4,14 +4,32 @@ from __future__ import annotations
 
 import errno
 import os
+import re
 import stat
 import sys
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import TextIO
 
 MAX_LOG_BYTES = 5 * 1024 * 1024
+DEFAULT_LOG_HOURS = 12
+_TIMESTAMP_PREFIX_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)(?:\s|$)"
+)
+
+
+def _parse_log_timestamp(line: str, fallback_tz: tzinfo | None) -> datetime | None:
+    match = _TIMESTAMP_PREFIX_RE.match(line)
+    if match is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(match.group(1))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None and fallback_tz is not None:
+        parsed = parsed.replace(tzinfo=fallback_tz)
+    return parsed
 
 
 class InstallerLog:
@@ -79,6 +97,18 @@ class InstallerLog:
             raise
 
     def read_all(self) -> str:
+        return self._read_filtered(max_age_hours=None, now=None)
+
+    def read_recent(
+        self, max_age_hours: int, *, now: datetime | None = None
+    ) -> str:
+        if max_age_hours < 0:
+            raise ValueError("max_age_hours must be non-negative")
+        return self._read_filtered(max_age_hours=max_age_hours, now=now)
+
+    def _read_filtered(
+        self, *, max_age_hours: int | None, now: datetime | None
+    ) -> str:
         try:
             descriptor = os.open(
                 self.path,
@@ -91,7 +121,23 @@ class InstallerLog:
                     return f"Refusing to read non-regular installer log: {self.path}\n"
                 with os.fdopen(descriptor, "r", encoding="utf-8", errors="replace") as stream:
                     descriptor = -1
-                    return stream.read()
+                    if max_age_hours is None:
+                        return stream.read()
+                    reference = (
+                        datetime.now().astimezone()
+                        if now is None
+                        else (now.astimezone() if now.tzinfo is None else now)
+                    )
+                    cutoff = reference - timedelta(hours=max_age_hours)
+                    kept: list[str] = []
+                    keep_continuation = False
+                    for line in stream:
+                        timestamp = _parse_log_timestamp(line, reference.tzinfo)
+                        if timestamp is not None:
+                            keep_continuation = timestamp >= cutoff
+                        if keep_continuation:
+                            kept.append(line)
+                    return "".join(kept)
             finally:
                 if descriptor >= 0:
                     os.close(descriptor)

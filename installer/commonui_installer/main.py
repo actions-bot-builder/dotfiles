@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QStyle,
     QTableWidget,
     QTableWidgetItem,
@@ -1040,20 +1041,39 @@ class InstallerWindow(QMainWindow):
         dialog.setWindowTitle("CommonUI Installer Logs")
         dialog.resize(1000, 650)
         layout = QVBoxLayout(dialog)
+        header = QHBoxLayout()
         path_label = QLabel(f"Log file: {self.log.path}")
         path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(path_label)
+        header.addWidget(path_label, 1)
+
+        header.addWidget(QLabel("Show last:", dialog))
+        hours_spin = QSpinBox(dialog)
+        hours_spin.setObjectName("installerLogsHoursSpin")
+        hours_spin.setRange(1, 24 * 365)
+        hours_spin.setValue(installer_logging.DEFAULT_LOG_HOURS)
+        hours_spin.setSuffix(" h")
+        hours_spin.setToolTip(
+            "Filter out log entries older than this many hours."
+        )
+        header.addWidget(hours_spin)
+        layout.addLayout(header)
 
         viewer = QPlainTextEdit(dialog)
         viewer.setObjectName("installerLogsText")
         viewer.setReadOnly(True)
-        viewer.setPlainText(self.log.read_all())
-        viewer.moveCursor(QTextCursor.MoveOperation.End)
+        viewer.setPlaceholderText("No log entries within the selected time range.")
+
+        def reload_logs() -> None:
+            viewer.setPlainText(self.log.read_recent(hours_spin.value()))
+            viewer.moveCursor(QTextCursor.MoveOperation.End)
+
+        reload_logs()
+        hours_spin.valueChanged.connect(lambda _value: reload_logs())
         layout.addWidget(viewer, 1)
 
         actions = QHBoxLayout()
         refresh_button = QPushButton("Refresh", dialog)
-        refresh_button.clicked.connect(lambda: viewer.setPlainText(self.log.read_all()))
+        refresh_button.clicked.connect(reload_logs)
         copy_button = QPushButton("Copy all", dialog)
         copy_button.clicked.connect(
             lambda: QApplication.clipboard().setText(viewer.toPlainText())
