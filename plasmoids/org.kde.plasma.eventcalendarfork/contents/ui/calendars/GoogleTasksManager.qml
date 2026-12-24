@@ -1,5 +1,8 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import org.kde.kirigami as Kirigami
 
 import "../ErrorType.js" as ErrorType
 import "../Shared.js" as Shared
@@ -258,7 +261,7 @@ CalendarManager {
 				if (typeof b.position !== 'undefined') {
 					return -1
 				} else {
-					0
+					return 0
 				}
 			}
 		})

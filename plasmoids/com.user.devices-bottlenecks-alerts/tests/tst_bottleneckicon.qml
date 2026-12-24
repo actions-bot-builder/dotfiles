@@ -23,4 +23,5 @@ TestCase {
         verify(icon)
         tryCompare(icon, "status", Image.Ready, 3000)
     }
+
 }

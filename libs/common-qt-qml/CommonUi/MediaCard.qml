@@ -46,7 +46,7 @@ Item {
         anchors.leftMargin: Theme.space8
         anchors.rightMargin: Theme.space8
         anchors.topMargin: Theme.space8
-        anchors.bottomMargin: Theme.space10
+        anchors.bottomMargin: Tokens.space10
         spacing: Theme.space8
 
         Item {

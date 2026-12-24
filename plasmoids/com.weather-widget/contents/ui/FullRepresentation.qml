@@ -14,11 +14,11 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
  */
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import org.kde.plasma.components 3.0 as PlasmaComponents
-import org.kde.plasma.core as PlasmaCore
-import org.kde.kirigami as Kirigami
-import org.kde.plasma.plasma5support as Plasma5Support
 import QtQuick.Layouts
 import CommonUi 1.0 as UI
 
@@ -35,12 +35,13 @@ UI.Panel {
     property string fullRepresentationAlias: main.fullRepresentationAlias
 
     // Configured sizes are the natural size, not a hard size: a desktop
-    // containment can give the widget more room and the meteogram then fills it.
+    // containment can give the widget more or less room and the meteogram then
+    // fills it, so keep the minimum open instead of locking it to the config.
     implicitWidth: main.widgetWidth + UI.Theme.padding * 2
     implicitHeight: main.widgetHeight + headingHeight + footerHeight + 56 + UI.Theme.padding * 2
 
-    Layout.minimumWidth: implicitWidth
-    Layout.minimumHeight: implicitHeight
+    Layout.minimumWidth: 0
+    Layout.minimumHeight: 0
 
     Item {
         id: contentFrame

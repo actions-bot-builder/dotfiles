@@ -24,6 +24,7 @@
 #include <QCheckBox>
 #include <QMenu>
 #include <QItemSelectionModel>
+#include <QPersistentModelIndex>
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
@@ -287,13 +288,79 @@ void AllRepositoriesView::setupUi(const QString &initialPattern) {
   CommonUi::setStyleVariant(m_statusLabel, CommonUi::StyleVariant::Muted);
   layout->addWidget(m_statusLabel);
 
+  // Let the view finish applying the click's own selection first, then replace
+  // a selected repository/section header with its descendant file rows. Both
+  // signals matter: a mouse click emits currentChanged and selectionChanged,
+  // while QAbstractItemView::setCurrentIndex emits only selectionChanged.
+  const auto scheduleHeaderDescendants = [this](const QModelIndex &index) {
+    const auto kind =
+        m_model ? m_model->kindAt(index) : AggregateGitModel::ItemKind::Empty;
+    if (kind != AggregateGitModel::ItemKind::Repository &&
+        kind != AggregateGitModel::ItemKind::Section) {
+      return;
+    }
+    const QPersistentModelIndex persistent(index);
+    const QString identity = index.data(AggregateGitModel::IdentityRole).toString();
+    QTimer::singleShot(0, this, [this, persistent, identity]() {
+      if (!m_treeView || !m_model) {
+        return;
+      }
+      const QModelIndex current = m_treeView->currentIndex();
+      const auto currentKind = m_model->kindAt(current);
+      if (currentKind != AggregateGitModel::ItemKind::Repository &&
+          currentKind != AggregateGitModel::ItemKind::Section) {
+        return;
+      }
+      // A status refresh may reset the model before this runs, invalidating the
+      // persistent index; match the row identity so the header selection still
+      // expands to the rebuilt descendant rows.
+      const bool sameRow =
+          (persistent.isValid() && current == QModelIndex(persistent)) ||
+          (!identity.isEmpty() &&
+           current.data(AggregateGitModel::IdentityRole).toString() == identity);
+      if (sameRow) {
+        selectHeaderDescendants(current);
+      }
+    });
+  };
   connect(m_treeView->selectionModel(), &QItemSelectionModel::currentChanged, this,
-          [this](const QModelIndex &, const QModelIndex &) { updatePreview(); });
+          [this, scheduleHeaderDescendants](const QModelIndex &current,
+                                            const QModelIndex &) {
+            const auto kind = m_model ? m_model->kindAt(current)
+                                      : AggregateGitModel::ItemKind::Empty;
+            if (kind == AggregateGitModel::ItemKind::Repository ||
+                kind == AggregateGitModel::ItemKind::Section) {
+              scheduleHeaderDescendants(current);
+              return;
+            }
+            updatePreview();
+            updateActionStates();
+          });
   connect(m_treeView->selectionModel(), &QItemSelectionModel::selectionChanged, this,
-          [this](const QItemSelection &, const QItemSelection &) {
+          [this, scheduleHeaderDescendants](const QItemSelection &,
+                                            const QItemSelection &) {
+            const QModelIndex current = m_treeView->currentIndex();
+            const auto kind = m_model ? m_model->kindAt(current)
+                                      : AggregateGitModel::ItemKind::Empty;
+            if (kind == AggregateGitModel::ItemKind::Repository ||
+                kind == AggregateGitModel::ItemKind::Section) {
+              scheduleHeaderDescendants(current);
+              updateActionStates();
+              return;
+            }
             updateActionStates();
             updatePreview();
           });
+  connect(m_treeView, &QTreeView::clicked, this, [this](const QModelIndex &index) {
+    // A row-body click emits clicked even when it is already current (a second
+    // click on a header after its descendants were selected). Branch-indicator
+    // clicks toggle expansion without emitting clicked or changing current.
+    const auto kind = m_model ? m_model->kindAt(index) : AggregateGitModel::ItemKind::Empty;
+    if (kind == AggregateGitModel::ItemKind::Repository ||
+        kind == AggregateGitModel::ItemKind::Section) {
+      selectHeaderDescendants(index);
+    }
+  });
   connect(m_treeView, &QTreeView::customContextMenuRequested, this,
           &AllRepositoriesView::showTreeContextMenu);
   connect(m_treeView, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) {
@@ -645,11 +712,13 @@ void AllRepositoriesView::rebuildModel() {
       restoredSelection.append(restored);
     }
   }
-  QModelIndex restoredCurrent;
-  for (const QModelIndex &restored : std::as_const(restoredSelection)) {
-    if (restored.data(AggregateGitModel::IdentityRole).toString() == selectedIdentity) {
-      restoredCurrent = restored;
-      break;
+  QModelIndex restoredCurrent = m_model->indexForIdentity(selectedIdentity);
+  if (!restoredCurrent.isValid()) {
+    for (const QModelIndex &restored : std::as_const(restoredSelection)) {
+      if (restored.data(AggregateGitModel::IdentityRole).toString() == selectedIdentity) {
+        restoredCurrent = restored;
+        break;
+      }
     }
   }
   if (!restoredCurrent.isValid() && !restoredSelection.isEmpty()) {
@@ -680,6 +749,7 @@ void AllRepositoriesView::rebuildModel() {
 
 void AllRepositoriesView::updatePreview() {
   const QList<RepositoryGitItem> selected = selectedRepositoryItems();
+  const QList<SelectedDiffItem> entries = previewItems(selected);
   RepositoryGitItem record;
   const QModelIndex index = m_treeView->currentIndex();
   const bool hasCurrentFile = m_model->repositoryItemAt(index, &record);
@@ -725,7 +795,7 @@ void AllRepositoriesView::updatePreview() {
       }
     }
     m_editFileButton->setText(QStringLiteral("Edit file"));
-    updateSelectedChanges(selected);
+    updateSelectedChanges(entries);
     return;
   }
 
@@ -735,7 +805,9 @@ void AllRepositoriesView::updatePreview() {
     m_detailStack->setCurrentWidget(m_diffPage);
   }
 
-  const QString diffIdentity = record.identity();
+  const WorkingTreeDiffScope scope =
+      entries.isEmpty() ? WorkingTreeDiffScope::Combined : entries.first().scope;
+  const QString diffIdentity = diffCacheKey(record, scope);
   if (auto cached = m_diffCache.get(diffIdentity)) {
     m_diffView->setDiff(*cached, record.item.filePath);
     return;
@@ -743,7 +815,7 @@ void AllRepositoriesView::updatePreview() {
 
   QString error;
   const QString diff =
-      GitQuery::getWorkingTreeDiff(record.repositoryRoot, record.item, &error);
+      GitQuery::getWorkingTreeDiff(record.repositoryRoot, record.item, &error, scope);
   const QString rendered =
       error.isEmpty() ? diff : QStringLiteral("/* Error retrieving working-tree diff: %1 */")
                                   .arg(error);
@@ -753,18 +825,112 @@ void AllRepositoriesView::updatePreview() {
   m_diffView->setDiff(rendered, record.item.filePath);
 }
 
-void AllRepositoriesView::updateSelectedChanges(const QList<RepositoryGitItem> &selected) {
+QList<AllRepositoriesView::SelectedDiffItem> AllRepositoriesView::previewItems(
+    const QList<RepositoryGitItem> &selected) const {
+  QList<SelectedDiffItem> result;
+  bool useHeaderScope = false;
+  WorkingTreeDiffScope headerScope = WorkingTreeDiffScope::Combined;
+  if (m_model && m_treeView) {
+    const QModelIndex current = m_treeView->currentIndex();
+    const auto kind = m_model->kindAt(current);
+    if (kind == AggregateGitModel::ItemKind::Repository) {
+      useHeaderScope = true;
+      headerScope = WorkingTreeDiffScope::Combined;
+    } else if (kind == AggregateGitModel::ItemKind::Section) {
+      useHeaderScope = true;
+      const QString title = current.data(Qt::DisplayRole).toString();
+      if (title == QStringLiteral("Staged")) {
+        headerScope = WorkingTreeDiffScope::Staged;
+      } else if (title == QStringLiteral("Changes")) {
+        headerScope = WorkingTreeDiffScope::Unstaged;
+      }
+    }
+  }
+  result.reserve(selected.size());
+  for (const RepositoryGitItem &record : selected) {
+    const WorkingTreeDiffScope scope =
+        useHeaderScope ? headerScope
+                       : (AggregateGitModel::hasStagedChanges(record.item)
+                              ? WorkingTreeDiffScope::Staged
+                              : WorkingTreeDiffScope::Unstaged);
+    result.append({record, scope});
+  }
+  return result;
+}
+
+QString AllRepositoriesView::diffCacheKey(const RepositoryGitItem &record,
+                                           WorkingTreeDiffScope scope) const {
+  return record.identity() + QChar(0) +
+         QChar(static_cast<ushort>(static_cast<int>(scope)));
+}
+
+void AllRepositoriesView::selectHeaderDescendants(const QModelIndex &index) {
+  if (!m_model || !m_treeView || !m_treeView->selectionModel() || !index.isValid()) {
+    return;
+  }
+  const auto kind = m_model->kindAt(index);
+  if (kind != AggregateGitModel::ItemKind::Repository &&
+      kind != AggregateGitModel::ItemKind::Section) {
+    return;
+  }
+  QList<QModelIndex> files;
+  std::function<void(const QModelIndex &)> collect = [&](const QModelIndex &parent) {
+    for (int row = 0; row < m_model->rowCount(parent); ++row) {
+      const QModelIndex child = m_model->index(row, 0, parent);
+      const auto childKind = m_model->kindAt(child);
+      if (childKind == AggregateGitModel::ItemKind::File) {
+        files.append(child);
+      } else if (childKind == AggregateGitModel::ItemKind::Repository ||
+                 childKind == AggregateGitModel::ItemKind::Section ||
+                 childKind == AggregateGitModel::ItemKind::Commit) {
+        collect(child);
+      }
+    }
+  };
+  collect(index);
+
+  QItemSelectionModel *selection = m_treeView->selectionModel();
+  const QModelIndexList selectedRows = selection->selectedRows();
+  bool alreadySelected = selectedRows.size() == files.size() &&
+                         m_treeView->currentIndex() == index;
+  if (alreadySelected) {
+    for (const QModelIndex &file : files) {
+      if (!selectedRows.contains(file)) {
+        alreadySelected = false;
+        break;
+      }
+    }
+  }
+  if (alreadySelected) {
+    return;
+  }
+
+  {
+    QSignalBlocker blocker(selection);
+    selection->clearSelection();
+    for (const QModelIndex &file : files) {
+      selection->select(file, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    }
+    selection->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+  }
+  updatePreview();
+  updateActionStates();
+}
+
+void AllRepositoriesView::updateSelectedChanges(const QList<SelectedDiffItem> &selected) {
   const QHash<QString, QString> names = repositoryDisplayNames(m_repositoryRoots);
   QVector<AllChangesRow> rows;
   rows.reserve(selected.size());
-  for (const RepositoryGitItem &record : selected) {
+  for (const SelectedDiffItem &entry : selected) {
+    const RepositoryGitItem &record = entry.record;
     const QString root = canonicalRepositoryPath(record.repositoryRoot);
     AllChangesRow row;
     row.kind = AllChangesRow::Kind::File;
     row.repositoryRoot = root;
     row.repositoryName = names.value(root, QFileInfo(root).fileName());
     row.item = record.item;
-    row.identity = record.identity();
+    row.identity = diffCacheKey(record, entry.scope);
+    row.scope = entry.scope;
     rows.append(std::move(row));
   }
   m_detailStack->setCurrentWidget(m_allChangesScroll);
@@ -883,7 +1049,8 @@ void AllRepositoriesView::startNextVisibleDiff() {
           result.identity = diffRequest.identity;
           if (!cancelled->load()) {
             result.diff = GitQuery::getWorkingTreeDiff(diffRequest.repositoryRoot,
-                                                       diffRequest.item, &result.error);
+                                                       diffRequest.item, &result.error,
+                                                       diffRequest.scope);
           }
           return result;
         });
@@ -1050,9 +1217,14 @@ QString AllRepositoriesView::editorIdentity(const QString &root, const QString &
 
 void AllRepositoriesView::openSelectedInRepositoryTab() {
   RepositoryGitItem record;
-  if (m_model->repositoryItemAt(m_treeView->currentIndex(), &record)) {
-    emit repositoryTabRequested(record.repositoryRoot, record.item.filePath);
+  if (!m_model->repositoryItemAt(m_treeView->currentIndex(), &record)) {
+    const QList<RepositoryGitItem> selected = selectedRepositoryItems();
+    if (selected.isEmpty()) {
+      return;
+    }
+    record = selected.first();
   }
+  emit repositoryTabRequested(record.repositoryRoot, record.item.filePath);
 }
 
 QList<RepositoryGitItem> AllRepositoriesView::selectedRepositoryItems() const {

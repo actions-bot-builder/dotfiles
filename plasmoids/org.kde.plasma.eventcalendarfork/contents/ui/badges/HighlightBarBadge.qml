@@ -1,5 +1,4 @@
 import QtQuick
-import org.kde.kirigami as Kirigami
 import CommonUi 1.0 as UI
 
 Item {

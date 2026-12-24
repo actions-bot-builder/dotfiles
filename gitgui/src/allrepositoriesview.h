@@ -17,6 +17,7 @@
 
 class QCheckBox;
 class QLineEdit;
+class QModelIndex;
 class QLabel;
 class QPoint;
 class QPushButton;
@@ -91,7 +92,14 @@ private:
   void applyStatusResult(const RepositoryStatusResult &result);
   void rebuildModel();
   void updatePreview();
-  void updateSelectedChanges(const QList<RepositoryGitItem> &selected);
+  struct SelectedDiffItem {
+    RepositoryGitItem record;
+    WorkingTreeDiffScope scope = WorkingTreeDiffScope::Combined;
+  };
+  QList<SelectedDiffItem> previewItems(const QList<RepositoryGitItem> &selected) const;
+  void selectHeaderDescendants(const QModelIndex &index);
+  QString diffCacheKey(const RepositoryGitItem &record, WorkingTreeDiffScope scope) const;
+  void updateSelectedChanges(const QList<SelectedDiffItem> &selected);
   void updateAllChanges();
   void updateUnsavedMarkers();
   bool editorIsUnsaved(const RepositoryGitItem &record) const;

@@ -1,3 +1,5 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -205,14 +207,15 @@ KCM.SimpleKCM {
         Label {
             id: spacer
             // text: i18n("Dimension adjustment is not available in the system tray")
+            Layout.alignment: Qt.AlignVCenter
             Layout.rowSpan: 3
             Layout.preferredWidth: 250
             wrapMode: Text.WordWrap
             // anchors.top: widgetWidthLabel.bottom
-            // anchors.topMargin: -Kirigami.Units.smallSpacing
+            // Layout.topMargin: -Kirigami.Units.smallSpacing
 
             // anchors.left: widgetHeightPx.right
-            // anchors.leftMargin: Kirigami.Units.gridUnit
+            // Layout.leftMargin: Kirigami.Units.gridUnit
         }
         // Item {
         //     width: 2
@@ -220,8 +223,8 @@ KCM.SimpleKCM {
         //     Layout.rowSpan: 2
         // }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -238,8 +241,8 @@ KCM.SimpleKCM {
             // wrapMode: Text.WordWrap
             // anchors.top: widgetWidthLabel.bottom
             // anchors.left: widgetHeightPx.right
-            // anchors.topMargin: -Kirigami.Units.smallSpacing
-            // anchors.leftMargin: Kirigami.Units.gridUnit
+            // Layout.topMargin: -Kirigami.Units.smallSpacing
+            // Layout.leftMargin: Kirigami.Units.gridUnit
         // }
 
         // Item {
@@ -269,7 +272,7 @@ KCM.SimpleKCM {
         //     Label {
         //         anchors.verticalCenter: parent.verticalCenter
         //         anchors.left:topOuterMargin.right
-        //         anchors.leftMargin: 4
+        //         Layout.leftMargin: 4
         //         text: i18nc("pixels", "px")
         //     }
         // }
@@ -283,8 +286,8 @@ KCM.SimpleKCM {
         // }
 
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 3
         }
 
@@ -302,10 +305,10 @@ KCM.SimpleKCM {
                 // anchors.left: widgetWidthLabel.right
                 // anchors.top: widgetWidthLabel.top
                 // anchors.verticalCenter: parent.verticalCenter
-                anchors.topMargin: -8
-                anchors.leftMargin: 5
+                Layout.topMargin: -8
+                Layout.leftMargin: 5
                 stepSize: 1
-                from: plasmoid.configuration.weeklyForecastVisible ? 650 : 460 //650 //800 460
+                from: 200
                 value: cfg_widgetWidth
                 to: Screen.desktopAvailableWidth * 0.9
                 onValueChanged: {
@@ -324,15 +327,14 @@ KCM.SimpleKCM {
             }
 
             Label {
+                Layout.alignment: Qt.AlignVCenter
                 text: i18nc("pixels", "px")
-                anchors.top: widgetWidthLabel.top
-                anchors.left: widgetWidth.right
-                anchors.leftMargin: 5
+                Layout.leftMargin: 5
             }
 
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 3
         }
 
@@ -346,13 +348,11 @@ KCM.SimpleKCM {
             id: widgetHeight
             live: true
             Layout.alignment: Qt.AlignVCenter
-            anchors.left: widgetHeightLabel.right
-            anchors.top: widgetHeightLabel.top
             // anchors.verticalCenter: parent.verticalCenter
-            anchors.topMargin: -8
-            anchors.leftMargin: 5
+            Layout.topMargin: -8
+            Layout.leftMargin: 5
             stepSize: 1
-            from: plasmoid.configuration.weeklyForecastVisible ? 200 : 100 //300 200
+            from: 80
             value: cfg_widgetHeight
             to: Screen.desktopAvailableHeight * 0.75
             onValueChanged: {
@@ -372,15 +372,14 @@ KCM.SimpleKCM {
 
         Label {
             id: widgetHeightPx
+            Layout.alignment: Qt.AlignVCenter
             text: i18nc("pixels", "px")
-            anchors.top: widgetHeightLabel.top
-            anchors.left: widgetHeight.right
-            anchors.leftMargin: 5
+            Layout.leftMargin: 5
         }
 
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 3
         }
 
@@ -397,10 +396,10 @@ KCM.SimpleKCM {
                 // anchors.left: widgetWidthLabelInTray.right
                 // anchors.top: widgetWidthLabelInTray.top
                 // anchors.verticalCenter: parent.verticalCenter
-                anchors.topMargin: -8
-                anchors.leftMargin: 5
+                Layout.topMargin: -8
+                Layout.leftMargin: 5
                 stepSize: 1
-                from: 300 //650 //800
+                from: 200
                 value: cfg_widgetWidthInTray
                 to: Screen.desktopAvailableWidth * 0.9
                 onValueChanged: {
@@ -420,14 +419,12 @@ KCM.SimpleKCM {
 
             Label {
                 text: i18nc("pixels", "px")
-                anchors.top: widgetWidthLabelInTray.top
-                anchors.left: widgetWidthInTray.right
-                anchors.leftMargin: 5
+                Layout.leftMargin: 5
             }
 
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 3
         }
 
@@ -441,13 +438,11 @@ KCM.SimpleKCM {
             id: widgetHeightInTray
             live: true
             Layout.alignment: Qt.AlignVCenter
-            anchors.left: widgetHeightLabelInTray.right
-            anchors.top: widgetHeightLabelInTray.top
             // anchors.verticalCenter: parent.verticalCenter
-            anchors.topMargin: -8
-            anchors.leftMargin: 5
+            Layout.topMargin: -8
+            Layout.leftMargin: 5
             stepSize: 1
-            from: 200 //300 200
+            from: 80
             value: cfg_widgetHeightInTray
             to: Screen.desktopAvailableHeight * 0.75
             onValueChanged: {
@@ -467,15 +462,14 @@ KCM.SimpleKCM {
 
         Label {
             id: widgetHeightPxInTray
+            Layout.alignment: Qt.AlignVCenter
             text: i18nc("pixels", "px")
-            anchors.top: widgetHeightLabelInTray.top
-            anchors.left: widgetHeightInTray.right
-            anchors.leftMargin: 5
+            Layout.leftMargin: 5
         }
 
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 3
         }
 
@@ -492,8 +486,8 @@ KCM.SimpleKCM {
             // anchors.left: hourSpanOmLabel.right
             // anchors.top: hourSpanOmLabel.top
             // anchors.verticalCenter: parent.verticalCenter
-            anchors.topMargin: -8
-            anchors.leftMargin: 5
+            Layout.topMargin: -8
+            Layout.leftMargin: 5
             stepSize: 1
             from: 24
             value: cfg_hourSpanOm
@@ -519,15 +513,14 @@ KCM.SimpleKCM {
         }
 
         Label {
+            Layout.alignment: Qt.AlignVCenter
             text: i18nc("hours", "hrs")
-            anchors.top: hourSpanOmLabel.top
-            anchors.left: hourSpanOm.right
-            anchors.leftMargin: 5
+            Layout.leftMargin: 5
         }
 
         Item {
-            width: 2
-            height: 1
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 1
             Layout.columnSpan: 3
         }
 
@@ -535,19 +528,19 @@ KCM.SimpleKCM {
             id: weeklyForecastVisible
             Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
             // anchors.top: mgTrailingZeroesFontSizeLabel.bottom
-            // anchors.topMargin: 13
+            // Layout.topMargin: 13
         }
 
         Label {
             text: i18n("Weekly forecast visible")
             Layout.alignment: Qt.AlignVCenter | Qt.AlignLeft
             // anchors.top: trailingZeroesVisible.top
-            // anchors.topMargin: 2
+            // Layout.topMargin: 2
         }
 
         Item {
-            width: 2
-            height: 1
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 1
             Layout.columnSpan: 3
         }
 
@@ -555,19 +548,19 @@ KCM.SimpleKCM {
             id: trailingZeroesVisible
             Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
             // anchors.top: mgTrailingZeroesFontSizeLabel.bottom
-            // anchors.topMargin: 13
+            // Layout.topMargin: 13
         }
 
         Label {
             text: i18n("Trailing zeroes visible")
             Layout.alignment: Qt.AlignVCenter | Qt.AlignLeft
             // anchors.top: trailingZeroesVisible.top
-            // anchors.topMargin: 2
+            // Layout.topMargin: 2
         }
 
         Item {
-            width: 2
-            height: 1
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 1
             Layout.columnSpan: 3
         }
 
@@ -647,8 +640,8 @@ KCM.SimpleKCM {
         //         anchors.left: mgTempFontSizeLabel.right
         //         anchors.top: mgTempFontSizeLabel.top
         //         // anchors.verticalCenter: parent.verticalCenter
-        //         anchors.topMargin: -8
-        //         anchors.leftMargin: 4
+        //         Layout.topMargin: -8
+        //         Layout.leftMargin: 4
         //         stepSize: 1
         //         from: 2
         //         value: cfg_mgTempFontSize
@@ -661,7 +654,7 @@ KCM.SimpleKCM {
         //     Label {
         //         text: i18nc("pixels", "px")
         //         anchors.left: mgTempFontSize.right
-        //         anchors.leftMargin: 4
+        //         Layout.leftMargin: 4
         //     }
         //
         // Item {
@@ -705,7 +698,7 @@ KCM.SimpleKCM {
 
         // Item {
         //     anchors.left: parent.left
-        //     anchors.leftMargin: Kirigami.Units.largeSpacing //hourSpanOmLabel.left
+        //     Layout.leftMargin: Kirigami.Units.largeSpacing //hourSpanOmLabel.left
 
         // Label {
         //     id: tempLabelRadioGroup
@@ -764,8 +757,8 @@ KCM.SimpleKCM {
 //                 text: i18n("Top")
 //                 onCheckedChanged: if (checked) cfg_pressureLabelPosition = 0;
 //                 anchors.left: pressureLabelRadioGroup.right
-//                 anchors.leftMargin: 5
-//                 anchors.topMargin: -2
+//                 Layout.leftMargin: 5
+//                 Layout.topMargin: -2
 //                 // anchors.top: pressureLabelRadioGroup.top
 //             }
 //
@@ -775,9 +768,9 @@ KCM.SimpleKCM {
 //                 text: i18n("Bottom")
 //                 onCheckedChanged: if (checked) cfg_pressureLabelPosition = 1;
 //                 anchors.left: pressureLabelRadioGroup.right
-//                 anchors.leftMargin: 5
+//                 Layout.leftMargin: 5
 //                 anchors.top: pressureLabelPositionTop.bottom
-//                 anchors.topMargin: 5
+//                 Layout.topMargin: 5
 //             }
 //
 //             RadioButton {
@@ -786,15 +779,15 @@ KCM.SimpleKCM {
 //                 text: i18n("None")
 //                 onCheckedChanged: if (checked) cfg_pressureLabelPosition = 2;
 //                 anchors.left: pressureLabelRadioGroup.right
-//                 anchors.leftMargin: 5
+//                 Layout.leftMargin: 5
 //                 anchors.top: pressureLabelPositionBottom.bottom
-//                 anchors.topMargin: 5
+//                 Layout.topMargin: 5
 //             }
 //         }
 
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 3
         }
 
@@ -813,8 +806,8 @@ KCM.SimpleKCM {
                 // anchors.left: mgAxisFontSizeLabel.right
                 // anchors.top: mgAxisFontSizeLabel.top
                 // anchors.verticalCenter: parent.verticalCenter
-                anchors.topMargin: -8
-                anchors.leftMargin: 5
+                Layout.topMargin: -8
+                Layout.leftMargin: 5
                 stepSize: 1
                 from: 2
                 value: cfg_mgAxisFontSize
@@ -836,10 +829,9 @@ KCM.SimpleKCM {
 
             Label {
                 id: mgAxisFontSizePx
+                Layout.alignment: Qt.AlignVCenter
                 text: i18nc("pixels", "px")
-                anchors.top: mgAxisFontSizeLabel.top
-                anchors.left: mgAxisFontSize.right
-                anchors.leftMargin: 5
+                Layout.leftMargin: 5
             }
         // }
 
@@ -873,7 +865,7 @@ KCM.SimpleKCM {
                 text: i18n("Time font size") + ":"
                 Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
                 // anchors.top: mgAxisFontSize.bottom
-                // anchors.topMargin: 13
+                // Layout.topMargin: 13
             }
 
             SpinBox {
@@ -883,8 +875,8 @@ KCM.SimpleKCM {
                 // anchors.left: mgHoursFontSizeLabel.right
                 // anchors.top: mgHoursFontSizeLabel.top
                 // anchors.verticalCenter: parent.verticalCenter
-                anchors.topMargin: -8
-                anchors.leftMargin: 5
+                Layout.topMargin: -8
+                Layout.leftMargin: 5
                 stepSize: 1
                 from: 2
                 value: cfg_mgHoursFontSize
@@ -905,10 +897,9 @@ KCM.SimpleKCM {
             }
 
             Label {
+                Layout.alignment: Qt.AlignVCenter
                 text: i18nc("pixels", "px")
-                anchors.top: mgHoursFontSizeLabel.top
-                anchors.left: mgHoursFontSize.right
-                anchors.leftMargin: 5
+                Layout.leftMargin: 5
             }
 
             // CheckBox {
@@ -945,7 +936,7 @@ KCM.SimpleKCM {
             text: i18n("Trailing zeroes font size") + ":"
             Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
             // anchors.top: mgHoursFontSize.bottom
-            // anchors.topMargin: 13
+            // Layout.topMargin: 13
         }
 
         SpinBox {
@@ -955,8 +946,8 @@ KCM.SimpleKCM {
             // anchors.left: mgTrailingZeroesFontSizeLabel.right
             // anchors.top: mgTrailingZeroesFontSizeLabel.top
             // anchors.verticalCenter: parent.verticalCenter
-            anchors.topMargin: -8
-            anchors.leftMargin: 5
+            Layout.topMargin: -8
+            Layout.leftMargin: 5
             stepSize: 1
             from: 2
             value: cfg_mgTrailingZeroesFontSize
@@ -977,11 +968,10 @@ KCM.SimpleKCM {
         }
 
         Label {
+            Layout.alignment: Qt.AlignVCenter
             text: i18nc("pixels", "px")
-            anchors.top: mgTrailingZeroesFontSizeLabel.top
-            // anchors.topMargin: 13
-            anchors.left: mgTrailingZeroesFontSize.right
-            anchors.leftMargin: 5
+            // Layout.topMargin: 13
+            Layout.leftMargin: 5
         }
 
         // Item {
@@ -994,14 +984,14 @@ KCM.SimpleKCM {
         //     id: trailingZeroesVisible
         //     Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
         //     // anchors.top: mgTrailingZeroesFontSizeLabel.bottom
-        //     // anchors.topMargin: 13
+        //     // Layout.topMargin: 13
         // }
         //
         // Label {
         //     text: i18n("Trailing zeroes visible")
         //     Layout.alignment: Qt.AlignVCenter | Qt.AlignLeft
         //     // anchors.top: trailingZeroesVisible.top
-        //     // anchors.topMargin: 2
+        //     // Layout.topMargin: 2
         // }
 
 
@@ -1015,14 +1005,14 @@ KCM.SimpleKCM {
         //     id: weeklyForecastVisible
         //     Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
         //     // anchors.top: mgTrailingZeroesFontSizeLabel.bottom
-        //     // anchors.topMargin: 13
+        //     // Layout.topMargin: 13
         // }
         //
         // Label {
         //     text: i18n("Weekly forecast visible")
         //     Layout.alignment: Qt.AlignVCenter | Qt.AlignLeft
         //     // anchors.top: trailingZeroesVisible.top
-        //     // anchors.topMargin: 2
+        //     // Layout.topMargin: 2
         // }
 
         //
@@ -1056,7 +1046,7 @@ KCM.SimpleKCM {
         //     Label {
         //         anchors.verticalCenter: parent.verticalCenter
         //         anchors.left:bottomOuterMargin.right
-        //         anchors.leftMargin: 4
+        //         Layout.leftMargin: 4
         //         text: i18nc("pixels", "px")
         //     }
         // }

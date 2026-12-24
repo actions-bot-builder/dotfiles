@@ -1,3 +1,5 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -111,8 +113,8 @@ KCM.SimpleKCM {
             wrapMode: Text.WordWrap
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 2
         }
         RadioButton {
@@ -129,8 +131,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 10
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 10
             Layout.columnSpan: 3
         }
 
@@ -151,13 +153,13 @@ KCM.SimpleKCM {
             wrapMode: Text.WordWrap
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 2
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -207,8 +209,8 @@ KCM.SimpleKCM {
         // }
 
         Item {
-            width: 2
-            height: 18
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 18
             Layout.columnSpan: 3
         }
 
@@ -294,8 +296,8 @@ KCM.SimpleKCM {
         // }
 
         Item {
-            width: 2
-            height: 14
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 14
             Layout.columnSpan: 3
         }
 
@@ -386,8 +388,8 @@ KCM.SimpleKCM {
         // }
 
         Item {
-            width: 2
-            height: 14
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 14
             Layout.columnSpan: 3
         }
 
@@ -472,8 +474,8 @@ KCM.SimpleKCM {
         // }
 
         Item {
-            width: 2
-            height: 14
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 14
             Layout.columnSpan: 3
         }
 
@@ -515,8 +517,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 14
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 14
             Layout.columnSpan: 3
         }
 

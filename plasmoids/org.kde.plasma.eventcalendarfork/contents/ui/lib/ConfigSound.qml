@@ -1,5 +1,7 @@
 // Version 5
 
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs

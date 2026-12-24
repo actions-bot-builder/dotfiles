@@ -7,7 +7,7 @@ import QtQuick
 QtObject {
     id: control
 
-    readonly property QtObject mediaUtilities: {
+    readonly property var mediaUtilities: {
         const component = Qt.createComponent("Watchers.Native", "NativeMediaUtilities")
         if (component.status !== Component.Ready)
             throw new Error(component.errorString())

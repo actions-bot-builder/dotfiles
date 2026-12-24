@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // The body of `CommonUi::SelectionPopupBox`, without the popup window around
@@ -84,11 +85,12 @@ Item {
 
             Rectangle {
                 id: row
+                required property var modelData
 
                 width: layout.width
                 height: 24
                 radius: Theme.xsRadius
-                color: panel.isSelected(modelData) ? Theme.selection
+                color: panel.isSelected(row.modelData) ? Theme.selection
                                                    : rowArea.containsMouse ? Theme.rowHover
                                                                            : "transparent"
 
@@ -97,7 +99,7 @@ Item {
                     anchors.leftMargin: Theme.smallPadding
                     anchors.right: glyph.left
                     anchors.verticalCenter: parent.verticalCenter
-                    text: modelData
+                    text: row.modelData
                     elide: Text.ElideRight
                 }
 
@@ -111,7 +113,7 @@ Item {
                     anchors.rightMargin: Theme.smallPadding
                     anchors.verticalCenter: parent.verticalCenter
                     text: "✓"
-                    visible: panel.isSelected(modelData)
+                    visible: panel.isSelected(row.modelData)
                     color: Theme.accent
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.smFontSize
@@ -123,7 +125,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: panel.itemToggled(modelData, !panel.isSelected(modelData))
+                    onClicked: panel.itemToggled(row.modelData, !panel.isSelected(row.modelData))
                 }
             }
         }

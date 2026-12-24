@@ -13,6 +13,7 @@ Item {
 	property alias level: heading.level
 	property alias color: heading.color
 	property bool showUnderline: heading.level <= 2
+	readonly property real contentWidth: layout.implicitWidth
 
 	ColumnLayout {
 		id: layout
@@ -30,7 +31,7 @@ Item {
 		Rectangle {
 			visible: root.showUnderline
 			Layout.fillWidth: true
-			height: 1
+			Layout.preferredHeight: 1
 			color: heading.color
 		}
 	}

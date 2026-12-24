@@ -1,7 +1,12 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Loader/StackView items and Plasma config maps are dynamic at runtime; qmllint sees only base types.
+// qmllint disable missing-property
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 
 import "Shared.js" as Shared
 import "LocaleFuncs.js" as LocaleFuncs

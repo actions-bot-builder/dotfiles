@@ -109,6 +109,13 @@ struct GitSearchResult {
   QString error;
 };
 
+/// Which side of an uncommitted change a working-tree diff compares.
+///
+/// Combined compares HEAD with the working tree (what the user sees as the
+/// whole change), Staged compares HEAD with the index, and Unstaged compares
+/// the index with the working tree.
+enum class WorkingTreeDiffScope { Combined, Staged, Unstaged };
+
 class GitQuery {
 public:
   static QString findRepositoryRoot(const QString &targetPath);
@@ -187,10 +194,15 @@ public:
       const QString &repoPath, QString *errorMessage = nullptr,
       const CommonUi::ProcessRunner::CancelToken &cancelToken = {});
 
-  /// One uncommitted change, diffed against HEAD. Untracked files are drawn as
-  /// a new file, since git has no HEAD blob to compare them with.
+  /// One uncommitted change, diffed according to `scope`. Combined compares
+  /// HEAD with the working tree, Staged compares HEAD with the index, and
+  /// Unstaged compares the index with the working tree. Untracked files are
+  /// drawn as a new file for Combined and Unstaged, since git has no HEAD blob
+  /// to compare them with, and have no staged diff.
   static QString getWorkingTreeDiff(const QString &repoPath, const GitItem &item,
-                                    QString *errorMessage = nullptr);
+                                    QString *errorMessage = nullptr,
+                                    WorkingTreeDiffScope scope =
+                                        WorkingTreeDiffScope::Combined);
 
   /// Groups search hits per commit, keeping the order git log produced (newest
   /// first). Files keep their order inside a commit; a path repeated by the

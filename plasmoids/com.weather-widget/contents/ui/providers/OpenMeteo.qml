@@ -1,7 +1,9 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
 import QtQuick
-import "../../code/model-utils.js" as ModelUtils
 import "../../code/data-loader.js" as DataLoader
 import "../../code/unit-utils.js" as UnitUtils
+import "../../code/display-locale.js" as DisplayLocale
 
 Item {
     id: openMeteo
@@ -9,7 +11,7 @@ Item {
 
 
     property int hourSpanOm: main.hourSpanOm
-    property var locale: Qt.locale()
+    property var locale: DisplayLocale.displayLocale()
     property string providerId: 'om'
     // property string creditLink: 'https://open-meteo.com/'
     property string urlPrefixOm: 'https://api.open-meteo.com/v1/forecast?'
@@ -392,14 +394,7 @@ Item {
         }
 
         function composeNextDayTitle(date) {
-            return Qt.locale().dayName(date.getDay(), Locale.ShortFormat) + ' ' + date.getDate() + '/' + (date.getMonth() + 1)
-        }
-
-        function failureCallback() {
-            dbgprint("DOH!")
-            currentWeatherModel = emptyWeatherModel()
-            // loadingData.loadingDatainProgress=false
-            main.loadingDataComplete = true
+            return locale.dayName(date.getDay(), Locale.ShortFormat) + ' ' + date.getDate() + '/' + (date.getMonth() + 1)
         }
 
         function loadCompleted() {

@@ -1,5 +1,6 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 
 Flow {
@@ -11,7 +12,6 @@ Flow {
 	property alias startDateTime: startTimeSelector.dateTime
 	property alias endDateTime: endTimeSelector.dateTime
 
-	property bool enabled: true
 	property bool showTime: false
 
 	spacing: 0

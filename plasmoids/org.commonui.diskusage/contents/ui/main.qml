@@ -1,3 +1,5 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
@@ -201,8 +203,8 @@ PlasmoidItem {
 
                 Rectangle {
                     visible: root.hasError
-                    width: UI.Theme.space8
-                    height: UI.Theme.space8
+                    Layout.preferredWidth: UI.Theme.space8
+                    Layout.preferredHeight: UI.Theme.space8
                     radius: UI.Theme.space4
                     color: UI.Theme.danger
                 }

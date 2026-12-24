@@ -1,3 +1,7 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
+// Watchers.Native preview metadata is provided by the native plugin build.
+// qmllint disable import unresolved-type
 import QtQuick
 import QtQuick.Controls as QQC
 

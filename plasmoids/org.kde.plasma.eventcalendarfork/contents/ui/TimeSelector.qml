@@ -1,11 +1,13 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Templates as T
 import QtQuick.Window
 import Qt5Compat.GraphicalEffects as QtGraphicalEffects // TODO Deprecated in Qt6
 
-import org.kde.kirigami as Kirigami
-import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
 import CommonUi 1.0 as UI
 
@@ -16,7 +18,7 @@ import CommonUi 1.0 as UI
 
 UI.TextField {
 	id: timeSelector
-	readonly property Item control: timeSelector
+	readonly property var control: timeSelector
 
 	property int defaultMinimumWidth: 80 * Screen.devicePixelRatio
 	readonly property int implicitContentWidth: contentWidth + leftPadding + rightPadding
@@ -130,7 +132,7 @@ UI.TextField {
 			// the LayoutMirroring options. This is a workaround to fix this by enforcing
 			// the LayoutMirroring options properly.
 			// QTBUG: https://bugreports.qt.io/browse/QTBUG-66446
-			LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+			LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft // qmllint disable missing-property
 			LayoutMirroring.childrenInherit: true
 			T.ScrollBar.vertical: QQC2.ScrollBar { }
 

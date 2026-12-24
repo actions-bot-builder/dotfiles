@@ -37,7 +37,7 @@ fn daemon_once() -> Result<(), String> {
         ("diskusage", serde_json::json!({"disks": [], "issues": []})),
         (
             "psssnapshot",
-            serde_json::json!({"rows": [], "skipped": 0, "swap_total": 0, "swap_used": 0}),
+            serde_json::json!({"rows": [], "skipped": 0, "swap_total": 0, "swap_used": 0, "ram_total": 0, "ram_used": 0}),
         ),
         (
             "mytoolbox",

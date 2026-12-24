@@ -309,30 +309,31 @@ void Store::draw(QPainter *painter, const QRect &cell, const QString &key, bool 
   if (!cover.isNull()) {
     drawRoundedImage(painter, cell, cover, kThumbCornerRadius, grayscale, QColor());
   } else {
-    // Draw the nocover placeholder tinted with #2A3444 inside the rounded border
-    const QColor nocoverColor(0x2A, 0x34, 0x44);
+    // Draw the CD placeholder on the elevated frame, inside the rounded border.
+    const QColor nocoverColor = CommonUi::themeColor(CommonUi::ColorRole::DimText);
     const QPixmap placeholder =
         CoverArt::nocoverPixmap(cell.width(), dpr, nocoverColor);
+    QPainterPath rounded;
+    rounded.addRoundedRect(QRectF(cell), kThumbCornerRadius, kThumbCornerRadius);
+
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter->setClipPath(rounded, Qt::IntersectClip);
+    painter->fillPath(rounded,
+                      CommonUi::themeColor(CommonUi::ColorRole::ElevatedSurface));
     if (!placeholder.isNull()) {
-      QPainterPath rounded;
-      rounded.addRoundedRect(QRectF(cell), kThumbCornerRadius, kThumbCornerRadius);
-
-      painter->save();
-      painter->setRenderHint(QPainter::Antialiasing, true);
-      painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
-      painter->setClipPath(rounded, Qt::IntersectClip);
       painter->drawPixmap(cell, placeholder);
-      painter->restore();
-
-      // Draw the border
-      painter->save();
-      painter->setRenderHint(QPainter::Antialiasing, true);
-      painter->setBrush(Qt::NoBrush);
-      painter->setPen(QPen(CommonUi::themeColor(CommonUi::ColorRole::ArtworkBorder), 1));
-      painter->drawRoundedRect(QRectF(cell).adjusted(0.5, 0.5, -0.5, -0.5),
-                               kThumbCornerRadius - 0.5, kThumbCornerRadius - 0.5);
-      painter->restore();
     }
+    painter->restore();
+
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setBrush(Qt::NoBrush);
+    painter->setPen(QPen(CommonUi::themeColor(CommonUi::ColorRole::ArtworkBorder), 1));
+    painter->drawRoundedRect(QRectF(cell).adjusted(0.5, 0.5, -0.5, -0.5),
+                             kThumbCornerRadius - 0.5, kThumbCornerRadius - 0.5);
+    painter->restore();
   }
 }
 

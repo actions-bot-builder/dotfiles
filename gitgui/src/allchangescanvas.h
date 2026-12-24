@@ -23,12 +23,14 @@ struct AllChangesRow {
   QString message;
   GitItem item;
   QString identity;
+  WorkingTreeDiffScope scope = WorkingTreeDiffScope::Combined;
 };
 
 struct AllChangesDiffRequest {
   QString repositoryRoot;
   GitItem item;
   QString identity;
+  WorkingTreeDiffScope scope = WorkingTreeDiffScope::Combined;
 };
 
 /// A virtual scroll canvas for the aggregate working-tree diff list.

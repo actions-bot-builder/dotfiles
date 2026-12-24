@@ -1,8 +1,8 @@
 <!-- SPDX-FileCopyrightText: 2026 CommonUI contributors
      SPDX-License-Identifier: GPL-3.0-or-later -->
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  <rect x="3" y="3" width="42" height="42" rx="3" fill="#fcfcfc"/>
-  <rect x="9" y="9" width="30" height="30" rx="15" fill="none" stroke="#30343b" stroke-width="3"/>
-  <circle cx="24" cy="24" r="4" fill="#30343b"/>
-  <path d="M9 34 15 28l4 4 5-6 15 13H9z" fill="#30343b" opacity=".8"/>
+  <circle cx="24" cy="24" r="19" fill="none" stroke="#30343b" stroke-width="3"/>
+  <circle cx="24" cy="24" r="7" fill="none" stroke="#30343b" stroke-width="3"/>
+  <path d="M12 17c2.5-4 6-6.5 10-7.2" fill="none" stroke="#30343b" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M36 31c-2.5 4-6 6.5-10 7.2" fill="none" stroke="#30343b" stroke-width="2.5" stroke-linecap="round"/>
 </svg>

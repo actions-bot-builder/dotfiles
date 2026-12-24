@@ -1,3 +1,5 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -140,13 +142,13 @@ KCM.SimpleKCM {
         //     Layout.leftMargin: -125
         // }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         RadioButton {
@@ -156,13 +158,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_temperatureType = 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         RadioButton {
@@ -173,8 +175,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 6
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 6
             Layout.columnSpan: 3
         }
 
@@ -189,13 +191,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_pressureType = 0
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -205,13 +207,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_pressureType = 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -222,8 +224,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 6
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 6
             Layout.columnSpan: 3
         }
 
@@ -238,13 +240,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_precType = 0
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -255,8 +257,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 6
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 6
             Layout.columnSpan: 3
         }
 
@@ -271,13 +273,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_windSpeedType = 0
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -287,13 +289,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_windSpeedType = 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -304,8 +306,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 6
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 6
             Layout.columnSpan: 3
         }
 
@@ -320,13 +322,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_timezoneType = 0
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -336,13 +338,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_timezoneType = 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 1
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {

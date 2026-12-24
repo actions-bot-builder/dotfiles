@@ -1,10 +1,11 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Window
 import Qt5Compat.GraphicalEffects as QtGraphicalEffects // TODO Deprecated in Qt6
 
-import org.kde.kirigami as Kirigami
-import org.kde.plasma.components as PlasmaComponents3
+import "DisplayLocale.js" as DisplayLocale
 import CommonUi 1.0 as UI
 
 // Based on:
@@ -38,7 +39,7 @@ UI.TextField {
 	}
 	function updateText() {
 		text = Qt.binding(function(){
-			return dateSelector.dateTime.toLocaleDateString(Qt.locale(), dateSelector.dateFormat)
+			return dateSelector.dateTime.toLocaleDateString(DisplayLocale.displayLocale(), dateSelector.dateFormat)
 		})
 	}
 
@@ -49,7 +50,7 @@ UI.TextField {
 	}
 
 	onTextEdited: {
-		var dt = Date.fromLocaleDateString(Qt.locale(), text, dateSelector.dateFormat)
+		var dt = Date.fromLocaleDateString(DisplayLocale.displayLocale(), text, dateSelector.dateFormat)
 		// console.log('onTextEdited', text, dt)
 		if (!isNaN(dt)) {
 			setDateTime(dt)

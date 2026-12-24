@@ -16,13 +16,18 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Loader/StackView items and Plasma config maps are dynamic at runtime; qmllint sees only base types.
+// qmllint disable missing-property
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls as QQC2
-import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.workspace.calendar as PlasmaCalendar
-import org.kde.plasma.core as PlasmaCore
+import "DisplayLocale.js" as DisplayLocale
 import CommonUi 1.0 as UI
 
 PinchArea {
@@ -38,9 +43,9 @@ PinchArea {
 		clip: true
 	}
 
-	property alias selectedMonth: calendarBackend.monthName
-	property alias selectedYear: calendarBackend.year
-	property alias displayedDate: calendarBackend.displayedDate
+	property alias selectedMonth: calendarBackendItem.monthName
+	property alias selectedYear: calendarBackendItem.year
+	property alias displayedDate: calendarBackendItem.displayedDate
 	property bool showTooltips: true
 	property bool showTodaysDate: true
 
@@ -53,13 +58,13 @@ PinchArea {
 	property real borderOpacity: 0.4
 	property int headingFontLevel: 1
 
-	property int columns: calendarBackend.days
-	property int rows: calendarBackend.weeks
+	property int columns: calendarBackendItem.days
+	property int rows: calendarBackendItem.weeks
 
 	property Item selectedItem
 	property int week
 	property int firstDay: new Date(showDate.getFullYear(), showDate.getMonth(), 1).getDay()
-	property alias today: calendarBackend.today
+	property alias today: calendarBackendItem.today
 	property bool showWeekNumbers: false
 	property bool highlightCurrentDayWeek: true
 
@@ -71,15 +76,15 @@ PinchArea {
 
 	property alias cellHeight: mainDaysCalendar.cellHeight
 	// property QtObject daysModel: calendarBackend.daysModel
-	property alias daysModel : daysModel
+	property alias daysModel : daysModelItem
 
 	signal dateSelected(date selectedDate)
 	signal dateClicked(date clickedDate)
 	signal dayDoubleClicked(var dayData)
 
-	property QtObject calendarBackend: calendarBackend
+	property var calendarBackend: calendarBackendItem
 
-	onPinchStarted: stack.currentItem.transformOrigin = pinch.center
+	onPinchStarted: stack.currentItem.pinchOrigin = pinch.center
 	onPinchUpdated: {
 		var item = stack.currentItem
 		if (stack.depth < 3 && pinch.scale < 1) {
@@ -112,7 +117,7 @@ PinchArea {
 
 	function eventDate(yearNumber,monthNumber,dayNumber) {
 		var d = new Date(yearNumber, monthNumber-1, dayNumber)
-		return Qt.formatDate(d, "dddd dd MMM yyyy")
+		return DisplayLocale.formatDate(d, "dddd dd MMM yyyy")
 	}
 
 	function setSelectedDate(d) {
@@ -229,7 +234,7 @@ PinchArea {
 
 	// https://github.com/KDE/plasma-framework/blob/master/src/declarativeimports/calendar/calendar.cpp
 	PlasmaCalendar.Calendar {
-		id: calendarBackend
+		id: calendarBackendItem
 
 		days: 7
 		weeks: 6
@@ -245,7 +250,7 @@ PinchArea {
 			// daysModel.setPluginsManager(EventPluginsManager);
 
 			// Bind after configuration is loaded to prevent calling updateMonthOverview a 3rd time.
-			calendarBackend.firstDayOfWeekChanged.connect(function(){
+			calendarBackendItem.firstDayOfWeekChanged.connect(function(){
 				// logger.debug('onFirstDayOfWeekChanged', calendarBackend.firstDayOfWeek)
 				updateMonthOverview()
 				// TODO: Note, this resets the MonthView event badges, the user needs to manually update.
@@ -269,7 +274,7 @@ PinchArea {
 	}
 
 	ListModel {
-		id: daysModel
+		id: daysModelItem
 		dynamicRoles: true
 
 		Component.onCompleted: {
@@ -299,7 +304,7 @@ PinchArea {
 		Component.onCompleted: {
 			for (var i = 0; i < 12; ++i) {
 				append({
-					label: Qt.locale().standaloneMonthName(i, Locale.LongFormat),
+					label: DisplayLocale.displayLocale().standaloneMonthName(i, Locale.LongFormat),
 					monthNumber: i + 1,
 					isCurrent: true,
 				})
@@ -385,7 +390,7 @@ PinchArea {
 						} else {
 							dateFormat = i18nc("calendar title format for current month", "MMMM d, yyyy")
 						}
-						text = Qt.formatDateTime(today, dateFormat)
+						text = DisplayLocale.formatDateTime(today, dateFormat)
 						return text
 					} else {
 						dateFormat = i18nc("calendar title format for other months of current year", "MMMM")
@@ -394,7 +399,7 @@ PinchArea {
 					dateFormat = i18nc("calendar title format for months not from current year", "MMMM, yyyy")
 				}
 
-				text = Qt.formatDateTime(calendarBackend.displayedDate, dateFormat)
+				text = DisplayLocale.formatDateTime(calendarBackend.displayedDate, dateFormat)
 				return text
 			}
 

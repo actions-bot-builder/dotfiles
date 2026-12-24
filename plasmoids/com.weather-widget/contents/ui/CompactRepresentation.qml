@@ -14,13 +14,13 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
  */
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import org.kde.plasma.components 3.0 as PlasmaComponents
 import org.kde.plasma.core 2.0 as PlasmaCore
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
-import Qt5Compat.GraphicalEffects
-import org.kde.kirigami as Kirigami
 import CommonUi 1.0 as UI
 
 
@@ -43,8 +43,8 @@ Loader {
 
     Layout.fillWidth: compactRepresentation.vertical
     Layout.fillHeight: !compactRepresentation.vertical
-    Layout.minimumWidth: item.Layout.minimumWidth
-    Layout.minimumHeight: item.Layout.minimumHeight
+    Layout.minimumWidth: item.Layout.minimumWidth // qmllint disable Quick.attached-property-type
+    Layout.minimumHeight: item.Layout.minimumHeight // qmllint disable Quick.attached-property-type
 
     onTemperatureTypeChanged: {
         if (loadingDataComplete === true) {
@@ -100,14 +100,10 @@ Loader {
                 when: !loadingDataComplete
 
                 PropertyChanges {
-                    target: busyIndicator
-                    visible: true
-                    running: true
+                    busyIndicator.visible: true
+                    busyIndicator.running: true
                 }
 
-                PropertyChanges {
-                    target: compactItem
-                }
             }
         ]
     }

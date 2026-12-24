@@ -1,10 +1,13 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
 
 import "Shared.js" as Shared
+import "DisplayLocale.js" as DisplayLocale
 import CommonUi 1.0 as UI
 
 GridLayout {
@@ -49,7 +52,8 @@ GridLayout {
 		newEventForm.active = !newEventForm.active
 	}
 	function fullDateLabel() {
-		return agendaItemDate.toLocaleString(Qt.locale(), Qt.locale().dateTimeFormat(Locale.LongFormat))
+		var locale = DisplayLocale.displayLocale()
+		return agendaItemDate.toLocaleString(locale, locale.dateTimeFormat(Locale.LongFormat))
 	}
 	function dateAccessibleDescription() {
 		return i18n("Press to add a new event on %1", fullDateLabel())
@@ -98,7 +102,7 @@ GridLayout {
 
 			PlasmaComponents3.Label {
 				id: itemDate
-				text: date.toLocaleString(Qt.locale(), i18nc("agenda date format line 1", "MMM d"))
+				text: date.toLocaleString(DisplayLocale.displayLocale(), i18nc("agenda date format line 1", "MMM d"))
 				color: agendaItemIsToday ? inProgressColor : UI.Theme.text
 				opacity: agendaItemIsToday ? 1 : 0.75
 				font.pointSize: -1
@@ -110,7 +114,7 @@ GridLayout {
 
 			PlasmaComponents3.Label {
 				id: itemDay
-				text: date.toLocaleString(Qt.locale(), i18nc("agenda date format line 2", "ddd"))
+				text: date.toLocaleString(DisplayLocale.displayLocale(), i18nc("agenda date format line 2", "ddd"))
 				color: agendaItemIsToday ? inProgressColor : UI.Theme.text
 				opacity: agendaItemIsToday ? 1 : 0.5
 				font.pointSize: -1

@@ -14,12 +14,12 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
  */
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
 import QtQuick
 import QtQml.XmlListModel
-import org.kde.plasma.plasma5support as Plasma5Support
-import "../../code/model-utils.js" as ModelUtils
-import "../../code/data-loader.js" as DataLoader
 import "../../code/unit-utils.js" as UnitUtils
+import "../../code/display-locale.js" as DisplayLocale
 
 Item {
     id: owm
@@ -513,7 +513,7 @@ dbgprint2("***************************************************")
     }
     function composeNextDayTitle(date) {
         dbgprint2("composeNextDayTitle    " + date)
-        return Qt.locale().dayName(date.getDay(), Locale.ShortFormat) + ' ' + date.getDate() + '/' + (date.getMonth() + 1)
+        return DisplayLocale.displayLocale().dayName(date.getDay(), Locale.ShortFormat) + ' ' + date.getDate() + '/' + (date.getMonth() + 1)
     }
 
     function getCreditLabel(placeIdentifier) {

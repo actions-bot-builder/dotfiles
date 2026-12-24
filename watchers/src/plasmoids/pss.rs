@@ -36,6 +36,8 @@ pub struct Snapshot {
     pub skipped: usize,
     pub swap_total: u64,
     pub swap_used: u64,
+    pub ram_total: u64,
+    pub ram_used: u64,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -214,7 +216,7 @@ pub fn collect_current_processes() -> Result<Snapshot, String> {
 fn collect_from(proc_root: &Path, own_pid: u32, uid: u32) -> Result<Snapshot, String> {
     let entries = fs::read_dir(proc_root)
         .map_err(|err| format!("could not scan {}: {err}", proc_root.display()))?;
-    let (swap_total, swap_used) = read_swap_usage(proc_root)?;
+    let memory = read_memory_usage(proc_root)?;
     let mut groups: BTreeMap<String, Group> = BTreeMap::new();
     let mut skipped = 0;
 
@@ -299,17 +301,29 @@ fn collect_from(proc_root: &Path, own_pid: u32, uid: u32) -> Result<Snapshot, St
     Ok(Snapshot {
         rows,
         skipped,
-        swap_total,
-        swap_used,
+        swap_total: memory.swap_total,
+        swap_used: memory.swap_used,
+        ram_total: memory.ram_total,
+        ram_used: memory.ram_used,
     })
 }
 
-fn read_swap_usage(proc_root: &Path) -> Result<(u64, u64), String> {
+struct MemoryUsage {
+    ram_total: u64,
+    ram_used: u64,
+    swap_total: u64,
+    swap_used: u64,
+}
+
+fn read_memory_usage(proc_root: &Path) -> Result<MemoryUsage, String> {
     let path = proc_root.join("meminfo");
     let text = fs::read_to_string(&path)
         .map_err(|err| format!("could not read {}: {err}", path.display()))?;
-    let mut total = 0_u64;
-    let mut free = 0_u64;
+    let mut mem_total = 0_u64;
+    let mut mem_available = None;
+    let mut mem_free = 0_u64;
+    let mut swap_total = 0_u64;
+    let mut swap_free = 0_u64;
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
@@ -322,12 +336,21 @@ fn read_swap_usage(proc_root: &Path) -> Result<(u64, u64), String> {
             continue;
         };
         match key {
-            "SwapTotal" => total = amount,
-            "SwapFree" => free = amount,
+            "MemTotal" => mem_total = amount,
+            "MemAvailable" => mem_available = Some(amount),
+            "MemFree" => mem_free = amount,
+            "SwapTotal" => swap_total = amount,
+            "SwapFree" => swap_free = amount,
             _ => {}
         }
     }
-    Ok((total, total.saturating_sub(free)))
+    let available = mem_available.unwrap_or(mem_free);
+    Ok(MemoryUsage {
+        ram_total: mem_total,
+        ram_used: mem_total.saturating_sub(available),
+        swap_total,
+        swap_used: swap_total.saturating_sub(swap_free),
+    })
 }
 
 fn collect_process(path: &Path, uid: u32) -> Result<Option<ProcessSample>, ()> {
@@ -398,7 +421,7 @@ fn group_path(exe: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_from, group_path};
+    use super::{collect_from, group_path, read_memory_usage};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -432,6 +455,21 @@ mod tests {
     }
 
     #[test]
+    fn falls_back_to_mem_free_when_mem_available_is_absent() {
+        let root = TempDir::new();
+        fs::write(
+            root.0.join("meminfo"),
+            "MemTotal: 100000 kB\nMemFree: 25000 kB\nSwapTotal: 8000 kB\nSwapFree: 8000 kB\n",
+        )
+        .unwrap();
+        let memory = read_memory_usage(&root.0).unwrap();
+        assert_eq!(memory.ram_total, 100000);
+        assert_eq!(memory.ram_used, 75000);
+        assert_eq!(memory.swap_total, 8000);
+        assert_eq!(memory.swap_used, 0);
+    }
+
+    #[test]
     fn aggregates_memory_metrics_and_swap_usage() {
         let root = TempDir::new();
         let p1 = root.0.join("101");
@@ -454,12 +492,14 @@ mod tests {
         .unwrap();
         fs::write(
             root.0.join("meminfo"),
-            "MemTotal: 100000 kB\nSwapTotal: 8000 kB\nSwapFree: 1360 kB\n",
+            "MemTotal: 100000 kB\nMemAvailable: 60000 kB\nSwapTotal: 8000 kB\nSwapFree: 1360 kB\n",
         )
         .unwrap();
         let result = collect_from(&root.0, 0, unsafe { libc::getuid() }).unwrap();
         assert_eq!(result.swap_total, 8000);
         assert_eq!(result.swap_used, 6640);
+        assert_eq!(result.ram_total, 100000);
+        assert_eq!(result.ram_used, 40000);
         assert_eq!(result.rows.len(), 1);
         let row = &result.rows[0];
         assert_eq!(row.name, "wine-preloader");

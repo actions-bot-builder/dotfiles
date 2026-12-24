@@ -18,10 +18,16 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
+
+import "DisplayLocale.js" as DisplayLocale
 
 Item {
 	id: clock
@@ -106,7 +112,7 @@ Item {
 				// onPaintedWidthChanged: console.log('timeLabel1.paintedWidth', paintedWidth)
 
 				property string timeFormat: appletConfig.line1TimeFormat // Used in TimeFormatSizeHelper
-				text: clock.currentTime.toLocaleString(Qt.locale(), timeFormat)
+				text: clock.currentTime.toLocaleString(DisplayLocale.displayLocale(), timeFormat)
 			}
 
 			// Debugging
@@ -134,7 +140,7 @@ Item {
 				smooth: true
 
 				property string timeFormat: appletConfig.line2TimeFormat // Used in TimeFormatSizeHelper
-				text: clock.currentTime.toLocaleString(Qt.locale(), timeFormat)
+				text: clock.currentTime.toLocaleString(DisplayLocale.displayLocale(), timeFormat)
 			}
 
 			// Debugging
@@ -158,19 +164,19 @@ Item {
 			name: "horizontalPanel"
 			when: plasmoid.formFactor == PlasmaCore.Types.Horizontal
 
-			PropertyChanges { target: clock
-				targetHeight: clock.horizontalHeight
-				width: clock.fixedWidth
-				Layout.minimumWidth: clock.fixedWidth
-				Layout.preferredWidth: clock.fixedWidth
+			PropertyChanges {
+				clock.targetHeight: clock.horizontalHeight
+				clock.width: clock.fixedWidth
+				clock.Layout.minimumWidth: clock.fixedWidth
+				clock.Layout.preferredWidth: clock.fixedWidth
 			}
-			PropertyChanges { target: timeContainer1
-				width: clock.fixedWidth
-				height: clock.lineHeight1
+			PropertyChanges {
+				timeContainer1.width: clock.fixedWidth
+				timeContainer1.height: clock.lineHeight1
 			}
-			PropertyChanges { target: timeContainer2
-				width: clock.fixedWidth
-				height: clock.lineHeight2
+			PropertyChanges {
+				timeContainer2.width: clock.fixedWidth
+				timeContainer2.height: clock.lineHeight2
 			}
 		},
 
@@ -178,26 +184,26 @@ Item {
 			name: "verticalPanel"
 			when: plasmoid.formFactor == PlasmaCore.Types.Vertical
 
-			PropertyChanges { target: clock
-				targetHeight: clock.verticalHeight
-				Layout.minimumHeight: clock.targetHeight
-				Layout.preferredHeight: clock.targetHeight
+			PropertyChanges {
+				clock.targetHeight: clock.verticalHeight
+				clock.Layout.minimumHeight: clock.targetHeight
+				clock.Layout.preferredHeight: clock.targetHeight
 			}
-			PropertyChanges { target: timeContainer1
-				width: clock.width
-				height: clock.lineHeight1
+			PropertyChanges {
+				timeContainer1.width: clock.width
+				timeContainer1.height: clock.lineHeight1
 			}
-			PropertyChanges { target: timeContainer2
-				width: clock.width
-				height: clock.lineHeight2
+			PropertyChanges {
+				timeContainer2.width: clock.width
+				timeContainer2.height: clock.lineHeight2
 			}
-			PropertyChanges { target: timeLabel1
-				width: timeContainer1.width
-				fontSizeMode: Text.HorizontalFit
+			PropertyChanges {
+				timeLabel1.width: timeContainer1.width
+				timeLabel1.fontSizeMode: Text.HorizontalFit
 			}
-			PropertyChanges { target: timeLabel2
-				width: timeContainer2.width
-				fontSizeMode: Text.HorizontalFit
+			PropertyChanges {
+				timeLabel2.width: timeContainer2.width
+				timeLabel2.fontSizeMode: Text.HorizontalFit
 			}
 		},
 
@@ -205,28 +211,28 @@ Item {
 			name: "floating"
 			when: plasmoid.formFactor == PlasmaCore.Types.Planar
 
-			PropertyChanges { target: clock
-				targetHeight: clock.verticalFixedLineHeight
-				width: clock.horizontalFixedLineWidth
-				Layout.preferredWidth: clock.horizontalFixedLineWidth
-				height: clock.targetHeight
-				Layout.preferredHeight: clock.targetHeight
+			PropertyChanges {
+				clock.targetHeight: clock.verticalFixedLineHeight
+				clock.width: clock.horizontalFixedLineWidth
+				clock.Layout.preferredWidth: clock.horizontalFixedLineWidth
+				clock.height: clock.targetHeight
+				clock.Layout.preferredHeight: clock.targetHeight
 			}
-			PropertyChanges { target: timeContainer1
-				width: clock.width
-				height: clock.lineHeight1
+			PropertyChanges {
+				timeContainer1.width: clock.width
+				timeContainer1.height: clock.lineHeight1
 			}
-			PropertyChanges { target: timeContainer2
-				width: clock.width
-				height: clock.lineHeight2
+			PropertyChanges {
+				timeContainer2.width: clock.width
+				timeContainer2.height: clock.lineHeight2
 			}
-			PropertyChanges { target: timeLabel1
-				width: timeContainer1.width
-				fontSizeMode: Text.HorizontalFit
+			PropertyChanges {
+				timeLabel1.width: timeContainer1.width
+				timeLabel1.fontSizeMode: Text.HorizontalFit
 			}
-			PropertyChanges { target: timeLabel2
-				width: timeContainer2.width
-				fontSizeMode: Text.HorizontalFit
+			PropertyChanges {
+				timeLabel2.width: timeContainer2.width
+				timeLabel2.fontSizeMode: Text.HorizontalFit
 			}
 		}
 	]

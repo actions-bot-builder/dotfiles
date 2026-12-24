@@ -1,3 +1,7 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -51,7 +55,7 @@ KCM.SimpleKCM {
             case 1:
                 textSizeModeGroup.checkedButton = textSizeModeFixed;
                 break;
-            default: 0
+            default: break
         }
     }
 
@@ -71,7 +75,7 @@ KCM.SimpleKCM {
             case 1:
                 iconSizeModeGroup.checkedButton = iconSizeModeFixed;
                 break;
-            default: 0
+            default: break
         }
     }
 
@@ -112,8 +116,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 5
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 5
             Layout.columnSpan: 3
         }
 
@@ -128,13 +132,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_textSizeMode = 0;
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 2
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -145,8 +149,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 5
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 5
             Layout.columnSpan: 3
         }
 
@@ -189,8 +193,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 5
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 5
             Layout.columnSpan: 3
         }
 
@@ -210,8 +214,8 @@ KCM.SimpleKCM {
 
 
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 3
         }
 
@@ -226,8 +230,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 10
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 10
             Layout.columnSpan: 3
         }
 
@@ -242,13 +246,13 @@ KCM.SimpleKCM {
             onCheckedChanged: if (checked) cfg_iconSizeMode = 0;
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.rowSpan: 2
         }
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 1
         }
         RadioButton {
@@ -259,8 +263,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 5
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 5
             Layout.columnSpan: 3
         }
 
@@ -303,8 +307,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 5
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 5
             Layout.columnSpan: 3
         }
 
@@ -323,8 +327,8 @@ KCM.SimpleKCM {
         // }
 
         Item {
-            width: 2
-            height: 2
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 2
             Layout.columnSpan: 3
         }
 
@@ -339,8 +343,8 @@ KCM.SimpleKCM {
         }
 
         Item {
-            width: 2
-            height: 15
+            Layout.preferredWidth: 2
+            Layout.preferredHeight: 15
             Layout.columnSpan: 3
         }
 
@@ -348,7 +352,7 @@ KCM.SimpleKCM {
             id: timeoutLabel
             text: i18n("System tray timeout") + ":" // Active tray timeout
             Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
-            height: inTrayActiveTimeoutSec.height
+            Layout.preferredHeight: inTrayActiveTimeoutSec.height
         }
         Item {
             SpinBox {

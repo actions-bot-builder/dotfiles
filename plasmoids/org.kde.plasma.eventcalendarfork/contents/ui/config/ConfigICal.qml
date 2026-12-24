@@ -1,11 +1,11 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtCore
-import org.kde.kirigami as Kirigami
 
-import ".."
 import "../lib"
 import CommonUi 1.0 as UI
 
@@ -78,7 +78,7 @@ ConfigPage {
 
 	ColumnLayout {
 		Layout.fillWidth: true
-		spacing: 20 * Kirigami.Units.devicePixelRatio // x4 the default spacing (5px)
+		spacing: 20 * Screen.devicePixelRatio // x4 the default spacing (5px)
 
 		Repeater {
 			model: calendarsModel
