@@ -306,7 +306,7 @@ PlasmoidItem {
         }
 
         // Use a ColumnLayout as the direct child of Panel to ensure content
-        // packs from the top (like bottleneck-widget). The Flickable inside
+        // packs from the top (like devices-bottlenecks-alerts). The Flickable inside
         // fills remaining height and provides scrolling.
         ColumnLayout {
             anchors.fill: parent
@@ -1177,6 +1177,11 @@ PlasmoidItem {
                                                 opacity: removed ? 0.55 : 1
                                                 onClicked: remoteRow.openLocal(
                                                     Utils.fileLocalPath(remoteRow.modelData, fileRow.modelData))
+
+                                                HoverHandler {
+                                                    enabled: !fileRow.removed
+                                                    cursorShape: Qt.PointingHandCursor
+                                                }
 
                                                 TapHandler {
                                                     enabled: !fileRow.removed

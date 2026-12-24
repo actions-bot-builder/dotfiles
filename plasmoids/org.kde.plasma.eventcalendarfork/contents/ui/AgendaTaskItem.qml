@@ -1,11 +1,15 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
 
 import "LocaleFuncs.js" as LocaleFuncs
 import "Shared.js" as Shared
+import "DisplayLocale.js" as DisplayLocale
 import CommonUi 1.0 as UI
 
 LinkRect {
@@ -60,7 +64,7 @@ LinkRect {
 			if (model.due.indexOf('T00:00:00.000Z') !== -1) {
 				// Due at end of day
 				var shortDateFormat = i18nc("short month+date format", "MMM d")
-				return Qt.formatDateTime(dueDateTime, shortDateFormat)
+				return DisplayLocale.formatDate(dueDateTime, shortDateFormat)
 			} else {
 				// Due at specific time
 				return LocaleFuncs.formatEventDateTime(dueDateTime, {

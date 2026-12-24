@@ -1,5 +1,7 @@
 // Version 6
 
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
 import QtQuick
 import org.kde.plasma.plasma5support as Plasma5Support
 

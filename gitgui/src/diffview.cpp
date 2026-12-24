@@ -5,6 +5,7 @@
 
 #include <common-qt/widgets.h>
 
+#include <QEvent>
 #include <QtMath>
 
 namespace {
@@ -69,7 +70,11 @@ bool isMetadataLine(const QString &line) {
 /// engine and reports the full height immediately.
 int wrappedTextHeight(const CommonUi::CodeTextEdit *editor, int width) {
   QTextDocument document;
-  document.setDocumentMargin(0);
+  // Match the editor's document margin: QPlainTextEdit wraps inside that
+  // margin and includes it in its content height, so measuring with zero
+  // margin reports fewer wrapped lines than the editor draws and clips the
+  // bottom of short diffs.
+  document.setDocumentMargin(editor->document()->documentMargin());
   document.setDefaultFont(editor->font());
   document.setPlainText(editor->toPlainText());
   document.setTextWidth(qMax(1, width));
@@ -204,6 +209,17 @@ void DiffView::updateSectionHeights() {
   }
 }
 
+bool DiffView::eventFilter(QObject *watched, QEvent *event) {
+  if (event->type() == QEvent::Resize) {
+    if (auto *editor = qobject_cast<CommonUi::CodeTextEdit *>(watched)) {
+      // The editor's width settles after the layout gives it its geometry; a
+      // section re-wraps whenever the pane changes width.
+      QTimer::singleShot(0, editor, [editor]() { updateEditorHeight(editor); });
+    }
+  }
+  return QFrame::eventFilter(watched, event);
+}
+
 void DiffView::resizeEvent(QResizeEvent *event) {
   QFrame::resizeEvent(event);
   // The pane's width decides how each section wraps, and the editors are laid
@@ -321,6 +337,7 @@ void DiffView::appendSection(const DiffSection &section) {
   entry.editor->setLineWrapMode(QPlainTextEdit::WidgetWidth);
   entry.editor->setFrameShape(QFrame::NoFrame);
   entry.editor->setLineNumbersVisible(false);
+  entry.editor->setWhitespaceVisible(true);
   entry.editor->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   entry.editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   entry.editor->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -331,6 +348,7 @@ void DiffView::appendSection(const DiffSection &section) {
                                                       QStringLiteral("Diff"));
   Q_UNUSED(highlighter);
   entry.editor->setPlainText(section.text);
+  entry.editor->installEventFilter(this);
   m_entries.append(entry);
   m_layout->insertWidget(m_layout->count() - 1, entry.editor);
   // The editor has no width until the layout runs, so measure once it has one.

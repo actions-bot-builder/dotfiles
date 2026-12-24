@@ -14,8 +14,9 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
  */
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick 2.2
-import org.kde.plasma.plasmoid
 
 Item {
     id: weatherCache

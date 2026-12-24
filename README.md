@@ -101,9 +101,9 @@ flowchart LR
     component_yek_prompt["yek-prompt<br/>app"]:::app
     component_zettelkasten_app["zettelkasten-app<br/>app"]:::app
     commonui_installer["CommonUI Installer"]:::installer
-    artifact_plasmoid_com_user_bottleneck_widget(["Bottleneck Status<br/>Plasma widget"]):::artifact
-    commonui_installer -->|installs| artifact_plasmoid_com_user_bottleneck_widget
-    component_commonui_sdk -->|required by| artifact_plasmoid_com_user_bottleneck_widget
+    artifact_plasmoid_com_user_devices_bottlenecks_alerts(["Devices, Bottlenecks &amp; Alerts<br/>Plasma widget"]):::artifact
+    commonui_installer -->|installs| artifact_plasmoid_com_user_devices_bottlenecks_alerts
+    component_commonui_sdk -->|required by| artifact_plasmoid_com_user_devices_bottlenecks_alerts
     artifact_plasmoid_com_weather_widget(["Weather Widget Plus<br/>Plasma widget"]):::artifact
     commonui_installer -->|installs| artifact_plasmoid_com_weather_widget
     component_commonui_sdk -->|required by| artifact_plasmoid_com_weather_widget

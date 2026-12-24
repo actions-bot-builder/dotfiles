@@ -1,3 +1,5 @@
+// Loader/StackView items and Plasma config maps are dynamic at runtime; qmllint sees only base types.
+// qmllint disable missing-property
 import QtQuick
 import QtQuick.Layouts
 import QtTest

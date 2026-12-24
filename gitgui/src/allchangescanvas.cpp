@@ -312,7 +312,7 @@ void AllChangesCanvas::refreshVisibleRowsOnce() {
     QString diff;
     QString error;
     if (!m_diffLookup(entry.identity, &diff, &error)) {
-      requested.append({entry.repositoryRoot, entry.item, entry.identity});
+      requested.append({entry.repositoryRoot, entry.item, entry.identity, entry.scope});
     }
   }
   if (m_diffDemand) {

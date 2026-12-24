@@ -7,23 +7,15 @@
 #include <QIcon>
 
 namespace CoverArt {
-namespace {
-
-// Queried per render, never captured in a namespace-scope static: those run
-// before QApplication exists (so the theme file is not loaded yet) and would
-// also freeze the colours against a later theme change.
-QColor background() { return CommonUi::themeColor(CommonUi::ColorRole::Surface); }
-
-} // namespace
 
 QPixmap nocoverPixmap(int side, qreal dpr, const QColor &color) {
   if (side <= 0 || dpr <= 0) {
     return {};
   }
   static QHash<quint64, QPixmap> cache;
-  const quint64 key = (static_cast<quint64>(side) << 32) |
-                      (static_cast<quint64>(qRound(dpr * 1000)) << 2) |
-                      (color.rgba() & 0x3);
+  const quint64 key = (static_cast<quint64>(side) << 48) ^
+                      (static_cast<quint64>(qRound(dpr * 1000)) << 32) ^
+                      static_cast<quint64>(color.rgba());
   if (const auto cached = cache.constFind(key); cached != cache.cend()) {
     return cached.value();
   }
@@ -75,9 +67,10 @@ QPixmap render(const QImage &art, int size, qreal dpr) {
   rounded.addRoundedRect(frame, kCornerRadius, kCornerRadius);
 
   if (art.isNull()) {
-    painter.fillPath(rounded, background());
-    // Draw the nocover placeholder tinted with #2A3444, centered in the frame
-    const QColor nocoverColor(0x2A, 0x34, 0x44);
+    painter.fillPath(rounded, CommonUi::themeColor(CommonUi::ColorRole::ElevatedSurface));
+    // Draw the CD placeholder tinted with the muted text ink, centered in the
+    // elevated frame.
+    const QColor nocoverColor = CommonUi::themeColor(CommonUi::ColorRole::DimText);
     const QPixmap placeholder = nocoverPixmap(size, dpr, nocoverColor);
     if (!placeholder.isNull()) {
       painter.save();

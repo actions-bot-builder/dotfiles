@@ -2,13 +2,15 @@ import QtQuick
 import QtQuick.Layouts
 
 RowLayout {
+    id: root
+
     property string title
     property url iconSource
 
     spacing: Theme.spacing
 
     Image {
-        source: iconSource
+        source: root.iconSource
         Layout.preferredWidth: 20
         Layout.preferredHeight: 20
         sourceSize.width: 40
@@ -19,7 +21,7 @@ RowLayout {
 
     Text {
         renderType: Text.NativeRendering
-        text: Theme.formatDevTitle(title)
+        text: Theme.formatDevTitle(root.title)
         textFormat: Text.PlainText
         color: Theme.text
         font.family: Theme.fontFamily

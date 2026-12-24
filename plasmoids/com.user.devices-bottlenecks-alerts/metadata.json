@@ -1,7 +1,7 @@
 {
   "KPlugin": {
-    "Id": "com.user.bottleneck-widget",
-    "Name": "Bottleneck Status",
+    "Id": "com.user.devices-bottlenecks-alerts",
+    "Name": "Devices, Bottlenecks & Alerts",
     "Version": "1.0",
     "Category": "Utilities",
     "Icon": "emblem-synchronizing-symbolic"

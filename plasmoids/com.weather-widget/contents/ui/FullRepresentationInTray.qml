@@ -14,11 +14,12 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
  */
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import org.kde.plasma.components 3.0 as PlasmaComponents
-import org.kde.plasma.core as PlasmaCore
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.plasma5support as Plasma5Support
 import QtQuick.Layouts
 import QtQuick.Controls
 import CommonUi 1.0 as UI
@@ -185,8 +186,8 @@ UI.Panel {
             anchors.rightMargin: -labelWidth / 2 + 6
             anchors.bottomMargin: frFooter.height + 22
 
-            Layout.minimumWidth: 460
-            Layout.minimumHeight: 300
+            Layout.minimumWidth: 0
+            Layout.minimumHeight: 0
         }
 
         ListView {
@@ -332,7 +333,7 @@ UI.Panel {
                 color: UI.Theme.muted
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.smallFontSize
-                height: 12
+                Layout.preferredHeight: 12
             }
             Text {
                 text: twelveHourClockEnabled ? '9AM' : '9:00'
@@ -340,7 +341,7 @@ UI.Panel {
                 color: UI.Theme.muted
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.smallFontSize
-                height: 12
+                Layout.preferredHeight: 12
             }
             Text {
                 text: twelveHourClockEnabled ? '3PM' : '15:00'
@@ -348,7 +349,7 @@ UI.Panel {
                 color: UI.Theme.muted
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.smallFontSize
-                height: 12
+                Layout.preferredHeight: 12
             }
             Text {
                 text: twelveHourClockEnabled ? '9PM' : '21:00'
@@ -356,7 +357,7 @@ UI.Panel {
                 color: UI.Theme.muted
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.smallFontSize
-                height: 12
+                Layout.preferredHeight: 12
             }
         }
 

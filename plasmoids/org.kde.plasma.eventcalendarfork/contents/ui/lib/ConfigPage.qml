@@ -1,7 +1,10 @@
 // Version 4
 
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
@@ -222,7 +225,7 @@ KCM.SimpleKCM {
 	property var cfg_events_pollintervalDefault
 	// END AUTO CFG PROPS
 
-	property QtObject configBridge: QtObject {
+	property var configBridge: QtObject {
 		function read(key, fallback) {
 			var prop = "cfg_" + key
 			if (prop in page) {

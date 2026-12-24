@@ -1,3 +1,6 @@
+// Watchers.Native and KSyntaxHighlighting qmltypes are provided by the native
+// plugin build; standalone qmllint cannot resolve its C++ base/property metadata.
+// qmllint disable import unresolved-type missing-type
 import QtQuick
 import Watchers.Native 1.0 as Native
 

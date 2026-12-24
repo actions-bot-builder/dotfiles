@@ -1,5 +1,6 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import org.kde.plasma.components as PlasmaComponents3
 
 import "lib/CalendarSelection.js" as CalendarSelection
 import CommonUi 1.0 as UI

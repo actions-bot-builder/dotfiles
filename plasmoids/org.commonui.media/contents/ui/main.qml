@@ -1,3 +1,5 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Layouts
@@ -228,8 +230,8 @@ PlasmoidItem {
 
                 Rectangle {
                     visible: !hub.bridgeConnected
-                    height: 20
-                    width: badgeLabel.implicitWidth + 14
+                    Layout.preferredHeight: 20
+                    Layout.preferredWidth: badgeLabel.implicitWidth + 14
                     radius: 10
                     readonly property color statusCol: !hub.daemonConnected
                         ? UI.Theme.danger : UI.Theme.warning

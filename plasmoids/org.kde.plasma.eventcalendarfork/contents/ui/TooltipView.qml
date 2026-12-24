@@ -1,12 +1,18 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
 
+import "DisplayLocale.js" as DisplayLocale
+
 Item {
 	id: tooltipContentItem
 
-	property Item appletItem
+	property var appletItem
 	property int preferredTextWidth: Kirigami.Units.gridUnit * 20
 
 	// The tooltip window sizes itself from the implicit size, then resizes this
@@ -14,7 +20,7 @@ Item {
 	implicitWidth: columnLayout.implicitWidth + Kirigami.Units.gridUnit
 	implicitHeight: columnLayout.implicitHeight + Kirigami.Units.gridUnit
 
-	LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+	LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft // qmllint disable missing-property
 	LayoutMirroring.childrenInherit: true
 
 	property var dataSource: timeModel.dataSource
@@ -51,7 +57,7 @@ Item {
 		var formattedTime = Qt.formatTime(dateTime, timezoneTimeFormat)
 
 		if (dateTime.getDay() != localInfo["DateTime"].getDay()) {
-			formattedTime += " (" + Qt.formatDate(dateTime, Locale.ShortFormat) + ")"
+			formattedTime += " (" + DisplayLocale.formatDate(dateTime, DisplayLocale.displayLocale().dateFormat(Locale.ShortFormat)) + ")"
 		}
 
 		return formattedTime
@@ -107,7 +113,7 @@ Item {
 					id: tooltipSubtext
 					Layout.minimumWidth: Math.min(implicitWidth, preferredTextWidth)
 					Layout.maximumWidth: preferredTextWidth
-					text: Qt.formatDate(timeModel.currentTime, Qt.locale().dateFormat(Locale.LongFormat))
+					text: DisplayLocale.formatDate(timeModel.currentTime, DisplayLocale.displayLocale().dateFormat(Locale.LongFormat))
 					opacity: 0.6
 				}
 			}

@@ -1,5 +1,4 @@
 import QtQuick
-import org.kde.kirigami as Kirigami
 import CommonUi 1.0 as UI
 
 // We need to use this pattern in order to use the SystemPalette colors
@@ -8,7 +7,7 @@ Canvas {
 	property real size: Math.min(width, height)
 	property color fillColor: UI.Theme.text
 	property int iconSize: 22 // Used for scaling the icon
-	readonly property real scale: size/iconSize // Math.floor(size/iconSize)
+	readonly property real iconScale: size/iconSize // Math.floor(size/iconSize)
 	property alias path: iconPathSvg.path
 
 	Path {
@@ -26,7 +25,7 @@ Canvas {
 		context.reset()
 		context.translate(width/2-size/2, height/2-size/2)
 		context.fillStyle = fillColor
-		context.scale(scale, scale)
+		context.scale(iconScale, iconScale)
 		context.path = iconPath
 		context.fill()
 	}

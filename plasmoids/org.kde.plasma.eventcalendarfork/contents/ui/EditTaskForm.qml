@@ -1,6 +1,7 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
-import org.kde.plasma.components as PlasmaComponents3
 
 import "Shared.js" as Shared
 import CommonUi 1.0 as UI

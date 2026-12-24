@@ -1,3 +1,5 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 // import org.kde.plasma.networkmanagement as PlasmaNM
 
@@ -46,7 +48,6 @@ QtObject {
 	// We need to dynamically import PlasmaNM since it's not preinstalled on every distro (Issue #212)
 	// readonly property var plasmaNMStatus: Qt.createQmlObject("import org.kde.plasma.networkmanagement 0.2 as PlasmaNM; PlasmaNM.NetworkStatus {}", networkMonitor)
 	readonly property Loader plasmaNMStatusLoader: Loader {
-		id: plasmaNMStatusLoader
 		source: "NetworkMonitorPlasmaNM.qml"
 	}
 
@@ -60,7 +61,7 @@ QtObject {
 
 	readonly property int connectivity: {
 		if (plasmaNMStatusLoader.status == Loader.Ready && plasmaNMStatusLoader.item) {
-			return plasmaNMStatusLoader.item.connectivity
+			return plasmaNMStatusLoader.item.connectivity // qmllint disable missing-property
 		}
 		return -1
 	}

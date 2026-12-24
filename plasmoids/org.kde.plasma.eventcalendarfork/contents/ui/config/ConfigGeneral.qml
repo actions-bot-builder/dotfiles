@@ -1,11 +1,12 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 
 import ".."
 import "../lib"
-import "../lib/Requests.js" as Requests
+import "../DisplayLocale.js" as DisplayLocale
 import CommonUi 1.0 as UI
 
 ConfigPage {
@@ -13,7 +14,7 @@ ConfigPage {
 	showAppletVersion: true
 
 	readonly property string localeTimeFormat: Qt.locale().timeFormat(Locale.ShortFormat)
-	readonly property string localeDateFormat: Qt.locale().dateFormat(Locale.ShortFormat)
+	readonly property string localeDateFormat: DisplayLocale.displayLocale().dateFormat(Locale.ShortFormat)
 	readonly property string line1TimeFormat: clockTimeFormat.value || localeTimeFormat
 	readonly property string line2TimeFormat: clockTimeFormat2.value || localeDateFormat
 
@@ -21,7 +22,7 @@ ConfigPage {
 	property string timeFormat12hour: 'h:mm AP'
 
 	property bool showDebug: page.configBridge.read("debugging", false)
-	property int indentWidth: 24 * Kirigami.Units.devicePixelRatio
+	property int indentWidth: 24 * Screen.devicePixelRatio
 
 	function setMouseWheelCommands(up, down) {
 		page.configBridge.write("clockMouseWheel", "RunCommands")
@@ -95,58 +96,58 @@ ConfigPage {
 					placeholderText: localeTimeFormat
 				}
 				Label {
-					text: Qt.formatDateTime(new Date(), line1TimeFormat)
+					text: DisplayLocale.formatDateTime(new Date(), line1TimeFormat)
 				}
 			}
 
 			RowLayout {
 				Layout.fillWidth: true
-				Text { width: indentWidth } // indent
+				Text { Layout.preferredWidth: indentWidth } // indent
 				Label {
 					text: i18n("Preset:")
 				}
 				Button {
-					text: Qt.formatDateTime(new Date(), timeFormat12hour)
+					text: DisplayLocale.formatDateTime(new Date(), timeFormat12hour)
 					onClicked: clockTimeFormat.value = timeFormat12hour
 				}
 				Button {
-					text: Qt.formatDateTime(new Date(), timeFormat24hour)
+					text: DisplayLocale.formatDateTime(new Date(), timeFormat24hour)
 					onClicked: clockTimeFormat.value = timeFormat24hour
 				}
 				Button {
 					property string dateFormat: Qt.locale().timeFormat(Locale.ShortFormat).replace('mm', 'mm:ss')
-					text: Qt.formatDateTime(new Date(), dateFormat)
+					text: DisplayLocale.formatDateTime(new Date(), dateFormat)
 					onClicked: clockTimeFormat.value = dateFormat
 				}
 				Button {
 					property string dateFormat: 'MMM d, ' + Qt.locale().timeFormat(Locale.ShortFormat)
-					text: Qt.formatDateTime(new Date(), dateFormat)
+					text: DisplayLocale.formatDateTime(new Date(), dateFormat)
 					onClicked: clockTimeFormat.value = dateFormat
 				}
 			}
 
 			RowLayout {
 				Layout.fillWidth: true
-				Text { width: indentWidth } // indent
+				Text { Layout.preferredWidth: indentWidth } // indent
 				Label {
 					text: i18n("Preset:")
 					color: "transparent"
 				}
 				ColorTextButton {
 					property string dateFormat: "'<font color=\"" + UI.Theme.accent.toString() + "\">'MMM d'</font>' " + Qt.locale().timeFormat(Locale.ShortFormat)
-					label: Qt.formatDateTime(new Date(), dateFormat.replace())
+					label: DisplayLocale.formatDateTime(new Date(), dateFormat.replace())
 					onClicked: clockTimeFormat.value = dateFormat
 				}
 				ColorTextButton {
 					property string dateFormat: "'<font color=\"" + UI.Theme.muted.toString() + "\">'ddd<>d'</font>' h:mm'<font color=\"" + UI.Theme.muted.toString() + "\">'AP'</font>'"
-					label: Qt.formatDateTime(new Date(), dateFormat.replace())
+					label: DisplayLocale.formatDateTime(new Date(), dateFormat.replace())
 					onClicked: clockTimeFormat.value = dateFormat
 				}
 			}
 
 			RowLayout {
 				Layout.fillWidth: true
-				Text { width: indentWidth } // indent
+				Text { Layout.preferredWidth: indentWidth } // indent
 				ConfigCheckBox {
 					configKey: 'clockLineBold1'
 					text: i18n("Bold")
@@ -167,13 +168,13 @@ ConfigPage {
 					placeholderText: localeDateFormat
 				}
 				Label {
-					text: Qt.formatDateTime(new Date(), line2TimeFormat)
+					text: DisplayLocale.formatDateTime(new Date(), line2TimeFormat)
 				}
 			}
 
 			RowLayout {
 				Layout.fillWidth: true
-				Text { width: indentWidth } // indent
+				Text { Layout.preferredWidth: indentWidth } // indent
 				Label {
 					text: i18n("Preset:")
 				}
@@ -184,21 +185,21 @@ ConfigPage {
 						// /all/ locales in LongFormat have "dddd" either
 						// at the beginning or at the end. so we just
 						// remove it + the delimiter and space
-						var format = Qt.locale().dateFormat(Locale.LongFormat)
+						var format = DisplayLocale.displayLocale().dateFormat(Locale.LongFormat)
 						format = format.replace(/(^dddd.?\s)|(,?\sdddd$)/, "")
 						return format
 					}
-					text: Qt.formatDate(new Date(), dateFormat)
+					text: DisplayLocale.formatDate(new Date(), dateFormat)
 					onClicked: clockTimeFormat2.value = dateFormat
 				}
 				Button {
-					property string dateFormat: Qt.locale().dateFormat(Locale.ShortFormat)
-					text: Qt.formatDate(new Date(), dateFormat)
+					property string dateFormat: DisplayLocale.displayLocale().dateFormat(Locale.ShortFormat)
+					text: DisplayLocale.formatDate(new Date(), dateFormat)
 					onClicked: clockTimeFormat2.value = dateFormat
 				}
 				Button {
 					property string dateFormat: 'MMM d'
-					text: Qt.formatDateTime(new Date(), dateFormat)
+					text: DisplayLocale.formatDateTime(new Date(), dateFormat)
 					onClicked: clockTimeFormat2.value = dateFormat
 				}
 				Button {
@@ -209,7 +210,7 @@ ConfigPage {
 
 			RowLayout {
 				Layout.fillWidth: true
-				Text { width: indentWidth } // indent
+				Text { Layout.preferredWidth: indentWidth } // indent
 				ConfigCheckBox {
 					configKey: 'clockLineBold2'
 					text: i18n("Bold")
@@ -218,7 +219,7 @@ ConfigPage {
 
 			RowLayout {
 				Layout.fillWidth: true
-				Text { width: indentWidth } // indent
+				Text { Layout.preferredWidth: indentWidth } // indent
 				ConfigSlider {
 					configKey: 'clockLine2HeightRatio'
 					before: i18n("Height:")
@@ -248,7 +249,7 @@ ConfigPage {
 			}
 			RowLayout {
 				Layout.fillWidth: true
-				Text { width: indentWidth } // indent
+				Text { Layout.preferredWidth: indentWidth } // indent
 				Label {
 					text: i18n("Scroll Up:")
 				}
@@ -259,7 +260,7 @@ ConfigPage {
 			}
 			RowLayout {
 				Layout.fillWidth: true
-				Text { width: indentWidth } // indent
+				Text { Layout.preferredWidth: indentWidth } // indent
 				Label {
 					text: i18n("Scroll Down:")
 				}

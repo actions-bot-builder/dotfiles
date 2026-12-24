@@ -14,18 +14,20 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
  */
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
 import QtQml.Models
-import org.kde.plasma.core as PlasmaCore
-import org.kde.plasma.components as PlasmaComponents
 import Qt5Compat.GraphicalEffects
 import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 import CommonUi 1.0 as UI
 import "../code/unit-utils.js" as UnitUtils
 import "../code/icons.js" as IconTools
+import "../code/display-locale.js" as DisplayLocale
 
 Item {
     id: meteogram
@@ -39,8 +41,8 @@ Item {
     // their natural size and compact graph styling differ.
     implicitWidth: trayMode ? main.widgetWidthInTray : main.widgetWidth
     implicitHeight: trayMode ? main.widgetHeightInTray : main.widgetHeight
-    Layout.minimumWidth: trayMode ? 300 : 0
-    Layout.minimumHeight: trayMode ? 200 : 0
+    Layout.minimumWidth: 0
+    Layout.minimumHeight: 0
 
     property int widgetWidth: trayMode ? main.widgetWidthInTray : main.widgetWidth
     property int widgetHeight: trayMode ? main.widgetHeightInTray : main.widgetHeight
@@ -438,7 +440,7 @@ Item {
             }
             Text {
                 id: dayTest
-                text: Qt.locale().dayName(dateFrom.getDay(), Locale.LongFormat)
+                text: DisplayLocale.displayLocale().dayName(dateFrom.getDay(), Locale.LongFormat)
                 height: labelHeight
                 anchors.top: parent.top
                 anchors.topMargin: -labelHeight

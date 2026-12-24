@@ -374,7 +374,7 @@ mod tests {
             externalDisks=["partuuid:1111","wwn:abc"]
 
             [Containments][3][Applets][9]
-            plugin=com.user.bottleneck-widget
+            plugin=com.user.devices-bottlenecks-alerts
 
             [Containments][3][Applets][9][Configuration][General]
             externalDisks=["serial:other"]

@@ -1,3 +1,7 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
@@ -15,6 +19,8 @@ PlasmoidItem {
     property string searchText: ""
     property real swapTotalKib: 0
     property real swapUsedKib: 0
+    property real ramTotalKib: 0
+    property real ramUsedKib: 0
     readonly property var filteredRows: {
         const query = root.searchText.trim().toLowerCase()
         if (!query)
@@ -51,6 +57,11 @@ PlasmoidItem {
                     || typeof data.swap_total !== "number" || !Number.isFinite(data.swap_total)
                     || typeof data.swap_used !== "number" || !Number.isFinite(data.swap_used))
                 throw new Error("Invalid snapshot export: expected rows and swap totals")
+            if ((data.ram_total !== undefined && (typeof data.ram_total !== "number" || !Number.isFinite(data.ram_total)))
+                    || (data.ram_used !== undefined && (typeof data.ram_used !== "number" || !Number.isFinite(data.ram_used)))
+                    || (data.ram_total !== undefined && data.ram_used === undefined)
+                    || (data.ram_used !== undefined && data.ram_total === undefined))
+                throw new Error("Invalid snapshot export: malformed RAM totals")
             if (data.rows.some(row => !row || typeof row.name !== "string"
                     || typeof row.application !== "string" || typeof row.executable !== "string"
                     || typeof row.path !== "string"
@@ -65,6 +76,12 @@ PlasmoidItem {
                 root.swapTotalKib = data.swap_total
             if (root.swapUsedKib !== data.swap_used)
                 root.swapUsedKib = data.swap_used
+            const ramTotal = data.ram_total !== undefined ? data.ram_total : 0
+            const ramUsed = data.ram_used !== undefined ? data.ram_used : 0
+            if (root.ramTotalKib !== ramTotal)
+                root.ramTotalKib = ramTotal
+            if (root.ramUsedKib !== ramUsed)
+                root.ramUsedKib = ramUsed
             root.status = dataSource.error
         } catch (e) {
             status = String(e)
@@ -81,6 +98,10 @@ PlasmoidItem {
 
     function memory(kib) {
         return kib === 0 ? "0" : (kib / 1048576).toFixed(2)
+    }
+
+    function usedRamText() {
+        return root.ramTotalKib > 0 ? (root.ramUsedKib / 1048576).toFixed(1) + " GB" : "—"
     }
 
     function copySnapshot() {
@@ -239,7 +260,29 @@ PlasmoidItem {
 
                     ColumnLayout {
                         spacing: UI.Theme.space2
-                        Layout.alignment: Qt.AlignRight
+                        Layout.fillWidth: true
+
+                        Text {
+                            text: "USED RAM"
+                            color: UI.Theme.muted
+                            font.family: UI.Theme.fontFamily
+                            font.pixelSize: UI.Theme.xxsFontSize
+                            font.letterSpacing: 0.8
+                            Layout.alignment: Qt.AlignHCenter
+                        }
+                        Text {
+                            text: root.usedRamText()
+                            color: UI.Theme.accent
+                            font.family: UI.Theme.fontFamily
+                            font.pixelSize: UI.Theme.xxlFontSize
+                            font.weight: Font.DemiBold
+                            Layout.alignment: Qt.AlignHCenter
+                        }
+                    }
+
+                    ColumnLayout {
+                        spacing: UI.Theme.space2
+                        Layout.fillWidth: true
 
                         Text {
                             text: "SWAP"
@@ -377,7 +420,6 @@ PlasmoidItem {
                                 anchors.fill: parent
                                 anchors.leftMargin: UI.Theme.tableCellInsetHorizontal
                                 anchors.rightMargin: UI.Theme.space12
-                                anchors.bottomMargin: UI.Theme.space4
 
                                 Text {
                                     text: root.displayName(modelData)
@@ -422,15 +464,6 @@ PlasmoidItem {
                                 }
                             }
 
-                            UI.MeterBar {
-                                x: UI.Theme.tableCellInsetHorizontal
-                                y: parent.height - UI.Theme.space4
-                                height: UI.Theme.space2
-                                width: Math.max(0, parent.width - UI.Theme.tableCellInsetHorizontal
-                                    - UI.Theme.space12)
-                                value: root.rows.length && root.rows[0].pss > 0 ? modelData.pss / root.rows[0].pss : 0
-                                fillColor: UI.Theme.meter
-                            }
                         }
 
                         Text {

@@ -1,3 +1,5 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
 import QtQuick
 import QtTest
 import CommonUi 1.0 as Shared

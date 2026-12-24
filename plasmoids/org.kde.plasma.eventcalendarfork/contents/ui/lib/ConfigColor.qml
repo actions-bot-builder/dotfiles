@@ -1,13 +1,12 @@
 // Version 5
 
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import QtQuick.Window
-import org.kde.kirigami as Kirigami
 
-import ".."
 import "ConfigUtils.js" as ConfigUtils
 import CommonUi 1.0 as UI
 
@@ -15,7 +14,7 @@ RowLayout {
 	id: configColor
 	spacing: 2
 	// Layout.fillWidth: true
-	Layout.maximumWidth: 300 * Kirigami.Units.devicePixelRatio
+	Layout.maximumWidth: 300 * Screen.devicePixelRatio
 
 	property alias label: label.text
 	property alias labelColor: label.color
@@ -34,7 +33,7 @@ RowLayout {
 
 	property string configKey: ''
 	property var configBridge: null
-	property string defaultColor: ''
+	property var defaultColor: ''
 	property string value: {
 		if (configKey) {
 			if (configBridge) {
@@ -63,7 +62,7 @@ RowLayout {
 			textField.text = configColor.value
 		}
 		if (configKey) {
-			if (value == defaultColorValue) {
+			if (String(value).toLowerCase() === String(defaultColorValue).toLowerCase()) {
 				if (configBridge) {
 					configBridge.write(configKey, "")
 				} else if (typeof plasmoid !== "undefined" && plasmoid.configuration) {
@@ -118,8 +117,7 @@ RowLayout {
 	}
 
 	TextField {
-		id: textField
-		placeholderText: defaultColor ? defaultColor : "#AARRGGBB"
+		placeholderText: defaultColor ? String(defaultColor) : "#AARRGGBB"
 		Layout.fillWidth: label.horizontalAlignment == Text.AlignLeft
 		onTextChanged: {
 			// Make sure the text is:
@@ -134,7 +132,6 @@ RowLayout {
 	}
 
 	ColorDialog {
-		id: dialog
 		visible: false
 		modality: Qt.WindowModal
 		title: configColor.label

@@ -14,12 +14,12 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
  */
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick 2.15
-import org.kde.plasma.components 3.0 as PlasmaComponents
 import CommonUi 1.0 as UI
 import "../code/icons.js" as IconTools
 import "../code/unit-utils.js" as UnitUtils
-import org.kde.kirigami as Kirigami
 
 Item {
     property string temperature

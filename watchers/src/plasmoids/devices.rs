@@ -1,4 +1,4 @@
-//! System metrics and device alerts shared by the bottleneck plasmoid.
+//! System metrics and device alerts shared by the devices, bottlenecks and alerts plasmoid.
 
 use crate::plasmoids::config::Thresholds;
 use crate::plasmoids::diskusage::Snapshot as DiskSnapshot;

@@ -2547,7 +2547,7 @@ class PlasmoidSetupTests(unittest.TestCase):
                 ),
                 ("com.user.mytoolbox-widget", "plasmoids/com.user.mytoolbox-widget"),
                 ("org.commonui.diskusage", "plasmoids/org.commonui.diskusage"),
-                ("com.user.bottleneck-widget", "plasmoids/com.user.bottleneck-widget"),
+                ("com.user.devices-bottlenecks-alerts", "plasmoids/com.user.devices-bottlenecks-alerts"),
             ):
                 link = root / "data" / "plasma" / "plasmoids" / name
                 self.assertTrue(link.is_symlink(), name)

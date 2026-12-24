@@ -1,7 +1,10 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 
 import "lib"
 import "lib/ColorUtil.js" as ColorUtil
+import "DisplayLocale.js" as DisplayLocale
 import CommonUi 1.0 as UI
 
 QtObject {
@@ -44,7 +47,7 @@ QtObject {
 	readonly property int lineWeight2: plasmoid.configuration.clockLineBold2 ? Font.Bold : Font.Normal
 
 	readonly property string localeTimeFormat: Qt.locale().timeFormat(Locale.ShortFormat)
-	readonly property string localeDateFormat: Qt.locale().dateFormat(Locale.ShortFormat)
+	readonly property string localeDateFormat: DisplayLocale.displayLocale().dateFormat(Locale.ShortFormat)
 	readonly property string line1TimeFormat: plasmoid.configuration.clockTimeFormat1 || localeTimeFormat
 	readonly property string line2TimeFormat: plasmoid.configuration.clockTimeFormat2 || localeDateFormat
 	readonly property string combinedFormat: {

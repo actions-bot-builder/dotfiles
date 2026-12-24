@@ -1,3 +1,7 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -16,6 +20,8 @@ MouseArea {
 		anchors.fill: parent
 		color: plasmoid.configuration.showBackground ? UI.Theme.window : "transparent"
 		radius: UI.Theme.cardRadius
+		border.width: UI.Theme.borderWidth
+		border.color: UI.Theme.border
 	}
 
 	property int padding: Kirigami.Units.largeSpacing // Assigned in main.qml

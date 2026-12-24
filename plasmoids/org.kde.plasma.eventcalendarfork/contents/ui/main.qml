@@ -1,3 +1,9 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Loader/StackView items and Plasma config maps are dynamic at runtime; qmllint sees only base types.
+// qmllint disable missing-property
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
 
@@ -11,6 +17,7 @@ import org.kde.kcmutils as KCMUtils
 
 
 import "./lib"
+import "DisplayLocale.js" as DisplayLocale
 
 PlasmoidItem {
 	id: root
@@ -27,22 +34,22 @@ PlasmoidItem {
 	NotificationManager { id: notificationManager }
 	NetworkMonitor { id: networkMonitor }
 
-	property alias eventModel: eventModel
+	property alias eventModel: eventModelImpl
 	property alias agendaModel: agendaModel
 
-	TimeModel { id: timeModel }
-	EventModel { id: eventModel }
+	TimeModel { id: timeModelImpl }
+	EventModel { id: eventModelImpl }
 	UpcomingEvents { id: upcomingEvents }
 	AgendaModel {
 		id: agendaModel
-		eventModel: eventModel
-		timeModel: timeModel
+		eventModel: eventModelImpl
+		timeModel: timeModelImpl
 		Component.onCompleted: logger.debug('AgendaModel.onCompleted')
 	}
 	Logic { id: logic }
 
 	function formatClipboardText() {
-		return Qt.formatDateTime(timeModel.currentTime, Qt.locale().dateTimeFormat(Locale.LongFormat))
+		return DisplayLocale.formatDateTime(timeModel.currentTime, DisplayLocale.displayLocale().dateTimeFormat(Locale.LongFormat))
 	}
 
 	function copyCurrentDateTime() {

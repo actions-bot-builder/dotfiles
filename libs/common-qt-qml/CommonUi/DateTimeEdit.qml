@@ -162,6 +162,7 @@ Item {
                 year: control.displayedYear
 
                 delegate: Rectangle {
+                    id: dayCell
                     required property date date
                     required property int day
                     required property int month
@@ -179,7 +180,7 @@ Item {
                     Text {
                         renderType: Text.NativeRendering
                         anchors.centerIn: parent
-                        text: day
+                        text: dayCell.day
                         color: parent.selected ? Theme.text
                                : (parent.currentMonth ? Theme.text : Theme.dimText)
                         font.family: Theme.fontFamily

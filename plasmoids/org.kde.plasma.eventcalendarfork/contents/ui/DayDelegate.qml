@@ -16,6 +16,10 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -24,6 +28,7 @@ import org.kde.plasma.workspace.calendar as PlasmaCalendar
 
 import "LocaleFuncs.js" as LocaleFuncs
 import "Shared.js" as Shared
+import "DisplayLocale.js" as DisplayLocale
 import CommonUi 1.0 as UI
 
 MouseArea {
@@ -316,7 +321,7 @@ MouseArea {
 		anchors.fill: parent
 		active: root.showTooltips
 		visible: root.showTooltips
-		mainText: containsMouse ? Qt.formatDate(thisDate, Qt.locale().dateFormat(Locale.LongFormat)) : ""
+		mainText: containsMouse ? DisplayLocale.formatDate(thisDate, DisplayLocale.displayLocale().dateFormat(Locale.LongFormat)) : ""
 		subText: containsMouse ? tooltipBody() : ""
 		function tooltipBody() {
 			if (!eventsLength(model.events)) {

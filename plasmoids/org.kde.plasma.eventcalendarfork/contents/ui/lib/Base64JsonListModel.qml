@@ -1,12 +1,14 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
 import QtQuick
 
 ListModel {
 	id: listModel
-	property alias configKey: base64Json.configKey
+	property alias configKey: base64JsonObject.configKey
 
 	property int oldCount: count
-	property QtObject base64Json: Base64Json {
-		id: base64Json
+	property Base64Json base64Json: Base64Json {
+		id: base64JsonObject
 		defaultValue: []
 		value: []
 		onValueChanged: {
@@ -46,9 +48,9 @@ ListModel {
 		}
 	}
 
-	property alias throttle: serializeTimer.interval
+	property alias throttle: serializeTimerObject.interval
 	property Timer serializeTimer: Timer {
-		id: serializeTimer
+		id: serializeTimerObject
 		interval: 200
 		onTriggered: {
 			base64Json.serialize()

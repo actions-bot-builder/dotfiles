@@ -1,8 +1,13 @@
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
 import "../lib"
+import "../DisplayLocale.js" as DisplayLocale
 
 ConfigPage {
 	id: page
@@ -51,7 +56,7 @@ ConfigPage {
 				placeholderText: i18nc("calendar title format for current month", "MMMM d, yyyy")
 			}
 			Label {
-				text: Qt.formatDateTime(new Date(), monthCurrentCustomTitleFormat.value)
+				text: DisplayLocale.formatDateTime(new Date(), monthCurrentCustomTitleFormat.value)
 			}
 		}
 
@@ -83,7 +88,7 @@ ConfigPage {
 					})
 					for (var i = 0; i < 7; i++) {
 						model.append({
-							text: Qt.locale().dayName(i),
+							text: DisplayLocale.displayLocale().dayName(i),
 							value: i,
 						})
 					}

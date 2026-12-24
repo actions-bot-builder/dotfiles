@@ -17,6 +17,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
@@ -27,6 +31,7 @@ import org.kde.ksvg as KSvg
 import org.kde.plasma.components as PlasmaComponents3
 
 import "./badges"
+import "DisplayLocale.js" as DisplayLocale
 import CommonUi 1.0 as UI
 
 Item {
@@ -72,13 +77,13 @@ Item {
 	readonly property int cellHeight:  Math.floor((stack.height - heading.height - calendarGrid.rows * root.borderWidth) / calendarGrid.rows)
 
 	property real transformScale: 1
-	property point transformOrigin: Qt.point(width / 2, height / 2)
+	property point pinchOrigin: Qt.point(width / 2, height / 2)
 
 	transform: Scale {
 		xScale: daysCalendar.transformScale
 		yScale: xScale
-		origin.x: transformOrigin.x
-		origin.y: transformOrigin.y
+		origin.x: pinchOrigin.x
+		origin.y: pinchOrigin.y
 	}
 
 	Behavior on scale {
@@ -375,7 +380,7 @@ Item {
 				readonly property bool showHighlight: isCurrentDay && root.highlightCurrentDayWeek
 				color: showHighlight ? UI.Theme.accent : UI.Theme.text
 				opacity: showHighlight ? 0.75 : 0.4
-				text: Qt.locale().dayName(currentDayIndex, Locale.ShortFormat)
+				text: DisplayLocale.displayLocale().dayName(currentDayIndex, Locale.ShortFormat)
 			}
 		}
 

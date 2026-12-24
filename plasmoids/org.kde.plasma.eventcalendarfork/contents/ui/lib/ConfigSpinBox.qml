@@ -1,5 +1,7 @@
 // Version 3
 
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -128,8 +130,8 @@ RowLayout {
 	}
 
 	function _applyAlignment() {
-		if (spinBox.contentItem && typeof spinBox.contentItem.horizontalAlignment !== "undefined") {
-			spinBox.contentItem.horizontalAlignment = horizontalAlignment
+		if (spinBox.contentItem && typeof spinBox.contentItem["horizontalAlignment"] !== "undefined") { // qmllint disable missing-property
+			spinBox.contentItem["horizontalAlignment"] = horizontalAlignment // qmllint disable missing-property
 		}
 	}
 

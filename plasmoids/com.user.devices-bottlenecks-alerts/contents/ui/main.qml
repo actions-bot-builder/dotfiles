@@ -1,3 +1,5 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtCore
 import QtQuick.Layouts
@@ -95,7 +97,7 @@ PlasmoidItem {
         } else if (iconType === "mouse") {
             path = "M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93z M4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4z M11 1.07C7.05 1.56 4 4.92 4 9h7V1.07z";
         } else {
-            path = "M4 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm16 4h2v4h-2v-4z";
+            path = "M8 2h8v2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2z";
         }
 
         let svg = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="' + path + '" fill="' + fillColor + '"/></svg>';
@@ -125,11 +127,11 @@ PlasmoidItem {
             try {
                 let parsed = monitor.data;
                 if (!parsed || !Array.isArray(parsed.alerts) || !Array.isArray(parsed.batteries))
-                    throw new Error("Invalid Devices & Alerts response: expected alerts and batteries arrays");
+                    throw new Error("Invalid Devices, Bottlenecks & Alerts response: expected alerts and batteries arrays");
                 let nextAlerts = parsed.alerts;
                 let nextBatteries = parsed.batteries;
                 if (nextBatteries.some(d => !d || typeof d !== "object" || (d.model && typeof d.model !== "string")))
-                    throw new Error("Invalid Devices & Alerts response: malformed battery entry");
+                    throw new Error("Invalid Devices, Bottlenecks & Alerts response: malformed battery entry");
 
                 let hasLowBattery = nextBatteries.some(d => !!d.is_low);
                 if (JSON.stringify(root.alerts) !== JSON.stringify(nextAlerts))
@@ -176,14 +178,14 @@ PlasmoidItem {
 
                 UI.Header {
                     Layout.fillWidth: true
-                    title: "Devices & Alerts"
+                    title: "Devices, Bottlenecks & Alerts"
                     iconSource: Qt.resolvedUrl("../images/bottleneck.svg")
                 }
 
                 Rectangle {
                     visible: root.hasVisibleAlerts || root.errorMessage.length > 0
-                    width: UI.Theme.space8
-                    height: UI.Theme.space8
+                    Layout.preferredWidth: UI.Theme.space8
+                    Layout.preferredHeight: UI.Theme.space8
                     radius: UI.Theme.space4
                     color: UI.Theme.danger
                 }
@@ -242,7 +244,6 @@ PlasmoidItem {
                             readonly property bool hasPct: modelData.percentage !== undefined
                             readonly property string mdl: modelData.model || "Unknown Device"
                             readonly property bool isLow: !!modelData.is_low
-                            readonly property color accentInk: isLow ? UI.Theme.danger : UI.Theme.accent
                             readonly property color barFill: isLow ? UI.Theme.danger : (pct <= 30 ? UI.Theme.warning : UI.Theme.success)
 
                             Layout.fillWidth: true
@@ -251,27 +252,29 @@ PlasmoidItem {
                             border.color: isLow ? UI.Theme.danger : UI.Theme.border
                             implicitHeight: batteryLayout.implicitHeight + 2 * UI.Theme.space8
 
-                            ColumnLayout {
+                            RowLayout {
                                 id: batteryLayout
                                 anchors.fill: parent
                                 anchors.margins: UI.Theme.space8
-                                spacing: UI.Theme.space4
+                                spacing: UI.Theme.space8
 
-                                RowLayout {
+                                Image {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.preferredWidth: UI.Theme.space16
+                                    Layout.preferredHeight: UI.Theme.space16
+                                    sourceSize.width: 32
+                                    sourceSize.height: 32
+                                    fillMode: Image.PreserveAspectFit
+                                    source: root.getSvgDataUri(
+                                        modelData.type || root.getIconType(mdl),
+                                        isLow ? UI.Theme.danger.toString() : UI.Theme.accent.toString()
+                                    )
+                                }
+
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: UI.Theme.space6
-
-                                    Image {
-                                        width: UI.Theme.space16
-                                        height: UI.Theme.space16
-                                        sourceSize.width: 32
-                                        sourceSize.height: 32
-                                        fillMode: Image.PreserveAspectFit
-                                        source: root.getSvgDataUri(
-                                            modelData.type || root.getIconType(mdl),
-                                            isLow ? UI.Theme.danger.toString() : UI.Theme.accent.toString()
-                                        )
-                                    }
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: UI.Theme.space4
 
                                     Text {
                                         Layout.fillWidth: true
@@ -284,20 +287,11 @@ PlasmoidItem {
                                         font.weight: Font.DemiBold
                                     }
 
-                                    Text {
-                                        text: hasPct ? (pct + "%") : "??%"
-                                        textFormat: Text.PlainText
-                                        color: accentInk
-                                        font.family: UI.Theme.fontFamily
-                                        font.pixelSize: UI.Theme.smFontSize
-                                        font.weight: Font.DemiBold
+                                    UI.MeterBar {
+                                        Layout.fillWidth: true
+                                        value: hasPct ? pct / 100 : 0
+                                        fillColor: barFill
                                     }
-                                }
-
-                                UI.MeterBar {
-                                    Layout.fillWidth: true
-                                    value: hasPct ? pct / 100 : 0
-                                    fillColor: barFill
                                 }
                             }
                         }

@@ -1,6 +1,9 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 
 import "../lib"
 import "../calendars/PlasmaCalendarUtils.js" as PlasmaCalendarUtils
@@ -108,7 +111,7 @@ ConfigPage {
 
 			RowLayout {
 				spacing: 0
-				Item { implicitWidth: parent.parent.indentWidth } // indent
+				Item { implicitWidth: 24 * Screen.devicePixelRatio } // indent
 				ConfigSpinBox {
 					configKey: 'eventReminderMinutesBefore'
 					suffix: i18nc("Polling interval in minutes", "min")

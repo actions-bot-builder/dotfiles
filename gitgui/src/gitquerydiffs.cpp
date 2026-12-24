@@ -60,9 +60,37 @@ QStringList itemPaths(const QList<GitItem> &items) {
 // The file and commit diffs: one side of the comparison is read from the index
 // or a commit, the other from the working tree.
 QString GitQuery::getWorkingTreeDiff(const QString &repoPath, const GitItem &item,
-                                     QString *errorMessage) {
+                                     QString *errorMessage, WorkingTreeDiffScope scope) {
   if (repoPath.isEmpty() || item.filePath.isEmpty()) {
     return QString();
+  }
+
+  if (scope == WorkingTreeDiffScope::Staged) {
+    // An untracked file has no index entry, so there is nothing staged for it.
+    if (item.untracked) {
+      return QString();
+    }
+    QStringList paths{item.filePath};
+    if (!item.oldFilePath.isEmpty() && !paths.contains(item.oldFilePath)) {
+      paths.prepend(item.oldFilePath);
+    }
+    QStringList args{QStringLiteral("-C"),         repoPath,
+                     QStringLiteral("diff"),       QStringLiteral("--cached"),
+                     QStringLiteral("--no-color"), QStringLiteral("-M"),
+                     QStringLiteral("--")};
+    args.append(paths);
+    const CommonUi::ProcessResult res =
+        CommonUi::ProcessRunner::runSync(QStringLiteral("git"), args, 15000);
+    if (!res.succeeded()) {
+      if (errorMessage) {
+        *errorMessage =
+            res.standardError.isEmpty()
+                ? QStringLiteral("Could not load the staged diff for %1").arg(item.filePath)
+                : res.standardError;
+      }
+      return QString();
+    }
+    return QString::fromUtf8(res.standardOutput);
   }
 
   if (item.untracked) {
@@ -98,6 +126,25 @@ QString GitQuery::getWorkingTreeDiff(const QString &repoPath, const GitItem &ite
   QStringList paths{item.filePath};
   if (!item.oldFilePath.isEmpty() && !paths.contains(item.oldFilePath)) {
     paths.prepend(item.oldFilePath);
+  }
+
+  if (scope == WorkingTreeDiffScope::Unstaged) {
+    QStringList staleArgs{QStringLiteral("-C"),         repoPath,
+                          QStringLiteral("diff"),       QStringLiteral("--no-color"),
+                          QStringLiteral("-M"),         QStringLiteral("--")};
+    staleArgs.append(paths);
+    const CommonUi::ProcessResult staleRes =
+        CommonUi::ProcessRunner::runSync(QStringLiteral("git"), staleArgs, 15000);
+    if (!staleRes.succeeded()) {
+      if (errorMessage) {
+        *errorMessage =
+            staleRes.standardError.isEmpty()
+                ? QStringLiteral("Could not load the unstaged diff for %1").arg(item.filePath)
+                : staleRes.standardError;
+      }
+      return QString();
+    }
+    return QString::fromUtf8(staleRes.standardOutput);
   }
 
   // HEAD <-> working tree compares against last commit and already includes

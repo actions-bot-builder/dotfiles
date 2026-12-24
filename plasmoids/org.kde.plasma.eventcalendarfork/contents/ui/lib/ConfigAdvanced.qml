@@ -1,6 +1,11 @@
 // Version 6
 
+// Legacy QML/JS keeps var declarations in block scope; changing to let would alter closure semantics.
+// qmllint disable block-scope-var-declaration
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -83,15 +88,15 @@ ConfigPage {
 			id: numberControl
 			SpinBox {
 				property int decimals: (modelConfigType === "uint" || modelConfigType === "int" || Number.isInteger(modelValue)) ? 0 : 3
-				property real scale: Math.pow(10, decimals)
-				from: Math.round(-Number.MAX_SAFE_INTEGER * scale)
-				to: Math.round(Number.MAX_SAFE_INTEGER * scale)
-				stepSize: Math.round(1 * scale)
-				value: Math.round(Number(modelValue) * scale)
+				property real scaleFactor: Math.pow(10, decimals)
+				from: Math.round(-Number.MAX_SAFE_INTEGER * scaleFactor)
+				to: Math.round(Number.MAX_SAFE_INTEGER * scaleFactor)
+				stepSize: Math.round(1 * scaleFactor)
+				value: Math.round(Number(modelValue) * scaleFactor)
 				editable: true
 
 				textFromValue: function(v) {
-					var numberValue = v / scale
+					var numberValue = v / scaleFactor
 					return decimals > 0 ? numberValue.toFixed(decimals) : Math.round(numberValue).toString()
 				}
 
@@ -100,11 +105,11 @@ ConfigPage {
 					if (isNaN(parsed)) {
 						parsed = 0
 					}
-					return Math.round(parsed * scale)
+					return Math.round(parsed * scaleFactor)
 				}
 
 				onValueModified: {
-					page.updateConfigValue(modelKey, value / scale)
+					page.updateConfigValue(modelKey, value / scaleFactor)
 				}
 			}
 		}
@@ -175,7 +180,7 @@ ConfigPage {
 						border.color: parent.activeFocus ? systemPalette.highlight : "transparent"
 						border.width: 1
 					}
-					Layout.preferredWidth: 200 * Kirigami.Units.devicePixelRatio
+					Layout.preferredWidth: 200 * Screen.devicePixelRatio
 					font.bold: !isDefault
 				}
 				TextField {
@@ -188,7 +193,7 @@ ConfigPage {
 						border.color: parent.activeFocus ? systemPalette.highlight : "transparent"
 						border.width: 1
 					}
-					Layout.preferredWidth: 80 * Kirigami.Units.devicePixelRatio
+					Layout.preferredWidth: 80 * Screen.devicePixelRatio
 				}
 				Loader {
 					id: valueControlLoader

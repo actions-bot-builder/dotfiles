@@ -22,6 +22,7 @@ T.Dial {
         }
 
         Canvas {
+            id: notchCanvas
             anchors.fill: parent
             visible: control.notchesVisible
             onPaint: {
@@ -47,7 +48,7 @@ T.Dial {
 
             Connections {
                 target: control
-                function onNotchesVisibleChanged() { requestPaint() }
+                function onNotchesVisibleChanged() { notchCanvas.requestPaint() }
             }
         }
     }

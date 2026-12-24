@@ -95,7 +95,7 @@ QtObject {
             }
             if (token !== root.pendingToken)
                 return
-            timeout.stop()
+            root.timeout.stop()
             const method = root.pendingMethod
             root.manualBusy = false
             root.pendingToken = ""

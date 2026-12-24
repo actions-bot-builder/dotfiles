@@ -266,9 +266,11 @@ test-eventcalendar-qml:
 # Import the CommonUi QML module from this checkout for local widget tests.
 test-plasmoids:
 	@set -eu; \
-	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.bottleneck-widget/tests -o -,txt; \
+	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.devices-bottlenecks-alerts/tests -o -,txt; \
+	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.weather-widget/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.diskusage/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.mytoolbox-widget/tests -o -,txt
+	@$(PYTHON) -m unittest discover -s plasmoids/com.user.devices-bottlenecks-alerts/tests -p '*_test.py' -v
 
 # Lint the shared CommonUi QML module and in-tree plasmoids, including the
 # clickable-element cursor check, before qmllint.

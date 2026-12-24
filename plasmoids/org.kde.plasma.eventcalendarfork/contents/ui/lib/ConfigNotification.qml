@@ -1,9 +1,9 @@
 // Version 4
 
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 
 ColumnLayout {
 	id: configNotification
@@ -20,7 +20,7 @@ ColumnLayout {
 	property alias sfxPathValue: configSound.sfxPathValue
 	property alias sfxPathDefaultValue: configSound.sfxPathDefaultValue
 
-	property int indentWidth: 24 * Kirigami.Units.devicePixelRatio
+	property int indentWidth: 24 * Screen.devicePixelRatio
 
 	ConfigCheckBox {
 		id: notificationEnabledCheckBox

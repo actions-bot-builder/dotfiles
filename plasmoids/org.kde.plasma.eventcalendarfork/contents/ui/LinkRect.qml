@@ -1,3 +1,5 @@
+// Plasma exposes context properties (plasmoid, config, i18n, ...) at runtime; qmllint lints the file standalone.
+// qmllint disable unqualified
 import QtQuick
 import org.kde.plasma.core as PlasmaCore
 
@@ -15,7 +17,6 @@ Rectangle {
 	property string tooltipMainText
 	property string tooltipSubText
 	property alias acceptedButtons: mouseArea.acceptedButtons
-	property bool enabled: true
 	readonly property alias hovered: mouseArea.containsMouse
 
 	signal clicked(var mouse)
