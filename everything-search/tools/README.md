@@ -71,14 +71,18 @@ This is intended as a local smoke test, not as a final performance conclusion.
 
 ## Criterion workflow
 
-Criterion baselines are local-machine data stored in `target/criterion`. Do not commit that directory.
+Criterion baselines are local-machine data stored in the Cargo target directory's
+`criterion/` subdirectory (`$(TARGET_DIR)/criterion` in the Makefile). The default
+Make target tree is the RAM build tree,
+`/tmp/ram-build/$USER-dotfiles/everything-search/target`; `RAM_BUILD=0` uses
+`target/` instead. Do not commit Criterion output.
 
 ### Create a baseline
 
 Remove incomplete output from an interrupted run:
 
 ```bash
-rm -rf target/criterion
+make clean
 ```
 
 Create the baseline from the `main` commit:

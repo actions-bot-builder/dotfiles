@@ -6,8 +6,8 @@
 # the app is idle, gdb is interrupted and every thread's backtrace is written
 # to ~/mymedia-spin.txt.
 #
-#   chmod +x mymedia-spin-capture.sh
-#   ./mymedia-spin-capture.sh          # then use MyMedia as usual
+#   chmod +x debug-spin-capture.sh
+#   ./debug-spin-capture.sh            # then use MyMedia as usual
 #
 # Ctrl+C ends the capture. Send me ~/mymedia-spin.txt.
 set -u

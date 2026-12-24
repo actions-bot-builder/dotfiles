@@ -17,8 +17,8 @@
 #    - **Knobs (1 to 8)**: Turn each knob slightly.
 #    - **Faders (1 to 4)**: Move each fader up and down.
 
-# 3. Use the output to update `soundboard/keyboard_widget.cpp` and
-#    `soundboard/main_window.cpp` with the exact controls for your controller mode.
+# 3. Use the output to update `soundboard/src/keyboard_widget.cpp` and
+#    `soundboard/src/main_window.cpp` with the exact controls for your controller mode.
 
 import sys
 

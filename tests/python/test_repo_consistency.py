@@ -384,6 +384,8 @@ def test_qml_and_common_qt_readmes_scope_commands_and_api_links():
     assert "Run these commands\nfrom `libs/common-qt/`;" in common_readme
     assert "pkg-config, LuaJIT, and libmpv" in common_readme
     assert "COMMON_QT_BUILD_MEDIA=OFF" in common_readme
+    assert "from the repository\nroot" in common_readme
+    assert "app tree root" not in common_readme
     contributing = (APP_ROOT / "libs/common-qt/CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "Run the Make targets in this section from `libs/common-qt/`." in contributing
     assert "Contributions are licensed under GPL-3.0-or-later" in contributing
@@ -581,3 +583,73 @@ def test_build_helper_comments_do_not_name_retired_batch_targets():
         text = (APP_ROOT / relative).read_text(encoding="utf-8")
         present = [item for item in forbidden if item in text]
         assert not present, f"{relative} still names retired target(s): {present}"
+
+
+def test_debug_helper_scripts_reference_current_files():
+    spin = (APP_ROOT / "mymedia/debug-spin-capture.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "./debug-spin-capture.sh" in spin
+    assert "mymedia-spin-capture.sh" not in spin
+    assert (APP_ROOT / "mymedia/debug-spin-capture.sh").is_file()
+
+    midi = (APP_ROOT / "soundboard/debug_midi.py").read_text(encoding="utf-8")
+    for relative in (
+        "soundboard/src/keyboard_widget.cpp",
+        "soundboard/src/main_window.cpp",
+    ):
+        assert f"`{relative}`" in midi
+        assert (APP_ROOT / relative).is_file()
+    assert "`soundboard/keyboard_widget.cpp`" not in midi
+    assert "`soundboard/main_window.cpp`" not in midi
+
+
+def test_dolphin_readme_links_the_omnitray_rclone_plugin():
+    readme = (
+        APP_ROOT / "rclone-go/dolphin-omnitray-rclone-plugin/README.md"
+    ).read_text(encoding="utf-8")
+    assert "tree/main/rclone-go/omnitray-rclone-plugin" in readme
+    assert "tree/main/rclone-go/dolphin-omnitray-rclone-plugin)" not in readme
+    arch_line = next(
+        line for line in readme.splitlines() if line.startswith("sudo pacman -S")
+    )
+    assert {
+        "base-devel",
+        "cmake",
+        "extra-cmake-modules",
+        "kbookmarks",
+        "kio",
+        "qt6-base",
+    } <= set(arch_line.split())
+
+
+def test_everything_search_docs_describe_the_ram_criterion_target():
+    tools = (APP_ROOT / "everything-search/tools/README.md").read_text(
+        encoding="utf-8"
+    )
+    assert "$(TARGET_DIR)/criterion" in tools
+    assert "/tmp/ram-build/$USER-dotfiles/everything-search/target" in tools
+    assert "RAM_BUILD=0" in tools
+    assert "make clean" in tools
+    assert "stored in `target/criterion`" not in tools
+    assert "rm -rf target/criterion" not in tools
+    makefile = (APP_ROOT / "everything-search/Makefile").read_text(encoding="utf-8")
+    assert "CARGO_TARGET_DIR := $(call ram_cargo_target_dir,everything-search)" in makefile
+
+
+def test_style_debugger_cmake_snapshot_paths_match_the_standalone_layout():
+    cmake = (APP_ROOT / "style-debugger/CMakeLists.txt").read_text(encoding="utf-8")
+    assert '${CMAKE_CURRENT_SOURCE_DIR}/snapshots' in cmake
+    assert (
+        '${CMAKE_CURRENT_SOURCE_DIR}/../tests/snapshots/style-debugger' in cmake
+    )
+    assert (
+        '${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/test/process_sandbox_main.cpp'
+        in cmake
+    )
+    assert (
+        '${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/tests/snapshots/fonts'
+        in cmake
+    )
+    assert "../../test/process_sandbox_main.cpp" not in cmake
+    assert "../../tests/snapshots/fonts" not in cmake
