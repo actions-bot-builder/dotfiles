@@ -1,10 +1,10 @@
 //! The desktop watcher stack as a single binary.
 //!
 //! Focus, per-app audio, taskbar sync, hydration, diskio, browser media, OpenLinkHub
-//! profile guarding and userscript delivery run together in one binary. `watchers daemon`
-//! runs all watchers as threads of a single process: one address space, and the dependency
-//! code they
-//! have in common (zbus, inotify, serde) is only mapped once.
+//! profile guarding, Logitech HID++ monitoring and userscript delivery run together in one
+//! binary. `watchers daemon` runs all watchers as threads of a single process: one
+//! address space, and the dependency code they have in common (zbus, inotify, serde)
+//! is only mapped once.
 //!
 //! The subcommands keep individual entry points for CLI checks and bindings:
 //!   watchers toggle, watchers vol+, watchers focus decide, watchers taskbar ...,
@@ -17,6 +17,7 @@ mod data_revision;
 mod diskio;
 mod focus;
 mod hydration;
+mod logitech;
 mod media;
 mod music;
 mod openlinkhub;
@@ -55,6 +56,8 @@ Commands:
   chrome-cache [command] check /dev/shm/chrome_cache at the configured interval (subcommands: daemon, once; CHROME_CACHE_MIN_MB defaults to 100 MiB; CHROME_CACHE_INTERVAL_MINUTES defaults to 10)
   openlinkhub [command]  keep only defaultnightsoword active for the Nightsword RGB
                          subcommands: daemon, once
+  logitech [command]     keep G502 X PLUS onboard profiles disabled and report its battery
+                         (daemon auto-installs its hidraw udev rule; subcommands: daemon, once)
   plasmoids             run the shared plasmoid data and action service
   userscripts            serve userscript bundles and Spotify music API on 127.0.0.1:8788
   toggle | vol+ | vol-   mute or change the volume of the focused window's streams
@@ -89,6 +92,7 @@ fn main() {
         Some("music") => music::run(&args[1..]),
         Some("chrome-cache") => chrome_cache::run(&args[1..]),
         Some("openlinkhub") => openlinkhub::run(&args[1..]),
+        Some("logitech") => logitech::run(&args[1..]),
         Some("plasmoids") if args.len() == 1 => plasmoids::run_daemon(),
         Some("userscripts") if args.len() == 1 => userscripts::run(),
         Some("media-menu" | "--media") => media::open_menu(),
