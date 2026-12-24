@@ -57,6 +57,11 @@ void SearchController::startSearch(const SearchOptions &options) {
 
 void SearchController::setUiActive(bool active) {
   es_set_ui_active(active);
+  if (!active) {
+    // Return freed heap pages when the window parks instead of stalling the
+    // GUI thread on malloc_trim after every search.
+    es_core_trim_memory();
+  }
 }
 
 bool SearchController::indexIsStale() const {
@@ -216,8 +221,4 @@ void SearchController::handleIncomingResults(std::vector<SearchResultItem> resul
   m_model->setResults(std::move(results));
   batch.indexLength = es_in_memory_index_len();
   emit resultsReady(batch);
-
-  // The search pipeline's buffers are gone by now; hand the freed pages back
-  // so the resident set drops to the size of what the UI actually keeps.
-  es_core_trim_memory();
 }

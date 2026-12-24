@@ -356,6 +356,9 @@ fn collect_and_stat_live_candidates(
     let mut candidate_limit_hit = false;
     let mut content_warning = None;
 
+    let excludes =
+        (backend != Backend::LiveAll).then(search::CompiledExcludeHandle::from_config_cache);
+
     let mut rx = paths_rx;
     while let Some(chunk) = rx.blocking_recv() {
         if cancelled.load(Ordering::Relaxed) {
@@ -366,7 +369,9 @@ fn collect_and_stat_live_candidates(
             .into_par_iter()
             .filter(|path| {
                 matcher.matches(path)
-                    && (backend == Backend::LiveAll || !search::is_excluded_compiled(path))
+                    && excludes
+                        .as_ref()
+                        .is_none_or(|handle| !handle.is_excluded(path))
             })
             .collect();
 
@@ -389,7 +394,11 @@ fn collect_and_stat_live_candidates(
 
     if !candidate_limit_hit && backend != Backend::LiveAll {
         for path in search::live_overlay_paths() {
-            if matcher.matches(&path) && !search::is_excluded_compiled(&path) {
+            if matcher.matches(&path)
+                && excludes
+                    .as_ref()
+                    .is_none_or(|handle| !handle.is_excluded(&path))
+            {
                 let path = normalize_result_path(path);
                 if !seen.contains(&path) && seen.len() >= MAX_LIVE_CANDIDATES {
                     candidate_limit_hit = true;
