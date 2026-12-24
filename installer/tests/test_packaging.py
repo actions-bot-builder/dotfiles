@@ -50,6 +50,10 @@ class InstallerPackagingTests(unittest.TestCase):
             'install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${pkgdir}/usr/bin/dotfiles-sync-gate"',
             pkgbuild.read_text(encoding="utf-8"),
         )
+        self.assertIn(
+            'exec /usr/bin/python3 -m commonui_installer.model "$@"',
+            pkgbuild.read_text(encoding="utf-8"),
+        )
 
     def test_recipe_packages_every_runtime_module_table_driven(self) -> None:
         recipe = (APP_ROOT / "installer/PKGBUILD").read_text(encoding="utf-8")

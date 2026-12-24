@@ -3557,21 +3557,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.check_updates_after_login:
-        try:
-            data_home = _data_home_from_args(args.data_home)
-            result = model.run_login_update_check(repo=args.repo, data_home=data_home)
-        except (OSError, ValueError) as error:
-            print(
-                f"commonui-installer: login update check failed: {error}",
-                file=sys.stderr,
-            )
-            return 1
-        if result.get("notification") and not result.get("notified"):
-            print(
-                "commonui-installer: could not show the update notification",
-                file=sys.stderr,
-            )
-        return 0
+        return model.execute_login_update_check(
+            repo=args.repo, data_home=args.data_home
+        )
     try:
         application = QApplication(sys.argv[:1])
         application.setApplicationName("commonui-installer")
