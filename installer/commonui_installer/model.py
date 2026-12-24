@@ -21,6 +21,7 @@ import subprocess
 import stat
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from string import Formatter
@@ -47,6 +48,7 @@ LOGIN_UPDATE_CHECK_FIELD = "check_updates_after_login"
 LOGIN_UPDATE_STATE_FILENAME = "login-update-check.json"
 AUTOSTART_FILENAME = "commonui-installer-update-check.desktop"
 AUTOSTART_MARKER_KEY = "X-CommonUI-Installer-Autostart"
+LOGIN_UPDATE_CHECK_TIMEOUT_SECONDS = 60.0
 DEVELOPMENT_BUILD_INFO_APPS = ("mytoolbox", "watchlistd")
 CONFIG_DATA_REVISION = 2
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
@@ -374,7 +376,7 @@ def default_login_update_check_command() -> list[str]:
         f"PYTHONPATH={package_root}",
         sys.executable,
         "-m",
-        "commonui_installer.main",
+        "commonui_installer.model",
         "--check-updates-after-login",
     ]
 
@@ -406,6 +408,7 @@ def login_update_autostart_contents(command: Iterable[str]) -> str:
         f"Exec={exec_line}",
         "Icon=commonui-installer",
         "Terminal=false",
+        "StartupNotify=false",
         "OnlyShowIn=KDE;",
         "X-GNOME-Autostart-enabled=true",
         f"{AUTOSTART_MARKER_KEY}=1",
@@ -587,6 +590,7 @@ def fetch_github_login_update_inputs(
     fetch: Callable[[str], tuple[bytes, str]] | None = None,
 ) -> tuple[dict[str, Any], bytes]:
     """Fetch the latest manifest and every published release page."""
+    deadline = time.monotonic() + LOGIN_UPDATE_CHECK_TIMEOUT_SECONDS
     fetcher = _github_login_fetch if fetch is None else fetch
     manifest_payload, _link = fetcher(github_manifest_url(repo))
     manifest = decode_github_manifest_response(manifest_payload)
@@ -594,6 +598,8 @@ def fetch_github_login_update_inputs(
     url = github_releases_url(repo)
     visited = {url}
     while url:
+        if time.monotonic() >= deadline:
+            raise ValueError("login update check timed out")
         payload, link = fetcher(url)
         try:
             page = json.loads(payload.decode("utf-8"))
@@ -3123,3 +3129,55 @@ class ReleaseBackend:
     ) -> Any:
         """Run the exact public CLI command through an injectable process runner."""
         return runner(self.command(app_id, cpu, release_version), check=True)
+
+
+def execute_login_update_check(
+    *,
+    repo: str,
+    data_home: str | Path | None = None,
+) -> int:
+    """Run the headless login update check and return a process exit code."""
+    try:
+        if data_home:
+            resolved_data_home = Path(data_home).expanduser()
+            if not resolved_data_home.is_absolute():
+                raise ValueError("--data-home must be an absolute path")
+        else:
+            resolved_data_home = xdg_data_home()
+        result = run_login_update_check(repo=repo, data_home=resolved_data_home)
+    except (OSError, ValueError) as error:
+        print(
+            f"commonui-installer: login update check failed: {error}",
+            file=sys.stderr,
+        )
+        return 1
+    if result.get("notification") and not result.get("notified"):
+        print(
+            "commonui-installer: could not show the update notification",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def login_check_main(argv: list[str] | None = None) -> int:
+    """Stdlib-only CLI entry point for --check-updates-after-login."""
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Check published CommonUI releases once and exit"
+    )
+    parser.add_argument(
+        "--repo", default=os.environ.get("COMMONUI_APPS_REPO", DEFAULT_REPO)
+    )
+    parser.add_argument("--data-home", help="Override XDG_DATA_HOME for this check")
+    parser.add_argument(
+        "--check-updates-after-login",
+        action="store_true",
+        help="Check published releases once, notify about updates, and exit",
+    )
+    args = parser.parse_args(argv)
+    return execute_login_update_check(repo=args.repo, data_home=args.data_home)
+
+
+if __name__ == "__main__":
+    raise SystemExit(login_check_main())

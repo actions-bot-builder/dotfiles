@@ -165,6 +165,24 @@ PY
   install -Dm755 /dev/stdin "${pkgdir}/usr/bin/commonui-installer" <<'SH'
 #!/bin/sh
 export PYTHONPATH=/usr/lib/commonui-installer${PYTHONPATH:+:$PYTHONPATH}
+login_check=0
+login_only=1
+expect_value=0
+for arg in "$@"; do
+  if [ "$expect_value" -eq 1 ]; then
+    expect_value=0
+    continue
+  fi
+  case "$arg" in
+    --check-updates-after-login) login_check=1 ;;
+    --repo|--data-home) expect_value=1 ;;
+    --repo=*|--data-home=*) ;;
+    *) login_only=0; break ;;
+  esac
+done
+if [ "$login_check" -eq 1 ] && [ "$login_only" -eq 1 ] && [ "$expect_value" -eq 0 ]; then
+  exec /usr/bin/python3 -m commonui_installer.model "$@"
+fi
 exec /usr/bin/python3 -m commonui_installer.main "$@"
 SH
 

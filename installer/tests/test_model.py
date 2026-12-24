@@ -206,6 +206,7 @@ class ConfigTests(unittest.TestCase):
             contents = path.read_text(encoding="utf-8")
             self.assertIn("[Desktop Entry]", contents)
             self.assertIn("OnlyShowIn=KDE;", contents)
+            self.assertIn("StartupNotify=false", contents)
             self.assertIn(
                 'Exec="/usr/bin/commonui-installer" "--check-updates-after-login" '
                 '"--data-home" "/tmp/a b"',
@@ -499,6 +500,33 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(result["new_apps"], [])
             self.assertEqual(notifications, [])
             self.assertEqual(state_path.read_text(encoding="utf-8"), raw)
+
+    def test_login_check_cli_skips_pyside6_and_uses_model_entry(self) -> None:
+        with patch.object(model.shutil, "which", return_value=None), patch.object(
+            model.os, "access", return_value=False
+        ):
+            fallback = model.default_login_update_check_command()
+        self.assertEqual(
+            fallback[-2:],
+            ["commonui_installer.model", "--check-updates-after-login"],
+        )
+
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; from commonui_installer import model; "
+                "rc = model.login_check_main(['--check-updates-after-login', '--data-home', 'relative']); "
+                "assert rc == 1, rc; "
+                "assert not any(name == 'PySide6' or name.startswith('PySide6.') for name in sys.modules)",
+            ],
+            env={**os.environ, "PYTHONPATH": str(APPS_ROOT / "installer")},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        self.assertIn("--data-home must be an absolute path", probe.stderr)
 
     def test_repo_roots_must_be_absolute_and_distinct(self) -> None:
         with self.assertRaisesRegex(ValueError, "dotfiles-sync"):
