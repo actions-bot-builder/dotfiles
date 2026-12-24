@@ -59,6 +59,7 @@ private slots:
   void asyncVideoFrameExtractorCompletesAndCancels();
   void asyncVideoFrameExtractorRetriesAnEarlierSeek();
   void heatmapGridTransposesAndEmitsOriginalCoordinates();
+  void heatmapGridPaintsDiagonalLine();
   void heatmapGridScrollsWhenTheShowOutgrowsTheViewport();
   void codeViewDialogCopiesAndCloses();
   void audioEffectsAndPresetsRoundTrip();
@@ -903,6 +904,28 @@ void NewComponentsTest::heatmapGridTransposesAndEmitsOriginalCoordinates() {
   QCOMPARE(doubleClickSpy.count(), 1);
   QCOMPARE(doubleClickSpy.first().at(0).toInt(), 1);
   QCOMPARE(doubleClickSpy.first().at(1).toInt(), 0);
+}
+
+void NewComponentsTest::heatmapGridPaintsDiagonalLine() {
+  CommonUi::HeatmapGridWidget grid;
+  CommonUi::HeatmapGridWidget::Cell cell;
+  cell.row = 0;
+  cell.col = 0;
+  cell.displayText = QStringLiteral("");
+  cell.textColor = QColor(Qt::white);
+  grid.setData({QStringLiteral("Season 1")}, {QStringLiteral("Episode 1")}, {cell});
+  grid.setColorRamp([](double) { return QColor(Qt::blue); });
+  grid.resize(grid.sizeHint());
+  grid.show();
+  QApplication::processEvents();
+  const QImage withoutLine = grid.grab().toImage();
+
+  cell.diagonalLine = true;
+  grid.setData({QStringLiteral("Season 1")}, {QStringLiteral("Episode 1")}, {cell});
+  QApplication::processEvents();
+  const QImage withLine = grid.grab().toImage();
+
+  QVERIFY(withoutLine.pixelColor(132, 43) != withLine.pixelColor(132, 43));
 }
 
 void NewComponentsTest::heatmapGridScrollsWhenTheShowOutgrowsTheViewport() {

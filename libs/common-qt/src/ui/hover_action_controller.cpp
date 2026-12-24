@@ -58,6 +58,8 @@ bool HoverActionController::eventFilter(QObject *watched, QEvent *event) {
     }
     break;
   case QEvent::Leave:
+  case QEvent::Hide:
+  case QEvent::WindowDeactivate:
     cancel();
     break;
   default:

@@ -78,7 +78,7 @@
 | [`gtest_gui_printers.h`](api/gtest_gui_printers.md) | other | 31 | Printers for QtGui values used by GoogleTest/GoogleMock diagnostics. Keep these separate from gtest_printers.h so QtCore-only domain suites do not acquire a … |
 | [`gtest_printers.h`](api/gtest_printers.md) | other | 49 | Printers so GTest diffs show Qt values instead of raw bytes. QtCore only: the domain suites must not drag in Gui. Both halves matter: `PrintTo` feeds EXPECT_EQ … |
 | [`heap_footprint.h`](api/heap_footprint.md) | core | 32 | Tightens the allocator so one-off loads give their memory back. Two settings, both about what happens to memory that has been freed: * `mmapThreshold` - blocks … |
-| [`heatmap_grid_widget.h`](api/heatmap_grid_widget.md) | media | 88 | Transposable 2D color-mapped matrix view for ratings, metrics, and activity. |
+| [`heatmap_grid_widget.h`](api/heatmap_grid_widget.md) | media | 89 | Transposable 2D color-mapped matrix view for ratings, metrics, and activity. |
 | [`history_completer.h`](api/history_completer.md) | ui | 56 | Suggests values the user has entered before (a search history, for example). The caller owns the entries and replaces them through setEntries() when the stored … |
 | [`hover_action_controller.h`](api/hover_action_controller.md) | ui | 54 | One delayed-hover gesture. `watch()` starts the delay on Enter, restarts it on MouseMove and cancels it on Leave; delegates that already track hover can drive … |
 | [`hover_popover.h`](api/hover_popover.md) | ui | 35 | — |

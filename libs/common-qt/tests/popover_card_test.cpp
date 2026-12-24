@@ -20,6 +20,7 @@ private slots:
   void reusedHoverPopoverFitsChangedContent();
   void hoverPopoverPaintsItsOwnPanel();
   void hoverPopoverHidesWhenOwnerDeactivates();
+  void hoverPopoverHidesWhenAnAncestorIsHidden();
   void replacingContentTwiceBeforeEventDeliveryKeepsOnlyTheLastWidget();
   void defaultPopoverHasAOnePixelOutline();
   void tagPopupUsesSharedPopoverBorder();
@@ -202,6 +203,21 @@ void PopoverCardTest::hoverPopoverHidesWhenOwnerDeactivates() {
   QVERIFY(popup.isVisible());
   popup.hideAfter(0);
   QTRY_VERIFY(!popup.isVisible());
+}
+
+void PopoverCardTest::hoverPopoverHidesWhenAnAncestorIsHidden() {
+  QWidget owner;
+  QWidget ancestor(&owner);
+  QWidget parent(&ancestor);
+  owner.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&owner));
+  CommonUi::HoverPopover popup(&parent);
+  popup.setContentWidget(new QLabel(QStringLiteral("Hover help")));
+  popup.showAt(parent.mapToGlobal(parent.rect().center()));
+  QVERIFY(popup.isVisible());
+
+  ancestor.hide();
+  QVERIFY(!popup.isVisible());
 }
 
 void PopoverCardTest::replacingContentTwiceBeforeEventDeliveryKeepsOnlyTheLastWidget() {

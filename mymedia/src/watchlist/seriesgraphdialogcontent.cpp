@@ -152,8 +152,9 @@ void SeriesGraphDialog::applySeasonFilter() {
   const quint32 startSeason = static_cast<quint32>(m_seasonFilterCombo->currentData().toInt());
   // "You are here": outline the episode this title was last played on.
   const QPair<int, int> watchedEpisode = seasonEpisodeNumbersFromPath(m_show.lastPlayedPath());
+  const quint32 watchedSeasons = m_show.isTV() ? m_show.progress.value_or(0) : 0;
   populateSeriesGraphHeatmap(m_graphView, m_seasons, startSeason, watchedEpisode.first,
-                             watchedEpisode.second);
+                             watchedEpisode.second, watchedSeasons);
 }
 
 void SeriesGraphDialog::onEpisodeSelected(const SeriesGraphEpisode &episode) {

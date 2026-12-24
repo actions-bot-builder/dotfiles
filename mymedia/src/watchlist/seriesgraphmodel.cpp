@@ -112,6 +112,7 @@ void populateSeriesGraphHeatmap(CommonUi::HeatmapGridWidget *grid,
           static_cast<quint32>(episode.seasonNumber) <= watchedSeasons;
       if (watchedByEpisode || watchedBySeason) {
         cell.overlayColor = watchedOverlayColor;
+        cell.diagonalLine = true;
       }
       const QString episodeName = episode.name.isEmpty() ? QStringLiteral("Episode") : episode.name;
       const QString rating = episode.rating > 0.0 ? QString::number(episode.rating, 'f', 1)
