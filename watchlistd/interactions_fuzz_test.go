@@ -11,6 +11,13 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	history "github.com/actions-bot-builder/dotfiles/watchlistd/media/history"
+	lan "github.com/actions-bot-builder/dotfiles/watchlistd/media/lan"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/require"
 )
@@ -22,12 +29,12 @@ func FuzzDecodeEventAndApply(f *testing.F) {
 		if len(data) > 1<<20 {
 			t.Skip()
 		}
-		event, err := decodeEvent(data)
-		if err != nil || validateEvent(event) != nil {
+		event, err := core.DecodeEvent(data)
+		if err != nil || core.ValidateEvent(event) != nil {
 			return
 		}
-		first, firstErr := ReplayEvents([]Event{event})
-		second, secondErr := ReplayEvents([]Event{event})
+		first, firstErr := core.ReplayEvents([]core.Event{event})
+		second, secondErr := core.ReplayEvents([]core.Event{event})
 		if errorText(firstErr) != errorText(secondErr) {
 			t.Fatalf("replay error changed between runs: %v / %v", firstErr, secondErr)
 		}
@@ -45,13 +52,13 @@ func FuzzParseMpvHistoryLine(f *testing.F) {
 		if len(line) > 1<<20 {
 			t.Skip()
 		}
-		first, firstOK := parseMpvHistoryLine(line)
-		second, secondOK := parseMpvHistoryLine(line)
+		first, firstOK := history.ParseMpvHistoryLine(line)
+		second, secondOK := history.ParseMpvHistoryLine(line)
 		if firstOK != secondOK || first != second {
 			t.Fatalf("history parse is not deterministic for %q", line)
 		}
-		firstRef, firstRefOK := parseTorrentStreamURL(line)
-		secondRef, secondRefOK := parseTorrentStreamURL(line)
+		firstRef, firstRefOK := history.ParseTorrentStreamURL(line)
+		secondRef, secondRefOK := history.ParseTorrentStreamURL(line)
 		if firstRefOK != secondRefOK || firstRef != secondRef {
 			t.Fatalf("torrent URL parse is not deterministic for %q", line)
 		}
@@ -68,11 +75,11 @@ func FuzzSafeJoinAndPathWithin(f *testing.F) {
 		if len(fragment) > 1<<20 {
 			t.Skip()
 		}
-		joined, ok := safeJoin(base, fragment)
-		if ok && !pathWithin(base, joined) {
+		joined, ok := lan.SafeJoin(base, fragment)
+		if ok && !lan.PathWithin(base, joined) {
 			t.Fatalf("safeJoin escaped base: %q -> %q", fragment, joined)
 		}
-		if pathWithin(base, fragment) {
+		if lan.PathWithin(base, fragment) {
 			rel, err := filepath.Rel(base, fragment)
 			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				t.Fatalf("pathWithin accepted an escaping path: %q", fragment)
@@ -86,24 +93,24 @@ func FuzzApplyWatchOrderPatch(f *testing.F) {
 	f.Add([]byte("{\"field\":\"section\",\"entry_id\":42,\"value\":\"main\",\"order\":[999]}"))
 	f.Add([]byte("{\"field\":\"season\",\"entry_id\":42,\"value\":\"not-a-season\"}"))
 	baseDir := f.TempDir()
-	store, err := NewJSONLStore(baseDir, "node-fuzz")
+	store, err := storage.NewJSONLStore(baseDir, "node-fuzz")
 	require.NoError(f, err)
-	SetStorageConfig(&StorageConfig{BaseDir: baseDir, Store: store})
-	SetEventStore(store)
+	storage.SetStorageConfig(&core.StorageConfig{BaseDir: baseDir, Store: store})
+	core.SetEventStore(store)
 	f.Cleanup(func() {
-		SetStorageConfig(nil)
-		SetEventStore(nil)
+		storage.SetStorageConfig(nil)
+		core.SetEventStore(nil)
 	})
 	const id = "ttfuzz"
-	baseline := WatchOrderRecord{
+	baseline := watchorder.WatchOrderRecord{
 		WatchlistID: id,
 		Title:       "Fuzz",
-		Items: []WatchOrderStoredEntry{
-			{ID: 42, TitleEnglish: "Fuzz", Section: WatchOrderSectionMain},
-			{ID: 43, TitleEnglish: "Fuzz OVA", Section: WatchOrderSectionSideStory},
+		Items: []watchorder.WatchOrderStoredEntry{
+			{ID: 42, TitleEnglish: "Fuzz", Section: watchorder.WatchOrderSectionMain},
+			{ID: 43, TitleEnglish: "Fuzz OVA", Section: watchorder.WatchOrderSectionSideStory},
 		},
 	}
-	server := &watchlistServer{}
+	server := &app.WatchlistServer{}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > 1<<16 {
 			t.Skip()
@@ -113,15 +120,15 @@ func FuzzApplyWatchOrderPatch(f *testing.F) {
 			return
 		}
 		input.WatchlistId = id
-		require.NoError(t, SaveWatchOrderRecord(baseDir, baseline))
-		before, err := os.ReadFile(watchOrdersFilePath(baseDir))
+		require.NoError(t, app.SaveWatchOrderRecord(baseDir, baseline))
+		before, err := os.ReadFile(watchorder.WatchOrdersFilePath(baseDir))
 		require.NoError(t, err)
 		response, callErr := server.PatchWatchOrder(context.Background(), watchlistapi.PatchWatchOrderRequestObject{Body: &input})
 		require.NoError(t, callErr)
 		if _, ok := response.(watchlistapi.PatchWatchOrder200JSONResponse); ok {
 			return
 		}
-		after, err := os.ReadFile(watchOrdersFilePath(baseDir))
+		after, err := os.ReadFile(watchorder.WatchOrdersFilePath(baseDir))
 		require.NoError(t, err)
 		require.Equal(t, before, after, "a rejected patch must leave the persisted watch order untouched")
 	})
@@ -131,12 +138,12 @@ func FuzzMergeItemPayload(f *testing.F) {
 	f.Add([]byte("{\"title\":\"Updated\"}"))
 	f.Add([]byte("{\"id\":\"tt9999999\",\"total_units\":0}"))
 	f.Add([]byte("{\"synopsis\":null}"))
-	existing := MediaItem{ID: "tt1234567", Title: "Original", Type: MediaTypeTV, AddedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	existing := core.MediaItem{ID: "tt1234567", Title: "Original", Type: core.MediaTypeTV, AddedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > 1<<20 {
 			t.Skip()
 		}
-		merged, err := mergeItemPayload(existing, jsontext.Value(data), existing.ID)
+		merged, err := core.MergeItemPayload(existing, jsontext.Value(data), existing.ID)
 		if err != nil {
 			return
 		}
@@ -145,7 +152,7 @@ func FuzzMergeItemPayload(f *testing.F) {
 		}
 		encoded, err := json.Marshal(merged)
 		require.NoError(t, err)
-		var roundTrip MediaItem
+		var roundTrip core.MediaItem
 		require.NoError(t, json.Unmarshal(encoded, &roundTrip))
 		require.True(t, reflect.DeepEqual(merged, roundTrip), "merged item changed after JSON round trip")
 	})

@@ -3,6 +3,8 @@ package watchlist
 import (
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,13 +44,13 @@ func TestMergeWatchOrderRefreshStateMovesTheAirDateForwardOnly(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			before := MediaItem{ID: "tt9300500", Type: MediaTypeTV, LastAirDate: clonePointer(tc.before)}
+			before := core.MediaItem{ID: "tt9300500", Type: core.MediaTypeTV, LastAirDate: core.ClonePointer(tc.before)}
 			refreshed := before
-			refreshed.LastAirDate = clonePointer(tc.refreshed)
+			refreshed.LastAirDate = core.ClonePointer(tc.refreshed)
 			current := before
-			current.LastAirDate = clonePointer(tc.current)
+			current.LastAirDate = core.ClonePointer(tc.current)
 
-			mergeWatchOrderRefreshState(&current, before, refreshed)
+			storage.MergeWatchOrderRefreshState(&current, before, refreshed)
 
 			require.NotNil(t, current.LastAirDate)
 			assert.Equal(t, *tc.want, *current.LastAirDate)

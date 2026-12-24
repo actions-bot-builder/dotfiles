@@ -13,6 +13,11 @@ import (
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/require"
 )
@@ -50,9 +55,9 @@ func TestGetWatchOrderSurvivesHTTPRequestCancellation(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	previousEndpoint := defaultAniListEndpoint
-	defaultAniListEndpoint = provider.URL
-	defer func() { defaultAniListEndpoint = previousEndpoint }()
+	previousEndpoint := watchorder.DefaultAniListEndpoint
+	watchorder.DefaultAniListEndpoint = provider.URL
+	defer func() { watchorder.DefaultAniListEndpoint = previousEndpoint }()
 	handler, _, _ := setupTestApp(t)
 
 	requestCtx, cancel := context.WithCancel(context.Background())
@@ -86,15 +91,15 @@ func TestGetWatchOrderSurvivesHTTPRequestCancellation(t *testing.T) {
 
 func TestGetWatchOrderForceRefetchesStoredRecord(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
+	baseDir := core.GetBaseDir()
 
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990001",
 		Title:       "Example Anime",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
-				WatchOrderSectionMain, 0, false, "tt990001"),
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
+				watchorder.WatchOrderSectionMain, 0, false, "tt990001"),
 		},
 	}))
 
@@ -111,7 +116,7 @@ func TestGetWatchOrderForceRefetchesStoredRecord(t *testing.T) {
 		}
 	})
 
-	server := &watchlistServer{daemonCtx: context.Background()}
+	server := &app.WatchlistServer{DaemonCtx: context.Background()}
 	title := "Example Anime"
 	watchlistID := "tt990001"
 	params := watchlistapi.GetWatchOrderParams{Title: &title, Id: &watchlistID}
@@ -157,13 +162,13 @@ func girlfriendWatchOrderFixture(t *testing.T) http.HandlerFunc {
 
 func TestGetWatchOrderReplacesRecordOfAnotherShow(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
-	require.NoError(t, SaveWatchOrderRecord(baseDir, girlfriendsFranchiseRecord()))
+	baseDir := core.GetBaseDir()
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, girlfriendsFranchiseRecord()))
 
 	fake := httptest.NewServer(girlfriendWatchOrderFixture(t))
 	t.Cleanup(fake.Close)
 
-	server := newWatchOrderTestServer(t, NewAniListClient(fake.URL, fake.Client()))
+	server := newWatchOrderTestServer(t, watchorder.NewAniListClient(fake.URL, fake.Client()))
 
 	title := "Example Series D"
 	watchlistID := "tt13463778"
@@ -184,12 +189,12 @@ func TestGetWatchOrderReplacesRecordOfAnotherShow(t *testing.T) {
 		require.NotEqual(t, int64(124410), item.Id, "Rent-a-Girlfriend Season 2 must not be served")
 	}
 
-	orders, err := LoadWatchOrders(baseDir)
+	orders, err := watchorder.LoadWatchOrders(baseDir)
 	require.NoError(t, err)
-	rec, _, found := FindWatchOrderRecord(orders, watchlistID, 0, title)
+	rec, _, found := watchorder.FindWatchOrderRecord(orders, watchlistID, 0, title)
 	require.True(t, found)
 	require.Equal(t, uint64(126192), uint64(rec.AniListID))
-	require.True(t, RecordMatchesTitle(rec, title))
+	require.True(t, watchorder.RecordMatchesTitle(rec, title))
 }
 
 // TestGetWatchOrderKeepsRenamedItemsRecord covers a watchlist item the user
@@ -198,14 +203,14 @@ func TestGetWatchOrderReplacesRecordOfAnotherShow(t *testing.T) {
 // record as another show.
 func TestGetWatchOrderKeepsRenamedItemsRecord(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	baseDir := core.GetBaseDir()
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990001",
 		Title:       "Example Anime",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
-				WatchOrderSectionMain, 0, false, ""),
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
+				watchorder.WatchOrderSectionMain, 0, false, ""),
 		},
 	}))
 
@@ -230,7 +235,7 @@ func TestGetWatchOrderKeepsRenamedItemsRecord(t *testing.T) {
 	}))
 	t.Cleanup(fake.Close)
 
-	server := newWatchOrderTestServer(t, NewAniListClient(fake.URL, fake.Client()))
+	server := newWatchOrderTestServer(t, watchorder.NewAniListClient(fake.URL, fake.Client()))
 
 	title := "My Custom Watchlist Title"
 	watchlistID := "tt990001"
@@ -254,7 +259,7 @@ func TestGetWatchOrderKeepsRenamedItemsRecord(t *testing.T) {
 
 func TestGetWatchOrderDoesNotServeAnotherShowsRecord(t *testing.T) {
 	setupEventStoreTest(t)
-	require.NoError(t, SaveWatchOrderRecord(getBaseDir(), girlfriendsFranchiseRecord()))
+	require.NoError(t, app.SaveWatchOrderRecord(core.GetBaseDir(), girlfriendsFranchiseRecord()))
 
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -262,7 +267,7 @@ func TestGetWatchOrderDoesNotServeAnotherShowsRecord(t *testing.T) {
 	}))
 	t.Cleanup(fake.Close)
 
-	server := newWatchOrderTestServer(t, NewAniListClient(fake.URL, fake.Client()))
+	server := newWatchOrderTestServer(t, watchorder.NewAniListClient(fake.URL, fake.Client()))
 
 	title := "Example Series D"
 	watchlistID := "tt13463778"
@@ -297,7 +302,7 @@ func TestGetWatchOrderSearchesUnmatchedTitleAtMostDaily(t *testing.T) {
 	}))
 	t.Cleanup(fake.Close)
 
-	server := newWatchOrderTestServer(t, NewAniListClient(fake.URL, fake.Client()))
+	server := newWatchOrderTestServer(t, watchorder.NewAniListClient(fake.URL, fake.Client()))
 
 	title := "Example Series D"
 	watchlistID := "tt13463778"
@@ -314,7 +319,7 @@ func TestGetWatchOrderSearchesUnmatchedTitleAtMostDaily(t *testing.T) {
 	require.Equal(t, 1, searches,
 		"reopening the same unmatched show within the day must not search AniList again")
 
-	RecordAnimeWatchOrderChecked(watchOrderLookupKey(watchlistID, title),
+	core.RecordAnimeWatchOrderChecked(watchorder.WatchOrderLookupKey(watchlistID, title),
 		time.Now().Add(-25*time.Hour))
 	resp, err := server.GetWatchOrder(context.Background(),
 		watchlistapi.GetWatchOrderRequestObject{Params: params})
@@ -328,18 +333,18 @@ func TestGetWatchOrderForceFallsBackToStoredRecord(t *testing.T) {
 	setupEventStoreTest(t)
 	// The fake AniList always refuses; the production backoff would keep the
 	// shared pacer asleep for a minute before the fallback was reached.
-	previousRetryBaseDelay := anilistRetryBaseDelay
-	anilistRetryBaseDelay = time.Millisecond
-	t.Cleanup(func() { anilistRetryBaseDelay = previousRetryBaseDelay })
-	baseDir := getBaseDir()
+	previousRetryBaseDelay := watchorder.AnilistRetryBaseDelay
+	watchorder.AnilistRetryBaseDelay = time.Millisecond
+	t.Cleanup(func() { watchorder.AnilistRetryBaseDelay = previousRetryBaseDelay })
+	baseDir := core.GetBaseDir()
 
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990001",
 		Title:       "Example Anime",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
-				WatchOrderSectionMain, 0, false, "tt990001"),
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
+				watchorder.WatchOrderSectionMain, 0, false, "tt990001"),
 		},
 	}))
 
@@ -347,7 +352,7 @@ func TestGetWatchOrderForceFallsBackToStoredRecord(t *testing.T) {
 		return http.StatusTooManyRequests, `{"data":null,"errors":[{"message":"Too Many Requests."}]}`
 	})
 
-	server := &watchlistServer{daemonCtx: context.Background()}
+	server := &app.WatchlistServer{DaemonCtx: context.Background()}
 	title := "Example Anime"
 	watchlistID := "tt990001"
 	force := true
@@ -364,15 +369,15 @@ func TestGetWatchOrderForceFallsBackToStoredRecord(t *testing.T) {
 // overwritten by the record the walk was built from.
 func TestGetWatchOrderKeepsASaveThatLandsDuringTheWalk(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
+	baseDir := core.GetBaseDir()
 
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990001",
 		Title:       "Example Anime",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
-				WatchOrderSectionMain, 0, false, "tt990001"),
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
+				watchorder.WatchOrderSectionMain, 0, false, "tt990001"),
 		},
 	}))
 
@@ -384,14 +389,14 @@ func TestGetWatchOrderKeepsASaveThatLandsDuringTheWalk(t *testing.T) {
 				// Mid-walk: the user ticks the first season as seen in the
 				// client, before this request writes its record back.
 				saved = true
-				orders, err := LoadWatchOrders(baseDir)
+				orders, err := watchorder.LoadWatchOrders(baseDir)
 				require.NoError(t, err)
 				record := orders["tt990001"]
 				record.Items[0].Seen = true
 				record.ManualOrder = true
-				record.Overrides = map[string]map[watchOrderOverrideField]string{"900001": {watchOrderOverrideFieldIgnored: "true"}}
+				record.Overrides = map[string]map[watchorder.WatchOrderOverrideField]string{"900001": {watchorder.WatchOrderOverrideFieldIgnored: "true"}}
 				orders["tt990001"] = record
-				require.NoError(t, ReplaceWatchOrders(baseDir, orders))
+				require.NoError(t, watchorder.ReplaceWatchOrders(baseDir, orders))
 			}
 			return 0, `{"data":{"Media":{"id":900001,"idMal":900004,"siteUrl":"https://anilist.co/anime/900001","title":{"romaji":"Example Anime","english":"Example Anime"},"format":"TV","episodes":12,"status":"FINISHED","startDate":{"year":2024,"month":1,"day":7},"coverImage":{"large":"https://img.test/sl.jpg"},"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":900002,"idMal":900005,"siteUrl":"https://anilist.co/anime/900002","title":{"romaji":"Example Anime Season 2","english":"Example Anime Season 2"},"format":"TV","episodes":13,"status":"NOT_YET_RELEASED","startDate":{"year":2026,"month":12,"day":15},"coverImage":{"large":"https://img.test/sl2.jpg"}}}]}}}}`
 		default:
@@ -399,7 +404,7 @@ func TestGetWatchOrderKeepsASaveThatLandsDuringTheWalk(t *testing.T) {
 		}
 	})
 
-	server := &watchlistServer{daemonCtx: context.Background()}
+	server := &app.WatchlistServer{DaemonCtx: context.Background()}
 	title := "Example Anime"
 	watchlistID := "tt990001"
 	force := true
@@ -410,10 +415,10 @@ func TestGetWatchOrderKeepsASaveThatLandsDuringTheWalk(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, *resp.(watchlistapi.GetWatchOrder200JSONResponse).Items, 2)
 
-	stored, _, found := FindWatchOrderRecord(LoadWatchOrdersOrFail(t, baseDir), "tt990001", 900001, "Example Anime")
+	stored, _, found := watchorder.FindWatchOrderRecord(LoadWatchOrdersOrFail(t, baseDir), "tt990001", 900001, "Example Anime")
 	require.True(t, found)
 	require.True(t, stored.ManualOrder, "a manual order set mid-walk must survive the refresh")
-	require.Equal(t, "true", stored.Overrides["900001"][watchOrderOverrideFieldIgnored],
+	require.Equal(t, "true", stored.Overrides["900001"][watchorder.WatchOrderOverrideFieldIgnored],
 		"a correction set mid-walk must survive the refresh")
 	require.Len(t, stored.Items, 2)
 	returned := false
@@ -428,15 +433,15 @@ func TestGetWatchOrderKeepsASaveThatLandsDuringTheWalk(t *testing.T) {
 
 func TestPatchWatchOrderMutatesOverridesSeenAndOrderAtomically(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	baseDir := core.GetBaseDir()
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID: 900001, WatchlistID: "tt990001", Title: "Example Anime",
-		Items: []WatchOrderStoredEntry{
-			{ID: 900001, Format: anilist.MediaFormatTv, Section: WatchOrderSectionMain},
-			{ID: 900002, Format: anilist.MediaFormatTv, Section: WatchOrderSectionMain},
+		Items: []watchorder.WatchOrderStoredEntry{
+			{ID: 900001, Format: anilist.MediaFormatTv, Section: watchorder.WatchOrderSectionMain},
+			{ID: 900002, Format: anilist.MediaFormatTv, Section: watchorder.WatchOrderSectionMain},
 		},
 	}))
-	server := &watchlistServer{}
+	server := &app.WatchlistServer{}
 	patch := func(input watchlistapi.WatchOrderPatchInput) watchlistapi.PatchWatchOrderResponseObject {
 		response, err := server.PatchWatchOrder(context.Background(), watchlistapi.PatchWatchOrderRequestObject{Body: &input})
 		require.NoError(t, err)
@@ -485,28 +490,28 @@ func TestPatchWatchOrderMutatesOverridesSeenAndOrderAtomically(t *testing.T) {
 	require.True(t, updated.ManualOrder != nil && *updated.ManualOrder)
 	require.Equal(t, int64(900002), (*updated.Items)[0].Id)
 
-	stored, _, found := FindWatchOrderRecord(LoadWatchOrdersOrFail(t, baseDir), "tt990001", 0, "")
+	stored, _, found := watchorder.FindWatchOrderRecord(LoadWatchOrdersOrFail(t, baseDir), "tt990001", 0, "")
 	require.True(t, found)
 	require.Equal(t, int64(900002), int64(stored.Items[0].ID))
-	require.Equal(t, "3", stored.Overrides["900002"][watchOrderOverrideFieldSeason])
-	require.Equal(t, "true", stored.Overrides["900002"][watchOrderOverrideFieldIgnored])
+	require.Equal(t, "3", stored.Overrides["900002"][watchorder.WatchOrderOverrideFieldSeason])
+	require.Equal(t, "true", stored.Overrides["900002"][watchorder.WatchOrderOverrideFieldIgnored])
 	require.True(t, stored.Items[0].Seen)
 	require.True(t, stored.ManualOrder)
 }
 
 func TestPatchWatchOrderRejectsInvalidOverrideWithoutWriting(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	baseDir := core.GetBaseDir()
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		WatchlistID: "tt990001", Title: "Show",
-		Items: []WatchOrderStoredEntry{{ID: 101, Section: WatchOrderSectionMain}},
+		Items: []watchorder.WatchOrderStoredEntry{{ID: 101, Section: watchorder.WatchOrderSectionMain}},
 	}))
-	before, err := os.ReadFile(watchOrdersFilePath(baseDir))
+	before, err := os.ReadFile(watchorder.WatchOrdersFilePath(baseDir))
 	require.NoError(t, err)
 	field := watchlistapi.WatchOrderPatchInputFieldSeason
 	entryID := int64(101)
 	badSeason := "-1"
-	server := &watchlistServer{}
+	server := &app.WatchlistServer{}
 	response, err := server.PatchWatchOrder(context.Background(), watchlistapi.PatchWatchOrderRequestObject{
 		Body: &watchlistapi.WatchOrderPatchInput{
 			WatchlistId: "tt990001", EntryId: &entryID, Field: &field, Value: &badSeason,
@@ -515,7 +520,7 @@ func TestPatchWatchOrderRejectsInvalidOverrideWithoutWriting(t *testing.T) {
 	require.NoError(t, err)
 	_, ok := response.(watchlistapi.PatchWatchOrder400JSONResponse)
 	require.True(t, ok, "expected validation error, got %T", response)
-	after, err := os.ReadFile(watchOrdersFilePath(baseDir))
+	after, err := os.ReadFile(watchorder.WatchOrdersFilePath(baseDir))
 	require.NoError(t, err)
 	require.Equal(t, before, after, "invalid patches must not partially persist")
 
@@ -528,23 +533,23 @@ func TestPatchWatchOrderRejectsInvalidOverrideWithoutWriting(t *testing.T) {
 	require.NoError(t, err)
 	_, ok = response.(watchlistapi.PatchWatchOrder400JSONResponse)
 	require.True(t, ok, "expected out-of-range season rejection, got %T", response)
-	after, err = os.ReadFile(watchOrdersFilePath(baseDir))
+	after, err = os.ReadFile(watchorder.WatchOrdersFilePath(baseDir))
 	require.NoError(t, err)
 	require.Equal(t, before, after, "out-of-range patches must not partially persist")
 }
 
 func TestGetWatchOrdersReturnsAllStoredRecords(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	baseDir := core.GetBaseDir()
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID: 1, WatchlistID: "tt1001", Title: "First",
-		Items: []WatchOrderStoredEntry{{ID: 1, Section: WatchOrderSectionMain, Format: anilist.MediaFormatTv}},
+		Items: []watchorder.WatchOrderStoredEntry{{ID: 1, Section: watchorder.WatchOrderSectionMain, Format: anilist.MediaFormatTv}},
 	}))
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID: 2, WatchlistID: "tt1002", Title: "Second",
-		Items: []WatchOrderStoredEntry{{ID: 2, Section: WatchOrderSectionMain, Format: anilist.MediaFormatTv}},
+		Items: []watchorder.WatchOrderStoredEntry{{ID: 2, Section: watchorder.WatchOrderSectionMain, Format: anilist.MediaFormatTv}},
 	}))
-	response, err := (&watchlistServer{}).GetWatchOrders(context.Background(), watchlistapi.GetWatchOrdersRequestObject{})
+	response, err := (&app.WatchlistServer{}).GetWatchOrders(context.Background(), watchlistapi.GetWatchOrdersRequestObject{})
 	require.NoError(t, err)
 	orders, ok := response.(watchlistapi.GetWatchOrders200JSONResponse)
 	require.True(t, ok)
@@ -558,24 +563,24 @@ func TestSetWatchOrderEntryWatchedMutatesLinkedProgress(t *testing.T) {
 	setupEventStoreTest(t)
 	ctx := context.Background()
 	progress, total := uint32(0), uint32(2)
-	require.True(t, AddOrUpdateItem(ctx, CreateItemPayload{
-		ID: "tt991001", Type: MediaTypeTV, Title: "Example Anime",
+	require.True(t, storage.AddOrUpdateItem(ctx, core.CreateItemPayload{
+		ID: "tt991001", Type: core.MediaTypeTV, Title: "Example Anime",
 		Progress: &progress, TotalUnits: &total,
 	}))
-	require.NoError(t, SaveWatchOrderRecord(getBaseDir(), WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(core.GetBaseDir(), watchorder.WatchOrderRecord{
 		AniListID: 1, WatchlistID: "tt991001", Title: "Example Anime",
-		Items: []WatchOrderStoredEntry{
-			{ID: 1, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv, StartDate: "2020-01-01", Section: WatchOrderSectionMain},
-			{ID: 2, TitleEnglish: "Example Anime Season 2", Format: anilist.MediaFormatTv, StartDate: "2022-01-01", Section: WatchOrderSectionMain},
+		Items: []watchorder.WatchOrderStoredEntry{
+			{ID: 1, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv, StartDate: "2020-01-01", Section: watchorder.WatchOrderSectionMain},
+			{ID: 2, TitleEnglish: "Example Anime Season 2", Format: anilist.MediaFormatTv, StartDate: "2022-01-01", Section: watchorder.WatchOrderSectionMain},
 		},
 	}))
 	watched := true
-	response, err := (&watchlistServer{}).SetWatchOrderEntryWatched(ctx, watchlistapi.SetWatchOrderEntryWatchedRequestObject{
+	response, err := (&app.WatchlistServer{}).SetWatchOrderEntryWatched(ctx, watchlistapi.SetWatchOrderEntryWatchedRequestObject{
 		Id: "tt991001", EntryId: 1, Body: &watchlistapi.SetWatchOrderEntryWatchedInput{Watched: watched},
 	})
 	require.NoError(t, err)
 	require.IsType(t, watchlistapi.SetWatchOrderEntryWatched200JSONResponse{}, response)
-	item := GetItem("tt991001")
+	item := storage.GetItem("tt991001")
 	require.NotNil(t, item)
 	require.Equal(t, uint32(1), *item.Progress)
 }
@@ -584,7 +589,7 @@ func TestSetWatchOrderEntryWatchedMutatesLinkedProgress(t *testing.T) {
 // stored record: the ANIME tag makes it a candidate on its own.
 func animeWatchOrderCheckCandidate(t *testing.T, id, title string) {
 	t.Helper()
-	SaveItem(MediaItem{ID: id, Type: MediaTypeTV, Title: title, Tags: &[]string{animeTag}})
+	storage.SaveItem(core.MediaItem{ID: id, Type: core.MediaTypeTV, Title: title, Tags: &[]string{core.AnimeTag}})
 }
 
 // The handler owns the count and failure mapping; the sweep itself is covered by
@@ -621,8 +626,8 @@ func TestCheckAnimeWatchOrdersEndpointDoesNotStackRuns(t *testing.T) {
 	handler, _, _ := setupTestApp(t)
 	animeWatchOrderCheckCandidate(t, "tt6100002", "Tagged Anime")
 
-	isAnimeWatchOrderCheckRunning.Store(true)
-	t.Cleanup(func() { isAnimeWatchOrderCheckRunning.Store(false) })
+	watchorder.IsAnimeWatchOrderCheckRunning.Store(true)
+	t.Cleanup(func() { watchorder.IsAnimeWatchOrderCheckRunning.Store(false) })
 
 	recorder := doJSON(t, handler, http.MethodPost, "/api/anime/watch-order/check", nil)
 	requireStatus(t, recorder, http.StatusOK)
@@ -632,5 +637,5 @@ func TestCheckAnimeWatchOrdersEndpointDoesNotStackRuns(t *testing.T) {
 	require.Zero(t, response.UpdatedCount)
 	require.Nil(t, response.FailedCount)
 	require.NotContains(t, recorder.Body.String(), "failure", "an empty result names no failures")
-	require.True(t, isAnimeWatchOrderCheckRunning.Load(), "the guard is the running sweep's to clear")
+	require.True(t, watchorder.IsAnimeWatchOrderCheckRunning.Load(), "the guard is the running sweep's to clear")
 }

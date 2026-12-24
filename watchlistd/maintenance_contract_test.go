@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 )
 
@@ -21,16 +23,16 @@ func TestMaintenanceActionsMatchOpenAPI(t *testing.T) {
 		t.Fatal("maintenance action parameter schema is missing from OpenAPI")
 	}
 
-	contractActions := make([]maintenanceAction, 0, len(parameter.Schema.Value.Enum))
+	contractActions := make([]app.MaintenanceAction, 0, len(parameter.Schema.Value.Enum))
 	for _, value := range parameter.Schema.Value.Enum {
 		action, ok := value.(string)
 		if !ok {
 			t.Fatalf("maintenance action enum contains non-string value %T", value)
 		}
-		contractActions = append(contractActions, maintenanceAction(action))
+		contractActions = append(contractActions, app.MaintenanceAction(action))
 	}
-	implementationActions := make([]maintenanceAction, 0, len(maintenanceActionHandlers))
-	for action := range maintenanceActionHandlers {
+	implementationActions := make([]app.MaintenanceAction, 0, len(app.MaintenanceActionHandlers))
+	for action := range app.MaintenanceActionHandlers {
 		implementationActions = append(implementationActions, action)
 	}
 	slices.Sort(contractActions)

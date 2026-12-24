@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 )
 
@@ -52,9 +55,9 @@ const (
 	exampleSeriesERootID = 930015
 )
 
-func syntheticWatchOrder(t *testing.T, watchlistID string) WatchOrderRecord {
+func syntheticWatchOrder(t *testing.T, watchlistID string) watchorder.WatchOrderRecord {
 	t.Helper()
-	var container watchOrdersContainer
+	var container watchorder.WatchOrdersContainer
 	require.NoError(t, json.Unmarshal([]byte(syntheticWatchOrdersJSON), &container))
 	record, ok := container.Orders[watchlistID]
 	require.True(t, ok, "fixture has no record for %s", watchlistID)
@@ -64,23 +67,23 @@ func syntheticWatchOrder(t *testing.T, watchlistID string) WatchOrderRecord {
 
 // syntheticWatchOrderChecked stores the synthetic record with a chosen check time, which
 // is what the throttle must never overwrite on its own.
-func syntheticWatchOrderChecked(t *testing.T, watchlistID string, checked time.Time) WatchOrderRecord {
+func syntheticWatchOrderChecked(t *testing.T, watchlistID string, checked time.Time) watchorder.WatchOrderRecord {
 	t.Helper()
 	record := syntheticWatchOrder(t, watchlistID)
 	record.LastCheckedAt = &checked
-	require.NoError(t, SaveWatchOrderRecord(getBaseDir(), record))
+	require.NoError(t, app.SaveWatchOrderRecord(core.GetBaseDir(), record))
 	return record
 }
 
 // corruptWatchOrder is the shape of the Example Series D bug: the right
 // watchlist item, the records of another show.
-func corruptWatchOrder(t *testing.T, rowsWatchlistID, itemWatchlistID, itemTitle string, checked time.Time) WatchOrderRecord {
+func corruptWatchOrder(t *testing.T, rowsWatchlistID, itemWatchlistID, itemTitle string, checked time.Time) watchorder.WatchOrderRecord {
 	t.Helper()
 	record := syntheticWatchOrder(t, rowsWatchlistID)
 	record.WatchlistID = itemWatchlistID
 	record.Title = itemTitle
 	record.LastCheckedAt = &checked
-	require.NoError(t, SaveWatchOrderRecord(getBaseDir(), record))
+	require.NoError(t, app.SaveWatchOrderRecord(core.GetBaseDir(), record))
 	return record
 }
 
@@ -169,7 +172,7 @@ func (s *aniListStub) totalRelationCount() int {
 	return total
 }
 
-func (s *aniListStub) client(t *testing.T) *AniListClient {
+func (s *aniListStub) client(t *testing.T) *watchorder.AniListClient {
 	t.Helper()
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -213,10 +216,10 @@ func (s *aniListStub) client(t *testing.T) *AniListClient {
 		}
 	}))
 	t.Cleanup(endpoint.Close)
-	return NewAniListClient(endpoint.URL, endpoint.Client())
+	return watchorder.NewAniListClient(endpoint.URL, endpoint.Client())
 }
 
-func newRealAniListStub(t *testing.T) (*AniListClient, *aniListStub) {
+func newRealAniListStub(t *testing.T) (*watchorder.AniListClient, *aniListStub) {
 	t.Helper()
 	stub := &aniListStub{
 		relations:     map[uint64]int{},
@@ -226,24 +229,24 @@ func newRealAniListStub(t *testing.T) (*AniListClient, *aniListStub) {
 	return stub.client(t), stub
 }
 
-func newWatchOrderTestServer(t *testing.T, client *AniListClient) *watchlistServer {
+func newWatchOrderTestServer(t *testing.T, client *watchorder.AniListClient) *app.WatchlistServer {
 	t.Helper()
-	server := &watchlistServer{anilistClient: client}
-	server.anilistOnce.Do(func() {}) // keep the injected client
+	server := &app.WatchlistServer{AnilistClient: client}
+	server.AnilistOnce.Do(func() {}) // keep the injected client
 	return server
 }
 
 // fetchTestWatchOrder mirrors the daemon's per-show endpoint without the JSON
 // envelope, so a case can assert the record and the error it produced.
-func fetchTestWatchOrder(t *testing.T, server *watchlistServer, title, watchlistID string, force bool) (WatchOrderRecord, error) {
+func fetchTestWatchOrder(t *testing.T, server *app.WatchlistServer, title, watchlistID string, force bool) (watchorder.WatchOrderRecord, error) {
 	t.Helper()
-	return server.fetchOrGetWatchOrder(context.Background(), title, watchlistID, force)
+	return server.FetchOrGetWatchOrder(context.Background(), title, watchlistID, force)
 }
 
 func requireTitleOutcome(t *testing.T, want bool, err error) {
 	t.Helper()
 	if want {
-		require.ErrorIs(t, err, errAniListTitleMissing,
+		require.ErrorIs(t, err, core.ErrAniListTitleMissing,
 			"a throttled miss must still look like a per-title outcome: %v", err)
 		return
 	}
@@ -285,7 +288,7 @@ func TestWatchOrderLookupKey(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.same,
-				watchOrderLookupKey(tc.a[0], tc.a[1]) == watchOrderLookupKey(tc.b[0], tc.b[1]))
+				watchorder.WatchOrderLookupKey(tc.a[0], tc.a[1]) == watchorder.WatchOrderLookupKey(tc.b[0], tc.b[1]))
 		})
 	}
 }
@@ -413,9 +416,9 @@ func TestGetWatchOrderHourlyThrottle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			setupEventStoreTest(t)
 			if tc.fail {
-				previousRetryDelay := anilistRetryBaseDelay
-				anilistRetryBaseDelay = time.Millisecond
-				t.Cleanup(func() { anilistRetryBaseDelay = previousRetryDelay })
+				previousRetryDelay := watchorder.AnilistRetryBaseDelay
+				watchorder.AnilistRetryBaseDelay = time.Millisecond
+				t.Cleanup(func() { watchorder.AnilistRetryBaseDelay = previousRetryDelay })
 			}
 
 			title := tc.title
@@ -427,10 +430,10 @@ func TestGetWatchOrderHourlyThrottle(t *testing.T) {
 				watchlistID = exampleSeriesEID
 			}
 
-			var stored *WatchOrderRecord
+			var stored *watchorder.WatchOrderRecord
 			if tc.record != nil {
 				checked := time.Now().UTC().Add(-tc.record.age)
-				var record WatchOrderRecord
+				var record watchorder.WatchOrderRecord
 				if tc.record.corrupt {
 					record = corruptWatchOrder(t, tc.record.id, watchlistID, title, checked)
 				} else {
@@ -439,11 +442,11 @@ func TestGetWatchOrderHourlyThrottle(t *testing.T) {
 				stored = &record
 			}
 
-			lookupKey := watchOrderLookupKey(watchlistID, title)
+			lookupKey := watchorder.WatchOrderLookupKey(watchlistID, title)
 			if tc.stampAge != nil {
-				RecordAnimeWatchOrderChecked(lookupKey, time.Now().UTC().Add(-*tc.stampAge))
+				core.RecordAnimeWatchOrderChecked(lookupKey, time.Now().UTC().Add(-*tc.stampAge))
 			}
-			stampBefore, hadStamp := GetAnimeWatchOrderChecked(lookupKey)
+			stampBefore, hadStamp := core.GetAnimeWatchOrderChecked(lookupKey)
 
 			client, stub := newRealAniListStub(t)
 			stub.mu.Lock()
@@ -466,7 +469,7 @@ func TestGetWatchOrderHourlyThrottle(t *testing.T) {
 				require.Len(t, record.Items, tc.wantItems, "rows returned")
 			}
 
-			stampAfter, hasStamp := GetAnimeWatchOrderChecked(lookupKey)
+			stampAfter, hasStamp := core.GetAnimeWatchOrderChecked(lookupKey)
 			if tc.wantLookup {
 				require.True(t, hasStamp, "a finished walk must record its stamp")
 				require.Less(t, time.Since(stampAfter), 5*time.Minute, "stamp must be fresh")
@@ -489,7 +492,7 @@ func TestGetWatchOrderHourlyThrottle(t *testing.T) {
 			if tc.wantReadingID != 0 {
 				require.Equal(t, uint64(exampleSeriesERootID), uint64(record.AniListID),
 					"the record must keep pointing at the matched show")
-				require.Equal(t, WatchOrderSectionReading, entrySection(record, tc.wantReadingID),
+				require.Equal(t, watchorder.WatchOrderSectionReading, entrySection(record, tc.wantReadingID),
 					"the manga row of the synthetic record must survive as a reading source")
 			}
 			if tc.wantRepaired {
@@ -502,7 +505,7 @@ func TestGetWatchOrderHourlyThrottle(t *testing.T) {
 	}
 }
 
-func entrySection(record WatchOrderRecord, id uint64) WatchOrderSection {
+func entrySection(record watchorder.WatchOrderRecord, id uint64) watchorder.WatchOrderSection {
 	for _, entry := range record.Items {
 		if uint64(entry.ID) == id {
 			return entry.Section
@@ -541,9 +544,9 @@ func TestGetWatchOrderRenameBypassesTheThrottle(t *testing.T) {
 	stale := time.Now().UTC().Add(-5 * time.Hour)
 	syntheticWatchOrderChecked(t, exampleSeriesEID, stale)
 
-	oldKey := watchOrderLookupKey(exampleSeriesEID, exampleSeriesEName)
-	RecordAnimeWatchOrderChecked(oldKey, time.Now().UTC().Add(-10*time.Minute))
-	oldStampBefore, _ := GetAnimeWatchOrderChecked(oldKey)
+	oldKey := watchorder.WatchOrderLookupKey(exampleSeriesEID, exampleSeriesEName)
+	core.RecordAnimeWatchOrderChecked(oldKey, time.Now().UTC().Add(-10*time.Minute))
+	oldStampBefore, _ := core.GetAnimeWatchOrderChecked(oldKey)
 
 	client, stub := newRealAniListStub(t)
 	server := newWatchOrderTestServer(t, client)
@@ -556,10 +559,10 @@ func TestGetWatchOrderRenameBypassesTheThrottle(t *testing.T) {
 		"the renamed item is a new lookup key, so it may refresh once")
 	require.Zero(t, stub.searchCount(), "the stored id already names the show")
 
-	oldStampAfter, _ := GetAnimeWatchOrderChecked(oldKey)
+	oldStampAfter, _ := core.GetAnimeWatchOrderChecked(oldKey)
 	require.WithinDuration(t, oldStampBefore, oldStampAfter, time.Second,
 		"the old title's stamp must not be rewritten by the new lookup")
-	newStamp, seen := GetAnimeWatchOrderChecked(watchOrderLookupKey(exampleSeriesEID, renamed))
+	newStamp, seen := core.GetAnimeWatchOrderChecked(watchorder.WatchOrderLookupKey(exampleSeriesEID, renamed))
 	require.True(t, seen)
 	require.Less(t, time.Since(newStamp), 5*time.Minute)
 }
@@ -584,7 +587,7 @@ func TestGetWatchOrderAcceptsSynonymResolvedTitle(t *testing.T) {
 		}
 		return 0, "{}"
 	})
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 	server2 := newWatchOrderTestServer(t, client)
 
 	record, err := fetchTestWatchOrder(t, server2, "Heavenly Delusion", "", false)
@@ -605,7 +608,7 @@ func TestGetWatchOrderConcurrentOpensShareOneLookup(t *testing.T) {
 
 	const opens = 6
 	var waitGroup sync.WaitGroup
-	records := make([]WatchOrderRecord, opens)
+	records := make([]watchorder.WatchOrderRecord, opens)
 	failures := make([]error, opens)
 	for index := 0; index < opens; index++ {
 		waitGroup.Add(1)
@@ -628,9 +631,9 @@ func TestGetWatchOrderConcurrentOpensShareOneLookup(t *testing.T) {
 
 func TestGetWatchOrderRetriesAfterATransientFailure(t *testing.T) {
 	setupEventStoreTest(t)
-	previousRetryDelay := anilistRetryBaseDelay
-	anilistRetryBaseDelay = time.Millisecond
-	t.Cleanup(func() { anilistRetryBaseDelay = previousRetryDelay })
+	previousRetryDelay := watchorder.AnilistRetryBaseDelay
+	watchorder.AnilistRetryBaseDelay = time.Millisecond
+	t.Cleanup(func() { watchorder.AnilistRetryBaseDelay = previousRetryDelay })
 
 	client, stub := newRealAniListStub(t)
 	stub.failing = true
@@ -638,9 +641,9 @@ func TestGetWatchOrderRetriesAfterATransientFailure(t *testing.T) {
 
 	_, err := fetchTestWatchOrder(t, server, exampleSeriesEName, exampleSeriesEID, true)
 	require.Error(t, err, "an AniList outage is not a missing title")
-	require.NotErrorIs(t, err, errAniListTitleMissing,
+	require.NotErrorIs(t, err, core.ErrAniListTitleMissing,
 		"an outage must not be recorded as 'AniList has no such anime'")
-	_, seen := GetAnimeWatchOrderChecked(watchOrderLookupKey(exampleSeriesEID, exampleSeriesEName))
+	_, seen := core.GetAnimeWatchOrderChecked(watchorder.WatchOrderLookupKey(exampleSeriesEID, exampleSeriesEName))
 	require.False(t, seen, "a transient failure must not spend the daily budget")
 
 	stub.mu.Lock()
@@ -655,7 +658,7 @@ func TestGetWatchOrderRetriesAfterATransientFailure(t *testing.T) {
 
 func TestGetWatchOrderIgnoresAnUnreadableStampCache(t *testing.T) {
 	setupEventStoreTest(t)
-	require.NoError(t, os.WriteFile(getAnimeWatchOrderChecksCachePath(),
+	require.NoError(t, os.WriteFile(core.GetAnimeWatchOrderChecksCachePath(),
 		[]byte("{not json"), 0o644))
 
 	client, stub := newRealAniListStub(t)

@@ -6,13 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 	"github.com/stretchr/testify/require"
 )
 
 func requestWithRevision(method, target, revision string) *http.Request {
 	request := newTestRequest(method, target, nil)
 	if revision != "" {
-		request.Header.Set(contractRevisionHeader, revision)
+		request.Header.Set(app.ContractRevisionHeader, revision)
 	}
 	return request
 }
@@ -29,16 +31,16 @@ func TestContractRevisionMiddlewareRejectsMismatchedWrites(t *testing.T) {
 	// A client built for another contract is refused before validation or
 	// storage, even when its request body is unusable.
 	malformed := newTestRequest(http.MethodPost, "/api/items", strings.NewReader("{"))
-	malformed.Header.Set(contractRevisionHeader, clientRevision)
+	malformed.Header.Set(app.ContractRevisionHeader, clientRevision)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, malformed)
 	requireStatus(t, recorder, http.StatusUpgradeRequired)
-	require.Equal(t, serverRevision, recorder.Header().Get(contractRevisionHeader))
+	require.Equal(t, serverRevision, recorder.Header().Get(app.ContractRevisionHeader))
 	payload := decodeJSON[struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}](t, recorder)
-	require.Equal(t, string(apiErrorContractMismatch), payload.Code)
+	require.Equal(t, string(core.ApiErrorContractMismatch), payload.Code)
 	require.Contains(t, payload.Message, serverRevision)
 	require.Contains(t, payload.Message, clientRevision)
 

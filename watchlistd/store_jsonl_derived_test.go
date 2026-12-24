@@ -9,17 +9,19 @@ import (
 	"path/filepath"
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 )
 
 func writeDerivedMetadataForTest(t *testing.T, rootDir, body string) {
 	t.Helper()
-	require.NoError(t, os.WriteFile(filepath.Join(rootDir, derivedMetadataFilename), []byte(body), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, storage.DerivedMetadataFilename), []byte(body), 0o644))
 }
 
 func readDerivedMetadataRawForTest(t *testing.T, rootDir string) map[string]map[string]jsontext.Value {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(rootDir, derivedMetadataFilename))
+	data, err := os.ReadFile(filepath.Join(rootDir, storage.DerivedMetadataFilename))
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]map[string]jsontext.Value{}
 	}
@@ -33,8 +35,8 @@ func readDerivedMetadataRawForTest(t *testing.T, rootDir string) map[string]map[
 // another title's entry, and the user's suppressions must all survive.
 func TestDerivedMetadataRefreshPreservesUnsupportedMembers(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
-	SaveItem(MediaItem{ID: "tt_future_refresh", Type: MediaTypeTV, Title: "Future Refresh"})
+	baseDir := store.RootDir
+	storage.SaveItem(core.MediaItem{ID: "tt_future_refresh", Type: core.MediaTypeTV, Title: "Future Refresh"})
 
 	writeDerivedMetadataForTest(t, baseDir, `{
 		"tt_future_refresh": {"latest_season": 1, "future_member": {"keep": true},
@@ -42,9 +44,9 @@ func TestDerivedMetadataRefreshPreservesUnsupportedMembers(t *testing.T) {
 		"tt_future_other": {"latest_season": 9, "future_flag": true}
 	}`)
 	store.InvalidateCache()
-	require.True(t, updateItemTVMazeMetadata(
-		MediaItem{ID: "tt_future_refresh"},
-		MediaItem{ID: "tt_future_refresh", TotalUnits: ptr(uint32(3)), Status: ptr(string(mediaStatusRunning))},
+	require.True(t, storage.UpdateItemTVMazeMetadata(
+		core.MediaItem{ID: "tt_future_refresh"},
+		core.MediaItem{ID: "tt_future_refresh", TotalUnits: ptr(uint32(3)), Status: ptr(string(core.MediaStatusRunning))},
 	))
 
 	entries := readDerivedMetadataRawForTest(t, baseDir)
@@ -72,7 +74,7 @@ func TestDerivedMetadataRefreshPreservesUnsupportedMembers(t *testing.T) {
 // stay in the recovery directory.
 func TestCorruptDerivedMetadataSalvagesReadableSuppressions(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
+	baseDir := store.RootDir
 	corrupt := `{
 		"tt_keep_suppression": {"genres": ["Drama"], "suppressed_tags": ["DRAMA"]},
 		"tt_undecodable": {"latest_season": {"shape": "from a newer build"}}
@@ -83,10 +85,10 @@ func TestCorruptDerivedMetadataSalvagesReadableSuppressions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"DRAMA"}, overrides)
 
-	entries, err := os.ReadDir(filepath.Join(baseDir, derivedMetadataRecoveryDirName))
+	entries, err := os.ReadDir(filepath.Join(baseDir, storage.DerivedMetadataRecoveryDirName))
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
-	preserved, err := os.ReadFile(filepath.Join(baseDir, derivedMetadataRecoveryDirName, entries[0].Name()))
+	preserved, err := os.ReadFile(filepath.Join(baseDir, storage.DerivedMetadataRecoveryDirName, entries[0].Name()))
 	require.NoError(t, err)
 	require.Equal(t, corrupt, string(preserved))
 
@@ -100,22 +102,22 @@ func TestCorruptDerivedMetadataSalvagesReadableSuppressions(t *testing.T) {
 // the next attempt has to still see the removal and record it.
 func TestTagMutationFailsWhenSuppressionCannotBeStored(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
+	baseDir := store.RootDir
 
-	SaveItem(MediaItem{ID: "tt_tag_retry", Type: MediaTypeTV, Title: "Tag Retry"})
+	storage.SaveItem(core.MediaItem{ID: "tt_tag_retry", Type: core.MediaTypeTV, Title: "Tag Retry"})
 	sidecar := `{"tt_tag_retry": {"genres": ["Drama", "Comedy"],
 		"genre_tags": ["DRAMA", "COMEDY"], "latest_season": 2}}`
 	writeDerivedMetadataForTest(t, baseDir, sidecar)
 	store.InvalidateCache()
-	require.Equal(t, []string{"DRAMA", "COMEDY"}, derefStrings(GetItem("tt_tag_retry").Tags))
+	require.Equal(t, []string{"DRAMA", "COMEDY"}, derefStrings(storage.GetItem("tt_tag_retry").Tags))
 
-	path := filepath.Join(baseDir, derivedMetadataFilename)
+	path := filepath.Join(baseDir, storage.DerivedMetadataFilename)
 	require.NoError(t, os.Remove(path))
 	require.NoError(t, os.Mkdir(path, 0o755))
 
 	before, err := store.Load(context.Background())
 	require.NoError(t, err)
-	require.Error(t, UpdateTags("tt_tag_retry", UpdateTagsPayload{Tags: []string{"COMEDY"}}),
+	require.Error(t, storage.UpdateTags("tt_tag_retry", core.UpdateTagsPayload{Tags: []string{"COMEDY"}}),
 		"a suppression that could not be written must not report success")
 	// Nothing was appended, so the removal the user asked for is still there for
 	// the retry below to record. Reading the tags back would prove less: the
@@ -126,12 +128,12 @@ func TestTagMutationFailsWhenSuppressionCannotBeStored(t *testing.T) {
 
 	require.NoError(t, os.Remove(path))
 	writeDerivedMetadataForTest(t, baseDir, sidecar)
-	require.NoError(t, UpdateTags("tt_tag_retry", UpdateTagsPayload{Tags: []string{"COMEDY"}}))
+	require.NoError(t, storage.UpdateTags("tt_tag_retry", core.UpdateTagsPayload{Tags: []string{"COMEDY"}}))
 	overrides, err := store.TagOverrides(context.Background(), "tt_tag_retry")
 	require.NoError(t, err)
 	require.Equal(t, []string{"DRAMA"}, overrides)
 	store.InvalidateCache()
-	require.Equal(t, []string{"COMEDY"}, derefStrings(GetItem("tt_tag_retry").Tags))
+	require.Equal(t, []string{"COMEDY"}, derefStrings(storage.GetItem("tt_tag_retry").Tags))
 }
 
 // A permanent delete erases the provider entry too: re-adding the id creates a
@@ -139,25 +141,25 @@ func TestTagMutationFailsWhenSuppressionCannotBeStored(t *testing.T) {
 // not be laid back over it on the next load.
 func TestPurgeForgetsDerivedMetadataSoAReAddStartsFresh(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
-	SaveItem(MediaItem{ID: "tt_purge_sidecar", Type: MediaTypeTV, Title: "Purge Sidecar"})
+	baseDir := store.RootDir
+	storage.SaveItem(core.MediaItem{ID: "tt_purge_sidecar", Type: core.MediaTypeTV, Title: "Purge Sidecar"})
 	writeDerivedMetadataForTest(t, baseDir, `{"tt_purge_sidecar": {
 		"latest_season": 7, "status": "Running",
 		"synopsis": "The show TVMaze described", "genres": ["Drama"]}}`)
 	store.InvalidateCache()
-	require.Equal(t, uint32(7), *GetItem("tt_purge_sidecar").TotalUnits)
+	require.Equal(t, uint32(7), *storage.GetItem("tt_purge_sidecar").TotalUnits)
 
-	require.True(t, FullyIgnoreItem("tt_purge_sidecar"))
-	require.True(t, RemoveIgnored("tt_purge_sidecar"))
+	require.True(t, storage.FullyIgnoreItem("tt_purge_sidecar"))
+	require.True(t, storage.RemoveIgnored("tt_purge_sidecar"))
 	require.NotContains(t, readDerivedMetadataRawForTest(t, baseDir), "tt_purge_sidecar")
 
 	// The same provider id is re-added as a film: nothing of the erased series
 	// may survive the round trip through the sidecar.
-	require.True(t, AddOrUpdateItem(t.Context(), CreateItemPayload{
-		ID: "tt_purge_sidecar", Type: MediaTypeMovie, Title: "Purge Sidecar",
+	require.True(t, storage.AddOrUpdateItem(t.Context(), core.CreateItemPayload{
+		ID: "tt_purge_sidecar", Type: core.MediaTypeMovie, Title: "Purge Sidecar",
 	}))
 	store.InvalidateCache()
-	readded := GetItem("tt_purge_sidecar")
+	readded := storage.GetItem("tt_purge_sidecar")
 	require.NotNil(t, readded)
 	require.Nil(t, readded.TotalUnits)
 	require.Nil(t, readded.Status)
@@ -170,22 +172,22 @@ func TestPurgeForgetsDerivedMetadataSoAReAddStartsFresh(t *testing.T) {
 // sidecar owns (air dates here) would otherwise come back on the next load.
 func TestMediumChangeForgetsDerivedMetadata(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
-	SaveItem(MediaItem{ID: "tt_type_sidecar", Type: MediaTypeTV, Title: "Type Sidecar"})
+	baseDir := store.RootDir
+	storage.SaveItem(core.MediaItem{ID: "tt_type_sidecar", Type: core.MediaTypeTV, Title: "Type Sidecar"})
 	writeDerivedMetadataForTest(t, baseDir, `{"tt_type_sidecar": {
 		"latest_season": 5, "status": "Running", "next_air_date": "2026-12-01",
 		"synopsis": "The show TVMaze described"}}`)
 	store.InvalidateCache()
-	require.Equal(t, "2026-12-01", *GetItem("tt_type_sidecar").NextReleaseDate)
+	require.Equal(t, "2026-12-01", *storage.GetItem("tt_type_sidecar").NextReleaseDate)
 
-	movie := MediaTypeMovie
-	_, err := PatchItemWithOperationID("tt_type_sidecar", PatchItemPayload{Type: &movie}, "op-type-change")
+	movie := core.MediaTypeMovie
+	_, err := storage.PatchItemWithOperationID("tt_type_sidecar", core.PatchItemPayload{Type: &movie}, "op-type-change")
 	require.NoError(t, err)
 	require.NotContains(t, readDerivedMetadataRawForTest(t, baseDir), "tt_type_sidecar")
 
 	store.InvalidateCache()
-	corrected := GetItem("tt_type_sidecar")
-	require.Equal(t, MediaTypeMovie, corrected.Type)
+	corrected := storage.GetItem("tt_type_sidecar")
+	require.Equal(t, core.MediaTypeMovie, corrected.Type)
 	require.Nil(t, corrected.TotalUnits)
 	require.Nil(t, corrected.NextReleaseDate)
 	require.Nil(t, corrected.Status)
@@ -196,31 +198,31 @@ func TestMediumChangeForgetsDerivedMetadata(t *testing.T) {
 // the provider entry: dropping it would erase seasons a refresh may not repeat.
 func TestUnchangedMediumPatchKeepsDerivedMetadata(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
-	SaveItem(MediaItem{ID: "tt_same_type", Type: MediaTypeTV, Title: "Same Type"})
+	baseDir := store.RootDir
+	storage.SaveItem(core.MediaItem{ID: "tt_same_type", Type: core.MediaTypeTV, Title: "Same Type"})
 	writeDerivedMetadataForTest(t, baseDir, `{"tt_same_type": {"latest_season": 4}}`)
 	store.InvalidateCache()
 
-	tv := MediaTypeTV
-	_, err := PatchItemWithOperationID("tt_same_type", PatchItemPayload{Type: &tv}, "op-same-type")
+	tv := core.MediaTypeTV
+	_, err := storage.PatchItemWithOperationID("tt_same_type", core.PatchItemPayload{Type: &tv}, "op-same-type")
 	require.NoError(t, err)
 	require.Contains(t, readDerivedMetadataRawForTest(t, baseDir), "tt_same_type")
 
 	store.InvalidateCache()
-	require.Equal(t, uint32(4), *GetItem("tt_same_type").TotalUnits)
+	require.Equal(t, uint32(4), *storage.GetItem("tt_same_type").TotalUnits)
 }
 
 // Progress on a non-series must not invent a TVMaze entry for it: the next load
 // would apply the series fields of a provider that never described the title.
 func TestProgressDoesNotCreateDerivedMetadataForANonSeries(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
-	SaveItem(MediaItem{ID: "ol:OL_PROGRESS_BOOK", Type: MediaTypeBook, Title: "Progress Book"})
+	baseDir := store.RootDir
+	storage.SaveItem(core.MediaItem{ID: "ol:OL_PROGRESS_BOOK", Type: core.MediaTypeBook, Title: "Progress Book"})
 
-	require.NoError(t, SetProgress("ol:OL_PROGRESS_BOOK", SetProgressPayload{Progress: ptr(uint32(42))}))
+	require.NoError(t, storage.SetProgress("ol:OL_PROGRESS_BOOK", core.SetProgressPayload{Progress: ptr(uint32(42))}))
 	require.NotContains(t, readDerivedMetadataRawForTest(t, baseDir), "ol:ol_progress_book")
 	store.InvalidateCache()
-	require.Equal(t, uint32(42), *GetItem("ol:OL_PROGRESS_BOOK").Progress)
+	require.Equal(t, uint32(42), *storage.GetItem("ol:OL_PROGRESS_BOOK").Progress)
 }
 
 func derefStrings(values *[]string) []string {

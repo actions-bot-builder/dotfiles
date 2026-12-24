@@ -10,17 +10,20 @@ import (
 	"testing"
 	"time"
 
-	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	seriesgraph "github.com/actions-bot-builder/dotfiles/watchlistd/seriesgraph"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 
+	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/require"
 )
 
-func stubSeriesGraph(t *testing.T, handler func(*http.Request) *http.Response) *seriesGraphClient {
+func stubSeriesGraph(t *testing.T, handler func(*http.Request) *http.Response) *seriesgraph.SeriesGraphClient {
 	t.Helper()
-	client := newSeriesGraphClient()
-	client.apiURL = "https://seriesgraph.test/api"
+	client := seriesgraph.NewSeriesGraphClient()
+	client.ApiURL = "https://seriesgraph.test/api"
 	// Tests must not wait out the production retry pacing.
-	client.baseDelay = 0
+	client.BaseDelay = 0
 	stubHTTPClient(t, handler)
 	return client
 }
@@ -232,7 +235,7 @@ func TestSeriesGraphResolveWithoutTitleMatchIsNotFound(t *testing.T) {
 	})
 
 	_, err := client.Resolve(context.Background(), "Unfindable Title", "", 0)
-	require.ErrorIs(t, err, errSeriesGraphNotFound)
+	require.ErrorIs(t, err, seriesgraph.ErrSeriesGraphNotFound)
 }
 
 func TestSeriesGraphSeasonRatingsSortAndDropUnratedSeasons(t *testing.T) {
@@ -260,10 +263,10 @@ func TestSeriesGraphSeasonRatingsSortAndDropUnratedSeasons(t *testing.T) {
 }
 
 func TestSeriesGraphStartSeason(t *testing.T) {
-	require.Equal(t, 1, seriesGraphStartSeason(0, 3))
-	require.Equal(t, 2, seriesGraphStartSeason(1, 3))
-	require.Equal(t, 1, seriesGraphStartSeason(3, 3), "a finished run opens at season 1")
-	require.Equal(t, 1, seriesGraphStartSeason(9, 3))
+	require.Equal(t, 1, seriesgraph.SeriesGraphStartSeason(0, 3))
+	require.Equal(t, 2, seriesgraph.SeriesGraphStartSeason(1, 3))
+	require.Equal(t, 1, seriesgraph.SeriesGraphStartSeason(3, 3), "a finished run opens at season 1")
+	require.Equal(t, 1, seriesgraph.SeriesGraphStartSeason(9, 3))
 }
 
 func TestSeriesGraphMergesUpcomingEpisodesIntoTheLastSeason(t *testing.T) {
@@ -272,7 +275,7 @@ func TestSeriesGraphMergesUpcomingEpisodesIntoTheLastSeason(t *testing.T) {
 		{SeasonNumber: 2, Episodes: []watchlistapi.SeriesGraphEpisode{{SeasonNumber: 2, EpisodeNumber: 1}}},
 	}
 
-	merged := mergeUpcomingEpisodes(seasons, []AniListAiringEpisode{
+	merged := seriesgraph.MergeUpcomingEpisodes(seasons, []watchorder.AniListAiringEpisode{
 		{Episode: 1, AiringAt: 1794495360},
 		{Episode: 3, AiringAt: 1795100160},
 		{Episode: 2, AiringAt: 1795704960},
@@ -311,7 +314,7 @@ func TestSearchSeriesGraphShowsHandlerRejectsABlankQuery(t *testing.T) {
 	recorder := do(t, handler, http.MethodGet, "/api/shows/search?q=%20", nil)
 	requireStatus(t, recorder, http.StatusBadGateway)
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorInvalidQuery), body.Code)
+	require.Equal(t, string(core.ApiErrorInvalidQuery), body.Code)
 }
 
 // A SeriesGraph failure keeps its own error code, and a definitive status is not
@@ -328,7 +331,7 @@ func TestSearchSeriesGraphShowsHandlerReportsProviderFailure(t *testing.T) {
 	requireStatus(t, recorder, http.StatusBadGateway)
 	require.Equal(t, 1, calls, "a 404 is final; only a transient status is retried")
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorSeriesgraphError), body.Code)
+	require.Equal(t, string(core.ApiErrorSeriesgraphError), body.Code)
 	require.Contains(t, body.Message, "HTTP 404")
 }
 
@@ -338,7 +341,7 @@ func TestGetSeriesGraphHandlerRejectsABlankTitle(t *testing.T) {
 	recorder := do(t, handler, http.MethodGet, "/api/shows/graph?title=%20", nil)
 	requireStatus(t, recorder, http.StatusBadGateway)
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorInvalidQuery), body.Code)
+	require.Equal(t, string(core.ApiErrorInvalidQuery), body.Code)
 }
 
 // A SeriesGraph failure keeps its own code here too: the caller can tell a
@@ -352,7 +355,7 @@ func TestGetSeriesGraphHandlerReportsProviderFailure(t *testing.T) {
 	recorder := do(t, handler, http.MethodGet, "/api/shows/graph?title=Example%20Series%20A", nil)
 	requireStatus(t, recorder, http.StatusBadGateway)
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorSeriesgraphError), body.Code)
+	require.Equal(t, string(core.ApiErrorSeriesgraphError), body.Code)
 	require.Contains(t, body.Message, "HTTP 404")
 }
 
@@ -565,5 +568,5 @@ func TestGetSeriesGraphHandlerReportsNoMatch(t *testing.T) {
 	requireStatus(t, recorder, http.StatusBadGateway)
 	var apiError watchlistapi.ApiError
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &apiError))
-	require.Equal(t, string(apiErrorSeriesgraphNotFound), apiError.Code)
+	require.Equal(t, string(core.ApiErrorSeriesgraphNotFound), apiError.Code)
 }

@@ -10,8 +10,13 @@ import (
 	"testing"
 	"time"
 
-	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	relatedpkg "github.com/actions-bot-builder/dotfiles/watchlistd/watchlist/related"
 
+	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,9 +27,9 @@ const testOMDbAPIKey = "test-only-not-a-real-key"
 func stubOMDb(t *testing.T, handler func(*http.Request) *http.Response) {
 	t.Helper()
 	t.Setenv("OMDB_API_KEY", testOMDbAPIKey)
-	previous := omdbHTTPClient
-	omdbHTTPClient = &http.Client{Transport: roundTripFunc(handler)}
-	t.Cleanup(func() { omdbHTTPClient = previous })
+	previous := catalogue.OmdbHTTPClient
+	catalogue.OmdbHTTPClient = &http.Client{Transport: roundTripFunc(handler)}
+	t.Cleanup(func() { catalogue.OmdbHTTPClient = previous })
 }
 
 func TestLookupOMDbTitleRequiresConfiguredAPIKey(t *testing.T) {
@@ -39,7 +44,7 @@ func TestLookupOMDbTitleRequiresConfiguredAPIKey(t *testing.T) {
 	t.Setenv("DOTFILES_PRIVATE_REPO", privateRepo)
 	t.Setenv("DOTFILES_SYNC_REPO", syncRepo)
 	require.NoError(t, os.MkdirAll(filepath.Join(configHome, "mymedia"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(configHome, "mymedia", mymediaConfigFilename),
+	require.NoError(t, os.WriteFile(filepath.Join(configHome, "mymedia", core.MymediaConfigFilename),
 		[]byte(`{"omdb_api_key":"sync-config-key"}`), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(syncRepo, ".env"),
 		[]byte("OMDB_API_KEY=sync-env-key\n"), 0o600))
@@ -52,7 +57,7 @@ func TestLookupOMDbTitleRequiresConfiguredAPIKey(t *testing.T) {
 	defer server.Close()
 	t.Setenv("OMDB_API_URL", server.URL)
 
-	_, err := lookupOMDbTitle(context.Background(), "tt0000001")
+	_, err := catalogue.LookupOMDbTitle(context.Background(), "tt0000001")
 
 	require.ErrorContains(t, err, "OMDb API key is not configured")
 	require.False(t, called, "must not contact OMDb without a configured key")
@@ -80,10 +85,10 @@ func TestLookupOMDbTitleReadsPrivateEnvAndIgnoresConfigSecret(t *testing.T) {
 	}))
 	defer server.Close()
 	require.NoError(t, os.MkdirAll(filepath.Join(configHome, "mymedia"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(configHome, "mymedia", mymediaConfigFilename),
+	require.NoError(t, os.WriteFile(filepath.Join(configHome, "mymedia", core.MymediaConfigFilename),
 		[]byte(`{"omdb_api_key":"sync-config-key","omdb_api_url":"`+server.URL+`"}`), 0o644))
 
-	_, err := lookupOMDbTitle(context.Background(), "tt0000002")
+	_, err := catalogue.LookupOMDbTitle(context.Background(), "tt0000002")
 	if err != nil {
 		t.Fatal("OMDb request using the private repository key failed")
 	}
@@ -96,10 +101,10 @@ func writeRelatedTitlesRecord(t *testing.T, baseDir, id string,
 	related []watchlistapi.RelatedTitle, version int,
 ) {
 	t.Helper()
-	path, err := relatedTitlesPath(baseDir, id)
+	path, err := relatedpkg.RelatedTitlesPath(baseDir, id)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	record := relatedTitlesRecord{
+	record := relatedpkg.RelatedTitlesRecord{
 		Version:   version,
 		ID:        id,
 		FetchedAt: time.Now().UTC(),
@@ -114,119 +119,119 @@ func TestRelatedTitlesSidecarRoundTrip(t *testing.T) {
 	baseDir := t.TempDir()
 	fetchedAt := time.Date(2026, 11, 1, 8, 30, 0, 0, time.UTC)
 	related := []watchlistapi.RelatedTitle{
-		{Id: "tt9243946", Title: "El Camino", Relation: string(wikidataRelationSequel), Year: ptr(2019),
-			Type: ptr(string(wikidataMediaTypeMovie)), PosterUrl: ptr("https://img.test/el-camino.jpg")},
+		{Id: "tt9243946", Title: "El Camino", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2019),
+			Type: ptr(string(catalogue.WikidataMediaTypeMovie)), PosterUrl: ptr("https://img.test/el-camino.jpg")},
 	}
-	require.NoError(t, saveRelatedTitles(baseDir, "tt9000001", related, fetchedAt))
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt9000001", related, fetchedAt))
 
-	path, err := relatedTitlesPath(baseDir, "tt9000001")
+	path, err := relatedpkg.RelatedTitlesPath(baseDir, "tt9000001")
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(baseDir, relatedTitlesDirName, "tt9000001.json"), path)
+	require.Equal(t, filepath.Join(baseDir, relatedpkg.RelatedTitlesDirName, "tt9000001.json"), path)
 
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	var stored relatedTitlesRecord
+	var stored relatedpkg.RelatedTitlesRecord
 	require.NoError(t, json.Unmarshal(data, &stored))
-	require.Equal(t, relatedTitlesRecordVersion, stored.Version)
+	require.Equal(t, relatedpkg.RelatedTitlesRecordVersion, stored.Version)
 	require.Equal(t, "tt9000001", stored.ID)
 	require.True(t, stored.FetchedAt.Equal(fetchedAt))
 	require.Len(t, stored.Related, 1)
-	require.Equal(t, string(wikidataMediaTypeMovie), *stored.Related[0].Type)
+	require.Equal(t, string(catalogue.WikidataMediaTypeMovie), *stored.Related[0].Type)
 	require.Equal(t, "https://img.test/el-camino.jpg", *stored.Related[0].PosterUrl)
 
-	loaded, ok := loadRelatedTitles(baseDir, "tt9000001")
+	loaded, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt9000001")
 	require.True(t, ok)
 	require.True(t, loaded.FetchedAt.Equal(fetchedAt))
 	require.Equal(t, "tt9243946", loaded.Related[0].Id)
 
 	// An answer with no relations is still a cached answer, not a missing one.
-	require.NoError(t, saveRelatedTitles(baseDir, "tt0000001", nil, fetchedAt))
-	empty, ok := loadRelatedTitles(baseDir, "tt0000001")
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt0000001", nil, fetchedAt))
+	empty, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt0000001")
 	require.True(t, ok)
 	require.NotNil(t, empty.Related)
 	require.Empty(t, empty.Related)
 
-	_, ok = loadRelatedTitles(baseDir, "../escape")
+	_, ok = relatedpkg.LoadRelatedTitles(baseDir, "../escape")
 	require.False(t, ok, "an unsafe id must never name a file")
 }
 
 func TestRelatedTitlesStaleness(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	current := relatedTitlesRecordVersion
-	require.True(t, relatedTitlesAreStale(relatedTitlesRecord{Version: current}, now))
-	require.False(t, relatedTitlesAreStale(
-		relatedTitlesRecord{Version: current, FetchedAt: now.Add(-13 * 24 * time.Hour)}, now))
-	require.True(t, relatedTitlesAreStale(
-		relatedTitlesRecord{Version: current, FetchedAt: now.Add(-14 * 24 * time.Hour)}, now))
-	require.True(t, relatedTitlesAreStale(
-		relatedTitlesRecord{Version: current, FetchedAt: now.Add(-15 * 24 * time.Hour)}, now))
+	current := relatedpkg.RelatedTitlesRecordVersion
+	require.True(t, relatedpkg.RelatedTitlesAreStale(relatedpkg.RelatedTitlesRecord{Version: current}, now))
+	require.False(t, relatedpkg.RelatedTitlesAreStale(
+		relatedpkg.RelatedTitlesRecord{Version: current, FetchedAt: now.Add(-13 * 24 * time.Hour)}, now))
+	require.True(t, relatedpkg.RelatedTitlesAreStale(
+		relatedpkg.RelatedTitlesRecord{Version: current, FetchedAt: now.Add(-14 * 24 * time.Hour)}, now))
+	require.True(t, relatedpkg.RelatedTitlesAreStale(
+		relatedpkg.RelatedTitlesRecord{Version: current, FetchedAt: now.Add(-15 * 24 * time.Hour)}, now))
 	// An older record version is upgraded in place by the read path, which costs
 	// IMDb lookups but no Wikidata query.
-	require.False(t, relatedTitlesAreStale(
-		relatedTitlesRecord{Version: current - 1, FetchedAt: now.Add(-time.Hour)}, now))
+	require.False(t, relatedpkg.RelatedTitlesAreStale(
+		relatedpkg.RelatedTitlesRecord{Version: current - 1, FetchedAt: now.Add(-time.Hour)}, now))
 }
 
 func TestRelatedTitlesEligibility(t *testing.T) {
-	tagged := []string{animeTag}
+	tagged := []string{core.AnimeTag}
 	genres := []string{"Anime"}
-	fresh := MediaItem{ID: "tt1000001", Type: MediaTypeTV}
-	require.True(t, relatedTitlesEligible(fresh))
-	require.True(t, relatedTitlesEligible(MediaItem{ID: "tt1000002", Type: MediaTypeMovie}))
-	require.False(t, relatedTitlesEligible(MediaItem{ID: "tt1000003", Type: MediaTypeTV, Tags: &tagged}))
-	require.False(t, relatedTitlesEligible(MediaItem{ID: "tt1000004", Type: MediaTypeTV, Genres: &genres}))
-	require.False(t, relatedTitlesEligible(MediaItem{ID: "tt1000005", Type: MediaTypeBook}))
-	require.False(t, relatedTitlesEligible(MediaItem{ID: "igdb:100", Type: MediaTypeMovie}))
-	require.False(t, relatedTitlesEligible(MediaItem{ID: "tt1000006", Type: MediaTypeTV, IsDeleted: ptr(true)}))
+	fresh := core.MediaItem{ID: "tt1000001", Type: core.MediaTypeTV}
+	require.True(t, relatedpkg.RelatedTitlesEligible(fresh))
+	require.True(t, relatedpkg.RelatedTitlesEligible(core.MediaItem{ID: "tt1000002", Type: core.MediaTypeMovie}))
+	require.False(t, relatedpkg.RelatedTitlesEligible(core.MediaItem{ID: "tt1000003", Type: core.MediaTypeTV, Tags: &tagged}))
+	require.False(t, relatedpkg.RelatedTitlesEligible(core.MediaItem{ID: "tt1000004", Type: core.MediaTypeTV, Genres: &genres}))
+	require.False(t, relatedpkg.RelatedTitlesEligible(core.MediaItem{ID: "tt1000005", Type: core.MediaTypeBook}))
+	require.False(t, relatedpkg.RelatedTitlesEligible(core.MediaItem{ID: "igdb:100", Type: core.MediaTypeMovie}))
+	require.False(t, relatedpkg.RelatedTitlesEligible(core.MediaItem{ID: "tt1000006", Type: core.MediaTypeTV, IsDeleted: ptr(true)}))
 }
 
-func refreshFixture(t *testing.T) (string, func(context.Context, MediaItem) ([]watchlistapi.RelatedTitle, error), *[]string) {
+func refreshFixture(t *testing.T) (string, func(context.Context, core.MediaItem) ([]watchlistapi.RelatedTitle, error), *[]string) {
 	t.Helper()
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 	now := time.Now().UTC()
-	tagged := []string{animeTag}
-	items := []MediaItem{
-		{ID: "tt1000001", Title: "Stale Show", Type: MediaTypeTV, AddedAt: now},
-		{ID: "tt1000002", Title: "Fresh Show", Type: MediaTypeTV, AddedAt: now},
-		{ID: "tt1000003", Title: "Anime Show", Type: MediaTypeTV, AddedAt: now, Tags: &tagged},
-		{ID: "tt1000004", Title: "Stale Movie", Type: MediaTypeMovie, AddedAt: now},
-		{ID: "tt1000005", Title: "A Book", Type: MediaTypeBook, AddedAt: now},
-		{ID: "tt1000006", Title: "Deleted Show", Type: MediaTypeTV, AddedAt: now},
+	tagged := []string{core.AnimeTag}
+	items := []core.MediaItem{
+		{ID: "tt1000001", Title: "Stale Show", Type: core.MediaTypeTV, AddedAt: now},
+		{ID: "tt1000002", Title: "Fresh Show", Type: core.MediaTypeTV, AddedAt: now},
+		{ID: "tt1000003", Title: "Anime Show", Type: core.MediaTypeTV, AddedAt: now, Tags: &tagged},
+		{ID: "tt1000004", Title: "Stale Movie", Type: core.MediaTypeMovie, AddedAt: now},
+		{ID: "tt1000005", Title: "A Book", Type: core.MediaTypeBook, AddedAt: now},
+		{ID: "tt1000006", Title: "Deleted Show", Type: core.MediaTypeTV, AddedAt: now},
 	}
 	for _, item := range items {
-		SaveItem(item)
+		storage.SaveItem(item)
 	}
-	require.True(t, DeleteItem("tt1000006"))
-	require.NoError(t, saveRelatedTitles(baseDir, "tt1000001", nil, now.Add(-15*24*time.Hour)))
-	require.NoError(t, saveRelatedTitles(baseDir, "tt1000002", nil, now.Add(-13*24*time.Hour)))
+	require.True(t, storage.DeleteItem("tt1000006"))
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt1000001", nil, now.Add(-15*24*time.Hour)))
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt1000002", nil, now.Add(-13*24*time.Hour)))
 
 	fetched := []string{}
-	fetch := func(_ context.Context, item MediaItem) ([]watchlistapi.RelatedTitle, error) {
+	fetch := func(_ context.Context, item core.MediaItem) ([]watchlistapi.RelatedTitle, error) {
 		fetched = append(fetched, item.ID)
 		return []watchlistapi.RelatedTitle{
-			{Id: item.ID + "9", Title: item.Title + " Spin-off", Relation: string(wikidataRelationSpinOff)},
+			{Id: item.ID + "9", Title: item.Title + " Spin-off", Relation: string(catalogue.WikidataRelationSpinOff)},
 		}, nil
 	}
 	return baseDir, fetch, &fetched
 }
 
 func TestRefreshRelatedTitlesVisitsOnlyEligibleStaleTitles(t *testing.T) {
-	previousSpacing := relatedTitlesRequestSpacing
-	relatedTitlesRequestSpacing = 0
-	t.Cleanup(func() { relatedTitlesRequestSpacing = previousSpacing })
+	previousSpacing := relatedpkg.RelatedTitlesRequestSpacing
+	relatedpkg.RelatedTitlesRequestSpacing = 0
+	t.Cleanup(func() { relatedpkg.RelatedTitlesRequestSpacing = previousSpacing })
 
 	baseDir, fetch, fetched := refreshFixture(t)
-	updated, failures := RefreshRelatedTitles(context.Background(), baseDir, false, fetch)
+	updated, failures := relatedpkg.RefreshRelatedTitles(context.Background(), baseDir, false, fetch)
 	require.Empty(t, failures)
 	require.Equal(t, 2, updated)
 	require.Equal(t, []string{"tt1000001", "tt1000004"}, *fetched)
 
-	record, ok := loadRelatedTitles(baseDir, "tt1000004")
+	record, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt1000004")
 	require.True(t, ok)
 	require.Equal(t, "Stale Movie Spin-off", record.Related[0].Title)
 	require.WithinDuration(t, time.Now(), record.FetchedAt, time.Minute)
 
-	fresh, ok := loadRelatedTitles(baseDir, "tt1000002")
+	fresh, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt1000002")
 	require.True(t, ok)
 	require.WithinDuration(t, time.Now().Add(-13*24*time.Hour), fresh.FetchedAt, time.Minute)
 }
@@ -234,56 +239,56 @@ func TestRefreshRelatedTitlesVisitsOnlyEligibleStaleTitles(t *testing.T) {
 func TestRefreshRelatedTitlesRecordsFetchCompletionTime(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	SaveItem(MediaItem{
-		ID: "tt1000007", Type: MediaTypeTV, Title: "Timestamped Show", AddedAt: time.Now().UTC(),
+	storage.SaveItem(core.MediaItem{
+		ID: "tt1000007", Type: core.MediaTypeTV, Title: "Timestamped Show", AddedAt: time.Now().UTC(),
 	})
 
 	var fetchCompletedAt time.Time
-	updated, failures := RefreshRelatedTitles(context.Background(), baseDir, false,
-		func(context.Context, MediaItem) ([]watchlistapi.RelatedTitle, error) {
+	updated, failures := relatedpkg.RefreshRelatedTitles(context.Background(), baseDir, false,
+		func(context.Context, core.MediaItem) ([]watchlistapi.RelatedTitle, error) {
 			fetchCompletedAt = time.Now().UTC()
 			return []watchlistapi.RelatedTitle{}, nil
 		})
 	require.Empty(t, failures)
 	require.Equal(t, 1, updated)
 
-	record, ok := loadRelatedTitles(baseDir, "tt1000007")
+	record, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt1000007")
 	require.True(t, ok)
 	require.False(t, record.FetchedAt.Before(fetchCompletedAt),
 		"the freshness window must begin after its provider fetch completes")
 }
 
 func TestRefreshRelatedTitlesForceIgnoresTheTwoWeekLimit(t *testing.T) {
-	previousSpacing := relatedTitlesRequestSpacing
-	relatedTitlesRequestSpacing = 0
-	t.Cleanup(func() { relatedTitlesRequestSpacing = previousSpacing })
+	previousSpacing := relatedpkg.RelatedTitlesRequestSpacing
+	relatedpkg.RelatedTitlesRequestSpacing = 0
+	t.Cleanup(func() { relatedpkg.RelatedTitlesRequestSpacing = previousSpacing })
 
 	baseDir, fetch, fetched := refreshFixture(t)
-	updated, failures := RefreshRelatedTitles(context.Background(), baseDir, true, fetch)
+	updated, failures := relatedpkg.RefreshRelatedTitles(context.Background(), baseDir, true, fetch)
 	require.Empty(t, failures)
 	require.Equal(t, 3, updated)
 	require.Equal(t, []string{"tt1000001", "tt1000002", "tt1000004"}, *fetched)
 }
 
 func TestRefreshRelatedTitlesKeepsTheOldAnswerWhenAFetchFails(t *testing.T) {
-	previousSpacing := relatedTitlesRequestSpacing
-	relatedTitlesRequestSpacing = 0
-	t.Cleanup(func() { relatedTitlesRequestSpacing = previousSpacing })
+	previousSpacing := relatedpkg.RelatedTitlesRequestSpacing
+	relatedpkg.RelatedTitlesRequestSpacing = 0
+	t.Cleanup(func() { relatedpkg.RelatedTitlesRequestSpacing = previousSpacing })
 
 	baseDir, fetch, fetched := refreshFixture(t)
-	failing := func(ctx context.Context, item MediaItem) ([]watchlistapi.RelatedTitle, error) {
+	failing := func(ctx context.Context, item core.MediaItem) ([]watchlistapi.RelatedTitle, error) {
 		if item.ID == "tt1000001" {
 			*fetched = append(*fetched, item.ID)
 			return nil, context.DeadlineExceeded
 		}
 		return fetch(ctx, item)
 	}
-	updated, failures := RefreshRelatedTitles(context.Background(), baseDir, true, failing)
+	updated, failures := relatedpkg.RefreshRelatedTitles(context.Background(), baseDir, true, failing)
 	require.Len(t, failures, 1)
 	require.Equal(t, 2, updated)
 	require.Equal(t, []string{"tt1000001", "tt1000002", "tt1000004"}, *fetched)
 
-	record, ok := loadRelatedTitles(baseDir, "tt1000001")
+	record, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt1000001")
 	require.True(t, ok)
 	require.Empty(t, record.Related)
 	require.WithinDuration(t, time.Now().Add(-15*24*time.Hour), record.FetchedAt, time.Minute)
@@ -302,13 +307,13 @@ func TestGetRelatedTitlesServesTheSidecarWithoutFetching(t *testing.T) {
 		return jsonResponse(http.StatusInternalServerError, `{}`)
 	})
 	related := []watchlistapi.RelatedTitle{
-		{Id: "tt9243946", Title: "El Camino", Relation: string(wikidataRelationSequel), Year: ptr(2019), Type: ptr(string(wikidataMediaTypeMovie))},
+		{Id: "tt9243946", Title: "El Camino", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2019), Type: ptr(string(catalogue.WikidataMediaTypeMovie))},
 	}
 	// Expired sidecars are served as-is; daemon passes handle refreshes.
-	require.NoError(t, saveRelatedTitles(baseDir, "tt9000001", related,
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt9000001", related,
 		time.Now().UTC().Add(-15*24*time.Hour)))
 
-	server := &watchlistServer{}
+	server := &app.WatchlistServer{}
 	response, err := server.GetRelatedTitles(context.Background(),
 		watchlistapi.GetRelatedTitlesRequestObject{Id: "tt9000001"})
 	require.NoError(t, err)
@@ -316,7 +321,7 @@ func TestGetRelatedTitlesServesTheSidecarWithoutFetching(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, typed, 1)
 	require.Equal(t, "tt9243946", typed[0].Id)
-	require.Equal(t, string(wikidataMediaTypeMovie), *typed[0].Type)
+	require.Equal(t, string(catalogue.WikidataMediaTypeMovie), *typed[0].Type)
 
 	response, err = server.GetRelatedTitles(context.Background(),
 		watchlistapi.GetRelatedTitlesRequestObject{Id: "tt0000001"})
@@ -331,7 +336,7 @@ func TestGetRelatedTitlesServesTheSidecarWithoutFetching(t *testing.T) {
 func TestGetRelatedTitlesFetchesAndCachesAMissingSidecar(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	SaveItem(MediaItem{ID: "tt9000001", Type: MediaTypeTV, Title: "Example Series B"})
+	storage.SaveItem(core.MediaItem{ID: "tt9000001", Type: core.MediaTypeTV, Title: "Example Series B"})
 	stubOMDb(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK,
 			`{"Response":"true","imdbRating":"N/A","imdbVotes":"N/A"}`)
@@ -348,8 +353,8 @@ func TestGetRelatedTitlesFetchesAndCachesAMissingSidecar(t *testing.T) {
 			return jsonResponse(http.StatusNotFound, "")
 		}
 	})
-	server := &watchlistServer{wikidataClient: client}
-	server.wikidataOnce.Do(func() {})
+	server := &app.WatchlistServer{WikidataClient: client}
+	server.WikidataOnce.Do(func() {})
 
 	response, err := server.GetRelatedTitles(context.Background(),
 		watchlistapi.GetRelatedTitlesRequestObject{Id: "tt9000001"})
@@ -359,7 +364,7 @@ func TestGetRelatedTitlesFetchesAndCachesAMissingSidecar(t *testing.T) {
 	require.Len(t, results, 3)
 	require.Equal(t, 2, providerRequests)
 
-	stored, ok := loadRelatedTitles(baseDir, "tt9000001")
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt9000001")
 	require.True(t, ok)
 	require.Len(t, stored.Related, 3)
 	require.WithinDuration(t, time.Now(), stored.FetchedAt, time.Minute)
@@ -375,10 +380,10 @@ func TestGetRelatedTitlesEnrichesIncompleteCachedMetadata(t *testing.T) {
 	useTestStorage(t, baseDir)
 	fetchedAt := time.Now().UTC().Add(-time.Hour)
 	const relatedID = "tt1856101"
-	require.NoError(t, saveRelatedTitles(baseDir, "tt18224594", []watchlistapi.RelatedTitle{
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt18224594", []watchlistapi.RelatedTitle{
 		{
-			Id: relatedID, Title: relatedID, Relation: string(wikidataRelationFranchise), Year: ptr(2017),
-			Type: ptr(string(wikidataMediaTypeMovie)), PosterUrl: ptr("https://img.test/blade-runner-2049.jpg"),
+			Id: relatedID, Title: relatedID, Relation: string(catalogue.WikidataRelationFranchise), Year: ptr(2017),
+			Type: ptr(string(catalogue.WikidataMediaTypeMovie)), PosterUrl: ptr("https://img.test/blade-runner-2049.jpg"),
 		},
 	}, fetchedAt))
 	stubOMDb(t, func(*http.Request) *http.Response {
@@ -391,17 +396,17 @@ func TestGetRelatedTitlesEnrichesIncompleteCachedMetadata(t *testing.T) {
 		return jsonResponse(http.StatusInternalServerError, `{}`)
 	})
 	artworkLookups := 0
-	client := newWikidataClient(nil)
-	client.resolveArtwork = func(_ context.Context, imdbID, _ string) (imdbArtwork, error) {
+	client := catalogue.NewWikidataClient(nil)
+	client.ResolveArtwork = func(_ context.Context, imdbID, _ string) (catalogue.ImdbArtwork, error) {
 		artworkLookups++
 		require.Equal(t, relatedID, imdbID)
-		return imdbArtwork{
-			Title: "Blade Runner 2049", Year: 2017, Type: imdbResultKindMovie,
+		return catalogue.ImdbArtwork{
+			Title: "Blade Runner 2049", Year: 2017, Type: catalogue.ImdbResultKindMovie,
 			PosterURL: "https://img.test/blade-runner-2049.jpg",
 		}, nil
 	}
-	server := &watchlistServer{wikidataClient: client}
-	server.wikidataOnce.Do(func() {})
+	server := &app.WatchlistServer{WikidataClient: client}
+	server.WikidataOnce.Do(func() {})
 
 	response, err := server.GetRelatedTitles(context.Background(),
 		watchlistapi.GetRelatedTitlesRequestObject{Id: "tt18224594"})
@@ -411,11 +416,11 @@ func TestGetRelatedTitlesEnrichesIncompleteCachedMetadata(t *testing.T) {
 	require.Len(t, results, 1)
 	require.Equal(t, "Blade Runner 2049", results[0].Title)
 	require.Equal(t, 2017, *results[0].Year)
-	require.Equal(t, string(wikidataMediaTypeMovie), *results[0].Type)
+	require.Equal(t, string(catalogue.WikidataMediaTypeMovie), *results[0].Type)
 	require.Equal(t, 1, artworkLookups)
 	require.Zero(t, providerRequests)
 
-	stored, ok := loadRelatedTitles(baseDir, "tt18224594")
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt18224594")
 	require.True(t, ok)
 	require.Equal(t, "Blade Runner 2049", stored.Related[0].Title)
 	require.True(t, stored.FetchedAt.Equal(fetchedAt), "metadata repair must not reset the cache age")
@@ -428,24 +433,24 @@ func TestGetRelatedTitlesDropsEpisodesFromAnOlderSidecar(t *testing.T) {
 	useTestStorage(t, baseDir)
 	const episodeID = "tt0982037"
 	writeRelatedTitlesRecord(t, baseDir, "tt0182576", []watchlistapi.RelatedTitle{
-		{Id: episodeID, Title: "Stewie Kills Lois and Lois Kills Stewie", Relation: string(wikidataRelationFranchise),
-			Year: ptr(2007), Type: ptr(string(wikidataMediaTypeTV)), ReleaseDate: ptr("2007-11-04")},
-		{Id: "tt0397306", Title: "American Dad!", Relation: string(wikidataRelationSpinOff),
-			Year: ptr(2005), Type: ptr(string(wikidataMediaTypeTV))},
-	}, relatedTitlesRecordVersion-1)
+		{Id: episodeID, Title: "Stewie Kills Lois and Lois Kills Stewie", Relation: string(catalogue.WikidataRelationFranchise),
+			Year: ptr(2007), Type: ptr(string(catalogue.WikidataMediaTypeTV)), ReleaseDate: ptr("2007-11-04")},
+		{Id: "tt0397306", Title: "American Dad!", Relation: string(catalogue.WikidataRelationSpinOff),
+			Year: ptr(2005), Type: ptr(string(catalogue.WikidataMediaTypeTV))},
+	}, relatedpkg.RelatedTitlesRecordVersion-1)
 	stubOMDb(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK,
 			`{"Response":"true","imdbRating":"N/A","imdbVotes":"N/A"}`)
 	})
-	client := newWikidataClient(nil)
-	client.resolveArtwork = func(_ context.Context, imdbID, _ string) (imdbArtwork, error) {
+	client := catalogue.NewWikidataClient(nil)
+	client.ResolveArtwork = func(_ context.Context, imdbID, _ string) (catalogue.ImdbArtwork, error) {
 		if imdbID == episodeID {
-			return imdbArtwork{Title: "Stewie Kills Lois", Kind: "TV episode", Type: imdbResultKindTV, Year: 2007}, nil
+			return catalogue.ImdbArtwork{Title: "Stewie Kills Lois", Kind: "TV episode", Type: catalogue.ImdbResultKindTV, Year: 2007}, nil
 		}
-		return imdbArtwork{Title: "American Dad!", Kind: "TV series", Type: imdbResultKindTV, Year: 2005}, nil
+		return catalogue.ImdbArtwork{Title: "American Dad!", Kind: "TV series", Type: catalogue.ImdbResultKindTV, Year: 2005}, nil
 	}
-	server := &watchlistServer{wikidataClient: client}
-	server.wikidataOnce.Do(func() {})
+	server := &app.WatchlistServer{WikidataClient: client}
+	server.WikidataOnce.Do(func() {})
 
 	response, err := server.GetRelatedTitles(context.Background(),
 		watchlistapi.GetRelatedTitlesRequestObject{Id: "tt0182576"})
@@ -455,9 +460,9 @@ func TestGetRelatedTitlesDropsEpisodesFromAnOlderSidecar(t *testing.T) {
 	require.Len(t, results, 1)
 	require.Equal(t, "tt0397306", results[0].Id)
 
-	stored, ok := loadRelatedTitles(baseDir, "tt0182576")
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt0182576")
 	require.True(t, ok)
-	require.Equal(t, relatedTitlesRecordVersion, stored.Version,
+	require.Equal(t, relatedpkg.RelatedTitlesRecordVersion, stored.Version,
 		"the cleaned record records that no episode is left")
 	require.Len(t, stored.Related, 1)
 	require.Equal(t, "tt0397306", stored.Related[0].Id)
@@ -468,9 +473,9 @@ func TestGetRelatedTitlesDropsEpisodesFromAnOlderSidecar(t *testing.T) {
 func TestGetRelatedTitlesDoesNotWaitForAnInFlightFetch(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	require.NoError(t, saveRelatedTitles(baseDir, "tt4200001", []watchlistapi.RelatedTitle{
-		{Id: "tt4200002", Title: "tt4200002", Relation: string(wikidataRelationSpinOff), Year: ptr(2026),
-			Type: ptr(string(wikidataMediaTypeTV)), PosterUrl: ptr("https://img.test/cached.jpg")},
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt4200001", []watchlistapi.RelatedTitle{
+		{Id: "tt4200002", Title: "tt4200002", Relation: string(catalogue.WikidataRelationSpinOff), Year: ptr(2026),
+			Type: ptr(string(catalogue.WikidataMediaTypeTV)), PosterUrl: ptr("https://img.test/cached.jpg")},
 	}, time.Now().UTC()))
 	stubOMDb(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK,
@@ -481,14 +486,14 @@ func TestGetRelatedTitlesDoesNotWaitForAnInFlightFetch(t *testing.T) {
 		providerRequests++
 		return jsonResponse(http.StatusInternalServerError, "")
 	})
-	client.resolveArtwork = func(context.Context, string, string) (imdbArtwork, error) {
+	client.ResolveArtwork = func(context.Context, string, string) (catalogue.ImdbArtwork, error) {
 		providerRequests++
-		return imdbArtwork{}, nil
+		return catalogue.ImdbArtwork{}, nil
 	}
-	server := &watchlistServer{wikidataClient: client}
-	server.wikidataOnce.Do(func() {})
+	server := &app.WatchlistServer{WikidataClient: client}
+	server.WikidataOnce.Do(func() {})
 
-	lock := relatedTitleLock("tt4200001")
+	lock := relatedpkg.RelatedTitleLock("tt4200001")
 	lock.Lock()
 	t.Cleanup(lock.Unlock)
 
@@ -519,8 +524,8 @@ func TestGetRelatedTitlesDoesNotWaitForAnInFlightFetch(t *testing.T) {
 func TestCreateShowFetchesRelatedTitlesInBackground(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	resetWatchlistBackgroundJobTracking()
-	t.Cleanup(waitForWatchlistBackgroundJobs)
+	core.ResetWatchlistBackgroundJobTracking()
+	t.Cleanup(core.WaitForWatchlistBackgroundJobs)
 	client := stubWikidata(t, func(request *http.Request) *http.Response {
 		switch request.URL.Host {
 		case "wikidata.test":
@@ -531,11 +536,11 @@ func TestCreateShowFetchesRelatedTitlesInBackground(t *testing.T) {
 			return jsonResponse(http.StatusNotFound, "")
 		}
 	})
-	server := &watchlistServer{
-		daemonCtx: context.Background(), repoPath: t.TempDir(), wikidataClient: client,
-		itemRatings: newTestItemRatingsCache(t),
+	server := &app.WatchlistServer{
+		DaemonCtx: context.Background(), RepoPath: t.TempDir(), WikidataClient: client,
+		ItemRatings: newTestItemRatingsCache(t),
 	}
-	server.wikidataOnce.Do(func() {})
+	server.WikidataOnce.Do(func() {})
 	title := "New Show"
 	response, err := server.CreateItem(context.Background(), watchlistapi.CreateItemRequestObject{
 		Body: &watchlistapi.CreateItemInput{
@@ -545,9 +550,9 @@ func TestCreateShowFetchesRelatedTitlesInBackground(t *testing.T) {
 	require.NoError(t, err)
 	_, ok := response.(watchlistapi.CreateItem201Response)
 	require.True(t, ok)
-	waitForWatchlistBackgroundJobs()
+	core.WaitForWatchlistBackgroundJobs()
 
-	stored, ok := loadRelatedTitles(baseDir, "tt7000011")
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt7000011")
 	require.True(t, ok)
 	require.Len(t, stored.Related, 4)
 }
@@ -555,8 +560,8 @@ func TestCreateShowFetchesRelatedTitlesInBackground(t *testing.T) {
 // A dialog closed mid-load still leaves the sidecar for the next open.
 func TestGetRelatedTitlesFillsTheSidecarAfterTheRequestIsCancelled(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
-	SaveItem(MediaItem{ID: "tt7000031", Title: "New Show", Type: MediaTypeTV})
+	baseDir := core.GetBaseDir()
+	storage.SaveItem(core.MediaItem{ID: "tt7000031", Title: "New Show", Type: core.MediaTypeTV})
 	cancelledProviderCall := false
 	client := stubWikidata(t, func(request *http.Request) *http.Response {
 		if request.Context().Err() != nil {
@@ -571,11 +576,11 @@ func TestGetRelatedTitlesFillsTheSidecarAfterTheRequestIsCancelled(t *testing.T)
 			return jsonResponse(http.StatusNotFound, "")
 		}
 	})
-	client.resolveArtwork = func(context.Context, string, string) (imdbArtwork, error) {
-		return imdbArtwork{PosterURL: "https://img.test/poster.jpg"}, nil
+	client.ResolveArtwork = func(context.Context, string, string) (catalogue.ImdbArtwork, error) {
+		return catalogue.ImdbArtwork{PosterURL: "https://img.test/poster.jpg"}, nil
 	}
-	server := &watchlistServer{wikidataClient: client}
-	server.wikidataOnce.Do(func() {})
+	server := &app.WatchlistServer{WikidataClient: client}
+	server.WikidataOnce.Do(func() {})
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -587,7 +592,7 @@ func TestGetRelatedTitlesFillsTheSidecarAfterTheRequestIsCancelled(t *testing.T)
 
 	require.False(t, cancelledProviderCall,
 		"provider requests must run on the daemon's context, not the closed dialog's")
-	stored, ok := loadRelatedTitles(baseDir, "tt7000031")
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt7000031")
 	require.True(t, ok, "a dialog closed mid-load must still leave the cache written")
 	require.Len(t, stored.Related, 4)
 }
@@ -595,37 +600,37 @@ func TestGetRelatedTitlesFillsTheSidecarAfterTheRequestIsCancelled(t *testing.T)
 // Reopening the dialog asks no provider: sidecar and scores are cached.
 func TestGetRelatedTitlesAnswersFromTheSidecarWithoutProviderCalls(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
-	SaveItem(MediaItem{ID: "tt4000001", Title: "Cached Show", Type: MediaTypeTV})
-	require.NoError(t, saveRelatedTitles(baseDir, "tt4000001", []watchlistapi.RelatedTitle{
-		{Id: "tt4000002", Title: "Fresh Spin-off", Relation: string(wikidataRelationSpinOff), Year: ptr(2026),
-			Type: ptr(string(wikidataMediaTypeTV)), PosterUrl: ptr("https://img.test/fresh.jpg"),
+	baseDir := core.GetBaseDir()
+	storage.SaveItem(core.MediaItem{ID: "tt4000001", Title: "Cached Show", Type: core.MediaTypeTV})
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt4000001", []watchlistapi.RelatedTitle{
+		{Id: "tt4000002", Title: "Fresh Spin-off", Relation: string(catalogue.WikidataRelationSpinOff), Year: ptr(2026),
+			Type: ptr(string(catalogue.WikidataMediaTypeTV)), PosterUrl: ptr("https://img.test/fresh.jpg"),
 			ReleaseDate: ptr("2026-11-01")},
 	}, time.Now().UTC()))
-	ratings := newIMDbRatingsCacheAt(relatedRatingsPath())
-	ratings.mu.Lock()
-	ratings.entries["tt4000002"] = imdbRatingEntry{
-		score: imdbRating{rating: 8.1, votes: 1234}, fetched: time.Now().UTC(),
+	ratings := relatedpkg.NewIMDbRatingsCacheAt(relatedpkg.RelatedRatingsPath())
+	ratings.Mu.Lock()
+	ratings.Entries["tt4000002"] = relatedpkg.ImdbRatingEntry{
+		Score: catalogue.ImdbRating{Rating: 8.1, Votes: 1234}, Fetched: time.Now().UTC(),
 	}
-	ratings.persistLocked()
-	ratings.mu.Unlock()
+	ratings.PersistLocked()
+	ratings.Mu.Unlock()
 
 	wikidataCalls := 0
 	client := stubWikidata(t, func(*http.Request) *http.Response {
 		wikidataCalls++
 		return jsonResponse(http.StatusInternalServerError, "")
 	})
-	client.resolveArtwork = func(context.Context, string, string) (imdbArtwork, error) {
+	client.ResolveArtwork = func(context.Context, string, string) (catalogue.ImdbArtwork, error) {
 		wikidataCalls++
-		return imdbArtwork{}, nil
+		return catalogue.ImdbArtwork{}, nil
 	}
 	omdbCalls := 0
 	stubOMDb(t, func(*http.Request) *http.Response {
 		omdbCalls++
 		return jsonResponse(http.StatusInternalServerError, "")
 	})
-	server := &watchlistServer{wikidataClient: client}
-	server.wikidataOnce.Do(func() {})
+	server := &app.WatchlistServer{WikidataClient: client}
+	server.WikidataOnce.Do(func() {})
 
 	for attempt := 0; attempt < 2; attempt++ {
 		response, err := server.GetRelatedTitles(context.Background(),
@@ -645,11 +650,11 @@ func TestGetRelatedTitlesAnswersFromTheSidecarWithoutProviderCalls(t *testing.T)
 // The two-week limit belongs to the background pass, not to the dialog open.
 func TestGetRelatedTitlesServesAStaleSidecarWithoutRefetching(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
-	SaveItem(MediaItem{ID: "tt4100001", Title: "Old Cache Show", Type: MediaTypeTV})
-	require.NoError(t, saveRelatedTitles(baseDir, "tt4100001", []watchlistapi.RelatedTitle{
-		{Id: "tt4100002", Title: "Dormant Relation", Relation: string(wikidataRelationSequel), Year: ptr(2019),
-			Type: ptr(string(wikidataMediaTypeMovie)), ReleaseDate: ptr("2019-10-11")},
+	baseDir := core.GetBaseDir()
+	storage.SaveItem(core.MediaItem{ID: "tt4100001", Title: "Old Cache Show", Type: core.MediaTypeTV})
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt4100001", []watchlistapi.RelatedTitle{
+		{Id: "tt4100002", Title: "Dormant Relation", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2019),
+			Type: ptr(string(catalogue.WikidataMediaTypeMovie)), ReleaseDate: ptr("2019-10-11")},
 	}, time.Now().UTC().AddDate(0, 0, -40)))
 	stubOMDb(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK,
@@ -660,12 +665,12 @@ func TestGetRelatedTitlesServesAStaleSidecarWithoutRefetching(t *testing.T) {
 		fetches++
 		return jsonResponse(http.StatusInternalServerError, "")
 	})
-	client.resolveArtwork = func(context.Context, string, string) (imdbArtwork, error) {
+	client.ResolveArtwork = func(context.Context, string, string) (catalogue.ImdbArtwork, error) {
 		fetches++
-		return imdbArtwork{}, nil
+		return catalogue.ImdbArtwork{}, nil
 	}
-	server := &watchlistServer{wikidataClient: client}
-	server.wikidataOnce.Do(func() {})
+	server := &app.WatchlistServer{WikidataClient: client}
+	server.WikidataOnce.Do(func() {})
 
 	response, err := server.GetRelatedTitles(context.Background(),
 		watchlistapi.GetRelatedTitlesRequestObject{Id: "tt4100001"})
@@ -690,9 +695,9 @@ func TestGeneratedClientReadsCachedRelatedTitles(t *testing.T) {
 	require.NoError(t, err)
 
 	related := []watchlistapi.RelatedTitle{
-		{Id: "tt9243946", Title: "El Camino", Relation: string(wikidataRelationSequel), Year: ptr(2019)},
+		{Id: "tt9243946", Title: "El Camino", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2019)},
 	}
-	require.NoError(t, saveRelatedTitles(baseDir, "tt9000001", related, time.Now().UTC()))
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt9000001", related, time.Now().UTC()))
 
 	response, err := client.GetRelatedTitlesWithResponse(context.Background(), "tt9000001", nil)
 	require.NoError(t, err)
@@ -700,7 +705,7 @@ func TestGeneratedClientReadsCachedRelatedTitles(t *testing.T) {
 	require.NotNil(t, response.JSON200)
 	require.Len(t, *response.JSON200, 1)
 	require.Equal(t, "tt9243946", (*response.JSON200)[0].Id)
-	require.Equal(t, string(wikidataRelationSequel), (*response.JSON200)[0].Relation)
+	require.Equal(t, string(catalogue.WikidataRelationSequel), (*response.JSON200)[0].Relation)
 	require.Equal(t, 2019, *(*response.JSON200)[0].Year)
 }
 
@@ -726,11 +731,11 @@ func TestGeneratedClientRequestsCacheOnlyRelatedTitles(t *testing.T) {
 func TestGetRelatedTitlesCacheOnlySkipsProviderFetches(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	SaveItem(MediaItem{ID: "tt9000001", Type: MediaTypeTV, Title: "Example Series B"})
-	SaveItem(MediaItem{ID: "tt9000002", Type: MediaTypeTV, Title: "Missing Sidecar"})
+	storage.SaveItem(core.MediaItem{ID: "tt9000001", Type: core.MediaTypeTV, Title: "Example Series B"})
+	storage.SaveItem(core.MediaItem{ID: "tt9000002", Type: core.MediaTypeTV, Title: "Missing Sidecar"})
 	// Incomplete metadata would make the live route refine the sidecar.
-	require.NoError(t, saveRelatedTitles(baseDir, "tt9000001", []watchlistapi.RelatedTitle{
-		{Id: "tt9243946", Title: "tt9243946", Relation: string(wikidataRelationSequel)},
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt9000001", []watchlistapi.RelatedTitle{
+		{Id: "tt9243946", Title: "tt9243946", Relation: string(catalogue.WikidataRelationSequel)},
 	}, time.Now().UTC().Add(-30*24*time.Hour)))
 
 	omdbCalls := 0
@@ -744,19 +749,19 @@ func TestGetRelatedTitlesCacheOnlySkipsProviderFetches(t *testing.T) {
 		wikidataCalls++
 		return jsonResponse(http.StatusInternalServerError, "")
 	})
-	client.resolveArtwork = func(context.Context, string, string) (imdbArtwork, error) {
+	client.ResolveArtwork = func(context.Context, string, string) (catalogue.ImdbArtwork, error) {
 		wikidataCalls++
-		return imdbArtwork{}, nil
+		return catalogue.ImdbArtwork{}, nil
 	}
-	ratings := newIMDbRatingsCache()
-	ratings.mu.Lock()
-	ratings.entries["tt9243946"] = imdbRatingEntry{
-		score: imdbRating{rating: 8.1, votes: 1234}, fetched: time.Now().UTC(),
+	ratings := relatedpkg.NewIMDbRatingsCache()
+	ratings.Mu.Lock()
+	ratings.Entries["tt9243946"] = relatedpkg.ImdbRatingEntry{
+		Score: catalogue.ImdbRating{Rating: 8.1, Votes: 1234}, Fetched: time.Now().UTC(),
 	}
-	ratings.mu.Unlock()
-	server := &watchlistServer{wikidataClient: client, relatedRatingsCache: ratings}
-	server.wikidataOnce.Do(func() {})
-	server.relatedRatingsOnce.Do(func() {})
+	ratings.Mu.Unlock()
+	server := &app.WatchlistServer{WikidataClient: client, RelatedRatingsCache: ratings}
+	server.WikidataOnce.Do(func() {})
+	server.RelatedRatingsOnce.Do(func() {})
 
 	cacheOnly := true
 	request := watchlistapi.GetRelatedTitlesRequestObject{
@@ -776,7 +781,7 @@ func TestGetRelatedTitlesCacheOnlySkipsProviderFetches(t *testing.T) {
 	require.Zero(t, omdbCalls)
 	require.Zero(t, wikidataCalls)
 
-	stored, ok := loadRelatedTitles(baseDir, "tt9000001")
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt9000001")
 	require.True(t, ok)
 	require.Equal(t, "tt9243946", stored.Related[0].Title,
 		"cache-only must not rewrite the sidecar")
@@ -808,7 +813,7 @@ func TestAttachIMDbRatingsFillsScoreAndVotes(t *testing.T) {
 		{Id: "tt9243946", Title: "El Camino"},
 		{Id: "tt9000002", Title: "Example Series B Side Story"},
 	}
-	enriched := attachIMDbRatings(context.Background(), newIMDbRatingsCache(), titles)
+	enriched := relatedpkg.AttachIMDbRatings(context.Background(), relatedpkg.NewIMDbRatingsCache(), titles)
 
 	require.Equal(t, []string{"tt9243946", "tt9000002"}, queried)
 	require.InDelta(t, 9.3, float64(*enriched[0].ImdbRating), 0.001)
@@ -825,14 +830,14 @@ func TestIMDbRatingsCacheSkipsRepeatedLookups(t *testing.T) {
 		return jsonResponse(http.StatusOK,
 			`{"Response":"true","imdbRating":"7.1","imdbVotes":"945"}`)
 	})
-	cache := newIMDbRatingsCache()
+	cache := relatedpkg.NewIMDbRatingsCache()
 
-	first, ok := cache.get(context.Background(), "tt9000001")
+	first, ok := cache.Get(context.Background(), "tt9000001")
 	require.True(t, ok)
-	require.InDelta(t, 7.1, float64(first.rating), 0.001)
-	require.Equal(t, 945, first.votes)
+	require.InDelta(t, 7.1, float64(first.Rating), 0.001)
+	require.Equal(t, 945, first.Votes)
 
-	_, ok = cache.get(context.Background(), "TT9000001")
+	_, ok = cache.Get(context.Background(), "TT9000001")
 	require.True(t, ok)
 	require.Equal(t, 1, calls, "the dialog asks again on every open")
 }
@@ -842,11 +847,11 @@ func TestIMDbRatingsLeaveUnratedTitlesWithoutAScore(t *testing.T) {
 		return jsonResponse(http.StatusOK, `{"Response":"true","imdbRating":"N/A","imdbVotes":"N/A"}`)
 	})
 
-	_, ok := newIMDbRatingsCache().get(context.Background(), "tt0000001")
+	_, ok := relatedpkg.NewIMDbRatingsCache().Get(context.Background(), "tt0000001")
 	require.False(t, ok)
 
 	titles := []watchlistapi.RelatedTitle{{Id: "tt0000001", Title: "Unrated"}}
-	enriched := attachIMDbRatings(context.Background(), newIMDbRatingsCache(), titles)
+	enriched := relatedpkg.AttachIMDbRatings(context.Background(), relatedpkg.NewIMDbRatingsCache(), titles)
 	require.Nil(t, enriched[0].ImdbRating)
 	require.Nil(t, enriched[0].ImdbVotes)
 }
@@ -855,15 +860,15 @@ func TestGetRelatedTitlesAddsIMDbScores(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 	related := []watchlistapi.RelatedTitle{
-		{Id: "tt9243946", Title: "El Camino", Relation: string(wikidataRelationSequel)},
+		{Id: "tt9243946", Title: "El Camino", Relation: string(catalogue.WikidataRelationSequel)},
 	}
-	require.NoError(t, saveRelatedTitles(baseDir, "tt9000001", related, time.Now().UTC()))
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt9000001", related, time.Now().UTC()))
 	stubOMDb(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK,
 			`{"Response":"true","imdbRating":"7.3","imdbVotes":"315,000"}`)
 	})
 
-	server := &watchlistServer{}
+	server := &app.WatchlistServer{}
 	response, err := server.GetRelatedTitles(context.Background(),
 		watchlistapi.GetRelatedTitlesRequestObject{Id: "tt9000001"})
 	require.NoError(t, err)
@@ -874,13 +879,13 @@ func TestGetRelatedTitlesAddsIMDbScores(t *testing.T) {
 	require.Equal(t, 315000, *typed[0].ImdbVotes)
 
 	// The sidecar keeps the Wikidata answer, so a later open reuses it.
-	stored, ok := loadRelatedTitles(baseDir, "tt9000001")
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt9000001")
 	require.True(t, ok)
 	require.Nil(t, stored.Related[0].ImdbRating)
 }
 
 func TestGetRelatedTitlesRejectsANonImdbId(t *testing.T) {
-	server := &watchlistServer{}
+	server := &app.WatchlistServer{}
 	response, err := server.GetRelatedTitles(context.Background(),
 		watchlistapi.GetRelatedTitlesRequestObject{Id: "igdb:1234"})
 	require.NoError(t, err)

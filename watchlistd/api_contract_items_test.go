@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
@@ -171,7 +173,7 @@ func TestGeneratedClientMetadataClearsRequireExplicitPayload(t *testing.T) {
 	} {
 		response, apiError := rawPostJSON(t, baseURL+payload.path, payload.body)
 		require.Equal(t, http.StatusBadRequest, response.StatusCode, "%s %s", payload.path, payload.body)
-		require.Equal(t, string(apiErrorSchemaValidationFailed), apiError.Code)
+		require.Equal(t, string(core.ApiErrorSchemaValidationFailed), apiError.Code)
 	}
 
 	get, err := client.GetItemWithResponse(ctx, "tt4000001")
@@ -227,10 +229,10 @@ func TestGeneratedClientPatchClearsAllTagsAndKeepsTheRest(t *testing.T) {
 
 	// Replay from the journal, not the cached state: the clear is an edit that
 	// has to survive a daemon restart.
-	store, ok := currentEventStore().(*JSONLStore)
+	store, ok := core.CurrentEventStore().(*storage.JSONLStore)
 	require.True(t, ok)
 	store.InvalidateCache()
-	reloaded := GetItem("tt4000002")
+	reloaded := storage.GetItem("tt4000002")
 	require.NotNil(t, reloaded)
 	require.NotNil(t, reloaded.Tags)
 	require.Empty(t, *reloaded.Tags, "a reload must not resurrect the cleared tags")

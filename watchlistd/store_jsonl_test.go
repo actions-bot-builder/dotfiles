@@ -12,34 +12,38 @@ import (
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
 func TestJSONLStoreAppendsDurableNodeIsolatedEvents(t *testing.T) {
 	root := t.TempDir()
-	nodeA, err := NewJSONLStore(root, "host-a")
+	nodeA, err := storage.NewJSONLStore(root, "host-a")
 	require.NoError(t, err)
-	nodeB, err := NewJSONLStore(root, "host-b")
+	nodeB, err := storage.NewJSONLStore(root, "host-b")
 	require.NoError(t, err)
 
-	first, err := nodeA.Append(context.Background(), Event{
-		Type:      EventItemUpsert,
+	first, err := nodeA.Append(context.Background(), core.Event{
+		Type:      core.EventItemUpsert,
 		ItemID:    "tt1234567",
 		Timestamp: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC),
-		Payload: eventPayloadData{
-			itemUpsertItemKey: jsontext.Value(`{"title":"Example"}`),
+		Payload: core.EventPayloadData{
+			core.ItemUpsertItemKey: jsontext.Value(`{"title":"Example"}`),
 		},
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, first.ID)
 	require.Equal(t, uint64(1), first.Lamport)
 
-	second, err := nodeB.Append(context.Background(), Event{
-		Type:      EventIgnoredAdd,
+	second, err := nodeB.Append(context.Background(), core.Event{
+		Type:      core.EventIgnoredAdd,
 		ItemID:    "tt7654321",
 		Timestamp: first.Timestamp,
-		Payload:   eventPayloadData{},
+		Payload:   core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), second.Lamport)
@@ -55,9 +59,9 @@ func TestJSONLStoreAppendsDurableNodeIsolatedEvents(t *testing.T) {
 
 func TestJSONLStoreAdvancesClockAndRejectsCrossNodeWrites(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "node-a")
+	store, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
-	baseEvent := Event{Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{}}
+	baseEvent := core.Event{Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{}}
 	first, err := store.Append(context.Background(), baseEvent)
 	require.NoError(t, err)
 	baseEvent.Lamport = first.Lamport
@@ -72,19 +76,19 @@ func TestJSONLStoreAdvancesClockAndRejectsCrossNodeWrites(t *testing.T) {
 
 func TestJSONLStoreCacheInvalidatesForRemoteJournalChanges(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "node-a")
+	store, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt3333333", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt3333333", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	initialRevision, err := store.Revision(context.Background())
 	require.NoError(t, err)
 
-	remoteEvent := Event{
+	remoteEvent := core.Event{
 		ID: "remote-event", Lamport: 2, Sequence: 1, Timestamp: time.Now().UTC(),
-		NodeID: "node-b", Type: EventIgnoredAdd, ItemID: "tt7654321",
-		Payload: eventPayloadData{},
+		NodeID: "node-b", Type: core.EventIgnoredAdd, ItemID: "tt7654321",
+		Payload: core.EventPayloadData{},
 	}
 	encoded, err := json.Marshal(remoteEvent)
 	require.NoError(t, err)
@@ -108,15 +112,15 @@ func TestJSONLStoreCacheInvalidatesForRemoteJournalChanges(t *testing.T) {
 
 func TestTwoStoresSameNodeDoNotReuseSequence(t *testing.T) {
 	root := t.TempDir()
-	first, err := NewJSONLStore(root, "same-node")
+	first, err := storage.NewJSONLStore(root, "same-node")
 	require.NoError(t, err)
-	second, err := NewJSONLStore(root, "same-node")
+	second, err := storage.NewJSONLStore(root, "same-node")
 	require.NoError(t, err)
 
-	appendEvent := func(store *JSONLStore, imdbID string) Event {
+	appendEvent := func(store *storage.JSONLStore, imdbID string) core.Event {
 		t.Helper()
-		event, appendErr := store.Append(context.Background(), Event{
-			Type: EventIgnoredAdd, ItemID: imdbID, Payload: eventPayloadData{},
+		event, appendErr := store.Append(context.Background(), core.Event{
+			Type: core.EventIgnoredAdd, ItemID: imdbID, Payload: core.EventPayloadData{},
 		})
 		require.NoError(t, appendErr)
 		return event
@@ -129,18 +133,18 @@ func TestTwoStoresSameNodeDoNotReuseSequence(t *testing.T) {
 
 func TestTwoStoresSameNodeRefreshStateBeforeAssigningLamport(t *testing.T) {
 	root := t.TempDir()
-	first, err := NewJSONLStore(root, "same-node")
+	first, err := storage.NewJSONLStore(root, "same-node")
 	require.NoError(t, err)
-	second, err := NewJSONLStore(root, "same-node")
+	second, err := storage.NewJSONLStore(root, "same-node")
 	require.NoError(t, err)
-	appendOrder := func(store *JSONLStore, order string) {
-		_, appendErr := store.Append(context.Background(), Event{Type: EventCustomOrderSet, Payload: eventPayloadData{eventOrderKey: jsontext.Value(order)}})
+	appendOrder := func(store *storage.JSONLStore, order string) {
+		_, appendErr := store.Append(context.Background(), core.Event{Type: core.EventCustomOrderSet, Payload: core.EventPayloadData{core.EventOrderKey: jsontext.Value(order)}})
 		require.NoError(t, appendErr)
 	}
 	appendOrder(first, `["first"]`)
 	appendOrder(second, `["second"]`)
 	appendOrder(first, `["final"]`)
-	state, err := NewJSONLStore(root, "same-node")
+	state, err := storage.NewJSONLStore(root, "same-node")
 	require.NoError(t, err)
 	loaded, err := state.LoadState(context.Background())
 	require.NoError(t, err)
@@ -149,14 +153,14 @@ func TestTwoStoresSameNodeRefreshStateBeforeAssigningLamport(t *testing.T) {
 
 func TestAppendSucceedsWhenLocalStateCannotApplyPartialEvent(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "node-a")
+	store, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
 	_, err = store.LoadState(context.Background())
 	require.NoError(t, err)
-	event, err := store.Append(context.Background(), Event{
-		Type: EventItemUpsert, ItemID: "tt1234567",
-		Payload: eventPayloadData{
-			itemUpsertItemKey: jsontext.Value(`{"notes":"offline edit"}`), itemUpsertPartialKey: jsontext.Value("true"),
+	event, err := store.Append(context.Background(), core.Event{
+		Type: core.EventItemUpsert, ItemID: "tt1234567",
+		Payload: core.EventPayloadData{
+			core.ItemUpsertItemKey: jsontext.Value(`{"notes":"offline edit"}`), core.ItemUpsertPartialKey: jsontext.Value("true"),
 		},
 	})
 	require.NoError(t, err)
@@ -170,20 +174,20 @@ func TestAppendSucceedsWhenLocalStateCannotApplyPartialEvent(t *testing.T) {
 func TestStaleLamportEventIsAppliedAndReported(t *testing.T) {
 	root := t.TempDir()
 	snapshotTime := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, writeSnapshot(root, Snapshot{
-		SchemaVersion: SnapshotSchemaVersion, Timestamp: snapshotTime.Format(time.RFC3339Nano),
+	require.NoError(t, storage.WriteSnapshot(root, core.Snapshot{
+		SchemaVersion: storage.SnapshotSchemaVersion, Timestamp: snapshotTime.Format(time.RFC3339Nano),
 		Lamport: 10, CompactedOffsets: map[string]uint64{},
 	}))
-	event := Event{
+	event := core.Event{
 		ID: "stale", Lamport: 5, Sequence: 1, Timestamp: snapshotTime.Add(-time.Hour),
-		NodeID: "node-b", Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+		NodeID: "node-b", Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	}
 	encoded, err := json.Marshal(event)
 	require.NoError(t, err)
 	journalDir := filepath.Join(root, "events")
 	require.NoError(t, os.MkdirAll(journalDir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(journalDir, "node-b.jsonl"), append(encoded, '\n'), 0o644))
-	store, err := NewJSONLStore(root, "node-a")
+	store, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
 	state, err := store.LoadState(context.Background())
 	require.NoError(t, err)
@@ -194,65 +198,65 @@ func TestStaleLamportEventIsAppliedAndReported(t *testing.T) {
 
 func TestCompactionKeepsSnapshotIdentityForUnchangedState(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "node-a")
+	store, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	compacted, err := store.Compact(context.Background(), true, 1)
 	require.NoError(t, err)
 	require.True(t, compacted)
-	snapshot, err := readSnapshot(root)
+	snapshot, err := storage.ReadSnapshot(root)
 	require.NoError(t, err)
 	firstID := snapshot.SnapshotID
 	firstTimestamp := snapshot.Timestamp
 
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	_, err = store.Compact(context.Background(), true, 1)
 	require.NoError(t, err)
-	snapshot, err = readSnapshot(root)
+	snapshot, err = storage.ReadSnapshot(root)
 	require.NoError(t, err)
 	require.Equal(t, firstID, snapshot.SnapshotID)
 	require.Equal(t, firstTimestamp, snapshot.Timestamp)
 }
 
 func TestValidateEvent(t *testing.T) {
-	base := func() Event {
-		return Event{
+	base := func() core.Event {
+		return core.Event{
 			ID: "event", Lamport: 1, Sequence: 1, Timestamp: time.Now().UTC(),
-			NodeID: "node-a", Type: EventIgnoredAdd, ItemID: "tt1234567",
-			Payload: eventPayloadData{},
+			NodeID: "node-a", Type: core.EventIgnoredAdd, ItemID: "tt1234567",
+			Payload: core.EventPayloadData{},
 		}
 	}
 
 	for _, tc := range []struct {
 		name    string
-		mutate  func(*Event)
+		mutate  func(*core.Event)
 		wantErr string
 	}{
-		{"valid", func(*Event) {}, ""},
+		{"valid", func(*core.Event) {}, ""},
 		// A custom order is global, so it is the one event without an item id.
-		{"custom order without item", func(e *Event) {
-			e.Type, e.ItemID = EventCustomOrderSet, ""
-			e.Payload = eventPayloadData{eventOrderKey: jsontext.Value("[]")}
+		{"custom order without item", func(e *core.Event) {
+			e.Type, e.ItemID = core.EventCustomOrderSet, ""
+			e.Payload = core.EventPayloadData{core.EventOrderKey: jsontext.Value("[]")}
 		}, ""},
-		{"missing id", func(e *Event) { e.ID = "" }, "event id is required"},
-		{"zero lamport", func(e *Event) { e.Lamport = 0 }, "lamport"},
-		{"zero sequence", func(e *Event) { e.Sequence = 0 }, "sequence"},
-		{"zero timestamp", func(e *Event) { e.Timestamp = time.Time{} }, "timestamp is required"},
-		{"unsafe node", func(e *Event) { e.NodeID = "../outside" }, "invalid event node id"},
-		{"missing type", func(e *Event) { e.Type = "" }, "event type is required"},
-		{"item event without media id", func(e *Event) { e.ItemID = "" }, "invalid media id"},
-		{"nil payload", func(e *Event) { e.Payload = nil }, "event payload is required"},
+		{"missing id", func(e *core.Event) { e.ID = "" }, "event id is required"},
+		{"zero lamport", func(e *core.Event) { e.Lamport = 0 }, "lamport"},
+		{"zero sequence", func(e *core.Event) { e.Sequence = 0 }, "sequence"},
+		{"zero timestamp", func(e *core.Event) { e.Timestamp = time.Time{} }, "timestamp is required"},
+		{"unsafe node", func(e *core.Event) { e.NodeID = "../outside" }, "invalid event node id"},
+		{"missing type", func(e *core.Event) { e.Type = "" }, "event type is required"},
+		{"item event without media id", func(e *core.Event) { e.ItemID = "" }, "invalid media id"},
+		{"nil payload", func(e *core.Event) { e.Payload = nil }, "event payload is required"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			event := base()
 			tc.mutate(&event)
-			err := validateEvent(event)
+			err := core.ValidateEvent(event)
 			if tc.wantErr == "" {
 				require.NoError(t, err)
 				return
@@ -263,13 +267,13 @@ func TestValidateEvent(t *testing.T) {
 }
 
 func TestJSONLStoreAppendBroadcastsAChange(t *testing.T) {
-	store, err := NewJSONLStore(t.TempDir(), "node-a")
+	store, err := storage.NewJSONLStore(t.TempDir(), "node-a")
 	require.NoError(t, err)
-	subscription := GlobalHub.Subscribe()
-	defer GlobalHub.Unsubscribe(subscription)
+	subscription := core.GlobalHub.Subscribe()
+	defer core.GlobalHub.Unsubscribe(subscription)
 
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	<-subscription
@@ -279,17 +283,17 @@ func TestJSONLStoreAppendBroadcastsAChange(t *testing.T) {
 }
 
 func TestDeletedShowsRemainDeletedAcrossReplayAndSnapshot(t *testing.T) {
-	store, err := NewJSONLStore(t.TempDir(), "node-a")
+	store, err := storage.NewJSONLStore(t.TempDir(), "node-a")
 	require.NoError(t, err)
-	showPayload, err := json.Marshal(MediaItem{ID: "tt1234567", Title: "Example"})
+	showPayload, err := json.Marshal(core.MediaItem{ID: "tt1234567", Title: "Example"})
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventItemUpsert, ItemID: "tt1234567",
-		Payload: eventPayloadData{itemUpsertItemKey: showPayload, itemUpsertPartialKey: jsontext.Value("false")},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventItemUpsert, ItemID: "tt1234567",
+		Payload: core.EventPayloadData{core.ItemUpsertItemKey: showPayload, core.ItemUpsertPartialKey: jsontext.Value("false")},
 	})
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventItemDeleted, ItemID: "tt1234567",
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventItemDeleted, ItemID: "tt1234567",
 	})
 	require.NoError(t, err)
 
@@ -299,26 +303,26 @@ func TestDeletedShowsRemainDeletedAcrossReplayAndSnapshot(t *testing.T) {
 	require.NotNil(t, state.Trash["tt1234567"].IsDeleted)
 	require.True(t, *state.Trash["tt1234567"].IsDeleted)
 
-	snapshot := snapshotFromState(state)
-	restored := stateFromSnapshot(snapshot)
+	snapshot := storage.SnapshotFromState(state)
+	restored := storage.StateFromSnapshot(snapshot)
 	require.NotNil(t, restored.Trash["tt1234567"].IsDeleted)
 	require.True(t, *restored.Trash["tt1234567"].IsDeleted)
 }
 
 func TestShowUpsertMergesChangedFieldsAndHonorsClears(t *testing.T) {
-	initial, err := json.Marshal(MediaItem{
+	initial, err := json.Marshal(core.MediaItem{
 		ID: "tt1234567", Title: "Example", Notes: ptr("keep me"),
 		Progress: ptr(uint32(4)),
 	})
 	require.NoError(t, err)
 	updatedNotes := jsontext.Value(`{"notes":"updated"}`)
 	clearNotes := jsontext.Value(`{"notes":null}`)
-	events := make([]Event, 0, 3)
+	events := make([]core.Event, 0, 3)
 	events = append(events,
-		Event{ID: "initial", Lamport: 1, Type: EventItemUpsert, ItemID: "tt1234567", Payload: eventPayloadData{itemUpsertItemKey: initial, itemUpsertPartialKey: jsontext.Value("false")}},
-		Event{ID: "notes", Lamport: 2, Type: EventItemUpsert, ItemID: "tt1234567", Payload: eventPayloadData{itemUpsertItemKey: updatedNotes, itemUpsertPartialKey: jsontext.Value("true")}},
+		core.Event{ID: "initial", Lamport: 1, Type: core.EventItemUpsert, ItemID: "tt1234567", Payload: core.EventPayloadData{core.ItemUpsertItemKey: initial, core.ItemUpsertPartialKey: jsontext.Value("false")}},
+		core.Event{ID: "notes", Lamport: 2, Type: core.EventItemUpsert, ItemID: "tt1234567", Payload: core.EventPayloadData{core.ItemUpsertItemKey: updatedNotes, core.ItemUpsertPartialKey: jsontext.Value("true")}},
 	)
-	state, err := ReplayEvents(events)
+	state, err := core.ReplayEvents(events)
 	require.NoError(t, err)
 	show := state.Items["tt1234567"]
 	require.NotNil(t, show.Notes)
@@ -326,26 +330,26 @@ func TestShowUpsertMergesChangedFieldsAndHonorsClears(t *testing.T) {
 	require.NotNil(t, show.Progress)
 	require.Equal(t, uint32(4), *show.Progress)
 
-	events = append(events, Event{
-		ID: "clear-notes", Lamport: 3, Type: EventItemUpsert, ItemID: "tt1234567",
-		Payload: eventPayloadData{itemUpsertItemKey: clearNotes, itemUpsertPartialKey: jsontext.Value("true")},
+	events = append(events, core.Event{
+		ID: "clear-notes", Lamport: 3, Type: core.EventItemUpsert, ItemID: "tt1234567",
+		Payload: core.EventPayloadData{core.ItemUpsertItemKey: clearNotes, core.ItemUpsertPartialKey: jsontext.Value("true")},
 	})
-	state, err = ReplayEvents(events)
+	state, err = core.ReplayEvents(events)
 	require.NoError(t, err)
 	require.Nil(t, state.Items["tt1234567"].Notes)
 	require.Equal(t, uint32(4), *state.Items["tt1234567"].Progress)
 }
 
 func TestReplaySurvivesConcurrentDeleteAndWatch(t *testing.T) {
-	initial, err := json.Marshal(MediaItem{
+	initial, err := json.Marshal(core.MediaItem{
 		ID: "tt1234567", Title: "Example", AddedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC),
 	})
 	require.NoError(t, err)
 	watchedAt := time.Date(2026, 10, 19, 13, 0, 0, 0, time.UTC)
-	state, err := ReplayEvents([]Event{
-		{ID: "upsert", Lamport: 1, Type: EventItemUpsert, ItemID: "tt1234567", Payload: eventPayloadData{itemUpsertItemKey: initial, itemUpsertPartialKey: jsontext.Value("false")}},
-		{ID: "delete", Lamport: 2, Type: EventItemDeleted, ItemID: "tt1234567"},
-		{ID: "watch", Lamport: 3, Type: EventItemProgressSet, ItemID: "tt1234567", Timestamp: watchedAt, Payload: eventPayloadData{eventCompletedKey: jsontext.Value("true")}},
+	state, err := core.ReplayEvents([]core.Event{
+		{ID: "upsert", Lamport: 1, Type: core.EventItemUpsert, ItemID: "tt1234567", Payload: core.EventPayloadData{core.ItemUpsertItemKey: initial, core.ItemUpsertPartialKey: jsontext.Value("false")}},
+		{ID: "delete", Lamport: 2, Type: core.EventItemDeleted, ItemID: "tt1234567"},
+		{ID: "watch", Lamport: 3, Type: core.EventItemProgressSet, ItemID: "tt1234567", Timestamp: watchedAt, Payload: core.EventPayloadData{core.EventCompletedKey: jsontext.Value("true")}},
 	})
 	require.NoError(t, err)
 	require.NotContains(t, state.Items, "tt1234567")
@@ -356,16 +360,16 @@ func TestReplaySurvivesConcurrentDeleteAndWatch(t *testing.T) {
 }
 
 func TestPartialUpsertOnTrashedShowPreservesFields(t *testing.T) {
-	initial, err := json.Marshal(MediaItem{
+	initial, err := json.Marshal(core.MediaItem{
 		ID: "tt1234567", Title: "Example", AddedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC),
 		TvmazeID: ptr(uint64(42)),
 	})
 	require.NoError(t, err)
-	state, err := ReplayEvents([]Event{
-		{ID: "upsert", Lamport: 1, Type: EventItemUpsert, ItemID: "tt1234567", Payload: eventPayloadData{itemUpsertItemKey: initial, itemUpsertPartialKey: jsontext.Value("false")}},
-		{ID: "delete", Lamport: 2, Type: EventItemDeleted, ItemID: "tt1234567"},
-		{ID: "notes", Lamport: 3, Type: EventItemUpsert, ItemID: "tt1234567", Payload: eventPayloadData{
-			itemUpsertItemKey: jsontext.Value(`{"notes":"remember this"}`), itemUpsertPartialKey: jsontext.Value("true"),
+	state, err := core.ReplayEvents([]core.Event{
+		{ID: "upsert", Lamport: 1, Type: core.EventItemUpsert, ItemID: "tt1234567", Payload: core.EventPayloadData{core.ItemUpsertItemKey: initial, core.ItemUpsertPartialKey: jsontext.Value("false")}},
+		{ID: "delete", Lamport: 2, Type: core.EventItemDeleted, ItemID: "tt1234567"},
+		{ID: "notes", Lamport: 3, Type: core.EventItemUpsert, ItemID: "tt1234567", Payload: core.EventPayloadData{
+			core.ItemUpsertItemKey: jsontext.Value(`{"notes":"remember this"}`), core.ItemUpsertPartialKey: jsontext.Value("true"),
 		}},
 	})
 	require.NoError(t, err)
@@ -378,7 +382,7 @@ func TestPartialUpsertOnTrashedShowPreservesFields(t *testing.T) {
 
 func TestJSONLStoreSkipsCorruptOrMismatchedJournalEntries(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "node-a")
+	store, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
 	eventDir := filepath.Join(root, "events")
 	require.NoError(t, os.MkdirAll(eventDir, 0o755))
@@ -400,32 +404,32 @@ func TestJSONLStoreSkipsCorruptOrMismatchedJournalEntries(t *testing.T) {
 
 func TestNewJSONLStoreRejectsUnsafeNodeIDs(t *testing.T) {
 	for _, nodeID := range []string{"", "../outside", `node\name`, "node\x00name"} {
-		_, err := NewJSONLStore(t.TempDir(), nodeID)
+		_, err := storage.NewJSONLStore(t.TempDir(), nodeID)
 		require.Error(t, err, "node id %q should be rejected", nodeID)
 	}
 }
 
 func TestCompactionPreservesFollowerJournalAndPostSnapshotEvents(t *testing.T) {
 	root := t.TempDir()
-	master, err := NewJSONLStore(root, "node-a")
+	master, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
-	follower, err := NewJSONLStore(root, "node-b")
+	follower, err := storage.NewJSONLStore(root, "node-b")
 	require.NoError(t, err)
 	eventDir := filepath.Join(root, "events")
 	require.NoError(t, os.MkdirAll(eventDir, 0o755))
 
 	timestamp := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
 	var masterJournal []byte
-	for sequence := uint64(1); sequence <= DefaultCompactionSize; sequence++ {
-		event := Event{
+	for sequence := uint64(1); sequence <= storage.DefaultCompactionSize; sequence++ {
+		event := core.Event{
 			ID:        fmt.Sprintf("master-%d", sequence),
 			Lamport:   sequence,
 			Sequence:  sequence,
 			Timestamp: timestamp,
 			NodeID:    "node-a",
-			Type:      EventIgnoredAdd,
+			Type:      core.EventIgnoredAdd,
 			ItemID:    "tt1234567",
-			Payload:   eventPayloadData{},
+			Payload:   core.EventPayloadData{},
 		}
 		encoded, marshalErr := json.Marshal(event)
 		require.NoError(t, marshalErr)
@@ -433,33 +437,33 @@ func TestCompactionPreservesFollowerJournalAndPostSnapshotEvents(t *testing.T) {
 		masterJournal = append(masterJournal, '\n')
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(eventDir, "node-a.jsonl"), masterJournal, 0o644))
-	followerEvent := Event{
+	followerEvent := core.Event{
 		ID: "follower-1", Lamport: 1, Sequence: 1, Timestamp: timestamp,
-		NodeID: "node-b", Type: EventIgnoredAdd, ItemID: "tt7654321",
-		Payload: eventPayloadData{},
+		NodeID: "node-b", Type: core.EventIgnoredAdd, ItemID: "tt7654321",
+		Payload: core.EventPayloadData{},
 	}
 	followerData, err := json.Marshal(followerEvent)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(eventDir, "node-b.jsonl"), append(followerData, '\n'), 0o644))
 
-	compacted, err := master.Compact(context.Background(), true, DefaultCompactionSize)
+	compacted, err := master.Compact(context.Background(), true, storage.DefaultCompactionSize)
 	require.NoError(t, err)
 	require.True(t, compacted)
-	snapshot, err := readSnapshot(root)
+	snapshot, err := storage.ReadSnapshot(root)
 	require.NoError(t, err)
-	require.Equal(t, uint64(DefaultCompactionSize), snapshot.CompactedOffsets["node-a"])
+	require.Equal(t, uint64(storage.DefaultCompactionSize), snapshot.CompactedOffsets["node-a"])
 	require.Equal(t, uint64(1), snapshot.CompactedOffsets["node-b"])
 
 	masterData, err := os.ReadFile(filepath.Join(eventDir, "node-a.jsonl"))
 	require.NoError(t, err)
 	require.NotEmpty(t, masterData, "compaction must never delete journal lines")
-	require.Equal(t, DefaultCompactionSize, len(strings.Split(strings.TrimSpace(string(masterData)), "\n")), "all master events stay replayable")
+	require.Equal(t, storage.DefaultCompactionSize, len(strings.Split(strings.TrimSpace(string(masterData)), "\n")), "all master events stay replayable")
 	followerData, err = os.ReadFile(filepath.Join(eventDir, "node-b.jsonl"))
 	require.NoError(t, err)
 	require.NotEmpty(t, followerData)
 
-	_, err = follower.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt7654322", Payload: eventPayloadData{},
+	_, err = follower.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt7654322", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	state, err := follower.LoadState(context.Background())
@@ -470,22 +474,22 @@ func TestCompactionPreservesFollowerJournalAndPostSnapshotEvents(t *testing.T) {
 	require.True(t, laterIgnored)
 	events, err := follower.Load(context.Background())
 	require.NoError(t, err)
-	require.Len(t, events, DefaultCompactionSize+2)
+	require.Len(t, events, storage.DefaultCompactionSize+2)
 	require.Equal(t, uint64(2), events[len(events)-1].Sequence)
 }
 
 func pruneJournalWithTestLeases(root, nodeID, leases string, retired bool) error {
-	return pruneJournal(root, nodeID, retired, func() ([]byte, error) {
+	return storage.PruneJournalWithLease(root, nodeID, retired, func() ([]byte, error) {
 		return os.ReadFile(filepath.Join(leases, "leases", nodeID+".json"))
 	})
 }
 
 func TestPruneJournalRequiresCompactionAndExpiredLease(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "old-node")
+	store, err := storage.NewJSONLStore(root, "old-node")
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	require.ErrorContains(t, pruneJournalWithTestLeases(root, "old-node", root, false), "not compacted")
@@ -493,7 +497,7 @@ func TestPruneJournalRequiresCompactionAndExpiredLease(t *testing.T) {
 	compacted, err := store.Compact(context.Background(), true, 1)
 	require.NoError(t, err)
 	require.True(t, compacted)
-	_, err = RenewLease(root, "old-node", 100, time.Now().Add(-10*time.Hour))
+	_, err = core.RenewLease(root, "old-node", 100, time.Now().Add(-10*time.Hour))
 	require.NoError(t, err)
 	require.NoError(t, pruneJournalWithTestLeases(root, "old-node", root, false))
 	require.NoFileExists(t, filepath.Join(root, "events", "old-node.jsonl"))
@@ -505,8 +509,8 @@ func TestPruneJournalRequiresCompactionAndExpiredLease(t *testing.T) {
 	require.Contains(t, string(archived), "tt1234567", "pruned journals must be archived, not deleted")
 
 	// Remaining archives must rebuild state when the snapshot is gone.
-	require.NoError(t, os.Remove(filepath.Join(root, snapshotFilename)))
-	rebuilt, err := NewJSONLStore(root, "node-a")
+	require.NoError(t, os.Remove(filepath.Join(root, core.SnapshotFilename)))
+	rebuilt, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
 	state, err := rebuilt.LoadState(context.Background())
 	require.NoError(t, err)
@@ -514,10 +518,10 @@ func TestPruneJournalRequiresCompactionAndExpiredLease(t *testing.T) {
 	require.True(t, ignored, "archived journals must be replayed when the snapshot is gone")
 
 	// The archived node must continue after its archived sequence.
-	archivedNode, err := NewJSONLStore(root, "old-node")
+	archivedNode, err := storage.NewJSONLStore(root, "old-node")
 	require.NoError(t, err)
-	next, err := archivedNode.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt7654321", Payload: eventPayloadData{},
+	next, err := archivedNode.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt7654321", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), next.Sequence, "sequence must continue after the highest archived sequence")
@@ -526,18 +530,18 @@ func TestPruneJournalRequiresCompactionAndExpiredLease(t *testing.T) {
 // Successive prunes must keep separate archive files.
 func TestPruneJournalNeverOverwritesPreviousArchives(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "old-node")
+	store, err := storage.NewJSONLStore(root, "old-node")
 	require.NoError(t, err)
 	appendCompactPrune := func(imdbID string) {
 		t.Helper()
-		_, err := store.Append(context.Background(), Event{
-			Type: EventIgnoredAdd, ItemID: imdbID, Payload: eventPayloadData{},
+		_, err := store.Append(context.Background(), core.Event{
+			Type: core.EventIgnoredAdd, ItemID: imdbID, Payload: core.EventPayloadData{},
 		})
 		require.NoError(t, err)
 		compacted, err := store.Compact(context.Background(), true, 1)
 		require.NoError(t, err)
 		require.True(t, compacted)
-		_, err = RenewLease(root, "old-node", 100, time.Now().Add(-10*time.Hour))
+		_, err = core.RenewLease(root, "old-node", 100, time.Now().Add(-10*time.Hour))
 		require.NoError(t, err)
 		require.NoError(t, pruneJournalWithTestLeases(root, "old-node", root, false))
 	}
@@ -563,10 +567,10 @@ func TestPruneJournalNeverOverwritesPreviousArchives(t *testing.T) {
 // lease evidence.
 func TestPruneJournalAllowsARetiredNodeWithoutLeaseEvidence(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "old-node")
+	store, err := storage.NewJSONLStore(root, "old-node")
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	_, err = store.Compact(context.Background(), true, 1)
@@ -578,15 +582,15 @@ func TestPruneJournalAllowsARetiredNodeWithoutLeaseEvidence(t *testing.T) {
 
 func TestPruneJournalRefusesActiveLease(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "active-node")
+	store, err := storage.NewJSONLStore(root, "active-node")
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	_, err = store.Compact(context.Background(), true, 1)
 	require.NoError(t, err)
-	_, err = RenewLease(root, "active-node", 100, time.Now())
+	_, err = core.RenewLease(root, "active-node", 100, time.Now())
 	require.NoError(t, err)
 	require.ErrorContains(t, pruneJournalWithTestLeases(root, "active-node", root, false), "active node")
 }
@@ -596,17 +600,17 @@ func TestPruneJournalRefusesActiveLease(t *testing.T) {
 // different host is no evidence that this journal's node is gone.
 func TestPruneJournalRefusesAForeignLease(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "old-node")
+	store, err := storage.NewJSONLStore(root, "old-node")
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{
-		Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{},
+	_, err = store.Append(context.Background(), core.Event{
+		Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{},
 	})
 	require.NoError(t, err)
 	_, err = store.Compact(context.Background(), true, 1)
 	require.NoError(t, err)
 
 	expired := time.Now().Add(-10 * time.Hour).UTC().Truncate(time.Second)
-	foreign, err := marshalIndent(Lease{Hostname: "live-node", ExpiresAt: expired})
+	foreign, err := core.MarshalIndent(core.Lease{Hostname: "live-node", ExpiresAt: expired})
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "leases"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "leases", "old-node.json"), foreign, 0o644))
@@ -619,13 +623,13 @@ func TestPruneJournalRefusesAForeignLease(t *testing.T) {
 
 func TestPruneJournalReadsLeaseFromElectionRepository(t *testing.T) {
 	root, leaseRepo := t.TempDir(), t.TempDir()
-	store, err := NewJSONLStore(root, "active-node")
+	store, err := storage.NewJSONLStore(root, "active-node")
 	require.NoError(t, err)
-	_, err = store.Append(context.Background(), Event{Type: EventIgnoredAdd, ItemID: "tt1234567", Payload: eventPayloadData{}})
+	_, err = store.Append(context.Background(), core.Event{Type: core.EventIgnoredAdd, ItemID: "tt1234567", Payload: core.EventPayloadData{}})
 	require.NoError(t, err)
 	_, err = store.Compact(context.Background(), true, 1)
 	require.NoError(t, err)
-	_, err = RenewLease(leaseRepo, "active-node", 100, time.Now())
+	_, err = core.RenewLease(leaseRepo, "active-node", 100, time.Now())
 	require.NoError(t, err)
 	require.ErrorContains(t, pruneJournalWithTestLeases(root, "active-node", t.TempDir(), false), "without lease evidence")
 	require.ErrorContains(t, pruneJournalWithTestLeases(root, "active-node", leaseRepo, false), "active node")
@@ -634,18 +638,18 @@ func TestPruneJournalReadsLeaseFromElectionRepository(t *testing.T) {
 // A null sidecar is valid JSON and must be treated as empty.
 func TestNullDerivedMetadataFileIsTreatedAsEmpty(t *testing.T) {
 	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, derivedMetadataFilename), []byte("null\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, storage.DerivedMetadataFilename), []byte("null\n"), 0o644))
 
-	store, err := NewJSONLStore(root, "node-a")
+	store, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
 	require.NotPanics(t, func() {
-		require.NoError(t, store.SaveDerivedMetadata(context.Background(), MediaItem{
+		require.NoError(t, store.SaveDerivedMetadata(context.Background(), core.MediaItem{
 			ID:    "tt1234567",
 			Title: "Null Sidecar",
 		}))
 	})
 
-	metadata, err := readDerivedMetadata(root)
+	metadata, err := storage.ReadDerivedMetadata(root)
 	require.NoError(t, err)
 	require.Contains(t, metadata, "tt1234567")
 }
@@ -657,40 +661,40 @@ func TestNullDerivedMetadataFileIsTreatedAsEmpty(t *testing.T) {
 // what AniList does not own (synopsis, TVMaze id).
 func TestStaleSidecarCannotRollBackAniListSeasons(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
+	baseDir := store.RootDir
 
-	SaveItem(MediaItem{
-		ID: "tt_sidecar_anime", Type: MediaTypeTV, Title: "Sidecar Anime",
-		Progress: ptr(uint32(2)), TotalUnits: ptr(uint32(3)), Status: statusPtr(mediaStatusAiring),
+	storage.SaveItem(core.MediaItem{
+		ID: "tt_sidecar_anime", Type: core.MediaTypeTV, Title: "Sidecar Anime",
+		Progress: ptr(uint32(2)), TotalUnits: ptr(uint32(3)), Status: statusPtr(core.MediaStatusAiring),
 		NextReleaseUnit: ptr(uint32(3)),
 	})
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   99,
 		WatchlistID: "tt_sidecar_anime",
 		Title:       "Sidecar Anime",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{
 				ID: 1, TitleEnglish: "Sidecar Anime",
 				Format: anilist.MediaFormatTv, Status: anilist.MediaStatusFinished, StartDate: "2024-01-01",
 			},
-				WatchOrderSectionMain, 0, false, "tt_sidecar_anime"),
-			EntryFromNode(WatchOrderNode{
+				watchorder.WatchOrderSectionMain, 0, false, "tt_sidecar_anime"),
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{
 				ID: 2, TitleEnglish: "Sidecar Anime Season 2",
 				Format: anilist.MediaFormatTv, Status: anilist.MediaStatusFinished, StartDate: "2025-10-01",
 			},
-				WatchOrderSectionMain, 0, false, ""),
-			EntryFromNode(WatchOrderNode{
+				watchorder.WatchOrderSectionMain, 0, false, ""),
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{
 				ID: 3, TitleEnglish: "Sidecar Anime Season 3",
 				Format: anilist.MediaFormatTv, Status: anilist.MediaStatusReleasing, StartDate: "2026-10-01",
 			},
-				WatchOrderSectionMain, 0, false, ""),
+				watchorder.WatchOrderSectionMain, 0, false, ""),
 		},
 	}))
 
 	// A plain show with no watch order: TVMaze is its only source, so the
 	// sidecar keeps deciding its season count.
-	SaveItem(MediaItem{
-		ID: "tt_sidecar_plain", Type: MediaTypeTV, Title: "Plain Show",
+	storage.SaveItem(core.MediaItem{
+		ID: "tt_sidecar_plain", Type: core.MediaTypeTV, Title: "Plain Show",
 		TotalUnits: ptr(uint32(2)),
 	})
 
@@ -701,12 +705,12 @@ func TestStaleSidecarCannotRollBackAniListSeasons(t *testing.T) {
 		"tt_sidecar_plain": {"latest_season": 5, "tvmaze_id": 515151,
 			"updated_at": "2026-01-01T00:00:00Z"}
 	}`
-	require.NoError(t, os.WriteFile(filepath.Join(baseDir, derivedMetadataFilename),
+	require.NoError(t, os.WriteFile(filepath.Join(baseDir, storage.DerivedMetadataFilename),
 		[]byte(sidecar), 0o644))
 
 	store.InvalidateCache()
 
-	anime := GetItem("tt_sidecar_anime")
+	anime := storage.GetItem("tt_sidecar_anime")
 	require.NotNil(t, anime)
 	require.NotNil(t, anime.TotalUnits)
 	require.Equal(t, uint32(3), *anime.TotalUnits,
@@ -719,7 +723,7 @@ func TestStaleSidecarCannotRollBackAniListSeasons(t *testing.T) {
 	require.Equal(t, uint64(424242), *anime.TvmazeID)
 	require.Equal(t, "Synced synopsis.", lo.FromPtr(anime.Synopsis))
 
-	plain := GetItem("tt_sidecar_plain")
+	plain := storage.GetItem("tt_sidecar_plain")
 	require.NotNil(t, plain)
 	require.NotNil(t, plain.TotalUnits)
 	require.Equal(t, uint32(5), *plain.TotalUnits,
@@ -729,22 +733,22 @@ func TestStaleSidecarCannotRollBackAniListSeasons(t *testing.T) {
 
 func TestRemovedGenreTagIsNotRepopulated(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
+	baseDir := store.RootDir
 
-	SaveItem(MediaItem{ID: "tt_tag_overrides", Type: MediaTypeTV, Title: "Tag Overrides"})
+	storage.SaveItem(core.MediaItem{ID: "tt_tag_overrides", Type: core.MediaTypeTV, Title: "Tag Overrides"})
 	sidecar := `{"tt_tag_overrides": {"genres": ["Drama", "Comedy"],
 		"genre_tags": ["DRAMA", "COMEDY"], "latest_season": 2}}`
-	require.NoError(t, os.WriteFile(filepath.Join(baseDir, derivedMetadataFilename),
+	require.NoError(t, os.WriteFile(filepath.Join(baseDir, storage.DerivedMetadataFilename),
 		[]byte(sidecar), 0o644))
 	store.InvalidateCache()
 
-	item := GetItem("tt_tag_overrides")
+	item := storage.GetItem("tt_tag_overrides")
 	require.NotNil(t, item)
 	require.Equal(t, []string{"DRAMA", "COMEDY"}, lo.FromPtr(item.Tags))
 
-	require.NoError(t, UpdateTags("tt_tag_overrides", UpdateTagsPayload{Tags: []string{"COMEDY"}}))
+	require.NoError(t, storage.UpdateTags("tt_tag_overrides", core.UpdateTagsPayload{Tags: []string{"COMEDY"}}))
 	store.InvalidateCache()
-	item = GetItem("tt_tag_overrides")
+	item = storage.GetItem("tt_tag_overrides")
 	require.NotNil(t, item)
 	require.Equal(t, []string{"COMEDY"}, lo.FromPtr(item.Tags),
 		"a genre tag deleted by hand must not be merged back")
@@ -753,14 +757,14 @@ func TestRemovedGenreTagIsNotRepopulated(t *testing.T) {
 	// is not provider data and has to survive that.
 	require.NoError(t, store.SaveDerivedMetadata(context.Background(), *item))
 	store.InvalidateCache()
-	item = GetItem("tt_tag_overrides")
+	item = storage.GetItem("tt_tag_overrides")
 	require.NotNil(t, item)
 	require.Equal(t, []string{"COMEDY"}, lo.FromPtr(item.Tags))
 
 	// Adding the tag back lifts the override: the provider owns it again.
-	require.NoError(t, UpdateTags("tt_tag_overrides", UpdateTagsPayload{Tags: []string{"COMEDY", "DRAMA"}}))
+	require.NoError(t, storage.UpdateTags("tt_tag_overrides", core.UpdateTagsPayload{Tags: []string{"COMEDY", "DRAMA"}}))
 	store.InvalidateCache()
-	item = GetItem("tt_tag_overrides")
+	item = storage.GetItem("tt_tag_overrides")
 	require.NotNil(t, item)
 	require.Equal(t, []string{"COMEDY", "DRAMA"}, lo.FromPtr(item.Tags))
 	overrides, err := store.TagOverrides(context.Background(), "tt_tag_overrides")
@@ -769,9 +773,9 @@ func TestRemovedGenreTagIsNotRepopulated(t *testing.T) {
 
 	// Removing a tag the providers never supplied is a plain edit, not an
 	// override of anything they would add back.
-	require.NoError(t, UpdateTags("tt_tag_overrides",
-		UpdateTagsPayload{Tags: []string{"COMEDY", "DRAMA", "PERSONAL"}}))
-	require.NoError(t, UpdateTags("tt_tag_overrides", UpdateTagsPayload{Tags: []string{"COMEDY", "DRAMA"}}))
+	require.NoError(t, storage.UpdateTags("tt_tag_overrides",
+		core.UpdateTagsPayload{Tags: []string{"COMEDY", "DRAMA", "PERSONAL"}}))
+	require.NoError(t, storage.UpdateTags("tt_tag_overrides", core.UpdateTagsPayload{Tags: []string{"COMEDY", "DRAMA"}}))
 	overrides, err = store.TagOverrides(context.Background(), "tt_tag_overrides")
 	require.NoError(t, err)
 	require.Empty(t, overrides)

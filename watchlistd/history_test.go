@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	historypkg "github.com/actions-bot-builder/dotfiles/watchlistd/media/history"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,12 +22,12 @@ func TestMergeLocalWatchHistoryKeepsNewestRecordAndPaths(t *testing.T) {
 		return parsed
 	}
 
-	previous := []LocalShowWatchHistory{
+	previous := []historypkg.LocalShowWatchHistory{
 		{ID: "tt_trimmed", Title: "Trimmed", LastWatchedAt: ts("2020-10-01T10:00:00Z"), LastWatchedPath: "/media/Trimmed/e01.mkv"},
 		{ID: "tt_newer", Title: "Newer", LastWatchedAt: ts("2020-10-05T10:00:00Z"), LastWatchedPath: "/media/Newer/e02.mkv"},
 		{ID: "tt_pathless", Title: "Pathless", LastWatchedAt: ts("2020-10-02T10:00:00Z")},
 	}
-	current := []LocalShowWatchHistory{
+	current := []historypkg.LocalShowWatchHistory{
 		{ID: "tt_newer", Title: "Newer", LastWatchedAt: ts("2020-10-04T10:00:00Z"), LastWatchedPath: "/media/Newer/e01.mkv"},
 		{ID: "tt_pathless", Title: "Pathless", LastWatchedAt: ts("2020-10-02T10:00:00Z"), LastWatchedPath: "/media/Pathless/e01.mkv"},
 		{ID: "tt_fresh", Title: "Fresh", LastWatchedAt: ts("2020-10-09T10:00:00Z"), LastWatchedPath: "/media/Fresh/e01.mkv"},
@@ -34,10 +37,10 @@ func TestMergeLocalWatchHistoryKeepsNewestRecordAndPaths(t *testing.T) {
 	current[0].LastWatchedPosition = &abandoned
 	current[2].LastWatchedPosition = &inCredits
 
-	merged := mergeLocalWatchHistory(previous, current)
+	merged := historypkg.MergeLocalWatchHistory(previous, current)
 	require.Len(t, merged, 4)
 
-	byID := make(map[string]LocalShowWatchHistory, len(merged))
+	byID := make(map[string]historypkg.LocalShowWatchHistory, len(merged))
 	for _, show := range merged {
 		byID[show.ID] = show
 	}
@@ -80,12 +83,12 @@ func TestCollectLocalWatchHistoryRequiresWholeTitleWords(t *testing.T) {
 	seriesJ := "/mnt/example-volume/torrents/Example Series J/Example Series J Ep01.mp4"
 	shortTitlePath := "/mnt/example-volume/torrents/Q/Q S01E01.mkv"
 	_, mpvPath := setupMpvHistoryTest(t, "[2020-10-01 20:00:00] "+shortTitlePath+"\n[2020-10-02 20:00:00] "+seriesJ+"\n[2020-10-03 20:00:00] "+seriesK+"\n")
-	SaveItem(MediaItem{ID: "tt_short_title", Type: MediaTypeTV, Title: "Q"})
-	SaveItem(MediaItem{ID: "tt_unrelated_series", Type: MediaTypeTV, Title: "Unrelated Series"})
-	SaveItem(MediaItem{ID: "tt_example_series_j", Type: MediaTypeTV, Title: "Example Series J"})
-	SaveItem(MediaItem{ID: "tt_series_k", Type: MediaTypeTV, Title: "Example Series K"})
+	storage.SaveItem(core.MediaItem{ID: "tt_short_title", Type: core.MediaTypeTV, Title: "Q"})
+	storage.SaveItem(core.MediaItem{ID: "tt_unrelated_series", Type: core.MediaTypeTV, Title: "Unrelated Series"})
+	storage.SaveItem(core.MediaItem{ID: "tt_example_series_j", Type: core.MediaTypeTV, Title: "Example Series J"})
+	storage.SaveItem(core.MediaItem{ID: "tt_series_k", Type: core.MediaTypeTV, Title: "Example Series K"})
 
-	shows, err := collectLocalWatchHistory(context.Background(), mpvPath)
+	shows, err := historypkg.CollectLocalWatchHistory(context.Background(), mpvPath)
 	require.NoError(t, err)
 	paths := make(map[string]string, len(shows))
 	for _, show := range shows {
@@ -106,17 +109,17 @@ func TestMergeLocalWatchHistoryDropsPathsTheMatcherRejects(t *testing.T) {
 
 	// written by an older matcher from substring matches the log no longer
 	// justifies: the log was trimmed, so nothing in "current" replaces them
-	previous := []LocalShowWatchHistory{
+	previous := []historypkg.LocalShowWatchHistory{
 		{ID: "tt_short_mismatch", Title: "Q", LastWatchedAt: ts("2020-10-07T20:03:09Z"), LastWatchedPath: "/media/Example Series K/Example Series K special.mkv"},
 		{ID: "tt_unrelated_series", Title: "Unrelated Series", LastWatchedAt: ts("2020-10-24T20:36:17Z"), LastWatchedPath: "/media/Example Series J/Example Series J Ep01.mp4"},
 		{ID: "tt_example_series_j", Title: "Example Series J", LastWatchedAt: ts("2020-10-24T20:36:17Z"), LastWatchedPath: "/media/Example Series J/Example Series J Ep01.mp4"},
 		{ID: "tt_short_valid", Title: "Q", LastWatchedAt: ts("2020-10-01T20:00:00Z"), LastWatchedPath: "/media/Q/Q S01E01.mkv"},
 	}
 
-	merged := mergeLocalWatchHistory(previous, nil)
+	merged := historypkg.MergeLocalWatchHistory(previous, nil)
 	require.Len(t, merged, 2)
 
-	byID := make(map[string]LocalShowWatchHistory, len(merged))
+	byID := make(map[string]historypkg.LocalShowWatchHistory, len(merged))
 	for _, show := range merged {
 		byID[show.ID] = show
 	}
@@ -132,26 +135,26 @@ func TestMergeLocalWatchHistoryDropsPathsTheMatcherRejects(t *testing.T) {
 // would then reject the path and erase the playback everywhere.
 func TestMergeLocalWatchHistoryKeepsReportedTrustForTheSamePath(t *testing.T) {
 	reportedPath := "/media/0497-6ab12f9c.mkv"
-	previous := []LocalShowWatchHistory{{
+	previous := []historypkg.LocalShowWatchHistory{{
 		ID: "tt_reported", Title: "Reported Show",
 		LastWatchedAt:   mustParseTime(t, "2020-10-01T20:00:00Z"),
 		LastWatchedPath: reportedPath, Reported: true,
 	}}
-	current := []LocalShowWatchHistory{{
+	current := []historypkg.LocalShowWatchHistory{{
 		ID: "tt_reported", Title: "Reported Show",
 		LastWatchedAt:   mustParseTime(t, "2020-10-02T20:00:00Z"),
 		LastWatchedPath: reportedPath,
 	}}
-	require.False(t, pathMatchesTitle(reportedPath, "Reported Show"),
+	require.False(t, historypkg.PathMatchesTitle(reportedPath, "Reported Show"),
 		"the fixture only means something while the path does not resemble the title")
 
-	merged := mergeLocalWatchHistory(previous, current)
+	merged := historypkg.MergeLocalWatchHistory(previous, current)
 	require.Len(t, merged, 1)
 	require.True(t, merged[0].Reported, "the same path stays trusted after a newer merge")
 	require.Equal(t, mustParseTime(t, "2020-10-02T20:00:00Z"), merged[0].LastWatchedAt)
 
 	// Losing the flag would make the following merge drop the record for good.
-	require.Len(t, mergeLocalWatchHistory(merged, nil), 1)
+	require.Len(t, historypkg.MergeLocalWatchHistory(merged, nil), 1)
 }
 
 // history/*.json is the single source of truth for playback: the item serves
@@ -161,7 +164,7 @@ func TestMergeLocalWatchHistoryKeepsPositionForTheSamePath(t *testing.T) {
 	otherFile := "/media/Keep/Keep Show S01E02.mkv"
 	inCredits := 1200.0
 
-	previous := []LocalShowWatchHistory{
+	previous := []historypkg.LocalShowWatchHistory{
 		{
 			ID: "tt_same", Title: "Keep Show", LastWatchedAt: mustParseTime(t, "2020-10-01T20:00:00Z"),
 			LastWatchedPath: sameFile, LastWatchedPosition: &inCredits,
@@ -171,7 +174,7 @@ func TestMergeLocalWatchHistoryKeepsPositionForTheSamePath(t *testing.T) {
 			LastWatchedPath: sameFile, LastWatchedPosition: &inCredits,
 		},
 	}
-	current := []LocalShowWatchHistory{
+	current := []historypkg.LocalShowWatchHistory{
 		{
 			ID: "tt_same", Title: "Keep Show", LastWatchedAt: mustParseTime(t, "2020-10-02T20:00:00Z"),
 			LastWatchedPath: sameFile,
@@ -182,9 +185,9 @@ func TestMergeLocalWatchHistoryKeepsPositionForTheSamePath(t *testing.T) {
 		},
 	}
 
-	merged := mergeLocalWatchHistory(previous, current)
+	merged := historypkg.MergeLocalWatchHistory(previous, current)
 	require.Len(t, merged, 2)
-	byID := make(map[string]LocalShowWatchHistory, len(merged))
+	byID := make(map[string]historypkg.LocalShowWatchHistory, len(merged))
 	for _, show := range merged {
 		byID[show.ID] = show
 	}
@@ -209,11 +212,11 @@ func TestMergeLocalWatchHistoryDoesNotCombineDifferentTorrentFilesWithCollidingP
 	newerAt := mustParseTime(t, "2020-10-02T20:00:00Z")
 
 	t.Run("different hashes", func(t *testing.T) {
-		merged := mergeWatchHistoryRecord(
-			LocalShowWatchHistory{ID: "tt_torrent", TorrentLastWatchedAt: olderAt,
+		merged := historypkg.MergeWatchHistoryRecord(
+			historypkg.LocalShowWatchHistory{ID: "tt_torrent", TorrentLastWatchedAt: olderAt,
 				TorrentLastWatchedPath: path, TorrentLastWatchedPosition: &olderPosition,
 				TorrentLastWatchedHash: ptr("hash-one"), TorrentLastWatchedFileID: ptr(int64(1))},
-			LocalShowWatchHistory{ID: "tt_torrent", TorrentLastWatchedAt: newerAt,
+			historypkg.LocalShowWatchHistory{ID: "tt_torrent", TorrentLastWatchedAt: newerAt,
 				TorrentLastWatchedPath: path, TorrentLastWatchedPosition: &newerPosition,
 				TorrentLastWatchedHash: ptr("hash-two"), TorrentLastWatchedFileID: ptr(int64(1))})
 		require.Equal(t, &newerPosition, merged.TorrentLastWatchedPosition)
@@ -221,11 +224,11 @@ func TestMergeLocalWatchHistoryDoesNotCombineDifferentTorrentFilesWithCollidingP
 	})
 
 	t.Run("different file ids in the same torrent", func(t *testing.T) {
-		merged := mergeWatchHistoryRecord(
-			LocalShowWatchHistory{ID: "tt_torrent", TorrentLastWatchedAt: olderAt,
+		merged := historypkg.MergeWatchHistoryRecord(
+			historypkg.LocalShowWatchHistory{ID: "tt_torrent", TorrentLastWatchedAt: olderAt,
 				TorrentLastWatchedPath: path, TorrentLastWatchedPosition: &olderPosition,
 				TorrentLastWatchedHash: ptr("same-hash"), TorrentLastWatchedFileID: ptr(int64(1))},
-			LocalShowWatchHistory{ID: "tt_torrent", TorrentLastWatchedAt: newerAt,
+			historypkg.LocalShowWatchHistory{ID: "tt_torrent", TorrentLastWatchedAt: newerAt,
 				TorrentLastWatchedPath: path, TorrentLastWatchedPosition: &newerPosition,
 				TorrentLastWatchedHash: ptr("same-hash"), TorrentLastWatchedFileID: ptr(int64(2))})
 		require.Equal(t, &newerPosition, merged.TorrentLastWatchedPosition)
@@ -236,7 +239,7 @@ func TestMergeLocalWatchHistoryDoesNotCombineDifferentTorrentFilesWithCollidingP
 func TestCollectLocalWatchHistoryKeepsPositionWhenNewerEntryHasNoStop(t *testing.T) {
 	baseDir := newTestStorage(t)
 
-	SaveItem(MediaItem{ID: "tt_keep", Type: MediaTypeTV, Title: "Keep Show"})
+	storage.SaveItem(core.MediaItem{ID: "tt_keep", Type: core.MediaTypeTV, Title: "Keep Show"})
 
 	episode := "/media/Keep/Keep Show S01E01.mkv"
 	mpvPath := filepath.Join(baseDir, "mpvHistory.log")
@@ -245,10 +248,10 @@ func TestCollectLocalWatchHistoryKeepsPositionWhenNewerEntryHasNoStop(t *testing
 			"[2020-10-02 20:00:00] "+episode+"\n",
 	), 0o644))
 
-	shows, err := collectLocalWatchHistory(context.Background(), mpvPath)
+	shows, err := historypkg.CollectLocalWatchHistory(context.Background(), mpvPath)
 	require.NoError(t, err)
 	require.Len(t, shows, 1)
-	loggedAt, err := time.ParseInLocation(mpvLocalTimestampLayout, "2020-10-02 20:00:00", time.Local)
+	loggedAt, err := time.ParseInLocation(historypkg.MpvLocalTimestampLayout, "2020-10-02 20:00:00", time.Local)
 	require.NoError(t, err)
 	require.Equal(t, loggedAt.UTC(), shows[0].LastWatchedAt)
 	require.NotNil(t, shows[0].LastWatchedPosition)
@@ -260,7 +263,7 @@ func TestCollectLocalWatchHistoryKeepsPositionWhenNewerEntryHasNoStop(t *testing
 			"[2020-10-02 20:00:00] "+episode+"\n"+
 			"[2020-10-03 20:00:00] "+episode+" | length=1400 | time=900\n",
 	), 0o644))
-	shows, err = collectLocalWatchHistory(context.Background(), mpvPath)
+	shows, err = historypkg.CollectLocalWatchHistory(context.Background(), mpvPath)
 	require.NoError(t, err)
 	require.Len(t, shows, 1)
 	require.Equal(t, 900.0, *shows[0].LastWatchedPosition)
@@ -268,15 +271,15 @@ func TestCollectLocalWatchHistoryKeepsPositionWhenNewerEntryHasNoStop(t *testing
 
 // A host only needs to read the history directory: playback recorded on a peer
 // that synced its snapshot wins when it is newer, and is republished here.
-func writeWatchHistoryFile(t *testing.T, baseDir, hostname string, shows ...LocalShowWatchHistory) {
+func writeWatchHistoryFile(t *testing.T, baseDir, hostname string, shows ...historypkg.LocalShowWatchHistory) {
 	t.Helper()
-	require.NoError(t, os.MkdirAll(GetHistoryDir(baseDir), 0o755))
-	data, err := marshalIndent(
-		LocalWatchHistorySnapshot{Hostname: hostname, ExportedAt: time.Now().UTC(), Shows: shows},
+	require.NoError(t, os.MkdirAll(historypkg.GetHistoryDir(baseDir), 0o755))
+	data, err := core.MarshalIndent(
+		historypkg.LocalWatchHistorySnapshot{Hostname: hostname, ExportedAt: time.Now().UTC(), Shows: shows},
 		json.Deterministic(true),
 	)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(GetHistoryFilePath(baseDir, hostname), append(data, '\n'), 0o644))
+	require.NoError(t, os.WriteFile(historypkg.GetHistoryFilePath(baseDir, hostname), append(data, '\n'), 0o644))
 }
 
 func appendMpvHistoryLines(t *testing.T, path string, lines string) {
@@ -300,7 +303,7 @@ func appendMpvHistoryLinesResult(path string, lines string) error {
 func TestCollectLocalWatchHistoryUpdatesPositionForSameSecond(t *testing.T) {
 	baseDir := newTestStorage(t)
 
-	SaveItem(MediaItem{ID: "tt_same_sec", Type: MediaTypeTV, Title: "Same Sec"})
+	storage.SaveItem(core.MediaItem{ID: "tt_same_sec", Type: core.MediaTypeTV, Title: "Same Sec"})
 
 	mpvPath := filepath.Join(baseDir, "mpvHistory.log")
 	require.NoError(t, os.WriteFile(mpvPath, []byte(
@@ -308,7 +311,7 @@ func TestCollectLocalWatchHistoryUpdatesPositionForSameSecond(t *testing.T) {
 			"[2020-10-01 20:00:00] /media/Same Sec/S01E01.mkv | length=1400 | time=1400\n",
 	), 0o644))
 
-	shows, err := collectLocalWatchHistory(context.Background(), mpvPath)
+	shows, err := historypkg.CollectLocalWatchHistory(context.Background(), mpvPath)
 	require.NoError(t, err)
 
 	require.Len(t, shows, 1)
@@ -326,30 +329,30 @@ func TestApplyWatchHistoryIgnoresStaleMismatchedPaths(t *testing.T) {
 	torrentID := "/mnt/example-volume/downloads/clipQbittorrent_0001.mp4"
 	filmDownload := "/mnt/example-volume/downloads/Unrelated.Filmstrip.1080p.mkv"
 
-	state := WatchlistState{Items: map[string]MediaItem{
-		"tt_short_title": {ID: "tt_short_title", Type: MediaTypeTV, Title: "Q"},
-		"tt_short_valid": {ID: "tt_short_valid", Type: MediaTypeTV, Title: "Q"},
-		"tt_film":        {ID: "tt_film", Type: MediaTypeMovie, Title: "Film"},
-		"tt_film_folder": {ID: "tt_film_folder", Type: MediaTypeMovie, Title: "Film", LocalPath: "/mnt/example-volume/media/Film"},
-		"tt_untitled":    {ID: "tt_untitled", Type: MediaTypeTV},
-		"tt_reported":    {ID: "tt_reported", Type: MediaTypeTV, Title: "Named Show"},
+	state := core.WatchlistState{Items: map[string]core.MediaItem{
+		"tt_short_title": {ID: "tt_short_title", Type: core.MediaTypeTV, Title: "Q"},
+		"tt_short_valid": {ID: "tt_short_valid", Type: core.MediaTypeTV, Title: "Q"},
+		"tt_film":        {ID: "tt_film", Type: core.MediaTypeMovie, Title: "Film"},
+		"tt_film_folder": {ID: "tt_film_folder", Type: core.MediaTypeMovie, Title: "Film", LocalPath: "/mnt/example-volume/media/Film"},
+		"tt_untitled":    {ID: "tt_untitled", Type: core.MediaTypeTV},
+		"tt_reported":    {ID: "tt_reported", Type: core.MediaTypeTV, Title: "Named Show"},
 	}}
-	play := func(path, kind string) ViewHistoryEntry {
-		return ViewHistoryEntry{Path: path, At: at, Kind: kind}
+	play := func(path, kind string) core.ViewHistoryEntry {
+		return core.ViewHistoryEntry{Path: path, At: at, Kind: kind}
 	}
-	history := map[string]LocalShowWatchHistory{
+	history := map[string]historypkg.LocalShowWatchHistory{
 		"tt_short_title": {
 			ID: "tt_short_title", Title: "Q", LastWatchedAt: at, LastWatchedPath: torrentID,
 			// The same wrong path the menu must not offer as a play.
-			ViewHistory: []ViewHistoryEntry{play(torrentID, ViewHistoryLocal)},
+			ViewHistory: []core.ViewHistoryEntry{play(torrentID, core.ViewHistoryLocal)},
 		},
 		"tt_short_valid": {
 			ID: "tt_short_valid", Title: "Q", LastWatchedAt: at,
 			LastWatchedPath: "/media/Q/Q S01E01.mkv",
-			ViewHistory: []ViewHistoryEntry{
-				play("/media/Q/Q S01E01.mkv", ViewHistoryLocal),
-				play("/media/unsorted/random clip.mp4", ViewHistoryLocal),
-				{Path: "Season 1/Q S01E03.mkv", At: at, Kind: ViewHistoryTorrent},
+			ViewHistory: []core.ViewHistoryEntry{
+				play("/media/Q/Q S01E01.mkv", core.ViewHistoryLocal),
+				play("/media/unsorted/random clip.mp4", core.ViewHistoryLocal),
+				{Path: "Season 1/Q S01E03.mkv", At: at, Kind: core.ViewHistoryTorrent},
 			},
 		},
 		"tt_film": {
@@ -363,19 +366,19 @@ func TestApplyWatchHistoryIgnoresStaleMismatchedPaths(t *testing.T) {
 		"tt_untitled": {
 			ID: "tt_untitled", LastWatchedAt: at,
 			LastWatchedPath: "/mnt/example-volume/media/random.mp4",
-			ViewHistory:     []ViewHistoryEntry{play("/mnt/example-volume/media/random.mp4", ViewHistoryLocal)},
+			ViewHistory:     []core.ViewHistoryEntry{play("/mnt/example-volume/media/random.mp4", core.ViewHistoryLocal)},
 		},
 		// The player named this item; its unrelated file name is authoritative.
 		"tt_reported": {
 			ID: "tt_reported", Title: "Named Show", LastWatchedAt: at,
 			LastWatchedPath: "/media/whatever/[Subs] unrelated episode.mkv", Reported: true,
-			ViewHistory: []ViewHistoryEntry{
-				play("/media/whatever/[Subs] unrelated episode.mkv", ViewHistoryLocal),
+			ViewHistory: []core.ViewHistoryEntry{
+				play("/media/whatever/[Subs] unrelated episode.mkv", core.ViewHistoryLocal),
 			},
 		},
 	}
 
-	applyWatchHistoryToState(&state, history)
+	historypkg.ApplyWatchHistoryToState(&state, history)
 
 	require.Nil(t, state.Items["tt_short_title"].LastWatchedAt, "a token substring is not the short title Q")
 	require.Nil(t, state.Items["tt_short_title"].LastWatchedPath)
@@ -404,7 +407,7 @@ func TestApplyWatchHistoryIgnoresStaleMismatchedPaths(t *testing.T) {
 	require.Len(t, state.Items["tt_short_valid"].ViewHistory, 2,
 		"a matching path and a torrent entry stay")
 	require.Equal(t, "/media/Q/Q S01E01.mkv", state.Items["tt_short_valid"].ViewHistory[0].Path)
-	require.Equal(t, ViewHistoryTorrent, state.Items["tt_short_valid"].ViewHistory[1].Kind)
+	require.Equal(t, core.ViewHistoryTorrent, state.Items["tt_short_valid"].ViewHistory[1].Kind)
 	require.Len(t, state.Items["tt_untitled"].ViewHistory, 1)
 	require.Len(t, state.Items["tt_reported"].ViewHistory, 1)
 }

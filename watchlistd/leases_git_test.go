@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 )
 
 func TestSyncLeaseRepositoryRebasesAndMergesPeerLeases(t *testing.T) {
@@ -36,24 +38,24 @@ func TestSyncLeaseRepositoryRebasesAndMergesPeerLeases(t *testing.T) {
 
 	ctx := context.Background()
 	now := time.Now().UTC()
-	if err := syncLeaseRepository(ctx, cloneA, "node-a", 100, now); err != nil {
+	if err := core.SyncLeaseRepository(ctx, cloneA, "node-a", 100, now); err != nil {
 		t.Fatalf("sync node-a lease: %v", err)
 	}
-	if err := syncLeaseRepository(ctx, cloneB, "node-b", 100, now.Add(LeaseHeartbeatInterval)); err != nil {
+	if err := core.SyncLeaseRepository(ctx, cloneB, "node-b", 100, now.Add(core.LeaseHeartbeatInterval)); err != nil {
 		t.Fatalf("sync node-b lease: %v", err)
 	}
-	if err := syncLeaseRepository(ctx, cloneA, "node-a", 100, now.Add(2*LeaseHeartbeatInterval)); err != nil {
+	if err := core.SyncLeaseRepository(ctx, cloneA, "node-a", 100, now.Add(2*core.LeaseHeartbeatInterval)); err != nil {
 		t.Fatalf("sync node-a after peer update: %v", err)
 	}
 
 	for repoName, repoPath := range map[string]string{"node-a": cloneA, "node-b": cloneB} {
 		for _, hostname := range []string{"node-a", "node-b"} {
-			path := filepath.Join(repoPath, leasesDirName, hostname+".json")
+			path := filepath.Join(repoPath, core.LeasesDirName, hostname+".json")
 			data, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatalf("%s missing %s lease: %v", repoName, hostname, err)
 			}
-			var lease Lease
+			var lease core.Lease
 			if err := json.Unmarshal(data, &lease); err != nil {
 				t.Fatalf("decode %s lease in %s: %v", hostname, repoName, err)
 			}

@@ -10,6 +10,13 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchlistpkg "github.com/actions-bot-builder/dotfiles/watchlistd/watchlist"
+	relatedpkg "github.com/actions-bot-builder/dotfiles/watchlistd/watchlist/related"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/require"
 )
@@ -18,54 +25,54 @@ func TestReleasedRelatedItemsListsOnlyRecentReleasesNewestFirst(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 	now := time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
-	items := []MediaItem{
-		{ID: "tt1000001", Title: "Example Series B", Type: MediaTypeTV},
-		{ID: "tt1000002", Title: "Dexter", Type: MediaTypeTV},
-		{ID: "tt1000003", Title: "A Deleted Show", Type: MediaTypeTV},
-		{ID: "tt1000004", Title: "A Book", Type: MediaTypeBook},
+	items := []core.MediaItem{
+		{ID: "tt1000001", Title: "Example Series B", Type: core.MediaTypeTV},
+		{ID: "tt1000002", Title: "Dexter", Type: core.MediaTypeTV},
+		{ID: "tt1000003", Title: "A Deleted Show", Type: core.MediaTypeTV},
+		{ID: "tt1000004", Title: "A Book", Type: core.MediaTypeBook},
 	}
 	for _, item := range items {
-		SaveItem(item)
+		storage.SaveItem(item)
 	}
-	require.True(t, DeleteItem("tt1000003"))
-	require.NoError(t, saveRelatedTitles(baseDir, "tt1000001", []watchlistapi.RelatedTitle{
+	require.True(t, storage.DeleteItem("tt1000003"))
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt1000001", []watchlistapi.RelatedTitle{
 		// Seventeen years old: not news, and never admitted.
 		{
-			Id: "tt9243946", Title: "El Camino", Relation: string(wikidataRelationSequel), Year: ptr(2019),
+			Id: "tt9243946", Title: "El Camino", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2019),
 			ReleaseDate: ptr("2019-10-11"),
 		},
 		{
-			Id: "tt9000001", Title: "Upcoming Spin-off", Relation: string(wikidataRelationSpinOff),
+			Id: "tt9000001", Title: "Upcoming Spin-off", Relation: string(catalogue.WikidataRelationSpinOff),
 			ReleaseDate: ptr("2026-12-01"),
 		},
-		{Id: "tt9000002", Title: "Example Series B Side Story", Relation: string(wikidataRelationSpinOff)},
+		{Id: "tt9000002", Title: "Example Series B Side Story", Relation: string(catalogue.WikidataRelationSpinOff)},
 	}, now.Add(-time.Hour)))
-	require.NoError(t, saveRelatedTitles(baseDir, "tt1000002", []watchlistapi.RelatedTitle{
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt1000002", []watchlistapi.RelatedTitle{
 		// 2025-07-13 is more than six months before 2026-11-26.
 		{
-			Id: "tt1000005", Title: "Dexter: Resurrection", Relation: string(wikidataRelationSequel),
+			Id: "tt1000005", Title: "Dexter: Resurrection", Relation: string(catalogue.WikidataRelationSequel),
 			ReleaseDate: ptr("2025-07-13"),
 		},
 		{
-			Id: "tt1000006", Title: "Today's Premiere", Relation: string(wikidataRelationFranchise),
+			Id: "tt1000006", Title: "Today's Premiere", Relation: string(catalogue.WikidataRelationFranchise),
 			ReleaseDate: ptr("2026-11-26"),
 		},
 	}, now))
 	// Deleted titles and malformed days never reach the list.
-	require.NoError(t, saveRelatedTitles(baseDir, "tt1000003", []watchlistapi.RelatedTitle{
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt1000003", []watchlistapi.RelatedTitle{
 		{
-			Id: "tt1000007", Title: "Deleted Spin-off", Relation: string(wikidataRelationSpinOff),
+			Id: "tt1000007", Title: "Deleted Spin-off", Relation: string(catalogue.WikidataRelationSpinOff),
 			ReleaseDate: ptr("2026-11-20"),
 		},
 	}, now))
-	require.NoError(t, saveRelatedTitles(baseDir, "tt1000004", []watchlistapi.RelatedTitle{
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt1000004", []watchlistapi.RelatedTitle{
 		{
-			Id: "tt1000008", Title: "Broken Date", Relation: string(wikidataRelationFranchise),
+			Id: "tt1000008", Title: "Broken Date", Relation: string(catalogue.WikidataRelationFranchise),
 			ReleaseDate: ptr("2026-11-XX"),
 		},
 	}, now))
 
-	released := releasedRelatedItems(baseDir, LoadItems(), now)
+	released := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now)
 
 	require.Len(t, released, 1)
 	require.Equal(t, "Today's Premiere", released[0].Title)
@@ -77,58 +84,58 @@ func TestReleasedRelatedItemsListsOnlyRecentReleasesNewestFirst(t *testing.T) {
 func TestReleasedRelatedItemsAddsNewRecentReleaseAfterStaleOnlyFetch(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	previousSpacing := relatedTitlesRequestSpacing
-	relatedTitlesRequestSpacing = 0
-	t.Cleanup(func() { relatedTitlesRequestSpacing = previousSpacing })
+	previousSpacing := relatedpkg.RelatedTitlesRequestSpacing
+	relatedpkg.RelatedTitlesRequestSpacing = 0
+	t.Cleanup(func() { relatedpkg.RelatedTitlesRequestSpacing = previousSpacing })
 
 	// A fixed clock makes the six-month boundary independent of when this test runs.
 	now := time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
-	source := MediaItem{ID: "tt1200001", Title: "Franchise Show", Type: MediaTypeTV}
-	SaveItem(source)
+	source := core.MediaItem{ID: "tt1200001", Title: "Franchise Show", Type: core.MediaTypeTV}
+	storage.SaveItem(source)
 
 	old := watchlistapi.RelatedTitle{
-		Id: "tt1200002", Title: "Old Spin-off", Relation: string(wikidataRelationSpinOff),
+		Id: "tt1200002", Title: "Old Spin-off", Relation: string(catalogue.WikidataRelationSpinOff),
 		ReleaseDate: ptr("2025-07-13"),
 	}
-	require.NoError(t, saveRelatedTitles(baseDir, source.ID, []watchlistapi.RelatedTitle{old},
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, source.ID, []watchlistapi.RelatedTitle{old},
 		time.Now().UTC().Add(-15*24*time.Hour)))
 
-	firstFetch := releasedRelatedItems(baseDir, LoadItems(), now)
+	firstFetch := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now)
 	require.Empty(t, firstFetch, "a title already older than the six-month window is not admitted")
-	require.Empty(t, loadRelatedFeed().Entries, "the stale-only fetch leaves no related-feed row")
+	require.Empty(t, relatedpkg.LoadRelatedFeed().Entries, "the stale-only fetch leaves no related-feed row")
 
 	newRelated := []watchlistapi.RelatedTitle{
 		old,
 		{
-			Id: "tt1200003", Title: "New Spin-off", Relation: string(wikidataRelationSpinOff),
+			Id: "tt1200003", Title: "New Spin-off", Relation: string(catalogue.WikidataRelationSpinOff),
 			ReleaseDate: ptr("2026-10-01"),
 		},
 		{
-			Id: "tt1200004", Title: "Upcoming Sequel", Relation: string(wikidataRelationSequel),
+			Id: "tt1200004", Title: "Upcoming Sequel", Relation: string(catalogue.WikidataRelationSequel),
 			ReleaseDate: ptr("2026-12-01"),
 		},
 	}
-	updated, failures := RefreshRelatedTitles(context.Background(), baseDir, false,
-		func(_ context.Context, item MediaItem) ([]watchlistapi.RelatedTitle, error) {
+	updated, failures := relatedpkg.RefreshRelatedTitles(context.Background(), baseDir, false,
+		func(_ context.Context, item core.MediaItem) ([]watchlistapi.RelatedTitle, error) {
 			require.Equal(t, source.ID, item.ID)
 			return newRelated, nil
 		})
 	require.Empty(t, failures)
 	require.Equal(t, 1, updated)
 
-	secondFetch := releasedRelatedItems(baseDir, LoadItems(), now)
+	secondFetch := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now)
 	require.Len(t, secondFetch, 1)
 	require.Equal(t, "tt1200003", secondFetch[0].Id)
 	require.Equal(t, "New Spin-off", secondFetch[0].Title)
 	require.Equal(t, "2026-10-01", secondFetch[0].ReleaseDate)
 	require.Equal(t, "Franchise Show", secondFetch[0].SourceTitle)
 
-	feed := loadRelatedFeed()
+	feed := relatedpkg.LoadRelatedFeed()
 	require.Len(t, feed.Entries, 1)
 	require.Equal(t, "tt1200003", feed.Entries[0].ID,
 		"the expired and future relations stay out of the Related items feed")
 
-	stored, ok := loadRelatedTitles(baseDir, source.ID)
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, source.ID)
 	require.True(t, ok)
 	require.Len(t, stored.Related, 3)
 	require.NotNil(t, stored.Related[2].ReleaseDate)
@@ -140,22 +147,22 @@ func TestReleasedRelatedItemsFallsBackToTheYear(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 	now := time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)
-	SaveItem(MediaItem{ID: "tt2500001", Title: "Year Source", Type: MediaTypeTV})
-	require.NoError(t, saveRelatedTitles(baseDir, "tt2500001", []watchlistapi.RelatedTitle{
-		{Id: "tt2500002", Title: "This Year", Relation: string(wikidataRelationFranchise), Year: ptr(2026)},
-		{Id: "tt2500003", Title: "Last Year", Relation: string(wikidataRelationSequel), Year: ptr(2025)},
-		{Id: "tt2500004", Title: "Next Year", Relation: string(wikidataRelationSequel), Year: ptr(2027)},
+	storage.SaveItem(core.MediaItem{ID: "tt2500001", Title: "Year Source", Type: core.MediaTypeTV})
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt2500001", []watchlistapi.RelatedTitle{
+		{Id: "tt2500002", Title: "This Year", Relation: string(catalogue.WikidataRelationFranchise), Year: ptr(2026)},
+		{Id: "tt2500003", Title: "Last Year", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2025)},
+		{Id: "tt2500004", Title: "Next Year", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2027)},
 		{
-			Id: "tt2500005", Title: "Boundary Day", Relation: string(wikidataRelationSpinOff),
+			Id: "tt2500005", Title: "Boundary Day", Relation: string(catalogue.WikidataRelationSpinOff),
 			ReleaseDate: ptr("2026-05-26"),
 		},
 		{
-			Id: "tt2500006", Title: "One Day Earlier", Relation: string(wikidataRelationSpinOff),
+			Id: "tt2500006", Title: "One Day Earlier", Relation: string(catalogue.WikidataRelationSpinOff),
 			ReleaseDate: ptr("2026-05-25"),
 		},
 	}, now))
 
-	released := releasedRelatedItems(baseDir, LoadItems(), now)
+	released := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now)
 
 	require.Len(t, released, 2)
 	require.Equal(t, "Boundary Day", released[0].Title)
@@ -169,30 +176,30 @@ func TestReleasedRelatedItemsKeepsAdmittedTitlesForever(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 	firstSeen := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	SaveItem(MediaItem{ID: "tt2600001", Title: "Franchise Show", Type: MediaTypeTV})
-	require.NoError(t, saveRelatedTitles(baseDir, "tt2600001", []watchlistapi.RelatedTitle{
+	storage.SaveItem(core.MediaItem{ID: "tt2600001", Title: "Franchise Show", Type: core.MediaTypeTV})
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt2600001", []watchlistapi.RelatedTitle{
 		{
-			Id: "tt2600002", Title: "Just Released", Relation: string(wikidataRelationSequel),
+			Id: "tt2600002", Title: "Just Released", Relation: string(catalogue.WikidataRelationSequel),
 			ReleaseDate: ptr("2026-05-20"),
 		},
 		{
-			Id: "tt2600003", Title: "Ancient", Relation: string(wikidataRelationFranchise),
+			Id: "tt2600003", Title: "Ancient", Relation: string(catalogue.WikidataRelationFranchise),
 			ReleaseDate: ptr("2009-09-20"),
 		},
 	}, firstSeen))
 
-	first := releasedRelatedItems(baseDir, LoadItems(), firstSeen)
+	first := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), firstSeen)
 	require.Len(t, first, 1)
 	require.Equal(t, "Just Released", first[0].Title)
-	require.FileExists(t, relatedFeedPath())
+	require.FileExists(t, relatedpkg.RelatedFeedPath())
 
-	require.NoError(t, saveRelatedTitles(baseDir, "tt2600001", []watchlistapi.RelatedTitle{
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt2600001", []watchlistapi.RelatedTitle{
 		{
-			Id: "tt2600003", Title: "Ancient", Relation: string(wikidataRelationFranchise),
+			Id: "tt2600003", Title: "Ancient", Relation: string(catalogue.WikidataRelationFranchise),
 			ReleaseDate: ptr("2009-09-20"),
 		},
 	}, firstSeen.AddDate(0, 6, 0)))
-	later := releasedRelatedItems(baseDir, LoadItems(), firstSeen.AddDate(1, 0, 0))
+	later := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), firstSeen.AddDate(1, 0, 0))
 
 	require.Len(t, later, 1)
 	require.Equal(t, "Just Released", later[0].Title)
@@ -203,25 +210,25 @@ func TestReleasedRelatedItemsLeavesAnUnchangedFeedAlone(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 	now := time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)
-	SaveItem(MediaItem{ID: "tt2700001", Title: "Steady Show", Type: MediaTypeTV})
-	require.NoError(t, saveRelatedTitles(baseDir, "tt2700001", []watchlistapi.RelatedTitle{
+	storage.SaveItem(core.MediaItem{ID: "tt2700001", Title: "Steady Show", Type: core.MediaTypeTV})
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt2700001", []watchlistapi.RelatedTitle{
 		{
-			Id: "tt2700002", Title: "Steady Relation", Relation: string(wikidataRelationSequel),
-			ReleaseDate: ptr("2026-11-02"), Type: ptr(string(wikidataMediaTypeMovie)),
+			Id: "tt2700002", Title: "Steady Relation", Relation: string(catalogue.WikidataRelationSequel),
+			ReleaseDate: ptr("2026-11-02"), Type: ptr(string(catalogue.WikidataMediaTypeMovie)),
 			PosterUrl: ptr("https://img.test/steady.jpg"),
 		},
 	}, now))
 
-	require.Len(t, releasedRelatedItems(baseDir, LoadItems(), now), 1)
+	require.Len(t, relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now), 1)
 	// Pin the mtime in the past: a rewrite would then be visible even when the
 	// feed comes out byte-identical.
 	pinned := time.Now().Add(-time.Hour)
-	require.NoError(t, os.Chtimes(relatedFeedPath(), pinned, pinned))
-	info, err := os.Stat(relatedFeedPath())
+	require.NoError(t, os.Chtimes(relatedpkg.RelatedFeedPath(), pinned, pinned))
+	info, err := os.Stat(relatedpkg.RelatedFeedPath())
 	require.NoError(t, err)
 
-	require.Len(t, releasedRelatedItems(baseDir, LoadItems(), now.Add(time.Hour)), 1)
-	unchanged, err := os.Stat(relatedFeedPath())
+	require.Len(t, relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now.Add(time.Hour)), 1)
+	unchanged, err := os.Stat(relatedpkg.RelatedFeedPath())
 	require.NoError(t, err)
 	require.True(t, unchanged.ModTime().Equal(info.ModTime()),
 		"an unchanged feed must not be rewritten on every refresh")
@@ -231,18 +238,18 @@ func TestReleasedRelatedItemsBreaksSameDayTiesDeterministically(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 	now := time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)
-	SaveItem(MediaItem{ID: "tt2000001", Title: "Second Source", Type: MediaTypeTV})
-	SaveItem(MediaItem{ID: "tt2000002", Title: "First Source", Type: MediaTypeTV})
-	require.NoError(t, saveRelatedTitles(baseDir, "tt2000001", []watchlistapi.RelatedTitle{
-		{Id: "tt2000009", Title: "Zeta", Relation: string(wikidataRelationFranchise), ReleaseDate: ptr("2026-11-01")},
-		{Id: "tt2000010", Title: "alpha", Relation: string(wikidataRelationFranchise), ReleaseDate: ptr("2026-11-01")},
+	storage.SaveItem(core.MediaItem{ID: "tt2000001", Title: "Second Source", Type: core.MediaTypeTV})
+	storage.SaveItem(core.MediaItem{ID: "tt2000002", Title: "First Source", Type: core.MediaTypeTV})
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt2000001", []watchlistapi.RelatedTitle{
+		{Id: "tt2000009", Title: "Zeta", Relation: string(catalogue.WikidataRelationFranchise), ReleaseDate: ptr("2026-11-01")},
+		{Id: "tt2000010", Title: "alpha", Relation: string(catalogue.WikidataRelationFranchise), ReleaseDate: ptr("2026-11-01")},
 	}, now))
-	require.NoError(t, saveRelatedTitles(baseDir, "tt2000002", []watchlistapi.RelatedTitle{
-		{Id: "tt2000008", Title: "Alpha", Relation: string(wikidataRelationFranchise), ReleaseDate: ptr("2026-11-01")},
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt2000002", []watchlistapi.RelatedTitle{
+		{Id: "tt2000008", Title: "Alpha", Relation: string(catalogue.WikidataRelationFranchise), ReleaseDate: ptr("2026-11-01")},
 	}, now))
 
-	first := releasedRelatedItems(baseDir, LoadItems(), now)
-	second := releasedRelatedItems(baseDir, LoadItems(), now)
+	first := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now)
+	second := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now)
 
 	require.Equal(t, first, second)
 	require.Len(t, first, 3)
@@ -256,7 +263,7 @@ func TestReleasedRelatedItemsBreaksSameDayTiesDeterministically(t *testing.T) {
 
 // relatedItemsServer answers the handler's artwork lookups from a stub: the
 // daemon resolves poster URLs itself, so no test may reach IMDb.
-func relatedItemsServer(t *testing.T, suggest func(imdbID string) string) *watchlistServer {
+func relatedItemsServer(t *testing.T, suggest func(imdbID string) string) *app.WatchlistServer {
 	t.Helper()
 	client := stubImdb(t, func(request *http.Request) *http.Response {
 		id := strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/suggestion/t/"), ".json")
@@ -267,12 +274,12 @@ func relatedItemsServer(t *testing.T, suggest func(imdbID string) string) *watch
 		return jsonResponse(http.StatusOK,
 			fmt.Sprintf(`{"d":[{"id":%q,"l":"Artwork","i":{"imageUrl":%q}}]}`, id, url))
 	})
-	server := &watchlistServer{}
-	server.imdbOnce.Do(func() { server.imdbClient = client })
+	server := &app.WatchlistServer{}
+	server.ImdbOnce.Do(func() { server.ImdbClient = client })
 	return server
 }
 
-func listRelatedItems(t *testing.T, server *watchlistServer) watchlistapi.ListRelatedItems200JSONResponse {
+func listRelatedItems(t *testing.T, server *app.WatchlistServer) watchlistapi.ListRelatedItems200JSONResponse {
 	t.Helper()
 	response, err := server.ListRelatedItems(context.Background(),
 		watchlistapi.ListRelatedItemsRequestObject{})
@@ -285,15 +292,15 @@ func listRelatedItems(t *testing.T, server *watchlistServer) watchlistapi.ListRe
 func TestListRelatedItemsServesTheCachedSidecars(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	SaveItem(MediaItem{ID: "tt3000001", Title: "Cached Show", Type: MediaTypeTV})
+	storage.SaveItem(core.MediaItem{ID: "tt3000001", Title: "Cached Show", Type: core.MediaTypeTV})
 	released := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
 	upcoming := time.Now().UTC().AddDate(1, 0, 0).Format(time.DateOnly)
-	require.NoError(t, saveRelatedTitles(baseDir, "tt3000001", []watchlistapi.RelatedTitle{
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt3000001", []watchlistapi.RelatedTitle{
 		{
-			Id: "tt3000002", Title: "Fresh Spin-off", Relation: string(wikidataRelationSpinOff), Type: ptr(string(wikidataMediaTypeTV)),
+			Id: "tt3000002", Title: "Fresh Spin-off", Relation: string(catalogue.WikidataRelationSpinOff), Type: ptr(string(catalogue.WikidataMediaTypeTV)),
 			PosterUrl: ptr("https://img.test/fresh.jpg"), ReleaseDate: &released,
 		},
-		{Id: "tt3000003", Title: "Next Year", Relation: string(wikidataRelationSequel), ReleaseDate: &upcoming},
+		{Id: "tt3000003", Title: "Next Year", Relation: string(catalogue.WikidataRelationSequel), ReleaseDate: &upcoming},
 	}, time.Now().UTC()))
 
 	server := relatedItemsServer(t, func(id string) string {
@@ -317,16 +324,16 @@ func TestListRelatedItemsServesTheCachedSidecars(t *testing.T) {
 func TestListRelatedItemsLooksUpEachMissingPosterOnce(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	SaveItem(MediaItem{ID: "tt3200001", Title: "Franchise Source", Type: MediaTypeTV})
+	storage.SaveItem(core.MediaItem{ID: "tt3200001", Title: "Franchise Source", Type: core.MediaTypeTV})
 	released := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
-	require.NoError(t, saveRelatedTitles(baseDir, "tt3200001", []watchlistapi.RelatedTitle{
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt3200001", []watchlistapi.RelatedTitle{
 		{
-			Id: "tt3200002", Title: "Has Artwork", Relation: string(wikidataRelationSequel),
+			Id: "tt3200002", Title: "Has Artwork", Relation: string(catalogue.WikidataRelationSequel),
 			PosterUrl: ptr("https://img.test/known.jpg"), ReleaseDate: &released,
 		},
-		{Id: "tt3200003", Title: "Needs Artwork", Relation: string(wikidataRelationSpinOff), ReleaseDate: &released},
+		{Id: "tt3200003", Title: "Needs Artwork", Relation: string(catalogue.WikidataRelationSpinOff), ReleaseDate: &released},
 		{
-			Id: "tt3200004", Title: "Also Needs Artwork", Relation: string(wikidataRelationFranchise),
+			Id: "tt3200004", Title: "Also Needs Artwork", Relation: string(catalogue.WikidataRelationFranchise),
 			ReleaseDate: &released,
 		},
 	}, time.Now().UTC()))
@@ -356,10 +363,10 @@ func TestListRelatedItemsLooksUpEachMissingPosterOnce(t *testing.T) {
 func TestListRelatedItemsRetriesAPosterTheProviderDidNotAnswer(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	SaveItem(MediaItem{ID: "tt3300001", Title: "Retry Source", Type: MediaTypeTV})
+	storage.SaveItem(core.MediaItem{ID: "tt3300001", Title: "Retry Source", Type: core.MediaTypeTV})
 	released := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
-	require.NoError(t, saveRelatedTitles(baseDir, "tt3300001", []watchlistapi.RelatedTitle{
-		{Id: "tt3300002", Title: "Late Artwork", Relation: string(wikidataRelationSequel), ReleaseDate: &released},
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt3300001", []watchlistapi.RelatedTitle{
+		{Id: "tt3300002", Title: "Late Artwork", Relation: string(catalogue.WikidataRelationSequel), ReleaseDate: &released},
 	}, time.Now().UTC()))
 
 	var rowLookups atomic.Int32
@@ -384,9 +391,9 @@ func TestListRelatedItemsRetriesAPosterTheProviderDidNotAnswer(t *testing.T) {
 }
 
 func TestOMDbReleaseDateKeepsOnlyARealDay(t *testing.T) {
-	require.Equal(t, "2019-10-11", omdbTitle{Released: "11 Oct 2019"}.releaseDate())
-	require.Equal(t, "", omdbTitle{Released: "N/A"}.releaseDate())
-	require.Equal(t, "", omdbTitle{}.releaseDate())
+	require.Equal(t, "2019-10-11", catalogue.OmdbTitle{Released: "11 Oct 2019"}.ReleaseDate())
+	require.Equal(t, "", catalogue.OmdbTitle{Released: "N/A"}.ReleaseDate())
+	require.Equal(t, "", catalogue.OmdbTitle{}.ReleaseDate())
 }
 
 func TestFillReleaseDatesAsksOnlyForTitlesThatMayStillBeNews(t *testing.T) {
@@ -399,16 +406,16 @@ func TestFillReleaseDatesAsksOnlyForTitlesThatMayStillBeNews(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	alreadyDated := ptr("2026-01-01")
 	related := []watchlistapi.RelatedTitle{
-		{Id: "tt7000001", Title: "Old", Relation: string(wikidataRelationSequel), Year: ptr(2019)},
-		{Id: "tt7000002", Title: "This Year", Relation: string(wikidataRelationSequel), Year: ptr(2026)},
+		{Id: "tt7000001", Title: "Old", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2019)},
+		{Id: "tt7000002", Title: "This Year", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2026)},
 		{
-			Id: "tt7000003", Title: "Already Dated", Relation: string(wikidataRelationSequel), Year: ptr(2026),
+			Id: "tt7000003", Title: "Already Dated", Relation: string(catalogue.WikidataRelationSequel), Year: ptr(2026),
 			ReleaseDate: alreadyDated,
 		},
-		{Id: "tt7000004", Title: "No Year", Relation: string(wikidataRelationSequel)},
+		{Id: "tt7000004", Title: "No Year", Relation: string(catalogue.WikidataRelationSequel)},
 	}
 
-	fillReleaseDates(context.Background(), related, now)
+	relatedpkg.FillReleaseDates(context.Background(), related, now)
 
 	require.Equal(t, []string{"tt7000002"}, queried,
 		"a past year has long been out and an unknown year is not worth the quota")
@@ -421,22 +428,22 @@ func TestFillReleaseDatesAsksOnlyForTitlesThatMayStillBeNews(t *testing.T) {
 func TestRefreshRelatedTitlesStoresReleaseDatesFromTheLookup(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	SaveItem(MediaItem{ID: "tt7100001", Title: "Current Show", Type: MediaTypeTV, AddedAt: time.Now().UTC()})
+	storage.SaveItem(core.MediaItem{ID: "tt7100001", Title: "Current Show", Type: core.MediaTypeTV, AddedAt: time.Now().UTC()})
 	stubOMDb(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK,
 			`{"Response":"true","Released":"18 Jul 2026","imdbRating":"N/A","imdbVotes":"N/A"}`)
 	})
 
-	updated, failures := RefreshRelatedTitles(context.Background(), baseDir, false,
-		func(context.Context, MediaItem) ([]watchlistapi.RelatedTitle, error) {
+	updated, failures := relatedpkg.RefreshRelatedTitles(context.Background(), baseDir, false,
+		func(context.Context, core.MediaItem) ([]watchlistapi.RelatedTitle, error) {
 			return []watchlistapi.RelatedTitle{
-				{Id: "tt7100002", Title: "A Premiere", Relation: string(wikidataRelationSpinOff), Year: ptr(2026)},
+				{Id: "tt7100002", Title: "A Premiere", Relation: string(catalogue.WikidataRelationSpinOff), Year: ptr(2026)},
 			}, nil
 		})
 	require.Empty(t, failures)
 	require.Equal(t, 1, updated)
 
-	stored, ok := loadRelatedTitles(baseDir, "tt7100001")
+	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt7100001")
 	require.True(t, ok)
 	require.Len(t, stored.Related, 1)
 	require.Equal(t, "2026-07-18", *stored.Related[0].ReleaseDate)
@@ -448,34 +455,34 @@ func TestReleasedRelatedItemsSkipsHiddenTitles(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	SaveItem(MediaItem{ID: "tt3400001", Title: "Hidden Source", Type: MediaTypeTV})
-	require.NoError(t, saveRelatedTitles(baseDir, "tt3400001", []watchlistapi.RelatedTitle{
-		{Id: "tt3400002", Title: "Keep Me", Relation: string(wikidataRelationSequel), ReleaseDate: ptr("2026-11-02")},
-		{Id: "tt3400003", Title: "Hide Me", Relation: string(wikidataRelationSpinOff), ReleaseDate: ptr("2026-11-03")},
+	storage.SaveItem(core.MediaItem{ID: "tt3400001", Title: "Hidden Source", Type: core.MediaTypeTV})
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt3400001", []watchlistapi.RelatedTitle{
+		{Id: "tt3400002", Title: "Keep Me", Relation: string(catalogue.WikidataRelationSequel), ReleaseDate: ptr("2026-11-02")},
+		{Id: "tt3400003", Title: "Hide Me", Relation: string(catalogue.WikidataRelationSpinOff), ReleaseDate: ptr("2026-11-03")},
 	}, now))
-	require.Len(t, releasedRelatedItems(baseDir, LoadItems(), now), 2)
+	require.Len(t, relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now), 2)
 
-	require.NoError(t, setHiddenRelated("tt3400003", true))
+	require.NoError(t, watchlistpkg.SetHiddenRelated("tt3400003", true))
 
-	visible := releasedRelatedItems(baseDir, LoadItems(), now)
+	visible := relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now)
 	require.Len(t, visible, 1)
 	require.Equal(t, "tt3400002", visible[0].Id)
 
 	// The feed still carries the row: hiding filters the answer, it does not
 	// forget what the daemon already admitted.
-	require.Len(t, loadRelatedFeed().Entries, 2)
+	require.Len(t, relatedpkg.LoadRelatedFeed().Entries, 2)
 
-	require.NoError(t, setHiddenRelated("tt3400003", false))
-	require.Len(t, releasedRelatedItems(baseDir, LoadItems(), now), 2)
+	require.NoError(t, watchlistpkg.SetHiddenRelated("tt3400003", false))
+	require.Len(t, relatedpkg.ReleasedRelatedItems(baseDir, storage.LoadItems(), now), 2)
 }
 
 func TestHideRelatedItemEndpointFiltersTheFeed(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	SaveItem(MediaItem{ID: "tt3500001", Title: "Endpoint Source", Type: MediaTypeTV})
+	storage.SaveItem(core.MediaItem{ID: "tt3500001", Title: "Endpoint Source", Type: core.MediaTypeTV})
 	released := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
-	require.NoError(t, saveRelatedTitles(baseDir, "tt3500001", []watchlistapi.RelatedTitle{
-		{Id: "tt3500002", Title: "Endpoint Relation", Relation: string(wikidataRelationSequel), ReleaseDate: &released},
+	require.NoError(t, relatedpkg.SaveRelatedTitles(baseDir, "tt3500001", []watchlistapi.RelatedTitle{
+		{Id: "tt3500002", Title: "Endpoint Relation", Relation: string(catalogue.WikidataRelationSequel), ReleaseDate: &released},
 	}, time.Now().UTC()))
 	server := relatedItemsServer(t, func(id string) string {
 		return "https://img.test/" + id + ".jpg"
@@ -500,12 +507,12 @@ func TestHideRelatedItemEndpointFiltersTheFeed(t *testing.T) {
 func TestHideRelatedItemRejectsAnEmptyID(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	server := &watchlistServer{}
+	server := &app.WatchlistServer{}
 
 	response, err := server.HideRelatedItem(context.Background(),
 		watchlistapi.HideRelatedItemRequestObject{Id: "  "})
 	require.NoError(t, err)
 	badRequest, ok := response.(watchlistapi.HideRelatedItem400JSONResponse)
 	require.True(t, ok)
-	require.Equal(t, string(apiErrorInvalidMediaID), badRequest.Code)
+	require.Equal(t, string(core.ApiErrorInvalidMediaID), badRequest.Code)
 }

@@ -13,6 +13,10 @@ import (
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
@@ -20,37 +24,37 @@ import (
 func TestWatchOrderRefreshReturnsItemPersistenceFailure(t *testing.T) {
 	store := setupEventStoreTest(t)
 	const id = "tt7000092"
-	SaveItem(MediaItem{ID: id, Type: MediaTypeTV, Title: "Refresh persistence"})
-	SetEventStore(&patchFailureStore{JSONLStore: store, appendErr: errors.New("journal write failed")})
+	storage.SaveItem(core.MediaItem{ID: id, Type: core.MediaTypeTV, Title: "Refresh persistence"})
+	core.SetEventStore(&patchFailureStore{JSONLStore: store, appendErr: errors.New("journal write failed")})
 
-	item := MediaItem{ID: id, Type: MediaTypeTV, Title: "Refresh persistence", Status: statusPtr(mediaStatusRunning)}
-	err := persistWatchOrderRefresh(context.Background(), &item, MediaItem{ID: id, Type: MediaTypeTV, Title: item.Title})
+	item := core.MediaItem{ID: id, Type: core.MediaTypeTV, Title: "Refresh persistence", Status: statusPtr(core.MediaStatusRunning)}
+	err := watchorder.PersistWatchOrderRefresh(context.Background(), &item, core.MediaItem{ID: id, Type: core.MediaTypeTV, Title: item.Title})
 	require.ErrorContains(t, err, "persist season premiere state")
 }
 
 func TestAnimeWatchOrderServerFailureDoesNotThrottleRetry(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 	const id = "tt7000093"
-	item := MediaItem{ID: id, Type: MediaTypeTV, Title: "Retry AniList", Tags: new([]string{animeTag})}
-	SaveItem(item)
-	record := WatchOrderRecord{
+	item := core.MediaItem{ID: id, Type: core.MediaTypeTV, Title: "Retry AniList", Tags: new([]string{core.AnimeTag})}
+	storage.SaveItem(item)
+	record := watchorder.WatchOrderRecord{
 		AniListID: 1, WatchlistID: id, Title: item.Title,
-		Items: []WatchOrderStoredEntry{{ID: 1, TitleEnglish: item.Title, Section: WatchOrderSectionMain}},
+		Items: []watchorder.WatchOrderStoredEntry{{ID: 1, TitleEnglish: item.Title, Section: watchorder.WatchOrderSectionMain}},
 	}
-	require.NoError(t, SaveWatchOrderRecord(baseDir, record))
-	orders, err := LoadWatchOrders(baseDir)
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, record))
+	orders, err := watchorder.LoadWatchOrders(baseDir)
 	require.NoError(t, err)
-	lookup := resolveWatchOrderLookup(&item, orders)
-	_, alreadyChecked := GetAnimeWatchOrderChecked(lookup.key)
+	lookup := watchorder.ResolveWatchOrderLookup(&item, orders)
+	_, alreadyChecked := core.GetAnimeWatchOrderChecked(lookup.Key)
 	require.False(t, alreadyChecked)
 
 	server := stubAniListServer(t, func(string, uint64, string) (int, string) {
 		return http.StatusInternalServerError, `{}`
 	})
-	client := NewAniListClient(server.URL, server.Client())
-	_, _, err = checkAnimeWatchOrder(context.Background(), baseDir, client, &item, true, orders)
+	client := watchorder.NewAniListClient(server.URL, server.Client())
+	_, _, err = watchorder.CheckAnimeWatchOrderWithOrders(context.Background(), baseDir, client, &item, true, orders)
 	require.Error(t, err)
-	_, checked := GetAnimeWatchOrderChecked(lookup.key)
+	_, checked := core.GetAnimeWatchOrderChecked(lookup.Key)
 	require.False(t, checked,
 		"transient provider failures must leave the title eligible for the next sweep")
 }
@@ -58,23 +62,23 @@ func TestAnimeWatchOrderServerFailureDoesNotThrottleRetry(t *testing.T) {
 func TestCheckAnimeWatchOrderEnforcesIntervalAndMarksMainShowPrio1(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
-	tags := []string{animeTag}
-	SaveItem(MediaItem{
+	tags := []string{core.AnimeTag}
+	storage.SaveItem(core.MediaItem{
 		ID:         "tt990001",
 		Title:      "Example Anime",
-		Type:       MediaTypeTV,
+		Type:       core.MediaTypeTV,
 		Tags:       &tags,
 		TotalUnits: ptr(uint32(1)),
 		Progress:   ptr(uint32(1)),
 		AddedAt:    time.Now().UTC(),
 	})
 
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990001",
 		Title:       "Example Anime",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv, StartDate: "2024-01-07"}, WatchOrderSectionMain, 0, false, "tt990001"),
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv, StartDate: "2024-01-07"}, watchorder.WatchOrderSectionMain, 0, false, "tt990001"),
 		},
 	}))
 
@@ -89,39 +93,39 @@ func TestCheckAnimeWatchOrderEnforcesIntervalAndMarksMainShowPrio1(t *testing.T)
 		}
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
-	item := GetItem("tt990001")
+	client := watchorder.NewAniListClient(server.URL, server.Client())
+	item := storage.GetItem("tt990001")
 	require.NotNil(t, item)
 
-	updated, hasNewMain, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, item, false)
+	updated, hasNewMain, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, item, false)
 	require.NoError(t, err)
 	require.True(t, updated)
 	require.True(t, hasNewMain)
 
-	refreshed := GetItem("tt990001")
+	refreshed := storage.GetItem("tt990001")
 	require.NotNil(t, refreshed)
 	require.NotNil(t, refreshed.NextReleaseDate)
 	require.Equal(t, "2099-12-15", *refreshed.NextReleaseDate, "the new main storyline entry sets the next release date")
 	require.NotNil(t, refreshed.NextReleaseUnit)
 	require.Equal(t, uint32(2), *refreshed.NextReleaseUnit, "detected season 2 should be set as next release unit")
 
-	secondUpdated, secondNewMain, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, refreshed, false)
+	secondUpdated, secondNewMain, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, refreshed, false)
 	require.NoError(t, err)
 	require.False(t, secondUpdated, "check should be throttled when run again within 3 days")
 	require.False(t, secondNewMain)
 
-	orders, err := LoadWatchOrders(baseDir)
+	orders, err := watchorder.LoadWatchOrders(baseDir)
 	require.NoError(t, err)
-	rec, _, found := FindWatchOrderRecord(orders, "tt990001", 0, "Example Anime")
+	rec, _, found := watchorder.FindWatchOrderRecord(orders, "tt990001", 0, "Example Anime")
 	require.True(t, found)
 	require.NotNil(t, rec.LastCheckedAt)
 	require.Len(t, rec.Items, 2)
 
-	before, err := os.ReadFile(watchOrdersFilePath(baseDir))
+	before, err := os.ReadFile(watchorder.WatchOrdersFilePath(baseDir))
 	require.NoError(t, err)
-	_, _, err = CheckAnimeWatchOrder(context.Background(), baseDir, client, refreshed, true)
+	_, _, err = watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, refreshed, true)
 	require.NoError(t, err)
-	after, err := os.ReadFile(watchOrdersFilePath(baseDir))
+	after, err := os.ReadFile(watchorder.WatchOrdersFilePath(baseDir))
 	require.NoError(t, err)
 	require.Equal(t, string(before), string(after),
 		"a no-op watch order refresh must leave the shared file untouched")
@@ -132,22 +136,22 @@ func TestCheckAnimeWatchOrderEnforcesIntervalAndMarksMainShowPrio1(t *testing.T)
 func TestSkippedAniListEdgeKeepsTheStoredSeasonCount(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
-	tags := []string{animeTag}
-	SaveItem(MediaItem{
+	tags := []string{core.AnimeTag}
+	storage.SaveItem(core.MediaItem{
 		ID:         "tt990042",
 		Title:      "Shrinking Franchise",
-		Type:       MediaTypeTV,
+		Type:       core.MediaTypeTV,
 		Tags:       &tags,
 		TotalUnits: ptr(uint32(24)),
 		AddedAt:    time.Now().UTC(),
 	})
 
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990042",
 		Title:       "Shrinking Franchise",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{ID: 900001, TitleEnglish: "Shrinking Franchise", Format: anilist.MediaFormatTv, StartDate: "2024-01-07"}, WatchOrderSectionMain, 0, false, "tt990042"),
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 900001, TitleEnglish: "Shrinking Franchise", Format: anilist.MediaFormatTv, StartDate: "2024-01-07"}, watchorder.WatchOrderSectionMain, 0, false, "tt990042"),
 		},
 	}))
 
@@ -162,14 +166,14 @@ func TestSkippedAniListEdgeKeepsTheStoredSeasonCount(t *testing.T) {
 		}
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
-	item := GetItem("tt990042")
+	client := watchorder.NewAniListClient(server.URL, server.Client())
+	item := storage.GetItem("tt990042")
 	require.NotNil(t, item)
 
-	_, _, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
+	_, _, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
 	require.NoError(t, err)
 
-	refreshed := GetItem("tt990042")
+	refreshed := storage.GetItem("tt990042")
 	require.NotNil(t, refreshed)
 	require.NotNil(t, refreshed.TotalUnits)
 	require.Equal(t, uint32(24), *refreshed.TotalUnits,
@@ -181,50 +185,50 @@ func TestSkippedAniListEdgeKeepsTheStoredSeasonCount(t *testing.T) {
 func TestThrottledWatchOrderRepairSurfacesPersistenceFailureAndRetries(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 	const id = "tt7000094"
-	SaveItem(MediaItem{ID: id, Type: MediaTypeTV, Title: "Repair Probe"})
+	storage.SaveItem(core.MediaItem{ID: id, Type: core.MediaTypeTV, Title: "Repair Probe"})
 
-	record := WatchOrderRecord{
+	record := watchorder.WatchOrderRecord{
 		AniListID: 1600001, WatchlistID: id, Title: "Repair Probe",
-		Items: []WatchOrderStoredEntry{
+		Items: []watchorder.WatchOrderStoredEntry{
 			soloLevelingRow(1600001, "Repair Probe", "2020-01-01"),
 			soloLevelingRow(1600002, "Repair Probe Season 2", "2022-01-01"),
 		},
 	}
-	require.NoError(t, SaveWatchOrderRecord(baseDir, record))
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, record))
 
-	item := GetItem(id)
+	item := storage.GetItem(id)
 	require.NotNil(t, item)
-	orders, err := LoadWatchOrders(baseDir)
+	orders, err := watchorder.LoadWatchOrders(baseDir)
 	require.NoError(t, err)
-	lookup := resolveWatchOrderLookup(item, orders)
-	require.True(t, lookup.found)
+	lookup := watchorder.ResolveWatchOrderLookup(item, orders)
+	require.True(t, lookup.Found)
 	checkedAt := time.Now().UTC()
-	RecordAnimeWatchOrderChecked(lookup.key, checkedAt)
+	core.RecordAnimeWatchOrderChecked(lookup.Key, checkedAt)
 
-	store, ok := currentEventStore().(*JSONLStore)
+	store, ok := core.CurrentEventStore().(*storage.JSONLStore)
 	require.True(t, ok)
-	SetEventStore(&patchFailureStore{JSONLStore: store, appendErr: errors.New("journal write failed")})
+	core.SetEventStore(&patchFailureStore{JSONLStore: store, appendErr: errors.New("journal write failed")})
 	server := stubAniListServer(t, func(op string, _ uint64, _ string) (int, string) {
 		t.Fatalf("a throttled repair must not fetch AniList (%s)", op)
 		return 0, `{}`
 	})
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 
-	updated, hasNewMain, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, item, false)
+	updated, hasNewMain, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, item, false)
 	require.ErrorContains(t, err, "persist watch order repair")
 	require.False(t, updated)
 	require.False(t, hasNewMain)
-	require.Nil(t, GetItem(id).TotalUnits, "the failed repair must not claim persisted state")
-	stampAfterFailure, stamped := GetAnimeWatchOrderChecked(lookup.key)
+	require.Nil(t, storage.GetItem(id).TotalUnits, "the failed repair must not claim persisted state")
+	stampAfterFailure, stamped := core.GetAnimeWatchOrderChecked(lookup.Key)
 	require.True(t, stamped)
 	require.Equal(t, checkedAt.Truncate(time.Second), stampAfterFailure, "failure must keep the refresh eligible for repair")
 
-	SetEventStore(store)
-	RefreshEventStoreFromDisk()
-	retried, _, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, GetItem(id), false)
+	core.SetEventStore(store)
+	storage.RefreshEventStoreFromDisk()
+	retried, _, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, storage.GetItem(id), false)
 	require.NoError(t, err)
 	require.False(t, retried)
-	repaired := GetItem(id)
+	repaired := storage.GetItem(id)
 	require.NotNil(t, repaired)
 	require.Equal(t, uint32(2), lo.FromPtr(repaired.TotalUnits), "the retry must persist the repaired count")
 }
@@ -232,17 +236,17 @@ func TestThrottledWatchOrderRepairSurfacesPersistenceFailureAndRetries(t *testin
 func TestCheckAnimeWatchOrderReplacesRecordOfAnotherShow(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
-	tags := []string{animeTag}
-	SaveItem(MediaItem{
+	tags := []string{core.AnimeTag}
+	storage.SaveItem(core.MediaItem{
 		ID:         "tt13463778",
 		Title:      "Example Series D",
-		Type:       MediaTypeTV,
+		Type:       core.MediaTypeTV,
 		Tags:       &tags,
 		TotalUnits: ptr(uint32(1)),
 		Progress:   ptr(uint32(1)),
 		AddedAt:    time.Now().UTC(),
 	})
-	require.NoError(t, SaveWatchOrderRecord(baseDir, girlfriendsFranchiseRecord()))
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, girlfriendsFranchiseRecord()))
 
 	server := stubAniListServer(t, func(op string, id uint64, _ string) (int, string) {
 		switch op {
@@ -258,15 +262,15 @@ func TestCheckAnimeWatchOrderReplacesRecordOfAnotherShow(t *testing.T) {
 		}
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
-	item := GetItem("tt13463778")
+	client := watchorder.NewAniListClient(server.URL, server.Client())
+	item := storage.GetItem("tt13463778")
 	require.NotNil(t, item)
-	_, _, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
+	_, _, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
 	require.NoError(t, err)
 
-	orders, err := LoadWatchOrders(baseDir)
+	orders, err := watchorder.LoadWatchOrders(baseDir)
 	require.NoError(t, err)
-	rec, _, found := FindWatchOrderRecord(orders, "tt13463778", 0, "Example Series D")
+	rec, _, found := watchorder.FindWatchOrderRecord(orders, "tt13463778", 0, "Example Series D")
 	require.True(t, found)
 	require.Equal(t, uint64(126192), uint64(rec.AniListID),
 		"the record must be re-resolved to the show the title names")
@@ -285,8 +289,8 @@ func TestCheckAllAnimeWatchOrdersBatch(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
 	tags := []string{"anime"}
-	SaveItem(MediaItem{ID: "tt_a1", Title: "Example Series F", Type: MediaTypeTV, Tags: &tags, AddedAt: time.Now().UTC()})
-	SaveItem(MediaItem{ID: "tt_a2", Title: "Non-Anime Movie", Type: MediaTypeMovie, AddedAt: time.Now().UTC()})
+	storage.SaveItem(core.MediaItem{ID: "tt_a1", Title: "Example Series F", Type: core.MediaTypeTV, Tags: &tags, AddedAt: time.Now().UTC()})
+	storage.SaveItem(core.MediaItem{ID: "tt_a2", Title: "Non-Anime Movie", Type: core.MediaTypeMovie, AddedAt: time.Now().UTC()})
 
 	stubDefaultAniListEndpoint(t, func(op string, _ uint64, _ string) (int, string) {
 		switch op {
@@ -299,7 +303,7 @@ func TestCheckAllAnimeWatchOrdersBatch(t *testing.T) {
 		}
 	})
 
-	updated := CheckAllAnimeWatchOrders(context.Background(), baseDir, true)
+	updated := watchorder.CheckAllAnimeWatchOrders(context.Background(), baseDir, true)
 	require.Equal(t, 1, updated, "only the anime show should be scanned")
 }
 
@@ -308,7 +312,7 @@ func TestCheckAllAnimeWatchOrdersSkipsADuplicatePass(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
 	tags := []string{"anime"}
-	SaveItem(MediaItem{ID: "tt_a1", Title: "Example Series F", Type: MediaTypeTV, Tags: &tags, AddedAt: time.Now().UTC()})
+	storage.SaveItem(core.MediaItem{ID: "tt_a1", Title: "Example Series F", Type: core.MediaTypeTV, Tags: &tags, AddedAt: time.Now().UTC()})
 
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -333,14 +337,14 @@ func TestCheckAllAnimeWatchOrdersSkipsADuplicatePass(t *testing.T) {
 
 	firstDone := make(chan int, 1)
 	go func() {
-		updated, _ := CheckAllAnimeWatchOrdersReportErrors(context.Background(), baseDir, true)
+		updated, _ := watchorder.CheckAllAnimeWatchOrdersReportErrors(context.Background(), baseDir, true)
 		firstDone <- updated
 	}()
 	<-entered
 
 	secondDone := make(chan int, 1)
 	go func() {
-		updated, _ := CheckAllAnimeWatchOrdersReportErrors(context.Background(), baseDir, true)
+		updated, _ := watchorder.CheckAllAnimeWatchOrdersReportErrors(context.Background(), baseDir, true)
 		secondDone <- updated
 	}()
 	select {
@@ -359,24 +363,24 @@ func TestCheckAllAnimeWatchOrdersSkipsADuplicatePass(t *testing.T) {
 func TestCheckAnimeWatchOrderPreservesConcurrentClientEdits(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
-	tags := []string{animeTag}
-	SaveItem(MediaItem{
+	tags := []string{core.AnimeTag}
+	storage.SaveItem(core.MediaItem{
 		ID:         "tt990002",
 		Title:      "Example Anime",
-		Type:       MediaTypeTV,
+		Type:       core.MediaTypeTV,
 		Tags:       &tags,
 		TotalUnits: ptr(uint32(1)),
 		Progress:   ptr(uint32(1)),
 		AddedAt:    time.Now().UTC(),
 	})
 
-	seenEntry := EntryFromNode(WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
-		WatchOrderSectionMain, 0, false, "tt990002")
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	seenEntry := watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 900001, TitleEnglish: "Example Anime", Format: anilist.MediaFormatTv},
+		watchorder.WatchOrderSectionMain, 0, false, "tt990002")
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990002",
 		Title:       "Example Anime",
-		Items:       []WatchOrderStoredEntry{seenEntry},
+		Items:       []watchorder.WatchOrderStoredEntry{seenEntry},
 	}))
 
 	var once sync.Once
@@ -388,12 +392,12 @@ func TestCheckAnimeWatchOrderPreservesConcurrentClientEdits(t *testing.T) {
 			once.Do(func() {
 				marked := seenEntry
 				marked.Seen = true
-				require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+				require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 					AniListID:   900001,
 					WatchlistID: "tt990002",
 					Title:       "Example Anime",
-					Overrides:   map[string]map[watchOrderOverrideField]string{"900002": {watchOrderOverrideFieldFormat: string(anilist.MediaFormatTv)}},
-					Items:       []WatchOrderStoredEntry{marked},
+					Overrides:   map[string]map[watchorder.WatchOrderOverrideField]string{"900002": {watchorder.WatchOrderOverrideFieldFormat: string(anilist.MediaFormatTv)}},
+					Items:       []watchorder.WatchOrderStoredEntry{marked},
 				}))
 			})
 			return 0, `{"data":{"Media":{"id":900001,"format":"TV","episodes":12,"status":"FINISHED","title":{"romaji":"Example Anime","english":"Example Anime"},"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":900002,"format":"TV","episodes":13,"status":"NOT_YET_RELEASED","title":{"romaji":"Example Anime 2","english":"Example Anime Season 2"},"startDate":{"year":2099,"month":12,"day":15}}}]}}}}`
@@ -402,17 +406,17 @@ func TestCheckAnimeWatchOrderPreservesConcurrentClientEdits(t *testing.T) {
 		}
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
-	item := GetItem("tt990002")
+	client := watchorder.NewAniListClient(server.URL, server.Client())
+	item := storage.GetItem("tt990002")
 	require.NotNil(t, item)
-	updated, _, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
+	updated, _, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
 	require.NoError(t, err)
 	require.True(t, updated)
 
-	record, _, found := FindWatchOrderRecord(LoadWatchOrdersOrFail(t, baseDir), "tt990002", 900001, "")
+	record, _, found := watchorder.FindWatchOrderRecord(LoadWatchOrdersOrFail(t, baseDir), "tt990002", 900001, "")
 	require.True(t, found)
 	require.Len(t, record.Items, 2, "the refresh adds the fetched season")
-	require.Equal(t, "TV", record.Overrides["900002"][watchOrderOverrideFieldFormat],
+	require.Equal(t, "TV", record.Overrides["900002"][watchorder.WatchOrderOverrideFieldFormat],
 		"an override saved during the fetch must survive the refresh")
 	seen := false
 	for _, entry := range record.Items {
@@ -423,11 +427,11 @@ func TestCheckAnimeWatchOrderPreservesConcurrentClientEdits(t *testing.T) {
 	require.True(t, seen, "a seen flag saved during the fetch must survive the refresh")
 }
 
-func soloLevelingRow(id uint64, title, start string) WatchOrderStoredEntry {
-	return EntryFromNode(WatchOrderNode{
+func soloLevelingRow(id uint64, title, start string) watchorder.WatchOrderStoredEntry {
+	return watchorder.EntryFromNode(watchorder.WatchOrderNode{
 		ID: id, TitleEnglish: title, Format: anilist.MediaFormatTv, Episodes: 12,
 		Status: anilist.MediaStatusFinished, StartDate: start,
-	}, WatchOrderSectionMain, 0, false, "")
+	}, watchorder.WatchOrderSectionMain, 0, false, "")
 }
 
 // The AniList call can outlive a client edit to the item itself. A field the
@@ -436,21 +440,21 @@ func soloLevelingRow(id uint64, title, start string) WatchOrderStoredEntry {
 func TestCheckAnimeWatchOrderKeepsTotalUnitsWrittenDuringTheRequest(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
-	tags := []string{animeTag}
-	SaveItem(MediaItem{
+	tags := []string{core.AnimeTag}
+	storage.SaveItem(core.MediaItem{
 		ID:         "tt990003",
 		Title:      "Example Anime",
-		Type:       MediaTypeTV,
+		Type:       core.MediaTypeTV,
 		Tags:       &tags,
 		TotalUnits: ptr(uint32(1)),
 		Progress:   ptr(uint32(1)),
 		AddedAt:    time.Now().UTC(),
 	})
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990003",
 		Title:       "Example Anime",
-		Items:       []WatchOrderStoredEntry{soloLevelingRow(900001, "Example Anime", "2024-01-07")},
+		Items:       []watchorder.WatchOrderStoredEntry{soloLevelingRow(900001, "Example Anime", "2024-01-07")},
 	}))
 
 	var once sync.Once
@@ -459,7 +463,7 @@ func TestCheckAnimeWatchOrderKeepsTotalUnitsWrittenDuringTheRequest(t *testing.T
 		case "MediaRelations":
 			once.Do(func() {
 				// The client corrects the episode count while AniList is answering.
-				require.NoError(t, updateItemWatchOrderState("tt990003", func(item *MediaItem) {
+				require.NoError(t, storage.UpdateItemWatchOrderState("tt990003", func(item *core.MediaItem) {
 					item.TotalUnits = ptr(uint32(9))
 				}))
 			})
@@ -472,14 +476,14 @@ func TestCheckAnimeWatchOrderKeepsTotalUnitsWrittenDuringTheRequest(t *testing.T
 		}
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
-	item := GetItem("tt990003")
+	client := watchorder.NewAniListClient(server.URL, server.Client())
+	item := storage.GetItem("tt990003")
 	require.NotNil(t, item)
-	updated, _, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
+	updated, _, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
 	require.NoError(t, err)
 	require.True(t, updated)
 
-	refreshed := GetItem("tt990003")
+	refreshed := storage.GetItem("tt990003")
 	require.NotNil(t, refreshed)
 	require.Equal(t, uint32(9), lo.FromPtr(refreshed.TotalUnits),
 		"the season count did not change, so the client's correction must stand")
@@ -493,11 +497,11 @@ func TestCheckAnimeWatchOrderKeepsTotalUnitsWrittenDuringTheRequest(t *testing.T
 func TestCheckAnimeWatchOrderKeepsClearedPremierePinsDuringTheRequest(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
-	tags := []string{animeTag}
-	SaveItem(MediaItem{
+	tags := []string{core.AnimeTag}
+	storage.SaveItem(core.MediaItem{
 		ID:                    "tt990004",
 		Title:                 "Example Anime",
-		Type:                  MediaTypeTV,
+		Type:                  core.MediaTypeTV,
 		Tags:                  &tags,
 		TotalUnits:            ptr(uint32(3)),
 		Progress:              ptr(uint32(1)),
@@ -505,11 +509,11 @@ func TestCheckAnimeWatchOrderKeepsClearedPremierePinsDuringTheRequest(t *testing
 		PremiereStartedDate:   ptr("2025-01-10"),
 		AddedAt:               time.Now().UTC(),
 	})
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   900001,
 		WatchlistID: "tt990004",
 		Title:       "Example Anime",
-		Items: []WatchOrderStoredEntry{
+		Items: []watchorder.WatchOrderStoredEntry{
 			soloLevelingRow(900001, "Example Anime", "2024-01-07"),
 			soloLevelingRow(900002, "Example Anime Season 2", "2025-01-10"),
 		},
@@ -521,7 +525,7 @@ func TestCheckAnimeWatchOrderKeepsClearedPremierePinsDuringTheRequest(t *testing
 		case "MediaRelations":
 			once.Do(func() {
 				// Watching an episode clears the pins while AniList is answering.
-				require.NoError(t, SetProgress("tt990004", SetProgressPayload{Progress: ptr(uint32(1))}))
+				require.NoError(t, storage.SetProgress("tt990004", core.SetProgressPayload{Progress: ptr(uint32(1))}))
 			})
 			switch id {
 			case 900002:
@@ -535,14 +539,14 @@ func TestCheckAnimeWatchOrderKeepsClearedPremierePinsDuringTheRequest(t *testing
 		}
 	})
 
-	client := NewAniListClient(server.URL, server.Client())
-	item := GetItem("tt990004")
+	client := watchorder.NewAniListClient(server.URL, server.Client())
+	item := storage.GetItem("tt990004")
 	require.NotNil(t, item)
-	updated, _, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
+	updated, _, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, item, true)
 	require.NoError(t, err)
 	require.True(t, updated)
 
-	refreshed := GetItem("tt990004")
+	refreshed := storage.GetItem("tt990004")
 	require.NotNil(t, refreshed)
 	require.Nil(t, refreshed.PremiereStartedSeason,
 		"a pin the season layout did not touch must stay cleared")
@@ -556,17 +560,17 @@ func TestCheckAnimeWatchOrderKeepsClearedPremierePinsDuringTheRequest(t *testing
 // the pass found was never written.
 func TestCheckLatestSeasonEpisodesRetriesAfterPublicationRefused(t *testing.T) {
 	setupEventStoreTest(t)
-	baseDir := getBaseDir()
+	baseDir := core.GetBaseDir()
 
-	SaveItem(MediaItem{
-		ID: "tt9300123", Type: MediaTypeTV, Title: "Refused Air Date", Status: ptr(string(mediaStatusAiring)),
+	storage.SaveItem(core.MediaItem{
+		ID: "tt9300123", Type: core.MediaTypeTV, Title: "Refused Air Date", Status: ptr(string(core.MediaStatusAiring)),
 	})
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID: 213805, WatchlistID: "tt9300123", Title: "Refused Air Date",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{ID: 213805, TitleEnglish: "Refused Air Date Season 2",
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 213805, TitleEnglish: "Refused Air Date Season 2",
 				Format: anilist.MediaFormatTv, Status: anilist.MediaStatusReleasing, StartDate: "2026-10-01"},
-				WatchOrderSectionMain, 0, false, "tt9300123"),
+				watchorder.WatchOrderSectionMain, 0, false, "tt9300123"),
 		},
 	}))
 
@@ -581,32 +585,32 @@ func TestCheckLatestSeasonEpisodesRetriesAfterPublicationRefused(t *testing.T) {
 			"title":{"romaji":"Example Series A Original Season 2","english":"Refused Air Date Season 2"},
 			"airingSchedule":{"pageInfo":{"total":1},"nodes":[{"airingAt":%d,"episode":6}]}}}}`, airedAt)
 	})
-	newClient := func() *AniListClient {
+	newClient := func() *watchorder.AniListClient {
 		// A fresh client per pass: the in-memory schedule cache must not hide
 		// whether the second pass asked AniList again.
-		return NewAniListClient(server.URL, server.Client())
+		return watchorder.NewAniListClient(server.URL, server.Client())
 	}
 
-	refused := context.WithValue(context.Background(), masterPublicationKey{},
+	refused := context.WithValue(context.Background(), core.MasterPublicationKey{},
 		func(context.Context) error { return errors.New("watchlist master changed before publication") })
-	_, err := CheckLatestSeasonEpisodes(refused, baseDir, newClient(), GetItem("tt9300123"))
+	_, err := watchorder.CheckLatestSeasonEpisodes(refused, baseDir, newClient(), storage.GetItem("tt9300123"))
 	require.Error(t, err)
-	_, stamped := GetAnimeEpisodesChecked("tt9300123")
+	_, stamped := core.GetAnimeEpisodesChecked("tt9300123")
 	require.False(t, stamped, "a pass that did not persist must leave the title eligible")
 	require.Equal(t, 1, requests)
 
-	updated, err := CheckLatestSeasonEpisodes(context.Background(), baseDir, newClient(), GetItem("tt9300123"))
+	updated, err := watchorder.CheckLatestSeasonEpisodes(context.Background(), baseDir, newClient(), storage.GetItem("tt9300123"))
 	require.NoError(t, err)
 	require.True(t, updated)
 	require.Equal(t, 2, requests, "the retry must ask AniList for the schedule again")
 
 	airedDate := time.Unix(airedAt, 0).UTC().Format(time.DateOnly)
-	stored := GetItem("tt9300123")
+	stored := storage.GetItem("tt9300123")
 	require.NotNil(t, stored.LastAirDate)
 	require.Equal(t, airedDate, *stored.LastAirDate)
 
-	currentEventStore().(*JSONLStore).InvalidateCache()
-	reloaded := GetItem("tt9300123")
+	core.CurrentEventStore().(*storage.JSONLStore).InvalidateCache()
+	reloaded := storage.GetItem("tt9300123")
 	require.NotNil(t, reloaded.LastAirDate, "the retried air date must survive a reload")
 	require.Equal(t, airedDate, *reloaded.LastAirDate)
 }
@@ -615,10 +619,10 @@ func TestCheckAllAnimeWatchOrdersSkipsIgnoredShows(t *testing.T) {
 	baseDir := useEventStoreStorage(t)
 
 	cfgJSON := `{"ignored_anilist_shows":["tt12590266","cyberpunk: edgerunners"]}`
-	require.NoError(t, os.WriteFile(filepath.Join(baseDir, mymediaConfigFilename), []byte(cfgJSON), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(baseDir, core.MymediaConfigFilename), []byte(cfgJSON), 0o644))
 
 	tags := []string{"anime"}
-	SaveItem(MediaItem{ID: "tt12590266", Title: "Cyberpunk: Edgerunners", Type: MediaTypeTV, Tags: &tags, AddedAt: time.Now().UTC()})
+	storage.SaveItem(core.MediaItem{ID: "tt12590266", Title: "Cyberpunk: Edgerunners", Type: core.MediaTypeTV, Tags: &tags, AddedAt: time.Now().UTC()})
 
 	searches := 0
 	stubDefaultAniListEndpoint(t, func(string, uint64, string) (int, string) {
@@ -626,12 +630,12 @@ func TestCheckAllAnimeWatchOrdersSkipsIgnoredShows(t *testing.T) {
 		return http.StatusInternalServerError, `{"errors":[{"message":"server error"}]}`
 	})
 
-	updated, failures := CheckAllAnimeWatchOrdersReportErrors(context.Background(), baseDir, false)
+	updated, failures := watchorder.CheckAllAnimeWatchOrdersReportErrors(context.Background(), baseDir, false)
 	require.Zero(t, updated)
 	require.Empty(t, failures, "ignored show must not produce failures")
 	require.Zero(t, searches, "ignored show must not be checked when !force")
 
-	_, forcedFailures := CheckAllAnimeWatchOrdersReportErrors(context.Background(), baseDir, true)
+	_, forcedFailures := watchorder.CheckAllAnimeWatchOrdersReportErrors(context.Background(), baseDir, true)
 	require.Empty(t, forcedFailures, "forced failures for ignored shows must be suppressed")
 }
 
@@ -640,14 +644,14 @@ func TestCheckAllAnimeWatchOrdersSkipsIgnoredShows(t *testing.T) {
 func TestAnimeWatchOrderCandidatesFilterByKindIgnoreStateAndForce(t *testing.T) {
 	useEventStoreStorage(t)
 	anime := []string{"anime"}
-	items := []MediaItem{
-		{ID: "tt1000001", Title: "Anime Show", Type: MediaTypeTV, Tags: &anime},
-		{ID: "tt1000002", Title: "Plain Show", Type: MediaTypeTV},
-		{ID: "tt1000003", Title: "Deleted Anime", Type: MediaTypeTV, Tags: &anime, IsDeleted: ptr(true)},
-		{ID: "tt1000004", Title: "Anime Book", Type: MediaTypeBook, Tags: &anime},
-		{ID: "al:9", Title: "Imported", Type: MediaTypeMovie},
+	items := []core.MediaItem{
+		{ID: "tt1000001", Title: "Anime Show", Type: core.MediaTypeTV, Tags: &anime},
+		{ID: "tt1000002", Title: "Plain Show", Type: core.MediaTypeTV},
+		{ID: "tt1000003", Title: "Deleted Anime", Type: core.MediaTypeTV, Tags: &anime, IsDeleted: ptr(true)},
+		{ID: "tt1000004", Title: "Anime Book", Type: core.MediaTypeBook, Tags: &anime},
+		{ID: "al:9", Title: "Imported", Type: core.MediaTypeMovie},
 	}
-	idsOf := func(items []MediaItem) []string {
+	idsOf := func(items []core.MediaItem) []string {
 		ids := make([]string, 0, len(items))
 		for _, item := range items {
 			ids = append(ids, item.ID)
@@ -655,12 +659,12 @@ func TestAnimeWatchOrderCandidatesFilterByKindIgnoreStateAndForce(t *testing.T) 
 		return ids
 	}
 
-	require.Equal(t, []string{"tt1000001", "al:9"}, idsOf(animeWatchOrderCandidates(items, nil, true)),
+	require.Equal(t, []string{"tt1000001", "al:9"}, idsOf(watchorder.AnimeWatchOrderCandidates(items, nil, true)),
 		"deleted, non-video and untagged titles are never candidates")
 
-	require.True(t, AddIgnored("tt1000001"))
-	require.Equal(t, []string{"al:9"}, idsOf(animeWatchOrderCandidates(items, nil, false)),
+	require.True(t, storage.AddIgnored("tt1000001"))
+	require.Equal(t, []string{"al:9"}, idsOf(watchorder.AnimeWatchOrderCandidates(items, nil, false)),
 		"an ignored title leaves the sweep unless it is forced")
-	require.Equal(t, []string{"tt1000001", "al:9"}, idsOf(animeWatchOrderCandidates(items, nil, true)),
+	require.Equal(t, []string{"tt1000001", "al:9"}, idsOf(watchorder.AnimeWatchOrderCandidates(items, nil, true)),
 		"a forced sweep keeps ignored titles")
 }

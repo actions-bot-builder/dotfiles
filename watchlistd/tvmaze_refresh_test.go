@@ -9,6 +9,11 @@ import (
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
@@ -36,8 +41,8 @@ func TestRefreshShowTVMazePopulatesMetadata(t *testing.T) {
 		}
 	})
 
-	show := MediaItem{Type: MediaTypeTV, ID: "tt2000000"}
-	require.True(t, RefreshShowTVMaze(context.Background(), &show))
+	show := core.MediaItem{Type: core.MediaTypeTV, ID: "tt2000000"}
+	require.True(t, catalogue.RefreshShowTVMaze(context.Background(), &show))
 
 	require.Equal(t, uint64(123), *show.TvmazeID)
 	require.Equal(t, "Running", *show.Status)
@@ -51,12 +56,12 @@ func TestRefreshShowTVMazePopulatesMetadata(t *testing.T) {
 
 func TestRefreshShowTVMazeCorrectsStaleAnimeSeasonCount(t *testing.T) {
 	setupEventStoreTest(t)
-	show := MediaItem{
-		ID: "tt13463778", Type: MediaTypeTV, Title: "Example Series D",
+	show := core.MediaItem{
+		ID: "tt13463778", Type: core.MediaTypeTV, Title: "Example Series D",
 		TvmazeID: ptr(uint64(54901)), TotalUnits: ptr(uint32(3)), Progress: ptr(uint32(2)),
-		Tags: &[]string{animeTag}, Status: statusPtr(mediaStatusRunning),
+		Tags: &[]string{core.AnimeTag}, Status: statusPtr(core.MediaStatusRunning),
 	}
-	SaveItem(show)
+	storage.SaveItem(show)
 	stubTVMazeOK(t, `{
 		"id": 54901,
 		"status": "Running",
@@ -66,12 +71,12 @@ func TestRefreshShowTVMazeCorrectsStaleAnimeSeasonCount(t *testing.T) {
 		]}
 	}`)
 
-	before := cloneMediaItem(show)
-	require.True(t, RefreshShowTVMaze(context.Background(), &show))
+	before := core.CloneMediaItem(show)
+	require.True(t, catalogue.RefreshShowTVMaze(context.Background(), &show))
 	require.Equal(t, uint32(2), *show.TotalUnits,
 		"an anime's current provider season list can correct a stale higher sidecar count")
-	require.True(t, updateItemTVMazeMetadata(before, show))
-	reloaded := GetItem(show.ID)
+	require.True(t, storage.UpdateItemTVMazeMetadata(before, show))
+	reloaded := storage.GetItem(show.ID)
 	require.NotNil(t, reloaded)
 	require.Equal(t, uint32(2), *reloaded.TotalUnits,
 		"the corrected count must replace the stale TVMaze-derived value in storage")
@@ -79,12 +84,12 @@ func TestRefreshShowTVMazeCorrectsStaleAnimeSeasonCount(t *testing.T) {
 
 func TestRefreshShowTVMazeKeepsSeasonsTheUserWatched(t *testing.T) {
 	setupEventStoreTest(t)
-	show := MediaItem{
-		ID: "tt13463779", Type: MediaTypeTV, Title: "Example Series D",
+	show := core.MediaItem{
+		ID: "tt13463779", Type: core.MediaTypeTV, Title: "Example Series D",
 		TvmazeID: ptr(uint64(54902)), TotalUnits: ptr(uint32(3)),
-		Progress: ptr(uint32(3)), Tags: &[]string{animeTag}, Status: statusPtr(mediaStatusRunning),
+		Progress: ptr(uint32(3)), Tags: &[]string{core.AnimeTag}, Status: statusPtr(core.MediaStatusRunning),
 	}
-	SaveItem(show)
+	storage.SaveItem(show)
 	stubTVMazeOK(t, `{
 		"id": 54902,
 		"status": "Running",
@@ -94,12 +99,12 @@ func TestRefreshShowTVMazeKeepsSeasonsTheUserWatched(t *testing.T) {
 		]}
 	}`)
 
-	before := cloneMediaItem(show)
-	RefreshShowTVMaze(context.Background(), &show)
+	before := core.CloneMediaItem(show)
+	catalogue.RefreshShowTVMaze(context.Background(), &show)
 	require.Equal(t, uint32(3), *show.TotalUnits,
 		"a provider that lists fewer seasons must not erase seasons the user watched")
-	require.True(t, updateItemTVMazeMetadata(before, show))
-	require.Equal(t, uint32(3), *GetItem(show.ID).TotalUnits)
+	require.True(t, storage.UpdateItemTVMazeMetadata(before, show))
+	require.Equal(t, uint32(3), *storage.GetItem(show.ID).TotalUnits)
 }
 
 func TestRefreshShowTVMazeStripsHTMLSynopsis(t *testing.T) {
@@ -124,8 +129,8 @@ func TestRefreshShowTVMazeStripsHTMLSynopsis(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stubTVMazeOK(t, `{"id": 82, "status": "Ended", "summary": `+strconv.Quote(tc.summary)+`}`)
-			show := MediaItem{Type: MediaTypeTV, ID: "tt7000006", TvmazeID: ptr(uint64(82))}
-			require.True(t, RefreshShowTVMaze(context.Background(), &show))
+			show := core.MediaItem{Type: core.MediaTypeTV, ID: "tt7000006", TvmazeID: ptr(uint64(82))}
+			require.True(t, catalogue.RefreshShowTVMaze(context.Background(), &show))
 			require.NotNil(t, show.Synopsis)
 			for _, want := range tc.contains {
 				require.Contains(t, *show.Synopsis, want)
@@ -152,12 +157,12 @@ func TestRefreshShowTVMazeMergesGenreTags(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stubTVMazeOK(t, `{"id": 123, "genres": `+tc.genres+`}`)
-			show := MediaItem{Type: MediaTypeTV, ID: "tt2000000", TvmazeID: ptr(uint64(123)), Tags: &tc.tags}
+			show := core.MediaItem{Type: core.MediaTypeTV, ID: "tt2000000", TvmazeID: ptr(uint64(123)), Tags: &tc.tags}
 			if tc.tags == nil {
 				show.Tags = nil
 			}
 
-			RefreshShowTVMaze(context.Background(), &show)
+			catalogue.RefreshShowTVMaze(context.Background(), &show)
 
 			require.Equal(t, tc.want, derefTags(show.Tags))
 		})
@@ -168,19 +173,19 @@ func TestRefreshShowTVMazeSeasonsAndAirdates(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		tvmazeID uint64
-		item     MediaItem
+		item     core.MediaItem
 		details  string
-		check    func(*testing.T, *MediaItem)
+		check    func(*testing.T, *core.MediaItem)
 	}{
 		{
 			name:     "multiple aired seasons track the newest air date",
 			tvmazeID: 7711,
-			item:     MediaItem{Type: MediaTypeTV, ID: "tt2000013"},
+			item:     core.MediaItem{Type: core.MediaTypeTV, ID: "tt2000013"},
 			details: `{"id": 7711, "status": "Running", "_embedded": {"seasons": [
 				{"number": 1, "premiereDate": "2020-01-01", "endDate": "2020-03-01"},
 				{"number": 2, "premiereDate": "2024-01-01", "endDate": "2024-03-01"}
 			]}}`,
-			check: func(t *testing.T, show *MediaItem) {
+			check: func(t *testing.T, show *core.MediaItem) {
 				require.Equal(t, uint32(2), *show.TotalUnits)
 				require.Equal(t, "2024-03-01", *show.LastAirDate)
 			},
@@ -188,7 +193,7 @@ func TestRefreshShowTVMazeSeasonsAndAirdates(t *testing.T) {
 		{
 			name:     "aired upcoming season clears the next release",
 			tvmazeID: 456,
-			item: MediaItem{Type: MediaTypeTV, ID: "tt2000014", TotalUnits: ptr(uint32(1)),
+			item: core.MediaItem{Type: core.MediaTypeTV, ID: "tt2000014", TotalUnits: ptr(uint32(1)),
 				NextReleaseUnit: ptr(uint32(2)), NextReleaseDate: ptr("2025-01-01")},
 			details: `{"id": 456, "status": "Running", "_embedded": {
 				"previousepisode": {"airdate": "2025-03-01"},
@@ -197,7 +202,7 @@ func TestRefreshShowTVMazeSeasonsAndAirdates(t *testing.T) {
 					{"number": 2, "premiereDate": "2025-01-01", "endDate": "2025-03-01"}
 				]
 			}}`,
-			check: func(t *testing.T, show *MediaItem) {
+			check: func(t *testing.T, show *core.MediaItem) {
 				require.Equal(t, uint32(2), *show.TotalUnits)
 				require.Nil(t, show.NextReleaseUnit, "NextReleaseUnit must be cleared when the upcoming season has aired")
 				require.Nil(t, show.NextReleaseDate, "NextReleaseDate must be cleared when the upcoming season has aired")
@@ -207,9 +212,9 @@ func TestRefreshShowTVMazeSeasonsAndAirdates(t *testing.T) {
 		{
 			name:     "ended show falls back to its ended date",
 			tvmazeID: 789,
-			item:     MediaItem{Type: MediaTypeTV, ID: "tt2000015", Status: statusPtr(mediaStatusEnded)},
+			item:     core.MediaItem{Type: core.MediaTypeTV, ID: "tt2000015", Status: statusPtr(core.MediaStatusEnded)},
 			details:  `{"id": 789, "status": "Ended", "ended": "2024-12-15"}`,
-			check: func(t *testing.T, show *MediaItem) {
+			check: func(t *testing.T, show *core.MediaItem) {
 				require.Equal(t, "2024-12-15", *show.LastAirDate)
 			},
 		},
@@ -223,7 +228,7 @@ func TestRefreshShowTVMazeSeasonsAndAirdates(t *testing.T) {
 				}
 				return jsonResponse(http.StatusNotFound, `{}`)
 			})
-			require.True(t, RefreshShowTVMaze(context.Background(), &show))
+			require.True(t, catalogue.RefreshShowTVMaze(context.Background(), &show))
 			tc.check(t, &show)
 		})
 	}
@@ -242,18 +247,18 @@ func TestRefreshShowTVMazePinsStartedPremiereUntilWatchedStateChanges(t *testing
 		]}
 	}`)
 
-	show := MediaItem{
+	show := core.MediaItem{
 		ID:              "tt1000001",
 		Title:           "Premiere Transition",
 		TvmazeID:        ptr(uint64(8811)),
-		Type:            MediaTypeTV,
+		Type:            core.MediaTypeTV,
 		NextReleaseUnit: ptr(uint32(1)),
 		NextReleaseDate: ptr(premiereDate),
 	}
 	newTestStorage(t)
-	SaveItem(show)
-	before := cloneMediaItem(show)
-	RefreshShowTVMaze(context.Background(), &show)
+	storage.SaveItem(show)
+	before := core.CloneMediaItem(show)
+	catalogue.RefreshShowTVMaze(context.Background(), &show)
 	require.Equal(t, uint32(1), *show.TotalUnits)
 	require.Equal(t, uint32(1), *show.PremiereStartedSeason)
 	require.Equal(t, premiereDate, *show.PremiereStartedDate)
@@ -261,24 +266,24 @@ func TestRefreshShowTVMazePinsStartedPremiereUntilWatchedStateChanges(t *testing
 	require.Equal(t, futureDate, *show.NextReleaseDate)
 	require.Equal(t, today, time.Now().UTC().Format(time.DateOnly))
 
-	require.True(t, updateItemTVMazeMetadata(before, show))
-	persisted := GetItem(show.ID)
+	require.True(t, storage.UpdateItemTVMazeMetadata(before, show))
+	persisted := storage.GetItem(show.ID)
 	require.NotNil(t, persisted)
 	require.Equal(t, uint32(1), *persisted.PremiereStartedSeason)
 	require.Equal(t, premiereDate, *persisted.PremiereStartedDate)
 
 	season := uint32(1)
-	require.NoError(t, SetProgress(show.ID, SetProgressPayload{Progress: &season}))
-	updated := GetItem(show.ID)
+	require.NoError(t, storage.SetProgress(show.ID, core.SetProgressPayload{Progress: &season}))
+	updated := storage.GetItem(show.ID)
 	require.NotNil(t, updated)
 	require.Nil(t, updated.PremiereStartedSeason)
 	require.Nil(t, updated.PremiereStartedDate)
 
 	updated.PremiereStartedSeason = ptr(uint32(2))
 	updated.PremiereStartedDate = ptr(premiereDate)
-	SaveItem(*updated)
-	require.NoError(t, ClearProgress(show.ID))
-	updated = GetItem(show.ID)
+	storage.SaveItem(*updated)
+	require.NoError(t, storage.ClearProgress(show.ID))
+	updated = storage.GetItem(show.ID)
 	require.NotNil(t, updated)
 	require.Nil(t, updated.PremiereStartedSeason)
 	require.Nil(t, updated.PremiereStartedDate)
@@ -295,12 +300,12 @@ func TestRefreshShowTVMazeRequiresWatchedTotalUnitsForReturningPremiere(t *testi
 		]}
 	}`)
 
-	makeReturningShow := func(watched *uint32) MediaItem {
-		return MediaItem{
+	makeReturningShow := func(watched *uint32) core.MediaItem {
+		return core.MediaItem{
 			ID:              "tt1000002",
 			Title:           "Returning Gate",
 			TvmazeID:        ptr(uint64(8812)),
-			Type:            MediaTypeTV,
+			Type:            core.MediaTypeTV,
 			Progress:        watched,
 			TotalUnits:      ptr(uint32(1)),
 			NextReleaseUnit: ptr(uint32(2)),
@@ -309,14 +314,14 @@ func TestRefreshShowTVMazeRequiresWatchedTotalUnitsForReturningPremiere(t *testi
 	}
 
 	unwatched := makeReturningShow(nil)
-	RefreshShowTVMaze(context.Background(), &unwatched)
+	catalogue.RefreshShowTVMaze(context.Background(), &unwatched)
 	require.Nil(t, unwatched.PremiereStartedSeason,
 		"an unwatched returning season must not become a started premiere")
 	require.Nil(t, unwatched.PremiereStartedDate)
 
 	lastSeason := uint32(1)
 	watched := makeReturningShow(&lastSeason)
-	RefreshShowTVMaze(context.Background(), &watched)
+	catalogue.RefreshShowTVMaze(context.Background(), &watched)
 	require.NotNil(t, watched.PremiereStartedSeason)
 	require.Equal(t, uint32(2), *watched.PremiereStartedSeason)
 	require.Equal(t, premiereDate, *watched.PremiereStartedDate)
@@ -335,8 +340,8 @@ func TestRefreshShowTVMazeCompletionOnHTTPStatus(t *testing.T) {
 			stubHTTPClient(t, func(*http.Request) *http.Response {
 				return jsonResponse(tc.statusCode, `{}`)
 			})
-			show := MediaItem{Type: MediaTypeTV, ID: "tt1000023"}
-			changed, completed := refreshShowTVMaze(context.Background(), &show)
+			show := core.MediaItem{Type: core.MediaTypeTV, ID: "tt1000023"}
+			changed, completed := catalogue.RefreshShowTVMazeStatus(context.Background(), &show)
 			require.False(t, changed)
 			require.Equal(t, tc.wantCompleted, completed)
 			require.Equal(t, tc.wantCompleted, show.LastCheckedAt != nil)
@@ -345,31 +350,31 @@ func TestRefreshShowTVMazeCompletionOnHTTPStatus(t *testing.T) {
 }
 
 func TestRefreshShowTVMazeRateLimit429(t *testing.T) {
-	previousSleep := tvmazeSleep
-	tvmazeSleep = func(context.Context, time.Duration) {}
-	t.Cleanup(func() { tvmazeSleep = previousSleep })
+	previousSleep := catalogue.TvmazeSleep
+	catalogue.TvmazeSleep = func(context.Context, time.Duration) {}
+	t.Cleanup(func() { catalogue.TvmazeSleep = previousSleep })
 	stubHTTPClient(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusTooManyRequests, `{"message": "Too Many Requests"}`)
 	})
 
-	show := MediaItem{
-		Type: MediaTypeTV, ID: "tt1000021", Title: "Rate Limited"}
-	require.False(t, RefreshShowTVMaze(context.Background(), &show))
+	show := core.MediaItem{
+		Type: core.MediaTypeTV, ID: "tt1000021", Title: "Rate Limited"}
+	require.False(t, catalogue.RefreshShowTVMaze(context.Background(), &show))
 	require.Nil(t, show.TvmazeID)
 }
 
 func TestRefreshShowTVMazeSkipsMovies(t *testing.T) {
-	movie := MediaItem{
+	movie := core.MediaItem{
 		ID:    "tt1000026",
 		Title: "Skip Movie",
-		Type:  MediaTypeMovie,
+		Type:  core.MediaTypeMovie,
 	}
-	require.False(t, RefreshShowTVMaze(context.Background(), &movie))
+	require.False(t, catalogue.RefreshShowTVMaze(context.Background(), &movie))
 	require.Nil(t, movie.TvmazeID)
 }
 
 func TestTVMazeClientDirectLookupAndDetails(t *testing.T) {
-	client := NewTVMazeClient(&http.Client{
+	client := catalogue.NewTVMazeClient(&http.Client{
 		Transport: roundTripFunc(func(req *http.Request) *http.Response {
 			switch {
 			case strings.Contains(req.URL.String(), "lookup"):
@@ -408,12 +413,12 @@ func TestRefreshShowTVMazeReopenOnNewEpisodes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stubTVMazeOK(t, `{"id":9001,"status":"Running","_embedded":{"previousepisode":{"airdate":"2026-08-15"},"seasons":[{"number":3,"premiereDate":"2026-04-01","endDate":"`+tc.lastAirDate+`"}]}}`)
-			show := MediaItem{
-				ID: "tt9001", Title: tc.name, Type: MediaTypeTV,
+			show := core.MediaItem{
+				ID: "tt9001", Title: tc.name, Type: core.MediaTypeTV,
 				TvmazeID: ptr(uint64(9001)), Progress: ptr(uint32(3)), TotalUnits: ptr(uint32(3)),
 				CompletedAt: &tc.markedWatched, LastAirDate: ptr(tc.lastAirDate), Status: tc.status,
 			}
-			require.Equal(t, tc.wantChanged, RefreshShowTVMaze(context.Background(), &show))
+			require.Equal(t, tc.wantChanged, catalogue.RefreshShowTVMaze(context.Background(), &show))
 			require.Equal(t, tc.wantProgress, *show.Progress)
 			require.Equal(t, tc.wantCompleted, show.IsCompleted())
 			require.Equal(t, tc.wantCompleted, show.CompletedAt != nil)
@@ -427,23 +432,23 @@ func TestRefreshShowTVMazeReopenOnNewEpisodes(t *testing.T) {
 // writing fields the loader ignores reported an update that never persisted.
 func TestRefreshShowTVMazeLeavesWatchOrderOwnedFieldsAlone(t *testing.T) {
 	newTestStorage(t)
-	require.NoError(t, SaveWatchOrderRecord(getBaseDir(), WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(core.GetBaseDir(), watchorder.WatchOrderRecord{
 		AniListID: 780, WatchlistID: "tt9301", Title: "Single Owned Anime",
-		Items: []WatchOrderStoredEntry{
-			EntryFromNode(WatchOrderNode{ID: 7801, TitleEnglish: "Single Owned Anime",
+		Items: []watchorder.WatchOrderStoredEntry{
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 7801, TitleEnglish: "Single Owned Anime",
 				Format: anilist.MediaFormatTv, Status: anilist.MediaStatusFinished, StartDate: "2024-01-01"},
-				WatchOrderSectionMain, 0, false, "tt9301"),
-			EntryFromNode(WatchOrderNode{ID: 7802, TitleEnglish: "Single Owned Anime Season 2",
+				watchorder.WatchOrderSectionMain, 0, false, "tt9301"),
+			watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 7802, TitleEnglish: "Single Owned Anime Season 2",
 				Format: anilist.MediaFormatTv, Status: anilist.MediaStatusFinished, StartDate: "2025-01-01"},
-				WatchOrderSectionMain, 0, false, ""),
+				watchorder.WatchOrderSectionMain, 0, false, ""),
 		},
 	}))
 	markedWatched := time.Date(2025, 4, 1, 0, 0, 0, 0, time.UTC)
-	show := MediaItem{
-		ID: "tt9301", Title: "Single Owned Anime", Type: MediaTypeTV, AddedAt: time.Now().UTC(),
-		TvmazeID: ptr(uint64(9301)), Tags: ptr([]string{animeTag}),
+	show := core.MediaItem{
+		ID: "tt9301", Title: "Single Owned Anime", Type: core.MediaTypeTV, AddedAt: time.Now().UTC(),
+		TvmazeID: ptr(uint64(9301)), Tags: ptr([]string{core.AnimeTag}),
 		Progress: ptr(uint32(2)), TotalUnits: ptr(uint32(2)),
-		CompletedAt: &markedWatched, Status: statusPtr(mediaStatusEnded), LastAirDate: ptr("2025-03-01"),
+		CompletedAt: &markedWatched, Status: statusPtr(core.MediaStatusEnded), LastAirDate: ptr("2025-03-01"),
 		Genres: &[]string{"Drama"},
 	}
 	stubTVMazeOK(t, `{"id":9301,"status":"Running","genres":["Fantasy"],
@@ -451,7 +456,7 @@ func TestRefreshShowTVMazeLeavesWatchOrderOwnedFieldsAlone(t *testing.T) {
 		"seasons":[{"number":1,"premiereDate":"2024-01-01","endDate":"2024-03-01"},
 		{"number":2,"premiereDate":"2025-01-01","endDate":"2025-03-20"}]}}`)
 
-	require.True(t, RefreshShowTVMaze(context.Background(), &show))
+	require.True(t, catalogue.RefreshShowTVMaze(context.Background(), &show))
 	require.Equal(t, "Ended", lo.FromPtr(show.Status),
 		"the single-item refresh must not write a status the loader drops")
 	require.Equal(t, uint32(2), lo.FromPtr(show.Progress))
@@ -464,19 +469,19 @@ func TestRefreshShowTVMazeLeavesWatchOrderOwnedFieldsAlone(t *testing.T) {
 // Only fields the provider changed are written; a provider that drops its
 // upcoming season still clears the fields it owns.
 func TestMergeTVMazeMetadataWritesOnlyProviderChanges(t *testing.T) {
-	baseline := MediaItem{
-		ID: "tt9200", Type: MediaTypeTV, Title: "Armed Anime",
-		Status: statusPtr(mediaStatusRunning), NextReleaseDate: ptr("2026-12-01"), NextReleaseUnit: ptr(uint32(3)),
+	baseline := core.MediaItem{
+		ID: "tt9200", Type: core.MediaTypeTV, Title: "Armed Anime",
+		Status: statusPtr(core.MediaStatusRunning), NextReleaseDate: ptr("2026-12-01"), NextReleaseUnit: ptr(uint32(3)),
 		Synopsis: ptr("old synopsis"), Genres: &[]string{"Drama"},
 	}
-	current := cloneMediaItem(baseline)
+	current := core.CloneMediaItem(baseline)
 	// AniList armed the next season while TVMaze was being queried.
-	current.Status = statusPtr(mediaStatusUpcoming)
+	current.Status = statusPtr(core.MediaStatusUpcoming)
 	current.NextReleaseDate = ptr("2027-01-15")
 	current.NextReleaseUnit = ptr(uint32(4))
 
-	refreshed := cloneMediaItem(baseline)
-	require.False(t, mergeTVMazeMetadata(&current, baseline, refreshed))
+	refreshed := core.CloneMediaItem(baseline)
+	require.False(t, storage.MergeTVMazeMetadata(&current, baseline, refreshed))
 	require.Equal(t, "Upcoming", *current.Status)
 	require.Equal(t, "2027-01-15", *current.NextReleaseDate)
 	require.Equal(t, uint32(4), *current.NextReleaseUnit)
@@ -484,7 +489,7 @@ func TestMergeTVMazeMetadataWritesOnlyProviderChanges(t *testing.T) {
 	// The provider now reports no upcoming season, so its own fields are cleared.
 	refreshed.NextReleaseDate = nil
 	refreshed.NextReleaseUnit = nil
-	mergeTVMazeMetadata(&current, baseline, refreshed)
+	storage.MergeTVMazeMetadata(&current, baseline, refreshed)
 	require.Nil(t, current.NextReleaseDate)
 	require.Nil(t, current.NextReleaseUnit)
 	require.Equal(t, "Upcoming", *current.Status, "a field the provider did not change is left alone")
@@ -495,20 +500,20 @@ func TestMergeTVMazeMetadataWritesOnlyProviderChanges(t *testing.T) {
 // the sidecar back over the item.
 func TestTVMazeSynopsisOnlyChangeIsPersisted(t *testing.T) {
 	store := setupEventStoreTest(t)
-	SaveItem(MediaItem{ID: "tt9200100", Title: "Synopsis Only", Type: MediaTypeTV,
+	storage.SaveItem(core.MediaItem{ID: "tt9200100", Title: "Synopsis Only", Type: core.MediaTypeTV,
 		TvmazeID: ptr(uint64(9200)), Synopsis: ptr("Old synopsis")})
 	stubTVMazeOK(t, `{"id":9200,"status":"Running","summary":"<p>New plot.</p>",`+
 		`"_embedded":{"seasons":[{"number":1,"premiereDate":"2020-01-01","endDate":"2020-03-01"}]}}`)
 
-	updated, failures := CheckAllShowsReport(context.Background(), getBaseDir(),
-		TriggerUpdatesPayload{Force: ptr(true)})
+	updated, failures := catalogue.CheckAllShowsReport(context.Background(), core.GetBaseDir(),
+		core.TriggerUpdatesPayload{Force: ptr(true)})
 	require.Empty(t, failures)
 	require.Equal(t, 1, updated)
-	require.Equal(t, "New plot.", lo.FromPtr(GetItem("tt9200100").Synopsis))
+	require.Equal(t, "New plot.", lo.FromPtr(storage.GetItem("tt9200100").Synopsis))
 
 	// A restart (or a Git-sync reload) replays the journal and overlays the sidecar.
 	store.InvalidateCache()
-	require.Equal(t, "New plot.", lo.FromPtr(GetItem("tt9200100").Synopsis),
+	require.Equal(t, "New plot.", lo.FromPtr(storage.GetItem("tt9200100").Synopsis),
 		"the provider synopsis must survive a reload of the derived metadata")
 }
 
@@ -526,12 +531,12 @@ func TestRefreshShowTVMazeUnwatchedTracking(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stubTVMazeOK(t, body)
-			show := MediaItem{
-				ID: "tt1000013", Title: tc.name, Type: MediaTypeTV, TvmazeID: ptr(uint64(8813)),
+			show := core.MediaItem{
+				ID: "tt1000013", Title: tc.name, Type: core.MediaTypeTV, TvmazeID: ptr(uint64(8813)),
 				TotalUnits: ptr(uint32(5)), NextReleaseUnit: ptr(uint32(6)),
 				NextReleaseDate: ptr(premiereDate), TrackNextSeason: tc.track,
 			}
-			require.True(t, RefreshShowTVMaze(context.Background(), &show))
+			require.True(t, catalogue.RefreshShowTVMaze(context.Background(), &show))
 			if tc.track != nil {
 				require.Equal(t, uint32(6), *show.PremiereStartedSeason)
 				require.Equal(t, premiereDate, *show.PremiereStartedDate)

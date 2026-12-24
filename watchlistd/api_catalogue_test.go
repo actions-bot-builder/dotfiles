@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,9 +23,9 @@ func stubOpenLibrarySearch(t *testing.T, handler http.HandlerFunc) {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	previous := defaultOpenLibrarySearchURL
-	defaultOpenLibrarySearchURL = server.URL
-	t.Cleanup(func() { defaultOpenLibrarySearchURL = previous })
+	previous := catalogue.DefaultOpenLibrarySearchURL
+	catalogue.DefaultOpenLibrarySearchURL = server.URL
+	t.Cleanup(func() { catalogue.DefaultOpenLibrarySearchURL = previous })
 }
 
 func TestSearchBooksEndpointMapsOpenLibraryResults(t *testing.T) {
@@ -77,7 +80,7 @@ func TestSearchBooksEndpointReportsProviderFailure(t *testing.T) {
 	requireStatus(t, recorder, http.StatusBadGateway)
 	require.Equal(t, 1, calls, "a 404 is final; only a transient status is retried")
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorOpenlibraryError), body.Code)
+	require.Equal(t, string(core.ApiErrorOpenlibraryError), body.Code)
 	require.Contains(t, body.Message, "HTTP 404")
 }
 
@@ -89,7 +92,7 @@ func TestSearchBooksEndpointRejectsABlankQuery(t *testing.T) {
 	recorder := do(t, handler, http.MethodGet, "/api/books/search?q=%20", nil)
 	requireStatus(t, recorder, http.StatusBadGateway)
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorInvalidQuery), body.Code)
+	require.Equal(t, string(core.ApiErrorInvalidQuery), body.Code)
 }
 
 // stubAniListCatalogue points the AniList client at a local GraphQL endpoint and
@@ -231,7 +234,7 @@ func TestGetAnimeRecommendationsEndpointReportsAniListFailures(t *testing.T) {
 	recorder := do(t, handler, http.MethodGet, "/api/anime/recommendations?id=154587", nil)
 	requireStatus(t, recorder, http.StatusBadGateway)
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	assert.Equal(t, string(apiErrorAniList), body.Code)
+	assert.Equal(t, string(core.ApiErrorAniList), body.Code)
 	assert.Contains(t, body.Message, "Too many requests")
 }
 
@@ -245,7 +248,7 @@ func TestAnimeCatalogueSearchesRejectBlankQueries(t *testing.T) {
 		recorder := do(t, handler, http.MethodGet, target, nil)
 		requireStatus(t, recorder, http.StatusBadGateway)
 		body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-		assert.Equal(t, string(apiErrorInvalidQuery), body.Code, target)
+		assert.Equal(t, string(core.ApiErrorInvalidQuery), body.Code, target)
 	}
 	assert.Empty(t, *operations, "a blank query must not reach AniList")
 }
@@ -278,7 +281,7 @@ func TestAnimeCatalogueSearchesReportAniListFailures(t *testing.T) {
 		recorder := do(t, handler, http.MethodGet, target, nil)
 		requireStatus(t, recorder, http.StatusBadGateway)
 		body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-		assert.Equal(t, string(apiErrorAniList), body.Code, target)
+		assert.Equal(t, string(core.ApiErrorAniList), body.Code, target)
 		assert.Contains(t, body.Message, "Too many requests", target)
 	}
 }

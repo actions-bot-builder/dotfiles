@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
@@ -60,7 +62,7 @@ func validateOpenAPIResponses(t *testing.T, next http.Handler) http.Handler {
 	if err != nil {
 		t.Fatalf("load generated OpenAPI document for response validation: %v", err)
 	}
-	routes := loadSpecRoutes(document)
+	routes := app.LoadSpecRoutes(document)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writer := &validatingResponseWriter{ResponseWriter: w}
 		next.ServeHTTP(writer, r)
@@ -77,13 +79,13 @@ func validateOpenAPIResponses(t *testing.T, next http.Handler) http.Handler {
 		}
 		input := &openapi3filter.RequestValidationInput{
 			Request:    r,
-			PathParams: specPathParams(route.path, r),
+			PathParams: app.SpecPathParams(route.Path, r),
 			Route: &routers.Route{
 				Spec:      document,
-				Path:      route.path,
-				Method:    route.method,
-				PathItem:  route.pathItem,
-				Operation: route.operation,
+				Path:      route.Path,
+				Method:    route.Method,
+				PathItem:  route.PathItem,
+				Operation: route.Operation,
 			},
 		}
 		response := &openapi3filter.ResponseValidationInput{

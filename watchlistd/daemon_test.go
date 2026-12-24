@@ -15,6 +15,12 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	relatedpkg "github.com/actions-bot-builder/dotfiles/watchlistd/watchlist/related"
+
 	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/actions-bot-builder/dotfiles/watchlistd/internal/config"
 	"github.com/stretchr/testify/require"
@@ -31,25 +37,25 @@ func TestDaemonGenerateSnapshot(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := newTestStorage(t)
-			store, ok := currentEventStore().(*JSONLStore)
+			store, ok := core.CurrentEventStore().(*storage.JSONLStore)
 			require.True(t, ok)
-			_, err := store.Append(context.Background(), Event{Type: EventIgnoredAdd, ItemID: "tt1234567"})
+			_, err := store.Append(context.Background(), core.Event{Type: core.EventIgnoredAdd, ItemID: "tt1234567"})
 			require.NoError(t, err)
 
-			p := NewDaemon(&config.Settings{})
-			p.isMaster.Store(tc.isMaster)
-			resetWatchlistBackgroundJobTracking()
-			status, code, _ := p.runMaintenance(context.Background(), maintenanceActionSnapshot)
+			p := app.NewDaemon(&config.Settings{})
+			p.IsMaster.Store(tc.isMaster)
+			core.ResetWatchlistBackgroundJobTracking()
+			status, code, _ := p.RunMaintenance(context.Background(), app.MaintenanceActionSnapshot)
 			if tc.isMaster {
 				require.Equal(t, http.StatusAccepted, status)
 			} else {
 				require.Equal(t, http.StatusConflict, status)
-				require.Equal(t, apiErrorNotMaster, code)
+				require.Equal(t, core.ApiErrorNotMaster, code)
 			}
-			waitForWatchlistBackgroundJobs()
-			resetWatchlistBackgroundJobTracking()
+			core.WaitForWatchlistBackgroundJobs()
+			core.ResetWatchlistBackgroundJobTracking()
 
-			snapshot, err := readSnapshot(tmpDir)
+			snapshot, err := storage.ReadSnapshot(tmpDir)
 			require.NoError(t, err)
 			require.Equal(t, tc.wantOffset, snapshot.CompactedOffsets["test-node"])
 			if tc.isMaster {
@@ -62,7 +68,7 @@ func TestDaemonGenerateSnapshot(t *testing.T) {
 }
 
 func TestWatchlistCorsMiddleware(t *testing.T) {
-	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := app.CorsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	}))
@@ -90,8 +96,8 @@ func TestDaemonFailsWhenPortIsInUse(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
-	daemon := NewDaemon(&config.Settings{})
-	daemon.addr = listener.Addr().String()
+	daemon := app.NewDaemon(&config.Settings{})
+	daemon.Addr = listener.Addr().String()
 	require.ErrorContains(t, daemon.Run(context.Background()), "listen on")
 }
 
@@ -103,7 +109,7 @@ func TestMaintenanceRejectsBrowserOrigin(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusForbidden, rec.Code)
-	require.Contains(t, rec.Body.String(), string(apiErrorLocalIntent))
+	require.Contains(t, rec.Body.String(), string(core.ApiErrorLocalIntent))
 
 	// Without an Origin the same route reaches the daemon controls; this handler
 	// has no daemon behind it.
@@ -117,21 +123,21 @@ func TestRunMaintenanceMapsTheDaemonAnswer(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		status   int
-		code     apiErrorCode
+		code     core.ApiErrorCode
 		expected any
 	}{
 		{"accepted", http.StatusAccepted, "", watchlistapi.RunMaintenance202JSONResponse{}},
-		{"busy", http.StatusConflict, apiErrorActionRunning, watchlistapi.RunMaintenance409JSONResponse{}},
-		{"not master", http.StatusConflict, apiErrorNotMaster, watchlistapi.RunMaintenance409JSONResponse{}},
-		{"shutting down", http.StatusServiceUnavailable, apiErrorShuttingDown, watchlistapi.RunMaintenance503JSONResponse{}},
+		{"busy", http.StatusConflict, core.ApiErrorActionRunning, watchlistapi.RunMaintenance409JSONResponse{}},
+		{"not master", http.StatusConflict, core.ApiErrorNotMaster, watchlistapi.RunMaintenance409JSONResponse{}},
+		{"shutting down", http.StatusServiceUnavailable, core.ApiErrorShuttingDown, watchlistapi.RunMaintenance503JSONResponse{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := newWatchlistServer(context.Background(), &config.Settings{}, newTestItemRatingsCache(t))
-			server.maintenance = func(maintenanceAction) (int, apiErrorCode, string) {
+			server := app.NewWatchlistServer(context.Background(), &config.Settings{}, newTestItemRatingsCache(t))
+			server.Maintenance = func(app.MaintenanceAction) (int, core.ApiErrorCode, string) {
 				return tc.status, tc.code, "message"
 			}
 			response, err := server.RunMaintenance(context.Background(),
-				watchlistapi.RunMaintenanceRequestObject{Action: string(maintenanceActionCalendar)})
+				watchlistapi.RunMaintenanceRequestObject{Action: string(app.MaintenanceActionCalendar)})
 			require.NoError(t, err)
 			require.IsType(t, tc.expected, response)
 		})
@@ -142,15 +148,15 @@ func TestDaemonLifecycle(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	baseDir := filepath.Join(configHome, "mymedia")
-	require.NoError(t, writeSnapshot(baseDir, Snapshot{SchemaVersion: SnapshotSchemaVersion, CompactedOffsets: map[string]uint64{}}))
+	require.NoError(t, storage.WriteSnapshot(baseDir, core.Snapshot{SchemaVersion: storage.SnapshotSchemaVersion, CompactedOffsets: map[string]uint64{}}))
 	cfg := &config.Settings{}
 	cfg.DotfilesWatcher.RepoPath = t.TempDir()
-	p := NewDaemon(cfg)
+	p := app.NewDaemon(cfg)
 	// A concrete free port, so the test can wait for the server to accept before
 	// it asks for shutdown instead of guessing how long startup takes.
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	p.addr = probe.Addr().String()
+	p.Addr = probe.Addr().String()
 	require.NoError(t, probe.Close())
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -161,7 +167,7 @@ func TestDaemonLifecycle(t *testing.T) {
 	}()
 
 	require.Eventually(t, func() bool {
-		conn, err := net.DialTimeout("tcp", p.addr, 100*time.Millisecond)
+		conn, err := net.DialTimeout("tcp", p.Addr, 100*time.Millisecond)
 		if err != nil {
 			return false
 		}
@@ -179,12 +185,12 @@ func TestDaemonLifecycle(t *testing.T) {
 
 func TestWatchlistHealthReportsSkippedJournalEvents(t *testing.T) {
 	root := t.TempDir()
-	store, err := NewJSONLStore(root, "node-a")
+	store, err := storage.NewJSONLStore(root, "node-a")
 	require.NoError(t, err)
-	require.NoError(t, os.MkdirAll(filepath.Join(root, eventsDirName), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, eventsDirName, "node-a"+journalFileExt), []byte("not-json\n"), 0o644))
-	SetEventStore(store)
-	t.Cleanup(func() { SetEventStore(nil) })
+	require.NoError(t, os.MkdirAll(filepath.Join(root, storage.EventsDirName), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, storage.EventsDirName, "node-a"+storage.JournalFileExt), []byte("not-json\n"), 0o644))
+	core.SetEventStore(store)
+	t.Cleanup(func() { core.SetEventStore(nil) })
 
 	handler := newValidatedWatchlistHandler(t, &config.Settings{})
 	recorder := httptest.NewRecorder()
@@ -194,51 +200,51 @@ func TestWatchlistHealthReportsSkippedJournalEvents(t *testing.T) {
 }
 
 func TestConfigureEventStoreAcceptsJournalDirectoryWithoutSnapshot(t *testing.T) {
-	SetStorageConfig(nil)
+	storage.SetStorageConfig(nil)
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	root := filepath.Join(configHome, "mymedia")
-	SetEventStore(nil)
-	t.Cleanup(func() { SetEventStore(nil) })
-	require.NoError(t, os.MkdirAll(filepath.Join(root, eventsDirName), 0o755))
-	require.NoError(t, configureEventStoreFromSnapshot(context.Background(), nil))
-	require.NotNil(t, currentEventStore())
+	core.SetEventStore(nil)
+	t.Cleanup(func() { core.SetEventStore(nil) })
+	require.NoError(t, os.MkdirAll(filepath.Join(root, storage.EventsDirName), 0o755))
+	require.NoError(t, storage.ConfigureEventStoreFromSnapshot(context.Background(), nil))
+	require.NotNil(t, core.CurrentEventStore())
 }
 
 func TestConfigureUsesXDGLocalStateBeforeFirstDecoratedRevision(t *testing.T) {
-	SetStorageConfig(nil)
-	SetEventStore(nil)
+	storage.SetStorageConfig(nil)
+	core.SetEventStore(nil)
 	configHome := t.TempDir()
 	stateHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	root := filepath.Join(configHome, "mymedia")
-	item := MediaItem{ID: "tt9200099", Type: MediaTypeBook, Title: "Local State", AddedAt: time.Now().UTC()}
-	require.NoError(t, writeSnapshot(root, Snapshot{
-		SchemaVersion: SnapshotSchemaVersion, CompactedOffsets: map[string]uint64{}, Items: []MediaItem{item},
+	item := core.MediaItem{ID: "tt9200099", Type: core.MediaTypeBook, Title: "Local State", AddedAt: time.Now().UTC()}
+	require.NoError(t, storage.WriteSnapshot(root, core.Snapshot{
+		SchemaVersion: storage.SnapshotSchemaVersion, CompactedOffsets: map[string]uint64{}, Items: []core.MediaItem{item},
 	}))
 	legacy := []byte(`{"revision":1,"items":{"tt9200099":{"collection":"Legacy Shelf"}},"ignored_kindle_books":[]}`)
-	require.NoError(t, os.WriteFile(filepath.Join(root, localStateFilename), legacy, 0o600))
-	xdgStatePath := filepath.Join(stateHome, "watchlistd", localStateFilename)
+	require.NoError(t, os.WriteFile(filepath.Join(root, storage.LocalStateFilename), legacy, 0o600))
+	xdgStatePath := filepath.Join(stateHome, "watchlistd", storage.LocalStateFilename)
 	require.NoError(t, os.MkdirAll(filepath.Dir(xdgStatePath), 0o700))
 	active := []byte(`{"revision":1,"items":{"tt9200099":{"collection":"Current Shelf"}},"ignored_kindle_books":[]}`)
 	require.NoError(t, os.WriteFile(xdgStatePath, active, 0o600))
-	t.Cleanup(func() { SetStorageConfig(nil); SetEventStore(nil) })
+	t.Cleanup(func() { storage.SetStorageConfig(nil); core.SetEventStore(nil) })
 
-	require.NoError(t, configureEventStoreFromSnapshot(context.Background(), nil))
-	activePath := localStatePath(root)
+	require.NoError(t, storage.ConfigureEventStoreFromSnapshot(context.Background(), nil))
+	activePath := storage.LocalStatePath(root)
 	require.Equal(t, xdgStatePath, activePath)
 	activeState, err := os.ReadFile(activePath)
 	require.NoError(t, err)
 	require.Equal(t, active, activeState)
 
-	baseRevision, err := currentEventStore().Revision(context.Background())
+	baseRevision, err := core.CurrentEventStore().Revision(context.Background())
 	require.NoError(t, err)
-	response, err := (&watchlistServer{}).GetRevision(context.Background(), watchlistapi.GetRevisionRequestObject{})
+	response, err := (&app.WatchlistServer{}).GetRevision(context.Background(), watchlistapi.GetRevisionRequestObject{})
 	require.NoError(t, err)
 	decorated, ok := response.(watchlistapi.GetRevision200JSONResponse)
 	require.True(t, ok)
-	require.Equal(t, decorateWatchlistRevision(root, baseRevision), decorated.Revision)
+	require.Equal(t, app.DecorateWatchlistRevision(root, baseRevision), decorated.Revision)
 	require.NotEqual(t, baseRevision, decorated.Revision, "the first decorated revision includes XDG local state")
 
 	handler := newValidatedWatchlistHandler(t, &config.Settings{})
@@ -247,20 +253,20 @@ func TestConfigureUsesXDGLocalStateBeforeFirstDecoratedRevision(t *testing.T) {
 	require.Contains(t, list.Body.String(), `"collection":"Current Shelf"`)
 	require.NotContains(t, list.Body.String(), `"collection":"Legacy Shelf"`)
 
-	legacyAfter, err := os.ReadFile(filepath.Join(root, localStateFilename))
+	legacyAfter, err := os.ReadFile(filepath.Join(root, storage.LocalStateFilename))
 	require.NoError(t, err)
 	require.Equal(t, legacy, legacyAfter, "the tracked config-root copy is ignored")
 }
 
 func TestConfigureEventStoreRejectsMissingStoreDirectories(t *testing.T) {
-	SetStorageConfig(nil)
+	storage.SetStorageConfig(nil)
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	root := filepath.Join(configHome, "mymedia")
-	SetEventStore(nil)
-	t.Cleanup(func() { SetEventStore(nil) })
+	core.SetEventStore(nil)
+	t.Cleanup(func() { core.SetEventStore(nil) })
 	require.NoError(t, os.MkdirAll(root, 0o755))
-	require.ErrorContains(t, configureEventStoreFromSnapshot(context.Background(), nil), "neither events/ nor "+snapshotFilename)
+	require.ErrorContains(t, storage.ConfigureEventStoreFromSnapshot(context.Background(), nil), "neither events/ nor "+core.SnapshotFilename)
 }
 
 func startDaemonForTest(t *testing.T, wrap func(http.Handler) http.Handler) (string, *http.Client, context.CancelFunc, <-chan struct{}) {
@@ -270,12 +276,12 @@ func startDaemonForTest(t *testing.T, wrap func(http.Handler) http.Handler) (str
 	// behind by another test would override: that config can point at a temp
 	// directory this test does not own, and startup then fails before the API
 	// listens.
-	SetStorageConfig(nil)
+	storage.SetStorageConfig(nil)
 
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	baseDir := filepath.Join(configHome, "mymedia")
-	require.NoError(t, writeSnapshot(baseDir, Snapshot{SchemaVersion: SnapshotSchemaVersion, CompactedOffsets: map[string]uint64{}}))
+	require.NoError(t, storage.WriteSnapshot(baseDir, core.Snapshot{SchemaVersion: storage.SnapshotSchemaVersion, CompactedOffsets: map[string]uint64{}}))
 
 	cfg := &config.Settings{}
 	cfg.DotfilesWatcher.RepoPath = t.TempDir()
@@ -284,9 +290,9 @@ func startDaemonForTest(t *testing.T, wrap func(http.Handler) http.Handler) (str
 	require.NoError(t, err)
 	addr := listener.Addr().String()
 
-	p := NewDaemon(cfg)
-	p.addr = addr
-	p.testWrapHandler = func(handler http.Handler) http.Handler {
+	p := app.NewDaemon(cfg)
+	p.Addr = addr
+	p.TestWrapHandler = func(handler http.Handler) http.Handler {
 		if wrap != nil {
 			handler = wrap(handler)
 		}
@@ -296,16 +302,16 @@ func startDaemonForTest(t *testing.T, wrap func(http.Handler) http.Handler) (str
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		_ = p.serve(ctx, listener)
+		_ = p.Serve(ctx, listener)
 		close(done)
 	}()
 	t.Cleanup(func() {
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(watchlistShutdownTimeout + 2*time.Second):
+		case <-time.After(app.WatchlistShutdownTimeout + 2*time.Second):
 		}
-		resetWatchlistBackgroundJobTracking()
+		core.ResetWatchlistBackgroundJobTracking()
 	})
 
 	client := &http.Client{
@@ -378,7 +384,7 @@ func TestDaemonRunWaitsForInFlightRequests(t *testing.T) {
 	// stopwatch: a 2s bound failed whenever a scheduled pass was draining.
 	select {
 	case <-done:
-	case <-time.After(watchlistShutdownTimeout + time.Second):
+	case <-time.After(app.WatchlistShutdownTimeout + time.Second):
 		t.Fatal("Run did not return after the in-flight request completed")
 	}
 }
@@ -394,13 +400,13 @@ func TestDaemonRunWaitsForBackgroundJobs(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		release()
-		waitForWatchlistBackgroundJobs()
-		resetWatchlistBackgroundJobTracking()
+		core.WaitForWatchlistBackgroundJobs()
+		core.ResetWatchlistBackgroundJobTracking()
 	})
 
-	require.True(t, startWatchlistBackgroundJob())
+	require.True(t, core.StartWatchlistBackgroundJob())
 	go func() {
-		defer finishWatchlistBackgroundJob()
+		defer core.FinishWatchlistBackgroundJob()
 		close(jobStarted)
 		<-releaseJob
 	}()
@@ -418,7 +424,7 @@ func TestDaemonRunWaitsForBackgroundJobs(t *testing.T) {
 	// requests; a tighter bound fails on a busy machine without an actual hang.
 	select {
 	case <-done:
-	case <-time.After(watchlistShutdownTimeout + time.Second):
+	case <-time.After(app.WatchlistShutdownTimeout + time.Second):
 		t.Fatal("Run did not return after background jobs completed")
 	}
 }
@@ -438,7 +444,7 @@ func TestDaemonRunClosesEventStreamsOnShutdown(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(watchlistShutdownTimeout + time.Second):
+	case <-time.After(app.WatchlistShutdownTimeout + time.Second):
 		t.Fatal("Run did not finish shutdown with an active SSE connection")
 	}
 	// The daemon waits at most its grace period for workers and in-flight
@@ -465,16 +471,16 @@ func TestDaemonRunClosesEventStreamsOnShutdown(t *testing.T) {
 }
 
 func TestWaitForWatchlistBackgroundJobsUntilHonorsDeadline(t *testing.T) {
-	resetWatchlistBackgroundJobTracking()
-	require.True(t, startWatchlistBackgroundJob())
+	core.ResetWatchlistBackgroundJobTracking()
+	require.True(t, core.StartWatchlistBackgroundJob())
 	defer func() {
-		finishWatchlistBackgroundJob()
-		waitForWatchlistBackgroundJobs()
-		resetWatchlistBackgroundJobTracking()
+		core.FinishWatchlistBackgroundJob()
+		core.WaitForWatchlistBackgroundJobs()
+		core.ResetWatchlistBackgroundJobTracking()
 	}()
 
 	started := time.Now()
-	require.False(t, waitForWatchlistBackgroundJobsUntil(started.Add(50*time.Millisecond)))
+	require.False(t, core.WaitForWatchlistBackgroundJobsUntil(started.Add(50*time.Millisecond)))
 	require.GreaterOrEqual(t, time.Since(started), 40*time.Millisecond)
 }
 
@@ -508,23 +514,23 @@ func TestRunPeriodicProviderChecksReportsJobHealth(t *testing.T) {
 	useTestStorage(t, baseDir)
 	disableCalendarGistForTest(t)
 
-	previousDelay := candidateDelay
-	candidateDelay = 0
-	t.Cleanup(func() { candidateDelay = previousDelay })
+	previousDelay := catalogue.CandidateDelay
+	catalogue.CandidateDelay = 0
+	t.Cleanup(func() { catalogue.CandidateDelay = previousDelay })
 
-	SaveItem(MediaItem{
+	storage.SaveItem(core.MediaItem{
 		ID:       "tt3000100",
-		Type:     MediaTypeTV,
+		Type:     core.MediaTypeTV,
 		Title:    "Health Probe",
 		TvmazeID: ptr(uint64(990)),
-		Status:   ptr(string(mediaStatusRunning)),
+		Status:   ptr(string(core.MediaStatusRunning)),
 		AddedAt:  time.Now().UTC(),
 	})
 
 	cfg := &config.Settings{}
 	cfg.DotfilesWatcher.RepoPath = t.TempDir()
-	plugin := NewDaemon(cfg)
-	plugin.setMasterState(true, daemonStatusMaster)
+	plugin := app.NewDaemon(cfg)
+	plugin.SetMasterState(true, core.DaemonStatusMaster)
 
 	// A server error is not a transient provider failure, so the pass counts it.
 	stubHTTPClient(t, func(*http.Request) *http.Response {
@@ -532,26 +538,26 @@ func TestRunPeriodicProviderChecksReportsJobHealth(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	plugin.runPeriodicProviderChecks(ctx)
-	statuses := healthByName(plugin.health.snapshot())
-	require.Len(t, statuses, len(backgroundJobs), "every job must be reported, even before it fails")
-	require.Equal(t, backgroundStatusRetrying, statuses[jobTVMaze].Status)
-	require.Equal(t, backgroundStatusOK, statuses[jobCalendar].Status)
+	plugin.RunPeriodicProviderChecks(ctx)
+	statuses := healthByName(plugin.Health.Snapshot())
+	require.Len(t, statuses, len(core.BackgroundJobs), "every job must be reported, even before it fails")
+	require.Equal(t, core.BackgroundStatusRetrying, statuses[core.JobTVMaze].Status)
+	require.Equal(t, core.BackgroundStatusOK, statuses[core.JobCalendar].Status)
 
-	plugin.runPeriodicProviderChecks(ctx)
-	statuses = healthByName(plugin.health.snapshot())
-	require.Equal(t, backgroundStatusFailing, statuses[jobTVMaze].Status)
-	require.GreaterOrEqual(t, statuses[jobTVMaze].ConsecutiveFailures,
-		persistentBackgroundFailureThreshold)
-	require.True(t, plugin.health.warning())
+	plugin.RunPeriodicProviderChecks(ctx)
+	statuses = healthByName(plugin.Health.Snapshot())
+	require.Equal(t, core.BackgroundStatusFailing, statuses[core.JobTVMaze].Status)
+	require.GreaterOrEqual(t, statuses[core.JobTVMaze].ConsecutiveFailures,
+		core.PersistentBackgroundFailureThreshold)
+	require.True(t, plugin.Health.Warning())
 
 	stubHTTPClient(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK, `{"id":990,"status":"Running","_embedded":{"seasons":[]}}`)
 	})
-	plugin.runPeriodicProviderChecks(ctx)
-	statuses = healthByName(plugin.health.snapshot())
-	require.Equal(t, backgroundStatusOK, statuses[jobTVMaze].Status)
-	require.False(t, plugin.health.warning())
+	plugin.RunPeriodicProviderChecks(ctx)
+	statuses = healthByName(plugin.Health.Snapshot())
+	require.Equal(t, core.BackgroundStatusOK, statuses[core.JobTVMaze].Status)
+	require.False(t, plugin.Health.Warning())
 }
 
 // A follower still records the calendar result but must not spend provider
@@ -560,9 +566,9 @@ func TestRunPeriodicProviderChecksSkipsProvidersOnFollower(t *testing.T) {
 	useTestStorage(t, t.TempDir())
 	disableCalendarGistForTest(t)
 
-	SaveItem(MediaItem{
-		ID: "tt3000101", Type: MediaTypeTV, Title: "Follower Probe",
-		TvmazeID: ptr(uint64(991)), Status: ptr(string(mediaStatusRunning)), AddedAt: time.Now().UTC(),
+	storage.SaveItem(core.MediaItem{
+		ID: "tt3000101", Type: core.MediaTypeTV, Title: "Follower Probe",
+		TvmazeID: ptr(uint64(991)), Status: ptr(string(core.MediaStatusRunning)), AddedAt: time.Now().UTC(),
 	})
 
 	requests := 0
@@ -571,14 +577,14 @@ func TestRunPeriodicProviderChecksSkipsProvidersOnFollower(t *testing.T) {
 		return jsonResponse(http.StatusOK, `{}`)
 	})
 
-	plugin := NewDaemon(&config.Settings{})
-	plugin.setMasterState(false, followerDaemonStatus("elsewhere"))
-	plugin.runPeriodicProviderChecks(context.Background())
+	plugin := app.NewDaemon(&config.Settings{})
+	plugin.SetMasterState(false, core.FollowerDaemonStatus("elsewhere"))
+	plugin.RunPeriodicProviderChecks(context.Background())
 
 	require.Zero(t, requests, "a follower must not call the providers")
-	statuses := healthByName(plugin.health.snapshot())
-	require.Equal(t, backgroundStatusOK, statuses[jobTVMaze].Status)
-	require.False(t, plugin.health.warning())
+	statuses := healthByName(plugin.Health.Snapshot())
+	require.Equal(t, core.BackgroundStatusOK, statuses[core.JobTVMaze].Status)
+	require.False(t, plugin.Health.Warning())
 }
 
 func TestRunPeriodicProviderChecksRefreshesRelatedTitlesOnFollower(t *testing.T) {
@@ -586,12 +592,12 @@ func TestRunPeriodicProviderChecksRefreshesRelatedTitlesOnFollower(t *testing.T)
 	useTestStorage(t, baseDir)
 	disableCalendarGistForTest(t)
 
-	previousSpacing := relatedTitlesRequestSpacing
-	relatedTitlesRequestSpacing = 0
-	t.Cleanup(func() { relatedTitlesRequestSpacing = previousSpacing })
+	previousSpacing := relatedpkg.RelatedTitlesRequestSpacing
+	relatedpkg.RelatedTitlesRequestSpacing = 0
+	t.Cleanup(func() { relatedpkg.RelatedTitlesRequestSpacing = previousSpacing })
 
-	SaveItem(MediaItem{
-		ID: "tt3000102", Type: MediaTypeTV, Title: "Follower Related",
+	storage.SaveItem(core.MediaItem{
+		ID: "tt3000102", Type: core.MediaTypeTV, Title: "Follower Related",
 		AddedAt: time.Now().UTC(),
 	})
 
@@ -601,24 +607,24 @@ func TestRunPeriodicProviderChecksRefreshesRelatedTitlesOnFollower(t *testing.T)
 		return jsonResponse(http.StatusOK, `{"query":{"search":[]}}`)
 	})
 
-	client := newWikidataClient(nil)
-	client.apiURL = "https://wikidata.test/api.php"
-	client.sparqlURLs = []string{"https://qlever.test/sparql"}
-	client.baseDelay = 0
-	plugin := NewDaemon(&config.Settings{})
-	plugin.related = client
-	plugin.setMasterState(false, followerDaemonStatus("elsewhere"))
-	plugin.runPeriodicProviderChecks(context.Background())
+	client := catalogue.NewWikidataClient(nil)
+	client.ApiURL = "https://wikidata.test/api.php"
+	client.SparqlURLs = []string{"https://qlever.test/sparql"}
+	client.BaseDelay = 0
+	plugin := app.NewDaemon(&config.Settings{})
+	plugin.Related = client
+	plugin.SetMasterState(false, core.FollowerDaemonStatus("elsewhere"))
+	plugin.RunPeriodicProviderChecks(context.Background())
 
 	require.NotZero(t, requests, "a follower must refresh its own related sidecars")
-	record, ok := loadRelatedTitles(baseDir, "tt3000102")
+	record, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt3000102")
 	require.True(t, ok)
 	require.Empty(t, record.Related)
 	require.WithinDuration(t, time.Now(), record.FetchedAt, time.Minute)
 }
 
-func healthByName(statuses []backgroundHealthStatus) map[backgroundJob]backgroundHealthStatus {
-	byName := make(map[backgroundJob]backgroundHealthStatus, len(statuses))
+func healthByName(statuses []core.BackgroundHealthStatus) map[core.BackgroundJob]core.BackgroundHealthStatus {
+	byName := make(map[core.BackgroundJob]core.BackgroundHealthStatus, len(statuses))
 	for _, status := range statuses {
 		byName[status.Name] = status
 	}
@@ -645,19 +651,19 @@ func TestRunMasterElectionPublishesLeaseAndBecomesMaster(t *testing.T) {
 
 	hostname, err := os.Hostname()
 	require.NoError(t, err)
-	require.True(t, validNodeID(hostname), "the elected node id must be a valid journal name")
+	require.True(t, core.ValidNodeID(hostname), "the elected node id must be a valid journal name")
 
 	// A lease from a previous run: the cold-start claim period is already over.
 	now := time.Now().UTC()
-	require.NoError(t, os.MkdirAll(filepath.Join(seed, leasesDirName), 0o755))
-	writeLeaseForTest(t, filepath.Join(seed, leasesDirName), Lease{
+	require.NoError(t, os.MkdirAll(filepath.Join(seed, core.LeasesDirName), 0o755))
+	writeLeaseForTest(t, filepath.Join(seed, core.LeasesDirName), core.Lease{
 		Hostname:       hostname,
 		Priority:       100,
-		CandidateSince: now.Add(-2 * LeaseClaimPeriod),
+		CandidateSince: now.Add(-2 * core.LeaseClaimPeriod),
 		Heartbeat:      now,
-		ExpiresAt:      now.Add(LeaseDuration),
+		ExpiresAt:      now.Add(core.LeaseDuration),
 	})
-	runTestGit(t, seed, "add", leasesDirName)
+	runTestGit(t, seed, "add", core.LeasesDirName)
 	runTestGit(t, seed, "commit", "-m", "seed lease")
 	runTestGit(t, seed, "push")
 
@@ -671,12 +677,12 @@ func TestRunMasterElectionPublishesLeaseAndBecomesMaster(t *testing.T) {
 
 	cfg := &config.Settings{}
 	cfg.Watchlist.LeaseRepoPath = repoPath
-	plugin := NewDaemon(cfg)
+	plugin := app.NewDaemon(cfg)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		plugin.runMasterElection(ctx)
+		plugin.RunMasterElection(ctx)
 		close(done)
 	}()
 	t.Cleanup(func() {
@@ -684,12 +690,12 @@ func TestRunMasterElectionPublishesLeaseAndBecomesMaster(t *testing.T) {
 		<-done
 	})
 
-	require.Eventually(t, func() bool { return plugin.isMaster.Load() }, 30*time.Second, 20*time.Millisecond)
-	require.True(t, IsMasterNode())
-	plugin.mu.Lock()
-	status := plugin.status
-	plugin.mu.Unlock()
-	require.Equal(t, string(daemonStatusMaster), string(status))
+	require.Eventually(t, func() bool { return plugin.IsMaster.Load() }, 30*time.Second, 20*time.Millisecond)
+	require.True(t, core.IsMasterNode())
+	plugin.Mu.Lock()
+	status := plugin.Status
+	plugin.Mu.Unlock()
+	require.Equal(t, string(core.DaemonStatusMaster), string(status))
 
 	// The heartbeat reached the shared repository, not just the local clone.
 	require.Contains(t, runCalendarGit(t, repoPath, "log", "-1", "--pretty=%s"),
@@ -704,26 +710,26 @@ func TestRefreshEventStoreFromDiskReloadsAndBroadcasts(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
 
-	require.Nil(t, GetItem("tt4000001"))
+	require.Nil(t, storage.GetItem("tt4000001"))
 
-	peer, err := NewJSONLStore(baseDir, "peer-node")
+	peer, err := storage.NewJSONLStore(baseDir, "peer-node")
 	require.NoError(t, err)
-	payload, err := itemUpsertEventPayload(nil, MediaItem{
-		ID: "tt4000001", Type: MediaTypeTV, Title: "Synced From Peer", AddedAt: time.Now().UTC(),
+	payload, err := storage.ItemUpsertEventPayload(nil, core.MediaItem{
+		ID: "tt4000001", Type: core.MediaTypeTV, Title: "Synced From Peer", AddedAt: time.Now().UTC(),
 	})
 	require.NoError(t, err)
-	_, err = peer.Append(context.Background(), Event{
-		Type: EventItemUpsert, ItemID: "tt4000001", Payload: payload,
+	_, err = peer.Append(context.Background(), core.Event{
+		Type: core.EventItemUpsert, ItemID: "tt4000001", Payload: payload,
 	})
 	require.NoError(t, err)
-	require.Nil(t, GetItem("tt4000001"), "the cached state must not see a journal written behind it")
+	require.Nil(t, storage.GetItem("tt4000001"), "the cached state must not see a journal written behind it")
 
-	revisions := GlobalHub.Subscribe()
-	t.Cleanup(func() { GlobalHub.Unsubscribe(revisions) })
+	revisions := core.GlobalHub.Subscribe()
+	t.Cleanup(func() { core.GlobalHub.Unsubscribe(revisions) })
 
-	RefreshEventStoreFromDisk()
+	storage.RefreshEventStoreFromDisk()
 
-	require.NotNil(t, GetItem("tt4000001"), "the refresh must replay the new journal")
+	require.NotNil(t, storage.GetItem("tt4000001"), "the refresh must replay the new journal")
 	select {
 	case <-revisions:
 	case <-time.After(2 * time.Second):

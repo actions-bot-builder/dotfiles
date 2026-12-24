@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	streaming "github.com/actions-bot-builder/dotfiles/watchlistd/streaming"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -62,12 +64,12 @@ func TestSearchJackettParsesTorznabResults(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service := newTorrentSearchService(torrentSearchSettings{
+	service := streaming.NewTorrentSearchService(streaming.TorrentSearchSettings{
 		JackettURL:    server.URL,
 		JackettAPIKey: "secret",
 	}, server.Client(), discardLogger())
 
-	results, err := service.searchJackett(context.Background(), "Show S01")
+	results, err := service.SearchJackett(context.Background(), "Show S01")
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 
@@ -83,7 +85,7 @@ func TestSearchJackettParsesTorznabResults(t *testing.T) {
 	assert.Equal(t, int64(2400000000), first.SizeBytes)
 	assert.Equal(t, 42, first.Seeders)
 	assert.Equal(t, 8, first.Leechers)
-	assert.Equal(t, torrentSearchEngineJackett, first.Engine)
+	assert.Equal(t, streaming.TorrentSearchEngineJackett, first.Engine)
 	assert.Equal(t, "https://indexer.example.test/details/1", first.PageURL)
 	assert.Contains(t, first.Source, "urn:btih:a9993e364706816aba3e25717850c26c9cd0d89d")
 	assert.Contains(t, first.Source, "dn=Show.S01E01.1080p.WEB-DL+%5BIndexer%5D")
@@ -103,11 +105,11 @@ func TestSearchJackettFallsBackToTorrentDownloadLinks(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service := newTorrentSearchService(torrentSearchSettings{
+	service := streaming.NewTorrentSearchService(streaming.TorrentSearchSettings{
 		JackettURL:    server.URL,
 		JackettAPIKey: "secret",
 	}, server.Client(), discardLogger())
-	results, err := service.searchJackett(context.Background(), "release")
+	results, err := service.SearchJackett(context.Background(), "release")
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, "https://indexer.example.test/download/9.torrent", results[0].Source)
@@ -125,10 +127,10 @@ func TestSearchRutorParsesRows(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service := newTorrentSearchService(torrentSearchSettings{
+	service := streaming.NewTorrentSearchService(streaming.TorrentSearchSettings{
 		RutorURL: server.URL,
 	}, server.Client(), discardLogger())
-	results, err := service.searchRutor(context.Background(), "Show S02")
+	results, err := service.SearchRutor(context.Background(), "Show S02")
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 
@@ -137,7 +139,7 @@ func TestSearchRutorParsesRows(t *testing.T) {
 	assert.Equal(t, int64(3*512)<<20, first.SizeBytes) // 1.5 GiB
 	assert.Equal(t, 15, first.Seeders)
 	assert.Equal(t, 3, first.Leechers)
-	assert.Equal(t, torrentSearchEngineRutor, first.Engine)
+	assert.Equal(t, streaming.TorrentSearchEngineRutor, first.Engine)
 	assert.Contains(t, first.Source, "urn:btih:cccccccccccccccccccccccccccccccccccccccc")
 }
 
@@ -183,9 +185,9 @@ func TestSearchPirateBayParsesJSON(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service := newTorrentSearchService(torrentSearchSettings{PirateBayURL: server.URL},
+	service := streaming.NewTorrentSearchService(streaming.TorrentSearchSettings{PirateBayURL: server.URL},
 		server.Client(), discardLogger())
-	results, err := service.searchPirateBay(context.Background(), "sample query")
+	results, err := service.SearchPirateBay(context.Background(), "sample query")
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 
@@ -194,14 +196,14 @@ func TestSearchPirateBayParsesJSON(t *testing.T) {
 	assert.Equal(t, int64(3475799428), first.SizeBytes)
 	assert.Equal(t, 273, first.Seeders)
 	assert.Equal(t, 183, first.Leechers)
-	assert.Equal(t, torrentSearchEnginePirateBay, first.Engine)
+	assert.Equal(t, streaming.TorrentSearchEnginePirateBay, first.Engine)
 	assert.Contains(t, first.Source, "urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 	assert.Contains(t, first.Source, "dn=Example+Series+F+2026+S01E05+1080p+WEB+H264-ExampleGroup")
 	assert.Equal(t, "https://thepiratebay.org/description.php?id=12345678", first.PageURL)
 }
 
 func TestSearchPirateBayHandlesTheEmptyResultSentinel(t *testing.T) {
-	results, err := parsePirateBayResults([]byte(
+	results, err := streaming.ParsePirateBayResults([]byte(
 		`[{"id":"0","name":"No results returned","info_hash":"0000000000000000000000000000000000000000"}]`))
 	require.NoError(t, err)
 	assert.Empty(t, results)
@@ -215,9 +217,9 @@ func TestSearchNyaaParsesRSS(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service := newTorrentSearchService(torrentSearchSettings{NyaaURL: server.URL},
+	service := streaming.NewTorrentSearchService(streaming.TorrentSearchSettings{NyaaURL: server.URL},
 		server.Client(), discardLogger())
-	results, err := service.searchNyaa(context.Background(), "sample query")
+	results, err := service.SearchNyaa(context.Background(), "sample query")
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 
@@ -226,7 +228,7 @@ func TestSearchNyaaParsesRSS(t *testing.T) {
 	assert.Equal(t, int64(1503238553), first.SizeBytes)
 	assert.Equal(t, 25, first.Seeders)
 	assert.Equal(t, 2, first.Leechers)
-	assert.Equal(t, torrentSearchEngineNyaa, first.Engine)
+	assert.Equal(t, streaming.TorrentSearchEngineNyaa, first.Engine)
 	assert.Equal(t, "https://nyaa.si/view/1234567", first.PageURL)
 	assert.Contains(t, first.Source, "urn:btih:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
 
@@ -237,16 +239,16 @@ func TestSearchNyaaParsesRSS(t *testing.T) {
 }
 
 func TestPublicEnginesAreAvailableWithoutConfiguration(t *testing.T) {
-	settings := torrentSearchSettings{}
-	settings.NyaaURL = defaultNyaaURL
-	settings.PirateBayURL = defaultPirateBayURL
-	settings.RutorURL = defaultRutorURL
-	service := newTorrentSearchService(settings, nil, discardLogger())
-	engines := service.engines(string(torrentSearchEngineAll))
-	assert.Contains(t, engines, torrentSearchEnginePirateBay)
-	assert.Contains(t, engines, torrentSearchEngineNyaa)
-	assert.Contains(t, engines, torrentSearchEngineRutor)
-	assert.NotContains(t, engines, torrentSearchEngineJackett)
+	settings := streaming.TorrentSearchSettings{}
+	settings.NyaaURL = streaming.DefaultNyaaURL
+	settings.PirateBayURL = streaming.DefaultPirateBayURL
+	settings.RutorURL = streaming.DefaultRutorURL
+	service := streaming.NewTorrentSearchService(settings, nil, discardLogger())
+	engines := service.Engines(string(streaming.TorrentSearchEngineAll))
+	assert.Contains(t, engines, streaming.TorrentSearchEnginePirateBay)
+	assert.Contains(t, engines, streaming.TorrentSearchEngineNyaa)
+	assert.Contains(t, engines, streaming.TorrentSearchEngineRutor)
+	assert.NotContains(t, engines, streaming.TorrentSearchEngineJackett)
 }
 
 func TestParseTorrentSize(t *testing.T) {
@@ -261,7 +263,7 @@ func TestParseTorrentSize(t *testing.T) {
 		"":            0,
 	}
 	for input, want := range tests {
-		assert.Equal(t, want, parseTorrentSize(input), input)
+		assert.Equal(t, want, streaming.ParseTorrentSize(input), input)
 	}
 }
 
@@ -275,7 +277,7 @@ func TestTorrentSearchHandlerMergesEnginesAndWarns(t *testing.T) {
 	}))
 	defer jackett.Close()
 
-	service := newTorrentSearchService(torrentSearchSettings{
+	service := streaming.NewTorrentSearchService(streaming.TorrentSearchSettings{
 		JackettURL:    jackett.URL,
 		JackettAPIKey: "secret",
 		RutorURL:      rutor.URL,
@@ -287,8 +289,8 @@ func TestTorrentSearchHandlerMergesEnginesAndWarns(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 
 	var payload struct {
-		Results  []torrentSearchResult `json:"results"`
-		Warnings []string              `json:"warnings"`
+		Results  []streaming.TorrentSearchResult `json:"results"`
+		Warnings []string                        `json:"warnings"`
 	}
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
 	require.Len(t, payload.Results, 2)
@@ -308,7 +310,7 @@ func TestTorrentSearchRouteWinsOverTheHashRoute(t *testing.T) {
 	defer rutor.Close()
 
 	streams := newTestTorrentService(t, 1<<20)
-	search := newTorrentSearchService(torrentSearchSettings{RutorURL: rutor.URL},
+	search := streaming.NewTorrentSearchService(streaming.TorrentSearchSettings{RutorURL: rutor.URL},
 		rutor.Client(), discardLogger())
 	mux := newTorrentTestHandler(t, streams, search)
 
@@ -319,17 +321,17 @@ func TestTorrentSearchRouteWinsOverTheHashRoute(t *testing.T) {
 }
 
 func TestTorrentSearchRequiresJackettKey(t *testing.T) {
-	service := newTorrentSearchService(torrentSearchSettings{
+	service := streaming.NewTorrentSearchService(streaming.TorrentSearchSettings{
 		JackettURL: "http://127.0.0.1:9117",
 	}, nil, discardLogger())
 
-	_, _, err := service.search(context.Background(), "Show", "jackett")
-	require.ErrorIs(t, err, errTorrentSearchNotConfigured)
+	_, _, err := service.Search(context.Background(), "Show", "jackett")
+	require.ErrorIs(t, err, streaming.ErrTorrentSearchNotConfigured)
 }
 
 func TestLoadTorrentSearchSettingsReadsNonsecretConfigAndPrivateKey(t *testing.T) {
 	baseDir := newTestStorage(t)
-	require.NoError(t, os.WriteFile(filepath.Join(baseDir, mymediaConfigFilename), []byte(`{
+	require.NoError(t, os.WriteFile(filepath.Join(baseDir, core.MymediaConfigFilename), []byte(`{
       "jackett_url": "http://127.0.0.1:9117/",
       "jackett_api_key": "from-config",
       "rutor_url": "https://rutor.example.test/"
@@ -353,38 +355,38 @@ func TestLoadTorrentSearchSettingsReadsNonsecretConfigAndPrivateKey(t *testing.T
 		}
 	})
 
-	settings := loadTorrentSearchSettings()
+	settings := streaming.LoadTorrentSearchSettings()
 	assert.Equal(t, "http://127.0.0.1:9117", settings.JackettURL)
 	if settings.JackettAPIKey != "" {
 		t.Fatal("synced config or .env supplied a Jackett API key")
 	}
 	assert.Equal(t, "https://rutor.example.test", settings.RutorURL)
-	assert.Equal(t, defaultNyaaURL, settings.NyaaURL)
-	assert.Equal(t, defaultPirateBayURL, settings.PirateBayURL)
+	assert.Equal(t, streaming.DefaultNyaaURL, settings.NyaaURL)
+	assert.Equal(t, streaming.DefaultPirateBayURL, settings.PirateBayURL)
 
 	require.NoError(t, os.WriteFile(filepath.Join(privateRepo, ".env"),
 		[]byte("WATCHLISTD_JACKETT_API_KEY=from-private-env\n"), 0o600))
-	if loadTorrentSearchSettings().JackettAPIKey != "from-private-env" {
+	if streaming.LoadTorrentSearchSettings().JackettAPIKey != "from-private-env" {
 		t.Fatal("private repository .env key was not loaded")
 	}
 
 	t.Setenv("WATCHLISTD_JACKETT_API_KEY", "from-env")
-	if loadTorrentSearchSettings().JackettAPIKey != "from-env" {
+	if streaming.LoadTorrentSearchSettings().JackettAPIKey != "from-env" {
 		t.Fatal("environment key did not override the private repository value")
 	}
 }
 
 func TestLoadTorrentSearchSettingsAllowsDisablingRutor(t *testing.T) {
 	baseDir := newTestStorage(t)
-	require.NoError(t, os.WriteFile(filepath.Join(baseDir, mymediaConfigFilename), []byte(`{
+	require.NoError(t, os.WriteFile(filepath.Join(baseDir, core.MymediaConfigFilename), []byte(`{
       "rutor_url": "https://rutor.example.test/"
     }`), 0o644))
 	t.Setenv("WATCHLISTD_RUTOR_URL", "")
-	assert.Empty(t, loadTorrentSearchSettings().RutorURL)
+	assert.Empty(t, streaming.LoadTorrentSearchSettings().RutorURL)
 }
 
 func TestRankTorrentResultsDedupesAndSorts(t *testing.T) {
-	results := rankTorrentResults([]torrentSearchResult{
+	results := streaming.RankTorrentResults([]streaming.TorrentSearchResult{
 		{Name: "B", Source: "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Seeders: 2},
 		{Name: "A", Source: "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", Seeders: 9},
 		{Name: "A again", Source: "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&dn=A", Seeders: 1},

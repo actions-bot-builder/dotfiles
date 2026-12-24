@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -16,7 +18,7 @@ func TestLastWatchedMarkedAtOnlyCountsRealUserActions(t *testing.T) {
 
 	cases := []struct {
 		name string
-		item *MediaItem
+		item *core.MediaItem
 		want time.Time
 	}{
 		{
@@ -28,24 +30,24 @@ func TestLastWatchedMarkedAtOnlyCountsRealUserActions(t *testing.T) {
 			// Clearing the counter is not a viewing; dating it from UpdatedAt
 			// would lift a never-watched show into the recency order.
 			name: "a cleared progress counter is not a marker",
-			item: &MediaItem{ID: "tt9300600", Progress: &zeroProgress, UpdatedAt: &updated},
+			item: &core.MediaItem{ID: "tt9300600", Progress: &zeroProgress, UpdatedAt: &updated},
 			want: time.Time{},
 		},
 		{
 			name: "a progress mark without playback dates the action",
-			item: &MediaItem{ID: "tt9300600", Progress: &threeWatched, UpdatedAt: &updated},
+			item: &core.MediaItem{ID: "tt9300600", Progress: &threeWatched, UpdatedAt: &updated},
 			want: updated,
 		},
 		{
 			name: "the playback timestamp wins over the edit stamp",
-			item: &MediaItem{ID: "tt9300600", Progress: &threeWatched, UpdatedAt: &updated, LastWatchedAt: &played},
+			item: &core.MediaItem{ID: "tt9300600", Progress: &threeWatched, UpdatedAt: &updated, LastWatchedAt: &played},
 			want: played,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, lastWatchedMarkedAt(tc.item))
+			assert.Equal(t, tc.want, watchorder.LastWatchedMarkedAt(tc.item))
 		})
 	}
 }

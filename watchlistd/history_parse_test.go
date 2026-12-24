@@ -10,16 +10,20 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	history "github.com/actions-bot-builder/dotfiles/watchlistd/media/history"
+	playback "github.com/actions-bot-builder/dotfiles/watchlistd/media/playback"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type playbackReadFailureStore struct {
-	*JSONLStore
+	*storage.JSONLStore
 	err error
 }
 
-func (store *playbackReadFailureStore) ViewState(context.Context, func(WatchlistState, string)) error {
+func (store *playbackReadFailureStore) ViewState(context.Context, func(core.WatchlistState, string)) error {
 	return store.err
 }
 
@@ -92,16 +96,16 @@ func TestParseMpvHistoryLine(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			entry, ok := parseMpvHistoryLine(tc.line)
+			entry, ok := history.ParseMpvHistoryLine(tc.line)
 			if tc.expectedPath == "" {
 				assert.False(t, ok)
 				return
 			}
 			assert.True(t, ok)
-			assert.Equal(t, tc.expectedPath, entry.path)
-			assert.Equal(t, tc.expectedStream, entry.stream)
+			assert.Equal(t, tc.expectedPath, entry.Path)
+			assert.Equal(t, tc.expectedStream, entry.Stream)
 			if tc.hasTimestamp {
-				assert.False(t, entry.timestamp.IsZero())
+				assert.False(t, entry.Timestamp.IsZero())
 			}
 		})
 	}
@@ -114,27 +118,27 @@ func TestPeerMediaURLInMpvLogIsNotHistory(t *testing.T) {
 		"Example%20Series%20C%20S01E03.mkv"
 	lanLine := `[Saturday/December 05/12/2026 16:13:15] "S01E03 · Example Series C S01E03.mkv" | ` +
 		peerURL + " | length=1982.616 | time=22.32"
-	_, ok := parseMpvHistoryLine(lanLine)
+	_, ok := history.ParseMpvHistoryLine(lanLine)
 	assert.False(t, ok)
 
 	// The webdav URL older builds played is the same file, browsed instead.
 	webdavLine := "[Saturday/December 05/12/2026 14:52:29] webdav://192.0.2.10:18086/media/" +
 		"tt7000004/ep.mkv | length=1420.927 | time=6.673"
-	_, ok = parseMpvHistoryLine(webdavLine)
+	_, ok = history.ParseMpvHistoryLine(webdavLine)
 	assert.False(t, ok)
 
 	// A TorrServer-style stream still is one, with or without the infohash.
 	streamLine := "[2020-11-20 16:24:56] \"Example Series B\" | http://127.0.0.1:8090/stream/" +
 		"Example Series B%20-%2001v2.mkv | length=1420 | time=374.916"
-	entry, ok := parseMpvHistoryLine(streamLine)
+	entry, ok := history.ParseMpvHistoryLine(streamLine)
 	require.True(t, ok)
-	assert.True(t, entry.stream)
-	assert.Equal(t, "Example Series B - 01v2.mkv", entry.path)
+	assert.True(t, entry.Stream)
+	assert.Equal(t, "Example Series B - 01v2.mkv", entry.Path)
 }
 
 func TestExportIgnoresPeerMediaURLs(t *testing.T) {
 	baseDir := newTestStorage(t)
-	SaveItem(MediaItem{ID: "tt_lan_log", Type: MediaTypeTV, Title: "Example Series C"})
+	storage.SaveItem(core.MediaItem{ID: "tt_lan_log", Type: core.MediaTypeTV, Title: "Example Series C"})
 
 	mpvPath := filepath.Join(baseDir, "mpvHistory.log")
 	t.Setenv("MPV_HISTORY_PATH", mpvPath)
@@ -144,11 +148,11 @@ func TestExportIgnoresPeerMediaURLs(t *testing.T) {
 			" | length=1982.616 | time=22.32\n",
 	), 0o644))
 
-	exported, err := ExportLocalWatchHistory(context.Background(), baseDir, "lan-host", true)
+	exported, err := history.ExportLocalWatchHistory(context.Background(), baseDir, "lan-host", true)
 	require.NoError(t, err)
 	require.True(t, exported)
 
-	item := GetItem("tt_lan_log")
+	item := storage.GetItem("tt_lan_log")
 	require.NotNil(t, item)
 	assert.Nil(t, item.TorrentLastWatchedAt)
 	assert.Nil(t, item.TorrentLastWatchedPath)
@@ -157,7 +161,7 @@ func TestExportIgnoresPeerMediaURLs(t *testing.T) {
 
 func TestTorrentPlaybackDoesNotOverwriteLocalHistory(t *testing.T) {
 	baseDir := newTestStorage(t)
-	SaveItem(MediaItem{ID: "tt_bake", Type: MediaTypeTV, Title: "Example Series B"})
+	storage.SaveItem(core.MediaItem{ID: "tt_bake", Type: core.MediaTypeTV, Title: "Example Series B"})
 
 	mpvPath := filepath.Join(baseDir, "mpvHistory.log")
 	t.Setenv("MPV_HISTORY_PATH", mpvPath)
@@ -168,11 +172,11 @@ func TestTorrentPlaybackDoesNotOverwriteLocalHistory(t *testing.T) {
 			"[2020-11-20 16:24:56] \"Example Series B\" | "+streamURL+" | length=1420 | time=374.916\n",
 	), 0o644))
 
-	exported, err := ExportLocalWatchHistory(context.Background(), baseDir, "stream-host", true)
+	exported, err := history.ExportLocalWatchHistory(context.Background(), baseDir, "stream-host", true)
 	require.NoError(t, err)
 	require.True(t, exported)
 
-	item := GetItem("tt_bake")
+	item := storage.GetItem("tt_bake")
 	require.NotNil(t, item)
 	require.NotNil(t, item.LastWatchedAt)
 	require.NotNil(t, item.LastWatchedPath)
@@ -189,16 +193,16 @@ func TestTorrentPlaybackDoesNotOverwriteLocalHistory(t *testing.T) {
 
 func TestRecordPlaybackReportStoresStreamsUnderTorrentKeys(t *testing.T) {
 	baseDir := newTestStorage(t)
-	SaveItem(MediaItem{ID: "tt_stream", Type: MediaTypeTV, Title: "Example Series B"})
+	storage.SaveItem(core.MediaItem{ID: "tt_stream", Type: core.MediaTypeTV, Title: "Example Series B"})
 
-	ids, err := RecordPlaybackReport(context.Background(), baseDir, PlaybackReport{
+	ids, err := playback.RecordPlaybackReport(context.Background(), baseDir, playback.PlaybackReport{
 		Path:     "http://127.0.0.1:8090/stream/%5BExampleGroup%5D%20Example Series B%20-%2001v2%20%5B346DABB1%5D.mkv",
-		Position: 374.916, Event: playbackEventStop, PlayedAt: mustParseTime(t, "2020-11-20T15:24:56Z"),
+		Position: 374.916, Event: playback.PlaybackEventStop, PlayedAt: mustParseTime(t, "2020-11-20T15:24:56Z"),
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"tt_stream"}, ids)
 
-	item := GetItem("tt_stream")
+	item := storage.GetItem("tt_stream")
 	require.NotNil(t, item)
 	assert.Nil(t, item.LastWatchedAt)
 	assert.Nil(t, item.LastWatchedPath, "stream playback must not create a local path")
@@ -219,10 +223,10 @@ func TestRecordPlaybackReportDoesNotAcknowledgeAStorageReadFailure(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			store := setupEventStoreTest(t)
 			const id = "tt7000091"
-			SaveItem(MediaItem{ID: id, Type: MediaTypeTV, Title: "Read failure show"})
-			SetEventStore(&playbackReadFailureStore{JSONLStore: store, err: errors.New("journal read failed")})
+			storage.SaveItem(core.MediaItem{ID: id, Type: core.MediaTypeTV, Title: "Read failure show"})
+			core.SetEventStore(&playbackReadFailureStore{JSONLStore: store, err: errors.New("journal read failed")})
 
-			_, err := RecordPlaybackReport(context.Background(), getBaseDir(), PlaybackReport{
+			_, err := playback.RecordPlaybackReport(context.Background(), core.GetBaseDir(), playback.PlaybackReport{
 				Path: "/media/Read failure show S01E01.mkv", ItemID: tc.itemID, Position: 30,
 			})
 			require.ErrorContains(t, err, "load watchlist items for playback report")
@@ -232,27 +236,27 @@ func TestRecordPlaybackReportDoesNotAcknowledgeAStorageReadFailure(t *testing.T)
 
 func mustParseLocalLogTime(t *testing.T, value string) time.Time {
 	t.Helper()
-	parsed, err := time.ParseInLocation(mpvLocalTimestampLayout, value, time.Local)
+	parsed, err := time.ParseInLocation(history.MpvLocalTimestampLayout, value, time.Local)
 	require.NoError(t, err)
 	return parsed.UTC()
 }
 
 func TestLegacyPlaybackEventsReplayAsNoOps(t *testing.T) {
-	initial, err := json.Marshal(MediaItem{ID: "tt_legacy", Title: "Legacy Show"})
+	initial, err := json.Marshal(core.MediaItem{ID: "tt_legacy", Title: "Legacy Show"})
 	require.NoError(t, err)
 
-	state, err := ReplayEvents([]Event{
+	state, err := core.ReplayEvents([]core.Event{
 		{
-			ID: "upsert", Lamport: 1, Type: EventItemUpsert, ItemID: "tt_legacy",
-			Payload: eventPayloadData{itemUpsertItemKey: initial, itemUpsertPartialKey: jsontext.Value("false")},
+			ID: "upsert", Lamport: 1, Type: core.EventItemUpsert, ItemID: "tt_legacy",
+			Payload: core.EventPayloadData{core.ItemUpsertItemKey: initial, core.ItemUpsertPartialKey: jsontext.Value("false")},
 		},
 		{
-			ID: "playback", Lamport: 2, Type: EventItemPlaybackSet, ItemID: "tt_legacy",
+			ID: "playback", Lamport: 2, Type: core.EventItemPlaybackSet, ItemID: "tt_legacy",
 			Timestamp: mustParseTime(t, "2020-10-07T21:00:00Z"),
-			Payload: eventPayloadData{
-				eventPlaybackWatchedAtKey: jsontext.Value(`"2020-10-07T21:00:00Z"`),
-				eventPlaybackPathKey:      jsontext.Value(`"/media/Legacy/Legacy Show S01E01.mkv"`),
-				eventPlaybackPositionKey:  jsontext.Value("600"),
+			Payload: core.EventPayloadData{
+				core.EventPlaybackWatchedAtKey: jsontext.Value(`"2020-10-07T21:00:00Z"`),
+				core.EventPlaybackPathKey:      jsontext.Value(`"/media/Legacy/Legacy Show S01E01.mkv"`),
+				core.EventPlaybackPositionKey:  jsontext.Value("600"),
 			},
 		},
 	})
@@ -288,7 +292,7 @@ func TestParseMpvHistoryPosition(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		position, found := parseMpvHistoryPosition(tc.line)
+		position, found := history.ParseMpvHistoryPosition(tc.line)
 		assert.Equal(t, tc.found, found, tc.line)
 		if found {
 			assert.Equal(t, tc.expected, position, tc.line)
@@ -301,7 +305,7 @@ func TestParseMpvHistoryPosition(t *testing.T) {
 func TestCollectLocalWatchHistoryIgnoresResumePlaceholder(t *testing.T) {
 	baseDir := newTestStorage(t)
 
-	SaveItem(MediaItem{ID: "tt_resume", Type: MediaTypeTV, Title: "Resume Show"})
+	storage.SaveItem(core.MediaItem{ID: "tt_resume", Type: core.MediaTypeTV, Title: "Resume Show"})
 	episode := "/media/Resume Show/Resume Show S01E04.mkv"
 	mpvPath := filepath.Join(baseDir, "mpvHistory.log")
 	require.NoError(t, os.WriteFile(mpvPath, []byte(
@@ -309,13 +313,13 @@ func TestCollectLocalWatchHistoryIgnoresResumePlaceholder(t *testing.T) {
 			"[2020-10-02 21:00:00] "+episode+" | length=1400 | time=0\n",
 	), 0o644))
 
-	shows, err := collectLocalWatchHistory(context.Background(), mpvPath)
+	shows, err := history.CollectLocalWatchHistory(context.Background(), mpvPath)
 	require.NoError(t, err)
 	require.Len(t, shows, 1)
 	require.NotNil(t, shows[0].LastWatchedPosition,
 		"opening a file must not report the position it was resumed from as 0")
 	assert.Equal(t, 880.0, *shows[0].LastWatchedPosition)
-	loggedAt, err := time.ParseInLocation(mpvLocalTimestampLayout, "2020-10-02 21:00:00", time.Local)
+	loggedAt, err := time.ParseInLocation(history.MpvLocalTimestampLayout, "2020-10-02 21:00:00", time.Local)
 	require.NoError(t, err)
 	assert.Equal(t, loggedAt.UTC(), shows[0].LastWatchedAt,
 		"the newer line still marks when the file was last played")

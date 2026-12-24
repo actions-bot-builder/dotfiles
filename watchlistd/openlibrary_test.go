@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,12 +25,12 @@ const openLibraryPayload = `{
   ]
 }`
 
-func stubOpenLibrary(t *testing.T, handler func(*http.Request) *http.Response) *openLibraryClient {
+func stubOpenLibrary(t *testing.T, handler func(*http.Request) *http.Response) *catalogue.OpenLibraryClient {
 	t.Helper()
-	client := newOpenLibraryClient()
+	client := catalogue.NewOpenLibraryClient()
 	// Tests must not wait out the production retry pacing.
-	client.baseDelay = 0
-	client.http = &http.Client{Transport: roundTripFunc(handler)}
+	client.BaseDelay = 0
+	client.Http = &http.Client{Transport: roundTripFunc(handler)}
 	return client
 }
 
@@ -102,7 +103,7 @@ func TestOpenLibrarySearchStopsOnRejectedQuery(t *testing.T) {
 	require.Error(t, err)
 	// A 4xx the catalogue meant is not worth three attempts.
 	require.Equal(t, 1, calls)
-	require.False(t, isTransientOpenLibraryError(err))
+	require.False(t, catalogue.IsTransientOpenLibraryError(err))
 }
 
 func TestOpenLibrarySearchGivesUpAfterItsAttempts(t *testing.T) {
@@ -114,8 +115,8 @@ func TestOpenLibrarySearchGivesUpAfterItsAttempts(t *testing.T) {
 
 	_, err := client.SearchBooks(context.Background(), "sample", 10)
 	require.Error(t, err)
-	require.Equal(t, client.attempts, calls)
-	require.True(t, isTransientOpenLibraryError(err))
+	require.Equal(t, client.Attempts, calls)
+	require.True(t, catalogue.IsTransientOpenLibraryError(err))
 }
 
 func TestOpenLibrarySearchReportsMalformedReplies(t *testing.T) {
@@ -129,5 +130,5 @@ func TestOpenLibrarySearchReportsMalformedReplies(t *testing.T) {
 	require.ErrorContains(t, err, "decode openlibrary search")
 	// A truncated body is as transient as a 5xx, so the query is retried before
 	// the reason reaches the user.
-	require.Equal(t, client.attempts, calls)
+	require.Equal(t, client.Attempts, calls)
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	lan "github.com/actions-bot-builder/dotfiles/watchlistd/media/lan"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/require"
 )
@@ -27,12 +28,12 @@ func TestMarkedFoldersFixtureSatisfiesTheContract(t *testing.T) {
 	require.NoError(t, compiler.AddResource("marked_folders.schema.json", schemaDoc))
 	schema, err := compiler.Compile("marked_folders.schema.json")
 	require.NoError(t, err)
-	fixture, err := jsonschema.UnmarshalJSON(bytes.NewReader(read(markedFoldersFilename)))
+	fixture, err := jsonschema.UnmarshalJSON(bytes.NewReader(read(lan.MarkedFoldersFilename)))
 	require.NoError(t, err)
 	require.NoError(t, schema.Validate(fixture))
 
 	var folders []string
-	require.NoError(t, json.Unmarshal(read(markedFoldersFilename), &folders))
+	require.NoError(t, json.Unmarshal(read(lan.MarkedFoldersFilename), &folders))
 	require.NotEmpty(t, folders)
 	for _, folder := range folders {
 		require.True(t, filepath.IsAbs(folder), "%s must be absolute", folder)

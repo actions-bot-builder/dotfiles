@@ -5,6 +5,7 @@ import (
 	"context"
 	"testing"
 
+	streaming "github.com/actions-bot-builder/dotfiles/watchlistd/streaming"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 	"github.com/stretchr/testify/assert"
@@ -22,7 +23,7 @@ func testTorrentInfo(pieceCount int) *metainfo.Info {
 	}
 }
 
-func openTestTorrent(t *testing.T, memory *memoryPieceStorage, info *metainfo.Info) *storage.Torrent {
+func openTestTorrent(t *testing.T, memory *streaming.MemoryPieceStorage, info *metainfo.Info) *storage.Torrent {
 	t.Helper()
 	client := storage.NewClient(memory)
 	torrent, err := client.OpenTorrent(context.Background(), info, metainfo.Hash{})
@@ -47,7 +48,7 @@ func readPiece(t *testing.T, piece storage.Piece, length int) ([]byte, error) {
 }
 
 func TestMemoryPieceStorageRoundTrip(t *testing.T) {
-	memory := newMemoryPieceStorage(testPieceLength)
+	memory := streaming.NewMemoryPieceStorage(testPieceLength)
 	info := testTorrentInfo(2)
 	torrent := openTestTorrent(t, memory, info)
 
@@ -62,11 +63,11 @@ func TestMemoryPieceStorageRoundTrip(t *testing.T) {
 	got, err := readPiece(t, torrent.Piece(info.Piece(0)), testPieceLength)
 	require.NoError(t, err)
 	assert.Equal(t, data, got)
-	assert.Equal(t, int64(testPieceLength), memory.usedBytes())
+	assert.Equal(t, int64(testPieceLength), memory.UsedBytes())
 }
 
 func TestMemoryPieceStoragePartialWriteIsZeroFilled(t *testing.T) {
-	memory := newMemoryPieceStorage(testPieceLength)
+	memory := streaming.NewMemoryPieceStorage(testPieceLength)
 	info := testTorrentInfo(1)
 	torrent := openTestTorrent(t, memory, info)
 	piece := torrent.Piece(info.Piece(0))
@@ -79,7 +80,7 @@ func TestMemoryPieceStoragePartialWriteIsZeroFilled(t *testing.T) {
 }
 
 func TestMemoryPieceStorageReadsMissingDataAsIncomplete(t *testing.T) {
-	memory := newMemoryPieceStorage(testPieceLength)
+	memory := streaming.NewMemoryPieceStorage(testPieceLength)
 	info := testTorrentInfo(1)
 	torrent := openTestTorrent(t, memory, info)
 
@@ -88,9 +89,9 @@ func TestMemoryPieceStorageReadsMissingDataAsIncomplete(t *testing.T) {
 }
 
 func TestMemoryPieceStorageEvictsLeastRecentlyUsedPieces(t *testing.T) {
-	memory := newMemoryPieceStorage(2 * testPieceLength)
-	memory.protectWindow = 0
-	memory.sweepInterval = 0
+	memory := streaming.NewMemoryPieceStorage(2 * testPieceLength)
+	memory.ProtectWindow = 0
+	memory.SweepInterval = 0
 	info := testTorrentInfo(4)
 	torrent := openTestTorrent(t, memory, info)
 
@@ -99,7 +100,7 @@ func TestMemoryPieceStorageEvictsLeastRecentlyUsedPieces(t *testing.T) {
 			bytes.Repeat([]byte{byte('a' + index)}, testPieceLength))
 	}
 
-	assert.LessOrEqual(t, memory.usedBytes(), int64(2*testPieceLength))
+	assert.LessOrEqual(t, memory.UsedBytes(), int64(2*testPieceLength))
 	assert.Equal(t, storage.Completion{Ok: true, Complete: false},
 		torrent.Piece(info.Piece(0)).Completion(), "the oldest piece is evicted first")
 	assert.Equal(t, storage.Completion{Ok: true, Complete: true},
@@ -110,47 +111,47 @@ func TestMemoryPieceStorageEvictsLeastRecentlyUsedPieces(t *testing.T) {
 		bytes.Repeat([]byte{'z'}, testPieceLength))
 	assert.Equal(t, storage.Completion{Ok: true, Complete: true},
 		torrent.Piece(info.Piece(0)).Completion())
-	assert.LessOrEqual(t, memory.usedBytes(), int64(2*testPieceLength))
+	assert.LessOrEqual(t, memory.UsedBytes(), int64(2*testPieceLength))
 }
 
 func TestMemoryPieceStorageMarkNotCompleteFreesData(t *testing.T) {
-	memory := newMemoryPieceStorage(testPieceLength)
+	memory := streaming.NewMemoryPieceStorage(testPieceLength)
 	info := testTorrentInfo(1)
 	torrent := openTestTorrent(t, memory, info)
 	piece := torrent.Piece(info.Piece(0))
 
 	writePiece(t, piece, bytes.Repeat([]byte("a"), testPieceLength))
-	require.Equal(t, int64(testPieceLength), memory.usedBytes())
+	require.Equal(t, int64(testPieceLength), memory.UsedBytes())
 
 	require.NoError(t, piece.MarkNotComplete())
-	assert.Zero(t, memory.usedBytes())
+	assert.Zero(t, memory.UsedBytes())
 	assert.Equal(t, storage.Completion{Ok: true, Complete: false}, piece.Completion())
 }
 
 func TestMemoryPieceStoragePurgeReleasesPieces(t *testing.T) {
-	memory := newMemoryPieceStorage(2 * testPieceLength)
+	memory := streaming.NewMemoryPieceStorage(2 * testPieceLength)
 	info := testTorrentInfo(2)
 	torrent := openTestTorrent(t, memory, info)
 
 	writePiece(t, torrent.Piece(info.Piece(0)), bytes.Repeat([]byte("a"), testPieceLength))
 	writePiece(t, torrent.Piece(info.Piece(1)), bytes.Repeat([]byte("b"), testPieceLength))
-	require.Equal(t, int64(2*testPieceLength), memory.usedBytes())
+	require.Equal(t, int64(2*testPieceLength), memory.UsedBytes())
 
-	assert.Equal(t, int64(2*testPieceLength), memory.purge(metainfo.Hash{}))
-	assert.Zero(t, memory.usedBytes())
+	assert.Equal(t, int64(2*testPieceLength), memory.Purge(metainfo.Hash{}))
+	assert.Zero(t, memory.UsedBytes())
 	assert.Equal(t, storage.Completion{Ok: true, Complete: false},
 		torrent.Piece(info.Piece(0)).Completion(), "a purged piece has to be fetched again")
 }
 
 func TestMemoryPieceStorageCloseReleasesEverything(t *testing.T) {
-	memory := newMemoryPieceStorage(2 * testPieceLength)
+	memory := streaming.NewMemoryPieceStorage(2 * testPieceLength)
 	info := testTorrentInfo(2)
 	torrent := openTestTorrent(t, memory, info)
 
 	writePiece(t, torrent.Piece(info.Piece(0)), bytes.Repeat([]byte("a"), testPieceLength))
 	writePiece(t, torrent.Piece(info.Piece(1)), bytes.Repeat([]byte("b"), testPieceLength))
-	require.Equal(t, int64(2*testPieceLength), memory.usedBytes())
+	require.Equal(t, int64(2*testPieceLength), memory.UsedBytes())
 
 	require.NoError(t, torrent.Close())
-	assert.Zero(t, memory.usedBytes())
+	assert.Zero(t, memory.UsedBytes())
 }

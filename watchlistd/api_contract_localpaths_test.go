@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	lan "github.com/actions-bot-builder/dotfiles/watchlistd/media/lan"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +27,7 @@ func seedMarkedMedia(t *testing.T, baseDir, folder, file string) string {
 	require.NoError(t, os.MkdirAll(showDir, 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(showDir, file), []byte("dummy"), 0644))
 	require.NoError(t, os.WriteFile(
-		filepath.Join(baseDir, markedFoldersFilename),
+		filepath.Join(baseDir, lan.MarkedFoldersFilename),
 		[]byte(`["`+mediaRoot+`"]`),
 		0644,
 	))
@@ -34,9 +38,9 @@ func TestGeneratedClientListItemsIncludesLocalPath(t *testing.T) {
 	handler, baseDir, _ := setupTestApp(t)
 	showDir := seedMarkedMedia(t, baseDir, "Example Series A", "ep1.mkv")
 
-	addItem(t, handler, CreateItemPayload{ID: "tt7100001", Title: "Example Series A", Type: MediaTypeTV})
-	addItem(t, handler, CreateItemPayload{ID: "tt7100002", Title: "Not On Disk", Type: MediaTypeTV})
-	invalidateLocalPathCache()
+	addItem(t, handler, core.CreateItemPayload{ID: "tt7100001", Title: "Example Series A", Type: core.MediaTypeTV})
+	addItem(t, handler, core.CreateItemPayload{ID: "tt7100002", Title: "Not On Disk", Type: core.MediaTypeTV})
+	lan.InvalidateLocalPathCache()
 
 	recorder := do(t, handler, http.MethodGet, "/api/items", nil)
 	requireStatus(t, recorder, http.StatusOK)
@@ -77,9 +81,9 @@ func TestGeneratedClientSingleItemEndpointsPreserveLocalPath(t *testing.T) {
 	t.Setenv("OMDB_API_KEY", testOMDbAPIKey)
 	t.Setenv("OMDB_API_URL", omdb.URL+"/")
 
-	addItem(t, handler, CreateItemPayload{ID: "tt8100001", Title: "Example Novel C", Type: MediaTypeMovie})
-	addItem(t, handler, CreateItemPayload{ID: "tt8100002", Title: "Not On Disk", Type: MediaTypeMovie})
-	invalidateLocalPathCache()
+	addItem(t, handler, core.CreateItemPayload{ID: "tt8100001", Title: "Example Novel C", Type: core.MediaTypeMovie})
+	addItem(t, handler, core.CreateItemPayload{ID: "tt8100002", Title: "Not On Disk", Type: core.MediaTypeMovie})
+	lan.InvalidateLocalPathCache()
 
 	ctx := context.Background()
 	notes := "Rewatch before part two"
@@ -105,9 +109,9 @@ func TestGeneratedClientSingleItemEndpointsPreserveLocalPath(t *testing.T) {
 // The generated batch-update endpoint replaces mymedia's per-show refresh loop:
 // one call must scan the selected shows and report how many changed.
 func TestGeneratedClientBatchUpdateShowsRunsOneProviderScan(t *testing.T) {
-	previousDelay := candidateDelay
-	candidateDelay = 0
-	t.Cleanup(func() { candidateDelay = previousDelay })
+	previousDelay := catalogue.CandidateDelay
+	catalogue.CandidateDelay = 0
+	t.Cleanup(func() { catalogue.CandidateDelay = previousDelay })
 
 	client := newContractClient(t)
 	ctx := context.Background()
@@ -119,7 +123,7 @@ func TestGeneratedClientBatchUpdateShowsRunsOneProviderScan(t *testing.T) {
 	require.NoError(t, err)
 	// Item creation refreshes TV metadata in the background; let it settle so the
 	// batch scan sees the same starting state a real user would.
-	waitForWatchlistBackgroundJobs()
+	core.WaitForWatchlistBackgroundJobs()
 	stubTVMaze(t, 777, `{"id":777,"status":"Running","summary":"<p>Freshly scanned.</p>"}`)
 
 	force := true
@@ -129,18 +133,18 @@ func TestGeneratedClientBatchUpdateShowsRunsOneProviderScan(t *testing.T) {
 	require.NotNil(t, updated.JSON200)
 	require.Equal(t, int64(1), updated.JSON200.UpdatedCount)
 
-	stored := GetItem("tt7200001")
+	stored := storage.GetItem("tt7200001")
 	require.NotNil(t, stored)
-	require.Equal(t, string(mediaStatusRunning), *stored.Status)
+	require.Equal(t, string(core.MediaStatusRunning), *stored.Status)
 	require.Equal(t, "Freshly scanned.", *stored.Synopsis)
 }
 
 // The preview endpoint is how the desktop dialog asks the daemon which series a
 // scan would touch; it must use the scan's own selection and never scan itself.
 func TestGeneratedClientBatchUpdatePreviewMatchesTheScanSelection(t *testing.T) {
-	previousDelay := candidateDelay
-	candidateDelay = 0
-	t.Cleanup(func() { candidateDelay = previousDelay })
+	previousDelay := catalogue.CandidateDelay
+	catalogue.CandidateDelay = 0
+	t.Cleanup(func() { catalogue.CandidateDelay = previousDelay })
 
 	client := newContractClient(t)
 	ctx := context.Background()
@@ -158,7 +162,7 @@ func TestGeneratedClientBatchUpdatePreviewMatchesTheScanSelection(t *testing.T) 
 		Id: "tt7300003", Type: watchlistapi.CreateItemInputTypeMovie, Title: &movieTitle,
 	})
 	require.NoError(t, err)
-	waitForWatchlistBackgroundJobs()
+	core.WaitForWatchlistBackgroundJobs()
 
 	force := true
 	forced, err := client.PreviewBatchUpdateShowsWithResponse(ctx,
@@ -218,7 +222,7 @@ func TestGeneratedClientMetadataPreview(t *testing.T) {
 			wantSynopsis: "Space opera.",
 			wantGenres:   []string{"Drama", "Sci-Fi"},
 			wantPoster:   "https://img.test/show.jpg",
-			wantStatus:   string(mediaStatusRunning),
+			wantStatus:   string(core.MediaStatusRunning),
 			wantTotal:    2,
 		},
 	} {

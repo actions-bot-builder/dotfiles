@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"testing"
 
-	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 
+	watchlistapi "github.com/actions-bot-builder/dotfiles/watchlistd/api"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,11 +20,11 @@ const imdbSuggestionFixture = `{"d":[
   {"id":"tt9999999","l":"The Office Special","q":"TV movie","qid":"tvmovie","y":2020,"i":{"imageUrl":"https://m.media-amazon.com/special.jpg"}}
 ]}`
 
-func stubImdb(t *testing.T, handler func(*http.Request) *http.Response) *imdbClient {
+func stubImdb(t *testing.T, handler func(*http.Request) *http.Response) *catalogue.ImdbClient {
 	t.Helper()
-	client := newImdbClient()
-	client.baseURL = "https://imdb.test/suggestion"
-	client.baseDelay = 0
+	client := catalogue.NewImdbClient()
+	client.BaseURL = "https://imdb.test/suggestion"
+	client.BaseDelay = 0
 	stubHTTPClient(t, handler)
 	return client
 }
@@ -93,22 +95,22 @@ func TestImdbMediaTypeClassifiesCatalogKinds(t *testing.T) {
 		name      string
 		qid       string
 		mediaType string
-		want      imdbResultKind
+		want      catalogue.ImdbResultKind
 	}{
-		{"movie qid", "movie", "Movie", imdbResultKindMovie},
-		{"tv movie qid", "tvmovie", "TV movie", imdbResultKindMovie},
-		{"tv series qid", "tvseries", "TV series", imdbResultKindTV},
-		{"video game qid", "videogame", "Video game", imdbResultKindGame},
-		{"game display value", "", "Game", imdbResultKindGame},
-		{"video qid", "video", "Video", imdbResultKindVideo},
-		{"video display value", "", "Video", imdbResultKindVideo},
-		{"short qid", "short", "Short", imdbResultKindShort},
-		{"display fallback", "", "Feature film", imdbResultKindMovie},
-		{"tv display fallback", "", "TV mini series", imdbResultKindTV},
+		{"movie qid", "movie", "Movie", catalogue.ImdbResultKindMovie},
+		{"tv movie qid", "tvmovie", "TV movie", catalogue.ImdbResultKindMovie},
+		{"tv series qid", "tvseries", "TV series", catalogue.ImdbResultKindTV},
+		{"video game qid", "videogame", "Video game", catalogue.ImdbResultKindGame},
+		{"game display value", "", "Game", catalogue.ImdbResultKindGame},
+		{"video qid", "video", "Video", catalogue.ImdbResultKindVideo},
+		{"video display value", "", "Video", catalogue.ImdbResultKindVideo},
+		{"short qid", "short", "Short", catalogue.ImdbResultKindShort},
+		{"display fallback", "", "Feature film", catalogue.ImdbResultKindMovie},
+		{"tv display fallback", "", "TV mini series", catalogue.ImdbResultKindTV},
 		{"not a title kind", "name", "Actor", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, imdbMediaType(tc.qid, tc.mediaType))
+			require.Equal(t, tc.want, catalogue.ImdbMediaType(tc.qid, tc.mediaType))
 		})
 	}
 }
@@ -128,30 +130,30 @@ func TestImdbArtworkCarriesPosterAndKind(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://m.media-amazon.com/movie.jpg", movie.PosterURL)
 	require.Equal(t, "A Movie", movie.Title)
-	require.Equal(t, imdbResultKindMovie, movie.Type)
+	require.Equal(t, catalogue.ImdbResultKindMovie, movie.Type)
 	require.Equal(t, 1982, movie.Year)
 
 	tv, err := client.Artwork(context.Background(), "tt7000003", "")
 	require.NoError(t, err)
 	require.Equal(t, "https://m.media-amazon.com/tv.jpg", tv.PosterURL)
-	require.Equal(t, imdbResultKindTV, tv.Type)
+	require.Equal(t, catalogue.ImdbResultKindTV, tv.Type)
 	require.Equal(t, 2024, tv.Year)
 
 	game, err := client.Artwork(context.Background(), "tt7000001", "")
 	require.NoError(t, err)
 	require.Equal(t, "https://m.media-amazon.com/game.jpg", game.PosterURL)
-	require.Equal(t, imdbResultKindGame, game.Type)
+	require.Equal(t, catalogue.ImdbResultKindGame, game.Type)
 
 	short, err := client.Artwork(context.Background(), "tt7000002", "")
 	require.NoError(t, err)
 	require.Equal(t, "https://m.media-amazon.com/short.jpg", short.PosterURL)
-	require.Equal(t, imdbResultKindShort, short.Type)
+	require.Equal(t, catalogue.ImdbResultKindShort, short.Type)
 	require.Equal(t, 2017, short.Year)
 
 	video, err := client.Artwork(context.Background(), "tt7000004", "")
 	require.NoError(t, err)
 	require.Equal(t, "https://m.media-amazon.com/video.jpg", video.PosterURL)
-	require.Equal(t, imdbResultKindVideo, video.Type)
+	require.Equal(t, catalogue.ImdbResultKindVideo, video.Type)
 	require.Equal(t, 2001, video.Year)
 }
 
@@ -250,7 +252,7 @@ func TestSearchImdbHandlerRejectsABlankQuery(t *testing.T) {
 	recorder := do(t, handler, http.MethodGet, "/api/imdb/search?q=%20", nil)
 	requireStatus(t, recorder, http.StatusBadGateway)
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorInvalidQuery), body.Code)
+	require.Equal(t, string(core.ApiErrorInvalidQuery), body.Code)
 }
 
 // An IMDb failure is reported as an IMDb failure, and a definitive status is not
@@ -267,7 +269,7 @@ func TestSearchImdbHandlerReportsProviderFailure(t *testing.T) {
 	requireStatus(t, recorder, http.StatusBadGateway)
 	require.Equal(t, 1, calls, "a 404 is final; only a transient status is retried")
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorImdbError), body.Code)
+	require.Equal(t, string(core.ApiErrorImdbError), body.Code)
 	require.Contains(t, body.Message, "HTTP 404")
 }
 
@@ -297,7 +299,7 @@ func TestGetImdbPosterHandlerRejectsAnEmptyLookup(t *testing.T) {
 	recorder := do(t, handler, http.MethodGet, "/api/imdb/poster", nil)
 	requireStatus(t, recorder, http.StatusBadGateway)
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorInvalidQuery), body.Code)
+	require.Equal(t, string(core.ApiErrorInvalidQuery), body.Code)
 }
 
 // A poster lookup that IMDb cannot answer is reported with the IMDb code, so the
@@ -311,6 +313,6 @@ func TestGetImdbPosterHandlerReportsProviderFailure(t *testing.T) {
 	recorder := do(t, handler, http.MethodGet, "/api/imdb/poster?imdb_id=tt0386676", nil)
 	requireStatus(t, recorder, http.StatusBadGateway)
 	body := decodeJSON[watchlistapi.BadGatewayJSONResponse](t, recorder)
-	require.Equal(t, string(apiErrorImdbError), body.Code)
+	require.Equal(t, string(core.ApiErrorImdbError), body.Code)
 	require.Contains(t, body.Message, "HTTP 404")
 }

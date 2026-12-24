@@ -4,12 +4,13 @@ import (
 	"testing"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 )
 
-func missingEarlierByID(t *testing.T, record WatchOrderRecord) map[int64][]string {
+func missingEarlierByID(t *testing.T, record watchorder.WatchOrderRecord) map[int64][]string {
 	t.Helper()
-	view := apiWatchOrderView(record)
+	view := watchorder.ApiWatchOrderView(record)
 	missing := make(map[int64][]string, len(*view.Items))
 	for _, entry := range *view.Items {
 		values := []string{}
@@ -22,17 +23,17 @@ func missingEarlierByID(t *testing.T, record WatchOrderRecord) map[int64][]strin
 }
 
 func TestReadingSourcesAreNotPredecessorsOfTheAnime(t *testing.T) {
-	record := WatchOrderRecord{
+	record := watchorder.WatchOrderRecord{
 		AniListID: 142074, WatchlistID: "tt16255458", Title: "Example Series H",
-		Items: []WatchOrderStoredEntry{
+		Items: []watchorder.WatchOrderStoredEntry{
 			{ID: 104504, TitleEnglish: "Example Series H",
-				Format: anilist.MediaFormatNovel, Section: WatchOrderSectionReading, StartDate: "2018-05-30"},
+				Format: anilist.MediaFormatNovel, Section: watchorder.WatchOrderSectionReading, StartDate: "2018-05-30"},
 			{ID: 104503, TitleEnglish: "Example Series H: The World of Otome Games is Tough for Mobs",
-				Format: anilist.MediaFormatManga, Section: WatchOrderSectionAlternative, StartDate: "2018-10-09"},
+				Format: anilist.MediaFormatManga, Section: watchorder.WatchOrderSectionAlternative, StartDate: "2018-10-09"},
 			{ID: 142074, TitleEnglish: "Example Series H",
-				Format: anilist.MediaFormatTv, Section: WatchOrderSectionMain, StartDate: "2022-04-03"},
+				Format: anilist.MediaFormatTv, Section: watchorder.WatchOrderSectionMain, StartDate: "2022-04-03"},
 			{ID: 159309, TitleEnglish: "Example Series H Season 2",
-				Format: anilist.MediaFormatTv, Section: WatchOrderSectionMain, StartDate: "2026-07-08"},
+				Format: anilist.MediaFormatTv, Section: watchorder.WatchOrderSectionMain, StartDate: "2026-07-08"},
 		},
 	}
 	missing := missingEarlierByID(t, record)
@@ -45,13 +46,13 @@ func TestReadingSourcesAreNotPredecessorsOfTheAnime(t *testing.T) {
 }
 
 func TestMainSectionReadingSourceIsNotAPredecessor(t *testing.T) {
-	record := WatchOrderRecord{
+	record := watchorder.WatchOrderRecord{
 		AniListID: 30, WatchlistID: "tt993401", Title: "Reading Side",
-		Items: []WatchOrderStoredEntry{
-			{ID: 30, TitleEnglish: "Reading Side", Format: anilist.MediaFormatTv, Section: WatchOrderSectionMain,
+		Items: []watchorder.WatchOrderStoredEntry{
+			{ID: 30, TitleEnglish: "Reading Side", Format: anilist.MediaFormatTv, Section: watchorder.WatchOrderSectionMain,
 				StartDate: "2020-01-01"},
 			{ID: 31, TitleEnglish: "Reading Side: The Manga", Format: anilist.MediaFormatManga,
-				Section: WatchOrderSectionMain, StartDate: "2021-06-01"},
+				Section: watchorder.WatchOrderSectionMain, StartDate: "2021-06-01"},
 		},
 	}
 	missing := missingEarlierByID(t, record)
@@ -60,15 +61,15 @@ func TestMainSectionReadingSourceIsNotAPredecessor(t *testing.T) {
 }
 
 func TestVideoSideStoryIsAnExtraNotAPredecessor(t *testing.T) {
-	record := WatchOrderRecord{
+	record := watchorder.WatchOrderRecord{
 		AniListID: 40, WatchlistID: "tt993402", Title: "Side Story Show",
-		Items: []WatchOrderStoredEntry{
-			{ID: 40, TitleEnglish: "Side Story Show", Format: anilist.MediaFormatTv, Section: WatchOrderSectionMain,
+		Items: []watchorder.WatchOrderStoredEntry{
+			{ID: 40, TitleEnglish: "Side Story Show", Format: anilist.MediaFormatTv, Section: watchorder.WatchOrderSectionMain,
 				StartDate: "2020-01-01"},
 			{ID: 41, TitleEnglish: "Side Story Show OVA", Format: anilist.MediaFormatOva,
-				Section: WatchOrderSectionSideStory, StartDate: "2021-01-01"},
+				Section: watchorder.WatchOrderSectionSideStory, StartDate: "2021-01-01"},
 			{ID: 42, TitleEnglish: "Side Story Show Season 2", Format: anilist.MediaFormatTv,
-				Section: WatchOrderSectionMain, StartDate: "2022-01-01"},
+				Section: watchorder.WatchOrderSectionMain, StartDate: "2022-01-01"},
 		},
 	}
 	missing := missingEarlierByID(t, record)
@@ -77,15 +78,15 @@ func TestVideoSideStoryIsAnExtraNotAPredecessor(t *testing.T) {
 }
 
 func TestMissingEarlierSkipsRowsAnchoredToTheTarget(t *testing.T) {
-	record := WatchOrderRecord{
+	record := watchorder.WatchOrderRecord{
 		AniListID: 50, WatchlistID: "tt993403", Title: "Anchor Show",
-		Items: []WatchOrderStoredEntry{
-			{ID: 50, TitleEnglish: "Anchor Show", Format: anilist.MediaFormatTv, Section: WatchOrderSectionMain,
+		Items: []watchorder.WatchOrderStoredEntry{
+			{ID: 50, TitleEnglish: "Anchor Show", Format: anilist.MediaFormatTv, Section: watchorder.WatchOrderSectionMain,
 				StartDate: "2020-01-01"},
 			{ID: 51, TitleEnglish: "Anchor Show Special", Format: anilist.MediaFormatSpecial,
-				Section: WatchOrderSectionSideStory, AnchorID: 52, StartDate: "2019-01-01"},
+				Section: watchorder.WatchOrderSectionSideStory, AnchorID: 52, StartDate: "2019-01-01"},
 			{ID: 52, TitleEnglish: "Anchor Show Season 2", Format: anilist.MediaFormatTv,
-				Section: WatchOrderSectionMain, StartDate: "2022-01-01"},
+				Section: watchorder.WatchOrderSectionMain, StartDate: "2022-01-01"},
 		},
 	}
 	missing := missingEarlierByID(t, record)

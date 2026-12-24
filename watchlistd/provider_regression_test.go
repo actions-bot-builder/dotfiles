@@ -12,6 +12,11 @@ import (
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/watchlistd/anilist"
+	app "github.com/actions-bot-builder/dotfiles/watchlistd/app"
+	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
+	watchorder "github.com/actions-bot-builder/dotfiles/watchlistd/watchorder"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,47 +61,47 @@ func realAniListServer(t *testing.T, byID map[int]string) *httptest.Server {
 	}))
 }
 
-func syntheticTVItem(id, title string, progress, totalUnits uint32) MediaItem {
-	return MediaItem{
-		ID: id, Type: MediaTypeTV, Title: title,
+func syntheticTVItem(id, title string, progress, totalUnits uint32) core.MediaItem {
+	return core.MediaItem{
+		ID: id, Type: core.MediaTypeTV, Title: title,
 		Progress: new(progress), TotalUnits: new(totalUnits),
 		UnitName: new("Season"),
 	}
 }
 
-func syntheticProviderSeasonEntry(id uint64, title, startDate string) WatchOrderStoredEntry {
-	return WatchOrderStoredEntry{
-		ID: FlexUint64(id), TitleEnglish: title, TitleRomaji: title,
+func syntheticProviderSeasonEntry(id uint64, title, startDate string) watchorder.WatchOrderStoredEntry {
+	return watchorder.WatchOrderStoredEntry{
+		ID: watchorder.FlexUint64(id), TitleEnglish: title, TitleRomaji: title,
 		Format: anilist.MediaFormatTv, Status: anilist.MediaStatusFinished,
-		StartDate: startDate, Section: WatchOrderSectionMain,
+		StartDate: startDate, Section: watchorder.WatchOrderSectionMain,
 	}
 }
 
-func syntheticReleaseRecord(watchlistID, title string, aniListID FlexUint64,
-	upcoming WatchOrderStoredEntry) WatchOrderRecord {
-	upcoming.Section = WatchOrderSectionMain
-	items := []WatchOrderStoredEntry{
+func syntheticReleaseRecord(watchlistID, title string, aniListID watchorder.FlexUint64,
+	upcoming watchorder.WatchOrderStoredEntry) watchorder.WatchOrderRecord {
+	upcoming.Section = watchorder.WatchOrderSectionMain
+	items := []watchorder.WatchOrderStoredEntry{
 		syntheticProviderSeasonEntry(uint64(aniListID)+1, title+" Season 1", "2020-01-01"),
 		syntheticProviderSeasonEntry(uint64(aniListID)+2, title+" Season 2", "2021-01-01"),
 		syntheticProviderSeasonEntry(uint64(aniListID)+3, title+" Season 3", "2022-01-01"),
 		upcoming,
 	}
-	return WatchOrderRecord{
+	return watchorder.WatchOrderRecord{
 		AniListID: aniListID, WatchlistID: watchlistID, Title: title, Items: items,
 	}
 }
 
-func syntheticAiredSequelRecord(watchlistID, title string, includeSequel bool) WatchOrderRecord {
-	items := []WatchOrderStoredEntry{syntheticProviderSeasonEntry(126192, title, "2021-07-03")}
+func syntheticAiredSequelRecord(watchlistID, title string, includeSequel bool) watchorder.WatchOrderRecord {
+	items := []watchorder.WatchOrderStoredEntry{syntheticProviderSeasonEntry(126192, title, "2021-07-03")}
 	if includeSequel {
 		items = append(items, syntheticProviderSeasonEntry(154692, title+" Season 2", "2023-10-07"))
 	}
-	items = append(items, WatchOrderStoredEntry{
+	items = append(items, watchorder.WatchOrderStoredEntry{
 		ID: 116266, TitleEnglish: "Example Source", TitleRomaji: "Example Source",
 		Format: anilist.MediaFormatManga, Status: anilist.MediaStatusFinished,
-		StartDate: "2020-03-04", Section: WatchOrderSectionReading,
+		StartDate: "2020-03-04", Section: watchorder.WatchOrderSectionReading,
 	})
-	return WatchOrderRecord{
+	return watchorder.WatchOrderRecord{
 		AniListID: 126192, WatchlistID: watchlistID, Title: title, Items: items,
 	}
 }
@@ -104,19 +109,19 @@ func syntheticAiredSequelRecord(watchlistID, title string, includeSequel bool) W
 // An announced entry is numbered for alerts but excluded from the aired total.
 func TestProviderAnnouncedSeasonIsUpcomingNotCounted(t *testing.T) {
 	record := syntheticReleaseRecord("test:series-e", "Example Caught Up", 21202,
-		WatchOrderStoredEntry{ID: 187924, Format: anilist.MediaFormatTv,
+		watchorder.WatchOrderStoredEntry{ID: 187924, Format: anilist.MediaFormatTv,
 			StartDate: "2027-01-01", Status: anilist.MediaStatusNotYetReleased})
-	seasons := BuildWatchOrderSeasons(record)
+	seasons := watchorder.BuildWatchOrderSeasons(record)
 	require.Equal(t, 3, seasons.Count,
 		"only the three aired seasons are available")
 	require.Equal(t, 4, seasons.NumberByEntry[187924],
 		"the announced season keeps its season number for the release alert")
 
 	item := syntheticTVItem("test:series-e", "Example Caught Up", 3, 4)
-	require.True(t, applyFranchiseSeasonCount(&item, seasons))
+	require.True(t, watchorder.ApplyFranchiseSeasonCount(&item, seasons))
 	require.Equal(t, uint32(3), *item.TotalUnits,
 		"an announced season must not stay in the available count")
-	require.True(t, armUpcomingRelease(&item, record, "2026-11-12"))
+	require.True(t, watchorder.ArmUpcomingRelease(&item, record, "2026-11-12"))
 	require.NotNil(t, item.NextReleaseDate)
 	require.Equal(t, "2027-01-01", *item.NextReleaseDate)
 	require.NotNil(t, item.NextReleaseUnit)
@@ -130,17 +135,17 @@ func TestProviderAnnouncedSeasonIsUpcomingNotCounted(t *testing.T) {
 // as an available season or arm a release after the user excluded it.
 func TestIgnoredWatchOrderRowIsNotCountedOrArmed(t *testing.T) {
 	record := syntheticReleaseRecord("test:series-e", "Example Caught Up", 21202,
-		WatchOrderStoredEntry{ID: 187924, Format: anilist.MediaFormatTv,
+		watchorder.WatchOrderStoredEntry{ID: 187924, Format: anilist.MediaFormatTv,
 			StartDate: "2027-01-01", Status: anilist.MediaStatusNotYetReleased})
-	record.Overrides = map[string]map[watchOrderOverrideField]string{
-		"187924": {watchOrderOverrideFieldIgnored: "true"},
+	record.Overrides = map[string]map[watchorder.WatchOrderOverrideField]string{
+		"187924": {watchorder.WatchOrderOverrideFieldIgnored: "true"},
 	}
-	seasons := BuildWatchOrderSeasons(record)
+	seasons := watchorder.BuildWatchOrderSeasons(record)
 	require.Equal(t, 3, seasons.Count)
 	require.NotContains(t, seasons.NumberByEntry, uint64(187924))
 
 	item := syntheticTVItem("test:series-e", "Example Caught Up", 3, 3)
-	require.False(t, armUpcomingRelease(&item, record, "2026-11-12"),
+	require.False(t, watchorder.ArmUpcomingRelease(&item, record, "2026-11-12"),
 		"the ignored announced season must not arm a release")
 	require.Nil(t, item.NextReleaseDate)
 	require.Nil(t, item.NextReleaseUnit)
@@ -150,7 +155,7 @@ func TestTVMazePreviewIgnoresTheEmptyFutureSeason(t *testing.T) {
 	useTestStorage(t, t.TempDir())
 	stubTVMazeOK(t, string(providerFixture(t, "tvmaze_preview_example.json")))
 
-	preview, found, err := tvmazePreview(context.Background(), "tt9999001")
+	preview, found, err := catalogue.TvmazePreview(context.Background(), "tt9999001")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotNil(t, preview.TotalUnits)
@@ -158,7 +163,7 @@ func TestTVMazePreviewIgnoresTheEmptyFutureSeason(t *testing.T) {
 		"TVMaze's season 4 has no premiere date and no episodes, so it is not available")
 }
 
-func realRecordItem(t *testing.T, record WatchOrderRecord, id uint64) WatchOrderStoredEntry {
+func realRecordItem(t *testing.T, record watchorder.WatchOrderRecord, id uint64) watchorder.WatchOrderStoredEntry {
 	t.Helper()
 	for _, entry := range record.Items {
 		if uint64(entry.ID) == id {
@@ -166,14 +171,14 @@ func realRecordItem(t *testing.T, record WatchOrderRecord, id uint64) WatchOrder
 		}
 	}
 	require.FailNowf(t, "missing provider entry", "record %q has no AniList id %d", record.Title, id)
-	return WatchOrderStoredEntry{}
+	return watchorder.WatchOrderStoredEntry{}
 }
 
 // The provider answers exercise the relation walk while the stored item and
 // watch-order record remain synthetic.
 func TestAiredProviderSequelIsDetectedAndAlertable(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
+	baseDir := store.RootDir
 
 	item := syntheticTVItem("test:series-a", "Example Series D", 1, 1)
 	// The synthetic state has only season 1 marked when the provider adds a sequel.
@@ -189,15 +194,15 @@ func TestAiredProviderSequelIsDetectedAndAlertable(t *testing.T) {
 	item.PremiereStartedSeason = nil
 	item.PremiereStartedDate = nil
 	item.TrackNextSeason = nil
-	item.Status = statusPtr(mediaStatusRunning)
-	SaveItem(item)
+	item.Status = statusPtr(core.MediaStatusRunning)
+	storage.SaveItem(item)
 
 	firstSeason := syntheticAiredSequelRecord("test:series-a", "Example Series D", false).Items[0]
-	require.NoError(t, SaveWatchOrderRecord(baseDir, WatchOrderRecord{
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, watchorder.WatchOrderRecord{
 		AniListID:   126192,
 		WatchlistID: "test:series-a",
 		Title:       "Example Series D",
-		Items:       []WatchOrderStoredEntry{firstSeason},
+		Items:       []watchorder.WatchOrderStoredEntry{firstSeason},
 	}))
 
 	server := realAniListServer(t, map[int]string{
@@ -205,16 +210,16 @@ func TestAiredProviderSequelIsDetectedAndAlertable(t *testing.T) {
 		154692: "anilist_series_d_season_2.json",
 	})
 	t.Cleanup(server.Close)
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 
-	fresh := GetItem("test:series-a")
+	fresh := storage.GetItem("test:series-a")
 	require.NotNil(t, fresh)
-	updated, hasNewMain, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, fresh, true)
+	updated, hasNewMain, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, fresh, true)
 	require.NoError(t, err)
 	require.True(t, updated)
 	require.True(t, hasNewMain, "the provider sequel must be detected as a new mainline season")
 
-	refreshed := GetItem("test:series-a")
+	refreshed := storage.GetItem("test:series-a")
 	require.NotNil(t, refreshed)
 	require.NotNil(t, refreshed.TotalUnits)
 	require.Equal(t, uint32(2), *refreshed.TotalUnits)
@@ -222,7 +227,7 @@ func TestAiredProviderSequelIsDetectedAndAlertable(t *testing.T) {
 	require.Equal(t, uint32(2), *refreshed.PremiereStartedSeason)
 	require.NotNil(t, refreshed.PremiereStartedDate)
 	require.Equal(t, "2023-10-07", *refreshed.PremiereStartedDate)
-	require.True(t, wantsNextSeason(refreshed),
+	require.True(t, core.WantsNextSeason(refreshed),
 		"a detected real season must stay tracked so the client keeps alerting")
 	require.Nil(t, refreshed.NextReleaseDate, "a season that already aired is a started premiere")
 
@@ -231,16 +236,16 @@ func TestAiredProviderSequelIsDetectedAndAlertable(t *testing.T) {
 	// A season that already premiered is not an upcoming release.
 	require.Nil(t, refreshed.NextReleaseUnit)
 
-	orders, err := LoadWatchOrders(baseDir)
+	orders, err := watchorder.LoadWatchOrders(baseDir)
 	require.NoError(t, err)
-	record, _, found := FindWatchOrderRecord(orders, "test:series-a", 0, "Example Series")
+	record, _, found := watchorder.FindWatchOrderRecord(orders, "test:series-a", 0, "Example Series")
 	require.True(t, found)
 	main, reading := 0, 0
 	for _, entry := range record.Items {
 		switch entry.Section {
-		case WatchOrderSectionMain:
+		case watchorder.WatchOrderSectionMain:
 			main++
-		case WatchOrderSectionReading:
+		case watchorder.WatchOrderSectionReading:
 			reading++
 		}
 	}
@@ -251,7 +256,7 @@ func TestAiredProviderSequelIsDetectedAndAlertable(t *testing.T) {
 // An announced sequel with no format or start date is still a valid TBA alert.
 func TestUndatedProviderSequelIsArmed(t *testing.T) {
 	record := syntheticReleaseRecord("test:series-b", "Another Example", 113415,
-		WatchOrderStoredEntry{ID: 209895, Status: anilist.MediaStatusNotYetReleased})
+		watchorder.WatchOrderStoredEntry{ID: 209895, Status: anilist.MediaStatusNotYetReleased})
 	item := syntheticTVItem("test:series-b", "Another Example", 3, 3)
 	require.NotNil(t, item.Progress)
 	require.NotNil(t, item.TotalUnits)
@@ -259,56 +264,56 @@ func TestUndatedProviderSequelIsArmed(t *testing.T) {
 	require.Equal(t, uint32(3), *item.TotalUnits)
 
 	upcoming := realRecordItem(t, record, 209895)
-	require.Equal(t, WatchOrderSectionMain, upcoming.Section)
+	require.Equal(t, watchorder.WatchOrderSectionMain, upcoming.Section)
 	require.Empty(t, upcoming.Format, "AniList leaves an unreleased sequel's format null")
 	require.Empty(t, upcoming.StartDate, "this sequel is still TBA")
 	require.Equal(t, anilist.MediaStatusNotYetReleased, upcoming.Status)
 
 	today := time.Now().UTC().Format(time.DateOnly)
-	require.True(t, armUpcomingRelease(&item, record, today),
+	require.True(t, watchorder.ArmUpcomingRelease(&item, record, today),
 		"the TBA sequel must arm an upcoming release")
 	require.NotNil(t, item.NextReleaseDate)
 	require.Equal(t, "TBA", *item.NextReleaseDate)
 	require.NotNil(t, item.NextReleaseUnit)
 	require.Equal(t, uint32(4), *item.NextReleaseUnit)
-	require.True(t, wantsNextSeason(&item))
+	require.True(t, core.WantsNextSeason(&item))
 	require.NotNil(t, item.Status)
 	require.Equal(t, "Upcoming", *item.Status)
 
 	require.Equal(t, *item.TotalUnits, *item.Progress)
 	require.Equal(t, *item.Progress+1, *item.NextReleaseUnit)
-	require.False(t, armUpcomingRelease(&item, record, today), "arming is idempotent")
+	require.False(t, watchorder.ArmUpcomingRelease(&item, record, today), "arming is idempotent")
 }
 
 // A completed show with a provider-dated next season must still arm its alert.
 func TestProviderFutureSeasonArmsTheAlert(t *testing.T) {
 	record := syntheticReleaseRecord("test:series-c", "Example Completed", 108465,
-		WatchOrderStoredEntry{ID: 217434, Format: anilist.MediaFormatTv,
+		watchorder.WatchOrderStoredEntry{ID: 217434, Format: anilist.MediaFormatTv,
 			StartDate: "2027-01-01", Status: anilist.MediaStatusNotYetReleased})
 	item := syntheticTVItem("test:series-c", "Example Completed", 3, 3)
-	item.Status = statusPtr(mediaStatusEnded)
+	item.Status = statusPtr(core.MediaStatusEnded)
 	item.CompletedAt = new(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	require.True(t, item.IsCompleted(), "the synthetic item is marked completed")
 	require.Equal(t, uint32(3), *item.Progress)
 	require.Equal(t, uint32(3), *item.TotalUnits)
 
 	upcoming := realRecordItem(t, record, 217434)
-	require.Equal(t, WatchOrderSectionMain, upcoming.Section)
+	require.Equal(t, watchorder.WatchOrderSectionMain, upcoming.Section)
 	require.Equal(t, anilist.MediaFormatTv, upcoming.Format)
 	require.Equal(t, "2027-01-01", upcoming.StartDate)
 	require.Equal(t, anilist.MediaStatusNotYetReleased, upcoming.Status)
 
-	require.True(t, armUpcomingRelease(&item, record, "2026-11-11"))
+	require.True(t, watchorder.ArmUpcomingRelease(&item, record, "2026-11-11"))
 	require.NotNil(t, item.NextReleaseDate)
 	require.Equal(t, "2027-01-01", *item.NextReleaseDate)
 	require.NotNil(t, item.NextReleaseUnit)
 	require.Equal(t, uint32(4), *item.NextReleaseUnit)
-	require.True(t, wantsNextSeason(&item))
+	require.True(t, core.WantsNextSeason(&item))
 	require.Equal(t, "Upcoming", *item.Status)
 
 	// The announced date is not an aired season yet; only the record's own
 	// RELEASING status may resolve it into a started premiere.
-	require.False(t, applyTrackedSeasonPremiere(&item, record, "2027-01-02"))
+	require.False(t, watchorder.ApplyTrackedSeasonPremiere(&item, record, "2027-01-02"))
 	require.Nil(t, item.PremiereStartedSeason)
 }
 
@@ -316,37 +321,37 @@ func TestProviderFutureSeasonArmsTheAlert(t *testing.T) {
 // new on every refresh.
 func TestFullProviderRecordDoesNotRealertKnownSequel(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
+	baseDir := store.RootDir
 
 	item := syntheticTVItem("test:series-a", "Example Series D", 1, 2)
-	SaveItem(item)
+	storage.SaveItem(item)
 
 	full := syntheticAiredSequelRecord("test:series-a", "Example Series D", true)
-	require.NoError(t, SaveWatchOrderRecord(baseDir, full))
+	require.NoError(t, app.SaveWatchOrderRecord(baseDir, full))
 
 	server := realAniListServer(t, map[int]string{
 		126192: "anilist_series_d.json",
 		154692: "anilist_series_d_season_2.json",
 	})
 	t.Cleanup(server.Close)
-	client := NewAniListClient(server.URL, server.Client())
+	client := watchorder.NewAniListClient(server.URL, server.Client())
 
-	fresh := GetItem("test:series-a")
+	fresh := storage.GetItem("test:series-a")
 	require.NotNil(t, fresh)
-	updated, hasNewMain, err := CheckAnimeWatchOrder(context.Background(), baseDir, client, fresh, true)
+	updated, hasNewMain, err := watchorder.CheckAnimeWatchOrder(context.Background(), baseDir, client, fresh, true)
 	require.NoError(t, err)
 	require.True(t, updated)
 	require.False(t, hasNewMain, "the sequel is already in the stored record")
 
-	refreshed := GetItem("test:series-a")
+	refreshed := storage.GetItem("test:series-a")
 	require.NotNil(t, refreshed)
 	require.Nil(t, refreshed.NextReleaseDate)
 	require.Nil(t, refreshed.NextReleaseUnit)
 	require.Nil(t, refreshed.PremiereStartedSeason)
 
-	orders, err := LoadWatchOrders(baseDir)
+	orders, err := watchorder.LoadWatchOrders(baseDir)
 	require.NoError(t, err)
-	record, _, found := FindWatchOrderRecord(orders, "test:series-a", 0, "Example Series D")
+	record, _, found := watchorder.FindWatchOrderRecord(orders, "test:series-a", 0, "Example Series D")
 	require.True(t, found)
 	for _, entry := range record.Items {
 		require.Falsef(t, entry.IsNew, "known entry %d must not stay new", uint64(entry.ID))
@@ -357,7 +362,7 @@ func TestFullProviderRecordDoesNotRealertKnownSequel(t *testing.T) {
 // and must not leave an alert armed for a season that does not exist.
 func TestTVMazeCorrectsPhantomThirdSeason(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
+	baseDir := store.RootDir
 
 	item := syntheticTVItem("test:series-d", "Example TV Series", 2, 2)
 	item.TvmazeID = new(uint64(54901))
@@ -365,11 +370,11 @@ func TestTVMazeCorrectsPhantomThirdSeason(t *testing.T) {
 	item.Genres = &animeGenre
 	three := uint32(3)
 	item.TotalUnits = &three // the stale sidecar value the user saw
-	SaveItem(item)
+	storage.SaveItem(item)
 
 	stubTVMazeOK(t, string(providerFixture(t, "tvmaze_aired_example.json")))
-	before := cloneMediaItem(item)
-	require.True(t, RefreshShowTVMaze(context.Background(), &item))
+	before := core.CloneMediaItem(item)
+	require.True(t, catalogue.RefreshShowTVMaze(context.Background(), &item))
 
 	require.NotNil(t, item.TotalUnits)
 	require.Equal(t, uint32(2), *item.TotalUnits,
@@ -381,14 +386,14 @@ func TestTVMazeCorrectsPhantomThirdSeason(t *testing.T) {
 	require.NotNil(t, item.LastAirDate)
 	require.Equal(t, "2023-12-22", *item.LastAirDate)
 
-	require.True(t, updateItemTVMazeMetadata(before, item))
-	persisted := GetItem(item.ID)
+	require.True(t, storage.UpdateItemTVMazeMetadata(before, item))
+	persisted := storage.GetItem(item.ID)
 	require.NotNil(t, persisted)
 	require.NotNil(t, persisted.TotalUnits)
 	require.Equal(t, uint32(2), *persisted.TotalUnits)
 	require.Nil(t, persisted.NextReleaseDate)
 	require.Nil(t, persisted.PremiereStartedSeason)
-	metadata, err := readDerivedMetadata(baseDir)
+	metadata, err := storage.ReadDerivedMetadata(baseDir)
 	require.NoError(t, err)
 	require.NotNil(t, metadata[item.ID].LatestSeason)
 	require.Equal(t, uint32(2), *metadata[item.ID].LatestSeason,
@@ -400,23 +405,23 @@ func TestTVMazeCorrectsPhantomThirdSeason(t *testing.T) {
 // season must not be counted as already aired.
 func TestTVMazeUpcomingSeasonArmsTheAlert(t *testing.T) {
 	store := setupEventStoreTest(t)
-	baseDir := store.rootDir
+	baseDir := store.RootDir
 
-	item := MediaItem{
+	item := core.MediaItem{
 		ID:         "tt_example_series_t",
-		Type:       MediaTypeTV,
+		Type:       core.MediaTypeTV,
 		Title:      "Example Series T",
 		TvmazeID:   ptr(uint64(900038052)),
 		Progress:   ptr(uint32(3)),
 		TotalUnits: ptr(uint32(3)),
-		Status:     statusPtr(mediaStatusRunning),
+		Status:     statusPtr(core.MediaStatusRunning),
 		Genres:     &[]string{"Drama", "Science-Fiction", "Mystery"},
 	}
-	SaveItem(item)
+	storage.SaveItem(item)
 
 	stubTVMazeOK(t, string(providerFixture(t, "tvmaze_upcoming_example.json")))
-	before := cloneMediaItem(item)
-	require.True(t, RefreshShowTVMaze(context.Background(), &item))
+	before := core.CloneMediaItem(item)
+	require.True(t, catalogue.RefreshShowTVMaze(context.Background(), &item))
 
 	require.NotNil(t, item.TotalUnits)
 	require.Equal(t, uint32(3), *item.TotalUnits,
@@ -430,14 +435,14 @@ func TestTVMazeUpcomingSeasonArmsTheAlert(t *testing.T) {
 	require.Equal(t, *item.TotalUnits, *item.Progress)
 	require.Equal(t, *item.Progress+1, *item.NextReleaseUnit)
 
-	require.True(t, updateItemTVMazeMetadata(before, item))
-	persisted := GetItem(item.ID)
+	require.True(t, storage.UpdateItemTVMazeMetadata(before, item))
+	persisted := storage.GetItem(item.ID)
 	require.NotNil(t, persisted)
 	require.NotNil(t, persisted.NextReleaseUnit)
 	require.Equal(t, uint32(4), *persisted.NextReleaseUnit)
 	require.NotNil(t, persisted.NextReleaseDate)
 	require.Equal(t, "2027-07-09", *persisted.NextReleaseDate)
-	metadata, err := readDerivedMetadata(baseDir)
+	metadata, err := storage.ReadDerivedMetadata(baseDir)
 	require.NoError(t, err)
 	require.NotNil(t, metadata[item.ID].NextAirSeason)
 	require.Equal(t, uint32(4), *metadata[item.ID].NextAirSeason)

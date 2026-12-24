@@ -11,28 +11,30 @@ import (
 	"sync"
 	"testing"
 
+	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
+	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	"github.com/stretchr/testify/require"
 )
 
-func appendViewItem(store *JSONLStore, id, title string) error {
-	_, err := store.Append(context.Background(), Event{
-		Type: EventItemUpsert, ItemID: id,
-		Payload: eventPayloadData{
-			itemUpsertItemKey:    jsontext.Value(fmt.Sprintf(`{"id":%q,"type":"movie","title":%q,"tags":["one"]}`, id, title)),
-			itemUpsertPartialKey: jsontext.Value("false"),
+func appendViewItem(store *storage.JSONLStore, id, title string) error {
+	_, err := store.Append(context.Background(), core.Event{
+		Type: core.EventItemUpsert, ItemID: id,
+		Payload: core.EventPayloadData{
+			core.ItemUpsertItemKey:    jsontext.Value(fmt.Sprintf(`{"id":%q,"type":"movie","title":%q,"tags":["one"]}`, id, title)),
+			core.ItemUpsertPartialKey: jsontext.Value("false"),
 		},
 	})
 	return err
 }
 
 func TestViewStateReadsTheStoreWithoutCloning(t *testing.T) {
-	store, err := NewJSONLStore(t.TempDir(), "node-a")
+	store, err := storage.NewJSONLStore(t.TempDir(), "node-a")
 	require.NoError(t, err)
 	require.NoError(t, appendViewItem(store, "tt0000001", "First"))
 
-	var item MediaItem
+	var item core.MediaItem
 	var revision string
-	require.NoError(t, store.ViewState(context.Background(), func(state WatchlistState, currentRevision string) {
+	require.NoError(t, store.ViewState(context.Background(), func(state core.WatchlistState, currentRevision string) {
 		item = state.Items["tt0000001"]
 		revision = currentRevision
 	}))
@@ -42,7 +44,7 @@ func TestViewStateReadsTheStoreWithoutCloning(t *testing.T) {
 	// Listing code copies item values out of the view; those copies share the
 	// pointer fields, which is what makes listings cheap. If this ever needs a
 	// deep copy, listings are cloning the state again.
-	require.True(t, store.cachedState.Items["tt0000001"].Tags == item.Tags,
+	require.True(t, store.CachedState.Items["tt0000001"].Tags == item.Tags,
 		"ViewState must not clone item internals")
 }
 
@@ -54,7 +56,7 @@ func TestListItemsMarksIgnoredIDsFromTheReadView(t *testing.T) {
 	handler.ServeHTTP(created, newTestRequest(http.MethodPost, "/api/items",
 		strings.NewReader(`{"id":"tt4000001","type":"movie","title":"Ignored"}`)))
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
-	require.True(t, AddIgnored("tt4000001"))
+	require.True(t, storage.AddIgnored("tt4000001"))
 
 	listed := httptest.NewRecorder()
 	handler.ServeHTTP(listed, newTestRequest(http.MethodGet, "/api/items", nil))
@@ -71,7 +73,7 @@ func TestListItemsMarksIgnoredIDsFromTheReadView(t *testing.T) {
 }
 
 func TestViewStateRemainsConsistentWhileAppending(t *testing.T) {
-	store, err := NewJSONLStore(t.TempDir(), "node-a")
+	store, err := storage.NewJSONLStore(t.TempDir(), "node-a")
 	require.NoError(t, err)
 	require.NoError(t, appendViewItem(store, "tt0000001", "First"))
 
@@ -92,7 +94,7 @@ func TestViewStateRemainsConsistentWhileAppending(t *testing.T) {
 		go func() {
 			defer readers.Done()
 			for range 20 {
-				err := store.ViewState(context.Background(), func(state WatchlistState, _ string) {
+				err := store.ViewState(context.Background(), func(state core.WatchlistState, _ string) {
 					if state.Items["tt0000001"].Title != "First" {
 						readErrs <- fmt.Errorf("read view lost the existing item")
 					}
@@ -112,7 +114,7 @@ func TestViewStateRemainsConsistentWhileAppending(t *testing.T) {
 	}
 
 	var itemCount int
-	require.NoError(t, store.ViewState(context.Background(), func(state WatchlistState, _ string) {
+	require.NoError(t, store.ViewState(context.Background(), func(state core.WatchlistState, _ string) {
 		itemCount = len(state.Items)
 	}))
 	require.Equal(t, 21, itemCount)
