@@ -29,6 +29,7 @@ public:
     bool dashedBorder = false;
     bool selectable = true;
     bool activatable = true;
+    bool diagonalLine = false;
   };
 
   explicit HeatmapGridWidget(QWidget *parent = nullptr);

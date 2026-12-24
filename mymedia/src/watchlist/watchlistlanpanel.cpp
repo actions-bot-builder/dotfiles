@@ -76,6 +76,8 @@ WatchlistLANPanel::WatchlistLANPanel(WatchlistClient *client, WatchlistModel *mo
 
   m_popover = new CommonUi::TextPopover(parent);
   m_popover->setObjectName(QStringLiteral("watchlistLanPopover"));
+  m_popover->setAttribute(Qt::WA_TransparentForMouseEvents);
+  m_popover->setWindowFlag(Qt::WindowTransparentForInput);
   m_panel->installEventFilter(this);
   m_dotLabel->installEventFilter(this);
   m_countLabel->installEventFilter(this);
@@ -156,20 +158,30 @@ void WatchlistLANPanel::updatePeers(const QList<WatchlistLANPeer> &peers) {
 bool WatchlistLANPanel::eventFilter(QObject *obj, QEvent *event) {
   if (obj == m_panel || obj == m_dotLabel || obj == m_countLabel ||
       obj == m_connectDivider || obj == m_connectButton) {
-    if (event->type() == QEvent::Enter && m_panel) {
-      showPeersPopover();
-    } else if (event->type() == QEvent::Leave && m_panel) {
-      const QPointer<CommonUi::InsetPanel> panel(m_panel);
-      const QPointer<CommonUi::TextPopover> popover(m_popover);
-      QTimer::singleShot(0, this, [panel, popover]() {
-        if (!panel || !popover) {
-          return;
-        }
-        const QPoint localPos = panel->mapFromGlobal(QCursor::pos());
-        if (!panel->rect().contains(localPos)) {
-          popover->hide();
-        }
-      });
+    const QEvent::Type type = event->type();
+    if (type == QEvent::Enter && m_panel) {
+      if (!m_popover || !m_popover->isVisible()) {
+        showPeersPopover();
+      }
+    } else if (type == QEvent::Hide && obj == m_panel && m_popover) {
+      m_popover->hide();
+    } else if (type == QEvent::Leave && m_panel && m_popover) {
+      // Do not gate hide on QCursor::pos(): on Wayland it stays stale at the
+      // last coordinate inside the panel after leaving the surface.
+      if (obj == m_panel) {
+        m_popover->hide();
+      } else {
+        const QPointer<CommonUi::InsetPanel> panel(m_panel);
+        const QPointer<CommonUi::TextPopover> popover(m_popover);
+        QTimer::singleShot(0, this, [panel, popover]() {
+          if (!panel || !popover) {
+            return;
+          }
+          if (!panel->underMouse()) {
+            popover->hide();
+          }
+        });
+      }
     }
   }
   return QObject::eventFilter(obj, event);

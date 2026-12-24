@@ -184,7 +184,16 @@ void HeatmapGridWidget::paintEvent(QPaintEvent *) {
       painter.setBrush(Qt::NoBrush);
       painter.drawRoundedRect(bounds, 4, 4);
     }
-    painter.setPen(cell.textColor.isValid() ? cell.textColor : ColorUtils::accessibleTextColor(fill));
+    const QColor textColor =
+        cell.textColor.isValid() ? cell.textColor : ColorUtils::accessibleTextColor(fill);
+    if (cell.diagonalLine) {
+      const QRectF lineRect = QRectF(bounds).adjusted(3.5, 3.5, -3.5, -3.5);
+      if (lineRect.width() > 0.0 && lineRect.height() > 0.0) {
+        painter.setPen(QPen(textColor, 1.0, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(lineRect.bottomLeft(), lineRect.topRight());
+      }
+    }
+    painter.setPen(textColor);
     const QString text = cell.displayText.isNull()
                              ? QString::number(cell.value, 'g', 3)
                              : cell.displayText;

@@ -21,6 +21,7 @@ private slots:
   void hoverControllerRestartsDelayAndCancelsPriorGesture();
   void hoverControllerCancelRunsHandlerAndStops();
   void hoverControllerWatchesEnterAndLeave();
+  void hoverControllerCancelsWhenWatchedWidgetHidesOrDeactivates();
 };
 
 void TimingHelpersTest::debouncerCoalescesBursts() {
@@ -170,6 +171,20 @@ void TimingHelpersTest::hoverControllerWatchesEnterAndLeave() {
   QEvent leave(QEvent::Leave);
   QApplication::sendEvent(&target, &leave);
   QVERIFY(!controller.isPending());
+}
+
+void TimingHelpersTest::hoverControllerCancelsWhenWatchedWidgetHidesOrDeactivates() {
+  QWidget target;
+  CommonUi::HoverActionController controller;
+  controller.watch(&target);
+
+  for (const QEvent::Type type : {QEvent::Hide, QEvent::WindowDeactivate}) {
+    controller.start(QPoint(10, 10));
+    QVERIFY(controller.isPending());
+    QEvent event(type);
+    QApplication::sendEvent(&target, &event);
+    QVERIFY(!controller.isPending());
+  }
 }
 
 QTEST_MAIN(TimingHelpersTest)

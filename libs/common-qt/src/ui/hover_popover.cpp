@@ -123,9 +123,19 @@ void HoverPopover::hideEvent(QHideEvent *event) {
 }
 
 bool HoverPopover::eventFilter(QObject *watched, QEvent *event) {
-  if (parentWidget() && watched == parentWidget()->window()
-      && (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)) {
-    hide();
+  const QEvent::Type type = event->type();
+  if (type != QEvent::WindowDeactivate && type != QEvent::Hide) {
+    return QFrame::eventFilter(watched, event);
+  }
+  if (QWidget *parent = parentWidget()) {
+    if (type == QEvent::WindowDeactivate && watched == parent->window()) {
+      hide();
+    } else if (type == QEvent::Hide) {
+      if (const auto *widget = qobject_cast<const QWidget *>(watched);
+          widget && (widget == parent || widget->isAncestorOf(parent))) {
+        hide();
+      }
+    }
   }
   return QFrame::eventFilter(watched, event);
 }
