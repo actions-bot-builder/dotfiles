@@ -65,7 +65,8 @@ QList<SeriesGraphSeason> seriesGraphMergeUpcomingEpisodes(
 void populateSeriesGraphHeatmap(CommonUi::HeatmapGridWidget *grid,
                                const QList<SeriesGraphSeason> &seasons, quint32 startSeason,
                                int watchedSeason, int watchedEpisode,
-                               quint32 watchedSeasons) {
+                               quint32 watchedSeasons,
+                               bool watchedEpisodeFinished) {
   if (!grid) {
     return;
   }
@@ -106,7 +107,9 @@ void populateSeriesGraphHeatmap(CommonUi::HeatmapGridWidget *grid,
       const bool watchedByEpisode =
           hasEpisodeHistory &&
           (episode.seasonNumber < watchedSeason ||
-           (episode.seasonNumber == watchedSeason && episode.episodeNumber <= watchedEpisode));
+           (episode.seasonNumber == watchedSeason &&
+            (episode.episodeNumber < watchedEpisode ||
+             (episode.episodeNumber == watchedEpisode && watchedEpisodeFinished))));
       const bool watchedBySeason =
           !hasEpisodeHistory && watchedSeasons > 0 && episode.seasonNumber > 0 &&
           static_cast<quint32>(episode.seasonNumber) <= watchedSeasons;

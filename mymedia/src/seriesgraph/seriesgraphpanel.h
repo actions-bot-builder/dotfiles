@@ -35,8 +35,9 @@ public:
   void setLoadDelay(int msec);
 
   /// Outlines the episode last watched for this show in the error colour;
-  /// `{0, 0}` clears the marker.
-  void setWatchedEpisode(int seasonNumber, int episodeNumber);
+  /// `{0, 0}` clears the marker. `finished` controls whether that episode is
+  /// also slashed as verified watched.
+  void setWatchedEpisode(int seasonNumber, int episodeNumber, bool finished = false);
   void setDialogButton(CommonUi::SmallButton *button);
 
 protected:
@@ -66,6 +67,7 @@ private:
   QList<SeriesGraphSeason> m_seasons;
   int m_watchedSeason = 0;
   int m_watchedEpisode = 0;
+  bool m_watchedEpisodeFinished = false;
   SeriesGraphShow m_resolvedShow;
   AniListAiringSchedule m_airing;
   CommonUi::SmallButton *m_dialogButton = nullptr;

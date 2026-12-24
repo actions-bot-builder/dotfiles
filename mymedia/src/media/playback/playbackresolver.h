@@ -51,6 +51,9 @@ SeasonEpisodeNumber seasonEpisodeFromPath(const QString &path);
 QString mpvTitleForFile(const QString &filePath);
 QString findNextEpisodeFile(const QString &currentPath, const SeasonEpisodeNumber &current);
 [[nodiscard]] QString relocateRecordedPath(const QString &recordedPath, const QString &localFolder);
+/// True when `position` lands inside a credits/short-final chapter or near EOF.
+bool isEpisodeFinished(const PlaybackPosition &position,
+                       const QList<MediaChapter> &chapters);
 QString choosePlayTarget(const QString &currentPath, const PlaybackPosition &position,
                          const QList<MediaChapter> &chapters);
 QString resolvePlayTarget(const QString &currentPath, const QString &historyLogPath,

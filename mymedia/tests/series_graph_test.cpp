@@ -511,7 +511,7 @@ void SeriesGraphTest::seriesGraphHeatmapTooltipIncludesReviewCount() {
   grid.resize(grid.sizeHint());
   grid.show();
   QVERIFY(QTest::qWaitForWindowExposed(&grid));
-  QTest::mouseMove(&grid, QPoint(130, 43));
+  QTest::mouseMove(&grid, QPoint(grid.width() - 21, 43));
 
   QTRY_VERIFY_WITH_TIMEOUT(
       QToolTip::text().contains(QStringLiteral("(37 reviews)")), 1000);
