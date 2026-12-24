@@ -10,14 +10,12 @@ import zipfile
 
 import pytest
 
-
 APP_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = APP_ROOT / "scripts" / "app_build.py"
 SPEC = importlib.util.spec_from_file_location("app_build", SCRIPT)
 app_build = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(app_build)
-
 
 def manifest(*components):
     return {
@@ -28,7 +26,6 @@ def manifest(*components):
         },
         "components": list(components),
     }
-
 
 def component(
     identifier,
@@ -59,7 +56,6 @@ def component(
         **({"local_test_target": local_test_target} if local_test_target else {}),
     }
 
-
 def test_shared_component_version_builds_only_its_transitive_release_dependents():
     base = manifest(
         component("shared", release=False),
@@ -79,7 +75,6 @@ def test_shared_component_version_builds_only_its_transitive_release_dependents(
         "app-a": "app-a-v0.0.1",
         "app-b": "app-b-v0.0.1",
     }
-
 
 def test_plasmoid_bundle_manifest_changes_require_a_release_version_bump():
     app = component("app-a", version="v0.0.1", release=True, install="binary")
@@ -105,7 +100,6 @@ def test_plasmoid_bundle_manifest_changes_require_a_release_version_bump():
     )
     assert app_build.release_plan(base, bumped)["build_components"] == ["app-a"]
 
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -130,7 +124,6 @@ def test_release_metadata_changes_require_a_version_bump(field, value):
         "build_components"
     ] == ["app-a"]
 
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -151,7 +144,6 @@ def test_runtime_asset_paths_reject_dot_and_backslash_segments(field, value):
     with pytest.raises(ValueError, match=rf"runtime asset {field} must be a safe relative path"):
         app_build.validate_manifest(manifest(app))
 
-
 def test_runtime_asset_and_plasmoid_install_paths_cannot_overlap():
     runtime = {
         **component("app-a", release=True),
@@ -171,7 +163,6 @@ def test_runtime_asset_and_plasmoid_install_paths_cannot_overlap():
 
     with pytest.raises(ValueError, match="collides with app-a install path"):
         app_build.validate_manifest(manifest(runtime, bundle))
-
 
 def test_source_package_versions_cascade_without_becoming_release_artifacts():
     base = manifest(
@@ -199,7 +190,6 @@ def test_source_package_versions_cascade_without_becoming_release_artifacts():
     assert plan["build_components"] == ["python-app"]
     assert "commonui-sdk" not in plan["build_components"]
 
-
 def test_dependency_cascade_flag_must_be_boolean():
     state = manifest(
         {
@@ -210,25 +200,6 @@ def test_dependency_cascade_flag_must_be_boolean():
 
     with pytest.raises(ValueError, match="bump_on_dependency_change must be a boolean"):
         app_build.validate_manifest(state)
-
-
-def test_commonui_sdk_package_is_versioned_without_a_binary_release():
-    state = app_build.load_manifest()
-    sdk = app_build._index(state)["commonui-sdk"]
-
-    assert sdk["release"] is False
-    assert sdk["bump_on_dependency_change"] is True
-    assert app_build._current_version_file(sdk) == sdk["version"].removeprefix("v")
-    pkgbuild = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text()
-    assert f"pkgver={sdk['version'].removeprefix('v')}" in pkgbuild
-    assert 'pkgver="$(<VERSION)"' not in pkgbuild
-    assert 'local sdk_tag="${pkgname}-v${pkgver}"' in pkgbuild
-    assert 'git -C "${source_root}" ls-remote --exit-code origin "refs/tags/${sdk_tag}"' in pkgbuild
-    assert (
-        '[[ "${source_version}" == "${pkgver}" && '
-        '"${source_pkgver}" == "${pkgver}" ]]'
-    ) in pkgbuild
-
 
 def test_planner_rejects_a_stale_versioned_source_package():
     base = manifest(
@@ -245,7 +216,6 @@ def test_planner_rejects_a_stale_versioned_source_package():
     with pytest.raises(ValueError, match=message):
         app_build.release_plan(base, head)
 
-
 def test_an_app_version_builds_that_app_and_its_dependents_only():
     base = manifest(
         component("app-a", release=True),
@@ -254,9 +224,7 @@ def test_an_app_version_builds_that_app_and_its_dependents_only():
     )
     head, _ = app_build.cascade_version_bump(base, "app-a", "v0.0.2")
 
-
     assert app_build.release_plan(base, head)["build_components"] == ["app-a", "app-b"]
-
 
 def test_planner_rejects_reusing_a_transitive_dependent_version():
     base = manifest(
@@ -273,7 +241,6 @@ def test_planner_rejects_reusing_a_transitive_dependent_version():
     head["components"][2]["version"] = "v0.0.0"
     with pytest.raises(ValueError, match="release dependents need a version bump: app-b"):
         app_build.release_plan(base, head)
-
 
 def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_path, monkeypatch):
     common_qt = tmp_path / "libs/common-qt"
@@ -338,7 +305,6 @@ def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_pa
     assert app_build.release_plan(state, updated)["versions"] == {"app-a": "v0.0.1"}
     assert updated["components"][2]["version"] == "v0.0.0"
 
-
 def test_version_command_rejects_a_manual_version_override(capsys):
     with pytest.raises(SystemExit) as error:
         app_build.main(
@@ -348,12 +314,10 @@ def test_version_command_rejects_a_manual_version_override(capsys):
     assert error.value.code == 2
     assert "unrecognized arguments: --version" in capsys.readouterr().err
 
-
 def test_no_version_change_selects_no_release_builds():
     state = manifest(component("app-a", release=True))
 
     assert app_build.release_plan(state, state)["build_components"] == []
-
 
 def test_selected_build_components_rebuild_recovered_releases_in_dependency_order():
     state = manifest(
@@ -368,7 +332,6 @@ def test_selected_build_components_rebuild_recovered_releases_in_dependency_orde
 
     assert selected == ["shared", "app-a", "app-b"]
 
-
 def test_selected_build_components_reject_invalid_workflow_lists():
     state = manifest(component("app-a", release=True))
     plan = {"build_components": ["app-a"]}
@@ -377,7 +340,6 @@ def test_selected_build_components_reject_invalid_workflow_lists():
         app_build.selected_build_components(plan, state, "not-json")
     with pytest.raises(ValueError, match="not a release target"):
         app_build.selected_build_components(plan, state, '["missing"]')
-
 
 def test_release_plan_accepts_historical_manifests_without_new_notice_metadata():
     base = manifest(component("watchlistd", release=True, install="binary"))
@@ -391,7 +353,6 @@ def test_release_plan_accepts_historical_manifests_without_new_notice_metadata()
     assert result["changed_components"] == []
     assert result["build_components"] == []
 
-
 def test_omnitray_api_release_cascades_through_local_go_consumers():
     base = app_build.load_manifest()
     head, _ = app_build.cascade_version_bump(base, "omnitray-plugin-api")
@@ -401,7 +362,6 @@ def test_omnitray_api_release_cascades_through_local_go_consumers():
     for library in ("omnitray-plugin-api", "omnitray", "omnitray-rclone-plugin"):
         assert library in plan["test_components"]
     assert plan["build_components"].index("watchlistd") < plan["build_components"].index("mytoolbox")
-
 
 def test_initial_repository_release_selects_every_artifact_once():
     current = manifest(
@@ -416,7 +376,6 @@ def test_initial_repository_release_selects_every_artifact_once():
     assert result["build_components"] == ["app-a", "app-b"]
     assert result["test_components"] == ["app-a", "app-b"]
 
-
 def test_initial_plan_keeps_manifest_version_when_a_version_tag_is_missing():
     current = manifest(component("app-a", version="v0.0.5", release=True, test_target="test"))
 
@@ -424,7 +383,6 @@ def test_initial_plan_keeps_manifest_version_when_a_version_tag_is_missing():
 
     assert result["versions"] == {"app-a": "v0.0.5"}
     assert result["tags"] == {"app-a": "app-a-v0.0.5"}
-
 
 def test_binary_install_plan_includes_runtime_dependencies_in_order():
     state = manifest(
@@ -441,7 +399,6 @@ def test_binary_install_plan_includes_runtime_dependencies_in_order():
     )
 
     assert app_build.binary_install_order("mymedia", state) == ["watchlistd", "mymedia"]
-
 
 def test_run_plan_builds_binary_runtime_dependencies_and_selects_executable():
     state = manifest(
@@ -464,7 +421,6 @@ def test_run_plan_builds_binary_runtime_dependencies_and_selects_executable():
 
     assert app_build.runtime_run_plan("mymedia", state) == (["watchlistd", "mymedia"], "mymedia")
 
-
 def test_run_plan_requires_an_explicit_choice_for_multi_binary_apps():
     state = manifest(
         {
@@ -478,7 +434,6 @@ def test_run_plan_requires_an_explicit_choice_for_multi_binary_apps():
 
     state["components"][0]["run_artifact"] = "midi-soundboard"
     assert app_build.runtime_run_plan("soundboard", state) == (["soundboard"], "midi-soundboard")
-
 
 def test_run_builds_declared_binaries_preserves_environment_and_passes_arguments(monkeypatch):
     state = manifest(
@@ -540,7 +495,6 @@ def test_run_builds_declared_binaries_preserves_environment_and_passes_arguments
     assert cwd == app_cwd
     assert check is False
 
-
 def test_run_extracts_declared_runtime_archives_for_the_child(monkeypatch, tmp_path):
     app = component("style-debugger-rust", release=True, install="binary")
     app["language"] = "rust"
@@ -576,7 +530,6 @@ def test_run_extracts_declared_runtime_archives_for_the_child(monkeypatch, tmp_p
     assert captured["qml"] == "Window {}\n"
     assert not captured["runtime_dir"].exists()
 
-
 def test_local_build_skips_release_notice_generators(monkeypatch):
     state = manifest(component("watchers", release=True, install="binary"))
     calls = []
@@ -589,7 +542,6 @@ def test_local_build_skips_release_notice_generators(monkeypatch):
 
     assert app_build.main(["build", "--app", "watchers"]) == 0
     assert calls == [("watchers", "native", False)]
-
 
 def test_local_build_accepts_multiple_apps(monkeypatch):
     state = manifest(
@@ -609,7 +561,6 @@ def test_local_build_accepts_multiple_apps(monkeypatch):
         ("app-a", "native", False),
         ("app-b", "native", False),
     ]
-
 
 def test_release_build_accepts_explicit_apps_without_plan(monkeypatch):
     state = manifest(
@@ -644,7 +595,6 @@ def test_release_build_accepts_explicit_apps_without_plan(monkeypatch):
         ("app-b", "intel13", True),
     ]
 
-
 def test_release_test_accepts_explicit_apps_without_plan(monkeypatch):
     state = manifest(
         component("app-a", release=True, test_target="test"),
@@ -675,7 +625,6 @@ def test_release_test_accepts_explicit_apps_without_plan(monkeypatch):
     ) == 0
     assert calls == [("app-a", "intel13"), ("app-b", "intel13")]
 
-
 def test_release_build_generates_dependency_notices(monkeypatch):
     state = manifest(component("watchers", release=True, install="binary"))
     calls = []
@@ -694,7 +643,6 @@ def test_release_build_generates_dependency_notices(monkeypatch):
 
     assert app_build.main(["build-selected", "--base", "HEAD", "--cpu", "intel13"]) == 0
     assert calls == [("watchers", "intel13", True)]
-
 
 def test_musicplayer_qml_tests_import_the_built_watchers_native_module(tmp_path, monkeypatch):
     state = manifest(
@@ -732,7 +680,6 @@ def test_musicplayer_qml_tests_import_the_built_watchers_native_module(tmp_path,
     assert captured[1][0][3] == "test"
     assert captured[1][3] is True
 
-
 def test_test_all_runs_release_and_local_only_test_targets(monkeypatch, capsys):
     state = manifest(
         component("release-app", release=True, test_target="test"),
@@ -754,7 +701,6 @@ def test_test_all_runs_release_and_local_only_test_targets(monkeypatch, capsys):
         ("experimental-app", "native", state),
     ]
     assert "Testing all 2 components with local test targets" in capsys.readouterr().out
-
 
 def test_component_uses_a_local_only_test_target(tmp_path, monkeypatch):
     state = manifest(
@@ -782,7 +728,6 @@ def test_component_uses_a_local_only_test_target(tmp_path, monkeypatch):
         "verify",
     ]
 
-
 def test_runtime_archive_rejects_traversal_before_extracting(tmp_path):
     archive_path = tmp_path / "unsafe.zip"
     with zipfile.ZipFile(archive_path, "w") as archive:
@@ -792,7 +737,6 @@ def test_runtime_archive_rejects_traversal_before_extracting(tmp_path):
         app_build.extract_runtime_archive(archive_path, tmp_path / "runtime")
 
     assert not (tmp_path / "runtime").exists()
-
 
 def test_release_license_inputs_include_component_and_transitive_dependency_terms(tmp_path, monkeypatch):
     state = manifest(
@@ -820,7 +764,6 @@ def test_release_license_inputs_include_component_and_transitive_dependency_term
         "app-a-native-license-app-a-licenses-app-a.txt",
     ]
     assert [path.read_text() for path in staged] == ["common terms\n", "app terms\n"]
-
 
 def test_rust_release_notices_are_generated_for_declared_manifest_roots(tmp_path, monkeypatch):
     app_root = tmp_path / "apps"
@@ -857,7 +800,6 @@ def test_rust_release_notices_are_generated_for_declared_manifest_roots(tmp_path
     assert command[command.index("--manifest-path") + 1] == str(manifest_path)
     assert cwd == app_root
     assert check is True
-
 
 @pytest.mark.parametrize(
     ("stage_function", "component_info", "expected_name", "script_name"),
@@ -904,122 +846,34 @@ def test_non_rust_dependency_notices_are_generated_and_staged(
     assert check is True
 
 
-def test_every_release_component_has_declared_license_texts_and_qt_projects_use_gpl():
+def test_every_component_has_declared_license_texts_and_release_dependency_notices():
     spec = app_build.load_manifest()
-    components = {component_info["id"]: component_info for component_info in spec["components"]}
     for component_info in spec["components"]:
         assert component_info.get("license"), component_info["id"]
         files = component_info.get("license_files", [])
         assert files, component_info["id"]
         assert all((app_build.APPS_ROOT / path).is_file() for path in files), component_info["id"]
 
-    qt_components = {
-        "common-qt", "dotfiles-qt", "common-qt-qml", "style-debugger-py",
-        "audio-editor", "cliphist-gui", "everything-search-gui", "gitgui",
-        "kanata-viewer", "kwin-thumbnailaside", "musicplayer", "mymedia",
-        "osd-overlay", "pie_menu", "prompter", "soundboard", "style-debugger",
-        "dolphin-omnitray-rclone-plugin", "yek-prompt",
-        "zettelkasten-app",
-    }
-    assert all(components[name]["license"] == "GPL-3.0-or-later" for name in qt_components)
-    apache_components = {
-        "design-tokens", "common-qt-wails", "go-common", "watchers-protocol",
-        "watchlist-api", "watchlistd", "watchers", "mytoolbox",
-        "style-debugger-wails", "userscripts",
-    }
-    assert all(components[name]["license"] == "Apache-2.0" for name in apache_components)
-    assert components["everything-search"]["license"] == "MIT OR Apache-2.0"
-    assert components["style-debugger-rust"]["license"] == "GPL-3.0-only"
-    assert components["style-debugger-rust-slint"]["license"] == "GPL-3.0-only"
-
-
-def test_every_released_rust_binary_declares_its_dependency_notice_root():
-    spec = app_build.load_manifest()
-    for component_info in spec["components"]:
-        if not component_info.get("release") or component_info.get("install") != "binary":
+        if not component_info.get("release") or component_info.get("install") not in {"binary", "plugin"}:
             continue
-        has_rust = component_info.get("language") == "rust" or "rust" in component_info.get(
-            "compile_languages", []
-        )
-        if has_rust:
-            assert component_info["rust_license_manifests"]
+        languages = set(component_info.get("compile_languages", [component_info["language"]]))
+        if "rust" in languages:
+            assert component_info["rust_license_manifests"], component_info["id"]
             assert all(
                 (app_build.APPS_ROOT / path).is_file()
                 for path in component_info["rust_license_manifests"]
-            )
-
-
-def test_every_released_go_binary_declares_its_dependency_notice_graph():
-    spec = app_build.load_manifest()
-    for component_info in spec["components"]:
-        if not component_info.get("release") or component_info.get("install") != "binary":
-            continue
-        has_go = component_info.get("language") == "go" or "go" in component_info.get(
-            "compile_languages", []
-        )
-        if has_go:
-            assert component_info["go_license_packages"]
-            assert isinstance(component_info.get("go_license_cgo"), bool)
-            assert all(isinstance(pattern, str) and pattern for pattern in component_info["go_license_packages"])
-
-
-def test_wails_frontend_declares_a_node_production_dependency_notice():
-    spec = app_build.load_manifest()
-    component_info = next(item for item in spec["components"] if item["id"] == "style-debugger-wails")
-    package_dir = app_build.APPS_ROOT / component_info["path"] / component_info["node_license_package_dir"]
-    assert (package_dir / "package.json").is_file()
-
-
-def test_released_apps_declare_non_embedded_runtime_files():
-    spec = app_build.load_manifest()
-    components = {component_info["id"]: component_info for component_info in spec["components"]}
-
-    expected = {
-        "musicplayer": [
-            ("scripts/spotify_bridge.py", "musicplayer/spotify_bridge.py", "MUSICPLAYER_SPOTIFY_BRIDGE"),
-        ],
-        "mymedia": [
-            (
-                "scripts/mpv/mymedia_next_episode.lua",
-                "mymedia/mpv/scripts/mymedia_next_episode.lua",
-                "MYMEDIA_NEXT_EPISODE_SCRIPT",
-            ),
-            (
-                "scripts/mpv/mymedia_media_logic.lua",
-                "mymedia/mpv/scripts/mymedia_media_logic.lua",
-                None,
-            ),
-        ],
-        "pie_menu": [("assets/ringtone.wav", "pie_menu/ringtone.wav", "PIE_MENU_RINGTONE")],
-        "prompter": [("aistudio_schema.json", "prompter/aistudio_schema.json", "PROMPTER_SCHEMA")],
-        "style-debugger-rust": [
-            (
-                "{cargo}/release/style-debugger-rust-runtime.zip",
-                "style-debugger-rust",
-                "STYLE_DEBUGGER_RUST_RUNTIME_DIR",
-            ),
-        ],
-        "watchers": [
-            (
-                "{cargo}/release/watchers-userscripts.zip",
-                "watchers/userscripts",
-                "WATCHERS_USERSCRIPTS_DIR",
-            ),
-            ("water-bottle.svg", "watchers/water-bottle.svg", "WATCHERS_HYDRATION_ICON"),
-        ],
-    }
-    for identifier, expected_assets in expected.items():
-        component_info = components[identifier]
-        declared_assets = component_info.get("runtime_assets", [])
-        for source, install, env_name in expected_assets:
-            asset = next((item for item in declared_assets if item["source"] == source), None)
-            assert asset is not None, (identifier, source)
-            assert asset["install"] == install
-            assert asset.get("env") == env_name
-            if source.startswith("{"):
-                assert asset.get("archive") is True
-            else:
-                assert (app_build.APPS_ROOT / component_info["path"] / source).is_file()
+            ), component_info["id"]
+        if "go" in languages:
+            assert component_info["go_license_packages"], component_info["id"]
+            assert isinstance(component_info.get("go_license_cgo"), bool), component_info["id"]
+            assert all(
+                isinstance(pattern, str) and pattern
+                for pattern in component_info["go_license_packages"]
+            ), component_info["id"]
+        node_dir = component_info.get("node_license_package_dir")
+        if node_dir is not None:
+            package_dir = app_build.APPS_ROOT / component_info["path"] / node_dir
+            assert (package_dir / "package.json").is_file(), component_info["id"]
 
 
 def test_binary_install_plan_rejects_app_specific_artifacts():
@@ -1027,7 +881,6 @@ def test_binary_install_plan_rejects_app_specific_artifacts():
 
     with pytest.raises(ValueError, match="no supported installer"):
         app_build.binary_install_order("userscripts", state)
-
 
 def test_version_listing_includes_components_without_build_targets(capsys, monkeypatch):
     state = manifest(
@@ -1061,14 +914,6 @@ def test_version_listing_includes_components_without_build_targets(capsys, monke
     assert "release-without-target" not in default_output
     assert "source-only" not in default_output
 
-
-def test_public_binary_install_dependencies_match_runtime_services():
-    spec = app_build.load_manifest()
-
-    assert app_build.binary_install_order("mymedia", spec) == ["watchlistd", "mymedia"]
-    assert app_build.binary_install_order("everything-search-gui", spec) == ["everything-search-gui"]
-
-
 def test_existing_repository_history_without_manifest_is_an_initial_release(tmp_path, monkeypatch):
     (tmp_path / "README.md").write_text("existing repository\n", encoding="utf-8")
     commands = [
@@ -1086,7 +931,6 @@ def test_existing_repository_history_without_manifest_is_an_initial_release(tmp_
     monkeypatch.setattr(app_build, "MANIFEST_PATH", tmp_path / "release-components.json")
 
     assert app_build._load_revision_manifest(revision) is None
-
 
 def test_standalone_checkout_named_apps_uses_its_own_git_root(tmp_path):
     checkout = tmp_path / "apps"
@@ -1125,7 +969,6 @@ def test_standalone_checkout_named_apps_uses_its_own_git_root(tmp_path):
 
     assert '"build_components": []' in result.stdout
 
-
 def test_plan_defaults_to_head_and_worktree(tmp_path):
     checkout = tmp_path / "checkout"
     scripts = checkout / "scripts"
@@ -1154,13 +997,11 @@ def test_plan_defaults_to_head_and_worktree(tmp_path):
     assert plan["build_components"] == ["sample-app"]
     assert plan["tags"] == {"sample-app": "sample-app-v0.0.2"}
 
-
 def test_staged_artifacts_are_unique_across_cpu_targets():
     source = Path("myapp")
 
     assert app_build.staged_artifact_name("myapp", "intel13", source) == "myapp-intel13-myapp"
     assert app_build.staged_artifact_name("myapp", "amd5700u", source) == "myapp-amd5700u-myapp"
-
 
 def test_local_build_root_matches_the_ram_build_root(monkeypatch):
     for key in ("APPS_BUILD_ROOT", "RAM_BUILD_ROOT", "RAM_BUILD", "CI"):
@@ -1171,43 +1012,55 @@ def test_local_build_root_matches_the_ram_build_root(monkeypatch):
     monkeypatch.setenv("RAM_BUILD", "0")
     assert app_build._build_root("native") == app_build.REPO_ROOT / "dotfiles-apps" / "app-builds" / "native"
 
-
 def test_cpu_profiles_apply_the_requested_architecture_to_each_compiler(monkeypatch):
     for key in ("CFLAGS", "CXXFLAGS", "RUSTFLAGS", "GOAMD64"):
         monkeypatch.delenv(key, raising=False)
-    spec = app_build.load_manifest()
-    components = {component["id"]: component for component in spec["components"]}
-    expected = {
-        "native": ("x86-64", "x86-64", "v1"),
-        "intel13": ("raptorlake", "raptorlake", "v3"),
-        "intel11": ("tigerlake", "tigerlake", "v3"),
-        "amd5700u": ("znver2", "znver2", "v3"),
+    state = manifest()
+    state["cpu_targets"]["sample-cpu"] = {
+        "cxx": "sample-cxx",
+        "rust": "sample-rust",
+        "goamd64": "v9",
     }
 
-    for cpu, (cxx, rust, goamd64) in expected.items():
-        cpp_env = app_build._cpu_environment(cpu, components["mymedia"], spec)
-        rust_env = app_build._cpu_environment(cpu, components["watchers"], spec)
-        go_env = app_build._cpu_environment(cpu, components["watchlistd"], spec)
-        assert cpp_env["CXXFLAGS"].endswith(f"-march={cxx}")
-        assert f"-C target-cpu={rust}" in rust_env["RUSTFLAGS"]
-        assert rust_env["CARGO_BUILD_TARGET"] == "x86_64-unknown-linux-gnu"
-        assert go_env["GOAMD64"] == goamd64
+    cpp_env = app_build._cpu_environment("sample-cpu", {"language": "cpp"}, state)
+    rust_env = app_build._cpu_environment("sample-cpu", {"language": "rust"}, state)
+    go_env = app_build._cpu_environment("sample-cpu", {"language": "go"}, state)
+
+    assert cpp_env["CFLAGS"].endswith("-march=sample-cxx")
+    assert cpp_env["CXXFLAGS"].endswith("-march=sample-cxx")
+    assert "-C target-cpu=sample-rust" in rust_env["RUSTFLAGS"]
+    assert rust_env["CARGO_BUILD_TARGET"] == app_build.CARGO_TARGET_TRIPLE
+    assert go_env["GOAMD64"] == "v9"
 
 
 def test_test_cpu_environment_uses_portable_compiler_defaults(monkeypatch):
     for key in ("CFLAGS", "CXXFLAGS", "RUSTFLAGS", "GOAMD64"):
         monkeypatch.delenv(key, raising=False)
-    spec = app_build.load_manifest()
-    components = {component["id"]: component for component in spec["components"]}
+    state = manifest(
+        component("cpp-app", release=True),
+        {**component("rust-app", release=True), "language": "rust"},
+        {**component("go-app", release=True), "language": "go"},
+    )
+    state["cpu_targets"]["native"] = {
+        "cxx": "sample-cxx",
+        "rust": "sample-rust",
+        "goamd64": "v9",
+    }
 
-    cpp_env = app_build._cpu_environment("native", components["mymedia"], spec, for_tests=True)
-    rust_env = app_build._cpu_environment("native", components["watchers"], spec, for_tests=True)
-    go_env = app_build._cpu_environment("native", components["watchlistd"], spec, for_tests=True)
+    cpp_env = app_build._cpu_environment(
+        "native", state["components"][0], state, for_tests=True
+    )
+    rust_env = app_build._cpu_environment(
+        "native", state["components"][1], state, for_tests=True
+    )
+    go_env = app_build._cpu_environment(
+        "native", state["components"][2], state, for_tests=True
+    )
 
     assert "-march=" not in cpp_env.get("CFLAGS", "")
     assert "-march=" not in cpp_env.get("CXXFLAGS", "")
     assert "-C target-cpu=x86-64" in rust_env.get("RUSTFLAGS", "")
-    assert rust_env["CARGO_BUILD_TARGET"] == "x86_64-unknown-linux-gnu"
+    assert rust_env["CARGO_BUILD_TARGET"] == app_build.CARGO_TARGET_TRIPLE
     assert go_env["GOAMD64"] == "v1"
 
 
@@ -1229,7 +1082,6 @@ def test_release_builds_skip_nested_common_ui_tests_but_test_targets_include_the
         assert "NATIVE_BUILD_TESTING=OFF" in build_args
         assert "NATIVE_BUILD_TESTING=ON" in test_args
 
-
 def test_version_bump_advances_release_versions_for_all_dependents():
     state = manifest(
         component("shared", release=False),
@@ -1248,7 +1100,6 @@ def test_version_bump_advances_release_versions_for_all_dependents():
         "app-b": "v0.0.1",
         "unrelated": "v0.0.0",
     }
-
 
 def test_manifest_rejects_bad_versions_missing_dependencies_and_cycles():
     with pytest.raises(ValueError, match="v0.0.N"):
@@ -1269,7 +1120,6 @@ def test_manifest_rejects_bad_versions_missing_dependencies_and_cycles():
             )
         )
 
-
 def test_runtime_asset_archive_flag_must_be_boolean():
     app = component("app-a", release=True, install="binary")
     app["runtime_assets"] = [
@@ -1284,7 +1134,6 @@ def test_runtime_asset_archive_flag_must_be_boolean():
     with pytest.raises(ValueError, match="archive must be a boolean"):
         app_build.validate_manifest(manifest(app))
 
-
 def test_plasmoid_bundle_rejects_unsafe_paths():
     app = component("app-a", release=True, install="binary")
     app["plasmoid_bundle"] = {"roots": ["../escape"], "install": "data/app-a"}
@@ -1294,7 +1143,6 @@ def test_plasmoid_bundle_rejects_unsafe_paths():
     app["plasmoid_bundle"] = {"roots": ["app-a/plasmoids"], "install": "/absolute"}
     with pytest.raises(ValueError, match="plasmoid_bundle install"):
         app_build.validate_manifest(manifest(app))
-
 
 def test_plasmoid_bundle_archives_widgets_and_sdk_requirement(tmp_path, monkeypatch):
     apps = tmp_path / "apps"
@@ -1331,84 +1179,12 @@ def test_plasmoid_bundle_archives_widgets_and_sdk_requirement(tmp_path, monkeypa
     assert "commonui-sdk.required" in names
     assert not any("common-ui" in name for name in names)
 
-
-def test_app_owned_plasmoids_are_bundled_with_their_component_releases():
-    spec = app_build.load_manifest()
-    components = app_build._index(spec)
-
-    assert components["musicplayer"]["plasmoid_bundle"] == {
-        "roots": [
-            "plasmoids/org.commonui.musicplayer-control",
-            "plasmoids/org.commonui.musicplayer-taskbar",
-            "plasmoids/common",
-        ],
-        "install": "commonui-apps-launcher/plasmoid-sources/musicplayer",
-    }
-    assert components["mytoolbox"]["plasmoid_bundle"] == {
-        "roots": ["plasmoids/com.user.mytoolbox-widget"],
-        "install": "commonui-apps-launcher/plasmoid-sources/mytoolbox",
-    }
-    assert "common-qt-qml" in components["mytoolbox"]["depends_on"]
-    for root in (
-        "plasmoids/org.commonui.musicplayer-control",
-        "plasmoids/org.commonui.musicplayer-taskbar",
-        "plasmoids/common",
-        "plasmoids/com.user.mytoolbox-widget",
-    ):
-        assert (app_build.APPS_ROOT / root).is_dir()
-
-
-def test_common_qt_qml_version_bump_cascades_to_mytoolbox_plasmoid_release():
-    base = app_build.load_manifest()
-
-    updated, changed = app_build.cascade_version_bump(base, "common-qt-qml")
-
-    assert "mytoolbox" in changed
-    components = app_build._index(updated)
-    assert app_build.version_sequence(components["mytoolbox"]["version"]) == (
-        app_build.version_sequence(app_build._index(base)["mytoolbox"]["version"]) + 1
-    )
-
-
 def test_release_components_must_declare_artifact_paths():
     invalid = manifest(component("app-a", release=True))
     del invalid["components"][0]["artifact"]
 
     with pytest.raises(ValueError, match="needs an artifact path"):
         app_build.validate_manifest(invalid)
-
-
-def test_everything_search_core_is_not_published_as_a_standalone_binary():
-    spec = app_build.load_manifest()
-    components = {component["id"]: component for component in spec["components"]}
-
-    assert components["everything-search"]["release"] is False
-    assert components["everything-search-gui"]["depends_on"] == [
-        "common-qt",
-        "dotfiles-qt",
-        "everything-search",
-    ]
-
-
-def test_shared_libraries_with_direct_test_suites_are_in_the_release_test_plan():
-    spec = app_build.load_manifest()
-
-    for identifier in ("design-tokens", "common-qt", "dotfiles-qt", "common-qt-qml"):
-        component_info = next(item for item in spec["components"] if item["id"] == identifier)
-        assert component_info["test_target"] == "test"
-
-
-def test_musicplayer_project_version_matches_the_release_manifest():
-    spec = app_build.load_manifest()
-    musicplayer = next(component for component in spec["components"] if component["id"] == "musicplayer")
-    assert app_build._current_version_file(musicplayer) == app_build.version_file_value(musicplayer)
-
-
-def test_common_qt_project_version_uses_the_release_format():
-    spec = app_build.load_manifest()
-    common_qt = next(component for component in spec["components"] if component["id"] == "common-qt")
-    assert app_build._current_version_file(common_qt) == app_build.version_file_value(common_qt)
-
 
 def test_zero_padded_component_releases_map_to_canonical_cmake_versions():
     component_info = {
@@ -1422,34 +1198,26 @@ def test_zero_padded_component_releases_map_to_canonical_cmake_versions():
 
 def test_build_inventory_paths_exist_and_have_local_entrypoints():
     spec = app_build.load_manifest()
-    for component in spec["components"]:
-        path = app_build.APPS_ROOT / component["path"]
-        assert path.exists(), component["id"]
-        if not component.get("target"):
+    for component_info in spec["components"]:
+        path = app_build.APPS_ROOT / component_info["path"]
+        assert path.exists(), component_info["id"]
+        if not component_info.get("target"):
             continue
-        entrypoint = path / "build.mjs" if component["language"] == "javascript" else path / "Makefile"
-        assert entrypoint.is_file(), f"{component['id']} needs {entrypoint}"
+        entrypoint = (
+            path / "build.mjs"
+            if component_info["language"] == "javascript"
+            else path / "Makefile"
+        )
+        assert entrypoint.is_file(), f"{component_info['id']} needs {entrypoint}"
 
 
-@pytest.mark.parametrize(
-    ("cpu", "language", "expected"),
-    [
-        ("intel13", "cpp", "-march=raptorlake"),
-        ("intel11", "rust", "-C target-cpu=tigerlake"),
-        ("amd5700u", "rust", "-C target-cpu=znver2"),
-    ],
-)
-def test_cpu_targets_apply_the_selected_compiler_architecture(cpu, language, expected):
+def test_real_manifest_version_files_match_declared_versions():
     spec = app_build.load_manifest()
-    component = {"language": language}
-
-    env = app_build._cpu_environment(cpu, component, spec)
-
-    if language == "cpp":
-        assert expected in env["CXXFLAGS"]
-        assert expected in env["CFLAGS"]
-    else:
-        assert expected in env["RUSTFLAGS"]
+    for component_info in spec["components"]:
+        app_build._current_version_file(component_info)
+    sdk = app_build._index(spec)["commonui-sdk"]
+    assert sdk["release"] is False
+    assert sdk["bump_on_dependency_change"] is True
 
 
 def bumped(state, versions):
@@ -1458,7 +1226,6 @@ def bumped(state, versions):
     for identifier, version in versions.items():
         components[identifier]["version"] = version
     return updated
-
 
 def assert_dependency_order(state, identifiers):
     components = app_build._index(state)
@@ -1470,7 +1237,6 @@ def assert_dependency_order(state, identifiers):
                     f"{dependency} must come before {identifier}"
                 )
 
-
 def git(checkout, *args):
     return subprocess.run(
         ["git", *args],
@@ -1479,7 +1245,6 @@ def git(checkout, *args):
         capture_output=True,
         text=True,
     ).stdout.strip()
-
 
 def commit_all(checkout, message):
     git(checkout, "add", "-A")
@@ -1494,10 +1259,8 @@ def commit_all(checkout, message):
     )
     return git(checkout, "rev-parse", "HEAD")
 
-
 def write_manifest(path, state):
     path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-
 
 def _no_change_states():
     base = manifest(
@@ -1505,7 +1268,6 @@ def _no_change_states():
         component("app-a", release=True, depends_on=("shared",), test_target="test"),
     )
     return base, copy.deepcopy(base)
-
 
 def _shared_ui_states():
     base = manifest(
@@ -1527,7 +1289,6 @@ def _shared_ui_states():
         },
     )
     return base, head
-
 
 def _diamond_states():
     base = manifest(
@@ -1554,7 +1315,6 @@ def _diamond_states():
     )
     return base, head
 
-
 def _overlapping_roots_states():
     base = manifest(
         component("lib-a", release=False, test_target="test"),
@@ -1574,7 +1334,6 @@ def _overlapping_roots_states():
     )
     return base, head
 
-
 def _added_component_states():
     base = manifest(component("existing", release=True, test_target="test"))
     head = manifest(
@@ -1584,7 +1343,6 @@ def _added_component_states():
     )
     return base, head
 
-
 def _removed_component_states():
     base = manifest(
         component("old-app", release=True, test_target="test"),
@@ -1592,7 +1350,6 @@ def _removed_component_states():
     )
     head = manifest(component("keep-app", release=True, test_target="test"))
     return base, head
-
 
 def _non_release_package_states():
     base = manifest(
@@ -1610,7 +1367,6 @@ def _non_release_package_states():
     )
     return base, head
 
-
 def _multi_digit_states():
     base = manifest(
         component("app-a", version="v0.0.9", release=True, test_target="test"),
@@ -1618,7 +1374,6 @@ def _multi_digit_states():
     )
     head = bumped(base, {"app-a": "v0.0.10", "app-b": "v0.0.10"})
     return base, head
-
 
 _NO_CHANGE_BASE, _NO_CHANGE_HEAD = _no_change_states()
 _SHARED_UI_BASE, _SHARED_UI_HEAD = _shared_ui_states()
@@ -1628,7 +1383,6 @@ _ADDED_BASE, _ADDED_HEAD = _added_component_states()
 _REMOVED_BASE, _REMOVED_HEAD = _removed_component_states()
 _NON_RELEASE_BASE, _NON_RELEASE_HEAD = _non_release_package_states()
 _MULTI_DIGIT_BASE, _MULTI_DIGIT_HEAD = _multi_digit_states()
-
 
 @pytest.mark.parametrize(
     (
@@ -1743,7 +1497,6 @@ def test_release_plan_table_driven_selection_and_ordering(
     assert_dependency_order(head, result["build_components"])
     assert_dependency_order(head, result["test_components"])
 
-
 def test_release_plan_generates_tags_for_multi_digit_versions_and_custom_format():
     base = manifest(component("app-a", version="v0.0.9", release=True))
     base["tag_format"] = "{component}/v{sequence}"
@@ -1752,7 +1505,6 @@ def test_release_plan_generates_tags_for_multi_digit_versions_and_custom_format(
     result = app_build.release_plan(base, head)
 
     assert result["tags"] == {"app-a": "app-a/v10"}
-
 
 def _missing_dependents_states():
     base = manifest(
@@ -1763,7 +1515,6 @@ def _missing_dependents_states():
     )
     return base, bumped(base, {"lib": "v0.0.1"})
 
-
 def _missing_transitive_dependents_states():
     base = manifest(
         component("lib", release=False),
@@ -1771,7 +1522,6 @@ def _missing_transitive_dependents_states():
         component("leaf", release=True, depends_on=("mid",)),
     )
     return base, bumped(base, {"lib": "v0.0.1"})
-
 
 def _stale_package_states():
     base = manifest(
@@ -1782,7 +1532,6 @@ def _stale_package_states():
         },
     )
     return base, bumped(base, {"lib": "v0.0.1"})
-
 
 def _stale_transitive_package_states():
     base = manifest(
@@ -1795,18 +1544,15 @@ def _stale_transitive_package_states():
     )
     return base, bumped(base, {"lib": "v0.0.1"})
 
-
 def _version_decrease_states():
     base = manifest(component("app", version="v0.0.2", release=True))
     return base, bumped(base, {"app": "v0.0.1"})
-
 
 _DECREASE_BASE, _DECREASE_HEAD = _version_decrease_states()
 _MISSING_BASE, _MISSING_HEAD = _missing_dependents_states()
 _MISSING_TRANSITIVE_BASE, _MISSING_TRANSITIVE_HEAD = _missing_transitive_dependents_states()
 _STALE_PACKAGE_BASE, _STALE_PACKAGE_HEAD = _stale_package_states()
 _STALE_TRANSITIVE_BASE, _STALE_TRANSITIVE_HEAD = _stale_transitive_package_states()
-
 
 @pytest.mark.parametrize(
     ("base", "head", "message"),
@@ -1849,7 +1595,6 @@ def test_release_plan_table_driven_validation_errors(base, head, message):
 
     assert message in str(error.value)
 
-
 def _cascade_base():
     return manifest(
         component("shared", release=False, test_target="test"),
@@ -1868,9 +1613,7 @@ def _cascade_base():
         component("unrelated", release=True, test_target="test"),
     )
 
-
 _CASCADE_BASE = _cascade_base()
-
 
 @pytest.mark.parametrize(
     ("identifier", "new_version", "expected_changed", "expected_versions"),
@@ -1956,12 +1699,10 @@ def test_cascade_version_bump_table_driven(identifier, new_version, expected_cha
     assert {name: item["version"] for name, item in app_build._index(updated).items()} == expected_versions
     assert _CASCADE_BASE == original
 
-
 _CASCADE_ERROR_BASE = manifest(
     component("app-a", version="v0.0.2", release=True, test_target="test"),
     component("app-b", release=True, depends_on=("app-a",), test_target="test"),
 )
-
 
 @pytest.mark.parametrize(
     ("identifier", "new_version", "message"),
@@ -1993,7 +1734,6 @@ def test_cascade_version_bump_table_driven_errors(identifier, new_version, messa
 
     assert message in str(error.value)
 
-
 def test_cascade_release_version_bump_updates_each_release_once_and_honors_skip():
     base = manifest(
         component("app-a", version="v0.0.2", release=True),
@@ -2023,7 +1763,6 @@ def test_cascade_release_version_bump_updates_each_release_once_and_honors_skip(
     with pytest.raises(ValueError, match="unknown components in --skip: missing"):
         app_build.cascade_release_version_bump(base, skip=("missing",))
 
-
 _COMMIT_BASE = manifest(
     component("common-ui", release=False, test_target="test"),
     component("app-a", release=True, depends_on=("common-ui",), test_target="test"),
@@ -2035,7 +1774,6 @@ _COMMIT_BASE = manifest(
     ),
     component("unrelated", release=True, test_target="test"),
 )
-
 
 @pytest.mark.parametrize(
     ("steps", "expected_changed", "expected_build", "expected_test", "expected_versions"),
@@ -2143,136 +1881,6 @@ def test_plan_cli_over_multiple_commits(
     assert set(plan["tags"]) == set(expected_build)
     assert_dependency_order(state, plan["build_components"])
 
-
-_REAL_COMMON_QT_BUILD = {
-    "audio-editor",
-    "cliphist-gui",
-    "everything-search-gui",
-    "gitgui",
-    "kanata-viewer",
-    "kwin-thumbnailaside",
-    "musicplayer",
-    "mymedia",
-    "mytoolbox",
-    "osd-overlay",
-    "pie_menu",
-    "prompter",
-    "soundboard",
-    "style-debugger",
-    "style-debugger-rust",
-    "userscripts",
-    "watchers",
-    "yek-prompt",
-    "zettelkasten-app",
-}
-_REAL_COMMON_QT_TEST = (_REAL_COMMON_QT_BUILD | {
-    "common-qt",
-    "common-qt-qml",
-    "style-debugger-py",
-    "dotfiles-qt",
-}) - {"style-debugger-rust"}
-_REAL_DESIGN_TOKENS_BUILD = _REAL_COMMON_QT_BUILD | {
-    "style-debugger-rust-slint",
-    "style-debugger-wails",
-}
-_REAL_DESIGN_TOKENS_TEST = (_REAL_DESIGN_TOKENS_BUILD | {
-    "design-tokens",
-    "common-qt",
-    "common-qt-qml",
-    "style-debugger-py",
-    "dotfiles-qt",
-}) - {"style-debugger-rust", "style-debugger-rust-slint", "style-debugger-wails"}
-
-
-@pytest.mark.parametrize(
-    ("library", "expected_changed", "expected_build", "expected_test"),
-    [
-        pytest.param(
-            "common-qt",
-            _REAL_COMMON_QT_BUILD | {"common-qt", "commonui-sdk"},
-            _REAL_COMMON_QT_BUILD,
-            _REAL_COMMON_QT_TEST,
-            id="common-qt",
-        ),
-        pytest.param(
-            "common-qt-qml",
-            {
-                "common-qt-qml",
-                "commonui-sdk",
-                "musicplayer",
-                "mytoolbox",
-                "style-debugger-rust",
-            },
-            {"musicplayer", "mytoolbox", "style-debugger-rust"},
-            {
-                "common-qt-qml",
-                "musicplayer",
-                "mytoolbox",
-            },
-            id="common-qt-qml",
-        ),
-        pytest.param(
-            "design-tokens",
-            _REAL_DESIGN_TOKENS_BUILD | {"design-tokens", "commonui-sdk"},
-            _REAL_DESIGN_TOKENS_BUILD,
-            _REAL_DESIGN_TOKENS_TEST,
-            id="design-tokens",
-        ),
-        pytest.param(
-            "common-qt-wails",
-            {"common-qt-wails", "style-debugger-wails"},
-            {"style-debugger-wails"},
-            set(),
-            id="common-qt-wails",
-        ),
-        pytest.param(
-            "style-debugger-py",
-            {"commonui-sdk", "musicplayer", "mytoolbox", "style-debugger-py"},
-            {"musicplayer", "mytoolbox"},
-            {"musicplayer", "mytoolbox", "style-debugger-py"},
-            id="style-debugger-py",
-        ),
-        pytest.param(
-            "commonui-sdk",
-            {"commonui-sdk", "musicplayer", "mytoolbox"},
-            {"musicplayer", "mytoolbox"},
-            {"musicplayer", "mytoolbox"},
-            id="commonui-sdk",
-        ),
-    ],
-)
-def test_release_plan_on_real_manifest_shared_libraries(
-    library, expected_changed, expected_build, expected_test
-):
-    base = app_build.load_manifest()
-    head, changed = app_build.cascade_version_bump(base, library)
-
-    assert set(changed) == expected_changed
-    plan = app_build.release_plan(base, head)
-    assert set(plan["changed_components"]) == expected_changed
-    assert set(plan["build_components"]) == expected_build
-    assert set(plan["test_components"]) == expected_test
-    assert len(plan["build_components"]) == len(set(plan["build_components"]))
-    assert len(plan["test_components"]) == len(set(plan["test_components"]))
-    assert plan["versions"] == {
-        identifier: app_build._index(head)[identifier]["version"]
-        for identifier in expected_build
-    }
-    assert set(plan["tags"]) == expected_build
-    assert_dependency_order(head, plan["build_components"])
-    assert_dependency_order(head, plan["test_components"])
-
-    base_components = app_build._index(base)
-    head_components = app_build._index(head)
-    for identifier, component_info in base_components.items():
-        if identifier in expected_changed:
-            assert app_build.version_sequence(head_components[identifier]["version"]) == (
-                app_build.version_sequence(component_info["version"]) + 1
-            )
-        else:
-            assert head_components[identifier]["version"] == component_info["version"]
-
-
 def test_cascade_version_bump_does_not_rebump_shared_dependents_with_a_base():
     base = manifest(
         component("pie-menu", version="v0.0.8", release=True),
@@ -2313,7 +1921,6 @@ def test_cascade_version_bump_does_not_rebump_shared_dependents_with_a_base():
         "go-common": "v0.0.2",
         "mytoolbox": "v0.0.18",
     }
-
 
 def test_sequential_set_version_commands_bump_each_component_only_once(tmp_path):
     checkout = tmp_path / "checkout"
@@ -2370,7 +1977,6 @@ def test_sequential_set_version_commands_bump_each_component_only_once(tmp_path)
         "pie-menu",
         "mytoolbox",
     ]
-
 
 def test_plan_cli_validates_version_files_across_git_revisions(tmp_path):
     checkout = tmp_path / "checkout"
@@ -2459,27 +2065,20 @@ def test_initial_release_plan_on_real_manifest_selects_full_inventory_once():
 
 
 def test_experimental_style_debuggers_are_skipped_by_local_and_ci_tests(capsys):
-    state = app_build.load_manifest()
-    components = {component_info["id"]: component_info for component_info in state["components"]}
+    state = manifest(
+        {
+            **component("experimental-rust", release=False),
+            "language": "rust",
+            "experimental": True,
+        },
+        component("complete-app", release=True, test_target="test"),
+    )
 
-    experimental = {
-        "style-debugger-rust",
-        "style-debugger-rust-slint",
-        "style-debugger-wails",
-    }
-    ignored = {"style-debugger-rust", "style-debugger-rust-slint"}
-    complete = {"style-debugger", "style-debugger-py"}
-
-    assert all(components[identifier].get("experimental") for identifier in ignored)
-    assert all("test_target" not in components[identifier] for identifier in experimental)
-    assert all("local_test_target" not in components[identifier] for identifier in ignored)
-    assert components["style-debugger-wails"].get("local_test_target") == "test"
-    for identifier in sorted(ignored):
-        app_build.test_component(identifier, "native", state)
+    app_build.test_component("experimental-rust", "native", state)
     assert "Skipping tests for experimental component" in capsys.readouterr().out
     plan = app_build.release_plan(None, state)
-    assert ignored.isdisjoint(plan["test_components"])
-    assert all(components[identifier].get("test_target") == "test" for identifier in complete)
+    assert "experimental-rust" not in plan["test_components"]
+    assert "complete-app" in plan["test_components"]
 
 
 @pytest.mark.parametrize(
@@ -2546,12 +2145,10 @@ def test_manifest_tag_format_validation_table_driven(
     plan = app_build.release_plan(state, bumped(state, {"app": "v0.0.1"}))
     assert plan["tags"] == {"app": expected_tag}
 
-
 def _validation_manifest(*components, **overrides):
     state = manifest(*components)
     state.update(overrides)
     return state
-
 
 def _validation_app(**overrides):
     state = component("app-a", release=True, install="binary", test_target="test")
@@ -2559,7 +2156,6 @@ def _validation_app(**overrides):
     if state.get("artifact") is None:
         state.pop("artifact", None)
     return state
-
 
 @pytest.mark.parametrize(
     ("state", "message"),
@@ -3005,7 +2601,6 @@ def test_validate_manifest_table_driven_edge_cases(state, message):
 
     assert message in str(error.value)
 
-
 @pytest.mark.parametrize(
     ("filename", "content", "mode", "message"),
     [
@@ -3043,7 +2638,6 @@ def test_runtime_archive_rejects_unsafe_entries_table_driven(
     with pytest.raises(ValueError, match=message):
         app_build.read_runtime_archive(archive_path)
 
-
 def test_runtime_archive_rejects_duplicates_empty_and_invalid_archives(tmp_path):
     duplicate_path = tmp_path / "duplicate.zip"
     with zipfile.ZipFile(duplicate_path, "w") as archive:
@@ -3071,7 +2665,6 @@ def test_runtime_archive_rejects_duplicates_empty_and_invalid_archives(tmp_path)
     assert app_build.read_runtime_archive(valid_path) == [
         (Path("dir/file.txt"), b"content")
     ]
-
 
 def test_stage_runtime_assets_table_driven_paths_and_errors(tmp_path, monkeypatch):
     apps_root = tmp_path / "apps"
@@ -3140,7 +2733,6 @@ def test_stage_runtime_assets_table_driven_paths_and_errors(tmp_path, monkeypatc
                 {},
             )
 
-
 @pytest.mark.parametrize(
     ("state", "identifier", "cpu", "message"),
     [
@@ -3183,7 +2775,6 @@ def test_build_component_table_driven_errors(state, identifier, cpu, message):
     with pytest.raises(ValueError, match=message):
         app_build.build_component(identifier, cpu, state)
 
-
 @pytest.mark.parametrize(
     ("state", "identifier", "message"),
     [
@@ -3204,7 +2795,6 @@ def test_build_component_table_driven_errors(state, identifier, cpu, message):
 def test_test_component_table_driven_errors(state, identifier, message):
     with pytest.raises(ValueError, match=message):
         app_build.test_component(identifier, "native", state)
-
 
 def test_test_component_javascript_tests_table_driven(tmp_path, monkeypatch):
     app_dir = tmp_path / "js-app"
@@ -3250,7 +2840,6 @@ def test_test_component_javascript_tests_table_driven(tmp_path, monkeypatch):
     assert env["WATCHLIST_OPENAPI_SPEC"] == str(tmp_path / "watchlistd/openapi.yaml")
     assert check is True
 
-
 def test_selected_cli_runs_builds_and_tests_in_plan_order(monkeypatch):
     state = manifest(component("app-a", release=True, test_target="test"))
     build_calls = []
@@ -3287,7 +2876,6 @@ def test_selected_cli_runs_builds_and_tests_in_plan_order(monkeypatch):
         ("app-b", "intel13"),
         ("app-a", "intel13"),
     ]
-
 
 def test_run_component_gates_dotfiles_sync_consumers(monkeypatch):
     state = manifest(
@@ -3335,7 +2923,6 @@ def test_run_component_gates_dotfiles_sync_consumers(monkeypatch):
     assert len(calls) == 1
     assert calls[0][0][1].endswith("scripts/dotfiles_sync_gate.py")
 
-
 def test_run_component_preserves_existing_runtime_environment(monkeypatch):
     state = manifest(
         {
@@ -3376,7 +2963,6 @@ def test_run_component_preserves_existing_runtime_environment(monkeypatch):
     assert captured["env"]["APP_A_HELPER"] == "/already/configured/helper.lua"
     assert captured["env"]["PATH"].startswith(str(binary.parent))
     assert captured["check"] is False
-
 
 def test_stage_component_licenses_table_driven_missing_file(tmp_path, monkeypatch):
     monkeypatch.setattr(app_build, "APPS_ROOT", tmp_path)

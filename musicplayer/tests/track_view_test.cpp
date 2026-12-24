@@ -1,5 +1,6 @@
 #include "models/library_filter_proxy.h"
 #include "models/track_model.h"
+#include "ui/cover_thumbs.h"
 #include "ui/track_icons.h"
 #include "ui/track_table.h"
 #include <common-qt/hover_popover.h>
@@ -501,7 +502,7 @@ void TrackViewTest::searchHighlightsVisibleTextCells() {
   highlighter.setQuery(QStringLiteral("alpha"));
   table.setSearchHighlighter(&highlighter);
 
-  const auto paintCell = [&table](int column) {
+  const auto paintCellImage = [&table](int column) {
     const QModelIndex index = table.model()->index(0, column);
     QImage image(400, 30, QImage::Format_ARGB32);
     image.fill(Qt::transparent);
@@ -513,6 +514,9 @@ void TrackViewTest::searchHighlightsVisibleTextCells() {
     option.font = table.font();
     table.itemDelegate()->paint(&painter, option, index);
     painter.end();
+    return image;
+  };
+  const auto yellowPixels = [](const QImage &image) {
     int yellow = 0;
     for (int y = 0; y < image.height(); ++y) {
       for (int x = 0; x < image.width(); ++x) {
@@ -524,15 +528,27 @@ void TrackViewTest::searchHighlightsVisibleTextCells() {
     return yellow;
   };
 
-  QVERIFY(paintCell(TrackModel::ColTitle) > 0);
-  QVERIFY(paintCell(TrackModel::ColArtist) > 0);
+  QVERIFY(yellowPixels(paintCellImage(TrackModel::ColTitle)) > 0);
+  QVERIFY(yellowPixels(paintCellImage(TrackModel::ColArtist)) > 0);
   // The two glyph columns have no text to search.
-  QCOMPARE(paintCell(TrackModel::ColPlaylistCheck), 0);
-  QCOMPARE(paintCell(TrackModel::ColAlbumArt), 0);
-  QCOMPARE(paintCell(TrackModel::ColArtistCircles), 0);
+  QCOMPARE(yellowPixels(paintCellImage(TrackModel::ColPlaylistCheck)), 0);
+  const QImage albumArt = paintCellImage(TrackModel::ColAlbumArt);
+  QCOMPARE(yellowPixels(albumArt), 0);
+  QCOMPARE(yellowPixels(paintCellImage(TrackModel::ColArtistCircles)), 0);
+
+  // A no-art row still paints the CD placeholder: an elevated cell with a
+  // visible ring around the spindle hole, not a blank or solid square.
+  const int thumbSide = CoverThumbs::kThumbCellLogicalSize;
+  const QRect artCell(QPoint((400 - thumbSide) / 2, (30 - thumbSide) / 2),
+                      QSize(thumbSide, thumbSide));
+  const QPoint hole = artCell.center();
+  const QPoint ring = hole - QPoint(0, qRound(19.0 * thumbSide / 48.0));
+  QCOMPARE(albumArt.pixelColor(hole).alpha(), 255);
+  QCOMPARE(albumArt.pixelColor(ring).alpha(), 255);
+  QVERIFY(albumArt.pixelColor(hole) != albumArt.pixelColor(ring));
 
   highlighter.setQuery(QString());
-  QCOMPARE(paintCell(TrackModel::ColTitle), 0);
+  QCOMPARE(yellowPixels(paintCellImage(TrackModel::ColTitle)), 0);
 }
 
 void TrackViewTest::hoverBandTracksTheRowAcrossColumnsAndClearsOnLeave() {

@@ -7,14 +7,12 @@ from pathlib import Path
 
 import pytest
 
-
 APPS_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = APPS_ROOT / "scripts" / "license-notices-rust.py"
 SPEC = importlib.util.spec_from_file_location("license_notices_rust", SCRIPT)
 license_notices = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(license_notices)
-
 
 def sample_report():
     return {
@@ -40,7 +38,6 @@ def sample_report():
         ],
         "crates": [],
     }
-
 
 def make_runner(report, *, version="cargo-about 0.9.3\n"):
     commands = []
@@ -93,7 +90,6 @@ def test_generation_command_is_locked_and_fails_on_unresolved_licenses(tmp_path)
         str(tmp_path / "licenses.json"),
     ]
 
-
 def test_generation_renders_full_license_and_package_attribution_atomically(tmp_path):
     manifest = tmp_path / "Cargo.toml"
     manifest.write_text("[package]\nname = \"test-app\"\n", encoding="utf-8")
@@ -122,7 +118,6 @@ def test_generation_renders_full_license_and_package_attribution_atomically(tmp_
     assert commands[0][0] == ["cargo-about-test", "--version"]
     assert commands[1][1]["cwd"] == manifest.parent
 
-
 def test_wrong_cargo_about_version_does_not_replace_existing_notice(tmp_path):
     manifest = tmp_path / "Cargo.toml"
     manifest.write_text("[package]\nname = \"test-app\"\n", encoding="utf-8")
@@ -141,7 +136,6 @@ def test_wrong_cargo_about_version_does_not_replace_existing_notice(tmp_path):
 
     assert output.read_text(encoding="utf-8") == "existing notice\n"
     assert len(commands) == 1
-
 
 @pytest.mark.parametrize(
     "report, message",

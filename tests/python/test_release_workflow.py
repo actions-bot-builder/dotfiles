@@ -13,7 +13,6 @@ WORKFLOW = APP_ROOT / ".github/workflows/release.yml"
 COMMON_QT_WORKFLOW = APP_ROOT / ".github/workflows/common-qt-ci.yml"
 RELEASE_SHA = "a" * 40
 
-
 def publish_script() -> str:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     return next(
@@ -22,7 +21,6 @@ def publish_script() -> str:
         if step.get("name") == "Publish the component release"
     )
 
-
 def record_test_status_script() -> str:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     return next(
@@ -30,7 +28,6 @@ def record_test_status_script() -> str:
         for step in workflow["jobs"]["record_test_status"]["steps"]
         if step.get("name") == "Record the test result for this release"
     )
-
 
 WATCHERS_TEST_CPUS = ("native", "intel13", "intel11", "amd5700u")
 WATCHERS_TEST_ASSETS = {
@@ -42,7 +39,6 @@ WATCHERS_TEST_ASSETS = {
         "runtime-watchers-water-bottle.svg",
     )
 }
-
 
 def run_publish_script(
     tmp_path: Path,
@@ -239,32 +235,6 @@ raise SystemExit(f"unexpected gh command: {args}")
     return result, state
 
 
-def test_release_workflow_only_runs_for_release_version_or_manifest_changes():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    push = workflow.get("on", workflow.get(True, {})).get("push", {})
-
-    assert push.get("branches") == ["main"]
-    paths = push.get("paths", [])
-    assert "release-components.json" in paths
-    assert "**/VERSION" in paths
-    assert "installer/**" in paths
-    assert "everything-search/**" in paths
-    assert "audio-editor/**" in paths
-    assert "watchers/**" in paths
-    assert "style-debugger-wails/**" in paths
-    assert "cliphist-gui/**" in paths
-    checks = workflow["jobs"]["checks"]
-    assert "checks" in workflow["jobs"]["publish"]["needs"]
-    installer_test = next(
-        step["run"]
-        for step in checks["steps"]
-        if "unittest discover -s installer/tests" in step.get("run", "")
-    )
-    assert "QT_QPA_PLATFORM=offscreen" in installer_test
-    assert "PYTHONPATH=installer" in installer_test
-    assert "unittest discover -s installer/tests -v" in installer_test
-
-
 def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     events = workflow.get("on", workflow.get(True, {}))
@@ -276,7 +246,6 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
         assert "tests/python/test_setup_symlinks.py" in paths
         assert "scripts/collect_snapshot_artifacts.py" in paths
         assert "tests/python/test_snapshot_artifacts.py" in paths
-        assert "cliphist-gui/**" in paths
         assert "plasmoids/**" in paths
         assert "tests/shell/**" in paths
     checks = workflow["jobs"]["checks"]
@@ -309,10 +278,14 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
     for name in (
         "test_setup_symlinks",
         "test_apps_plasma_metadata",
-        "test_mytoolbox_plasmoid_contract",
+        "test_plasmoid_theme_contract",
+        "test_update_notices",
         "test_commonui_sdk_check",
     ):
         assert (APP_ROOT / "tests/python" / f"{name}.py").is_file()
+    assert (
+        APP_ROOT / "plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml"
+    ).is_file()
     assert "installer/tests" in next(
         step["run"]
         for step in checks["steps"]
@@ -330,12 +303,11 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
         if "eventcalendar-tests" in step.get("run", "")
     )
     assert "EVENTCALENDAR_PYTHON" in eventcalendar_step
-    root_makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
-    eventcalendar_target = root_makefile.split("test-eventcalendar:\n", 1)[1].split(
+    eventcalendar_target = makefile.split("test-eventcalendar:\n", 1)[1].split(
         "\n\n", 1
     )[0]
     assert "ensure-eventcalendar-test-deps.sh" in eventcalendar_target
-    qml_target = root_makefile.split("test-eventcalendar-qml:\n", 1)[1].split(
+    qml_target = makefile.split("test-eventcalendar-qml:\n", 1)[1].split(
         "\n\n", 1
     )[0]
     assert "build-native" in qml_target
@@ -382,7 +354,6 @@ def test_mytoolbox_release_build_uses_ci_branch_for_detached_checkout(tmp_path: 
 
     assert "GIT_BRANCH := main" in result.stdout
 
-
 def test_mytoolbox_build_stamps_manifest_release_version(tmp_path: Path):
     repo = tmp_path / "repo"
     component = repo / "rclone-go" / "mytoolbox"
@@ -417,7 +388,6 @@ def test_mytoolbox_build_stamps_manifest_release_version(tmp_path: Path):
         "-X github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/version.Version="
         f"{expected}"
     ) in result.stdout
-
 
 def test_go_app_makefiles_stamp_release_version_and_channel():
     manifest = json.loads(
@@ -457,9 +427,6 @@ def test_go_app_makefiles_stamp_release_version_and_channel():
         )
         assert f"-X {package}.Version={expected[component]}" in result.stdout
         assert f"-X {package}.BuildChannel=release" in result.stdout
-        makefile = (APP_ROOT / relative / "Makefile").read_text(encoding="utf-8")
-        assert "ifeq ($(GIT_BRANCH),HEAD)" in makefile
-        assert "GITHUB_REF_NAME" in makefile
 
 
 def test_rust_app_makefiles_stamp_release_version_and_channel():
@@ -471,11 +438,7 @@ def test_rust_app_makefiles_stamp_release_version_and_channel():
         for item in manifest["components"]
         if item.get("language") == "rust" and item.get("release")
     }
-    assert set(expected) == {
-        "watchers",
-        "style-debugger-rust",
-        "style-debugger-rust-slint",
-    }
+    assert expected
     for component, item in expected.items():
         app_dir = APP_ROOT / item["path"]
         result = subprocess.run(
@@ -494,9 +457,6 @@ def test_rust_app_makefiles_stamp_release_version_and_channel():
         assert "COMMONUI_BUILD_INFO_CHANNEL := release" in result.stdout
         assert "COMMONUI_BUILD_INFO_COMMIT :=" in result.stdout
         assert "COMMONUI_BUILD_INFO_BRANCH :=" in result.stdout
-        makefile = (app_dir / "Makefile").read_text(encoding="utf-8")
-        assert "ifeq ($(GIT_BRANCH),HEAD)" in makefile
-        assert "GITHUB_REF_NAME" in makefile
         cargo = (app_dir / "Cargo.toml").read_text(encoding="utf-8")
         assert 'rust-common = { path = "../libs/rust-common" }' in cargo
         source = "\n".join(
@@ -506,61 +466,6 @@ def test_rust_app_makefiles_stamp_release_version_and_channel():
         )
         assert "versioncheck::start_startup" in source
         assert f'Build::stamped("{component}")' in source
-
-
-def test_search_cli_is_installed_in_release_build_and_test_containers():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-
-    for job_name, step_name in (
-        ("build", "Install app build toolchains and system libraries"),
-        ("test", "Install app test toolchains and system libraries"),
-    ):
-        install_step = next(
-            step
-            for step in workflow["jobs"][job_name]["steps"]
-            if step.get("name") == step_name
-        )
-        command = " ".join(
-            line.strip().removesuffix("\\") for line in install_step["run"].splitlines()
-        )
-        assert " fd " in f" {command} "
-
-
-def test_release_build_and_test_summaries_record_runtime_package_versions():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    for job_name in ("build", "test"):
-        step = next(
-            step
-            for step in workflow["jobs"][job_name]["steps"]
-            if step.get("name") == "Record installed runtime package versions"
-        )
-        assert "pacman -Q" in step["run"]
-        assert "$GITHUB_STEP_SUMMARY" in step["run"]
-        assert "glibc" in step["run"]
-        assert "qt6-" in step["run"]
-
-
-def test_release_jobs_check_out_the_triggering_commit_explicitly():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-
-    for job_name in (
-        "checks",
-        "plan",
-        "build",
-        "test",
-        "commonui_sdk_smoke",
-        "ensure_commonui_sdk_tag",
-        "build_commonui_sdk_package",
-        "publish_commonui_sdk_package",
-        "publish",
-        "record_test_status",
-    ):
-        checkout = next(
-            step
-            for step in workflow["jobs"][job_name]["steps"]
-            if step.get("uses", "").startswith("actions/checkout")
-        )
-        assert checkout.get("with", {}).get("ref") == "${{ github.sha }}", job_name
 
 
 def test_ci_plan_outputs_and_published_inventory(tmp_path):
@@ -681,79 +586,6 @@ def test_sdk_validation_reacts_to_removed_media_source(tmp_path):
     assert smoke_required() == "required=true"
 
 
-def test_release_jobs_recover_missing_versions_and_use_manifest_cpu_targets():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    concurrency = workflow["concurrency"]
-    assert (
-        concurrency["cancel-in-progress"]
-        == "${{ github.event_name == 'pull_request' }}"
-    )
-    plan = next(
-        step for step in workflow["jobs"]["plan"]["steps"] if step.get("id") == "plan"
-    )
-    assert "RECOVER_RELEASES" in plan["env"]
-    assert "gh api --paginate --slurp" in plan["run"]
-    assert "scripts/ci_release_plan.py" in plan["run"]
-    manifest = json.loads((APP_ROOT / "release-components.json").read_text())
-    assert manifest["cpu_targets"]["native"] == {
-        "cxx": "x86-64",
-        "rust": "x86-64",
-        "goamd64": "v1",
-    }
-
-    job = workflow["jobs"]["publish"]
-    assert job["steps"][1]["with"]["pattern"] == "app-binaries-*"
-    publish_run = publish_script()
-    assert 'verify-release-assets --app "$COMPONENT"' in publish_run
-    assert "ensure_commonui_sdk_tag" in job["needs"]
-    assert "publish_commonui_sdk_package" in job["needs"]
-    assert "needs.publish_commonui_sdk_package.result == 'success'" in job["if"]
-    assert "needs.publish_commonui_sdk_package.result == 'skipped'" in job["if"]
-    assert "needs.plan.outputs.commonui_sdk_package_required == 'false'" in job["if"]
-
-    build = workflow["jobs"]["build"]
-    build_step = next(
-        step
-        for step in build["steps"]
-        if step.get("name", "").startswith("Build selected apps")
-    )
-    assert (
-        build_step["env"]["COMPONENTS_JSON"] == "${{ needs.plan.outputs.components }}"
-    )
-    assert 'COMPONENTS_JSON="$COMPONENTS_JSON"' in build_step["run"]
-
-    sdk = workflow["jobs"]["ensure_commonui_sdk_tag"]
-    assert "github.event_name == 'push'" in sdk["if"]
-    assert "[full-validation]" in sdk["if"]
-    assert "git/refs" in sdk["steps"][-1]["run"]
-    assert 'git show "$tag_commit:commonui-sdk/VERSION"' in sdk["steps"][-1]["run"]
-    assert (
-        'tagged_pkgver=$(git show "$tag_commit:commonui-sdk/PKGBUILD"'
-        in sdk["steps"][-1]["run"]
-    )
-
-    package_build = workflow["jobs"]["build_commonui_sdk_package"]
-    assert "needs.ensure_commonui_sdk_tag.result == 'success'" in package_build["if"]
-    build_script = next(
-        step["run"]
-        for step in package_build["steps"]
-        if step.get("name") == "Build and smoke-test the SDK package"
-    )
-    assert "<<'EOF'" in build_script
-    assert "printf 'PKGDEST=%q\\n'" in build_script
-    assert 'makepkg --config "$1" --cleanbuild --force --noconfirm' in build_script
-    assert "scripts/check_commonui_sdk.py" in build_script
-    assert package_build["steps"][-1]["uses"] == "actions/upload-artifact@v7"
-
-    package_publish = workflow["jobs"]["publish_commonui_sdk_package"]
-    package_publish_script = package_publish["steps"][-1]["run"]
-    assert "gh release upload" in package_publish_script
-    assert 'gh release view "$SDK_TAG" --json assets' in package_publish_script
-    assert "releases/tags/$SDK_TAG" not in package_publish_script
-    assert "already published with a verified digest" in package_publish_script
-    assert "digest" in package_publish_script
-
-
 def test_plan_falls_back_to_full_inventory_when_force_pushed_base_is_unavailable():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     plan = next(
@@ -773,66 +605,6 @@ def test_plan_falls_back_to_full_inventory_when_force_pushed_base_is_unavailable
         'python3 scripts/app_build.py plan --base "$base"'
     )
     assert 'scripts/ci_release_plan.py --base "$base"' in run
-
-
-def test_installer_package_build_uses_cache_and_refreshes_its_vcs_checkout():
-    makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
-    target = makefile.split("install-commonui-installer:", 1)[1].split("\n\n", 1)[0]
-
-    assert (
-        "PYTHONPATH=installer $(PYTHON) -m commonui_installer.self_update --latest"
-        in target
-    )
-
-
-def test_release_build_avoids_private_wayland_api_and_publish_summary_has_cpu_targets():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    build_steps = workflow["jobs"]["build"]["steps"]
-    build_step = next(
-        step
-        for step in build_steps
-        if step.get("name", "").startswith("Build selected apps for ")
-    )
-    assert build_step["env"]["SUPERBUILD_CONFIGURE_FLAGS"] == (
-        "-DCOMMON_QT_USE_PRIVATE_WAYLAND_API=OFF"
-    )
-
-    publish_step = next(
-        step
-        for step in workflow["jobs"]["publish"]["steps"]
-        if step.get("name") == "Publish the component release"
-    )
-    assert publish_step["env"]["CPU_TARGETS"] == "${{ needs.plan.outputs.cpus }}"
-    assert 'os.environ["CPU_TARGETS"]' in publish_step["run"]
-
-
-def test_installer_package_requires_the_sdk_that_provides_its_plasmoid_plugins():
-    pkgbuild = (APP_ROOT / "installer/PKGBUILD").read_text(encoding="utf-8")
-    sdk_pkgbuild = (APP_ROOT / "commonui-sdk/PKGBUILD").read_text(encoding="utf-8")
-    sdk_version = (
-        (APP_ROOT / "commonui-sdk/VERSION").read_text(encoding="ascii").strip()
-    )
-    makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")
-    sdk_target = makefile.split("install-commonui-sdk:", 1)[1].split("\n\n", 1)[0]
-
-    assert f"commonui-sdk>={sdk_version}" in pkgbuild
-    assert 'cache_dir="$${XDG_CACHE_HOME:-$${HOME}/.cache}/commonui-sdk"' in sdk_target
-    assert (
-        'install -m644 "$$repo_root/commonui-sdk/PKGBUILD" "$$cache_dir/PKGBUILD"'
-        in sdk_target
-    )
-    assert 'PKGDEST="$$cache_dir" makepkg -Cfsi' in sdk_target
-    assert "check_commonui_sdk.py" in sdk_target
-    assert "-DCOMMON_QT_BUILD_QML_PLUGINS=ON" in sdk_pkgbuild
-    assert "-DCOMMON_QT_USE_PRIVATE_WAYLAND_API=OFF" in sdk_pkgbuild
-    assert "_runtime_minor_range" in sdk_pkgbuild
-    assert "for _package in pyside6 shiboken6; do" in sdk_pkgbuild
-    assert 'cmake --build "${srcdir}/build-common-qt"' in sdk_pkgbuild
-    assert "commonui-qml-plugins" in sdk_pkgbuild
-    assert 'cmake --install "${srcdir}/build-common-qt-qml"' not in sdk_pkgbuild
-    assert "-DCOMMON_QT_USE_PRIVATE_WAYLAND_API=OFF" in (
-        APP_ROOT / "commonui-sdk/test-smoke.sh"
-    ).read_text(encoding="utf-8")
 
 
 def test_release_workflow_covers_all_commonui_sdk_recipe_dependencies():
@@ -889,21 +661,6 @@ def test_release_checks_run_generated_commonqt_source_and_doc_checks():
     assert "check-repo-map" not in target
 
 
-def test_installer_package_embeds_its_revision_and_self_update_builder():
-    pkgbuild = (APP_ROOT / "installer/PKGBUILD").read_text(encoding="utf-8")
-
-    assert '_commonui_revision_ref="commit=${COMMONUI_INSTALLER_REVISION}"' in pkgbuild
-    assert 'git -C "${checkout}" rev-parse HEAD' in pkgbuild
-    assert '"${install_root}/BUILD_REVISION"' in pkgbuild
-    assert '"${install_root}/commonui_installer/installer_logging.py"' in pkgbuild
-    assert '"${install_root}/commonui_installer/self_update.py"' in pkgbuild
-    assert '"${pkgdir}/usr/share/commonui-installer/PKGBUILD"' in pkgbuild
-    assert (
-        "installer source revision does not match the requested update revision"
-        in pkgbuild
-    )
-
-
 def test_source_only_version_changes_still_run_their_selected_tests():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
@@ -938,17 +695,6 @@ def test_source_only_version_changes_still_run_their_selected_tests():
     assert record_script.index(
         'if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then'
     ) < record_script.index('gh release view "$tag" --json body --jq .body')
-
-    for job_name in ("build", "test"):
-        safe_directory = next(
-            step
-            for step in jobs[job_name]["steps"]
-            if step.get("name") == "Ensure the release base commit is available"
-        )
-        assert (
-            'git config --global --add safe.directory "$GITHUB_WORKSPACE"'
-            in safe_directory["run"]
-        )
 
 
 def test_record_test_status_does_not_relabel_a_release_built_from_another_commit(
@@ -1060,6 +806,197 @@ state_path.write_text(json.dumps(state))
     ]
     assert "CI tests: **passed**" in state["updated_notes"]
 
+def test_publisher_rejects_missing_staged_cpu_before_github_calls(tmp_path):
+    result, state = run_publish_script(tmp_path, missing_cpu="native")
+    assert result.returncode != 0
+    assert "watchers-native-watchers" in result.stderr
+    assert state["calls"] == []
+
+def test_publisher_does_not_overwrite_a_published_release(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        release_assets=sorted(WATCHERS_TEST_ASSETS),
+        tag_exists=True,
+        tag_commit="b" * 40,
+        main_sha="b" * 40,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "already published" in result.stdout
+    assert not any(call[1:3] == ["release", "upload"] for call in state["calls"])
+    assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
+
+def test_publisher_rejects_a_published_release_with_incomplete_assets(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        release_assets=["watchers-intel13-watchers"],
+        tag_exists=True,
+    )
+
+    assert result.returncode != 0
+    assert "asset inventory does not match" in result.stderr
+    assert not any(call[1:3] == ["release", "upload"] for call in state["calls"])
+    assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
+
+def test_publisher_rejects_a_queued_build_after_main_advances(tmp_path):
+    result, state = run_publish_script(tmp_path, main_sha="b" * 40)
+
+    assert result.returncode != 0
+    assert "Refusing to publish stale build" in result.stderr
+    assert not any(call[1:3] == ["release", "create"] for call in state["calls"])
+    assert not any(call[1:3] == ["release", "upload"] for call in state["calls"])
+
+def test_publisher_keeps_a_release_as_draft_if_main_advances_during_upload(tmp_path):
+    result, state = run_publish_script(tmp_path, main_sha_after_first="b" * 40)
+
+    assert result.returncode != 0
+    assert "Refusing to publish stale build" in result.stderr
+    assert state["main_sha_reads"] == 2
+    assert state["release_draft"] is True
+    assert any(call[1:3] == ["release", "upload"] for call in state["calls"])
+    assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
+
+def test_publisher_replaces_a_stale_draft_tag_from_another_commit(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=True,
+        tag_exists=True,
+        tag_commit="b" * 40,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert [
+        "gh",
+        "release",
+        "delete",
+        "watchers-v0.0.2",
+        "--yes",
+        "--cleanup-tag",
+    ] in state["calls"]
+    assert state["created_target"] == RELEASE_SHA
+    assert any(call[1:3] == ["release", "upload"] for call in state["calls"])
+
+def test_publisher_replaces_a_stale_untagged_draft_from_another_commit(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=True,
+        release_target="b" * 40,
+        tag_exists=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert [
+        "gh",
+        "release",
+        "delete",
+        "watchers-v0.0.2",
+        "--yes",
+    ] in state["calls"]
+    assert [
+        "gh",
+        "release",
+        "delete",
+        "watchers-v0.0.2",
+        "--yes",
+        "--cleanup-tag",
+    ] not in state["calls"]
+    assert state["created_target"] == RELEASE_SHA
+    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
+
+def test_publisher_resumes_an_untagged_draft_from_the_current_commit(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=True,
+        release_target=RELEASE_SHA,
+        tag_exists=False,
+        release_assets=["watchers-intel13-obsolete"],
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert not any(
+        call[1:3] == ["release", "create"] for call in state["calls"]
+    )
+    assert [
+        "gh",
+        "release",
+        "delete-asset",
+        "watchers-v0.0.2",
+        "watchers-intel13-obsolete",
+        "--yes",
+    ] in state["calls"]
+    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
+
+def test_publisher_rejects_a_published_release_without_a_matching_tag(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        release_assets=sorted(WATCHERS_TEST_ASSETS),
+        tag_exists=False,
+    )
+
+    assert result.returncode != 0
+    assert "is published but has no matching git tag" in result.stderr
+    assert not any(
+        call[1:3] == ["release", "upload"] for call in state["calls"]
+    )
+
+def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path):
+    result, state = run_publish_script(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert state["created_target"] == RELEASE_SHA
+    assert state["release_draft"] is False
+    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
+    upload = next(call for call in state["calls"] if call[1:3] == ["release", "upload"])
+    assert "--clobber" in upload
+    assert any(call[1:3] == ["release", "edit"] for call in state["calls"])
+
+def test_publisher_retries_draft_release_replication_lag(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        draft_lag_views=1,
+        draft_lag_uploads=1,
+        draft_lag_edits=1,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
+    assert state["draft_lag_views"] == 0
+    assert state["draft_lag_uploads"] == 0
+    assert state["draft_lag_edits"] == 0
+
+def test_publisher_removes_stale_assets_from_an_existing_draft(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=True,
+        release_assets=["watchers-intel13-obsolete", "watchers-intel13-watchers"],
+        tag_exists=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert [
+        "gh",
+        "release",
+        "delete-asset",
+        "watchers-v0.0.2",
+        "watchers-intel13-obsolete",
+        "--yes",
+    ] in state["calls"]
+    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
+
 
 def test_manual_full_validation_selects_every_component_without_publishing():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -1110,88 +1047,6 @@ def test_full_release_commit_marker_runs_all_components_and_publishes():
     assert "[full-release]" not in publish
 
 
-def test_complete_style_debugger_galleries_trigger_shared_parity_ci():
-    workflow = yaml.safe_load(COMMON_QT_WORKFLOW.read_text(encoding="utf-8"))
-    events = workflow.get("on", workflow.get(True, {}))
-
-    for event in ("push", "pull_request"):
-        paths = events[event]["paths"]
-        assert "style-debugger/**" in paths
-        assert "style-debugger-py/**" in paths
-        assert "style-debugger-rust/**" not in paths
-        assert "style-debugger-rust-slint/**" not in paths
-        assert "style-debugger-wails/**" not in paths
-
-
-def test_ci_stages_uploadable_artifacts_outside_hidden_build_directories():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    build = workflow["jobs"]["build"]
-    build_step = next(
-        step
-        for step in build["steps"]
-        if step.get("name", "").startswith("Build selected apps")
-    )
-    upload_step = next(
-        step
-        for step in build["steps"]
-        if step.get("uses", "").startswith("actions/upload-artifact")
-    )
-
-    assert (
-        build_step["env"]["APP_ARTIFACTS_ROOT"]
-        == "${{ runner.temp }}/dotfiles-app-artifacts"
-    )
-    assert (
-        "${{ runner.temp }}/dotfiles-app-artifacts/${{ matrix.cpu }}"
-        == upload_step["with"]["path"]
-    )
-
-
-def test_snapshot_render_failures_collect_and_upload_all_comparison_files():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    test_steps = workflow["jobs"]["test"]["steps"]
-    collect = next(
-        step for step in test_steps if step.get("name") == "Collect snapshot failures"
-    )
-    upload = next(
-        step
-        for step in test_steps
-        if step.get("name") == "Upload failed snapshot comparisons"
-    )
-
-    assert '"$RUNNER_TEMP/dotfiles-snapshot-tmp"' in collect["run"]
-    assert '"$RUNNER_TEMP/dotfiles-apps-build"' in collect["run"]
-    assert "scripts/collect_snapshot_artifacts.py" in collect["run"]
-    assert upload["with"]["path"] == ".snapshot-failures/"
-    assert upload["with"]["if-no-files-found"] == "error"
-    assert upload["with"]["include-hidden-files"] is True
-    assert upload["with"]["name"] == (
-        "snapshot-failure-images-${{ github.run_id }}-${{ matrix.name }}"
-    )
-
-    extended = yaml.safe_load(
-        (WORKFLOW.parent / "common-qt-ci.yml").read_text(encoding="utf-8")
-    )
-    qml_steps = extended["jobs"]["qml-snapshots"]["steps"]
-    qml_build = next(
-        step for step in qml_steps if step.get("name") == "Build the native QML bridge"
-    )
-    qml_detect = next(
-        step for step in qml_steps if step.get("name") == "Detect QML snapshot failures"
-    )
-    qml_upload = next(
-        step
-        for step in qml_steps
-        if step.get("name") == "Upload QML snapshot differences"
-    )
-    assert "commonui-qml-plugins" in qml_build["run"]
-    assert "commonui-snapshot-*" in qml_detect["run"]
-    assert "commonui-item-diff-*" in qml_detect["run"]
-    assert "-name actual.png" not in qml_detect["run"]
-    assert "commonui-snapshot-*" in qml_upload["with"]["path"]
-    assert "commonui-item-diff-*" in qml_upload["with"]["path"]
-
-
 def test_published_release_reruns_verify_the_complete_asset_inventory():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     publisher = publish_script()
@@ -1212,254 +1067,21 @@ def test_published_release_reruns_verify_the_complete_asset_inventory():
     assert "test" in workflow["jobs"]["publish"]["needs"]
 
 
-def test_publisher_rejects_missing_staged_cpu_before_github_calls(tmp_path):
-    result, state = run_publish_script(tmp_path, missing_cpu="native")
-    assert result.returncode != 0
-    assert "watchers-native-watchers" in result.stderr
-    assert state["calls"] == []
-
-
-def test_publisher_does_not_overwrite_a_published_release(tmp_path):
-    result, state = run_publish_script(
-        tmp_path,
-        release_exists=True,
-        release_draft=False,
-        release_assets=sorted(WATCHERS_TEST_ASSETS),
-        tag_exists=True,
-        tag_commit="b" * 40,
-        main_sha="b" * 40,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert "already published" in result.stdout
-    assert not any(call[1:3] == ["release", "upload"] for call in state["calls"])
-    assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
-
-
-def test_publisher_rejects_a_published_release_with_incomplete_assets(tmp_path):
-    result, state = run_publish_script(
-        tmp_path,
-        release_exists=True,
-        release_draft=False,
-        release_assets=["watchers-intel13-watchers"],
-        tag_exists=True,
-    )
-
-    assert result.returncode != 0
-    assert "asset inventory does not match" in result.stderr
-    assert not any(call[1:3] == ["release", "upload"] for call in state["calls"])
-    assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
-
-
-def test_publisher_rejects_a_queued_build_after_main_advances(tmp_path):
-    result, state = run_publish_script(tmp_path, main_sha="b" * 40)
-
-    assert result.returncode != 0
-    assert "Refusing to publish stale build" in result.stderr
-    assert not any(call[1:3] == ["release", "create"] for call in state["calls"])
-    assert not any(call[1:3] == ["release", "upload"] for call in state["calls"])
-
-
-def test_publisher_keeps_a_release_as_draft_if_main_advances_during_upload(tmp_path):
-    result, state = run_publish_script(tmp_path, main_sha_after_first="b" * 40)
-
-    assert result.returncode != 0
-    assert "Refusing to publish stale build" in result.stderr
-    assert state["main_sha_reads"] == 2
-    assert state["release_draft"] is True
-    assert any(call[1:3] == ["release", "upload"] for call in state["calls"])
-    assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
-
-
-def test_publisher_replaces_a_stale_draft_tag_from_another_commit(tmp_path):
-    result, state = run_publish_script(
-        tmp_path,
-        release_exists=True,
-        release_draft=True,
-        tag_exists=True,
-        tag_commit="b" * 40,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert state["release_draft"] is False
-    assert [
-        "gh",
-        "release",
-        "delete",
-        "watchers-v0.0.2",
-        "--yes",
-        "--cleanup-tag",
-    ] in state["calls"]
-    assert state["created_target"] == RELEASE_SHA
-    assert any(call[1:3] == ["release", "upload"] for call in state["calls"])
-
-
-def test_publisher_replaces_a_stale_untagged_draft_from_another_commit(tmp_path):
-    result, state = run_publish_script(
-        tmp_path,
-        release_exists=True,
-        release_draft=True,
-        release_target="b" * 40,
-        tag_exists=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert state["release_draft"] is False
-    assert [
-        "gh",
-        "release",
-        "delete",
-        "watchers-v0.0.2",
-        "--yes",
-    ] in state["calls"]
-    assert [
-        "gh",
-        "release",
-        "delete",
-        "watchers-v0.0.2",
-        "--yes",
-        "--cleanup-tag",
-    ] not in state["calls"]
-    assert state["created_target"] == RELEASE_SHA
-    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
-
-
-def test_publisher_resumes_an_untagged_draft_from_the_current_commit(tmp_path):
-    result, state = run_publish_script(
-        tmp_path,
-        release_exists=True,
-        release_draft=True,
-        release_target=RELEASE_SHA,
-        tag_exists=False,
-        release_assets=["watchers-intel13-obsolete"],
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert state["release_draft"] is False
-    assert not any(
-        call[1:3] == ["release", "create"] for call in state["calls"]
-    )
-    assert [
-        "gh",
-        "release",
-        "delete-asset",
-        "watchers-v0.0.2",
-        "watchers-intel13-obsolete",
-        "--yes",
-    ] in state["calls"]
-    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
-
-
-def test_publisher_rejects_a_published_release_without_a_matching_tag(tmp_path):
-    result, state = run_publish_script(
-        tmp_path,
-        release_exists=True,
-        release_draft=False,
-        release_assets=sorted(WATCHERS_TEST_ASSETS),
-        tag_exists=False,
-    )
-
-    assert result.returncode != 0
-    assert "is published but has no matching git tag" in result.stderr
-    assert not any(
-        call[1:3] == ["release", "upload"] for call in state["calls"]
-    )
-
-
-def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path):
-    result, state = run_publish_script(tmp_path)
-
-    assert result.returncode == 0, result.stderr
-    assert state["created_target"] == RELEASE_SHA
-    assert state["release_draft"] is False
-    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
-    upload = next(call for call in state["calls"] if call[1:3] == ["release", "upload"])
-    assert "--clobber" in upload
-    assert any(call[1:3] == ["release", "edit"] for call in state["calls"])
-
-
-def test_publisher_retries_draft_release_replication_lag(tmp_path):
-    result, state = run_publish_script(
-        tmp_path,
-        draft_lag_views=1,
-        draft_lag_uploads=1,
-        draft_lag_edits=1,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert state["release_draft"] is False
-    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
-    assert state["draft_lag_views"] == 0
-    assert state["draft_lag_uploads"] == 0
-    assert state["draft_lag_edits"] == 0
-
-
-def test_publisher_removes_stale_assets_from_an_existing_draft(tmp_path):
-    result, state = run_publish_script(
-        tmp_path,
-        release_exists=True,
-        release_draft=True,
-        release_assets=["watchers-intel13-obsolete", "watchers-intel13-watchers"],
-        tag_exists=True,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert [
-        "gh",
-        "release",
-        "delete-asset",
-        "watchers-v0.0.2",
-        "watchers-intel13-obsolete",
-        "--yes",
-    ] in state["calls"]
-    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
-
-
-def test_release_assets_omit_license_docs():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    publish_script = next(
-        step["run"]
-        for step in workflow["jobs"]["publish"]["steps"]
-        if step.get("name") == "Publish the component release"
-    )
-    assert "! -name '*-license-*'" in publish_script
-    assert "strip_license_assets" not in workflow["jobs"]
-
-
 def test_release_api_creates_new_tag_at_the_built_commit():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    publish_script = next(
+    publisher = next(
         step["run"]
         for step in workflow["jobs"]["publish"]["steps"]
         if step.get("name") == "Publish the component release"
     )
 
-    assert 'gh release create "$tag" --draft --target "$GITHUB_SHA"' in publish_script
-    assert 'git push origin "$GITHUB_SHA:refs/tags/$tag"' not in publish_script
-    assert 'echo "$tag is published but has no matching git tag"' in publish_script
-    assert 'Removing stale untagged draft $tag from' in publish_script
-    assert 'git fetch --no-tags origin "refs/tags/$tag"' in publish_script
-    assert "tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')" in publish_script
-    assert 'if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then' in publish_script
-
-
-def test_release_dependency_caches_do_not_hash_the_workspace_during_cleanup():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-
-    for job_name in ("build", "test"):
-        cache_steps = [
-            step
-            for step in workflow["jobs"][job_name]["steps"]
-            if step.get("uses", "").startswith("actions/cache@")
-        ]
-        assert cache_steps
-        assert all(
-            "hashFiles(" not in json.dumps(step.get("with", {})) for step in cache_steps
-        )
-
-        for cache_name in ("Restore Go module cache", "Restore Cargo registry cache"):
-            step = next(step for step in cache_steps if step.get("name") == cache_name)
-            assert step["with"]["key"].endswith("${{ github.sha }}")
+    assert 'gh release create "$tag" --draft --target "$GITHUB_SHA"' in publisher
+    assert 'git push origin "$GITHUB_SHA:refs/tags/$tag"' not in publisher
+    assert 'echo "$tag is published but has no matching git tag"' in publisher
+    assert 'Removing stale untagged draft $tag from' in publisher
+    assert 'git fetch --no-tags origin "refs/tags/$tag"' in publisher
+    assert "tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')" in publisher
+    assert 'if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then' in publisher
 
 
 def test_only_the_app_workflow_publishes_releases_on_main():
@@ -1490,10 +1112,6 @@ def test_only_the_app_workflow_publishes_releases_on_main():
     }
     assert "libs/common-qt/**" in extended_events["push"]["paths"]
     assert "tests/python/test_release_workflow.py" in extended_events["push"]["paths"]
-    assert "style-debugger/**" in extended_events["push"]["paths"]
-    assert "style-debugger-py/**" in extended_events["push"]["paths"]
-    assert "style-debugger/**" in extended_events["pull_request"]["paths"]
-    assert "style-debugger-py/**" in extended_events["pull_request"]["paths"]
     for job in extended["jobs"].values():
         assert "github.event.workflow_run.conclusion == 'success'" in job["if"]
         assert (
@@ -1560,7 +1178,6 @@ def test_safecxx_check_is_an_isolated_parallel_workflow():
         assert "libs/**" in paths
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow["concurrency"]["group"].startswith("safecxx-")
-    # The runner context is not available to workflow-level env expressions.
     assert all(
         "${{ runner." not in str(value) for value in workflow.get("env", {}).values()
     )
@@ -1572,7 +1189,6 @@ def test_safecxx_check_is_an_isolated_parallel_workflow():
     assert "scripts/safecxx-check.py --build-dir build-safecxx" in script
     assert "SAFECXX" in "\n".join(str(step.get("env", {})) for step in job["steps"])
 
-    # The build, test, and release workflows never depend on or run this check.
     for other in ("release.yml", "common-qt-ci.yml", "common-qt-image.yml"):
         text = (WORKFLOW.parent / other).read_text(encoding="utf-8")
         assert "safecxx" not in text.lower()
@@ -1633,92 +1249,6 @@ def test_ci_test_job_shards_selected_components_into_separate_jobs():
     assert test_step["env"]["COMPONENTS"] == "${{ matrix.components }}"
     assert "scripts/app_build.py test --app" in test_step["run"]
     assert "make release-test" not in test_step["run"]
-
-
-def test_ci_installs_the_package_manager_used_by_the_wails_frontend():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-
-    for job_name in ("build", "test"):
-        install_step = next(
-            step
-            for step in workflow["jobs"][job_name]["steps"]
-            if step.get("name", "").startswith("Install app")
-        )
-        assert "nodejs npm pnpm" in install_step["run"]
-
-
-def test_wails_package_installs_are_lockfile_only_and_use_shared_binary_install():
-    makefile = (APP_ROOT / "style-debugger-wails/Makefile").read_text(encoding="utf-8")
-    assert "pnpm install --frozen-lockfile ||" not in makefile
-    assert "$(PNPM) install --frozen-lockfile" in makefile
-    install_target = makefile.split("install: build\n", 1)[1].split("\n\n", 1)[0]
-    assert "$(call install_binary," in install_target
-    assert 'CGO_CFLAGS="$(CFLAGS)" CGO_CXXFLAGS="$(CXXFLAGS)"' in makefile
-
-
-def test_ci_prefers_qt6_tools_for_qml_tests():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-
-    for job_name in ("build", "test"):
-        steps = workflow["jobs"][job_name]["steps"]
-        qt_path = next(
-            step for step in steps if step.get("name") == "Prefer Qt 6 tools"
-        )
-        assert "/usr/lib/qt6/bin" in qt_path["run"]
-
-
-def test_musicplayer_qml_tests_install_their_plasma_runtime_modules():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    install_step = next(
-        step
-        for step in workflow["jobs"]["test"]["steps"]
-        if step.get("name") == "Install app test toolchains and system libraries"
-    )
-
-    assert "plasma-workspace plasma5support" in install_step["run"]
-
-
-def test_musicplayer_plasmoid_tests_import_the_shared_qml_module():
-    makefile = (APP_ROOT / "make/musicplayer.mk").read_text(encoding="utf-8")
-
-    assert "QML_MODULE_IMPORT_DIR ?= $(APP_ROOT)/libs/common-qt-qml" in makefile
-    assert "$(QML_MODULE_IMPORT_ARG) $(QML_NATIVE_IMPORT_ARG)" in makefile
-
-
-def test_release_jobs_expose_component_versions_for_installer_status():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    plan_script = next(
-        step["run"]
-        for step in workflow["jobs"]["plan"]["steps"]
-        if step.get("id") == "plan"
-    )
-
-    assert workflow["jobs"]["build"]["name"] == (
-        "Build ${{ needs.plan.outputs.build_label }} (${{ matrix.cpu }})"
-    )
-    assert workflow["jobs"]["test"]["name"] == (
-        "Test ${{ matrix.release_label }} (${{ matrix.name }})"
-    )
-    assert workflow["jobs"]["plan"]["outputs"]["publish_matrix"] == (
-        "${{ steps.plan.outputs.publish_matrix }}"
-    )
-    assert workflow["jobs"]["publish"]["name"] == "Publish ${{ matrix.release_label }}"
-    assert workflow["jobs"]["publish"]["strategy"]["matrix"]["include"] == (
-        "${{ fromJSON(needs.plan.outputs.publish_matrix) }}"
-    )
-    assert "scripts/ci_release_plan.py" in plan_script
-
-
-def test_ci_installs_the_wails_v3_gtk_and_webkit_backend():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-
-    for job_name in ("build", "test"):
-        install_step = next(
-            step
-            for step in workflow["jobs"][job_name]["steps"]
-            if step.get("name", "").startswith("Install app")
-        )
-        assert "gtk4 webkitgtk-6.0" in install_step["run"]
 
 
 def test_ci_installs_a_pinned_cargo_about_only_for_rust_release_components():

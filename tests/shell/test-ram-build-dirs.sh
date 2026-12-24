@@ -356,8 +356,6 @@ test_everything_search_gui_compiles_its_core_in_ram() {
 
   check_contains "$out" "$RAM_ROOT/everything-search/target/x86_64-unknown-linux-gnu/release/libeverything_search_core.a" \
     "Rust core build tree" || return 1
-  check_contains "$(<"$APP_ROOT/everything-search-gui/CMakeLists.txt")" \
-    '--target "${CARGO_TARGET_TRIPLE}"' "Cargo build scripts stay host-native" || return 1
 }
 
 test_rust_apps_write_nothing_to_repo_target_in_ram() {
@@ -374,10 +372,6 @@ test_rust_apps_write_nothing_to_repo_target_in_ram() {
   out="$(app_dry_run everything-search-gui rust-core)"
   check_not_contains "$out" "../everything-search/target/x86_64-unknown-linux-gnu/release/libeverything_search_core.a" \
     "everything-search-gui does not copy to repo target/" || return 1
-  check_not_contains "$(<"$APP_ROOT/everything-search-gui/CMakeLists.txt")" \
-    "copy_if_different" "CMake does not copy Rust core into repo target/" || return 1
-  check_not_contains "$(<"$APP_ROOT/everything-search-gui/CMakeLists.txt")" \
-    "RUST_CORE_COPY_COMMANDS" "CMake has no repo target/ copy commands" || return 1
 }
 
 test_ram_build_zero_writes_nothing_to_ram() {

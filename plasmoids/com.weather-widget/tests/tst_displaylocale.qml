@@ -23,7 +23,7 @@ TestCase {
         return raw
     }
 
-    function test_usesExplicitUiLanguageLocale() {
+    function test_displayLocaleMatchesUiLanguage() {
         const expected = expectedDisplayLocale()
         const actual = DisplayLocale.displayLocale()
 
@@ -32,12 +32,6 @@ TestCase {
                 expected.dayName(4, Locale.LongFormat))
         compare(actual.standaloneMonthName(11, Locale.LongFormat),
                 expected.standaloneMonthName(11, Locale.LongFormat))
-    }
-
-    function test_shortDayNamesUseDisplayLocale() {
-        const expected = expectedDisplayLocale()
-        const actual = DisplayLocale.displayLocale()
-
         for (let day = 0; day < 7; ++day) {
             compare(actual.dayName(day, Locale.ShortFormat),
                     expected.dayName(day, Locale.ShortFormat))

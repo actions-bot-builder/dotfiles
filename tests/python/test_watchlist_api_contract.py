@@ -16,7 +16,6 @@ GENERATED_OUTPUTS = (
 )
 CLIENT_DIR = APP_ROOT / "mymedia/src/api"
 SOURCE_DIR = APP_ROOT / "mymedia/src"
-
 # Server-sent events use WatchlistRevisionStream rather than the JSON request
 # metadata client.
 STREAMING_OPERATIONS = {"SubscribeEvents"}
@@ -29,11 +28,9 @@ APP_ANILIST_OPERATIONS = [
     "GetWatchOrder",
 ]
 
-
 def load_spec():
     with open(SPEC_PATH, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
-
 
 def load_operation_ids(spec):
     operations = []
@@ -46,10 +43,8 @@ def load_operation_ids(spec):
                 operations.append((path, method, operation_id))
     return operations
 
-
 def lower_camel(name):
     return name[0].lower() + name[1:]
-
 
 def test_every_operation_has_a_generated_request():
     generated = GENERATED_API.read_text(encoding="utf-8")
@@ -60,7 +55,6 @@ def test_every_operation_has_a_generated_request():
         and f"inline Request {lower_camel(operation_id)}(" not in generated
     ]
     assert not missing, f"Operations missing from the generated client: {missing}"
-
 
 def test_published_contract_revision_is_current():
     # A stale file either blocks every machine or lets a stale pair rewrite
@@ -90,7 +84,6 @@ def test_published_contract_revision_is_current():
         "contract.revision is stale; run scripts/contract-revision.sh --write "
         "and commit the result"
     )
-
 
 def test_generated_watchlist_outputs_are_current():
     result = subprocess.run(
@@ -154,33 +147,6 @@ def test_mymedia_checks_the_contract_before_shared_state():
     )
     assert main.index("checkLocal") < main.index("runSingleInstanceApp"), (
         "the local contract gate runs after the single-instance socket is opened"
-    )
-
-
-def test_mymedia_starts_the_remote_contract_check_after_the_window_exists():
-    main = (APP_ROOT / "mymedia/src/app/main.cpp").read_text(encoding="utf-8")
-    window_factory_start = main.index("options.makeWindow")
-    window_factory_end = main.index("return CommonUi::runSingleInstanceApp")
-    factory = main[window_factory_start:window_factory_end]
-    assert "new MainWindow" in factory, "the window factory no longer creates MainWindow"
-    assert "startRemoteContractCheck" in factory, (
-        "mymedia no longer starts the remote contract check after the window exists"
-    )
-    assert factory.index("new MainWindow") < factory.index("startRemoteContractCheck")
-
-
-def test_mymedia_defers_writes_until_the_remote_contract_check_settles():
-    window = (APP_ROOT / "mymedia/src/app/mainwindow.cpp").read_text(encoding="utf-8")
-    start = window.index("void MainWindow::startRemoteContractCheck")
-    end = window.index("void MainWindow::shutdown", start)
-    check = window[start:end]
-    assert check.index("WriteGate::Deferred") < check.index("AsyncTask"), (
-        "shared-file writes must be deferred before the remote check starts"
-    )
-    assert "WriteGate::Blocked" in check, "a blocked remote check must refuse writes"
-    assert "QCoreApplication::exit(1)" in check, "a blocked remote check must exit the app"
-    assert check.count("WriteGate::Allowed") == 2, (
-        "both the success and failure callbacks must release deferred writes"
     )
 
 

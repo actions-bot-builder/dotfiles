@@ -455,21 +455,6 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_mem_free_when_mem_available_is_absent() {
-        let root = TempDir::new();
-        fs::write(
-            root.0.join("meminfo"),
-            "MemTotal: 100000 kB\nMemFree: 25000 kB\nSwapTotal: 8000 kB\nSwapFree: 8000 kB\n",
-        )
-        .unwrap();
-        let memory = read_memory_usage(&root.0).unwrap();
-        assert_eq!(memory.ram_total, 100000);
-        assert_eq!(memory.ram_used, 75000);
-        assert_eq!(memory.swap_total, 8000);
-        assert_eq!(memory.swap_used, 0);
-    }
-
-    #[test]
     fn aggregates_memory_metrics_and_swap_usage() {
         let root = TempDir::new();
         let p1 = root.0.join("101");
@@ -510,5 +495,18 @@ mod tests {
         assert_eq!(row.rss, 300);
         assert_eq!(row.swap, 42);
         assert_eq!(row.count, 2);
+
+        // When MemAvailable is absent, fall back to MemFree instead of treating
+        // the machine as having no used RAM.
+        fs::write(
+            root.0.join("meminfo"),
+            "MemTotal: 100000 kB\nMemFree: 25000 kB\nSwapTotal: 8000 kB\nSwapFree: 8000 kB\n",
+        )
+        .unwrap();
+        let memory = read_memory_usage(&root.0).unwrap();
+        assert_eq!(memory.ram_total, 100000);
+        assert_eq!(memory.ram_used, 75000);
+        assert_eq!(memory.swap_total, 8000);
+        assert_eq!(memory.swap_used, 0);
     }
 }
