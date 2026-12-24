@@ -76,11 +76,10 @@ pub struct Node {
     /// [`FileKind`] discriminant.
     pub kind: u8,
     pub flags: u8,
-    /// Fills the hole `path_bloom`'s 8-byte alignment leaves rather than
-    /// letting the compiler hide it: 28 bytes of data, 32 with the bloom.
+    /// Explicit padding to keep the record compact at 24 bytes; the character
+    /// bloom lives in the parallel `InMemIndex::blooms` column (SoA) for
+    /// tighter cache density during scans.
     pub pad: [u8; 2],
-    /// Character bloom of this name OR'd with every ancestor's name.
-    pub path_bloom: u64,
 }
 
 /// A directory node created only to hold children, because no row of its own
@@ -88,8 +87,8 @@ pub struct Node {
 pub const FLAG_PLACEHOLDER: u8 = 1 << 0;
 
 const _: () = assert!(
-    std::mem::size_of::<Node>() == 32,
-    "Node layout is performance-critical: it must stay padding-free at 32 bytes"
+    std::mem::size_of::<Node>() == 24,
+    "Node layout is performance-critical: it must stay padding-free at 24 bytes"
 );
 
 #[inline]
@@ -155,6 +154,8 @@ pub struct InMemIndex {
     arena_identity: Arc<()>,
     /// Node 0 is the synthetic `/` root; all other nodes are entries.
     pub nodes: Vec<Node>,
+    /// Character bloom of each node's full path, indexed by `NodeId`.
+    pub blooms: Vec<u64>,
     /// All names concatenated; sliced by `Node::name_off`.
     pub names: Vec<u8>,
     /// Unique symlink target strings.
@@ -211,6 +212,7 @@ impl Default for InMemIndex {
         Self {
             arena_identity: Arc::new(()),
             nodes: Vec::new(),
+            blooms: Vec::new(),
             names: Vec::new(),
             symlink_targets: Vec::new(),
             symlinks: Vec::new(),
@@ -240,6 +242,62 @@ fn push_folded(out: &mut Vec<u8>, name: &str) {
     }
 }
 
+#[inline]
+fn ascii_contains_ignore_case(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.len() < needle.len() {
+        return false;
+    }
+    let first_lower = needle[0].to_ascii_lowercase();
+    let first_upper = needle[0].to_ascii_uppercase();
+    let end = haystack.len() - needle.len();
+    for i in memchr::memchr2_iter(first_lower, first_upper, haystack) {
+        if i > end {
+            break;
+        }
+        if haystack[i..i + needle.len()].eq_ignore_ascii_case(needle) {
+            return true;
+        }
+    }
+    false
+}
+
+#[inline]
+fn content_matches(
+    text: &str,
+    needles: &[String],
+    finders: &[memmem::Finder<'_>],
+    case_sensitive: bool,
+) -> bool {
+    if needles.is_empty() {
+        return true;
+    }
+    if case_sensitive {
+        return finders
+            .iter()
+            .all(|finder| finder.find(text.as_bytes()).is_some());
+    }
+    let text_is_ascii = text.is_ascii();
+    let text_bytes = text.as_bytes();
+    let mut lowered: Option<String> = None;
+    for needle in needles {
+        let needle_is_ascii = needle.is_ascii();
+        if text_is_ascii {
+            if !needle_is_ascii || !ascii_contains_ignore_case(text_bytes, needle.as_bytes()) {
+                return false;
+            }
+        } else {
+            let hay = lowered.get_or_insert_with(|| text.to_lowercase());
+            if !hay.contains(needle.as_str()) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 thread_local! {
     static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default());
 }
@@ -259,6 +317,7 @@ impl InMemIndex {
     /// Rough heap footprint, for diagnostics.
     pub fn heap_bytes(&self) -> usize {
         let nodes = self.nodes.capacity() * std::mem::size_of::<Node>();
+        let blooms = self.blooms.capacity() * std::mem::size_of::<u64>();
         let symlink_strings: usize = self
             .symlink_targets
             .iter()
@@ -273,19 +332,13 @@ impl InMemIndex {
             .map(|(_, text)| text.len())
             .sum::<usize>()
             + self.image_text.capacity() * std::mem::size_of::<(NodeId, Box<str>)>();
-        nodes + self.names.capacity() + symlink_strings + symlink_index + large_sizes + image_text
-    }
-
-    /// Extracted text for `id`, when the entry was read (OCR image or PDF).
-    #[inline]
-    fn image_text_for(&self, id: NodeId) -> Option<&str> {
-        if self.image_text.is_empty() {
-            return None;
-        }
-        self.image_text
-            .binary_search_by_key(&id, |(node, _)| *node)
-            .ok()
-            .map(|index| &*self.image_text[index].1)
+        nodes
+            + blooms
+            + self.names.capacity()
+            + symlink_strings
+            + symlink_index
+            + large_sizes
+            + image_text
     }
 
     #[inline]
@@ -474,8 +527,8 @@ impl InMemIndex {
             kind: FileKind::Dir as u8,
             flags: 0,
             pad: [0, 0],
-            path_bloom: 0,
         });
+        self.blooms.push(0);
         0
     }
 
@@ -499,7 +552,7 @@ impl InMemIndex {
         let (parent_bloom, separator) = if parent == NO_PARENT {
             (0, 0)
         } else {
-            (self.nodes[parent as usize].path_bloom, PATH_SEPARATOR_MASK)
+            (self.blooms[parent as usize], PATH_SEPARATOR_MASK)
         };
 
         self.nodes.push(Node {
@@ -511,8 +564,9 @@ impl InMemIndex {
             kind: meta.kind as u8,
             flags: 0,
             pad: [0, 0],
-            path_bloom: parent_bloom | separator | compute_char_mask(name),
         });
+        self.blooms
+            .push(parent_bloom | separator | compute_char_mask(name));
 
         let id = (self.nodes.len() - 1) as NodeId;
         self.record_side_data(id, meta);
@@ -707,7 +761,13 @@ impl InMemIndex {
                 kept_text.push(text);
             }
         }
-        kept_text.sort_unstable_by_key(|text| text.node);
+        // Fetch in `hdd_images`'s WITHOUT ROWID primary-key order `(dir_id, name)`
+        // for B-tree locality, then sort back by node id for binary search.
+        kept_text.sort_unstable_by(|left, right| {
+            left.dir_id
+                .cmp(&right.dir_id)
+                .then_with(|| left.name.cmp(&right.name))
+        });
         let kept_text_files = kept_text.len();
 
         if !kept_text.is_empty() {
@@ -727,12 +787,14 @@ impl InMemIndex {
                     }
                 }
             }
+            index.image_text.sort_unstable_by_key(|(node, _)| *node);
         }
 
         // Growth doubles a large Vec, so a 1.3M-row load used to keep ~1.6x the
         // entries and name bytes it can ever use. Give the spare capacity back:
         // this is resident memory for the whole session.
         index.nodes.shrink_to_fit();
+        index.blooms.shrink_to_fit();
         index.names.shrink_to_fit();
         index.symlink_targets.shrink_to_fit();
         index.symlinks.shrink_to_fit();
@@ -934,13 +996,22 @@ impl InMemIndex {
             })
             .unwrap_or_default();
         let filter_content = content_pattern.is_some();
+        let content_finders: Vec<memmem::Finder<'_>> = if case_sensitive {
+            content_needles
+                .iter()
+                .map(|needle| memmem::Finder::new(needle.as_bytes()))
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let clean_tokens_lower: Vec<String> = tokens
             .iter()
             .chain(basename_groups.iter().flatten())
             .map(|t| {
-                // The finders see the folded path, so fold the needle too.
-                let mut s = fold_str(t);
+                // Match Matcher::new's path_identity encoding so literal `~`
+                // queries match `~~`-escaped arena paths.
+                let mut s = fold_str(&crate::path_identity::encode_text(t));
                 if s.starts_with('/') {
                     s.remove(0);
                 }
@@ -956,7 +1027,7 @@ impl InMemIndex {
         // matching. Fuzzy queries are subsequences and case-sensitive queries
         // need the original path bytes, so both rely on the matcher alone.
         let use_finders = !fuzzy && !case_sensitive;
-        let finders: Vec<memmem::Finder> = if use_finders {
+        let finders: Vec<memmem::Finder<'_>> = if use_finders {
             clean_tokens_lower
                 .iter()
                 .map(|t| memmem::Finder::new(t.as_bytes()))
@@ -975,9 +1046,17 @@ impl InMemIndex {
         )
         .with_extensions(extensions);
         let use_folded_path = !case_sensitive && !matcher.requires_original_path();
+        let finders_are_exact = use_folded_path
+            && use_finders
+            && basename_groups.is_empty()
+            && extensions.is_empty()
+            && tokens
+                .iter()
+                .all(|t| !t.starts_with('/') && !t.ends_with('/'));
         let query_mask = matcher.query_mask();
 
         let nodes = &self.nodes;
+        let blooms = &self.blooms;
         let matches_candidate = |id: NodeId, node: &Node| {
             // Skip the synthetic root and ancestor-only directory nodes: they
             // carry no indexed row, so they are not results.
@@ -990,29 +1069,6 @@ impl InMemIndex {
                 HddTypeFilter::File if is_dir_like => return false,
                 HddTypeFilter::Dir if !is_dir_like => return false,
                 _ => {}
-            }
-
-            if filter_content {
-                let Some(text) = self.image_text_for(id) else {
-                    return false;
-                };
-                let content_text = if case_sensitive {
-                    std::borrow::Cow::Borrowed(text)
-                } else {
-                    std::borrow::Cow::Owned(text.to_lowercase())
-                };
-                if !content_needles
-                    .iter()
-                    .all(|needle| content_text.contains(needle))
-                {
-                    return false;
-                }
-            }
-
-            // Character bloom of the whole path rejects most candidates before
-            // any path bytes are touched.
-            if query_mask != 0 && (node.path_bloom & query_mask) != query_mask {
-                return false;
             }
 
             if matcher.is_match_all() {
@@ -1037,6 +1093,9 @@ impl InMemIndex {
                             return false;
                         }
                     }
+                    if finders_are_exact {
+                        return true;
+                    }
                 }
 
                 matcher.matches(path)
@@ -1053,60 +1112,127 @@ impl InMemIndex {
         let buffer_limit = limit
             .saturating_mul(16)
             .clamp(4_096, QUERY_MATCH_CHUNK_SIZE);
-        let (mut matched_indices, total_eligible): (Vec<RankedNode>, usize) = nodes
-            .par_chunks(QUERY_MATCH_CHUNK_SIZE)
-            .enumerate()
-            .map(|(chunk_index, chunk)| {
-                let mut matched = Vec::with_capacity(limit.min(buffer_limit));
-                let mut eligible_count = 0;
-                let base = chunk_index * QUERY_MATCH_CHUNK_SIZE;
-                for (offset, node) in chunk.iter().enumerate() {
-                    let id = (base + offset) as NodeId;
-                    if matches_candidate(id, node) {
-                        let decision = SCRATCH.with(|cell| {
-                            let mut guarded = cell.borrow_mut();
-                            let scratch = &mut *guarded;
-                            let path_bytes = self.raw_path(id, scratch);
-                            let Ok(path_str) = std::str::from_utf8(path_bytes) else {
-                                return None;
-                            };
-                            if !eligible(id, path_str) {
-                                return None;
-                            }
-                            if limit == 0 {
-                                return Some((false, false));
-                            }
-                            let basename = self.name(id);
-                            Some(rank(id, path_str, basename))
-                        });
-
-                        if let Some((deprioritized, match_priority)) = decision {
-                            eligible_count += 1;
-                            if limit == 0 {
-                                continue;
-                            }
-                            matched.push((id, deprioritized, match_priority, node.sorttime));
-                        }
-                    }
-
-                    if limit > 0 && matched.len() >= buffer_limit && matched.len() > limit {
-                        matched.select_nth_unstable_by(limit - 1, &compare);
-                        matched.truncate(limit);
-                    }
+        let evaluate_candidate = |id: NodeId,
+                                  node: &Node,
+                                  matched: &mut Vec<RankedNode>,
+                                  eligible_count: &mut usize| {
+            if !matches_candidate(id, node) {
+                return;
+            }
+            let decision = SCRATCH.with(|cell| {
+                let mut guarded = cell.borrow_mut();
+                let scratch = &mut *guarded;
+                let path_bytes = self.raw_path(id, scratch);
+                let Ok(path_str) = std::str::from_utf8(path_bytes) else {
+                    return None;
+                };
+                if !eligible(id, path_str) {
+                    return None;
                 }
-                (matched, eligible_count)
-            })
-            .reduce(
-                || (Vec::new(), 0),
-                |(mut left, left_count), (mut right, right_count)| {
-                    left.append(&mut right);
-                    if limit > 0 && left.len() > limit {
-                        left.select_nth_unstable_by(limit - 1, &compare);
-                        left.truncate(limit);
+                if limit == 0 {
+                    return Some((false, false));
+                }
+                let basename = self.name(id);
+                Some(rank(id, path_str, basename))
+            });
+
+            if let Some((deprioritized, match_priority)) = decision {
+                *eligible_count += 1;
+                if limit == 0 {
+                    return;
+                }
+                matched.push((id, deprioritized, match_priority, node.sorttime));
+            }
+
+            if limit > 0 && matched.len() >= buffer_limit && matched.len() > limit {
+                matched.select_nth_unstable_by(limit - 1, &compare);
+                matched.truncate(limit);
+            }
+        };
+        let merge_chunks = |(mut left, left_count): (Vec<RankedNode>, usize),
+                            (mut right, right_count): (Vec<RankedNode>, usize)| {
+            left.append(&mut right);
+            if limit > 0 && left.len() > limit {
+                left.select_nth_unstable_by(limit - 1, &compare);
+                left.truncate(limit);
+            }
+            (left, left_count + right_count)
+        };
+        let (mut matched_indices, total_eligible): (Vec<RankedNode>, usize) = if filter_content {
+            if self.image_text.is_empty() {
+                return (vec![], 0);
+            }
+            self.image_text
+                .par_chunks(256)
+                .map(|chunk| {
+                    let mut matched = Vec::with_capacity(limit.min(buffer_limit));
+                    let mut eligible_count = 0;
+                    for (id, text) in chunk {
+                        let (Some(node), Some(&bloom)) =
+                            (nodes.get(*id as usize), blooms.get(*id as usize))
+                        else {
+                            continue;
+                        };
+                        if query_mask != 0 && (bloom & query_mask) != query_mask {
+                            continue;
+                        }
+                        if *id == 0 || node.is_placeholder() {
+                            continue;
+                        }
+                        let is_dir_like = node.file_kind().is_dir_like();
+                        match type_filter {
+                            HddTypeFilter::File if is_dir_like => continue,
+                            HddTypeFilter::Dir if !is_dir_like => continue,
+                            _ => {}
+                        }
+                        if !content_matches(text, &content_needles, &content_finders, case_sensitive)
+                        {
+                            continue;
+                        }
+                        evaluate_candidate(*id, node, &mut matched, &mut eligible_count);
                     }
-                    (left, left_count + right_count)
-                },
-            );
+                    (matched, eligible_count)
+                })
+                .reduce(|| (Vec::new(), 0), merge_chunks)
+        } else if query_mask != 0 {
+            blooms
+                .par_chunks(QUERY_MATCH_CHUNK_SIZE)
+                .enumerate()
+                .map(|(chunk_index, bloom_chunk)| {
+                    let mut matched = Vec::with_capacity(limit.min(buffer_limit));
+                    let mut eligible_count = 0;
+                    let base = chunk_index * QUERY_MATCH_CHUNK_SIZE;
+                    for (offset, &bloom) in bloom_chunk.iter().enumerate() {
+                        if (bloom & query_mask) != query_mask {
+                            continue;
+                        }
+                        let id = (base + offset) as NodeId;
+                        evaluate_candidate(
+                            id,
+                            &nodes[id as usize],
+                            &mut matched,
+                            &mut eligible_count,
+                        );
+                    }
+                    (matched, eligible_count)
+                })
+                .reduce(|| (Vec::new(), 0), merge_chunks)
+        } else {
+            nodes
+                .par_chunks(QUERY_MATCH_CHUNK_SIZE)
+                .enumerate()
+                .map(|(chunk_index, chunk)| {
+                    let mut matched = Vec::with_capacity(limit.min(buffer_limit));
+                    let mut eligible_count = 0;
+                    let base = chunk_index * QUERY_MATCH_CHUNK_SIZE;
+                    for (offset, node) in chunk.iter().enumerate() {
+                        let id = (base + offset) as NodeId;
+                        evaluate_candidate(id, node, &mut matched, &mut eligible_count);
+                    }
+                    (matched, eligible_count)
+                })
+                .reduce(|| (Vec::new(), 0), merge_chunks)
+        };
 
         if matched_indices.is_empty() {
             return (vec![], total_eligible);
@@ -1579,8 +1705,8 @@ mod tests {
                 kind: FileKind::File as u8,
                 flags: 0,
                 pad: [0, 0],
-                path_bloom: 0,
             });
+            index.blooms.push(0);
         }
         index
     }
@@ -1952,6 +2078,7 @@ mod tests {
             "the fixture must grow past the first powers of two"
         );
         assert_eq!(index.nodes.capacity(), index.nodes.len());
+        assert_eq!(index.blooms.capacity(), index.blooms.len());
         assert_eq!(index.names.capacity(), index.names.len());
         assert_eq!(index.symlinks.capacity(), index.symlinks.len());
         assert_eq!(index.large_sizes.capacity(), index.large_sizes.len());

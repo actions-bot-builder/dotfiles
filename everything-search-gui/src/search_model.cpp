@@ -17,7 +17,10 @@ KSyntaxHighlighting::Repository &syntaxRepository() {
 }
 
 QString iconCacheKey(const SearchResultItem &item) {
-    return QString::number(static_cast<int>(item.kind)) + QLatin1Char(':') + item.fullPath;
+    return QString::number(static_cast<int>(item.kind)) + QLatin1Char(':') +
+           QString::number(item.mtimeSec) + QLatin1Char(':') +
+           QString::number(static_cast<qulonglong>(item.sizeBytes)) + QLatin1Char(':') +
+           item.fullPath;
 }
 
 } // namespace
@@ -46,14 +49,12 @@ const SearchResultItem *SearchModel::itemAt(int row) const {
 void SearchModel::clear() {
     beginResetModel();
     m_items.clear();
-    m_iconNames.clear();
     endResetModel();
 }
 
 void SearchModel::setResults(std::vector<SearchResultItem> results) {
     beginResetModel();
     m_items = std::move(results);
-    m_iconNames.clear();
     if (m_lastSortColumn >= 0) {
         performSort(m_lastSortColumn, m_lastSortOrder);
     }
@@ -154,9 +155,13 @@ QVariant SearchModel::data(const QModelIndex &index, int role) const {
     }
 
     if (role == Qt::DecorationRole && index.column() == ColIcon) {
+        constexpr qsizetype MaxCachedIcons = 4096;
         const QString key = iconCacheKey(*item);
         auto cached = m_iconNames.constFind(key);
         if (cached == m_iconNames.constEnd()) {
+            if (m_iconNames.size() >= MaxCachedIcons) {
+                m_iconNames.clear();
+            }
             cached = m_iconNames.insert(key, iconNameForPath(item->fullPath, item->kind));
         }
         return CommonUi::Icons::themeIcon({*cached, QStringLiteral("text-x-generic")},

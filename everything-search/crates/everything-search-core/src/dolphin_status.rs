@@ -1,11 +1,13 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use once_cell::sync::Lazy;
+use rayon::prelude::*;
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,7 +28,7 @@ struct StatusCache {
     pending_stamp: Option<SystemTime>,
     pending_path: Option<PathBuf>,
     pending_by_root: HashMap<String, HashSet<String>>,
-    roots: Vec<SyncRoot>,
+    roots: Arc<Vec<SyncRoot>>,
 }
 
 #[derive(Clone, Default)]
@@ -94,14 +96,30 @@ struct PendingRoot {
 static CACHE: Lazy<Mutex<StatusCache>> = Lazy::new(|| Mutex::new(StatusCache::default()));
 
 pub fn classify_paths(paths: &[String]) -> Vec<DolphinStatus> {
-    let mut cache = CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    refresh_cache(&mut cache);
-    paths
-        .iter()
-        .map(|path| classify_path(path, &cache.roots))
-        .collect()
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let roots = {
+        let mut cache = CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        refresh_cache(&mut cache);
+        Arc::clone(&cache.roots)
+    };
+    if roots.is_empty() {
+        return vec![DolphinStatus::Untracked; paths.len()];
+    }
+    if paths.len() >= 32 {
+        paths
+            .par_iter()
+            .map(|path| classify_path(path, &roots))
+            .collect()
+    } else {
+        paths
+            .iter()
+            .map(|path| classify_path(path, &roots))
+            .collect()
+    }
 }
 
 pub(crate) fn encode_deprioritized_folder_names(folder_names: &[String]) -> Vec<String> {
@@ -149,48 +167,60 @@ fn refresh_cache(cache: &mut StatusCache) {
     cache.checked_at = Some(Instant::now());
 
     let Some(cache_dir) = dirs::cache_dir() else {
-        cache.roots.clear();
+        if !cache.roots.is_empty() {
+            cache.roots = Arc::new(Vec::new());
+        }
         return;
     };
     let manifest_path = cache_dir
         .join("omnitray-rclone-plugin")
         .join("dolphin_roots.json");
     let manifest_stamp = file_stamp(&manifest_path);
+    let mut manifest_changed = false;
     if manifest_stamp != cache.manifest_stamp {
         if let Some(stamp) = manifest_stamp {
             if let Ok(contents) = fs::read(&manifest_path) {
                 if let Ok(manifest) = serde_json::from_slice::<DolphinManifest>(&contents) {
                     cache.pending_path = manifest.pending_state_path;
-                    cache.roots = manifest
-                        .roots
-                        .into_iter()
-                        .map(|root| SyncRoot {
-                            path: normalize_path(&crate::path_identity::encode_text(&root.path)),
-                            excludes: root
-                                .excludes
-                                .into_iter()
-                                .filter_map(ExcludePattern::new)
-                                .collect(),
-                            conflicts: normalize_relatives(root.conflicts),
-                            manifest_pending: normalize_relatives(root.pending),
-                            snapshot_path: root.snapshot_path,
-                            ..SyncRoot::default()
-                        })
-                        .collect();
+                    cache.roots = Arc::new(
+                        manifest
+                            .roots
+                            .into_iter()
+                            .map(|root| SyncRoot {
+                                path: normalize_path(&crate::path_identity::encode_text(
+                                    &root.path,
+                                )),
+                                excludes: root
+                                    .excludes
+                                    .into_iter()
+                                    .filter_map(ExcludePattern::new)
+                                    .collect(),
+                                conflicts: normalize_relatives(root.conflicts),
+                                manifest_pending: normalize_relatives(root.pending),
+                                snapshot_path: root.snapshot_path,
+                                ..SyncRoot::default()
+                            })
+                            .collect(),
+                    );
                     cache.pending_stamp = None;
                     cache.pending_by_root.clear();
                     cache.manifest_stamp = Some(stamp);
+                    manifest_changed = true;
                 }
             }
         } else {
-            cache.roots.clear();
+            if !cache.roots.is_empty() {
+                cache.roots = Arc::new(Vec::new());
+            }
             cache.pending_path = None;
             cache.pending_by_root.clear();
             cache.manifest_stamp = None;
+            manifest_changed = true;
         }
     }
 
     let pending_stamp = cache.pending_path.as_deref().and_then(file_stamp);
+    let mut pending_changed = false;
     if pending_stamp != cache.pending_stamp {
         cache.pending_by_root.clear();
         if let (Some(path), Some(_)) = (cache.pending_path.as_deref(), pending_stamp) {
@@ -206,14 +236,32 @@ fn refresh_cache(cache: &mut StatusCache) {
             }
         }
         cache.pending_stamp = pending_stamp;
+        pending_changed = true;
     }
 
-    for root in &mut cache.roots {
-        root.pending = root.manifest_pending.clone();
-        if let Some(extra) = cache.pending_by_root.get(&root.path) {
-            root.pending.extend(extra.iter().cloned());
+    let snapshot_stamps: Vec<Option<SystemTime>> = cache
+        .roots
+        .iter()
+        .map(|root| root.snapshot_path.as_deref().and_then(file_stamp))
+        .collect();
+    let snapshots_changed = cache
+        .roots
+        .iter()
+        .zip(&snapshot_stamps)
+        .any(|(root, &stamp)| !root.snapshot_loaded || stamp != root.snapshot_stamp);
+    if !manifest_changed && !pending_changed && !snapshots_changed {
+        return;
+    }
+
+    let pending_by_root = &cache.pending_by_root;
+    let roots = Arc::make_mut(&mut cache.roots);
+    for (root, stamp) in roots.iter_mut().zip(snapshot_stamps) {
+        if manifest_changed || pending_changed {
+            root.pending = root.manifest_pending.clone();
+            if let Some(extra) = pending_by_root.get(&root.path) {
+                root.pending.extend(extra.iter().cloned());
+            }
         }
-        let stamp = root.snapshot_path.as_deref().and_then(file_stamp);
         if !root.snapshot_loaded || stamp != root.snapshot_stamp {
             root.snapshot.clear();
             if let (Some(path), Some(_)) = (root.snapshot_path.as_deref(), stamp) {
@@ -271,13 +319,28 @@ fn parse_snapshot(contents: &str) -> HashMap<String, SnapshotEntry> {
     entries
 }
 
+fn normalize_path_cow(path: &str) -> Cow<'_, str> {
+    let clean = path.starts_with('/')
+        && !path.contains("//")
+        && !path.contains("/./")
+        && !path.contains("/../")
+        && !path.ends_with("/.")
+        && !path.ends_with("/..")
+        && (path == "/" || !path.ends_with('/'));
+    if clean {
+        Cow::Borrowed(path)
+    } else {
+        Cow::Owned(normalize_path(path))
+    }
+}
+
 fn classify_path(path: &str, roots: &[SyncRoot]) -> DolphinStatus {
-    let path = normalize_path(path);
+    let path = normalize_path_cow(path);
     for root in roots {
-        let Some(relative) = relative_to_root(&path, &root.path) else {
+        let Some(relative) = relative_to_root(path.as_ref(), &root.path) else {
             continue;
         };
-        let name = Path::new(&path)
+        let name = Path::new(path.as_ref())
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or_default();

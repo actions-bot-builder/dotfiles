@@ -56,28 +56,70 @@ pub(super) fn ensure_dir_row(
         .query_row([dir], |row| row.get(0))
 }
 
-/// Current mtime of `dir`, or `0` when it cannot be stat'ed.
-pub(super) fn dir_mtime(dir: &Path) -> i64 {
-    std::fs::metadata(dir)
-        .map(|metadata| metadata.mtime())
-        .unwrap_or(0)
+/// Directory mtime (seconds and nanoseconds) plus the symlink inode's ctime
+/// when the path itself is a symlink.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DirStamps {
+    pub mtime: i64,
+    pub mtime_ns: i64,
+    pub link_ctime_ns: i64,
 }
 
-/// Current directory mtime with nanosecond precision, or zero when it cannot
-/// be read. The seconds column remains for sort/display compatibility; this
-/// stamp is what incremental refresh compares.
-pub(super) fn dir_mtime_ns(dir: &Path) -> i64 {
-    std::fs::metadata(dir)
-        .map(|metadata| metadata.mtime() * 1_000_000_000 + metadata.mtime_nsec())
-        .unwrap_or(0)
+/// Reads directory stamps with one `lstat` for ordinary directories (and one
+/// extra `stat` only when `dir` itself is a symlink). Returns `None` when the
+/// path or symlink target cannot be stat'ed.
+pub(super) fn read_dir_stamps(dir: &Path) -> Option<DirStamps> {
+    let link_meta = std::fs::symlink_metadata(dir).ok()?;
+    if link_meta.file_type().is_symlink() {
+        let link_ctime_ns = link_meta.ctime() * 1_000_000_000 + link_meta.ctime_nsec();
+        let metadata = std::fs::metadata(dir).ok()?;
+        let mtime = metadata.mtime();
+        Some(DirStamps {
+            mtime,
+            mtime_ns: mtime * 1_000_000_000 + metadata.mtime_nsec(),
+            link_ctime_ns,
+        })
+    } else {
+        let mtime = link_meta.mtime();
+        Some(DirStamps {
+            mtime,
+            mtime_ns: mtime * 1_000_000_000 + link_meta.mtime_nsec(),
+            link_ctime_ns: 0,
+        })
+    }
 }
 
-pub(super) fn dir_link_ctime_ns(dir: &Path) -> i64 {
-    std::fs::symlink_metadata(dir)
-        .ok()
-        .filter(|metadata| metadata.file_type().is_symlink())
-        .map(|metadata| metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec())
-        .unwrap_or(0)
+/// Reads directory stamps, falling back to zeroes when `dir` cannot be stat'ed
+/// (preserving the symlink's ctime when only its target is missing).
+pub(super) fn dir_stamps(dir: &Path) -> DirStamps {
+    let Ok(link_meta) = std::fs::symlink_metadata(dir) else {
+        return DirStamps {
+            mtime: 0,
+            mtime_ns: 0,
+            link_ctime_ns: 0,
+        };
+    };
+    if link_meta.file_type().is_symlink() {
+        let link_ctime_ns = link_meta.ctime() * 1_000_000_000 + link_meta.ctime_nsec();
+        let (mtime, mtime_ns) = std::fs::metadata(dir)
+            .map(|metadata| {
+                let mtime = metadata.mtime();
+                (mtime, mtime * 1_000_000_000 + metadata.mtime_nsec())
+            })
+            .unwrap_or((0, 0));
+        DirStamps {
+            mtime,
+            mtime_ns,
+            link_ctime_ns,
+        }
+    } else {
+        let mtime = link_meta.mtime();
+        DirStamps {
+            mtime,
+            mtime_ns: mtime * 1_000_000_000 + link_meta.mtime_nsec(),
+            link_ctime_ns: 0,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -104,16 +146,14 @@ pub(super) fn walk_and_index(
         }
     };
 
-    let initial_mtime = dir_mtime(dir);
-    let initial_mtime_ns = dir_mtime_ns(dir);
-    let initial_link_ctime_ns = dir_link_ctime_ns(dir);
+    let initial = dir_stamps(dir);
     let dir_id = ensure_dir_row(
         conn,
         root,
         &dir_str,
-        initial_mtime,
-        initial_mtime_ns,
-        initial_link_ctime_ns,
+        initial.mtime,
+        initial.mtime_ns,
+        initial.link_ctime_ns,
         run_ts,
     )?;
     // Track visitation in a TEMP table so a full crawl does not rewrite every
@@ -204,9 +244,10 @@ pub(super) fn walk_and_index(
         }
     }
 
-    let final_mtime_ns = dir_mtime_ns(dir);
-    let final_link_ctime_ns = dir_link_ctime_ns(dir);
-    if final_mtime_ns != initial_mtime_ns || final_link_ctime_ns != initial_link_ctime_ns {
+    let final_stamps = dir_stamps(dir);
+    if final_stamps.mtime_ns != initial.mtime_ns
+        || final_stamps.link_ctime_ns != initial.link_ctime_ns
+    {
         complete = false;
         stats.errors += 1;
     }

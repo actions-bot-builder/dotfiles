@@ -810,13 +810,14 @@ fn crawl_root_with_excludes_opts(
     let excludes = CompiledExcludeHandle::from_patterns(exclude_patterns, exclude_prefixes);
 
     // The root itself is a directory row: entries directly inside it point at it.
+    let root_stamps = crawler::dir_stamps(&root_path);
     crawler::ensure_dir_row(
         conn,
         &root,
         &root,
-        crawler::dir_mtime(&root_path),
-        crawler::dir_mtime_ns(&root_path),
-        crawler::dir_link_ctime_ns(&root_path),
+        root_stamps.mtime,
+        root_stamps.mtime_ns,
+        root_stamps.link_ctime_ns,
         run_ts,
     )
     .map_err(|e| e.to_string())?;
@@ -1590,7 +1591,6 @@ fn refresh_changed_directories_with_batch(
     sweep_batch: usize,
 ) -> Result<RefreshReport, String> {
     use rayon::prelude::*;
-    use std::os::unix::fs::MetadataExt;
 
     let started = now_ms();
     let cursor = read_refresh_cursor(conn);
@@ -1638,11 +1638,9 @@ fn refresh_changed_directories_with_batch(
             .filter_map(
                 |(path, root, _stored_mtime, stored_mtime_ns, stored_link_ctime_ns)| {
                     let fs_path = crate::path_identity::decode_path(&path);
-                    let metadata = std::fs::metadata(&fs_path).ok()?;
-                    let disk_mtime_ns = metadata.mtime() * 1_000_000_000 + metadata.mtime_nsec();
-                    let disk_link_ctime_ns = crawler::dir_link_ctime_ns(&fs_path);
-                    (disk_mtime_ns != stored_mtime_ns
-                        || disk_link_ctime_ns != stored_link_ctime_ns
+                    let stamps = crawler::read_dir_stamps(&fs_path)?;
+                    (stamps.mtime_ns != stored_mtime_ns
+                        || stamps.link_ctime_ns != stored_link_ctime_ns
                         || stored_mtime_ns >= now_ns - 1_000_000_000)
                         .then_some((path, root))
                 },
@@ -1839,16 +1837,14 @@ fn index_directory_entries(
 
     // The directory row itself: its stamp is what the sweep compares, so it has
     // to be refreshed here or the same folder is re-read on every tick.
-    let initial_mtime = crawler::dir_mtime(dir);
-    let initial_mtime_ns = crawler::dir_mtime_ns(dir);
-    let initial_link_ctime_ns = crawler::dir_link_ctime_ns(dir);
+    let initial = crawler::dir_stamps(dir);
     let dir_id = crawler::ensure_dir_row(
         conn,
         root,
         &dir_str,
-        initial_mtime,
-        initial_mtime_ns,
-        initial_link_ctime_ns,
+        initial.mtime,
+        initial.mtime_ns,
+        initial.link_ctime_ns,
         run_ts,
     )?;
 
@@ -1933,9 +1929,10 @@ fn index_directory_entries(
         }
     }
 
-    let final_mtime_ns = crawler::dir_mtime_ns(dir);
-    let final_link_ctime_ns = crawler::dir_link_ctime_ns(dir);
-    if final_mtime_ns != initial_mtime_ns || final_link_ctime_ns != initial_link_ctime_ns {
+    let final_stamps = crawler::dir_stamps(dir);
+    if final_stamps.mtime_ns != initial.mtime_ns
+        || final_stamps.link_ctime_ns != initial.link_ctime_ns
+    {
         complete = false;
         stats.errors += 1;
     }
@@ -1944,9 +1941,9 @@ fn index_directory_entries(
             "UPDATE hdd_dirs SET mtime = ?1, mtime_ns = ?2, link_ctime_ns = ?3,
                  refreshed_at = ?4 WHERE id = ?5",
             params![
-                crawler::dir_mtime(dir),
-                final_mtime_ns,
-                final_link_ctime_ns,
+                final_stamps.mtime,
+                final_stamps.mtime_ns,
+                final_stamps.link_ctime_ns,
                 run_ts,
                 dir_id
             ],
