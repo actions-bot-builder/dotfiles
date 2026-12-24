@@ -233,8 +233,8 @@ using only the exported CMake package. The library's Python tests live in
 ## Releases
 
 `VERSION` supplies the CMake package version, and `make check-version` verifies
-the matching Python metadata. Run `make version APP=common-qt` from the app
-tree root to update all three and bump the dependent app release versions.
+the matching Python metadata. Run `make version APP=common-qt` from the repository
+root to update all three and bump the dependent app release versions.
 Common Qt ships as part of those app releases.
 
 To run the extended Common Qt checks manually, first run the Common Qt

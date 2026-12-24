@@ -2,7 +2,7 @@
 
 Licensed under GPL-3.0-or-later. See [`LICENSE`](LICENSE).
 
-KDE Plasma 6 / Dolphin plugin that shows sync status for files managed by [omnitray-rclone-plugin](https://github.com/actions-bot-builder/dotfiles/tree/main/rclone-go/dolphin-omnitray-rclone-plugin) and shares tracked files through `rclone link`.
+KDE Plasma 6 / Dolphin plugin that shows sync status for files managed by [omnitray-rclone-plugin](https://github.com/actions-bot-builder/dotfiles/tree/main/rclone-go/omnitray-rclone-plugin) and shares tracked files through `rclone link`.
 
 ## How it works
 
@@ -137,7 +137,7 @@ pCloud password for this API, so they must use the pCloud web client.
 
 On Arch Linux:
 ```bash
-sudo pacman -S --needed extra-cmake-modules kio qt6-base cmake
+sudo pacman -S --needed base-devel cmake extra-cmake-modules kbookmarks kio qt6-base
 ```
 
 ## Build & Install

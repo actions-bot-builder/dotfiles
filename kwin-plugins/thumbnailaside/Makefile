@@ -2,7 +2,11 @@ CMAKE ?= cmake
 
 include ../../make/ram-build.mk
 
-BUILD_DIR ?= $(call ram_build_dir,$(REPO_ROOT)/dotfiles-apps,kwin-plugins-thumbnailaside)
+ifeq ($(RAM_BUILD),0)
+  BUILD_DIR ?= $(REPO_ROOT)/dotfiles-apps/kwin-plugins-thumbnailaside
+else
+  BUILD_DIR ?= $(call ram_build_dir,dotfiles-apps,kwin-plugins-thumbnailaside)
+endif
 DURATION_SECONDS ?= 60
 
 .PHONY: all app build-release test test-layout test-picker install benchmark clean

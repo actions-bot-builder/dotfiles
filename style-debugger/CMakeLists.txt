@@ -112,21 +112,18 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
 endif()
 
-set(_style_debugger_default_snapshots "${CMAKE_CURRENT_SOURCE_DIR}/../snapshots")
-set(_style_debugger_sandbox "${CMAKE_CURRENT_SOURCE_DIR}/../../test/process_sandbox_main.cpp")
+set(_style_debugger_default_snapshots "${CMAKE_CURRENT_SOURCE_DIR}/snapshots")
+set(_style_debugger_sandbox
+    "${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/test/process_sandbox_main.cpp")
 set(_style_debugger_snapshot_default OFF)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/test/process_sandbox_main.cpp")
+if(EXISTS "${_style_debugger_sandbox}")
     set(_style_debugger_default_snapshots "${CMAKE_CURRENT_SOURCE_DIR}/../tests/snapshots/style-debugger")
-    set(_style_debugger_sandbox "${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/test/process_sandbox_main.cpp")
     set(_style_debugger_snapshot_default ON)
 endif()
 set(STYLE_DEBUGGER_SNAPSHOT_DIR "${_style_debugger_default_snapshots}" CACHE PATH
     "Reference PNGs for the gallery snapshot test")
-set(_style_debugger_snapshot_font_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/snapshots/fonts")
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/tests/snapshots/fonts")
-    set(_style_debugger_snapshot_font_dir
-        "${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/tests/snapshots/fonts")
-endif()
+set(_style_debugger_snapshot_font_dir
+    "${CMAKE_CURRENT_SOURCE_DIR}/../libs/common-qt/tests/snapshots/fonts")
 option(STYLE_DEBUGGER_SNAPSHOTS "Build the gallery snapshot test" ${_style_debugger_snapshot_default})
 
 # dotfiles_add_qt_test() exists only in the repository superbuild. A standalone

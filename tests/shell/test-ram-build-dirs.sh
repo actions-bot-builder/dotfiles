@@ -316,6 +316,30 @@ test_ram_build_zero_uses_the_shared_on_disk_tree() {
   check_not_contains "$out" "$APP_ROOT/gitgui/build" "no per-app on-disk tree" || return 1
 }
 
+test_kwin_plugin_build_dir_stays_under_the_build_root() {
+  local out repo_root="$REPO_ROOT"
+  out="$(env -u CI RAM_BUILD=1 RAM_BUILD_ROOT="$RAM_ROOT" \
+    make -n -B -C "$APP_ROOT/kwin-plugins/thumbnailaside" app 2>&1 || true)"
+  if is_missing_toolchain "$out"; then
+    skip_notice "kwin thumbnailaside"
+    return 0
+  fi
+  check_contains "$out" "$RAM_ROOT/dotfiles-apps/kwin-plugins-thumbnailaside" \
+    "KWin RAM build tree" || return 1
+  check_not_contains "$out" "$RAM_ROOT/$repo_root" \
+    "KWin RAM build tree does not nest an absolute repo path" || return 1
+
+  out="$(env -u CI RAM_BUILD=0 RAM_BUILD_ROOT="$RAM_ROOT" \
+    make -n -B -C "$APP_ROOT/kwin-plugins/thumbnailaside" app 2>&1 || true)"
+  if is_missing_toolchain "$out"; then
+    skip_notice "kwin thumbnailaside with RAM_BUILD=0"
+    return 0
+  fi
+  check_contains "$out" "$repo_root/dotfiles-apps/kwin-plugins-thumbnailaside" \
+    "KWin on-disk build tree" || return 1
+  check_not_contains "$out" "$RAM_ROOT" "KWin on-disk build tree with RAM_BUILD=0" || return 1
+}
+
 test_rust_apps_compile_into_ram() {
   local app out
   for app in "${!RUST_APPS[@]}"; do
