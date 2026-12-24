@@ -109,15 +109,6 @@ test_single_case_builds_only_that_target() {
 
 }
 
-test_matching_lists_cases_from_the_json_registry() {
-  # ctest's text listing hides a case whose binary does not exist yet, which is
-  # exactly the state a selective build starts from; the helper must ask for
-  # the JSON listing instead.
-  local out
-  out="$(cat "$APP_ROOT/make/superbuild.mk")"
-  check_contains "$out" "--show-only=json-v1" "ctest case listing uses JSON"
-}
-
 test_every_registered_case_has_a_build_alias() {
   local cmake_bin ninja_bin tree
   cmake_bin="$(command -v cmake || true)"

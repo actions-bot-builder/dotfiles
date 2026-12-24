@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -57,3 +58,14 @@ def test_plasma_metadata_is_valid_and_declared_entrypoints_exist():
             assert any(path.is_file() for path in candidates), (
                 f"Declared entrypoint {entrypoint!r} is missing for {metadata_path}"
             )
+
+        if metadata_path.parent.name == "com.user.devices-bottlenecks-alerts":
+            assert plugin.get("Id") == "com.user.devices-bottlenecks-alerts"
+            assert plugin.get("Name") == "Devices, Bottlenecks & Alerts"
+
+    battery_svg = (
+        APP_ROOT / "plasmoids/com.user.devices-bottlenecks-alerts/contents/images/bottleneck.svg"
+    ).read_text(encoding="utf-8")
+    rect = re.search(r'<rect\b[^>]*\bwidth="([^"]+)"[^>]*\bheight="([^"]+)"', battery_svg)
+    assert rect is not None, "battery asset should draw a battery body"
+    assert float(rect.group(2)) > float(rect.group(1)), "battery body should be taller than it is wide"

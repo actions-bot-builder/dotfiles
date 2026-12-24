@@ -201,7 +201,6 @@ private slots:
   void benchmarkLargeWorkingTreeRefresh();
   void allHistoryTimelineSortsAcrossTimeZonesWithoutMergingCommits();
   void diffViewDropsGitHeadersAndLabelsEachFile();
-  void diffViewShowsWhitespaceAndFitsShortWrappedDiff();
   void diffViewMaterializesHugeDiffsInBatches();
   void uiTogglesContentAndDiffModes();
   void uiMultiSelectionAdjacentAndNonAdjacent();
@@ -291,7 +290,6 @@ private slots:
   void allRepositoriesViewStageUnstageMovesBetweenSections();
   void allRepositoriesViewMultiSelectionShowsAllSelectedDiffs_data();
   void allRepositoriesViewMultiSelectionShowsAllSelectedDiffs();
-  void allRepositoriesViewHeaderRowsShowScopedDiffs();
   void allRepositoriesViewEditorUnsavedMarker_data();
   void allRepositoriesViewEditorUnsavedMarker();
   void aggregateDelegatePaintsUnsavedAccentRedCircle();
@@ -865,46 +863,6 @@ void GitGuiTest::diffViewDropsGitHeadersAndLabelsEachFile() {
            QStringLiteral("--- old comment\n+new line"));
 }
 
-void GitGuiTest::diffViewShowsWhitespaceAndFitsShortWrappedDiff() {
-  const QString longLine =
-      QStringLiteral("    \"") + QString(220, QLatin1Char('x')) + QStringLiteral("\"");
-  const QString diff =
-      QStringLiteral("diff --git a/setup-symlinks.sh b/setup-symlinks.sh\n"
-                     "index 1111111..2222222 100644\n"
-                     "--- a/setup-symlinks.sh\n"
-                     "+++ b/setup-symlinks.sh\n"
-                     "@@ -1,5 +1,6 @@\n"
-                     " SYNCED_PATHS=(\n"
-                     "-  \"old\"\n"
-                     "+  \"new\"\n"
-                     "+%1\n"
-                     " )\n")
-          .arg(longLine);
-  DiffView view;
-  view.resize(320, 500);
-  view.show();
-  QVERIFY(QTest::qWaitForWindowExposed(&view));
-  view.setDiff(diff, QStringLiteral("setup-symlinks.sh"));
-  QVERIFY(view.sectionEditor(0));
-  CommonUi::CodeTextEdit *editor = view.sectionEditor(0);
-  QVERIFY(editor->whitespaceVisible());
-
-  QTRY_VERIFY_WITH_TIMEOUT(editor->toPlainText().contains(QString(120, QLatin1Char('x'))), 1000);
-  QTRY_VERIFY_WITH_TIMEOUT(editor->height() > 0, 1000);
-  const auto lastLineVisible = [editor]() {
-    QTextCursor cursor(editor->document());
-    cursor.movePosition(QTextCursor::End);
-    const QRect cursorRect = editor->cursorRect(cursor);
-    return cursorRect.bottom() <= editor->viewport()->height();
-  };
-  QTRY_VERIFY_WITH_TIMEOUT(lastLineVisible(), 2000);
-
-  // Narrowing the pane must re-wrap and grow the editor instead of clipping
-  // the tail of the short diff.
-  view.resize(240, 500);
-  QTRY_VERIFY_WITH_TIMEOUT(lastLineVisible(), 2000);
-}
-
 void GitGuiTest::diffViewMaterializesHugeDiffsInBatches() {
   // A commit touching thousands of files used to build one text widget and
   // document per file before the first paint, freezing the window. Only the
@@ -943,6 +901,41 @@ void GitGuiTest::diffViewMaterializesHugeDiffsInBatches() {
   loadMore->click();
   QVERIFY(view.materializedSectionCount() > firstBatch);
   QVERIFY(view.materializedSectionCount() < kFiles);
+
+  // Reuse the same pane for a short wrapped diff: whitespace stays visible and
+  // narrowing the pane must re-wrap and grow the editor instead of clipping
+  // the tail.
+  const QString longLine =
+      QStringLiteral("    \"") + QString(220, QLatin1Char('x')) + QStringLiteral("\"");
+  const QString shortDiff =
+      QStringLiteral("diff --git a/example-paths.sh b/example-paths.sh\n"
+                     "index 1111111..2222222 100644\n"
+                     "--- a/setup-symlinks.sh\n"
+                     "+++ b/setup-symlinks.sh\n"
+                     "@@ -1,5 +1,6 @@\n"
+                     " SYNCED_PATHS=(\n"
+                     "-  \"old\"\n"
+                     "+  \"new\"\n"
+                     "+%1\n"
+                     " )\n")
+          .arg(longLine);
+  view.resize(320, 500);
+  view.setDiff(shortDiff, QStringLiteral("setup-symlinks.sh"));
+  QVERIFY(view.sectionEditor(0));
+  CommonUi::CodeTextEdit *shortEditor = view.sectionEditor(0);
+  QVERIFY(shortEditor->whitespaceVisible());
+  QTRY_VERIFY_WITH_TIMEOUT(shortEditor->toPlainText().contains(QString(120, QLatin1Char('x'))),
+                           1000);
+  QTRY_VERIFY_WITH_TIMEOUT(shortEditor->height() > 0, 1000);
+  const auto lastLineVisible = [shortEditor]() {
+    QTextCursor cursor(shortEditor->document());
+    cursor.movePosition(QTextCursor::End);
+    const QRect cursorRect = shortEditor->cursorRect(cursor);
+    return cursorRect.bottom() <= shortEditor->viewport()->height();
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(lastLineVisible(), 2000);
+  view.resize(240, 500);
+  QTRY_VERIFY_WITH_TIMEOUT(lastLineVisible(), 2000);
 }
 
 void GitGuiTest::uiTogglesContentAndDiffModes() {
@@ -5792,159 +5785,6 @@ void GitGuiTest::allRepositoriesViewMultiSelectionShowsAllSelectedDiffs() {
   QVERIFY(titleFound);
 }
 
-void GitGuiTest::allRepositoriesViewHeaderRowsShowScopedDiffs() {
-  QTemporaryDir dir;
-  QVERIFY(dir.isValid());
-  const QString repo = dir.path() + QStringLiteral("/repo");
-  QVERIFY(makeTwoCommitRepo(repo));
-
-  const QString alphaPath = QDir(repo).filePath(QStringLiteral("notes/alpha.txt"));
-  const QString betaPath = QDir(repo).filePath(QStringLiteral("notes/beta.txt"));
-  const QString gammaPath = QDir(repo).filePath(QStringLiteral("notes/gamma.txt"));
-  QVERIFY(writeBytesAt(alphaPath, "one\ntwo\nalpha-staged-marker\n"));
-  QVERIFY(runGitAt(repo, {QStringLiteral("add"), QStringLiteral("notes/alpha.txt")}));
-  QVERIFY(writeBytesAt(alphaPath, "one\ntwo\nalpha-staged-marker\nalpha-working-marker\n"));
-  QVERIFY(writeBytesAt(betaPath, "beta\nbeta-unstaged-marker\n"));
-  QVERIFY(writeBytesAt(gammaPath, "gamma-untracked-marker\n"));
-
-  AllRepositoriesView view;
-  view.setRepositories({repo});
-  view.resize(1100, 760);
-  view.show();
-  QVERIFY(QTest::qWaitForWindowExposed(&view));
-  auto *tree = view.findChild<QTreeView *>(QStringLiteral("allRepositoryChangesTree"));
-  QVERIFY(tree);
-  auto *model = qobject_cast<AggregateGitModel *>(tree->model());
-  QVERIFY(model);
-  auto *stack = view.findChild<QStackedWidget *>(QStringLiteral("allRepositoryDetailStack"));
-  QVERIFY(stack);
-  auto *scroll = view.findChild<QScrollArea *>(QStringLiteral("allChangesScroll"));
-  QVERIFY(scroll);
-  QTRY_VERIFY_WITH_TIMEOUT(
-      findAggregateFileIndexInSection(model, repo, QStringLiteral("Staged"),
-                                      QStringLiteral("notes/alpha.txt"))
-          .isValid(),
-      10000);
-  QTRY_VERIFY_WITH_TIMEOUT(
-      findAggregateFileIndexInSection(model, repo, QStringLiteral("Changes"),
-                                      QStringLiteral("notes/beta.txt"))
-          .isValid(),
-      10000);
-  QTRY_VERIFY_WITH_TIMEOUT(
-      findAggregateFileIndexInSection(model, repo, QStringLiteral("Changes"),
-                                      QStringLiteral("notes/gamma.txt"))
-          .isValid(),
-      10000);
-
-  const QString repoName = QFileInfo(repo).fileName();
-  const auto clickRow = [&](const QModelIndex &index) {
-    tree->scrollTo(index);
-    QApplication::processEvents();
-    const QRect rect = tree->visualRect(index);
-    if (!rect.isValid()) {
-      return false;
-    }
-    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, rect.center());
-    QApplication::processEvents();
-    return true;
-  };
-  const auto canvasDiffFor = [&](const QString &path) -> SideBySideDiffView * {
-    const QString wanted = repoName + QLatin1Char('/') + path;
-    for (QLabel *label : scroll->findChildren<QLabel *>(QStringLiteral("allChangeFilePath"))) {
-      if (label->isVisible() && label->text() == wanted) {
-        return label->parentWidget()->findChild<SideBySideDiffView *>();
-      }
-    }
-    return nullptr;
-  };
-  const auto singleDiffNow = [&]() -> SideBySideDiffView * {
-    if (stack->currentWidget() == scroll || !stack->currentWidget()) {
-      return nullptr;
-    }
-    return stack->currentWidget()->findChild<SideBySideDiffView *>();
-  };
-
-  QVERIFY(clickRow(findRepositoryRow(model, repo)));
-  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
-  QTRY_COMPARE_WITH_TIMEOUT(stack->currentWidget(), scroll, 5000);
-  QTRY_COMPARE_WITH_TIMEOUT(visibleChangeLabels(scroll).size(), 3, 10000);
-  const auto combinedAlphaReady = [&]() {
-    SideBySideDiffView *diff = canvasDiffFor(QStringLiteral("notes/alpha.txt"));
-    return diff && diff->rightText().contains(QStringLiteral("alpha-staged-marker")) &&
-           diff->rightText().contains(QStringLiteral("alpha-working-marker")) &&
-           !diff->leftText().contains(QStringLiteral("alpha-staged-marker"));
-  };
-  QTRY_VERIFY_WITH_TIMEOUT(combinedAlphaReady(), 10000);
-  QVERIFY(visibleChangeLabels(scroll).join(QLatin1Char('\n'))
-              .contains(QStringLiteral("notes/beta.txt")));
-  QVERIFY(visibleChangeLabels(scroll).join(QLatin1Char('\n'))
-              .contains(QStringLiteral("notes/gamma.txt")));
-
-  const QModelIndex stagedRow = findSectionIndex(model, repo, QStringLiteral("Staged"));
-  QVERIFY(stagedRow.isValid());
-  QVERIFY(clickRow(stagedRow));
-  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 1, 5000);
-  QTRY_VERIFY_WITH_TIMEOUT(stack->currentWidget() != scroll, 5000);
-  QTRY_VERIFY_WITH_TIMEOUT(
-      singleDiffNow() &&
-          singleDiffNow()->rightText().contains(QStringLiteral("alpha-staged-marker")),
-      10000);
-  QVERIFY(!singleDiffNow()->rightText().contains(QStringLiteral("alpha-working-marker")));
-  QVERIFY(!singleDiffNow()->leftText().contains(QStringLiteral("alpha-staged-marker")));
-
-  const QModelIndex stagedAlpha = findAggregateFileIndexInSection(
-      model, repo, QStringLiteral("Staged"), QStringLiteral("notes/alpha.txt"));
-  QVERIFY(stagedAlpha.isValid());
-  QVERIFY(clickRow(stagedAlpha));
-  QTRY_VERIFY_WITH_TIMEOUT(
-      singleDiffNow() &&
-          singleDiffNow()->rightText().contains(QStringLiteral("alpha-staged-marker")),
-      10000);
-  QVERIFY(!singleDiffNow()->rightText().contains(QStringLiteral("alpha-working-marker")));
-
-  const QModelIndex changesRow = findSectionIndex(model, repo, QStringLiteral("Changes"));
-  QVERIFY(changesRow.isValid());
-  QVERIFY(clickRow(changesRow));
-  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 2, 5000);
-  QTRY_COMPARE_WITH_TIMEOUT(stack->currentWidget(), scroll, 5000);
-  QTRY_COMPARE_WITH_TIMEOUT(visibleChangeLabels(scroll).size(), 2, 10000);
-  QVERIFY(!visibleChangeLabels(scroll).join(QLatin1Char('\n'))
-               .contains(QStringLiteral("notes/alpha.txt")));
-  const auto unstagedBetaReady = [&]() {
-    SideBySideDiffView *diff = canvasDiffFor(QStringLiteral("notes/beta.txt"));
-    return diff && diff->rightText().contains(QStringLiteral("beta-unstaged-marker")) &&
-           !diff->rightText().contains(QStringLiteral("alpha-staged-marker"));
-  };
-  QTRY_VERIFY_WITH_TIMEOUT(unstagedBetaReady(), 10000);
-  const auto untrackedGammaReady = [&]() {
-    SideBySideDiffView *diff = canvasDiffFor(QStringLiteral("notes/gamma.txt"));
-    return diff && diff->rightText().contains(QStringLiteral("gamma-untracked-marker"));
-  };
-  QTRY_VERIFY_WITH_TIMEOUT(untrackedGammaReady(), 10000);
-
-  // Clicking the branch indicator only collapses the repository; the selected
-  // descendants and their combined diff stay and a second click expands again.
-  QVERIFY(clickRow(findRepositoryRow(model, repo)));
-  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
-  QTRY_COMPARE_WITH_TIMEOUT(stack->currentWidget(), scroll, 5000);
-  const QModelIndex repoRow = findRepositoryRow(model, repo);
-  tree->scrollTo(repoRow);
-  QApplication::processEvents();
-  const QRect repoRect = tree->visualRect(repoRow);
-  QVERIFY(repoRect.isValid());
-  const QPoint indicatorPoint(5, repoRect.center().y());
-  QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, indicatorPoint);
-  QApplication::processEvents();
-  QVERIFY(!tree->isExpanded(repoRow));
-  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
-  QCOMPARE(stack->currentWidget(), scroll);
-  QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, indicatorPoint);
-  QApplication::processEvents();
-  QVERIFY(tree->isExpanded(repoRow));
-  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
-  QCOMPARE(stack->currentWidget(), scroll);
-}
-
 void GitGuiTest::allRepositoriesViewEditorUnsavedMarker_data() {
   QTest::addColumn<QString>("scenario");
   QTest::newRow("single-button") << QStringLiteral("single-button");
@@ -7107,10 +6947,13 @@ void GitGuiTest::allRepositoriesViewMixedSelectionMovesAllFiles() {
   QVERIFY(dir.isValid());
   const QString repo = dir.path() + QStringLiteral("/repo");
   QVERIFY(makeTwoCommitRepo(repo));
-  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/alpha.txt")), "changed\n"));
-  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/beta.txt")), "staged\n"));
-  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/gamma.txt")), "new\n"));
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/alpha.txt")),
+                       "alpha-working-marker\n"));
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/beta.txt")),
+                       "beta-staged-marker\n"));
   QVERIFY(runGitAt(repo, {QStringLiteral("add"), QStringLiteral("notes/beta.txt")}));
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/gamma.txt")),
+                       "gamma-untracked-marker\n"));
 
   AllRepositoriesView view;
   view.setRepositories({repo});
@@ -7207,6 +7050,173 @@ void GitGuiTest::allRepositoriesViewMixedSelectionMovesAllFiles() {
   QTRY_VERIFY(view.repositoryHasStagedChanges(repo));
   QCOMPARE(GitPatchBackup::list(repo).size(), 2);
   QCOMPARE(GitPatchBackup::list(repo).first().operation, QStringLiteral("Stage"));
+
+  // The flow above ends with all three files staged. Put beta in Staged with a
+  // working-tree edit and alpha/gamma back in Changes, then verify scoped
+  // diffs for repository and section/file rows in this same view.
+  auto *stack = view.findChild<QStackedWidget *>(QStringLiteral("allRepositoryDetailStack"));
+  QVERIFY(stack);
+  auto *scroll = view.findChild<QScrollArea *>(QStringLiteral("allChangesScroll"));
+  QVERIFY(scroll);
+  QSignalSpy refreshSpy(model, &QAbstractItemModel::modelReset);
+  QSignalSpy removedSpy(model, &QAbstractItemModel::rowsRemoved);
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/beta.txt")),
+                       "beta-staged-marker\nbeta-working-marker\n"));
+  QVERIFY(runGitAt(repo, {QStringLiteral("restore"), QStringLiteral("--staged"),
+                          QStringLiteral("--"), QStringLiteral("notes/alpha.txt"),
+                          QStringLiteral("notes/gamma.txt")}));
+  view.refreshRepository(repo);
+  QTRY_VERIFY_WITH_TIMEOUT(refreshSpy.count() + removedSpy.count() > 0, 5000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      findAggregateFileIndexInSection(model, repo, QStringLiteral("Changes"),
+                                      QStringLiteral("notes/alpha.txt"))
+          .isValid(),
+      10000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      findAggregateFileIndexInSection(model, repo, QStringLiteral("Changes"),
+                                      QStringLiteral("notes/gamma.txt"))
+          .isValid(),
+      10000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      findAggregateFileIndexInSection(model, repo, QStringLiteral("Staged"),
+                                      QStringLiteral("notes/beta.txt"))
+          .isValid(),
+      10000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      !findAggregateFileIndexInSection(model, repo, QStringLiteral("Staged"),
+                                       QStringLiteral("notes/alpha.txt"))
+           .isValid() &&
+          !findAggregateFileIndexInSection(model, repo, QStringLiteral("Staged"),
+                                           QStringLiteral("notes/gamma.txt"))
+               .isValid(),
+      10000);
+  tree->expandAll();
+  QApplication::processEvents();
+
+  const QString repoName = QFileInfo(repo).fileName();
+  const auto clickRow = [&](const QModelIndex &index) {
+    tree->scrollTo(index);
+    QApplication::processEvents();
+    const QRect rect = tree->visualRect(index);
+    if (!rect.isValid()) {
+      return false;
+    }
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, rect.center());
+    QApplication::processEvents();
+    return true;
+  };
+  const auto canvasDiffFor = [&](const QString &path) -> SideBySideDiffView * {
+    const QString wanted = repoName + QLatin1Char('/') + path;
+    for (QLabel *label : scroll->findChildren<QLabel *>(QStringLiteral("allChangeFilePath"))) {
+      if (label->isVisible() && label->text() == wanted) {
+        return label->parentWidget()->findChild<SideBySideDiffView *>();
+      }
+    }
+    return nullptr;
+  };
+  const auto singleDiffNow = [&]() -> SideBySideDiffView * {
+    if (stack->currentWidget() == scroll || !stack->currentWidget()) {
+      return nullptr;
+    }
+    return stack->currentWidget()->findChild<SideBySideDiffView *>();
+  };
+
+  QVERIFY(clickRow(findRepositoryRow(model, repo)));
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(stack->currentWidget(), scroll, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(visibleChangeLabels(scroll).size(), 3, 10000);
+  const auto combinedBetaReady = [&]() {
+    SideBySideDiffView *diff = canvasDiffFor(QStringLiteral("notes/beta.txt"));
+    return diff && diff->rightText().contains(QStringLiteral("beta-staged-marker")) &&
+           diff->rightText().contains(QStringLiteral("beta-working-marker")) &&
+           !diff->leftText().contains(QStringLiteral("beta-staged-marker"));
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(combinedBetaReady(), 10000);
+  QVERIFY(visibleChangeLabels(scroll).join(QLatin1Char('\n'))
+              .contains(QStringLiteral("notes/alpha.txt")));
+  QVERIFY(visibleChangeLabels(scroll).join(QLatin1Char('\n'))
+              .contains(QStringLiteral("notes/gamma.txt")));
+
+  const QModelIndex changesRow = findSectionIndex(model, repo, QStringLiteral("Changes"));
+  QVERIFY(changesRow.isValid());
+  QVERIFY(clickRow(changesRow));
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 2, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(stack->currentWidget(), scroll, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(visibleChangeLabels(scroll).size(), 2, 10000);
+  QVERIFY(!visibleChangeLabels(scroll).join(QLatin1Char('\n'))
+               .contains(QStringLiteral("notes/beta.txt")));
+  const auto unstagedAlphaReady = [&]() {
+    SideBySideDiffView *diff = canvasDiffFor(QStringLiteral("notes/alpha.txt"));
+    return diff && diff->rightText().contains(QStringLiteral("alpha-working-marker")) &&
+           !diff->leftText().contains(QStringLiteral("alpha-working-marker"));
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(unstagedAlphaReady(), 10000);
+  const auto untrackedGammaReady = [&]() {
+    SideBySideDiffView *diff = canvasDiffFor(QStringLiteral("notes/gamma.txt"));
+    return diff && diff->rightText().contains(QStringLiteral("gamma-untracked-marker"));
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(untrackedGammaReady(), 10000);
+
+  const QModelIndex changesAlpha = findAggregateFileIndexInSection(
+      model, repo, QStringLiteral("Changes"), QStringLiteral("notes/alpha.txt"));
+  QVERIFY(changesAlpha.isValid());
+  QVERIFY(clickRow(changesAlpha));
+  QTRY_VERIFY_WITH_TIMEOUT(
+      singleDiffNow() &&
+          singleDiffNow()->rightText().contains(QStringLiteral("alpha-working-marker")),
+      10000);
+
+  const QModelIndex stagedRow = findSectionIndex(model, repo, QStringLiteral("Staged"));
+  QVERIFY(stagedRow.isValid());
+  QVERIFY(clickRow(stagedRow));
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 1, 5000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      singleDiffNow() &&
+          singleDiffNow()->rightText().contains(QStringLiteral("beta-staged-marker")),
+      10000);
+  QVERIFY(!singleDiffNow()->rightText().contains(QStringLiteral("beta-working-marker")));
+  QVERIFY(!singleDiffNow()->leftText().contains(QStringLiteral("beta-staged-marker")));
+
+  const QModelIndex changesGamma = findAggregateFileIndexInSection(
+      model, repo, QStringLiteral("Changes"), QStringLiteral("notes/gamma.txt"));
+  QVERIFY(changesGamma.isValid());
+  QVERIFY(clickRow(changesGamma));
+  QTRY_VERIFY_WITH_TIMEOUT(
+      singleDiffNow() &&
+          singleDiffNow()->rightText().contains(QStringLiteral("gamma-untracked-marker")),
+      10000);
+
+  const QModelIndex stagedBeta = findAggregateFileIndexInSection(
+      model, repo, QStringLiteral("Staged"), QStringLiteral("notes/beta.txt"));
+  QVERIFY(stagedBeta.isValid());
+  QVERIFY(clickRow(stagedBeta));
+  QTRY_VERIFY_WITH_TIMEOUT(
+      singleDiffNow() &&
+          singleDiffNow()->rightText().contains(QStringLiteral("beta-staged-marker")),
+      10000);
+  QVERIFY(!singleDiffNow()->rightText().contains(QStringLiteral("beta-working-marker")));
+
+  // Clicking the branch indicator only collapses the repository; the selected
+  // descendants and their combined diff stay and a second click expands again.
+  QVERIFY(clickRow(findRepositoryRow(model, repo)));
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(stack->currentWidget(), scroll, 5000);
+  const QModelIndex repoRow = findRepositoryRow(model, repo);
+  tree->scrollTo(repoRow);
+  QApplication::processEvents();
+  const QRect repoRect = tree->visualRect(repoRow);
+  QVERIFY(repoRect.isValid());
+  const QPoint indicatorPoint(5, repoRect.center().y());
+  QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, indicatorPoint);
+  QApplication::processEvents();
+  QVERIFY(!tree->isExpanded(repoRow));
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
+  QCOMPARE(stack->currentWidget(), scroll);
+  QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, indicatorPoint);
+  QApplication::processEvents();
+  QVERIFY(tree->isExpanded(repoRow));
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
+  QCOMPARE(stack->currentWidget(), scroll);
 }
 
 void GitGuiTest::allRepositoriesViewMultiSelectionUpdatesAndManyFiles() {

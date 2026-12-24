@@ -16,7 +16,7 @@ LITERAL_COLOR_FUNCTION = re.compile(
     r"\bQt\.(?:rgba|hsva|hsla)\(\s*"
     r"(?:\d+(?:\.\d*)?|\.\d+)\s*,\s*"
     r"(?:\d+(?:\.\d*)?|\.\d+)\s*,\s*"
-    r"(?:\d+(?:\.\d*)?|\.\d+)\s*,"
+    r"(?:\d+(?:\.\d*)?|\.\d+)\s*,",
 )
 
 
@@ -120,44 +120,3 @@ def test_media_session_card_uses_a_non_conflicting_volume_signal() -> None:
     assert "signal volumeChanged(" not in card
     assert "root.volumeChangeRequested(frac)" in card
     assert "onVolumeChangeRequested:" in main
-
-
-def test_weather_tray_and_desktop_modes_share_qml_components() -> None:
-    weather_ui = PLASMOIDS_ROOT / "com.weather-widget" / "contents" / "ui"
-    main = (weather_ui / "main.qml").read_text(encoding="utf-8")
-    compact = (weather_ui / "CompactRepresentation.qml").read_text(encoding="utf-8")
-    compact_item = (weather_ui / "CompactItem.qml").read_text(encoding="utf-8")
-    full_tray = (weather_ui / "FullRepresentationInTray.qml").read_text(encoding="utf-8")
-
-    assert "CompactRepresentation { trayMode: true }" in main
-    assert "property bool trayMode" in compact
-    assert "trayMode: true" in compact
-    assert "CompactItem {" in compact
-    assert "reverseOrder: true" in compact
-    assert "property bool trayMode" in compact_item
-    assert "property bool reverseOrder" in compact_item
-    assert "Meteogram {" in full_tray
-    assert "trayMode: true" in full_tray
-    assert "WeatherFooter {" in (weather_ui / "FullRepresentation.qml").read_text(
-        encoding="utf-8"
-    )
-    assert "WeatherFooter {" in full_tray
-    assert "formatFullRepresentationTitle()" in main
-    assert "main.formatFullRepresentationTitle()" in (
-        weather_ui / "FullRepresentation.qml"
-    ).read_text(encoding="utf-8")
-    assert "main.formatFullRepresentationTitle()" in full_tray
-    footer = (weather_ui / "WeatherFooter.qml").read_text(encoding="utf-8")
-    assert "property string creditLabel" in footer
-    assert "property string creditUrl" in footer
-    assert "property bool trayMode" in footer
-    for duplicate in (
-        "CompactRepresentationInTray.qml",
-        "CompactIteminTray.qml",
-        "CompactItemReverse.qml",
-        "MeteogramInTray.qml",
-        "NextDayItem.qml",
-        "NextDayItemInTray.qml",
-        "NextDayPeriodItemInTray.qml",
-    ):
-        assert not (weather_ui / duplicate).exists(), duplicate

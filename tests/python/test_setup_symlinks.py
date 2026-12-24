@@ -10,13 +10,11 @@ from pathlib import Path
 
 import pytest
 
-
 APP_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = APP_ROOT / "scripts" / "setup_symlinks.py"
 sys.path.insert(0, str(APP_ROOT / "scripts"))
 
 import setup_symlinks as setup
-
 
 def create_checkout(tmp_path: Path) -> Path:
     apps = tmp_path / "apps"
@@ -62,7 +60,6 @@ def create_checkout(tmp_path: Path) -> Path:
     )
     return apps
 
-
 def create_bundle_root(tmp_path: Path, component: str, package_id: str) -> Path:
     root = tmp_path / component
     package = root / component / "plasmoids" / package_id
@@ -74,7 +71,6 @@ def create_bundle_root(tmp_path: Path, component: str, package_id: str) -> Path:
     common_ui.mkdir(parents=True)
     (common_ui / "qmldir").write_text("module CommonUi\n", encoding="utf-8")
     return root
-
 
 def create_theme_outputs(apps: Path) -> dict[str, Path]:
     generated = apps / "libs" / "design-tokens" / "generated"
@@ -91,7 +87,6 @@ def create_theme_outputs(apps: Path) -> dict[str, Path]:
     zed.parent.mkdir(parents=True)
     zed.write_text('{"name":"CommonUI Kanagawa Wave"}\n', encoding="utf-8")
     return {"color": color_scheme, "desktop": desktop_theme, "konsole": konsole, "zed": zed}
-
 
 def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
@@ -138,7 +133,6 @@ def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
     ]
     assert before == after
 
-
 def test_service_setup_links_dotfiles_sync_gate_helper(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     scripts = apps / "scripts"
@@ -163,7 +157,6 @@ def test_service_setup_links_dotfiles_sync_gate_helper(tmp_path: Path) -> None:
         for outcome in report.outcomes
     )
 
-
 def test_service_setup_links_development_helpers(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     for name in ("install-dev", "dev_run"):
@@ -187,7 +180,6 @@ def test_service_setup_links_development_helpers(tmp_path: Path) -> None:
             for outcome in report.outcomes
         )
 
-
 def test_system_unit_tree_is_not_discovered_as_user_service(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     system_unit = apps / "systemd" / "system" / "private.service"
@@ -198,7 +190,6 @@ def test_system_unit_tree_is_not_discovered_as_user_service(tmp_path: Path) -> N
 
     assert system_unit not in units
     assert apps / "demo" / "demo.service" in units
-
 
 def test_sdk_probe_timeout_stops_before_creating_plasma_links(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -217,7 +208,6 @@ def test_sdk_probe_timeout_stops_before_creating_plasma_links(
 
     assert not (data / "plasma/plasmoids/com.example.widget").exists()
 
-
 def test_dangling_sdk_marker_stops_before_creating_plasma_links(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     (apps / "commonui-sdk.required").symlink_to(tmp_path / "missing-sdk-marker")
@@ -233,7 +223,6 @@ def test_dangling_sdk_marker_stops_before_creating_plasma_links(tmp_path: Path) 
 
     assert not (data / "plasma/plasmoids/com.example.widget").exists()
 
-
 def test_symlinked_plasma_config_is_not_followed_during_migration(tmp_path: Path) -> None:
     config_home = tmp_path / "config"
     config_home.mkdir()
@@ -248,7 +237,6 @@ def test_symlinked_plasma_config_is_not_followed_during_migration(tmp_path: Path
     assert result is not None
     assert result.status == "skipped-symlink"
     assert "legacy.musicplayer-control" in synced_config.read_text(encoding="utf-8")
-
 
 def test_plasma_config_migration_waits_until_plasmashell_is_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -267,7 +255,6 @@ def test_plasma_config_migration_waits_until_plasmashell_is_closed(
     assert config.read_bytes() == original
     assert not list(config_home.glob(config.name + ".bak-*"))
 
-
 def test_plasma_config_migration_returns_none_when_clean_even_if_plasmashell_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -278,7 +265,6 @@ def test_plasma_config_migration_returns_none_when_clean_even_if_plasmashell_run
     monkeypatch.setattr(setup, "_plasmashell_is_running", lambda: True)
 
     assert setup.migrate_musicplayer_plasmoid_ids(config_home) is None
-
 
 def test_plasma_config_migration_is_locked_backed_up_and_idempotent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -299,7 +285,6 @@ def test_plasma_config_migration_is_locked_backed_up_and_idempotent(
     assert len(backups) == 1
     assert backups[0].read_bytes() == original
     assert setup.migrate_musicplayer_plasmoid_ids(config_home) is None
-
 
 def test_link_batch_rolls_back_prior_links_when_a_later_link_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -330,7 +315,6 @@ def test_link_batch_rolls_back_prior_links_when_a_later_link_fails(
     assert not first_destination.exists()
     assert not second_destination.exists()
 
-
 def test_ignores_plasmoid_roots_that_only_contain_shared_files(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     stale_root = apps / "musicplayer" / "plasmoids"
@@ -346,7 +330,6 @@ def test_ignores_plasmoid_roots_that_only_contain_shared_files(tmp_path: Path) -
         kinds=("plasmoids",),
     )
     assert not (stale_root / "common-ui").exists()
-
 
 def test_read_only_plasmoid_roots_are_not_mutated(tmp_path: Path, monkeypatch) -> None:
     apps = create_checkout(tmp_path)
@@ -375,7 +358,6 @@ def test_read_only_plasmoid_roots_are_not_mutated(tmp_path: Path, monkeypatch) -
     assert not (readonly_root / "common-ui").exists()
     assert not any(outcome.kind == "common-ui" and outcome.destination.parent == readonly_root
                    for outcome in report.outcomes)
-
 
 def test_setup_links_ram_build_units_dropins_and_reaper_script(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
@@ -415,7 +397,6 @@ def test_setup_links_ram_build_units_dropins_and_reaper_script(tmp_path: Path) -
         assert destination.is_symlink()
         assert destination.resolve() == source.resolve()
 
-
 def test_setup_preserves_installer_owned_desktop_entries(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     data = tmp_path / "data"
@@ -452,7 +433,6 @@ def test_setup_preserves_installer_owned_desktop_entries(tmp_path: Path) -> None
             apps, data_home=data, config_home=config, kinds=("launchers",)
         )
 
-
 def test_preflight_conflict_leaves_every_destination_untouched(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     data = tmp_path / "data"
@@ -468,7 +448,6 @@ def test_preflight_conflict_leaves_every_destination_untouched(tmp_path: Path) -
     assert not (data / "plasma" / "plasmoids" / "com.example.widget").exists()
     assert not (data / "plasma" / "plasmoids" / "com.example.widget").is_symlink()
     assert not (config / "systemd" / "user" / "demo.service").exists()
-
 
 def test_foreign_symlink_is_guarded_until_explicitly_replaced(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
@@ -494,7 +473,6 @@ def test_foreign_symlink_is_guarded_until_explicitly_replaced(tmp_path: Path) ->
     )
     assert os.readlink(destination) == str(apps / "demo" / "demo.desktop")
     assert outside.read_text(encoding="utf-8") == "outside\n"
-
 
 def test_dry_run_report_conflicts_collects_conflicts_without_raising(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
@@ -528,7 +506,6 @@ def test_dry_run_report_conflicts_collects_conflicts_without_raising(tmp_path: P
         for outcome in report.outcomes
     )
     assert destination.resolve() == outside.resolve()
-
 
 def test_plasmoid_links_owned_by_commonui_installer_or_app_bundle_are_relinked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -582,7 +559,6 @@ def test_plasmoid_links_owned_by_commonui_installer_or_app_bundle_are_relinked(
     }
     assert {first, second} <= relinked
 
-
 def test_plasmoid_link_to_other_managed_package_is_still_foreign(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -607,7 +583,6 @@ def test_plasmoid_link_to_other_managed_package_is_still_foreign(
             apps, data_home=data, config_home=config, kinds=("plasmoids",)
         )
     assert destination.resolve() == installer_package.resolve()
-
 
 def test_multiple_roots_preflight_together_and_only_replace_approved_legacy_links(
     tmp_path: Path,
@@ -659,7 +634,6 @@ def test_multiple_roots_preflight_together_and_only_replace_approved_legacy_link
         first_root / "libs/common-qt-qml/CommonUi"
     ).resolve()
 
-
 @pytest.mark.parametrize("checkout, metadata_id, accepted", [
     (True, "org.example.music", True),
     (True, "org.example.foreign", False),
@@ -698,7 +672,6 @@ def test_installed_bundle_relinks_only_matching_dev_checkout_widget(
             install_bundle()
         assert destination.resolve() == dev_widget
 
-
 def test_repairs_stale_link_that_still_targets_a_managed_app_root(tmp_path: Path) -> None:
     bundle = create_bundle_root(tmp_path, "musicplayer", "org.example.music")
     data = tmp_path / "data"
@@ -722,7 +695,6 @@ def test_repairs_stale_link_that_still_targets_a_managed_app_root(tmp_path: Path
     assert os.readlink(destination) == str(
         bundle / "musicplayer/plasmoids/org.example.music"
     )
-
 
 def test_private_checkout_plasmoids_link_against_shared_common_ui(tmp_path: Path) -> None:
     public = create_checkout(tmp_path)
@@ -751,7 +723,6 @@ def test_private_checkout_plasmoids_link_against_shared_common_ui(tmp_path: Path
         public / "libs" / "common-qt-qml" / "CommonUi", common_ui.parent
     )
 
-
 def test_private_common_ui_link_can_move_to_an_installed_release_module(
     tmp_path: Path,
 ) -> None:
@@ -778,7 +749,6 @@ def test_private_common_ui_link_can_move_to_an_installed_release_module(
         release / "libs" / "common-qt-qml" / "CommonUi"
     ).resolve()
 
-
 def test_stale_checkout_links_are_removed_but_user_links_survive(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     data = tmp_path / "data"
@@ -804,7 +774,6 @@ def test_stale_checkout_links_are_removed_but_user_links_survive(tmp_path: Path)
     assert regular.read_text(encoding="utf-8") == "regular\n"
     removed = {outcome.destination for outcome in report.outcomes if outcome.status == "removed"}
     assert {stale, nested} <= removed
-
 
 def test_musicplayer_plasmoid_ids_are_migrated_with_a_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -837,7 +806,6 @@ def test_musicplayer_plasmoid_ids_are_migrated_with_a_backup(
     second = setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("plasmoids",))
     assert all(outcome.status == "unchanged" for outcome in second.outcomes)
     assert len(list(config.glob("plasma-org.kde.plasma.desktop-appletsrc.bak-*"))) == 1
-
 
 def test_matching_installed_plasmoid_directory_is_backed_up_and_replaced(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
@@ -877,7 +845,6 @@ def test_matching_installed_plasmoid_directory_is_backed_up_and_replaced(tmp_pat
     assert all(outcome.status == "unchanged" for outcome in second.outcomes)
     assert len(list(backup_root.glob("com.example.widget-*"))) == 1
 
-
 def test_mismatched_installed_plasmoid_directory_is_preserved_as_a_conflict(
     tmp_path: Path,
 ) -> None:
@@ -903,7 +870,6 @@ def test_mismatched_installed_plasmoid_directory_is_preserved_as_a_conflict(
         "KPlugin": {"Id": "com.example.personal"}
     }
 
-
 def test_plasmoid_install_script_is_skipped_unless_requested(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     package = apps / "demo" / "plasmoids" / "com.example.packaged"
@@ -920,7 +886,6 @@ def test_plasmoid_install_script_is_skipped_unless_requested(tmp_path: Path) -> 
     )
     assert any("package installer skipped" in warning for warning in report.warnings)
     assert not (data / "plasma" / "plasmoids" / "com.example.packaged").exists()
-
 
 def test_cli_check_reports_missing_links_without_mutating(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
@@ -971,6 +936,13 @@ def test_make_install_plasmoids_target_uses_guarded_setup(tmp_path: Path) -> Non
         }
     )
 
+    expected_packages = [
+        package
+        for package in setup.discover_plasmoid_packages(APP_ROOT)
+        if not package.has_installer
+    ]
+    assert expected_packages
+
     common_ui = APP_ROOT / "plasmoids" / "common-ui"
     previous_target = os.readlink(common_ui) if common_ui.is_symlink() else None
     try:
@@ -989,18 +961,10 @@ def test_make_install_plasmoids_target_uses_guarded_setup(tmp_path: Path) -> Non
             check=False,
         )
         assert result.returncode == 0, result.stderr
-        for name, relative in (
-            ("org.commonui.musicplayer-control", "plasmoids/org.commonui.musicplayer-control"),
-            ("org.commonui.musicplayer-taskbar", "plasmoids/org.commonui.musicplayer-taskbar"),
-            ("com.user.mytoolbox-widget", "plasmoids/com.user.mytoolbox-widget"),
-            (
-                "org.kde.plasma.eventcalendarfork",
-                "plasmoids/org.kde.plasma.eventcalendarfork",
-            ),
-        ):
-            link = data / "plasma" / "plasmoids" / name
+        for package in expected_packages:
+            link = data / "plasma" / "plasmoids" / package.name
             assert link.is_symlink(), result.stdout
-            assert os.readlink(link) == str(APP_ROOT / relative)
+            assert os.readlink(link) == str(package.source)
     finally:
         if previous_target is None:
             if common_ui.is_symlink():
@@ -1062,7 +1026,6 @@ def test_setup_lock_is_exclusive_and_rejects_symlinks_table_driven(
     assert errors == []
     assert result and (data / "plasma/plasmoids/com.example.widget").is_symlink()
 
-
 def test_generated_kde_and_zed_themes_link_into_xdg_locations(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     outputs = create_theme_outputs(apps)
@@ -1094,7 +1057,6 @@ def test_generated_kde_and_zed_themes_link_into_xdg_locations(tmp_path: Path) ->
         apps, data_home=data, config_home=config, kinds=("themes",)
     )
     assert all(outcome.status == "unchanged" for outcome in second.outcomes)
-
 
 def test_different_zed_theme_prevents_all_generated_theme_links(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)

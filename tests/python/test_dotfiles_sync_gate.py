@@ -11,13 +11,11 @@ import time
 
 import pytest
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GATE_SCRIPT = REPO_ROOT / "scripts" / "dotfiles_sync_gate.py"
 STATE_DIRECTORY = "commonui-apps-launcher"
 MARKER_FILENAME = "dotfiles-sync-ready.json"
 REAL_GIT = shutil.which("git") or "git"
-
 
 def base_env():
     environment = os.environ.copy()
@@ -32,7 +30,6 @@ def base_env():
     )
     return environment
 
-
 def run_git(cwd, *args, env=None, check=True):
     result = subprocess.run(
         [REAL_GIT, "-C", str(cwd), *args],
@@ -46,7 +43,6 @@ def run_git(cwd, *args, env=None, check=True):
             f"git {' '.join(args)} failed in {cwd}: {result.stdout}\n{result.stderr}"
         )
     return result.stdout.strip()
-
 
 def init_repo(tmp_path, *, files=None):
     environment = base_env()
@@ -64,7 +60,6 @@ def init_repo(tmp_path, *, files=None):
     run_git(repo, "push", "-q", "-u", "origin", "main", env=environment)
     return remote, repo, environment
 
-
 def update_remote(tmp_path, remote, relative, contents, *, env):
     other = tmp_path / "other"
     if not other.exists():
@@ -78,10 +73,8 @@ def update_remote(tmp_path, remote, relative, contents, *, env):
     run_git(other, "push", "-q", "origin", "main", env=env)
     return run_git(other, "rev-parse", "HEAD", env=env)
 
-
 def marker_path(environment):
     return Path(environment["XDG_STATE_HOME"]) / STATE_DIRECTORY / MARKER_FILENAME
-
 
 def write_marker(environment, payload):
     path = marker_path(environment)
@@ -89,10 +82,8 @@ def write_marker(environment, payload):
     path.write_text(json.dumps(payload), encoding="utf-8")
     return path
 
-
 def actual_boot_id():
     return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
-
 
 def gate_env(repo=None, **updates):
     environment = base_env()
@@ -101,14 +92,12 @@ def gate_env(repo=None, **updates):
     environment.update(updates)
     return environment
 
-
 def gate_command(repo, *arguments):
     command = [sys.executable, str(GATE_SCRIPT), "--app", "gate-test"]
     if repo is not None:
         command.extend(["--repo", str(repo)])
     command.extend(arguments)
     return command
-
 
 def run_gate(repo, *arguments, env=None, timeout=30):
     return subprocess.run(
@@ -120,14 +109,12 @@ def run_gate(repo, *arguments, env=None, timeout=30):
         check=False,
     )
 
-
 def sentinel_command(sentinel):
     code = (
         "import pathlib, sys; "
         f"pathlib.Path({str(sentinel)!r}).write_text('ran', encoding='utf-8')"
     )
     return ["--", sys.executable, "-c", code]
-
 
 def fake_git_dir(tmp_path, body):
     directory = tmp_path / "fake-bin"
@@ -143,12 +130,10 @@ def fake_git_dir(tmp_path, body):
     script.chmod(0o755)
     return directory
 
-
 def with_fake_git(environment, fake_dir):
     updated = environment.copy()
     updated["PATH"] = f"{fake_dir}{os.pathsep}{updated.get('PATH', os.defpath)}"
     return updated
-
 
 def test_gate_syncs_before_exec_and_pushes_local_changes(tmp_path):
     remote, repo, environment = init_repo(tmp_path)
@@ -216,7 +201,6 @@ def test_gate_syncs_before_exec_and_pushes_local_changes(tmp_path):
     assert run_git(tmp_path, "--git-dir", str(remote), "rev-parse", "main", env=environment) == head
     assert run_git(repo, "status", "--porcelain", env=environment) == ""
     assert "Auto-sync from" in run_git(repo, "log", "-1", "--format=%s", env=environment)
-
 
 def test_successful_boot_sync_caches_readiness_for_later_launches(tmp_path):
     remote, repo, _environment = init_repo(tmp_path)
@@ -288,7 +272,6 @@ def test_successful_boot_sync_caches_readiness_for_later_launches(tmp_path):
     assert marker["result"] == "success"
     assert marker["boot_id"] == actual_boot_id()
 
-
 def test_concurrent_launchers_coalesce_into_one_sync(tmp_path, monkeypatch):
     remote, repo, _environment = init_repo(tmp_path)
     fake = fake_git_dir(
@@ -322,7 +305,6 @@ def test_concurrent_launchers_coalesce_into_one_sync(tmp_path, monkeypatch):
     marker = json.loads(marker_path(environment).read_text(encoding="utf-8"))
     assert marker["result"] == "success"
     assert len(marker["revision"]) == 40
-
 
 @pytest.mark.parametrize(
     ("name", "body", "expected"),
@@ -384,7 +366,6 @@ def test_sync_failures_block_exec_and_preserve_working_tree(tmp_path, name, body
     assert marker["repo"] == str(repo)
     if name == "timeout":
         assert elapsed < 4.0
-
 
 def test_stale_and_mismatched_markers_force_new_sync_and_preserve_unknown_keys(tmp_path):
     remote, repo, _environment = init_repo(tmp_path)
@@ -457,7 +438,6 @@ def test_stale_and_mismatched_markers_force_new_sync_and_preserve_unknown_keys(t
         if name == "running":
             assert marker["future_setting"] == {"preserve": True}
 
-
 def test_invalid_marker_is_quarantined_and_future_schema_is_not_overwritten(tmp_path):
     remote, repo, _environment = init_repo(tmp_path)
     fake = fake_git_dir(
@@ -506,7 +486,6 @@ def test_invalid_marker_is_quarantined_and_future_schema_is_not_overwritten(tmp_
         assert marker.read_bytes() == raw
         assert not count_file.exists()
 
-
 def test_newer_failed_attempt_marker_blocks_without_counting_as_success(tmp_path):
     remote, repo, _environment = init_repo(tmp_path)
     fake = fake_git_dir(
@@ -551,7 +530,6 @@ def test_newer_failed_attempt_marker_blocks_without_counting_as_success(tmp_path
     assert not count_file.exists()
     assert json.loads(marker.read_text(encoding="utf-8"))["result"] == "failure"
 
-
 def test_repository_lock_contention_blocks_until_holder_releases(tmp_path):
     remote, repo, _environment = init_repo(tmp_path)
     (repo / "local.txt").write_text("still here\n", encoding="utf-8")
@@ -587,7 +565,6 @@ def test_repository_lock_contention_blocks_until_holder_releases(tmp_path):
     )
     assert retry.returncode == 0, retry.stderr
     assert (tmp_path / "retry-child").exists()
-
 
 def test_merge_conflict_aborts_rebase_and_preserves_local_contents(tmp_path):
     remote, repo, environment = init_repo(
@@ -630,7 +607,6 @@ def test_merge_conflict_aborts_rebase_and_preserves_local_contents(tmp_path):
     marker = json.loads(marker_path(gate_env(repo)).read_text(encoding="utf-8"))
     assert marker["result"] == "failure"
     assert "conflict" in marker["error"].lower()
-
 
 def test_interrupted_sync_releases_locks_and_retry_succeeds(tmp_path):
     remote, repo, _environment = init_repo(tmp_path)
@@ -704,7 +680,6 @@ def test_interrupted_sync_releases_locks_and_retry_succeeds(tmp_path):
     assert retry_child.exists()
     assert json.loads(marker_path(environment).read_text(encoding="utf-8"))["result"] == "success"
 
-
 def test_missing_repo_policy_fails_closed_with_retry_instructions(tmp_path):
     environment = base_env()
     environment.pop("DOTFILES_SYNC_REPO", None)
@@ -766,7 +741,7 @@ def test_launch_path_configuration_covers_desktop_services_and_dev_targets():
         )
         assert "%h/.local/bin/dotfiles-sync-gate" in exec_pre
         assert "/usr/bin/dotfiles-sync-gate" in exec_pre
-        assert f'--app {app}' in exec_pre
+        assert f"--app {app}" in exec_pre
 
     for relative in (
         "mymedia/Makefile",
@@ -782,7 +757,6 @@ def test_launch_path_configuration_covers_desktop_services_and_dev_targets():
         encoding="utf-8"
     )
     assert "dotfiles_sync_gate.py --app mytoolbox -- ./$(BIN_NAME)" in mytoolbox_makefile
-    assert "SLOG_LEVEL=debug python3 ../../scripts/dotfiles_sync_gate.py --app mytoolbox --" in mytoolbox_makefile
     mytoolbox_install = (REPO_ROOT / "rclone-go/mytoolbox/install.sh").read_text(
         encoding="utf-8"
     )

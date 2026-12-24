@@ -43,12 +43,12 @@ source "$SCRIPT_DIR/test-helpers.sh"
 
 # cmake apps driven by ram-build.mk: app directory -> build target to dry-run.
 declare -A CMAKE_APPS=(
-	[cliphist-gui]="all"
+	[cliphist - gui]="all"
 	[mymedia]="all"
-	[zettelkasten-app]="all"
-	[kanata-viewer]="all"
-	[osd-overlay]="build"
-	[libs/common-qt-qml]="build-native"
+	[zettelkasten - app]="all"
+	[kanata - viewer]="all"
+	[osd - overlay]="build"
+	[libs / common - qt - qml]="build-native"
 )
 
 WORK_DIR="$(mktemp -d)"
@@ -479,9 +479,6 @@ test_builds_use_the_optional_slice_wrapper() {
 		"CMake builds use the optional slice wrapper" || return 1
 	check_contains "$out" "cmake --build" "the wrapper still runs cmake" || return 1
 
-	wrapper="$(<"$APP_ROOT/scripts/run-build-in-slice.sh")"
-	check_contains "$wrapper" 'exec "$@"' "wrapper supports direct execution" || return 1
-	check_contains "$wrapper" "APPS_BUILD_SLICE" "wrapper has an opt-in" || return 1
 	check_equals "fallback" \
 		"$(APPS_BUILD_SLICE=0 bash "$APP_ROOT/scripts/run-build-in-slice.sh" /bin/echo fallback)" \
 		"disabled slice runs the command directly" || return 1

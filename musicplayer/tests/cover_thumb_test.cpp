@@ -91,7 +91,6 @@ private slots:
   void asksForTheRowsOnScreenAndNotForOthers();
   void aRepaintOfOneRowKeepsTheRestQueued();
   void aFileWithNoArtIsAskedForOnce();
-  void noArtRowsDrawTheCdPlaceholder();
   void theCapHoldsWhatItWasGivenRoomFor();
   void invalidateMakesASongAskForItsCoverAgain();
   void aScrollDropsTheRowsThatLeftTheView();
@@ -125,6 +124,17 @@ void CoverThumbTest::coverArtFillsTheFrameAtBothPixelRatios() {
     QVERIFY(right.blue() > 200 && right.red() < 30);
     QCOMPARE(image.pixelColor(qRound(39 * dpr), y).alpha(), 255);
     QCOMPARE(image.pixelColor(0, 0).alpha(), 0);
+
+    // A null cover renders the elevated CD placeholder: the spindle hole keeps
+    // the frame colour while the ring carries the muted-text ink.
+    const QImage noArt = CoverArt::render(QImage(), 40, dpr).toImage();
+    QCOMPARE(noArt.size(), QSize(qRound(40 * dpr), qRound(40 * dpr)));
+    QCOMPARE(noArt.pixelColor(0, 0).alpha(), 0);
+    const QPoint hole(qRound(20 * dpr), qRound(20 * dpr));
+    const QPoint ring(qRound(20 * dpr), qRound((20 - 19.0 * 40.0 / 48.0) * dpr));
+    QCOMPARE(noArt.pixelColor(hole).alpha(), 255);
+    QCOMPARE(noArt.pixelColor(ring).alpha(), 255);
+    QVERIFY(noArt.pixelColor(hole) != noArt.pixelColor(ring));
   }
 }
 
@@ -191,29 +201,28 @@ void CoverThumbTest::aFileWithNoArtIsAskedForOnce() {
   paintRows(store, m_canvas, {rowFor(song, 1)});
   QCOMPARE(store.entryCount(), 1);
   QCOMPARE(ready.count(), 0);
-}
 
-void CoverThumbTest::noArtRowsDrawTheCdPlaceholder() {
-  CoverThumbs::Store store;
-  const QColor ink(Qt::red);
-  const QPixmap pixmap = CoverArt::nocoverPixmap(48, 1.0, ink);
+  // The no-art row still draws the CD placeholder: a ring with a see-through
+  // spindle hole, not a filled square, and its cache is keyed by the tint.
+  const QPixmap pixmap = CoverArt::nocoverPixmap(48, 1.0, QColor(Qt::red));
   QVERIFY(!pixmap.isNull());
   const QImage icon = pixmap.toImage();
   QCOMPARE(icon.size(), QSize(48, 48));
-  // The disc is a ring with a see-through spindle hole, not a filled square.
   QCOMPARE(icon.pixelColor(0, 0).alpha(), 0);
   QCOMPARE(icon.pixelColor(24, 24).alpha(), 0);
   QCOMPARE(icon.pixelColor(24, 5).alpha(), 255);
   QCOMPARE(icon.pixelColor(24, 5).red(), 255);
   QVERIFY(icon.pixelColor(24, 5).green() < 30);
+  const QImage blueIcon =
+      CoverArt::nocoverPixmap(48, 1.0, QColor(Qt::blue)).toImage();
+  QVERIFY(blueIcon.pixelColor(24, 5).blue() > 200);
+  QVERIFY(blueIcon.pixelColor(24, 5).red() < 30);
 
-  const QString bare = makeSong(m_songs, QStringLiteral("bare-cd"), QColor());
-  QVERIFY(!bare.isEmpty());
   QImage canvas(48, 48, QImage::Format_ARGB32);
   canvas.fill(Qt::black);
   {
     QPainter painter(&canvas);
-    store.draw(&painter, QRect(0, 0, 48, 48), keyFor(bare));
+    store.draw(&painter, QRect(0, 0, 48, 48), keyFor(song));
   }
   // The table cell has the elevated frame behind the CD glyph, so the hole
   // shows the frame while the ring carries the placeholder ink.
