@@ -1005,7 +1005,7 @@ void WatchlistDetailsTest::
 
   auto *score = longCard->findChild<QLabel *>(QStringLiteral("recScoreLabel"));
   QVERIFY(score);
-  QCOMPARE(score->text(), QStringLiteral("87% rating"));
+  QCOMPARE(score->text(), QStringLiteral("★ 87%"));
   // The same fill and ink the SeriesGraph heatmap gives a rating.
   QCOMPARE(score->palette().color(QPalette::WindowText),
            CommonUi::scoreInkColor(longRec.averageScore / 10.0));
@@ -1169,7 +1169,7 @@ void WatchlistDetailsTest::recommendationCardDimsAlreadyAddedPanel() {
 
   auto *score = card.findChild<QLabel *>(QStringLiteral("recScoreLabel"));
   QVERIFY(score);
-  QCOMPARE(score->text(), QStringLiteral("90% rating"));
+  QCOMPARE(score->text(), QStringLiteral("★ 90%"));
 }
 
 void WatchlistDetailsTest::fileLockSerializesWriters() {

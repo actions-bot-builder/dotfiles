@@ -67,6 +67,18 @@ QtObject {
     readonly property color scoreExcellent: Tokens.colorScoreExcellent
     readonly property color scoreExceptional: Tokens.colorScoreExceptional
     readonly property color errorText: dangerHover
+    readonly property color rowHoverNeutral: Tokens.colorSurfaceRowHoverNeutral
+    readonly property color buttonSuccessTint: Tokens.colorSurfaceButtonSuccessTint
+    readonly property color buttonWarningTint: Tokens.colorSurfaceButtonWarningTint
+    readonly property color buttonAccentTint: Tokens.colorSurfaceButtonAccentTint
+    readonly property color buttonDangerTint: Tokens.colorSurfaceButtonDangerTint
+    readonly property color buttonSuccessTintBorder: Tokens.colorBorderButtonSuccessTint
+    readonly property color buttonWarningTintBorder: Tokens.colorBorderButtonWarningTint
+    readonly property color buttonAccentTintBorder: Tokens.colorBorderButtonAccentTint
+    readonly property color buttonDangerTintBorder: Tokens.colorBorderButtonDangerTint
+    readonly property color scoreLow: Tokens.colorScoreLow
+    readonly property color scoreMid: Tokens.colorScoreMid
+    readonly property color scoreGood: Tokens.colorScoreGood
 
     function tokenColors() {
         return [
@@ -124,16 +136,53 @@ QtObject {
             ["@score-excellent", scoreExcellent],
             ["@score-exceptional", scoreExceptional],
             ["@error-text", errorText],
+            ["@row-hover-neutral", rowHoverNeutral],
+            ["@button-success-tint", buttonSuccessTint],
+            ["@button-warning-tint", buttonWarningTint],
+            ["@button-accent-tint", buttonAccentTint],
+            ["@button-danger-tint", buttonDangerTint],
+            ["@button-success-tint-border", buttonSuccessTintBorder],
+            ["@button-warning-tint-border", buttonWarningTintBorder],
+            ["@button-accent-tint-border", buttonAccentTintBorder],
+            ["@button-danger-tint-border", buttonDangerTintBorder],
+            ["@score-low", scoreLow],
+            ["@score-mid", scoreMid],
+            ["@score-good", scoreGood],
         ]
     }
+    readonly property color controlBadgeScoreExcellent: scoreExcellent
+    readonly property color controlBadgeScoreExcellentInk: scoreExcellentInk
+    readonly property color controlBadgeScoreExceptional: scoreExceptional
+    readonly property color controlBadgeScoreGood: scoreGood
+    readonly property color controlBadgeScoreHigh: scoreHigh
+    readonly property color controlBadgeScoreLow: scoreLow
+    readonly property color controlBadgeScoreMid: scoreMid
+    readonly property int contractBadgeRadiusPx: 3
+    readonly property int contractBadgeScorePaddingXPx: 4
+    readonly property int contractBadgeScorePaddingYPx: 1
+    readonly property int contractBadgeTagPaddingXPx: 8
+    readonly property int contractBadgeTagPaddingYPx: 2
+    readonly property int contractBadgeTagRadiusPx: 4
     readonly property list<string> contractButtonVariants: ["default","primary","accent","success","warning","danger","muted","flat","compact"]
     readonly property list<string> contractButtonStates: ["default","hovered","pressed","checked","focused","disabled"]
+    readonly property color controlButtonAccentTintBg: buttonAccentTint
+    readonly property color controlButtonAccentTintBorder: buttonAccentTintBorder
+    readonly property color controlButtonAccentTintInk: accent
     readonly property color controlButtonCompactHover: focused
+    readonly property color controlButtonDangerTintBg: buttonDangerTint
+    readonly property color controlButtonDangerTintBorder: buttonDangerTintBorder
+    readonly property color controlButtonDangerTintInk: danger
     readonly property color controlButtonDisabled: window
     readonly property color controlButtonHover: selectionHover
     readonly property color controlButtonRest: button
     readonly property color controlButtonSelected: selection
     readonly property color controlButtonSelectedHover: selectionToggledHover
+    readonly property color controlButtonSuccessTintBg: buttonSuccessTint
+    readonly property color controlButtonSuccessTintBorder: buttonSuccessTintBorder
+    readonly property color controlButtonSuccessTintInk: success
+    readonly property color controlButtonWarningTintBg: buttonWarningTint
+    readonly property color controlButtonWarningTintBorder: buttonWarningTintBorder
+    readonly property color controlButtonWarningTintInk: warning
     readonly property int contractButtonHeightCompactPx: 24
     readonly property int contractButtonIconGapPx: 4
     readonly property int contractButtonIconSizePx: 16
@@ -147,6 +196,11 @@ QtObject {
     readonly property int contractButtonPressDurationMs: 83
     readonly property int buttonPressedShadePercent: 115
     readonly property bool buttonBold: false
+    readonly property color controlCardArtworkBorder: artworkBorder
+    readonly property color controlCardBorder: borderSubtle
+    readonly property color controlCardSurface: surface
+    readonly property int contractCardAccentStripeWidthPx: 3
+    readonly property int contractCardRadiusPx: 6
     readonly property list<string> contractChoiceControls: ["CheckBox","RadioButton"]
     readonly property color controlChoiceCheckedBorder: accent
     readonly property color controlChoiceCheckedFill: selection
@@ -177,7 +231,7 @@ QtObject {
     readonly property int contractInputUnderlineThicknessFocusedPx: 2
     readonly property int contractInputUnderlineThicknessRestPx: 1
     readonly property color controlListRowArtworkBorder: artworkBorder
-    readonly property color controlListRowHover: rowHover
+    readonly property color controlListRowHover: rowHoverNeutral
     readonly property color controlListRowSelected: selection
     readonly property color controlListRowSurface: surface
     readonly property int contractListRowActionButtonSizePx: 22
@@ -192,6 +246,7 @@ QtObject {
     readonly property int contractListRowRowHeightDefaultPx: 48
     readonly property int contractListRowRowHeightMediumPx: 36
     readonly property int contractListRowRowHeightThumbnailPx: 56
+    readonly property int contractListRowSelectedStripeWidthPx: 2
     readonly property int contractListRowSwatchSizePx: 22
     readonly property int contractListRowThumbnailHeightPx: 50
     readonly property int contractListRowThumbnailWidthPx: 96
@@ -213,7 +268,7 @@ QtObject {
     readonly property color controlTableHeaderBorder: borderSubtle
     readonly property color controlTableHeaderSeparator: artworkBorder
     readonly property color controlTableRowEven: surface
-    readonly property color controlTableRowHover: rowHover
+    readonly property color controlTableRowHover: rowHoverNeutral
     readonly property color controlTableRowOdd: alternate
     readonly property color controlTableRowSelected: selection
     readonly property int contractTableActionButtonSpacingPx: 4
@@ -222,7 +277,7 @@ QtObject {
     readonly property int contractTableHeaderMinHeightPx: 18
     readonly property list<string> contractTabsVariants: ["pane","document"]
     readonly property color controlTabsPaneBorder: paneTabBorder
-    readonly property color controlTabsPaneHoverBg: selection
+    readonly property color controlTabsPaneHoverBg: elevated
     readonly property color controlTabsPaneIdleBg: surface
     readonly property color controlTabsPaneSelectedBg: window
     readonly property color controlTabsPaneSelectedInk: accent
@@ -234,6 +289,7 @@ QtObject {
     readonly property int contractTabsGapPx: 4
     readonly property int contractTabsPaddingLeftPx: 12
     readonly property int contractTabsPaddingRightPx: 16
+    readonly property int contractTabsPaneIndicatorHeightPx: 2
     readonly property int contractTabsPaneRadiusPx: 4
     readonly property list<string> contractToastSeverities: ["neutral","success","warning","error"]
     readonly property int contractToastAccentWidthPx: 4

@@ -52,5 +52,17 @@
   {"name": "score-high", "token": "semantic.color.score.high", "qml": "scoreHigh", "role": "ScoreHigh"},
   {"name": "score-excellent", "token": "semantic.color.score.excellent", "qml": "scoreExcellent", "role": "ScoreExcellent"},
   {"name": "score-exceptional", "token": "semantic.color.score.exceptional", "qml": "scoreExceptional", "role": "ScoreExceptional"},
-  {"name": "error-text", "token": "semantic.color.text.error", "qml": "errorText"}
+  {"name": "error-text", "token": "semantic.color.text.error", "qml": "errorText"},
+  {"name": "row-hover-neutral", "token": "semantic.color.surface.row-hover-neutral", "qml": "rowHoverNeutral", "role": "RowHoverNeutral"},
+  {"name": "button-success-tint", "token": "semantic.color.surface.button-success-tint", "qml": "buttonSuccessTint", "role": "ButtonSuccessTint"},
+  {"name": "button-warning-tint", "token": "semantic.color.surface.button-warning-tint", "qml": "buttonWarningTint", "role": "ButtonWarningTint"},
+  {"name": "button-accent-tint", "token": "semantic.color.surface.button-accent-tint", "qml": "buttonAccentTint", "role": "ButtonAccentTint"},
+  {"name": "button-danger-tint", "token": "semantic.color.surface.button-danger-tint", "qml": "buttonDangerTint", "role": "ButtonDangerTint"},
+  {"name": "button-success-tint-border", "token": "semantic.color.border.button-success-tint", "qml": "buttonSuccessTintBorder", "role": "ButtonSuccessTintBorder"},
+  {"name": "button-warning-tint-border", "token": "semantic.color.border.button-warning-tint", "qml": "buttonWarningTintBorder", "role": "ButtonWarningTintBorder"},
+  {"name": "button-accent-tint-border", "token": "semantic.color.border.button-accent-tint", "qml": "buttonAccentTintBorder", "role": "ButtonAccentTintBorder"},
+  {"name": "button-danger-tint-border", "token": "semantic.color.border.button-danger-tint", "qml": "buttonDangerTintBorder", "role": "ButtonDangerTintBorder"},
+  {"name": "score-low", "token": "semantic.color.score.low", "qml": "scoreLow", "role": "ScoreLow"},
+  {"name": "score-mid", "token": "semantic.color.score.mid", "qml": "scoreMid", "role": "ScoreMid"},
+  {"name": "score-good", "token": "semantic.color.score.good", "qml": "scoreGood", "role": "ScoreGood"}
 ]

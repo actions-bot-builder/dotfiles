@@ -267,10 +267,12 @@ ThemePalette {
             }
             return runtimeScoreColors[runtimeScoreColors.length - 1].color
         }
+        if (score < Tokens.badgeScoreThresholdDecent)
+            return scoreLow
         if (score < Tokens.badgeScoreThresholdMid)
-            return danger
+            return scoreMid
         if (score < Tokens.badgeScoreThresholdHigh)
-            return orange
+            return scoreGood
         if (score < Tokens.badgeScoreThresholdExcellent)
             return scoreHigh
         if (score < Tokens.badgeScoreThresholdExceptional)

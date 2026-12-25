@@ -23,18 +23,29 @@ QtObject {
     readonly property color colorAccentWarningHover: "#fae8b8"
     readonly property color colorBorderActive: "#94b4ea"
     readonly property color colorBorderArtwork: "#404e69"
-    readonly property color colorBorderDefault: "#5a6d94"
+    readonly property color colorBorderButtonAccentTint: "#4a6494"
+    readonly property color colorBorderButtonDangerTint: "#8f4a52"
+    readonly property color colorBorderButtonSuccessTint: "#4a6b52"
+    readonly property color colorBorderButtonWarningTint: "#706140"
+    readonly property color colorBorderDefault: "#3f4d68"
     readonly property color colorBorderHover: "#a8cfe0"
     readonly property color colorBorderPaneTab: "#283247"
-    readonly property color colorBorderSubtle: "#323c52"
+    readonly property color colorBorderSubtle: "#283142"
     readonly property color colorBorderTableHeaderSeparator: "#404e69"
     readonly property color colorBorderWarning: "#d4a870"
-    readonly property color colorScoreExcellent: "#559cc2"
-    readonly property color colorScoreExcellentInk: "#0c2d45"
-    readonly property color colorScoreExceptional: "#00a6ff"
-    readonly property color colorScoreHigh: "#c6ce94"
+    readonly property color colorScoreExcellent: "#5e97b8"
+    readonly property color colorScoreExcellentInk: "#0f1822"
+    readonly property color colorScoreExceptional: "#7ab8e8"
+    readonly property color colorScoreGood: "#7f9482"
+    readonly property color colorScoreHigh: "#9ab080"
+    readonly property color colorScoreLow: "#7d4a50"
+    readonly property color colorScoreMid: "#b09a72"
     readonly property color colorSurfaceAlternateRow: "#1e2430"
     readonly property color colorSurfaceButton: "#262f3e"
+    readonly property color colorSurfaceButtonAccentTint: "#2c374c"
+    readonly property color colorSurfaceButtonDangerTint: "#3b252a"
+    readonly property color colorSurfaceButtonSuccessTint: "#24332a"
+    readonly property color colorSurfaceButtonWarningTint: "#353024"
     readonly property color colorSurfaceComboPopup: "#29364d"
     readonly property color colorSurfaceComboPopupBackground: "#1c2026"
     readonly property color colorSurfaceDefault: "#161a22"
@@ -48,11 +59,12 @@ QtObject {
     readonly property color colorSurfacePressed: "#12151c"
     readonly property color colorSurfaceRaised: "#2d394a"
     readonly property color colorSurfaceRowHover: "#8c254a5e"
+    readonly property color colorSurfaceRowHoverNeutral: "#2a3444"
     readonly property color colorSurfaceScrollbarTrack: "#11141a"
-    readonly property color colorSurfaceSelection: "#3a4f7a"
-    readonly property color colorSurfaceSelectionHover: "#445d8e"
-    readonly property color colorSurfaceSelectionInactive: "#344565"
-    readonly property color colorSurfaceSelectionToggledHover: "#4f6ca6"
+    readonly property color colorSurfaceSelection: "#2c3d5e"
+    readonly property color colorSurfaceSelectionHover: "#374b73"
+    readonly property color colorSurfaceSelectionInactive: "#29354d"
+    readonly property color colorSurfaceSelectionToggledHover: "#415987"
     readonly property color colorSurfaceSuccess: "#303b3a"
     readonly property color colorSurfaceWarning: "#3c3a34"
     readonly property color colorSurfaceWindow: "#1c212b"
@@ -125,6 +137,7 @@ QtObject {
     readonly property int badgeRadius: 3
     readonly property int badgeScorePaddingX: 4
     readonly property int badgeScorePaddingY: 1
+    readonly property real badgeScoreThresholdDecent: 6.0
     readonly property real badgeScoreThresholdExcellent: 9.0
     readonly property real badgeScoreThresholdExceptional: 10.0
     readonly property real badgeScoreThresholdHigh: 8.0
@@ -151,14 +164,15 @@ QtObject {
     readonly property int buttonReliefDepth: 2
     readonly property color calendarBorderColor: "#404e69"
     readonly property int calendarCellHeight: 24
-    readonly property color calendarGridColor: "#323c52"
+    readonly property color calendarGridColor: "#283142"
     readonly property int calendarGridWidth: 1
     readonly property int calendarHeaderHeight: 32
     readonly property int calendarNavWidth: 24
     readonly property color calendarSurface: "#161a22"
     readonly property color calendarWeekdayColor: "#c4c5b0"
     readonly property int cardAccentStripeWidth: 3
-    readonly property color cardBorderColor: "#5a6d94"
+    readonly property color cardBorderColor: "#3f4d68"
+    readonly property int cardDimOverlayAlpha: 70
     readonly property int cardFooterPaddingX: 8
     readonly property int cardFooterPaddingY: 1
     readonly property int cardFooterSpacing: 6
@@ -173,7 +187,7 @@ QtObject {
     readonly property int choiceCheckboxSize: 16
     readonly property int choiceRadioLabelSpacing: 8
     readonly property int choiceRadioSize: 18
-    readonly property color dialBodyBorder: "#5a6d94"
+    readonly property color dialBodyBorder: "#3f4d68"
     readonly property color dialBodyColor: "#161a22"
     readonly property int dialBodyRadius: 19
     readonly property int dialControlSize: 50
@@ -185,6 +199,9 @@ QtObject {
     readonly property color dialPointerColor: "#e4dfc8"
     readonly property int dialPointerInnerRadius: 4
     readonly property int dialPointerLength: 15
+    readonly property int heatmapCellRadius: 3
+    readonly property int heatmapMarkedBorderWidth: 2
+    readonly property int heatmapWatchedOverlayAlpha: 70
     readonly property real inputErrorTintAmount: 0.18
     readonly property int inputPaddingHorizontal: 10
     readonly property int inputPaddingHorizontalCompact: 8
@@ -224,6 +241,7 @@ QtObject {
     readonly property int listRowHeightDefault: 48
     readonly property int listRowHeightMedium: 36
     readonly property int listRowHeightThumbnail: 56
+    readonly property int listSelectedStripeWidth: 2
     readonly property int listSwatchSize: 22
     readonly property int listThumbnailHeight: 50
     readonly property int listThumbnailWidth: 96
@@ -244,7 +262,7 @@ QtObject {
     readonly property int popoverToastStackSpacing: 8
     readonly property int progressChunkGap: 2
     readonly property int progressChunkWidth: 7
-    readonly property color progressFillColor: "#3a4f7a"
+    readonly property color progressFillColor: "#2c3d5e"
     readonly property color progressFrameColor: "#e4dfc8"
     readonly property int progressFrameWidth: 1
     readonly property int progressHeight: 22
@@ -252,7 +270,7 @@ QtObject {
     readonly property color progressTrackColor: "#1c212b"
     readonly property int progressVerticalWidth: 22
     readonly property int scrollbarExtent: 8
-    readonly property color scrollbarHandleColor: "#5a6d94"
+    readonly property color scrollbarHandleColor: "#3f4d68"
     readonly property color scrollbarHandleHoverColor: "#a8cfe0"
     readonly property int scrollbarHandleInset: 1
     readonly property int scrollbarHandleMinLength: 25
@@ -270,7 +288,7 @@ QtObject {
     readonly property int tableActionButtonSpacing: 4
     readonly property int tableCellInsetHorizontal: 8
     readonly property color tableHeaderBg: "#2a3444"
-    readonly property color tableHeaderBorder: "#323c52"
+    readonly property color tableHeaderBorder: "#283142"
     readonly property int tableHeaderHeight: 28
     readonly property int tableHeaderMinHeight: 18
     readonly property int tableHeaderPaddingVertical: 4
@@ -286,6 +304,7 @@ QtObject {
     readonly property int tabsPaddingLeft: 12
     readonly property int tabsPaddingRight: 16
     readonly property color tabsPaneBorder: "#283247"
+    readonly property int tabsPaneIndicatorHeight: 2
     readonly property int tabsPaneRadius: 4
     readonly property int windowButtonSize: 16
     readonly property int windowCornerRadius: 5

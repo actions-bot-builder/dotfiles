@@ -122,14 +122,23 @@ QVariant RelatedItemsModel::data(const QModelIndex &index, int role) const {
     case PremiereAiredRole:
       return entry.aired;
     case PremiereLabelRole: {
-      const QString label =
-          QStringLiteral("%1 S%2")
-              .arg(entry.aired ? QStringLiteral("Aired") : QStringLiteral("Premiere"),
-                   entry.season);
-      return entry.date.isValid()
-                 ? QStringLiteral("%1 %2").arg(
-                       label, entry.date.toString(QStringLiteral("dd/MM/yyyy")))
-                 : label;
+      const QString season = QStringLiteral("S%1").arg(entry.season);
+      if (!entry.date.isValid()) {
+        return entry.aired ? QStringLiteral("Aired %1").arg(season) : season;
+      }
+      const int days = QDate::currentDate().daysTo(entry.date);
+      QString when;
+      if (days == 0) {
+        when = QStringLiteral("today");
+      } else if (days == 1) {
+        when = QStringLiteral("tomorrow");
+      } else if (days > 1) {
+        when = QStringLiteral("in %1d").arg(days);
+      } else {
+        when = QStringLiteral("%1d ago").arg(-days);
+      }
+      return entry.aired ? QStringLiteral("Aired %1 · %2").arg(season, when)
+                         : QStringLiteral("%1 · %2").arg(season, when);
     }
     case Qt::ToolTipRole: {
       QString label =

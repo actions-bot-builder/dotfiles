@@ -101,7 +101,7 @@ static QStringList listIds(const QListWidget *list) {
 
 static QPushButton *findImportButton(QWidget &dialog) {
   for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
-    if (button->text() == "Import to Watchlist (Enter)") {
+    if (button->text() == "Import to Watchlist") {
       return button;
     }
   }
@@ -2188,7 +2188,7 @@ void BookmarksTest::bookmarkImportIgnoredItemsCanBeImportedNormally() {
   auto *notesInput = dialog.findChild<QPlainTextEdit *>("bookmarkImportNotes");
   QCheckBox *ignoreCheck = nullptr;
   for (QCheckBox *check : dialog.findChildren<QCheckBox *>()) {
-    if (check->text() == QStringLiteral("Ignore (move to bottom)")) {
+    if (check->text() == QStringLiteral("Ignore")) {
       ignoreCheck = check;
       break;
     }

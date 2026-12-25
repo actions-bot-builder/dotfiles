@@ -101,6 +101,11 @@ struct Palette {
   static constexpr const char *ErrorText = DesignTokens::Palette::ErrorText;
   static constexpr const char *ErrorSurface = DesignTokens::Palette::ErrorSurface;
 
+  // Muted dusty rose (<6.0), warm neutral (6.0-7.4), and slate-sage (7.5-7.9)
+  // keep decent ratings (e.g. 70-74% anime) out of error red.
+  static constexpr const char *ScoreLow = DesignTokens::Palette::ScoreLow;
+  static constexpr const char *ScoreMid = DesignTokens::Palette::ScoreMid;
+  static constexpr const char *ScoreGood = DesignTokens::Palette::ScoreGood;
   // The 8.0-<9.0 band: a pale sage that no other fill uses, so a well-rated
   // episode is recognisable at a glance.
   static constexpr const char *ScoreHigh = DesignTokens::Palette::ScoreHigh;
@@ -185,6 +190,19 @@ enum class ColorRole {
   ToggledButtonHover, ///< hover over a checked/toggled button
   ComboPopupSurface, ///< resting combo fields, distinct from table cells
   ComboPopupBackground, ///< the dropdown panel behind the combo box's rows
+  /// Appended so existing ColorRole integer property values stay stable.
+  RowHoverNeutral,
+  ButtonSuccessTint,
+  ButtonWarningTint,
+  ButtonAccentTint,
+  ButtonDangerTint,
+  ButtonSuccessTintBorder,
+  ButtonWarningTintBorder,
+  ButtonAccentTintBorder,
+  ButtonDangerTintBorder,
+  ScoreLow,
+  ScoreMid,
+  ScoreGood,
 };
 
 /// User-editable part of the theme, persisted to a file shared by every app

@@ -3,6 +3,7 @@
 #include "core/config.h"
 #include "app/styles.h"
 
+#include <common-qt/design_tokens.h>
 #include <common-qt/heatmap_grid_widget.h>
 #include <common-qt/json_store.h>
 #include <common-qt/theme.h>
@@ -89,8 +90,10 @@ void populateSeriesGraphHeatmap(CommonUi::HeatmapGridWidget *grid,
   QStringList seasonHeaders;
   QList<CommonUi::HeatmapGridWidget::Cell> cells;
   const bool hasEpisodeHistory = watchedSeason > 0 && watchedEpisode > 0;
+  // REGRESSION GUARD: Use token alpha (~70) so slashed-watched cells stay
+  // recognizable without obscuring high-rating digits (9.0 / 9.2).
   QColor watchedOverlayColor = CommonUi::themeColor(CommonUi::ColorRole::Accent).darker(135);
-  watchedOverlayColor.setAlpha(112);
+  watchedOverlayColor.setAlpha(CommonUi::DesignTokens::Heatmap::WatchedOverlayAlpha);
   for (int seasonIndex = 0; seasonIndex < visibleSeasons.size(); ++seasonIndex) {
     const SeriesGraphSeason &season = visibleSeasons.at(seasonIndex);
     seasonHeaders.append(QStringLiteral("S%1").arg(season.seasonNumber));

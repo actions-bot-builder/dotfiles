@@ -46,7 +46,9 @@ WatchlistLANPanel::WatchlistLANPanel(WatchlistClient *client, WatchlistModel *mo
   m_dotLabel->setObjectName(QStringLiteral("watchlistLanDot"));
   m_dotLabel->setAlignment(Qt::AlignCenter);
   m_dotLabel->setFixedSize(CommonUi::scalePx(10), CommonUi::scalePx(10));
-  m_dotLabel->setPixmap(lanPeerDot(CommonUi::ColorRole::ErrorText));
+  // REGRESSION GUARD: Use DimText (not ErrorText) when no LAN peers are found
+  // so solo users never see a false red error dot; hide the panel while empty.
+  m_dotLabel->setPixmap(lanPeerDot(CommonUi::ColorRole::DimText));
   lanLayout->addWidget(m_dotLabel, 0, Qt::AlignVCenter);
 
   m_countLabel = new QLabel(QStringLiteral("No peers"), m_panel);
@@ -140,10 +142,13 @@ void WatchlistLANPanel::updatePeers(const QList<WatchlistLANPeer> &peers) {
     m_connectDivider->setVisible(!peers.isEmpty());
     m_connectButton->setVisible(!peers.isEmpty());
   }
+  const bool hasPeers = !peers.isEmpty();
+  if (m_panel) {
+    m_panel->setVisible(hasPeers);
+  }
   if (m_dotLabel && m_countLabel) {
-    const bool hasPeers = !peers.isEmpty();
     m_dotLabel->setPixmap(lanPeerDot(hasPeers ? CommonUi::ColorRole::SuccessText
-                                              : CommonUi::ColorRole::ErrorText));
+                                              : CommonUi::ColorRole::DimText));
     m_countLabel->setText(hasPeers ? (peers.size() == 1 ? QStringLiteral("1 peer")
                                                        : QStringLiteral("%1 peers").arg(peers.size()))
                                    : QStringLiteral("No peers"));

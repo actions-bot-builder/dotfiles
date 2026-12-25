@@ -30,6 +30,10 @@
         "$type": "number",
         "$value": 5.0
       },
+      "score-threshold-decent": {
+        "$type": "number",
+        "$value": 6.0
+      },
       "score-threshold-mid": {
         "$type": "number",
         "$value": 7.5

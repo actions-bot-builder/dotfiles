@@ -48,7 +48,7 @@ func TestKdeColorSchemeMapsSemanticTokens(t *testing.T) {
 		"BackgroundAlternate=22,26,34", // surface.default #161a22
 		"BackgroundNormal=38,47,62",    // surface.button  #262f3e
 		"BackgroundNormal=42,52,68",    // surface.elevated #2a3444
-		"BackgroundNormal=58,79,122",   // surface.selection #3a4f7a
+		"BackgroundNormal=44,61,94",    // surface.selection #2c3d5e
 		"ForegroundActive=148,180,234", // accent.primary #94b4ea
 		"ForegroundLink=184,212,240",   // text.accent    #b8d4f0
 		"ForegroundNormal=228,223,200", // text.primary   #e4dfc8
@@ -70,7 +70,7 @@ func TestKdeColorSchemeMapsSemanticTokens(t *testing.T) {
 	}
 
 	// Selection uses the accepted-fill role, not the focus ring's accent.
-	if !strings.Contains(scheme, "[Colors:Selection]\nBackgroundNormal=58,79,122\n") {
+	if !strings.Contains(scheme, "[Colors:Selection]\nBackgroundNormal=44,61,94\n") {
 		t.Fatal("expected Colors:Selection to use surface.selection")
 	}
 }

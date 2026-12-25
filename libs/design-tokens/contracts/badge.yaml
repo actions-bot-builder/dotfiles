@@ -1,0 +1,21 @@
+component: Badge
+
+geometry:
+  radius: component.badge.radius
+  score-padding-x: component.badge.score-padding-x
+  score-padding-y: component.badge.score-padding-y
+  tag-padding-x: component.badge.tag-padding-x
+  tag-padding-y: component.badge.tag-padding-y
+  tag-radius: component.badge.tag-radius
+
+colors:
+  # REGRESSION GUARD: 6.0-7.4 scores (e.g. 70-74% AniList recommendations) MUST
+  # use score.mid (warm neutral), NOT accent.danger / red. Reserve score.low
+  # (muted rose) strictly for ratings below 6.0 so good titles never look like errors.
+  score-low: semantic.color.score.low
+  score-mid: semantic.color.score.mid
+  score-good: semantic.color.score.good
+  score-high: semantic.color.score.high
+  score-excellent: semantic.color.score.excellent
+  score-exceptional: semantic.color.score.exceptional
+  score-excellent-ink: semantic.color.score.excellent-ink

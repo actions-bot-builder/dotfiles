@@ -247,7 +247,8 @@ void AddShowDialog::setupUi() {
   auto *optionsLayout = new QHBoxLayout();
   optionsLayout->setSpacing(12);
 
-  m_movieCheck = new QCheckBox("Movie (no TV season checks)", this);
+  m_movieCheck = new QCheckBox("Movie", this);
+  m_movieCheck->setToolTip("Treat as a movie (disables TV season checks)");
   connect(m_movieCheck, &QCheckBox::toggled, this, &AddShowDialog::onMovieToggled);
   optionsLayout->addWidget(m_movieCheck);
 
@@ -259,7 +260,8 @@ void AddShowDialog::setupUi() {
   m_ignoreCheck->setToolTip("Place at the bottom of the list as ignored");
   optionsLayout->addWidget(m_ignoreCheck);
 
-  m_watchedCheck = new QCheckBox("Already consumed", this);
+  m_watchedCheck = new QCheckBox("Watched", this);
+  m_watchedCheck->setToolTip("Mark this item completed when added");
   optionsLayout->addWidget(m_watchedCheck);
 
   m_progressLabel = new QLabel("Season:", this);
@@ -516,19 +518,20 @@ AddShowDialog::candidatesFromImdbResults(const QList<ImdbSearchResult> &results)
     item.title = result.title;
     item.unitName = QStringLiteral("Season");
 
-    QString details;
+    QStringList parts;
     if (result.year > 0) {
-      details += QString("(%1)").arg(result.year);
+      parts.append(QString::number(result.year));
     }
     const QString displayType = result.type.compare(QStringLiteral("feature"), Qt::CaseInsensitive) == 0
-                                    ? QStringLiteral("movie")
-                                    : result.type;
+                                    ? QStringLiteral("Movie")
+                                    : (result.type.isEmpty() ? QString() : result.type.left(1).toUpper() + result.type.mid(1));
     if (!displayType.isEmpty()) {
-      details += (details.isEmpty() ? "" : " ") + QString("[%1]").arg(displayType);
+      parts.append(displayType);
     }
     if (!result.cast.isEmpty()) {
-      details += (details.isEmpty() ? "" : "  •  ") + result.cast;
+      parts.append(result.cast);
     }
+    const QString details = parts.join(QStringLiteral(" · "));
     candidates.append(Candidate{item, details, result.imageUrl});
   }
   return candidates;
@@ -575,6 +578,8 @@ void AddShowDialog::onMovieToggled(bool checked) {
   if (!m_syncingMovieCheck) {
     m_movieOverride = checked;
   }
+  // REGRESSION GUARD: Keep the "Season:" label disabled with its spinbox.
+  m_progressLabel->setEnabled(!checked);
   m_seasonSpin->setEnabled(!checked);
   if (checked) {
     m_seasonSpin->setValue(0);
@@ -585,6 +590,7 @@ void AddShowDialog::applyMovieCheck(bool movie) {
   m_syncingMovieCheck = true;
   m_movieCheck->setChecked(movie);
   m_syncingMovieCheck = false;
+  m_progressLabel->setEnabled(!movie);
   m_seasonSpin->setEnabled(!movie);
   if (movie) {
     m_seasonSpin->setValue(0);

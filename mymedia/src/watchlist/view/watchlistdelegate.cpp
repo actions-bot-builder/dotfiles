@@ -3,6 +3,8 @@
 #include "catalogue/cataloguecontroller.h"
 #include "app/styles.h"
 #include "watchlist/model/watchlistmodel.h"
+#include <common-qt/design_tokens.h>
+#include <common-qt/media_artwork.h>
 
 
 #include <common-qt/widgets.h>
@@ -31,15 +33,11 @@ static QRect calculateLocalButtonRect(const QRect &cellRect, const QFont &baseFo
 
 namespace {
 
-constexpr int kMaxListTitleChars = 35;
-constexpr int kTitleNotesGap = 4;
+constexpr int kTitleNotesGap = 6;
 
-/// Titles are capped in the list so trailing notes have a predictable starting point.
+/// Keep the full title readable instead of truncating at 35 chars for inline notes.
 QString listDisplayTitle(const QString &title) {
-  if (title.size() <= kMaxListTitleChars) {
-    return title;
-  }
-  return title.left(kMaxListTitleChars).trimmed() + QChar(0x2026);
+  return title;
 }
 
 struct ItemRects {
@@ -66,7 +64,8 @@ ItemRects computeItemRects(const QStyleOptionViewItem &option, const QModelIndex
   const bool hasLocalFolder = !index.data(WatchlistModel::LocalFolderRole).toString().isEmpty();
   const bool hasRemoteFolder =
       !index.data(WatchlistModel::RemoteAvailabilityRole).toString().isEmpty();
-  if (showOpenButton && (hasLocalFolder || hasRemoteFolder)) {
+  const bool showRowAction = (option.state & (QStyle::State_MouseOver | QStyle::State_Selected)) != 0;
+  if (showOpenButton && showRowAction && (hasLocalFolder || hasRemoteFolder)) {
     rects.localButton = calculateLocalButtonRect(rects.cell, option.font);
     rightEdge = rects.localButton.left() - 6;
   }
@@ -106,7 +105,8 @@ static QRect calculateNotesRect(const QStyleOptionViewItem &option, const QModel
 
   const int drawnTitleWidth = qMin(fmTitle.horizontalAdvance(displayTitle), titleRect.width());
   const int notesLeft = titleRect.left() + drawnTitleWidth + kTitleNotesGap;
-  if (notesLeft >= titleRect.right() - 20) {
+  // Only show inline notes when enough width remains after the full title.
+  if (notesLeft >= titleRect.right() - 60) {
     return QRect();
   }
 
@@ -211,7 +211,7 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
   const bool hasLocalFolder = !localPath.isEmpty();
   const bool hasRemoteFolder =
       !index.data(WatchlistModel::RemoteAvailabilityRole).toString().isEmpty();
-  const bool hasOpenTarget = m_showOpenButton && (hasLocalFolder || hasRemoteFolder);
+  const bool hasOpenTarget = m_showOpenButton && (isSelected || isHovered || m_buttonFocused) && (hasLocalFolder || hasRemoteFolder);
 
   // Up-to-date cards in the latest-watched panel read as de-emphasised, the
   // same way deleted and ignored rows do.
@@ -254,14 +254,14 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
   QPixmap pm = m_catalogue ? m_catalogue->cachedThumbnail(imdbId) : QPixmap();
 
   if (!pm.isNull()) {
+    painter->save();
     if (isDimmed) {
-      painter->save();
       painter->setOpacity(0.45);
-      painter->drawPixmap(thumbRect, pm);
-      painter->restore();
-    } else {
-      painter->drawPixmap(thumbRect, pm);
     }
+    CommonUi::MediaArtwork::drawRoundedPixmap(
+        painter, thumbRect, pm, CommonUi::DesignTokens::List::ArtworkRadius, false,
+        QColor(), themeColor(ColorRole::ArtworkBorder), 1.0);
+    painter->restore();
   } else {
     painter->setBrush(themeColor(ColorRole::WindowBackground));
     painter->setPen(Qt::NoPen);

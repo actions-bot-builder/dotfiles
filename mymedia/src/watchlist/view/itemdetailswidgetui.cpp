@@ -199,7 +199,6 @@ void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
 
   posterActionsRow->addWidget(frameAndNotesWidget, 1);
   setupActionButtons(actionColumn);
-  setupPlaylistsPanel(actionColumn);
   posterActionsRow->addWidget(actionColumnWidget, 0);
   // The button column is the tallest fixed content in the row, so its own
   // height is what the row above the horizontal splitter opens at.
@@ -255,6 +254,9 @@ void ItemDetailsWidget::setupTitleRow(QVBoxLayout *detailsLayout) {
 }
 
 void ItemDetailsWidget::setupTagsRow(QVBoxLayout *detailsLayout) {
+  auto *tagsRow = new QHBoxLayout();
+  tagsRow->setContentsMargins(0, 0, 0, 0);
+  tagsRow->setSpacing(8);
   m_tagsEditor = new CommonUi::TagChipEditor(this);
   m_tagsEditor->setObjectName("watchlistTags");
   connect(m_tagsEditor, &CommonUi::TagChipEditor::tagsChanged, this,
@@ -265,7 +267,11 @@ void ItemDetailsWidget::setupTagsRow(QVBoxLayout *detailsLayout) {
             }
             m_presenter->updateTags(selected->id, tags);
           });
-  detailsLayout->addWidget(m_tagsEditor);
+  tagsRow->addWidget(m_tagsEditor, 1);
+  // Group Playlists popover right beside Tags so taxonomy lives on one row
+  // instead of lengthening the right-hand action column.
+  setupPlaylistsPanel(tagsRow);
+  detailsLayout->addLayout(tagsRow);
 }
 
 void ItemDetailsWidget::setupSeasonsRow(QVBoxLayout *detailsLayout) {
@@ -411,10 +417,14 @@ void ItemDetailsWidget::setupActionButtons(QVBoxLayout *actionColumn) {
   const ActionButtonSpec actionButtons[] = {
       {&ItemDetailsWidget::m_markWatchedBtn, "Mark as watched", "watchlistMarkWatched", QString(),
        CommonUi::StyleVariant::DarkGreen, &ItemDetailsWidget::markWatchedClicked},
-      // The two artwork actions sit together at the top of the column, so the
-      // green and gold buttons read as one group before the neutral ones.
+      // REGRESSION GUARD: Keep at most one success + one accent primary action
+      // in this column. Secondary links (IMDb, Anime Recs, Related) stay neutral.
+      {&ItemDetailsWidget::m_streamBtn, "Stream", "watchlistStream",
+       "Assign torrents to seasons and watch-order movies, then stream them",
+       CommonUi::StyleVariant::Accent,
+       &ItemDetailsWidget::requestStreamAssignments},
       {&ItemDetailsWidget::m_openImdbBtn, "IMDb", "watchlistOpenImdb", QString(),
-       CommonUi::StyleVariant::Gold,
+       std::nullopt,
        &ItemDetailsWidget::openImdbClicked},
       {&ItemDetailsWidget::m_backlogBtn, "Backlog", "watchlistBacklog", "Move title to Backlog",
        std::nullopt,
@@ -427,21 +437,17 @@ void ItemDetailsWidget::setupActionButtons(QVBoxLayout *actionColumn) {
       {&ItemDetailsWidget::m_updateProgressBtn, "Update progress", "watchlistUpdateProgress",
        QString(), CommonUi::StyleVariant::Accent, &ItemDetailsWidget::updateProgressClicked, true},
       {&ItemDetailsWidget::m_fullyIgnoreBtn, "Fully ignore", "watchlistFullyIgnore",
-       "Remove from watchlist and keep only in ignored list", CommonUi::StyleVariant::Danger,
+       "Remove from watchlist and keep only in ignored list", CommonUi::StyleVariant::Error,
        &ItemDetailsWidget::fullyIgnoreClicked},
-      {&ItemDetailsWidget::m_streamBtn, "Stream", "watchlistStream",
-       "Assign torrents to seasons and watch-order movies, then stream them",
-       CommonUi::StyleVariant::Accent,
-       &ItemDetailsWidget::requestStreamAssignments},
       {&ItemDetailsWidget::m_recommendationsBtn, "Anime Recs", "watchlistAnimeRecs",
-       "View anime recommendations from AniList", CommonUi::StyleVariant::Purple,
+       "View anime recommendations from AniList", std::nullopt,
        &ItemDetailsWidget::recommendationsClicked, true},
       {&ItemDetailsWidget::m_relatedBtn, "Related", "watchlistRelated",
        "Prequels, sequels, spin-offs and franchise titles cached by the daemon",
-       CommonUi::StyleVariant::Accent,
+       std::nullopt,
        &ItemDetailsWidget::relatedClicked, true},
       {&ItemDetailsWidget::m_deleteBtn, "✕ Remove", "watchlistDelete", QString(),
-       CommonUi::StyleVariant::Danger,
+       CommonUi::StyleVariant::Error,
        &ItemDetailsWidget::deleteClicked},
       {&ItemDetailsWidget::m_permanentDeleteBtn, "Delete permanently", "watchlistPermanentDelete",
        "Delete this entry permanently so it can be added again as new",
@@ -478,10 +484,17 @@ void ItemDetailsWidget::setupActionButtons(QVBoxLayout *actionColumn) {
       button->hide();
     }
     connect(button, &QPushButton::clicked, this, spec.signal);
+    if (spec.member == &ItemDetailsWidget::m_deleteBtn) {
+      auto *divider = new QFrame(this);
+      CommonUi::setStyleVariant(divider, CommonUi::StyleVariant::Divider);
+      divider->setFixedHeight(CommonUi::scalePx(1));
+      actionColumn->addSpacing(CommonUi::scalePx(2));
+      actionColumn->addWidget(divider);
+      actionColumn->addSpacing(CommonUi::scalePx(2));
+    }
     actionColumn->addWidget(button);
     this->*spec.member = button;
   }
-  m_streamBtn->setProperty(CommonUi::StyleProperties::Borderless, true);
   setMarkWatchedIcon(m_markWatchedBtn, false);
 
 }

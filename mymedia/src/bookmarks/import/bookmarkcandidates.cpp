@@ -55,6 +55,11 @@ void parseBookmarkTitleAndNotes(const QString &rawTitle, QString &cleanTitle, QS
     cleanTitle = noteMatch.captured(1).trimmed();
     notes = QStringLiteral("- ") + noteMatch.captured(2).trimmed();
   }
+
+  // Strip dangling trailing dashes left over from provider bookmark titles (e.g. "Show -").
+  static const QRegularExpression trailingDashRegex(R"(\s*[-–—]\s*$)");
+  cleanTitle.remove(trailingDashRegex);
+  cleanTitle = cleanTitle.trimmed();
 }
 
 } // namespace

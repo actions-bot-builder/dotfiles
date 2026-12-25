@@ -35,6 +35,7 @@ class SeriesGraphPanel;
 class SeriesGraphLoader;
 class StreamAssignmentService;
 class QMenu;
+class QBoxLayout;
 class QSpacerItem;
 class QVBoxLayout;
 
@@ -201,8 +202,8 @@ private slots:
 private:
   void setupUi();
   void setupPosterRow(QVBoxLayout *detailsLayout);
-  /// The playlist multiselect button in the action column.
-  void setupPlaylistsPanel(QVBoxLayout *actionColumn);
+  /// The playlist multiselect button beside the tags row.
+  void setupPlaylistsPanel(QBoxLayout *container);
   /// Updates the playlist button label and enabled state from cached playlists.
   void refreshPlaylistPanel();
   void openPlaylistsPopup();

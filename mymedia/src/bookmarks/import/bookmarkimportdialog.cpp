@@ -148,40 +148,50 @@ void BookmarkImportDialog::setupUi() {
                                           "delete actions."));
   optionsCol->addWidget(m_sourceCombo);
 
-  m_movieCheck = new QCheckBox("Movie (no season tracking)", detailsPane);
-  connect(m_movieCheck, &QCheckBox::toggled, this, [this](bool checked) {
+  auto *checksGrid = new QGridLayout();
+  checksGrid->setContentsMargins(0, 2, 0, 2);
+  checksGrid->setHorizontalSpacing(16);
+  checksGrid->setVerticalSpacing(4);
+
+  auto *seasonLabel = new QLabel("Season:", detailsPane);
+  m_movieCheck = new QCheckBox("Movie", detailsPane);
+  m_movieCheck->setToolTip("Treat as a movie (no season tracking)");
+  connect(m_movieCheck, &QCheckBox::toggled, this, [this, seasonLabel](bool checked) {
+    seasonLabel->setEnabled(!checked);
     m_seasonSpin->setEnabled(!checked);
     if (checked)
       m_seasonSpin->setValue(0);
   });
-  optionsCol->addWidget(m_movieCheck);
+  checksGrid->addWidget(m_movieCheck, 0, 0);
 
-  m_watchedCheck = new QCheckBox("Already watched", detailsPane);
-  optionsCol->addWidget(m_watchedCheck);
+  m_watchedCheck = new QCheckBox("Watched", detailsPane);
+  m_watchedCheck->setToolTip("Mark this title already watched on import");
+  checksGrid->addWidget(m_watchedCheck, 0, 1);
 
-  m_ignoreCheck = new QCheckBox("Ignore (move to bottom)", detailsPane);
-  optionsCol->addWidget(m_ignoreCheck);
+  m_ignoreCheck = new QCheckBox("Ignore", detailsPane);
+  m_ignoreCheck->setToolTip("Move this bookmark to the bottom of the list");
+  checksGrid->addWidget(m_ignoreCheck, 1, 0);
 
-  m_deleteAfterImport = new QCheckBox("Delete selected Chrome bookmark after confirmed import",
-                                      detailsPane);
+  m_deleteAfterImport = new QCheckBox("Delete bookmark after import", detailsPane);
   m_deleteAfterImport->setObjectName(QStringLiteral("bookmarkImportDeleteAfterImport"));
+  m_deleteAfterImport->setToolTip("Delete the selected Chrome bookmark after confirmed import");
   m_deleteAfterImport->setEnabled(false);
-  optionsCol->addWidget(m_deleteAfterImport);
+  checksGrid->addWidget(m_deleteAfterImport, 1, 1);
 
   auto *seasonRow = new QHBoxLayout();
   seasonRow->setContentsMargins(0, 0, 0, 0);
   seasonRow->setSpacing(6);
-  seasonRow->addWidget(new QLabel("Last Watched Season:", detailsPane));
+  seasonRow->addWidget(seasonLabel);
   m_seasonSpin = new QSpinBox(detailsPane);
   m_seasonSpin->setRange(0, 99);
   m_seasonSpin->setValue(0);
   seasonRow->addWidget(m_seasonSpin);
   seasonRow->addStretch(1);
+  optionsCol->addLayout(checksGrid);
   optionsCol->addLayout(seasonRow);
 
   m_tagsEditor = new CommonUi::TagChipEditor(detailsPane);
   m_tagsEditor->setSuggestions(m_availableTags);
-  m_tagsEditor->setMaxRowWidth(280);
   connect(m_tagsEditor, &CommonUi::TagChipEditor::tagsChanged, this,
           [this](const QStringList &tags) {
             m_selectedTags = tags;
@@ -194,14 +204,17 @@ void BookmarkImportDialog::setupUi() {
             }
           });
   optionsCol->addWidget(m_tagsEditor);
-  optionsCol->addStretch(1);
 
-  middleRow->addLayout(optionsCol, 0);
+  middleRow->addLayout(optionsCol, 1);
+  detailsLayout->addLayout(middleRow);
 
+  // REGRESSION GUARD: Give notes the full details-pane width instead of
+  // squeezing them into a narrow strip beside the checkboxes.
   m_notesInput = new QPlainTextEdit(detailsPane);
   m_notesInput->setObjectName("bookmarkImportNotes");
   m_notesInput->setPlaceholderText("Optional notes…");
-  m_notesInput->setMinimumHeight(140);
+  m_notesInput->setMinimumHeight(76);
+  m_notesInput->setMaximumHeight(140);
   CommonUi::setStyleVariant(m_notesInput, CommonUi::StyleVariant::Multiline);
   connect(m_notesInput, &QPlainTextEdit::textChanged, this, [this]() {
     if (m_isRemoving) {
@@ -212,33 +225,42 @@ void BookmarkImportDialog::setupUi() {
       m_controller->setCandidateNotes(row, m_notesInput->toPlainText().trimmed());
     }
   });
-  middleRow->addWidget(m_notesInput, 1);
-
-  detailsLayout->addLayout(middleRow);
+  detailsLayout->addWidget(m_notesInput);
   detailsLayout->addStretch(1);
 
-  m_importBtn = new QPushButton("Import to Watchlist (Enter)", detailsPane);
+  // REGRESSION GUARD: Never stack a full-width destructive delete bar directly
+  // beneath the primary Import button. Keep all actions in one horizontal row.
+  auto *actionsRow = new QHBoxLayout();
+  actionsRow->setSpacing(8);
+
+  m_addBookmarkBtn = new QPushButton(QStringLiteral("Add bookmark…"), detailsPane);
+  m_addBookmarkBtn->setObjectName(QStringLiteral("bookmarkImportAddChromeBookmark"));
+  CommonUi::setStyleVariant(m_addBookmarkBtn, CommonUi::StyleVariant::Muted);
+  connect(m_addBookmarkBtn, &QPushButton::clicked, this,
+          &BookmarkImportDialog::addChromeBookmark);
+  actionsRow->addWidget(m_addBookmarkBtn);
+
+  m_deleteSourceBtn = new QPushButton(QStringLiteral("Delete bookmark"), detailsPane);
+  m_deleteSourceBtn->setObjectName(QStringLiteral("bookmarkImportDeleteSource"));
+  m_deleteSourceBtn->setToolTip(QStringLiteral("Delete selected Chrome bookmark"));
+  m_deleteSourceBtn->setEnabled(false);
+  CommonUi::setStyleVariant(m_deleteSourceBtn, CommonUi::StyleVariant::Error);
+  connect(m_deleteSourceBtn, &QPushButton::clicked, this,
+          &BookmarkImportDialog::deleteSelectedSource);
+  actionsRow->addWidget(m_deleteSourceBtn);
+
+  actionsRow->addStretch(1);
+
+  m_importBtn = new QPushButton("Import to Watchlist", detailsPane);
+  m_importBtn->setToolTip("Import selected bookmark to Watchlist (Enter)");
   m_importBtn->setDefault(false);
   m_importBtn->setAutoDefault(false);
   m_importBtn->setIcon(CommonUi::Icons::plus());
   CommonUi::setStyleVariant(m_importBtn, CommonUi::StyleVariant::Success);
   connect(m_importBtn, &QPushButton::clicked, this, &BookmarkImportDialog::onImportClicked);
-  detailsLayout->addWidget(m_importBtn);
+  actionsRow->addWidget(m_importBtn);
 
-  m_deleteSourceBtn = new QPushButton(QStringLiteral("Delete selected Chrome bookmark"),
-                                      detailsPane);
-  m_deleteSourceBtn->setObjectName(QStringLiteral("bookmarkImportDeleteSource"));
-  m_deleteSourceBtn->setEnabled(false);
-  CommonUi::setStyleVariant(m_deleteSourceBtn, CommonUi::StyleVariant::Danger);
-  connect(m_deleteSourceBtn, &QPushButton::clicked, this,
-          &BookmarkImportDialog::deleteSelectedSource);
-  detailsLayout->addWidget(m_deleteSourceBtn);
-
-  m_addBookmarkBtn = new QPushButton(QStringLiteral("Add Chrome bookmark…"), detailsPane);
-  m_addBookmarkBtn->setObjectName(QStringLiteral("bookmarkImportAddChromeBookmark"));
-  connect(m_addBookmarkBtn, &QPushButton::clicked, this,
-          &BookmarkImportDialog::addChromeBookmark);
-  detailsLayout->addWidget(m_addBookmarkBtn);
+  detailsLayout->addLayout(actionsRow);
 
   connect(m_sourceCombo, &QComboBox::currentIndexChanged, this, [this]() {
     const auto source = selectedSource();

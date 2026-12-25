@@ -734,8 +734,10 @@ QColor mix(const QColor &from, const QColor &to, double factor) {
 
 }
 QColor rowHoverColor() {
-  // 55%: visible hover band without hiding the row's status ink or dividers.
-  QColor color = themeColor(ThemeCore::TableRowHover);
+  // Keep reading ColorRole::RowHover so user overrides of `@row-hover` keep
+  // their shared translucent alpha; neutral list/table hover reads
+  // ThemeCore::TableRowHover directly in PE_PanelItemViewItem.
+  QColor color = themeColor(ColorRole::RowHover);
   color.setAlpha(DesignTokens::Color::SurfaceRowHoverAlpha);
   return color;
 }

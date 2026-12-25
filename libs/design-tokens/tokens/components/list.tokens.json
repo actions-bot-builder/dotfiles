@@ -66,6 +66,10 @@
         "$type": "dimension",
         "$value": { "value": 14, "unit": "px" }
       },
+      "selected-stripe-width": {
+        "$type": "dimension",
+        "$value": { "value": 2, "unit": "px" }
+      },
       "artwork-radius": {
         "$type": "dimension",
         "$value": "{semantic.geometry.radius-xs}"

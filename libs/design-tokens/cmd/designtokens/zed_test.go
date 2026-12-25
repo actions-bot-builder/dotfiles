@@ -51,7 +51,7 @@ func TestZedThemeResolvesTokensAndMatchesSchema(t *testing.T) {
 	if style["editor.background"] != "#161a22" {
 		t.Fatalf("unexpected editor.background: %v", style["editor.background"])
 	}
-	if style["tab.active_background"] != "#3a4f7a" {
+	if style["tab.active_background"] != "#2c3d5e" {
 		t.Fatalf("unexpected tab.active_background: %v", style["tab.active_background"])
 	}
 	if style["tab.inactive_background"] != "#161a22" {
@@ -66,11 +66,11 @@ func TestZedThemeResolvesTokensAndMatchesSchema(t *testing.T) {
 	if style["terminal.ansi.dim_black"] != "#12151c99" {
 		t.Fatalf("unexpected terminal.ansi.dim_black: %v", style["terminal.ansi.dim_black"])
 	}
-	if style["element.selection_background"] != "#5a6d94" {
+	if style["element.selection_background"] != "#3f4d68" {
 		t.Fatalf("unexpected element.selection_background: %v", style["element.selection_background"])
 	}
 	players := style["players"].([]any)
-	if players[0].(map[string]any)["selection"] != "#5a6d94" {
+	if players[0].(map[string]any)["selection"] != "#3f4d68" {
 		t.Fatalf("unexpected player[0].selection: %v", players[0])
 	}
 	if players[1].(map[string]any)["selection"] != "#9cc48840" {

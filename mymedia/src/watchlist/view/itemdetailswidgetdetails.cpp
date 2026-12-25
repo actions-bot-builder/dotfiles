@@ -161,7 +161,7 @@ void ItemDetailsWidget::updateDetails() {
     resetActionButtons();
     m_deleteBtn->setEnabled(false);
     m_deleteBtn->setText("✕ Remove");
-    CommonUi::setStyleVariant(m_deleteBtn, CommonUi::StyleVariant::Danger);
+    CommonUi::setStyleVariant(m_deleteBtn, CommonUi::StyleVariant::Error);
     m_refreshDataBtn->setEnabled(false);
     m_posterLabel->setToolTip(QString());
     m_inlineWatchOrder->setItem(nullptr);
@@ -319,15 +319,21 @@ void ItemDetailsWidget::updateDetails() {
       } else {
         m_seasonsLabel->setText("Backlog: Not started yet");
       }
-    } else if (s->hasTrackedSeasonAired()) {
+    } else if (s->hasTrackedSeasonAired() || priority == 0) {
+      // REGRESSION GUARD: Never print "NEW SEASON AVAILABLE: Season 2 (Watched up to: S2)"
+      // when the user is already caught up through that season.
+      const quint32 targetSeason =
+          s->hasTrackedSeasonAired() ? s->premiereStartedSeason.value() : latest;
       setTextStyle(m_seasonsLabel, {SuccessText, FontScale::Base, true});
-      m_seasonsLabel->setText(QString("NEW SEASON AVAILABLE: Season %1 (Watched up to: S%2)")
-                                  .arg(s->premiereStartedSeason.value())
-                                  .arg(watched));
-    } else if (priority == 0) {
-      setTextStyle(m_seasonsLabel, {SuccessText, FontScale::Base, true});
-      m_seasonsLabel->setText(
-          QString("NEW SEASON AVAILABLE: Season %1 (Watched up to: S%2)").arg(latest).arg(watched));
+      if (targetSeason > 0 && watched >= targetSeason) {
+        m_seasonsLabel->setText(
+            QString("SEASON %1 AIRING · Caught up through S%2").arg(targetSeason).arg(watched));
+      } else {
+        m_seasonsLabel->setText(
+            QString("NEW SEASON AVAILABLE: Season %1 (Watched up to: S%2)")
+                .arg(targetSeason)
+                .arg(watched));
+      }
     } else if (priority == 1 || (priority == 3 && s->hasIncomingPremiere())) {
       setTextStyle(m_seasonsLabel, {Orange, FontScale::Sm, true});
       if (s->premiereHasStarted()) {
@@ -411,7 +417,7 @@ void ItemDetailsWidget::updateDetails() {
     m_deleteBtn->setEnabled(true);
     m_deleteBtn->setText(m_confirmingDelete ? "Confirm deletion" : "✕ Remove");
     m_deleteBtn->setToolTip(QString());
-    CommonUi::setStyleVariant(m_deleteBtn, CommonUi::StyleVariant::Danger);
+    CommonUi::setStyleVariant(m_deleteBtn, CommonUi::StyleVariant::Error);
     m_permanentDeleteBtn->setEnabled(false);
     m_permanentDeleteBtn->setVisible(false);
   }

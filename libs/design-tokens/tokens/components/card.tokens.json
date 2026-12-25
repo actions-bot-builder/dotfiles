@@ -45,6 +45,10 @@
       "text-editor-min-height": {
         "$type": "dimension",
         "$value": { "value": 45, "unit": "px" }
+      },
+      "dim-overlay-alpha": {
+        "$type": "number",
+        "$value": 70
       }
     }
   }

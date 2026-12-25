@@ -1,0 +1,19 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "component": {
+    "heatmap": {
+      "watched-overlay-alpha": {
+        "$type": "number",
+        "$value": 70
+      },
+      "cell-radius": {
+        "$type": "dimension",
+        "$value": "{semantic.geometry.radius-xs}"
+      },
+      "marked-border-width": {
+        "$type": "dimension",
+        "$value": { "value": 2, "unit": "px" }
+      }
+    }
+  }
+}

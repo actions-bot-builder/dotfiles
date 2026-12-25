@@ -198,6 +198,20 @@ void drawPaneTabShape(QPainter *painter, const QStyleOptionTab *tab) {
   painter->setPen(QPen(stroke, 1.0));
   painter->setBrush(Qt::NoBrush);
   painter->drawPath(edge);
+
+  // REGRESSION GUARD: Paint a clear accent indicator on the active pane tab so
+  // selected vs hovered tabs remain unambiguous across every tab bar.
+  if (selected) {
+    const qreal indicatorHeight =
+        std::max(1, scalePx(ThemeCore::ContractTabsPaneIndicatorHeightPx));
+    const qreal inset = std::max<qreal>(radius, scalePx(4));
+    const QRectF indicator(rect.left() + inset, rect.top() + 0.5,
+                           std::max<qreal>(0.0, rect.width() - 2.0 * inset),
+                           indicatorHeight);
+    if (indicator.width() > 0.0) {
+      painter->fillRect(indicator, colour(ThemeCore::TabsPaneSelectedInk));
+    }
+  }
 }
 
 /// Rest, hover and focused fill for a text field. At rest the field is a shallow
@@ -678,7 +692,10 @@ void ProxyStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *opt
       fill = (item->state & QStyle::State_Active) ? colour(ThemeCore::ListRowSelected)
                                                   : colour(ColorRole::InactiveSelection);
     } else if (hovered) {
-      fill = rowHoverColor();
+      // Use the neutral row-hover contract color directly so hover lifts by
+      // tone instead of competing with selection in a second hue.
+      const QColor hoverContract = colour(ThemeCore::TableRowHover);
+      fill = hoverContract.alpha() < 255 ? rowHoverColor() : hoverContract;
     } else if (comboPopup) {
       fill = colour(ColorRole::ComboPopupBackground);
     } else {

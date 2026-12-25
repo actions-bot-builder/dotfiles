@@ -16,16 +16,17 @@
 
 using namespace ItemDetails;
 
-void ItemDetailsWidget::setupPlaylistsPanel(QVBoxLayout *actionColumn) {
-  m_playlistsBtn = new QPushButton(QStringLiteral("Playlists"), actionColumn->parentWidget());
+void ItemDetailsWidget::setupPlaylistsPanel(QBoxLayout *container) {
+  m_playlistsBtn = new CommonUi::SmallButton(QStringLiteral("Playlists"), this);
   m_playlistsBtn->setObjectName(QStringLiteral("watchlistPlaylists"));
   m_playlistsBtn->setToolTip(
       QStringLiteral("Assign this title to playlists (right-click to add or delete playlists)"));
+  CommonUi::setStyleVariant(m_playlistsBtn, CommonUi::StyleVariant::Muted);
   m_playlistsBtn->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(m_playlistsBtn, &QPushButton::clicked, this, &ItemDetailsWidget::openPlaylistsPopup);
   connect(m_playlistsBtn, &QPushButton::customContextMenuRequested, this,
           &ItemDetailsWidget::showPlaylistContextMenu);
-  actionColumn->addWidget(m_playlistsBtn);
+  container->addWidget(m_playlistsBtn, 0, Qt::AlignRight | Qt::AlignTop);
 
   if (m_presenter->hasClient()) {
     connect(m_presenter, &ItemDetailsPresenter::playlistsUpdated, this,
