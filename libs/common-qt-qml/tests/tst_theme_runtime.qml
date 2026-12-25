@@ -99,9 +99,21 @@ TestCase {
         const result = store.writeObjectResult(themePath, { score_colors: {} })
         verify(result.ok, result.error)
         tryVerify(() => Theme.runtimeScoreColors.length === 0)
+        compare(Theme.scoreColor(-1), Theme.elevated)
         compare(Theme.scoreColor(0), Theme.elevated)
-        compare(Theme.scoreColor(7.5), Qt.color(Tokens.colorAccentOrange))
+        compare(Theme.scoreColor(2.4), Qt.color(Tokens.colorScoreLow))
+        compare(Theme.scoreColor(5.9), Qt.color(Tokens.colorScoreLow))
+        compare(Theme.scoreColor(6), Qt.color(Tokens.colorScoreMid))
+        compare(Theme.scoreColor(7.49), Qt.color(Tokens.colorScoreMid))
+        compare(Theme.scoreColor(7.5), Qt.color(Tokens.colorScoreGood))
+        compare(Theme.scoreColor(7.99), Qt.color(Tokens.colorScoreGood))
         compare(Theme.scoreColor(8), Qt.color(Tokens.colorScoreHigh))
+        compare(Theme.scoreColor(8.99), Qt.color(Tokens.colorScoreHigh))
+        compare(Theme.scoreColor(9), Qt.color(Tokens.colorScoreExcellent))
+        compare(Theme.scoreColor(9.99), Qt.color(Tokens.colorScoreExcellent))
+        compare(Theme.scoreColor(10), Qt.color(Tokens.colorScoreExceptional))
+        verify(Theme.scoreColor(5.9).toString() !== Theme.danger.toString())
+        verify(Theme.scoreColor(6).toString() !== Theme.danger.toString())
     }
 
     function test_typeScaleMatchesSharedTokens() {

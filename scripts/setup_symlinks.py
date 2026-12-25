@@ -311,6 +311,7 @@ def discover_systemd_units(apps_root: Path) -> list[Path]:
         "*/*/*.timer",
         "*/*/*.slice",
         "*/*/*.slice.d/*.conf",
+        "*/*/*.service.d/*.conf",
     )
     for pattern in patterns:
         for path in root.glob(pattern):
@@ -1218,6 +1219,16 @@ def _setup_symlinks_for_roots_locked(
                         kind="script",
                         source=sync_gate,
                         destination=bin_home / "dotfiles-sync-gate",
+                    ),
+                )
+            crash_guard = apps_root / "scripts" / "plasma_crash_guard.py"
+            if crash_guard.is_file() and not crash_guard.is_symlink():
+                _add_spec(
+                    specs_by_destination,
+                    LinkSpec(
+                        kind="script",
+                        source=crash_guard,
+                        destination=bin_home / "plasma-crash-guard",
                     ),
                 )
             for helper_name in ("install-dev", "dev_run"):

@@ -4,7 +4,7 @@ import QtQuick
 // fill and the ink, the text stays caller-owned ("8.7 / 10", "IMDB: 8.7").
 //
 // The bands are the default score stops in
-// `libs/common-qt/src/ui/style/theme_store.cpp` (5 red, 7.5 orange,
+// `libs/common-qt/src/ui/style/theme_core.h` (5 low, 6 mid, 7.5 good,
 // 8 high, 9 excellent, 10 exceptional) and `scoreColor()` returns the colour of
 // the last stop at or below the score. Keep the two in step.
 Rectangle {

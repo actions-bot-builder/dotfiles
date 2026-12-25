@@ -36,6 +36,7 @@ PlasmoidItem {
 
 	property alias eventModel: eventModelImpl
 	property alias agendaModel: agendaModel
+	property alias timeModel: timeModelImpl
 
 	TimeModel { id: timeModelImpl }
 	EventModel { id: eventModelImpl }

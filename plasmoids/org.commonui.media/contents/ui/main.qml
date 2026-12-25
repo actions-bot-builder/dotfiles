@@ -19,8 +19,6 @@ PlasmoidItem {
     property string selectedPlayerId: ""
     property string volumeSliderPlayerId: ""
 
-    readonly property int scrollbarGutter: vbar.visible && vbar.size < 1.0
-        ? vbar.width + UI.Theme.space4 : 0
     // On the desktop, only stream and animate video previews while the user is
     // showing the desktop (Peek at Desktop / Meta+D); freeze on the last frame
     // once windows are visible again.
@@ -300,12 +298,15 @@ PlasmoidItem {
                     keyNavigationEnabled: false
                     model: hub
 
+                    readonly property int scrollbarGutter: vbar.visible && vbar.size < 1.0
+                        ? vbar.width + UI.Theme.space4 : 0
+
                     QQC.ScrollBar.vertical: UI.ScrollBar {
                         id: vbar
                     }
 
                     delegate: MediaSessionCard {
-                        width: mediaList.width - root.scrollbarGutter
+                        width: mediaList.width - mediaList.scrollbarGutter
                         previewHub: hub
                         previewVideo: root.livePreviewActive
                         selected: index === root.selectedIndex

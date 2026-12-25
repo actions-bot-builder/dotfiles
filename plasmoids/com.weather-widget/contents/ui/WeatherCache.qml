@@ -24,6 +24,7 @@ Item {
     property var cacheId
     property var cacheBackend: null
     property bool cacheBackendFailedToInitialize: false
+    property bool debugLogging: false
 
     function getCacheBackend() {
         if (cacheBackend !== null) {
@@ -34,7 +35,7 @@ Item {
             try {
                 cacheBackend = Qt.createQmlObject('import org.kde.private.weatherWidget 2.0 as WW; WW.Backend {}', weatherCache, 'cacheBackend')
             } catch (e) {
-                print('cacheBackend failed to initialize')
+                if (debugLogging) print('cacheBackend failed to initialize')
                 cacheBackendFailedToInitialize = true
             }
             dbgprint('initializing cacheBackend...DONE ' + cacheBackend)

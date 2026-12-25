@@ -96,7 +96,7 @@ TEXT_HEAVY_CEILINGS = {
     "tag-chip/active": 20.5,  # measured 20.10%; two labels and inline-input text
     "waveform/bar-slice": 3.0,  # measured 2.71%; fractional rounded bar edges
     "score-badge/high": 7.0,     # measured 6.90%
-    "tab-bar/pane": 12.5,        # measured 12.05%
+    "tab-bar/pane": 12.5,        # measured 12.19% with the selected-tab indicator
     "group-box/frame": 8.0,      # measured 7.74% in CI; title glyph rasterization
 }
 

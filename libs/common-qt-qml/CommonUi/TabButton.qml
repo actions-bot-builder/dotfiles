@@ -184,6 +184,18 @@ QQC.TabButton {
             ctx.strokeStyle = Tokens.tabsPaneBorder
             ctx.lineWidth = 1
             ctx.stroke()
+
+            // REGRESSION GUARD: the selected tab's accent indicator, matching
+            // drawPaneTabShape() so the active tab stays unambiguous.
+            if (control.checked) {
+                const indicatorHeight = Tokens.tabsPaneIndicatorHeight
+                const inset = Math.max(r, 4)
+                const indicatorWidth = Math.max(0, w - 2 * inset)
+                if (indicatorWidth > 0) {
+                    ctx.fillStyle = Theme.controlTabsPaneSelectedInk
+                    ctx.fillRect(inset, 1, indicatorWidth, indicatorHeight)
+                }
+            }
         }
     }
 }

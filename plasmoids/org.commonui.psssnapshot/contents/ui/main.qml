@@ -36,8 +36,6 @@ PlasmoidItem {
         : (root.swapPercent > 60 ? UI.Theme.warning : UI.Theme.accent)
     // Numeric column shared by the header and each row's memory values.
     readonly property int valueColumnWidth: UI.Theme.space48 + UI.Theme.space8
-    readonly property real listScrollbarGutter: listScroll.visible && listScroll.size < 1.0
-        ? listScroll.width : 0
     property string status: ""
     property string clipboardError: ""
     readonly property string consumerId: "psssnapshot-" + Date.now() + "-" + Math.random().toString(36).slice(2)
@@ -333,7 +331,7 @@ PlasmoidItem {
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: UI.Theme.tableCellInsetHorizontal
-                            anchors.rightMargin: UI.Theme.space12 + root.listScrollbarGutter
+                            anchors.rightMargin: UI.Theme.space12 + list.scrollbarGutter
 
                             Text {
                                 text: "APPLICATION"
@@ -392,6 +390,8 @@ PlasmoidItem {
 
                     ListView {
                         id: list
+                        readonly property real scrollbarGutter: listScroll.visible && listScroll.size < 1.0
+                            ? listScroll.width : 0
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
@@ -404,7 +404,7 @@ PlasmoidItem {
                         delegate: Rectangle {
                             required property var modelData
                             required property int index
-                            width: list.width - root.listScrollbarGutter
+                            width: list.width - list.scrollbarGutter
                             height: UI.Theme.listRowHeightMedium
                             color: index % 2 ? UI.Theme.tableRowAlternateBg : UI.Theme.surface
 

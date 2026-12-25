@@ -372,7 +372,7 @@ TestCase {
         const excellent = create("import CommonUi\nScoreBadge { score: 9.6; text: '9.6' }")
         const unrated = create("import CommonUi\nScoreBadge { text: 'IMDB: Loading…' }")
 
-        compare(low.fillColor.toString(), Theme.danger.toString())
+        compare(low.fillColor.toString(), Theme.scoreLow.toString())
         compare(high.fillColor.toString(), Theme.scoreHigh.toString())
         compare(excellent.fillColor.toString(), Theme.scoreExcellent.toString())
         compare(unrated.fillColor.toString(), Theme.elevated.toString())

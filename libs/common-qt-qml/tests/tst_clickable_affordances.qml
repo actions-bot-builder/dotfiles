@@ -164,7 +164,7 @@ TestCase {
         mouseMove(row, 10, 10)
         tryCompare(hover, "hovered", true)
         compare(hover.cursorShape, Qt.PointingHandCursor)
-        compare(row.color, Theme.rowHover)
+        compare(row.color, Theme.controlListRowHover)
 
         mouseClick(row, 10, 10)
         compare(spy.count, 1)
