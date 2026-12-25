@@ -148,6 +148,7 @@ private slots:
   void testPlaylistSelectionFollowsPlaylistOrder();
   void testRestoredSessionFollowsPlaylistOrder();
   void testPlayResumesRestoredTrackOutsideSelectedPlaylist();
+  void testStartPlaybackIsIdempotentAndResumesPausedTrack();
   void testFocusSongSwitchesToOriginalPlaylist();
   void testRestoredSessionReachesTheWidgets_data();
   void testRestoredSessionReachesTheWidgets();
@@ -266,6 +267,7 @@ void PlayQueueTest::testPlasmoidCommandsAreExportedDBusSlots() {
   QVERIFY(MainWindow::staticMetaObject.indexOfSlot("seekMs(qlonglong)") >= 0);
   QVERIFY(MainWindow::staticMetaObject.indexOfSlot("seekRelative(qlonglong)") >= 0);
   QVERIFY(MainWindow::staticMetaObject.indexOfSlot("plasmoidStatusJson()") >= 0);
+  QVERIFY(MainWindow::staticMetaObject.indexOfSlot("startPlayback()") >= 0);
   QVERIFY(MainWindow::staticMetaObject.indexOfSlot("plasmoidTracksJson(QString)") >= 0);
   QVERIFY(MainWindow::staticMetaObject.indexOfSlot("setPlasmoidLibrarySort(int,int)") >= 0);
   QVERIFY(MainWindow::staticMetaObject.indexOfSlot("setPlasmoidSearchQuery(QString)") >= 0);
@@ -398,6 +400,29 @@ void PlayQueueTest::testPlayResumesRestoredTrackOutsideSelectedPlaylist() {
 
   QCOMPARE(window.audioEngine()->currentFilePath(), m_songC);
   QCOMPARE(window.audioEngine()->state(), PlaybackState::Playing);
+}
+
+void PlayQueueTest::testStartPlaybackIsIdempotentAndResumesPausedTrack() {
+  resetMachineConfig();
+
+  MainWindow window;
+  window.selectPlaylist(QStringLiteral("CustomOrder"));
+  window.startPlayback();
+  QCOMPARE(window.audioEngine()->currentFilePath(), m_songC);
+  QCOMPARE(window.audioEngine()->state(), PlaybackState::Playing);
+
+  // A second play request must not toggle an already playing track back to
+  // paused, as the old --play handoff did with togglePlayPause().
+  window.startPlayback();
+  QCOMPARE(window.audioEngine()->state(), PlaybackState::Playing);
+  QCOMPARE(window.audioEngine()->currentFilePath(), m_songC);
+
+  window.audioEngine()->pause();
+  QCOMPARE(window.audioEngine()->state(), PlaybackState::Paused);
+
+  window.startPlayback();
+  QCOMPARE(window.audioEngine()->state(), PlaybackState::Playing);
+  QCOMPARE(window.audioEngine()->currentFilePath(), m_songC);
 }
 
 void PlayQueueTest::testRestoredSessionReachesTheWidgets_data() {

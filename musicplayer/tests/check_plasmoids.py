@@ -135,6 +135,7 @@ def main() -> None:
                      "bridgeEnabled",
                      "/org/dotfiles/musicplayer",
                      "function togglePlayPause", "function stopPlayback",
+                     "bridge.callPlayer(\"startPlayback\", [])",
                      "function startMinimized", "playerStartRequested",
                      "function openSettings",
                      "function anchorClock", "function advanceClock",
@@ -169,7 +170,8 @@ def main() -> None:
         fail("PlayerBridge.qml still targets the nonexistent MPRIS /Player object")
 
     header = read(ROOT / "src/ui/mainwindow.h")
-    for required in ("void togglePlayPause();", "void stopPlayback();", "void openSettings();",
+    for required in ("void togglePlayPause();", "void startPlayback();", "void stopPlayback();",
+                     "void openSettings();",
                      "QString plasmoidStatusJson();",
                      "void setPlasmoidLibrarySort(int column, int order);",
                      "void setPlasmoidSearchQuery(const QString &query);",
@@ -188,6 +190,8 @@ def main() -> None:
         or "options.makeWindow = [startMinimized]" not in main
     ):
         fail("musicplayer does not set minimized state before its first show")
+    if "mainWindow->startPlayback()" not in main:
+        fail("musicplayer --play still toggles instead of starting playback")
 
     makefile = read(ROOT / "Makefile")
     if "$(MAKE) -C $(CURDIR) test-plasmoids" not in makefile:

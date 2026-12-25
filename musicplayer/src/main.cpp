@@ -60,7 +60,7 @@ int main(int argc, char *argv[]) {
   const auto openFiles = [](QWidget *window, const QString &received) {
     auto *mainWindow = static_cast<MainWindow *>(window);
     if (received == QStringLiteral("musicplayer-action:play-minimized")) {
-      mainWindow->togglePlayPause();
+      mainWindow->startPlayback();
       return;
     }
     if (received == QStringLiteral("musicplayer-action:minimized")) {
@@ -97,7 +97,7 @@ int main(int argc, char *argv[]) {
       mainWindow->openFilesFromFileManager(CommonUi::decodeFilePaths(received));
     }
     if (startPlayback) {
-      mainWindow->togglePlayPause();
+      mainWindow->startPlayback();
     }
   };
   // SIGTERM/SIGINT/SIGHUP (e.g. `make install` stopping the running app) is an

@@ -102,6 +102,9 @@ public slots:
   /// Transport commands for the plasmoids. They are separate from the private
   /// ``on*Clicked`` handlers so the widgets never depend on MPRIS object paths.
   void togglePlayPause();
+  /// Ensures playback is running without pausing a track that is already
+  /// playing; used by `--play` handoffs and deferred plasmoid start requests.
+  void startPlayback();
   void stopPlayback();
   /// Brings the window forward and opens the settings dialog.
   void openSettings();
