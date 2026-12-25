@@ -30,7 +30,8 @@ public:
 
   int checkedId() const;
 
-  /// Checked button background color (defaults to ColorRole::Selection; text color derived).
+  /// Checked button background color (defaults to ColorRole::Selection). Label ink adapts to
+  /// the current fill, including hover and held states.
   void setToggleColor(QPushButton *button, const QColor &color);
   void setToggleColor(int id, const QColor &color);
   QColor toggleColor(QPushButton *button) const;

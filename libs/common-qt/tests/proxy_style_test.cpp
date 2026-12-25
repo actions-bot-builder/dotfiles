@@ -2084,47 +2084,118 @@ void ProxyStyleTest::inlineLabelEditSizesItsEditorToTheText() {
 }
 
 void ProxyStyleTest::variantsKeepTheirInkReadable() {
-  // A variant sets its own fill and ink. Reading them back from the rendered
-  // button, rather than from the theme roles, is what proves the pair the style
-  // actually painted stays legible.
-  const QColor surface = CommonUi::themeColor(CommonUi::ColorRole::Surface);
-  for (const CommonUi::StyleVariant variant :
-       {CommonUi::StyleVariant::Success, CommonUi::StyleVariant::Danger,
-        CommonUi::StyleVariant::Primary, CommonUi::StyleVariant::Accent,
-        CommonUi::StyleVariant::Muted, CommonUi::StyleVariant::Gold,
-        CommonUi::StyleVariant::Purple, CommonUi::StyleVariant::Blue,
-        CommonUi::StyleVariant::Pill}) {
-    QPushButton button(QStringLiteral("Download"));
-    CommonUi::setStyleVariant(&button, variant);
-    const QImage shot = showAndGrab(&button, QSize(160, 36));
-    const QRect interior = shot.rect().adjusted(CommonUi::scalePx(4), CommonUi::scalePx(4),
-                                                -CommonUi::scalePx(4), -CommonUi::scalePx(4));
-    QColor fill = surface;
-    int fillCount = 0;
-    QHash<QRgb, int> histogram;
-    for (int y = interior.top(); y <= interior.bottom(); ++y) {
-      for (int x = interior.left(); x <= interior.right(); ++x) {
-        const QRgb pixel = shot.pixel(x, y);
-        const int count = ++histogram[pixel];
-        if (count > fillCount) {
-          fillCount = count;
-          fill = QColor(pixel);
-        }
-      }
-    }
-    const QRect band(interior.left(), shot.height() / 2 - CommonUi::scalePx(8), interior.width(),
-                     CommonUi::scalePx(16));
+  const auto verifyContrast = [](const QImage &shot, CommonUi::StyleVariant variant,
+                                 const QString &state) {
+    const QColor fill = pixelAt(shot, CommonUi::scalePx(10), shot.height() / 2);
+    const QRect band(CommonUi::scalePx(16), shot.height() / 2 - CommonUi::scalePx(7),
+                     shot.width() - CommonUi::scalePx(32), CommonUi::scalePx(14));
     const QColor ink = inkAgainst(shot, band, fill);
     const double ratio = contrastRatio(ink, fill);
     QVERIFY2(ink != fill,
-             qPrintable(QStringLiteral("variant %1 painted no label")
-                            .arg(static_cast<int>(variant))));
-    QVERIFY2(ratio >= 3.0,
-             qPrintable(QStringLiteral("variant %1 paints %2 on %3 (contrast %4:1)")
+             qPrintable(QStringLiteral("variant %1 painted no label in %2 state")
+                            .arg(static_cast<int>(variant)).arg(state)));
+    QVERIFY2(ratio >= 4.5,
+             qPrintable(QStringLiteral("variant %1 paints %2 on %3 in %4 state (%5:1)")
                             .arg(static_cast<int>(variant))
-                            .arg(ink.name(), fill.name())
+                            .arg(ink.name(), fill.name(), state)
                             .arg(ratio, 0, 'f', 2)));
+  };
+  const auto hoverAnimationSettled = [](QPushButton *button) {
+    const auto animations = button->findChildren<QVariantAnimation *>();
+    return std::none_of(animations.cbegin(), animations.cend(), [](const auto *animation) {
+      return animation->state() == QAbstractAnimation::Running;
+    });
+  };
+
+  for (const CommonUi::StyleVariant variant :
+       {CommonUi::StyleVariant::Success, CommonUi::StyleVariant::Danger,
+        CommonUi::StyleVariant::Error, CommonUi::StyleVariant::Primary,
+        CommonUi::StyleVariant::Accent, CommonUi::StyleVariant::Muted,
+        CommonUi::StyleVariant::Gold, CommonUi::StyleVariant::Warning,
+        CommonUi::StyleVariant::DarkGreen, CommonUi::StyleVariant::Purple,
+        CommonUi::StyleVariant::Blue, CommonUi::StyleVariant::Pill,
+        CommonUi::StyleVariant::ColorPickerEmpty, CommonUi::StyleVariant::DashedAdd,
+        CommonUi::StyleVariant::PanelButton}) {
+    QPushButton button(QStringLiteral("Download"));
+    button.move(320, 320);
+    CommonUi::setStyleVariant(&button, variant);
+    const QImage resting = showAndGrab(&button, QSize(160, 36));
+    verifyContrast(resting, variant, QStringLiteral("resting"));
+    const QColor restingFill =
+        pixelAt(resting, CommonUi::scalePx(10), resting.height() / 2);
+
+    QEnterEvent enter(QPointF(4, 4), QPointF(4, 4), QPointF(4, 4));
+    QApplication::sendEvent(&button, &enter);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        pixelAt(button.grab().toImage(), CommonUi::scalePx(10), button.height() / 2)
+            != restingFill,
+        1500);
+    QTRY_VERIFY_WITH_TIMEOUT(hoverAnimationSettled(&button), 1500);
+    verifyContrast(button.grab().toImage(), variant, QStringLiteral("hover"));
+
+    button.setDown(true);
+    verifyContrast(button.grab().toImage(), variant, QStringLiteral("held"));
   }
+
+  QPushButton checked(QStringLiteral("Pinned"));
+  checked.setCheckable(true);
+  checked.setChecked(true);
+  CommonUi::setStyleVariant(&checked, CommonUi::StyleVariant::Primary);
+  const QImage checkedRest = showAndGrab(&checked, QSize(160, 36));
+  verifyContrast(checkedRest, CommonUi::StyleVariant::Primary,
+                 QStringLiteral("checked"));
+  QEnterEvent checkedEnter(QPointF(4, 4), QPointF(4, 4), QPointF(4, 4));
+  QApplication::sendEvent(&checked, &checkedEnter);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      pixelAt(checked.grab().toImage(), CommonUi::scalePx(10), checked.height() / 2)
+          != pixelAt(checkedRest, CommonUi::scalePx(10), checkedRest.height() / 2),
+      1500);
+  QTRY_VERIFY_WITH_TIMEOUT(hoverAnimationSettled(&checked), 1500);
+  verifyContrast(checked.grab().toImage(), CommonUi::StyleVariant::Primary,
+                 QStringLiteral("checked hover"));
+  checked.setDown(true);
+  verifyContrast(checked.grab().toImage(), CommonUi::StyleVariant::Primary,
+                 QStringLiteral("checked held"));
+
+  QWidget host;
+  auto *layout = new QHBoxLayout(&host);
+  auto *group = new CommonUi::ButtonGroup(CommonUi::ButtonSize::M, &host);
+  group->addButton(QStringLiteral("Bookmarks"), 0, false);
+  auto *addTitle = group->addButton(QStringLiteral("Add title"), 1, false);
+  CommonUi::setStyleVariant(addTitle, CommonUi::StyleVariant::Primary);
+  layout->addWidget(group);
+  showAndGrab(&host, QSize(400, 60));
+  verifyContrast(addTitle->grab().toImage(), CommonUi::StyleVariant::Primary,
+                 QStringLiteral("grouped resting"));
+
+  QEnterEvent enter(QPointF(4, 4), QPointF(4, 4), QPointF(4, 4));
+  QApplication::sendEvent(addTitle, &enter);
+  QTRY_COMPARE_WITH_TIMEOUT(
+      pixelAt(addTitle->grab().toImage(), CommonUi::scalePx(10), addTitle->height() / 2),
+      CommonUi::themeColor(CommonUi::ColorRole::Selection), 1500);
+  verifyContrast(addTitle->grab().toImage(), CommonUi::StyleVariant::Primary,
+                 QStringLiteral("grouped hover"));
+
+  addTitle->setDown(true);
+  verifyContrast(addTitle->grab().toImage(), CommonUi::StyleVariant::Primary,
+                 QStringLiteral("grouped held"));
+
+  QToolButton arrowButton;
+  arrowButton.setArrowType(Qt::DownArrow);
+  arrowButton.setFixedSize(48, 36);
+  CommonUi::setStyleVariant(&arrowButton, CommonUi::StyleVariant::Primary);
+  CommonUi::setSegmentPosition(&arrowButton, CommonUi::SegmentPosition::Only);
+  showAndGrab(&arrowButton);
+  QEnterEvent arrowEnter(QPointF(4, 4), QPointF(4, 4), QPointF(4, 4));
+  QApplication::sendEvent(&arrowButton, &arrowEnter);
+  QTRY_COMPARE_WITH_TIMEOUT(
+      pixelAt(arrowButton.grab().toImage(), CommonUi::scalePx(10), arrowButton.height() / 2),
+      CommonUi::themeColor(CommonUi::ColorRole::Selection), 1500);
+  verifyContrast(arrowButton.grab().toImage(), CommonUi::StyleVariant::Primary,
+                 QStringLiteral("arrow hover"));
+  arrowButton.setDown(true);
+  verifyContrast(arrowButton.grab().toImage(), CommonUi::StyleVariant::Primary,
+                 QStringLiteral("arrow held"));
 }
 
 void ProxyStyleTest::paneCornersMaskTheSurfaceBehind() {

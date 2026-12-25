@@ -338,30 +338,13 @@ void drawButtonPanel(QPainter *painter, const QRectF &rect, const QStyleOption *
   bool hasSegmentPosition = false;
   const SegmentPosition segment =
       static_cast<SegmentPosition>(segmentProperty.toInt(&hasSegmentPosition));
-  const bool groupedSegment = hasSegmentPosition;
   const qreal hover = enabled ? frameValue(widget, Frame::Hover, 0.0) : 0.0;
   const qreal press = enabled
       ? std::max(frameValue(widget, Frame::Press, 0.0),
                  (option->state & QStyle::State_Sunken) ? 1.0 : 0.0)
       : 0.0;
 
-  const QColor instance = instanceFill(widget);
-  QColor fill = variants.fill;
-  if (instance.isValid()) {
-    // An instance colour is the whole fill: hover lifts it, a press deepens it.
-    fill = mixColor(mixColor(instance, instance.lighter(115), hover),
-                    pressedShade(instance), press);
-  } else {
-    const QColor toggle =
-        widget ? widget->property(StyleProperties::SegmentToggleColor).value<QColor>() : QColor();
-    const QColor selected = toggle.isValid() ? toggle : colour(ThemeCore::ButtonSelected);
-    const QColor selectedHover =
-        toggle.isValid() ? toggle.lighter(120) : colour(ThemeCore::ButtonSelectedHover);
-    fill = ThemeCore::buttonFill(
-        enabled, checked, restingButtonFill(widget, variants),
-        groupedSegment ? colour(ThemeCore::ButtonSelected) : variants.hoverFill,
-        colour(ThemeCore::ButtonDisabled), selected, selectedHover, hover, press);
-  }
+  const QColor fill = resolvedButtonFill(widget, enabled, checked, hover, press);
 
   qreal radius = instanceRadius(widget, radiusFor(widget), rect);
   const auto variant = variantOf(widget);
@@ -896,7 +879,13 @@ void ProxyStyle::drawControl(ControlElement element, const QStyleOption *option,
       return;
     }
     const bool enabled = option->state & QStyle::State_Enabled;
-    const QColor ink = buttonInk(widget, enabled, option->state & QStyle::State_Sunken);
+    const bool checked = option->state & QStyle::State_On;
+    const qreal hover = enabled ? frameValue(widget, Frame::Hover, 0.0) : 0.0;
+    const qreal press = enabled
+        ? std::max(frameValue(widget, Frame::Press, 0.0),
+                   (option->state & QStyle::State_Sunken) ? 1.0 : 0.0)
+        : 0.0;
+    const QColor ink = buttonInk(widget, enabled, checked, hover, press);
     drawButtonLabel(painter, option->rect, fontFor(option, widget), ink, button->text,
                     button->icon, buttonLabelAlignment(widget),
                     enabled ? QIcon::Normal : QIcon::Disabled, button->iconSize);
@@ -921,11 +910,22 @@ void ProxyStyle::drawControl(ControlElement element, const QStyleOption *option,
         return;
       }
     }
+    const bool checked = option->state & QStyle::State_On;
+    const qreal hover = enabled ? frameValue(widget, Frame::Hover, 0.0) : 0.0;
+    const qreal press = enabled
+        ? std::max(frameValue(widget, Frame::Press, 0.0),
+                   (option->state & QStyle::State_Sunken) ? 1.0 : 0.0)
+        : 0.0;
+    const QColor ink = buttonInk(widget, enabled, checked, hover, press);
     if (button->features & QStyleOptionToolButton::Arrow) {
-      QProxyStyle::drawControl(element, option, painter, widget);
+      QStyleOptionToolButton arrow = *button;
+      for (const QPalette::ColorGroup group :
+           {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+        arrow.palette.setColor(group, QPalette::ButtonText, ink);
+      }
+      QProxyStyle::drawControl(element, &arrow, painter, widget);
       return;
     }
-    const QColor ink = buttonInk(widget, enabled, option->state & QStyle::State_Sunken);
     const bool hasMenu = button->features & QStyleOptionToolButton::MenuButtonPopup
         || button->features & QStyleOptionToolButton::HasMenu;
     const bool iconOnly = button->toolButtonStyle == Qt::ToolButtonIconOnly
@@ -948,8 +948,7 @@ void ProxyStyle::drawControl(ControlElement element, const QStyleOption *option,
     if (hasMenu) {
       const QRect arrow(option->rect.right() - scalePx(12) + 1, option->rect.top(),
                         scalePx(10), option->rect.height());
-      drawChevron(painter, arrow, colour(enabled ? ColorRole::AccentText : ColorRole::DimText),
-                  false);
+      drawChevron(painter, arrow, ink, false);
     }
     return;
   }
