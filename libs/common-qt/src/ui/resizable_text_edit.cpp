@@ -107,6 +107,7 @@ void ResizableTextEdit::initUi(const QString &title, const QString &hint) {
   m_gripHandle = new ResizeGripHandle(editorStack);
   connect(m_gripHandle, &ResizeGripHandle::dragStarted, this, [this](int editorHeight) {
     m_dragStartEditorHeight = editorHeight;
+    m_dragStartEditorMinimumHeight = m_editor->minimumHeight();
     m_lastRequestedEditorHeight = editorHeight;
     m_dragStartWindowHeight = window()->height();
     m_dragStartWindowMinimumHeight = window()->minimumHeight();
@@ -117,7 +118,13 @@ void ResizableTextEdit::initUi(const QString &title, const QString &hint) {
       if (m_resizeWindowWithEditor) {
         m_editor->setFixedHeight(newH);
       } else {
-        m_editor->setMinimumHeight(newH);
+        // An expanding editor's actual height may exceed its minimum because
+        // the parent layout stretched it. Keep the configured minimum plus the
+        // drag delta so a round trip restores the floor instead of pinning the
+        // editor to its stretched height.
+        const int minimum = m_dragStartEditorMinimumHeight +
+                            (newH - m_dragStartEditorHeight);
+        m_editor->setMinimumHeight(qMax(minEditorHeight(), minimum));
       }
     } else {
       m_editor->setFixedHeight(newH);
