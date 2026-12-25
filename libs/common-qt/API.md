@@ -45,7 +45,7 @@
 | [`date_utils.h`](api/date_utils.md) | other | 21 | Current UTC day. Provider dates are UTC, so a local clock must not shift them. |
 | [`debouncer.h`](api/debouncer.md) | core | 25 | — |
 | [`deletable_item_controller.h`](api/deletable_item_controller.md) | ui | 95 | Controller for deleting and restoring items. |
-| [`design_tokens.h`](api/design_tokens.md) | ui | 436 | Generated compile-time design tokens resolved from DTCG 2025.10 definitions. |
+| [`design_tokens.h`](api/design_tokens.md) | ui | 469 | Generated compile-time design tokens resolved from DTCG 2025.10 definitions. |
 | [`desktop_entry.h`](api/desktop_entry.md) | other | 60 | One installed freedesktop desktop entry parsed from an application file. |
 | [`desktop_launch.h`](api/desktop_launch.md) | other | 30 | Terminals to try in preference order, with $TERMINAL first when set. |
 | [`dialog_helpers.h`](api/dialog_helpers.md) | ui | 52 | Shared message, confirmation, and button-row helpers for Qt dialogs. |
@@ -169,7 +169,7 @@
 | [`text_file_codec.h`](api/text_file_codec.md) | core | 72 | Preserves a text file's encoding, BOM, and per-line endings across edits. Invalid UTF-8 is decoded as Latin-1; unrepresentable edits switch the output to … |
 | [`text_popover.h`](api/text_popover.md) | ui | 121 | Themed text hover popover with auto-fitting dimensions, screen boundary clamping, scroll area, and soft frame borders. |
 | [`text_utils.h`](api/text_utils.md) | ui | 102 | One thing to paint highlighted: a literal word or, when `regex` is set, a regular expression. `caseSensitive` applies to literal terms; a regex carries its own … |
-| [`theme.h`](api/theme.md) | ui | 588 | The shared theme: a soft, azure-leaning Kanagawa Wave variant. This struct is backed by the DTCG-generated DesignTokens constants as the compile-time defaults … |
+| [`theme.h`](api/theme.md) | ui | 606 | The shared theme: a soft, azure-leaning Kanagawa Wave variant. This struct is backed by the DTCG-generated DesignTokens constants as the compile-time defaults … |
 | [`thumbnail_manager.h`](api/thumbnail_manager.md) | media | 73 | RAM the decoded thumbnails may occupy, least recently used evicted first. A non-positive budget keeps the cache unbounded. |
 | [`tree_utils.h`](api/tree_utils.md) | core | 36 | One entry of a directory listing, for a file explorer. |
 | [`ui.h`](api/ui.md) | ui | 103 | — |
