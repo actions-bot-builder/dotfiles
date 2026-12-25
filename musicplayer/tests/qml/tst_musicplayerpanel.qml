@@ -118,6 +118,7 @@ TestCase {
         const panel = makePanel()
         const image = findChild(panel, "musicPlayerPanelAlbumArt")
         verify(image)
+        compare(String(image.source), String(mock.artUrl))
         tryCompare(image, "status", Image.Ready, 3000)
         verify(image.sourceSize.width >= panel.artworkSize)
         mock.artUrl = previousArtUrl
