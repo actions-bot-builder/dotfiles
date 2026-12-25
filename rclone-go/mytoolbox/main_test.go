@@ -11,8 +11,10 @@ import (
 	"time"
 
 	toolboxconfig "github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/config"
+	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray"
 	rcloneconfig "github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/config"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/history"
+	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-rclone-plugin/rclone"
 )
 
 func TestWakeTriggersOnceAfterSuspend(t *testing.T) {
@@ -164,6 +166,32 @@ func TestHistoryRestoreCommand(t *testing.T) {
 	}
 }
 
+func TestFollowLogCommand(t *testing.T) {
+	localPath := filepath.Join(t.TempDir(), "sync")
+	logFile := rcloneconfig.RcloneLogPath(rcloneconfig.DefaultLogDir(), localPath)
+	t.Cleanup(func() { _ = os.Remove(logFile) })
+	var got string
+	terminal := rclone.TerminalRunnerFunc(func(cmd string) error {
+		got = cmd
+		return nil
+	})
+
+	commandArgs, _, _ := parseGlobalCLIArgs([]string{"--debug", "follow-log", "--local-path", localPath})
+	if !runFollowLogCommand(commandArgs, terminal) {
+		t.Fatalf("runFollowLogCommand() did not handle follow-log")
+	}
+	want := "tail -n 50 -F " + omnitray.ShellQuote(logFile)
+	if got != want {
+		t.Fatalf("terminal command = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(logFile); err != nil {
+		t.Fatalf("live log file was not prepared: %v", err)
+	}
+	if runFollowLogCommand([]string{"status"}, terminal) {
+		t.Fatalf("runFollowLogCommand() handled unrelated commands")
+	}
+}
+
 func TestParseGlobalCLIArgsPreservesHistoryOptionValues(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -183,6 +211,11 @@ func TestParseGlobalCLIArgsPreservesHistoryOptionValues(t *testing.T) {
 			name:     "global option spelling can be a file value",
 			args:     []string{"history", "restore", "--file", "--debug"},
 			wantArgs: []string{"history", "restore", "--file", "--debug"},
+		},
+		{
+			name:     "global option spelling can be a follow-log value",
+			args:     []string{"follow-log", "--local-path", "--debug"},
+			wantArgs: []string{"follow-log", "--local-path", "--debug"},
 		},
 	}
 	for _, test := range tests {

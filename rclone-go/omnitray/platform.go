@@ -98,14 +98,15 @@ func RunTerminal(bashCmd string) error {
 	if pref := getPreferredTerminal(); pref != "" {
 		addTerminal(pref)
 	}
+
+	// Foot is the desktop's default terminal; prefer it over a generic TERMINAL
+	// environment override (which may point at an editor's terminal such as
+	// wezterm). The rest are fallbacks for machines without foot.
+	addTerminal(termFoot)
 	if envTerminal := os.Getenv("TERMINAL"); envTerminal != "" {
 		addTerminal(envTerminal)
 	}
-
-	// Foot is the desktop's terminal; the rest are fallbacks for machines that
-	// do not have it.
 	for _, name := range []string{
-		termFoot,
 		termKitty,
 		termAlacritty,
 		termKonsole,

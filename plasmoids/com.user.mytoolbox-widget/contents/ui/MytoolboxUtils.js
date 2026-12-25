@@ -220,6 +220,26 @@ function remoteStatusLabel(remote) {
     return text || "Idle";
 }
 
+// Failure statuses open the rclone plugin's Follow live log action. Transient
+// retries are warnings; definitive failures are critical.
+function remoteStatusFailure(remote) {
+    const label = remoteStatusLabel(remote);
+    if (/^failing\b/i.test(label))
+        return "failing";
+    if (/^failed\b/i.test(label))
+        return "failed";
+    return "";
+}
+
+function remoteStatusTone(remote) {
+    const failure = remoteStatusFailure(remote);
+    if (failure === "failing")
+        return "warning";
+    if (failure === "failed")
+        return "danger";
+    return "";
+}
+
 function hasStorageInfo(st) {
     return !!st && Number(st.total_space) > 0 && Number(st.used_space) >= 0;
 }
@@ -297,6 +317,15 @@ function dolphinSelectCommand(path) {
     if (text.length === 0 || text.charAt(0) !== "/")
         return "";
     return "exec dolphin --select " + shellQuote(text);
+}
+
+// The MyToolbox CLI reuses the rclone plugin's Follow live log action so the
+// log path and default-terminal selection stay in one place.
+function followLiveLogCommand(localPath) {
+    const path = String(localPath || "").trim();
+    if (path.length === 0 || path.charAt(0) !== "/")
+        return "";
+    return "exec mytoolbox follow-log --local-path " + shellQuote(path);
 }
 
 // lsjson reports paths relative to the remote root, so re-root them under the

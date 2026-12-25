@@ -78,6 +78,42 @@ func TestRunTerminalUsesFoot(t *testing.T) {
 	}
 }
 
+func TestRunTerminalPrefersFootOverTerminalEnv(t *testing.T) {
+	binDir := t.TempDir()
+	footMarker := filepath.Join(t.TempDir(), "foot-marker")
+	weztermMarker := filepath.Join(t.TempDir(), "wezterm-marker")
+	for name, markerVar := range map[string]string{"foot": "FOOT_MARKER", "wezterm": "WEZTERM_MARKER"} {
+		script := "#!/bin/sh\n: > \"$" + markerVar + "\"\n"
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(script), 0o755); err != nil {
+			t.Fatalf("write fake %s: %v", name, err)
+		}
+	}
+	t.Setenv("PATH", binDir)
+	t.Setenv("TERMINAL", "wezterm")
+	t.Setenv("FOOT_MARKER", footMarker)
+	t.Setenv("WEZTERM_MARKER", weztermMarker)
+	SetPreferredTerminal("")
+	t.Cleanup(func() { SetPreferredTerminal("") })
+
+	if err := RunTerminal("echo hi"); err != nil {
+		t.Fatalf("RunTerminal: %v", err)
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		if _, err := os.Stat(footMarker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fake foot was not invoked")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := os.Stat(weztermMarker); err == nil {
+		t.Fatalf("RunTerminal used TERMINAL=wezterm instead of foot")
+	}
+}
+
 func TestOpenInFileManagerSelectsExactPathInDolphin(t *testing.T) {
 	binDir := t.TempDir()
 	argsPath := filepath.Join(t.TempDir(), "dolphin-args")

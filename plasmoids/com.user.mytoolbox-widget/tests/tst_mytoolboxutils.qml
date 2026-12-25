@@ -102,6 +102,38 @@ TestCase {
         }), "Idle")
     }
 
+    function test_remoteStatusToneMarksFailingAndFailedLabels() {
+        const remoteWith = function(text) {
+            return {
+                name: "sync",
+                status: { path_name: "sync", display_text: "sync: " + text }
+            }
+        }
+        compare(Utils.remoteStatusFailure(remoteWith("FAILED ❌")), "failed")
+        compare(Utils.remoteStatusTone(remoteWith("FAILED ❌")), "danger")
+        compare(Utils.remoteStatusFailure(remoteWith("Failed to sync")), "failed")
+        compare(Utils.remoteStatusTone(remoteWith("Failed to sync")), "danger")
+        compare(Utils.remoteStatusFailure(remoteWith("Failing (1/5) ⚠️")), "failing")
+        compare(Utils.remoteStatusTone(remoteWith("Failing (1/5) ⚠️")), "warning")
+        compare(Utils.remoteStatusTone(remoteWith("Failing (3/5) ⚠️ (degraded)")), "warning")
+        compare(Utils.remoteStatusTone(remoteWith("OK")), "")
+        compare(Utils.remoteStatusTone(remoteWith("Syncing (2s)")), "")
+        compare(Utils.remoteStatusTone(remoteWith("Paused")), "")
+        compare(Utils.remoteStatusTone(remoteWith("AUTH ERROR ⚠️ (Reconnect needed)")), "")
+        compare(Utils.remoteStatusTone(remoteWith("Syncing failed path")), "")
+        compare(Utils.remoteStatusTone(null), "")
+    }
+
+    function test_followLiveLogCommandQuotesAbsoluteLocalPaths() {
+        compare(Utils.followLiveLogCommand("/home/testuser/Sync"),
+                "exec mytoolbox follow-log --local-path '/home/testuser/Sync'")
+        compare(Utils.followLiveLogCommand("/home/testuser/a'b;$(touch nope)"),
+                "exec mytoolbox follow-log --local-path '/home/testuser/a'\\''b;$(touch nope)'")
+        compare(Utils.followLiveLogCommand("relative/sync"), "")
+        compare(Utils.followLiveLogCommand("  "), "")
+        compare(Utils.followLiveLogCommand(null), "")
+    }
+
     function test_storageHelpersClampAndFormat() {
         compare(Utils.hasStorageInfo(null), false)
         compare(Utils.hasStorageInfo({ total_space: 0, used_space: 10 }), false)
