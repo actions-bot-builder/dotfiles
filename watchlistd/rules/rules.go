@@ -92,7 +92,7 @@ func buildDefaultRules() []watchlistRule {
 			ID: "rule_ignored", Name: "Ignored", Priority: new(90),
 			Conditions:       []ruleCondition{{Field: "is_ignored", Op: "equals", Value: true}},
 			BadgeText:        "IGNORED",
-			SubtitleTemplate: "Ignored",
+			SubtitleTemplate: "",
 		},
 		{
 			ID: "rule_playing_game", Name: "Actively Playing Game", Priority: new(0),
@@ -164,7 +164,7 @@ func buildDefaultRules() []watchlistRule {
 				{Field: "is_completed", Op: "equals", Value: false},
 			},
 			BadgeText:        "BACKLOG",
-			SubtitleTemplate: "Backlog",
+			SubtitleTemplate: "",
 		},
 		{
 			ID: "rule_pending_movie", Name: "Pending Movies", Priority: new(3),

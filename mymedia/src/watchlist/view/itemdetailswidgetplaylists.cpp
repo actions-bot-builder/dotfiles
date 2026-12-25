@@ -19,6 +19,8 @@ using namespace ItemDetails;
 void ItemDetailsWidget::setupPlaylistsPanel(QBoxLayout *container) {
   m_playlistsBtn = new CommonUi::SmallButton(QStringLiteral("Playlists"), this);
   m_playlistsBtn->setObjectName(QStringLiteral("watchlistPlaylists"));
+  // Match TagChipEditor's first chip row height when tags wrap onto extra rows.
+  m_playlistsBtn->setFixedHeight(CommonUi::smallControlHeight());
   m_playlistsBtn->setToolTip(
       QStringLiteral("Assign this title to playlists (right-click to add or delete playlists)"));
   CommonUi::setStyleVariant(m_playlistsBtn, CommonUi::StyleVariant::Muted);

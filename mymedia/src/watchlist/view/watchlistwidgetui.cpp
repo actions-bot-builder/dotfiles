@@ -142,6 +142,10 @@ void WatchlistWidget::setupActionButtons() {
   addIntent(tr("Generate snapshot"), QStringLiteral("snapshot"));
   addIntent(tr("Force watch history export"), QStringLiteral("history"));
   addIntent(tr("Refetch related media items"), QStringLiteral("related"));
+  menu->addSeparator();
+  QAction *exportAction = menu->addAction(tr("Export filtered titles"));
+  exportAction->setToolTip(tr("Copy all titles in the filtered list"));
+  connect(exportAction, &QAction::triggered, this, &WatchlistWidget::exportFilteredTitles);
   maintenance->setMenu(menu);
 
   m_masterDetail->addSearchWidget(m_actionGroup);
@@ -205,11 +209,6 @@ void WatchlistWidget::setupCategoryBar(QVBoxLayout *rootLayout) {
   connect(m_mediaIssuesBtn, &QPushButton::clicked, this, &WatchlistWidget::openMediaIssuesDialog);
   m_categoryBar->addTrailingWidget(m_mediaIssuesBtn);
 
-  m_exportTitlesBtn = new CommonUi::SmallButton("Export titles", this);
-  m_exportTitlesBtn->setObjectName("watchlistExportTitles");
-  m_exportTitlesBtn->setToolTip("Copy all titles in the filtered list");
-  connect(m_exportTitlesBtn, &QPushButton::clicked, this, &WatchlistWidget::exportFilteredTitles);
-  m_categoryBar->addTrailingWidget(m_exportTitlesBtn);
   refreshReviewPostersButton();
 
   connect(m_categoryBar, &CommonUi::FilterPillBar::selectionChanged, this, [this](int id) {
@@ -226,22 +225,32 @@ void WatchlistWidget::setupFilterBar() {
   m_filterBar->setContentsMargins(filterRowInset(), 0, 0, 0);
   m_filterBar->setSpacing(12);
 
-  const auto makeFilterCheck = [this](const QString &label, const char *objectName,
-                                      const QString &tooltip) {
-    auto *check = new QCheckBox(label, this);
-    check->setObjectName(QLatin1String(objectName));
-    check->setChecked(false);
-    check->setToolTip(tooltip);
-    check->installEventFilter(this);
-    m_filterBar->addWidget(check);
-    return check;
+  // Checkable pill toggles match the category pill family while staying
+  // visually quieter than primary actions.
+  const auto makeFilterPill = [this](const QString &label, const char *objectName,
+                                     const QString &tooltip) {
+    auto *pill = new CommonUi::SmallButton(label, this);
+    pill->setObjectName(QLatin1String(objectName));
+    pill->setCheckable(true);
+    pill->setChecked(false);
+    pill->setCursor(Qt::PointingHandCursor);
+    pill->setToolTip(tooltip);
+    CommonUi::setStyleVariant(pill, CommonUi::StyleVariant::Muted);
+    connect(pill, &QPushButton::toggled, pill, [pill](bool checked) {
+      CommonUi::setStyleVariant(pill, checked ? CommonUi::StyleVariant::Accent
+                                              : CommonUi::StyleVariant::Muted);
+    });
+    pill->installEventFilter(this);
+    m_filterBar->addWidget(pill);
+    return pill;
   };
-  auto setExclusiveToggle = [this](QCheckBox *active, void (WatchlistModel::*setter)(bool),
-                                   std::initializer_list<QCheckBox **> group) {
-    QList<QCheckBox **> peers(group);
+  auto setExclusiveToggle = [this](CommonUi::SmallButton *active,
+                                   void (WatchlistModel::*setter)(bool),
+                                   std::initializer_list<CommonUi::SmallButton **> group) {
+    QList<CommonUi::SmallButton **> peers(group);
     return [this, active, setter, peers](bool checked) {
       if (checked) {
-        for (QCheckBox **peer : peers) {
+        for (CommonUi::SmallButton **peer : peers) {
           if (*peer && *peer != active && (*peer)->isChecked()) {
             (*peer)->setChecked(false);
           }
@@ -280,16 +289,16 @@ void WatchlistWidget::setupFilterBar() {
     }
   });
 
-  m_showLocalOnlyCheck = makeFilterCheck(
-      QStringLiteral("Show locally available only"), "watchlistShowLocalOnly",
+  m_showLocalOnlyCheck = makeFilterPill(
+      QStringLiteral("Local"), "watchlistShowLocalOnly",
       QStringLiteral("Filter to titles with locally available media folders (Ctrl+2)"));
-  m_showAvailableAnywhereCheck = makeFilterCheck(
-      QStringLiteral("Show available anywhere"), "watchlistShowAvailableAnywhere",
+  m_showAvailableAnywhereCheck = makeFilterPill(
+      QStringLiteral("Anywhere"), "watchlistShowAvailableAnywhere",
       QStringLiteral("Filter to titles available locally on any machine (Ctrl+3)"));
   const auto availGroup = {&m_showLocalOnlyCheck, &m_showAvailableAnywhereCheck};
-  connect(m_showLocalOnlyCheck, &QCheckBox::toggled, this,
+  connect(m_showLocalOnlyCheck, &QPushButton::toggled, this,
           setExclusiveToggle(m_showLocalOnlyCheck, &WatchlistModel::setShowLocalOnly, availGroup));
-  connect(m_showAvailableAnywhereCheck, &QCheckBox::toggled, this,
+  connect(m_showAvailableAnywhereCheck, &QPushButton::toggled, this,
           setExclusiveToggle(m_showAvailableAnywhereCheck,
                              &WatchlistModel::setShowAvailableAnywhere, availGroup));
 

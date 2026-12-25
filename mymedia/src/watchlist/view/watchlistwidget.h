@@ -308,7 +308,7 @@ private:
   /// Two explicit confirmations, because the trash copy is not recoverable.
   bool confirmPermanentDeletion(const MediaItem &item);
 
-  void applyModelToggle(QCheckBox *check, bool enable, void (WatchlistModel::*setter)(bool));
+  void applyModelToggle(QAbstractButton *check, bool enable, void (WatchlistModel::*setter)(bool));
   void selectListIndex(const QModelIndex &index, bool scrollTo = true);
   void reselectImdbId(const QString &imdbId, bool scrollTo = true);
   void scheduleSelectionResync();
@@ -351,8 +351,8 @@ private:
   CommonUi::SearchLineEdit *m_search = nullptr;
   CommonUi::SearchHighlighter *m_highlighter = nullptr;
   QComboBox *m_sortCombo = nullptr;
-  QCheckBox *m_showLocalOnlyCheck = nullptr;
-  QCheckBox *m_showAvailableAnywhereCheck = nullptr;
+  CommonUi::SmallButton *m_showLocalOnlyCheck = nullptr;
+  CommonUi::SmallButton *m_showAvailableAnywhereCheck = nullptr;
   WatchlistLANPanel *m_lanPanel = nullptr;
   QTimer *m_lanPeersTimer = nullptr;
   QPushButton *m_playlistsFilterButton = nullptr;
@@ -361,7 +361,6 @@ private:
   QStringList m_activePlaylistFilters;
   QStringList m_activeTagFilters;
   QPushButton *m_addShowBtn = nullptr;
-  CommonUi::SmallButton *m_exportTitlesBtn = nullptr;
   CommonUi::SmallButton *m_rulesBtn = nullptr;
   QPushButton *m_importBookmarksBtn = nullptr;
   QPushButton *m_importKindleBtn = nullptr;
