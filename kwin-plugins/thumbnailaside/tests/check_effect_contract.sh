@@ -10,6 +10,10 @@
 #
 # Usage: check_effect_contract.sh [APP_DIR]
 #   THUMBNAILASIDE_SKIP_INSTALL_CHECK=1 skips the installed-plugin version check.
+#   KWIN_EFFECT_PLUGIN_DIR, when set, is the only directory searched for the
+#   plugin. Otherwise the check follows Qt: QT_PLUGIN_PATH, then the user
+#   plugin dir, then /usr. A Plasma session with QT_PLUGIN_PATH pointing at
+#   ~/.local/lib/qt6/plugins loads that copy ahead of a stale system plugin.
 set -uo pipefail
 
 APP_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -168,9 +172,33 @@ if [[ "${THUMBNAILASIDE_SKIP_INSTALL_CHECK:-0}" == "1" ]]; then
 	pass "installed plugin version check skipped"
 else
 	installed_plugin=""
-	for candidate in \
-		"${KWIN_EFFECT_PLUGIN_DIR:-/usr/lib/qt6/plugins/kwin/effects/plugins}/thumbnailasidefork.so" \
-		"$HOME/.local/lib/qt6/plugins/kwin/effects/plugins/thumbnailasidefork.so"; do
+	candidates=()
+	if [[ -n "${KWIN_EFFECT_PLUGIN_DIR:-}" ]]; then
+		candidates+=("${KWIN_EFFECT_PLUGIN_DIR}/thumbnailasidefork.so")
+	else
+		# Qt searches QT_PLUGIN_PATH before the compiled-in plugin prefix.
+		# Plasma sets that variable to ~/.local/lib/qt6/plugins, so the user
+		# copy is the binary KWin loads when /usr still has an older one.
+		plugin_roots=()
+		if [[ -n "${QT_PLUGIN_PATH:-}" ]]; then
+			IFS=':' read -r -a qt_plugin_dirs <<< "$QT_PLUGIN_PATH"
+			plugin_roots+=("${qt_plugin_dirs[@]}")
+		fi
+		plugin_roots+=(
+			"$HOME/.local/lib/qt6/plugins"
+			"/usr/lib/qt6/plugins"
+		)
+		seen=""
+		for dir in "${plugin_roots[@]}"; do
+			[[ -n "$dir" ]] || continue
+			case ":$seen:" in
+				*":$dir:"*) continue ;;
+			esac
+			seen="${seen:+$seen:}$dir"
+			candidates+=("$dir/kwin/effects/plugins/thumbnailasidefork.so")
+		done
+	fi
+	for candidate in "${candidates[@]}"; do
 		if [[ -f "$candidate" ]]; then
 			installed_plugin="$candidate"
 			break
@@ -187,7 +215,7 @@ else
 		elif [[ "$installed_version" == "$header_version" ]]; then
 			pass "installed plugin matches the source version ($installed_version)"
 		else
-			fail "installed plugin is v$installed_version but the source is v$header_version; run 'make install' and restart KWin for the new plugin to load"
+			fail "installed plugin at $installed_plugin is v$installed_version but the source is v$header_version; run 'make install' and restart KWin for the new plugin to load"
 		fi
 	fi
 fi

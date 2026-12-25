@@ -178,9 +178,11 @@
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent), m_config(EditorConfig::load()),
       m_recentFiles(
-          CommonUi::JsonStore::dataPath(QStringLiteral("audioeditor"),
-                                        QStringLiteral("recent_files.json")),
-          {.maxEntries = 15, .duplicateMatch = Qt::CaseSensitive}),
+    CommonUi::JsonStore::dataPath(QStringLiteral("audioeditor"),
+                                  QStringLiteral("recent_files.json")),
+    {.maxEntries = 15,
+     .duplicateMatch = Qt::CaseSensitive,
+     .normalizer = {}}),
       m_timeline(new TimelineDocument(this)),
       m_playback(new ClipPlaybackEngine(m_timeline, this)) {
   m_timeline->setSampleRate(m_config.sampleRate);
