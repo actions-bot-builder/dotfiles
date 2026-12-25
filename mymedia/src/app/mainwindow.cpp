@@ -181,6 +181,8 @@ void MainWindow::setupUi() {
   settingsBtn->setToolTip("Open Settings (Media Folders, Ignored History, Bookmarks Importer)");
   settingsBtn->setCursor(Qt::PointingHandCursor);
   CommonUi::setStyleVariant(settingsBtn, CommonUi::StyleVariant::Muted);
+  // Keep top-right tab corner controls visually uniform (both borderless).
+  settingsBtn->setProperty(CommonUi::StyleProperties::Borderless, true);
   connect(settingsBtn, &QPushButton::clicked, this, &MainWindow::openSettings);
   cornerLayout->addWidget(settingsBtn);
 
@@ -241,6 +243,8 @@ void MainWindow::setupUi() {
   auto *footer = m_watchlistWidget->footerPanel();
   CommonUi::setInstanceRadius(footer, 0);
   rootLayout->addWidget(footer);
+  // Reserve room above the footer + heatmap corner button for floating notices.
+  setProperty("commonUiBottomOverlayInset", CommonUi::scalePx(40));
 
   DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("mymedia"));
 

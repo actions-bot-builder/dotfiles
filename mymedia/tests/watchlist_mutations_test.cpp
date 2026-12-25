@@ -46,7 +46,7 @@ void installAddDialogAutoConfirm(ImdbApi &api, const QString &imdbId, const QStr
     emit api.searchCompleted({result});
     if (markConsumed) {
       for (QCheckBox *check : dialog->findChildren<QCheckBox *>()) {
-        if (check->text() == "Already consumed") {
+        if (check->text() == "Watched") {
           check->setChecked(true);
           break;
         }

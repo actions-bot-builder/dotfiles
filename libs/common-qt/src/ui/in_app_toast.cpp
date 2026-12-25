@@ -213,7 +213,10 @@ void InAppToast::repositionForHost(QWidget *host) {
     toast->fitToHost();
   }
 
-  int bottom = host->height() - kToastMargin;
+  // REGRESSION GUARD: Reserve host-declared bottom chrome (e.g. a footer bar)
+  // so floating toasts never overlap bottom-right interactive controls.
+  const int bottomInset = host->property("commonUiBottomOverlayInset").toInt();
+  int bottom = host->height() - kToastMargin - bottomInset;
   for (auto it = toasts.crbegin(); it != toasts.crend(); ++it) {
     InAppToast *toast = *it;
     const int x = qMax(0, host->width() - toast->width() - kToastMargin);

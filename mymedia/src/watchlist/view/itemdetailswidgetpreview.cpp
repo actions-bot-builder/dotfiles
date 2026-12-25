@@ -283,8 +283,13 @@ void ItemDetailsWidget::updateFramePreview(const QString &historyPath, bool play
     m_framePosition = -1;
     m_frameSource = QPixmap();
     m_frameLabel->setPixmap(QPixmap());
-    m_frameLabel->setWordWrap(true);
-    m_frameLabel->setText(QFileInfo(historyPath).fileName());
+    // REGRESSION GUARD: Dot-separated release filenames have no spaces, so Qt
+    // wordWrap clips both sides. Elide in the middle with the mono font instead.
+    CommonUi::applyCodeFont(m_frameLabel);
+    m_frameLabel->setWordWrap(false);
+    const QString fileName = QFileInfo(historyPath).fileName();
+    const int avail = qMax(80, m_frameLabel->contentsRect().width() - 12);
+    m_frameLabel->setText(m_frameLabel->fontMetrics().elidedText(fileName, Qt::ElideMiddle, avail));
     if (m_historyRevealTarget.isEmpty()) {
       m_frameLabel->unsetCursor();
     } else {
@@ -410,7 +415,13 @@ bool ItemDetailsWidget::eventFilter(QObject *obj, QEvent *event) {
         }
       }
     } else if (event->type() == QEvent::Resize) {
-      applyFramePixmap();
+      if (!m_frameSource.isNull()) {
+        applyFramePixmap();
+      } else if (!m_framePlayable && !m_frameIsTorrent && !m_historyPath.isEmpty()) {
+        const int avail = qMax(80, m_frameLabel->contentsRect().width() - 12);
+        m_frameLabel->setText(m_frameLabel->fontMetrics().elidedText(
+            QFileInfo(m_historyPath).fileName(), Qt::ElideMiddle, avail));
+      }
     }
   }
 

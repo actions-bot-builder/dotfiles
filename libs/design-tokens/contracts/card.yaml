@@ -1,0 +1,12 @@
+component: Card
+
+geometry:
+  radius: component.card.radius
+  accent-stripe-width: component.card.accent-stripe-width
+
+colors:
+  # REGRESSION GUARD: Cards use border.subtle so dense grids do not form a heavy
+  # wireframe. Reserve border.default for resting interactive inputs.
+  border: semantic.color.border.subtle
+  surface: semantic.color.surface.default
+  artwork-border: semantic.color.border.artwork

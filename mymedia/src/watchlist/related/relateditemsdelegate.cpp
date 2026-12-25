@@ -4,6 +4,7 @@
 #include "app/styles.h"
 #include "watchlist/related/relateditemsmodel.h"
 
+#include <common-qt/design_tokens.h>
 #include <common-qt/media_artwork.h>
 
 #include <QFontMetrics>
@@ -20,8 +21,10 @@ constexpr int kTextGap = 10;
 constexpr int kRowHeight = 58;
 
 void drawPoster(QPainter *painter, const QRect &rect, const QPixmap &poster) {
-  CommonUi::MediaArtwork::drawRoundedPixmap(painter, rect, poster, 2.0, false,
-                                            themeColor(ColorRole::WindowBackground));
+  CommonUi::MediaArtwork::drawRoundedPixmap(painter, rect, poster,
+                                            CommonUi::DesignTokens::List::ArtworkRadius, false,
+                                            themeColor(ColorRole::WindowBackground),
+                                            themeColor(ColorRole::ArtworkBorder), 1.0);
 }
 
 } // namespace

@@ -36,23 +36,26 @@ inline constexpr char BgPressed[] = "#12151c";
 inline constexpr char BgRaised[] = "#2d394a";
 inline constexpr char BgRowHover[] = "#254a5e";
 inline constexpr char BgScrollbar[] = "#11141a";
-inline constexpr char BgSelected[] = "#3a4f7a";
-inline constexpr char BgSelectedHover[] = "#445d8e";
-inline constexpr char BgSelectedInactive[] = "#344565";
-inline constexpr char BgSelectedToggleHover[] = "#4f6ca6";
+inline constexpr char BgSelected[] = "#2c3d5e";
+inline constexpr char BgSelectedHover[] = "#374b73";
+inline constexpr char BgSelectedInactive[] = "#29354d";
+inline constexpr char BgSelectedToggleHover[] = "#415987";
 inline constexpr char BgWindow[] = "#1c212b";
 inline constexpr char BorderActive[] = "#94b4ea";
 inline constexpr char BorderHover[] = "#a8cfe0";
-inline constexpr char BorderNormal[] = "#5a6d94";
-inline constexpr char BorderSubtle[] = "#323c52";
+inline constexpr char BorderNormal[] = "#3f4d68";
+inline constexpr char BorderSubtle[] = "#283142";
 inline constexpr char DiskUsageFill[] = "#344565";
 inline constexpr char ErrorSurface[] = "#65424a";
 inline constexpr char ErrorText[] = "#993f41";
 inline constexpr char PaneTabBorder[] = "#283247";
-inline constexpr char ScoreExcellent[] = "#559cc2";
-inline constexpr char ScoreExcellentInk[] = "#0c2d45";
-inline constexpr char ScoreExceptional[] = "#00a6ff";
-inline constexpr char ScoreHigh[] = "#c6ce94";
+inline constexpr char ScoreExcellent[] = "#5e97b8";
+inline constexpr char ScoreExcellentInk[] = "#0f1822";
+inline constexpr char ScoreExceptional[] = "#7ab8e8";
+inline constexpr char ScoreGood[] = "#7f9482";
+inline constexpr char ScoreHigh[] = "#9ab080";
+inline constexpr char ScoreLow[] = "#7d4a50";
+inline constexpr char ScoreMid[] = "#b09a72";
 inline constexpr char SuccessSurface[] = "#303b3a";
 inline constexpr char TableHeaderSeparator[] = "#404e69";
 inline constexpr char TextAccent[] = "#b8d4f0";
@@ -60,6 +63,14 @@ inline constexpr char TextDim[] = "#8a897d";
 inline constexpr char TextMuted[] = "#c4c5b0";
 inline constexpr char TextOnAccent[] = "#1a1b24";
 inline constexpr char TextPrimary[] = "#e4dfc8";
+inline constexpr char TintAccentBorder[] = "#4a6494";
+inline constexpr char TintAccentSurface[] = "#2c374c";
+inline constexpr char TintDangerBorder[] = "#8f4a52";
+inline constexpr char TintDangerSurface[] = "#3b252a";
+inline constexpr char TintSuccessBorder[] = "#4a6b52";
+inline constexpr char TintSuccessSurface[] = "#24332a";
+inline constexpr char TintWarningBorder[] = "#706140";
+inline constexpr char TintWarningSurface[] = "#353024";
 inline constexpr char WarningSurface[] = "#3c3a34";
 } // namespace Palette
 
@@ -132,18 +143,29 @@ inline constexpr char AccentWarning[] = "#f0d8a0";
 inline constexpr char AccentWarningHover[] = "#fae8b8";
 inline constexpr char BorderActive[] = "#94b4ea";
 inline constexpr char BorderArtwork[] = "#404e69";
-inline constexpr char BorderDefault[] = "#5a6d94";
+inline constexpr char BorderButtonAccentTint[] = "#4a6494";
+inline constexpr char BorderButtonDangerTint[] = "#8f4a52";
+inline constexpr char BorderButtonSuccessTint[] = "#4a6b52";
+inline constexpr char BorderButtonWarningTint[] = "#706140";
+inline constexpr char BorderDefault[] = "#3f4d68";
 inline constexpr char BorderHover[] = "#a8cfe0";
 inline constexpr char BorderPaneTab[] = "#283247";
-inline constexpr char BorderSubtle[] = "#323c52";
+inline constexpr char BorderSubtle[] = "#283142";
 inline constexpr char BorderTableHeaderSeparator[] = "#404e69";
 inline constexpr char BorderWarning[] = "#d4a870";
-inline constexpr char ScoreExcellent[] = "#559cc2";
-inline constexpr char ScoreExcellentInk[] = "#0c2d45";
-inline constexpr char ScoreExceptional[] = "#00a6ff";
-inline constexpr char ScoreHigh[] = "#c6ce94";
+inline constexpr char ScoreExcellent[] = "#5e97b8";
+inline constexpr char ScoreExcellentInk[] = "#0f1822";
+inline constexpr char ScoreExceptional[] = "#7ab8e8";
+inline constexpr char ScoreGood[] = "#7f9482";
+inline constexpr char ScoreHigh[] = "#9ab080";
+inline constexpr char ScoreLow[] = "#7d4a50";
+inline constexpr char ScoreMid[] = "#b09a72";
 inline constexpr char SurfaceAlternateRow[] = "#1e2430";
 inline constexpr char SurfaceButton[] = "#262f3e";
+inline constexpr char SurfaceButtonAccentTint[] = "#2c374c";
+inline constexpr char SurfaceButtonDangerTint[] = "#3b252a";
+inline constexpr char SurfaceButtonSuccessTint[] = "#24332a";
+inline constexpr char SurfaceButtonWarningTint[] = "#353024";
 inline constexpr char SurfaceComboPopup[] = "#29364d";
 inline constexpr char SurfaceComboPopupBackground[] = "#1c2026";
 inline constexpr char SurfaceDefault[] = "#161a22";
@@ -159,11 +181,12 @@ inline constexpr char SurfaceRaised[] = "#2d394a";
 inline constexpr char SurfaceRowHoverHex[] = "#254a5e";
 inline constexpr int SurfaceRowHoverAlpha = 140;
 inline constexpr char SurfaceRowHoverArgbHex[] = "#8c254a5e";
+inline constexpr char SurfaceRowHoverNeutral[] = "#2a3444";
 inline constexpr char SurfaceScrollbarTrack[] = "#11141a";
-inline constexpr char SurfaceSelection[] = "#3a4f7a";
-inline constexpr char SurfaceSelectionHover[] = "#445d8e";
-inline constexpr char SurfaceSelectionInactive[] = "#344565";
-inline constexpr char SurfaceSelectionToggledHover[] = "#4f6ca6";
+inline constexpr char SurfaceSelection[] = "#2c3d5e";
+inline constexpr char SurfaceSelectionHover[] = "#374b73";
+inline constexpr char SurfaceSelectionInactive[] = "#29354d";
+inline constexpr char SurfaceSelectionToggledHover[] = "#415987";
 inline constexpr char SurfaceSuccess[] = "#303b3a";
 inline constexpr char SurfaceWarning[] = "#3c3a34";
 inline constexpr char SurfaceWindow[] = "#1c212b";
@@ -210,6 +233,7 @@ namespace Badge {
 inline constexpr int Radius = 3;
 inline constexpr int ScorePaddingX = 4;
 inline constexpr int ScorePaddingY = 1;
+inline constexpr double ScoreThresholdDecent = 6.0;
 inline constexpr double ScoreThresholdExcellent = 9.0;
 inline constexpr double ScoreThresholdExceptional = 10.0;
 inline constexpr double ScoreThresholdHigh = 8.0;
@@ -242,7 +266,7 @@ inline constexpr int ReliefDepth = 2;
 namespace Calendar {
 inline constexpr char BorderColor[] = "#404e69";
 inline constexpr int CellHeight = 24;
-inline constexpr char GridColor[] = "#323c52";
+inline constexpr char GridColor[] = "#283142";
 inline constexpr int GridWidth = 1;
 inline constexpr int HeaderHeight = 32;
 inline constexpr int NavWidth = 24;
@@ -252,7 +276,8 @@ inline constexpr char WeekdayColor[] = "#c4c5b0";
 
 namespace Card {
 inline constexpr int AccentStripeWidth = 3;
-inline constexpr char BorderColor[] = "#5a6d94";
+inline constexpr char BorderColor[] = "#3f4d68";
+inline constexpr int DimOverlayAlpha = 70;
 inline constexpr int FooterPaddingX = 8;
 inline constexpr int FooterPaddingY = 1;
 inline constexpr int FooterSpacing = 6;
@@ -273,7 +298,7 @@ inline constexpr int RadioSize = 18;
 } // namespace Choice
 
 namespace Dial {
-inline constexpr char BodyBorder[] = "#5a6d94";
+inline constexpr char BodyBorder[] = "#3f4d68";
 inline constexpr char BodyColor[] = "#161a22";
 inline constexpr int BodyRadius = 19;
 inline constexpr int ControlSize = 50;
@@ -286,6 +311,12 @@ inline constexpr char PointerColor[] = "#e4dfc8";
 inline constexpr int PointerInnerRadius = 4;
 inline constexpr int PointerLength = 15;
 } // namespace Dial
+
+namespace Heatmap {
+inline constexpr int CellRadius = 3;
+inline constexpr int MarkedBorderWidth = 2;
+inline constexpr int WatchedOverlayAlpha = 70;
+} // namespace Heatmap
 
 namespace Input {
 inline constexpr double ErrorTintAmount = 0.18;
@@ -335,6 +366,7 @@ inline constexpr int RowHeightCompact = 28;
 inline constexpr int RowHeightDefault = 48;
 inline constexpr int RowHeightMedium = 36;
 inline constexpr int RowHeightThumbnail = 56;
+inline constexpr int SelectedStripeWidth = 2;
 inline constexpr int SwatchSize = 22;
 inline constexpr int ThumbnailHeight = 50;
 inline constexpr int ThumbnailWidth = 96;
@@ -364,7 +396,7 @@ inline constexpr int ToastStackSpacing = 8;
 namespace Progress {
 inline constexpr int ChunkGap = 2;
 inline constexpr int ChunkWidth = 7;
-inline constexpr char FillColor[] = "#3a4f7a";
+inline constexpr char FillColor[] = "#2c3d5e";
 inline constexpr char FrameColor[] = "#e4dfc8";
 inline constexpr int FrameWidth = 1;
 inline constexpr int Height = 22;
@@ -375,7 +407,7 @@ inline constexpr int VerticalWidth = 22;
 
 namespace Scrollbar {
 inline constexpr int Extent = 8;
-inline constexpr char HandleColor[] = "#5a6d94";
+inline constexpr char HandleColor[] = "#3f4d68";
 inline constexpr char HandleHoverColor[] = "#a8cfe0";
 inline constexpr int HandleInset = 1;
 inline constexpr int HandleMinLength = 25;
@@ -399,7 +431,7 @@ inline constexpr int ActionButtonMinHeight = 16;
 inline constexpr int ActionButtonSpacing = 4;
 inline constexpr int CellInsetHorizontal = 8;
 inline constexpr char HeaderBg[] = "#2a3444";
-inline constexpr char HeaderBorder[] = "#323c52";
+inline constexpr char HeaderBorder[] = "#283142";
 inline constexpr int HeaderHeight = 28;
 inline constexpr int HeaderMinHeight = 18;
 inline constexpr int HeaderPaddingVertical = 4;
@@ -418,6 +450,7 @@ inline constexpr int Gap = 4;
 inline constexpr int PaddingLeft = 12;
 inline constexpr int PaddingRight = 16;
 inline constexpr char PaneBorder[] = "#283247";
+inline constexpr int PaneIndicatorHeight = 2;
 inline constexpr int PaneRadius = 4;
 } // namespace Tabs
 

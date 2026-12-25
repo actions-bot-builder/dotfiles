@@ -305,7 +305,7 @@ void WatchlistWidget::setupLatestWatchedPane(QVBoxLayout *rootLayout) {
   m_latestWatchedSplitter->addWidget(m_leftPane);
   m_latestWatchedSplitter->setStretchFactor(0, 0);
   m_latestWatchedSplitter->setStretchFactor(1, 1);
-  m_latestWatchedSplitter->setSizes({280, 900});
+  m_latestWatchedSplitter->setSizes({320, 900});
   rootLayout->addWidget(m_latestWatchedSplitter, 1);
 }
 

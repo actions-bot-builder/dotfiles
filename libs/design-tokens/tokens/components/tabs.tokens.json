@@ -38,6 +38,10 @@
         "$type": "dimension",
         "$value": "{semantic.geometry.radius-sm}"
       },
+      "pane-indicator-height": {
+        "$type": "dimension",
+        "$value": { "value": 2, "unit": "px" }
+      },
       "pane-border": {
         "$type": "color",
         "$value": "{semantic.color.border.pane-tab}"

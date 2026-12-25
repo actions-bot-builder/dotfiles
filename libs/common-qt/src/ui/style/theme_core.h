@@ -86,9 +86,12 @@ inline ThemeConfig readOverrides(const QJsonObject &stored, QVariantMap *present
 }
 
 inline QMap<double, QColor> defaultScoreStops() {
+  // REGRESSION GUARD: 6.0-7.4 ratings (e.g. 70-74% AniList titles) use warm
+  // neutral ScoreMid, NOT AccentRed. Reserve muted ScoreLow strictly for < 6.0.
   return {
-      {DesignTokens::Badge::ScoreThresholdLow, QColor(Palette::AccentRed)},
-      {DesignTokens::Badge::ScoreThresholdMid, QColor(Palette::AccentOrange)},
+      {DesignTokens::Badge::ScoreThresholdLow, QColor(Palette::ScoreLow)},
+      {DesignTokens::Badge::ScoreThresholdDecent, QColor(Palette::ScoreMid)},
+      {DesignTokens::Badge::ScoreThresholdMid, QColor(Palette::ScoreGood)},
       {DesignTokens::Badge::ScoreThresholdHigh, QColor(Palette::ScoreHigh)},
       {DesignTokens::Badge::ScoreThresholdExcellent, QColor(Palette::ScoreExcellent)},
       {DesignTokens::Badge::ScoreThresholdExceptional, QColor(Palette::ScoreExceptional)},
@@ -226,26 +229,29 @@ VariantColors buttonVariant(std::optional<StyleVariant> variant, bool small, Col
     result.border = Qt::transparent;
     result.ink = colour(ColorRole::SecondaryText);
     break;
+  // REGRESSION GUARD: Secondary semantic variants (Gold, Warning, DarkGreen,
+  // Purple, Error) use tinted dark surfaces + accent ink/border instead of
+  // solid pastel fills so controls do not compete with content.
   case StyleVariant::Gold:
   case StyleVariant::Warning: {
-    const QColor fill = colour(ColorRole::Warning);
-    result.fill = fill;
-    result.hoverFill = colour(ColorRole::WarningText);
-    result.border = colour(ColorRole::WarningBorder);
-    result.ink = contrastTextColor(fill);
+    result.fill = colour(ColorRole::ButtonWarningTint);
+    result.hoverFill = mixColor(colour(ColorRole::ButtonWarningTint), colour(ColorRole::Warning), 0.28);
+    result.border = colour(ColorRole::ButtonWarningTintBorder);
+    result.ink = colour(ColorRole::Warning);
     break;
   }
   case StyleVariant::DarkGreen: {
-    const QColor fill = colour(ColorRole::Success);
-    result.fill = fill;
-    result.hoverFill = colour(ColorRole::SuccessText);
-    result.ink = contrastTextColor(fill);
+    result.fill = colour(ColorRole::ButtonSuccessTint);
+    result.hoverFill = mixColor(colour(ColorRole::ButtonSuccessTint), colour(ColorRole::Success), 0.28);
+    result.border = colour(ColorRole::ButtonSuccessTintBorder);
+    result.ink = colour(ColorRole::Success);
     break;
   }
   case StyleVariant::Purple:
-    result.fill = colour(ColorRole::VioletDeep);
-    result.hoverFill = colour(ColorRole::Violet);
-    result.ink = colour(ColorRole::PrimaryText);
+    result.fill = tintedSurface(colour(ColorRole::VioletDeep), 0.35);
+    result.hoverFill = tintedSurface(colour(ColorRole::Violet), 0.28);
+    result.border = colour(ColorRole::VioletDeep);
+    result.ink = colour(ColorRole::Violet);
     break;
   case StyleVariant::Blue:
     result.fill = colour(ColorRole::Selection);

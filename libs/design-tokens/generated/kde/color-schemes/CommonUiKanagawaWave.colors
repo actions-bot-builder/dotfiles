@@ -51,7 +51,7 @@ DecorationHover=168,207,224
 
 [Colors:Button]
 BackgroundNormal=38,47,62
-BackgroundAlternate=58,79,122
+BackgroundAlternate=44,61,94
 ForegroundNormal=228,223,200
 ForegroundInactive=138,137,125
 ForegroundActive=148,180,234
@@ -64,8 +64,8 @@ DecorationFocus=148,180,234
 DecorationHover=168,207,224
 
 [Colors:Selection]
-BackgroundNormal=58,79,122
-BackgroundAlternate=52,69,101
+BackgroundNormal=44,61,94
+BackgroundAlternate=41,53,77
 ForegroundNormal=228,223,200
 ForegroundInactive=196,197,176
 ForegroundActive=184,212,240
@@ -93,7 +93,7 @@ DecorationHover=168,207,224
 
 [Colors:Complementary]
 BackgroundNormal=28,33,43
-BackgroundAlternate=58,79,122
+BackgroundAlternate=44,61,94
 ForegroundNormal=228,223,200
 ForegroundInactive=138,137,125
 ForegroundActive=148,180,234

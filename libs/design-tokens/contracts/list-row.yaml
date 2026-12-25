@@ -15,10 +15,14 @@ geometry:
   action-button-size: component.list.action-button-size
   action-icon-size: component.list.action-icon-size
   pin-size: component.list.pin-size
+  selected-stripe-width: component.list.selected-stripe-width
   artwork-radius: component.list.artwork-radius
 
 colors:
+  # REGRESSION GUARD: Keep list hover neutral (surface.row-hover-neutral) to
+  # match WatchlistDelegate and RowSelectionDelegate; teal #254a5e looked like
+  # a second selection in Import Bookmarks.
   surface: semantic.color.surface.default
-  hover: semantic.color.surface.row-hover
+  hover: semantic.color.surface.row-hover-neutral
   selected: semantic.color.surface.selection
   artwork-border: component.list.artwork-border

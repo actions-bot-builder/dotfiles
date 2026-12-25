@@ -60,6 +60,18 @@ inline constexpr std::array kThemeTokens{
   ThemeToken{"@score-high", DesignTokens::Color::ScoreHigh},
   ThemeToken{"@score-excellent", DesignTokens::Color::ScoreExcellent},
   ThemeToken{"@score-exceptional", DesignTokens::Color::ScoreExceptional},
+  ThemeToken{"@row-hover-neutral", DesignTokens::Color::SurfaceRowHoverNeutral},
+  ThemeToken{"@button-success-tint", DesignTokens::Color::SurfaceButtonSuccessTint},
+  ThemeToken{"@button-warning-tint", DesignTokens::Color::SurfaceButtonWarningTint},
+  ThemeToken{"@button-accent-tint", DesignTokens::Color::SurfaceButtonAccentTint},
+  ThemeToken{"@button-danger-tint", DesignTokens::Color::SurfaceButtonDangerTint},
+  ThemeToken{"@button-success-tint-border", DesignTokens::Color::BorderButtonSuccessTint},
+  ThemeToken{"@button-warning-tint-border", DesignTokens::Color::BorderButtonWarningTint},
+  ThemeToken{"@button-accent-tint-border", DesignTokens::Color::BorderButtonAccentTint},
+  ThemeToken{"@button-danger-tint-border", DesignTokens::Color::BorderButtonDangerTint},
+  ThemeToken{"@score-low", DesignTokens::Color::ScoreLow},
+  ThemeToken{"@score-mid", DesignTokens::Color::ScoreMid},
+  ThemeToken{"@score-good", DesignTokens::Color::ScoreGood},
   ThemeToken{"@tag-tint-amount", "0.30"},
 };
 inline constexpr std::array kEditorTokens{
@@ -158,15 +170,52 @@ inline constexpr const char *roleToken(ColorRole role) {
   case ColorRole::ScoreHigh: return "@score-high";
   case ColorRole::ScoreExcellent: return "@score-excellent";
   case ColorRole::ScoreExceptional: return "@score-exceptional";
+  case ColorRole::RowHoverNeutral: return "@row-hover-neutral";
+  case ColorRole::ButtonSuccessTint: return "@button-success-tint";
+  case ColorRole::ButtonWarningTint: return "@button-warning-tint";
+  case ColorRole::ButtonAccentTint: return "@button-accent-tint";
+  case ColorRole::ButtonDangerTint: return "@button-danger-tint";
+  case ColorRole::ButtonSuccessTintBorder: return "@button-success-tint-border";
+  case ColorRole::ButtonWarningTintBorder: return "@button-warning-tint-border";
+  case ColorRole::ButtonAccentTintBorder: return "@button-accent-tint-border";
+  case ColorRole::ButtonDangerTintBorder: return "@button-danger-tint-border";
+  case ColorRole::ScoreLow: return "@score-low";
+  case ColorRole::ScoreMid: return "@score-mid";
+  case ColorRole::ScoreGood: return "@score-good";
   }
   return nullptr;
 }
+inline constexpr auto BadgeScoreExcellent = ColorRole::ScoreExcellent;
+inline constexpr auto BadgeScoreExcellentInk = ColorRole::ScoreExcellentInk;
+inline constexpr auto BadgeScoreExceptional = ColorRole::ScoreExceptional;
+inline constexpr auto BadgeScoreGood = ColorRole::ScoreGood;
+inline constexpr auto BadgeScoreHigh = ColorRole::ScoreHigh;
+inline constexpr auto BadgeScoreLow = ColorRole::ScoreLow;
+inline constexpr auto BadgeScoreMid = ColorRole::ScoreMid;
+inline constexpr int ContractBadgeRadiusPx = 3;
+inline constexpr int ContractBadgeScorePaddingXPx = 4;
+inline constexpr int ContractBadgeScorePaddingYPx = 1;
+inline constexpr int ContractBadgeTagPaddingXPx = 8;
+inline constexpr int ContractBadgeTagPaddingYPx = 2;
+inline constexpr int ContractBadgeTagRadiusPx = 4;
+inline constexpr auto ButtonAccentTintBg = ColorRole::ButtonAccentTint;
+inline constexpr auto ButtonAccentTintBorder = ColorRole::ButtonAccentTintBorder;
+inline constexpr auto ButtonAccentTintInk = ColorRole::Accent;
 inline constexpr auto ButtonCompactHover = ColorRole::FocusedSurface;
+inline constexpr auto ButtonDangerTintBg = ColorRole::ButtonDangerTint;
+inline constexpr auto ButtonDangerTintBorder = ColorRole::ButtonDangerTintBorder;
+inline constexpr auto ButtonDangerTintInk = ColorRole::Error;
 inline constexpr auto ButtonDisabled = ColorRole::WindowBackground;
 inline constexpr auto ButtonHover = ColorRole::SelectionHover;
 inline constexpr auto ButtonRest = ColorRole::ButtonSurface;
 inline constexpr auto ButtonSelected = ColorRole::Selection;
 inline constexpr auto ButtonSelectedHover = ColorRole::ToggledButtonHover;
+inline constexpr auto ButtonSuccessTintBg = ColorRole::ButtonSuccessTint;
+inline constexpr auto ButtonSuccessTintBorder = ColorRole::ButtonSuccessTintBorder;
+inline constexpr auto ButtonSuccessTintInk = ColorRole::Success;
+inline constexpr auto ButtonWarningTintBg = ColorRole::ButtonWarningTint;
+inline constexpr auto ButtonWarningTintBorder = ColorRole::ButtonWarningTintBorder;
+inline constexpr auto ButtonWarningTintInk = ColorRole::Warning;
 inline constexpr int ContractButtonHeightCompactPx = 24;
 inline constexpr int ContractButtonIconGapPx = 4;
 inline constexpr int ContractButtonIconSizePx = 16;
@@ -179,6 +228,11 @@ inline constexpr int ContractButtonReliefDepthPx = 2;
 inline constexpr int ContractButtonHoverDurationMs = 120;
 inline constexpr int ContractButtonPressDurationMs = 83;
 inline constexpr int ButtonPressedShadePercent = 115;
+inline constexpr auto CardArtworkBorder = ColorRole::ArtworkBorder;
+inline constexpr auto CardBorder = ColorRole::BorderSubtle;
+inline constexpr auto CardSurface = ColorRole::Surface;
+inline constexpr int ContractCardAccentStripeWidthPx = 3;
+inline constexpr int ContractCardRadiusPx = 6;
 inline constexpr auto ChoiceCheckedBorder = ColorRole::Accent;
 inline constexpr auto ChoiceCheckedFill = ColorRole::Selection;
 inline constexpr auto ChoiceLabel = ColorRole::PrimaryText;
@@ -206,7 +260,7 @@ inline constexpr double ContractInputUnderlineRadiusPx = 2.5;
 inline constexpr int ContractInputUnderlineThicknessFocusedPx = 2;
 inline constexpr int ContractInputUnderlineThicknessRestPx = 1;
 inline constexpr auto ListRowArtworkBorder = ColorRole::ArtworkBorder;
-inline constexpr auto ListRowHover = ColorRole::RowHover;
+inline constexpr auto ListRowHover = ColorRole::RowHoverNeutral;
 inline constexpr auto ListRowSelected = ColorRole::Selection;
 inline constexpr auto ListRowSurface = ColorRole::Surface;
 inline constexpr int ContractListRowActionButtonSizePx = 22;
@@ -221,6 +275,7 @@ inline constexpr int ContractListRowRowHeightCompactPx = 28;
 inline constexpr int ContractListRowRowHeightDefaultPx = 48;
 inline constexpr int ContractListRowRowHeightMediumPx = 36;
 inline constexpr int ContractListRowRowHeightThumbnailPx = 56;
+inline constexpr int ContractListRowSelectedStripeWidthPx = 2;
 inline constexpr int ContractListRowSwatchSizePx = 22;
 inline constexpr int ContractListRowThumbnailHeightPx = 50;
 inline constexpr int ContractListRowThumbnailWidthPx = 96;
@@ -242,7 +297,7 @@ inline constexpr auto TableHeaderBg = ColorRole::ElevatedSurface;
 inline constexpr auto TableHeaderBorder = ColorRole::BorderSubtle;
 inline constexpr auto TableHeaderSeparator = ColorRole::ArtworkBorder;
 inline constexpr auto TableRowEven = ColorRole::Surface;
-inline constexpr auto TableRowHover = ColorRole::RowHover;
+inline constexpr auto TableRowHover = ColorRole::RowHoverNeutral;
 inline constexpr auto TableRowOdd = ColorRole::AlternateRow;
 inline constexpr auto TableRowSelected = ColorRole::Selection;
 inline constexpr int ContractTableActionButtonSpacingPx = 4;
@@ -250,7 +305,7 @@ inline constexpr int ContractTableCellInsetHorizontalPx = 8;
 inline constexpr int ContractTableHeaderHeightPx = 28;
 inline constexpr int ContractTableHeaderMinHeightPx = 18;
 inline constexpr auto TabsPaneBorder = ColorRole::PaneTabBorder;
-inline constexpr auto TabsPaneHoverBg = ColorRole::Selection;
+inline constexpr auto TabsPaneHoverBg = ColorRole::ElevatedSurface;
 inline constexpr auto TabsPaneIdleBg = ColorRole::Surface;
 inline constexpr auto TabsPaneSelectedBg = ColorRole::WindowBackground;
 inline constexpr auto TabsPaneSelectedInk = ColorRole::Accent;
@@ -262,6 +317,7 @@ inline constexpr int ContractTabsCloseButtonSizePx = 22;
 inline constexpr int ContractTabsGapPx = 4;
 inline constexpr int ContractTabsPaddingLeftPx = 12;
 inline constexpr int ContractTabsPaddingRightPx = 16;
+inline constexpr int ContractTabsPaneIndicatorHeightPx = 2;
 inline constexpr int ContractTabsPaneRadiusPx = 4;
 inline constexpr int ContractToastAccentWidthPx = 4;
 inline constexpr int ContractToastMarginPx = 16;

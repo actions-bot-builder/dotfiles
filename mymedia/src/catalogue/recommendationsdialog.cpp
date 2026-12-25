@@ -5,9 +5,12 @@
 #include "catalogue/cataloguecontroller.h"
 #include <common-qt/media_header_panel.h>
 #include <common-qt/color_utils.h>
+#include <common-qt/design_tokens.h>
 #include <common-qt/score_badge.h>
 
 #include <common-qt/widgets.h>
+#include <QApplication>
+#include <QScreen>
 #include <QToolTip>
 #include <QMargins>
 
@@ -67,7 +70,7 @@ RecommendationCard::RecommendationCard(const AniListRecommendation &rec, QWidget
   if (m_rec.averageScore > 0) {
     auto *scoreBadge = new CommonUi::ScoreBadge(this);
     scoreBadge->setScore(m_rec.averageScore / 10.0,
-                         QStringLiteral("%1% rating").arg(m_rec.averageScore));
+                         QStringLiteral("★ %1%").arg(m_rec.averageScore));
     m_scoreLabel = scoreBadge;
     m_scoreLabel->setObjectName(QStringLiteral("recScoreLabel"));
     layout->addWidget(m_scoreLabel, 0, Qt::AlignHCenter);
@@ -86,10 +89,9 @@ RecommendationCard::RecommendationCard(const AniListRecommendation &rec, QWidget
     addBtn->setEnabled(false);
     CommonUi::setStyleVariant(addBtn, CommonUi::StyleVariant::Muted);
   } else {
-    CommonUi::setStyleVariant(addBtn, CommonUi::StyleVariant::Success);
-    const QColor ink = CommonUi::ColorUtils::accessibleTextColor(
-        CommonUi::themeColor(CommonUi::ColorRole::Success));
-    CommonUi::setInstanceColors(addBtn, QColor(), QColor(), ink);
+    // REGRESSION GUARD: Card grids repeat 8-20+ times on screen; use tinted
+    // Add + neutral IMDb so buttons do not overpower the cover art.
+    CommonUi::setStyleVariant(addBtn, CommonUi::StyleVariant::DarkGreen);
     connect(addBtn, &QPushButton::clicked, this,
             [this]() { emit addRequested(m_displayTitle, m_rec.format); });
   }
@@ -97,10 +99,7 @@ RecommendationCard::RecommendationCard(const AniListRecommendation &rec, QWidget
 
   auto *imdbBtn = new CommonUi::SmallButton(QStringLiteral("IMDb"), this);
   imdbBtn->setObjectName(QStringLiteral("recImdbBtn"));
-  CommonUi::setStyleVariant(imdbBtn, CommonUi::StyleVariant::Warning);
-  const QColor imdbInk = CommonUi::ColorUtils::accessibleTextColor(
-      CommonUi::themeColor(CommonUi::ColorRole::Warning));
-  CommonUi::setInstanceColors(imdbBtn, QColor(), QColor(), imdbInk);
+  CommonUi::setStyleVariant(imdbBtn, CommonUi::StyleVariant::Muted);
   connect(imdbBtn, &QPushButton::clicked, this, [this]() {
     const QString url = m_imdbSearchUrl.isEmpty()
                             ? QStringLiteral("https://www.imdb.com/find/?q=") +
@@ -122,7 +121,7 @@ RecommendationCard::RecommendationCard(const AniListRecommendation &rec, QWidget
     // The scrim is a colour with alpha, not a look: the shared panel painter
     // still supplies the radius-lg corners.
     QColor scrim = CommonUi::themeColor(CommonUi::ColorRole::WindowBackground);
-    scrim.setAlpha(70);
+    scrim.setAlpha(CommonUi::DesignTokens::Card::DimOverlayAlpha);
     CommonUi::setInstanceColors(m_dimOverlay, scrim);
     CommonUi::setInstanceRadius(m_dimOverlay,
                                 CommonUi::currentThemeConfig().cornerRadiusPx + 1);
@@ -186,7 +185,12 @@ RecommendationsDialog::~RecommendationsDialog() = default;
 
 void RecommendationsDialog::setupUi() {
   setWindowTitle(QStringLiteral("Anime Recommendations — ") + m_title);
-  resize(1080, 1040);
+  int targetHeight = 860;
+  const QWidget *mainWindow = parentWidget() ? parentWidget()->window() : QApplication::activeWindow();
+  if (const QScreen *screen = mainWindow && mainWindow->screen() ? mainWindow->screen() : QApplication::primaryScreen()) {
+    targetHeight = qMin(1040, screen->availableGeometry().height() * 85 / 100);
+  }
+  resize(1080, qMax(540, targetHeight));
 
   auto *rootLayout = new QVBoxLayout(this);
   rootLayout->setContentsMargins(14, 14, 14, 14);

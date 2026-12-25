@@ -135,8 +135,11 @@ void UpdateNotice::anchorToHost() {
   }
   const int margin = CommonUi::scalePx(kNoticeMargin);
   adjustSize();
+  // REGRESSION GUARD: Reserve host-declared bottom chrome (e.g. a footer bar)
+  // so the update badge does not overlap bottom-right panel actions.
+  const int bottomInset = host->property("commonUiBottomOverlayInset").toInt();
   move(qMax(0, host->width() - width() - margin),
-       qMax(0, host->height() - height() - margin));
+       qMax(0, host->height() - height() - margin - bottomInset));
   raise();
 }
 

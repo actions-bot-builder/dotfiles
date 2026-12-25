@@ -51,3 +51,18 @@ colors:
   selected: semantic.color.surface.selection
   selected-hover: semantic.color.surface.selection-toggled-hover
   disabled: semantic.color.surface.window
+  # REGRESSION GUARD: Secondary semantic actions use tinted dark surfaces +
+  # accent borders instead of solid pastel fills. Reserve solid fill for the
+  # single primary action per view ("content may be multicolor; controls may not").
+  success-tint-bg: semantic.color.surface.button-success-tint
+  success-tint-border: semantic.color.border.button-success-tint
+  success-tint-ink: semantic.color.accent.success
+  warning-tint-bg: semantic.color.surface.button-warning-tint
+  warning-tint-border: semantic.color.border.button-warning-tint
+  warning-tint-ink: semantic.color.accent.warning
+  accent-tint-bg: semantic.color.surface.button-accent-tint
+  accent-tint-border: semantic.color.border.button-accent-tint
+  accent-tint-ink: semantic.color.accent.primary
+  danger-tint-bg: semantic.color.surface.button-danger-tint
+  danger-tint-border: semantic.color.border.button-danger-tint
+  danger-tint-ink: semantic.color.accent.danger

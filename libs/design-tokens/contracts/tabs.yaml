@@ -14,10 +14,14 @@ geometry:
   add-button-icon-size: component.tabs.add-button-icon-size
   add-button-gap: component.tabs.add-button-gap
   pane-radius: component.tabs.pane-radius
+  pane-indicator-height: component.tabs.pane-indicator-height
 
 colors:
+  # REGRESSION GUARD: pane-hover-bg MUST stay quieter than pane-selected-bg
+  # (never semantic.color.surface.selection), otherwise hovering an inactive
+  # tab (e.g. "Light Novel" in Add to Watchlist) looks like the active tab.
   pane-border: component.tabs.pane-border
   pane-selected-bg: semantic.color.surface.window
   pane-idle-bg: semantic.color.surface.default
-  pane-hover-bg: semantic.color.surface.selection
+  pane-hover-bg: semantic.color.surface.elevated
   pane-selected-ink: semantic.color.accent.primary

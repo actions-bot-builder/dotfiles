@@ -41,6 +41,7 @@
         { "$ref": "./tokens/components/badge.tokens.json" },
         { "$ref": "./tokens/components/popover.tokens.json" },
         { "$ref": "./tokens/components/card.tokens.json" },
+        { "$ref": "./tokens/components/heatmap.tokens.json" },
         { "$ref": "./tokens/components/window.tokens.json" }
       ]
     }

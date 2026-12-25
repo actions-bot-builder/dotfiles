@@ -66,7 +66,7 @@ void WatchlistWidget::setupHeader() {
   m_playlistsFilterButton = new QPushButton("Playlists", this);
   m_playlistsFilterButton->setObjectName("watchlistPlaylistsFilter");
   m_playlistsFilterButton->setToolTip("Filter titles by playlist");
-  CommonUi::setStyleVariant(m_playlistsFilterButton, CommonUi::StyleVariant::Primary);
+  CommonUi::setStyleVariant(m_playlistsFilterButton, CommonUi::StyleVariant::Muted);
   m_playlistsFilterButton->installEventFilter(this);
   connect(m_playlistsFilterButton, &QPushButton::clicked, this,
           &WatchlistWidget::openPlaylistFilterPopup);
@@ -75,7 +75,7 @@ void WatchlistWidget::setupHeader() {
   m_tagFilterButton = new QPushButton("Filter tags", this);
   m_tagFilterButton->setObjectName("watchlistTagFilter");
   m_tagFilterButton->setToolTip("Filter titles by tag");
-  CommonUi::setStyleVariant(m_tagFilterButton, CommonUi::StyleVariant::Primary);
+  CommonUi::setStyleVariant(m_tagFilterButton, CommonUi::StyleVariant::Muted);
   m_tagFilterButton->installEventFilter(this);
   connect(m_tagFilterButton, &QPushButton::clicked, this, &WatchlistWidget::openTagFilterPopup);
   m_masterDetail->addSearchWidget(m_tagFilterButton);
@@ -104,6 +104,7 @@ void WatchlistWidget::setupActionButtons() {
   m_addShowBtn = m_actionGroup->addButton("Add Title", 2, /*checkable=*/false);
   m_addShowBtn->setObjectName("watchlistAdd");
   m_addShowBtn->setToolTip("Add new title to watchlist (Ctrl+N)");
+  CommonUi::setStyleVariant(m_addShowBtn, CommonUi::StyleVariant::Primary);
   m_addShowBtn->installEventFilter(this);
   m_addShowBtn->setIcon(CommonUi::Icons::plus());
   connect(m_addShowBtn, &QPushButton::clicked, this, &WatchlistWidget::openAddDialog);

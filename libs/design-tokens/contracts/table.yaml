@@ -10,7 +10,8 @@ colors:
   header-bg: component.table.header-bg
   header-border: component.table.header-border
   header-separator: component.table.header-separator
+  # REGRESSION GUARD: Match list-row.yaml — neutral lift on hover, accent tint on selection.
   row-even: semantic.color.surface.default
   row-odd: component.table.row-alternate-bg
-  row-hover: semantic.color.surface.row-hover
+  row-hover: semantic.color.surface.row-hover-neutral
   row-selected: semantic.color.surface.selection
