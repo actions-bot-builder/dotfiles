@@ -56,8 +56,8 @@ Commands:
   chrome-cache [command] check /dev/shm/chrome_cache at the configured interval (subcommands: daemon, once; CHROME_CACHE_MIN_MB defaults to 100 MiB; CHROME_CACHE_INTERVAL_MINUTES defaults to 10)
   openlinkhub [command]  keep only defaultnightsoword active for the Nightsword RGB
                          subcommands: daemon, once
-  logitech [command]     keep G502 X PLUS onboard profiles disabled and report its battery
-                         (daemon auto-installs its hidraw udev rule; subcommands: daemon, once)
+  logitech [command]     keep G502 X PLUS onboard profiles disabled, set RGB, and report battery
+                         (daemon auto-installs its hidraw udev rule; subcommands: daemon, once, rgb)
   plasmoids             run the shared plasmoid data and action service
   userscripts            serve userscript bundles and Spotify music API on 127.0.0.1:8788
   toggle | vol+ | vol-   mute or change the volume of the focused window's streams

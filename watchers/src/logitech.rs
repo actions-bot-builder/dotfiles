@@ -17,6 +17,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
+use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 const LOGITECH_VENDOR_ID: u16 = 0x046d;
@@ -64,19 +65,31 @@ const HIDPP20_ERROR_SUB_ID: u8 = 0xff;
 // Solaar reserves 0x0B. 0x0C keeps our replies distinct from Solaar (0x0B),
 // OpenRGB (0x07), LGSTrayEx (0x0A), G HUB (0x0D) and firmware (0x0F).
 const SOFTWARE_ID: u8 = 0x0c;
+const CLI_SOFTWARE_ID: u8 = 0x0e;
 const ROOT_FEATURE_INDEX: u8 = 0;
 const DEVICE_INDEX_RECEIVER: u8 = 0xff;
 const MAX_DEVICE_INDEX: u8 = 7;
 
 const FEATURE_DEVICE_NAME: u16 = 0x0005;
 const FEATURE_UNIFIED_BATTERY: u16 = 0x1004;
+const FEATURE_RGB_EFFECTS: u16 = 0x8071;
 const FEATURE_ONBOARD_PROFILES: u16 = 0x8100;
 
 const FUNCTION_GET_COUNT_OR_LENGTH: u8 = 0x00;
 const FUNCTION_GET_NAME_OR_BATTERY: u8 = 0x10;
+const FUNCTION_RGB_GET_INFO: u8 = 0x00;
+const FUNCTION_RGB_SET_EFFECT: u8 = 0x10;
+const FUNCTION_RGB_SET_SW_CONTROL: u8 = 0x50;
 const FUNCTION_SET_ONBOARD_MODE: u8 = 0x10;
 const FUNCTION_GET_ONBOARD_MODE: u8 = 0x20;
 const FUNCTION_PING: u8 = 0x10;
+
+const RGB_EFFECT_DISABLED: u16 = 0x0000;
+const RGB_EFFECT_STATIC: u16 = 0x0001;
+const RGB_CONTROL_SOFTWARE: u8 = 0x03;
+const RGB_CONTROL_DEVICE: u8 = 0x00;
+const RGB_CONTROL_FLAGS: u8 = 0x05;
+const RGB_CONFIG_FILE: &str = "logitech-rgb.json";
 
 const ONBOARD_MODE_ONBOARD: u8 = 0x01;
 const ONBOARD_MODE_HOST: u8 = 0x02;
@@ -103,6 +116,7 @@ const NOTIFICATION_BATTERY_STATUS: u8 = 0x07;
 const NOTIFICATION_BATTERY_CHARGE: u8 = 0x0d;
 
 static PING_COUNTER: AtomicU8 = AtomicU8::new(0x31);
+static ACTIVE_SOFTWARE_ID: AtomicU8 = AtomicU8::new(SOFTWARE_ID);
 static IO_LOCK: Mutex<()> = Mutex::new(());
 static SNAPSHOT: Mutex<Snapshot> = Mutex::new(Snapshot::new());
 
@@ -165,6 +179,7 @@ struct TargetStatus {
     percentage: Option<u32>,
     onboard: Option<OnboardCheck>,
     onboard_error: Option<String>,
+    rgb_status: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -232,7 +247,8 @@ enum Reply {
 }
 
 fn peripheral_code(feature_index: u8, function: u8) -> u16 {
-    ((feature_index as u16) << 8) | ((function & 0xf0) as u16) | SOFTWARE_ID as u16
+    let sw_id = ACTIVE_SOFTWARE_ID.load(Ordering::Relaxed) & 0x0f;
+    ((feature_index as u16) << 8) | ((function & 0xf0) as u16) | sw_id as u16
 }
 
 fn build_request_frame(
@@ -1227,6 +1243,295 @@ fn ensure_onboard_profiles_host<T: Transport>(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RgbSetting {
+    Static { r: u8, g: u8, b: u8, alpha: u8 },
+    Off,
+    Default,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+enum StoredRgbConfig {
+    Static { color: String },
+    Off,
+}
+
+impl RgbSetting {
+    fn parse(raw: &str) -> Result<Self, String> {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("off") {
+            return Ok(Self::Off);
+        }
+        if trimmed.eq_ignore_ascii_case("default") || trimmed.eq_ignore_ascii_case("release") {
+            return Ok(Self::Default);
+        }
+        let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+        match hex.len() {
+            6 => {
+                let r = u8::from_str_radix(&hex[0..2], 16)
+                    .map_err(|_| format!("invalid hex color '{raw}'"))?;
+                let g = u8::from_str_radix(&hex[2..4], 16)
+                    .map_err(|_| format!("invalid hex color '{raw}'"))?;
+                let b = u8::from_str_radix(&hex[4..6], 16)
+                    .map_err(|_| format!("invalid hex color '{raw}'"))?;
+                Ok(Self::Static {
+                    r,
+                    g,
+                    b,
+                    alpha: 0xff,
+                })
+            }
+            8 => {
+                let r = u8::from_str_radix(&hex[0..2], 16)
+                    .map_err(|_| format!("invalid hex color '{raw}'"))?;
+                let g = u8::from_str_radix(&hex[2..4], 16)
+                    .map_err(|_| format!("invalid hex color '{raw}'"))?;
+                let b = u8::from_str_radix(&hex[4..6], 16)
+                    .map_err(|_| format!("invalid hex color '{raw}'"))?;
+                let alpha = u8::from_str_radix(&hex[6..8], 16)
+                    .map_err(|_| format!("invalid hex color '{raw}'"))?;
+                Ok(Self::Static { r, g, b, alpha })
+            }
+            _ => Err(format!(
+                "invalid RGB value '{raw}' (expected RRGGBB, RRGGBBAA, off, or default)"
+            )),
+        }
+    }
+
+    fn effective_rgb(self) -> Option<(u8, u8, u8)> {
+        match self {
+            Self::Static { r, g, b, alpha } => {
+                let scale = |channel: u8| -> u8 {
+                    ((u16::from(channel) * u16::from(alpha) + 127) / 255) as u8
+                };
+                let rgb = (scale(r), scale(g), scale(b));
+                (rgb != (0, 0, 0)).then_some(rgb)
+            }
+            Self::Off | Self::Default => None,
+        }
+    }
+
+    fn describe(self) -> String {
+        match self {
+            Self::Static { r, g, b, alpha } => {
+                if let Some((er, eg, eb)) = self.effective_rgb() {
+                    if alpha == 0xff {
+                        format!("#{r:02X}{g:02X}{b:02X}")
+                    } else {
+                        format!(
+                            "#{r:02X}{g:02X}{b:02X}{alpha:02X} (effective #{er:02X}{eg:02X}{eb:02X})"
+                        )
+                    }
+                } else {
+                    format!("#{r:02X}{g:02X}{b:02X}{alpha:02X} (off)")
+                }
+            }
+            Self::Off => "off".to_string(),
+            Self::Default => "default (device controlled)".to_string(),
+        }
+    }
+}
+
+fn rgb_config_path() -> PathBuf {
+    if let Ok(path) = std::env::var("WATCHERS_LOGITECH_RGB_FILE") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(".config"))
+        })
+        .unwrap_or_else(|| PathBuf::from(".config"));
+    base.join("watchers").join(RGB_CONFIG_FILE)
+}
+
+fn load_rgb_setting_at(path: &Path) -> Result<Option<RgbSetting>, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("could not read {}: {error}", path.display())),
+    };
+    let stored: StoredRgbConfig = serde_json::from_str(&text)
+        .map_err(|error| format!("invalid {}: {error}", path.display()))?;
+    match stored {
+        StoredRgbConfig::Off => Ok(Some(RgbSetting::Off)),
+        StoredRgbConfig::Static { color } => RgbSetting::parse(&color).map(Some),
+    }
+}
+
+fn save_rgb_setting_at(path: &Path, setting: RgbSetting) -> Result<(), String> {
+    if setting == RgbSetting::Default {
+        match fs::remove_file(path) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(format!("could not remove {}: {error}", path.display())),
+        }
+    }
+    let stored = match setting {
+        RgbSetting::Static { r, g, b, alpha } => StoredRgbConfig::Static {
+            color: if alpha == 0xff {
+                format!("#{r:02X}{g:02X}{b:02X}")
+            } else {
+                format!("#{r:02X}{g:02X}{b:02X}{alpha:02X}")
+            },
+        },
+        RgbSetting::Off => StoredRgbConfig::Off,
+        RgbSetting::Default => unreachable!(),
+    };
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+    let mut bytes = serde_json::to_vec_pretty(&stored)
+        .map_err(|error| format!("could not encode RGB config: {error}"))?;
+    bytes.push(b'\n');
+    let temporary = parent.join(format!(
+        ".{RGB_CONFIG_FILE}.tmp.{}.{}",
+        std::process::id(),
+        ASKPASS_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let write_res = (|| -> Result<(), String> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(|error| format!("could not create {}: {error}", temporary.display()))?;
+        file.write_all(&bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|error| format!("could not write {}: {error}", temporary.display()))?;
+        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o644))
+            .map_err(|error| format!("could not chmod {}: {error}", temporary.display()))?;
+        fs::rename(&temporary, path)
+            .map_err(|error| format!("could not save {}: {error}", path.display()))
+    })();
+    if write_res.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    write_res
+}
+
+struct RgbClusterEffects {
+    cluster: u8,
+    disabled_index: u8,
+    static_index: u8,
+}
+
+fn discover_rgb_clusters<T: Transport>(
+    transport: &mut T,
+    device: u8,
+    feature_index: u8,
+) -> Result<Vec<RgbClusterEffects>, HidppError> {
+    let info = feature_request(
+        transport,
+        device,
+        feature_index,
+        FUNCTION_RGB_GET_INFO,
+        &[0xff, 0xff, 0x00],
+    )?;
+    let cluster_count = info.get(2).copied().unwrap_or(1).clamp(1, 8);
+    let mut clusters = Vec::with_capacity(cluster_count as usize);
+
+    for cluster in 0..cluster_count {
+        let cluster_info = feature_request(
+            transport,
+            device,
+            feature_index,
+            FUNCTION_RGB_GET_INFO,
+            &[cluster, 0xff, 0x00],
+        )?;
+        let effect_count = cluster_info.get(4).copied().unwrap_or(0).min(32);
+        let mut disabled_index = None;
+        let mut static_index = None;
+        for idx in 0..effect_count {
+            let effect_info = feature_request(
+                transport,
+                device,
+                feature_index,
+                FUNCTION_RGB_GET_INFO,
+                &[cluster, idx, 0x00],
+            )?;
+            if effect_info.len() >= 4 {
+                let effect_id = u16::from_be_bytes([effect_info[2], effect_info[3]]);
+                match effect_id {
+                    RGB_EFFECT_DISABLED => {
+                        disabled_index.get_or_insert(idx);
+                    }
+                    RGB_EFFECT_STATIC => {
+                        static_index.get_or_insert(idx);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        clusters.push(RgbClusterEffects {
+            cluster,
+            disabled_index: disabled_index.unwrap_or(0),
+            static_index: static_index.unwrap_or(1),
+        });
+    }
+    Ok(clusters)
+}
+
+fn apply_rgb_setting<T: Transport>(
+    transport: &mut T,
+    device: u8,
+    setting: RgbSetting,
+) -> Result<Option<String>, HidppError> {
+    let Some(feature_index) = get_feature_index(transport, device, FEATURE_RGB_EFFECTS)? else {
+        return Ok(None);
+    };
+
+    if setting == RgbSetting::Default {
+        feature_request(
+            transport,
+            device,
+            feature_index,
+            FUNCTION_RGB_SET_SW_CONTROL,
+            &[0x01, RGB_CONTROL_DEVICE, 0x00],
+        )?;
+        return Ok(Some(setting.describe()));
+    }
+
+    let clusters = discover_rgb_clusters(transport, device, feature_index)?;
+    feature_request(
+        transport,
+        device,
+        feature_index,
+        FUNCTION_RGB_SET_SW_CONTROL,
+        &[0x01, RGB_CONTROL_SOFTWARE, RGB_CONTROL_FLAGS],
+    )?;
+
+    for cluster in clusters {
+        let mut params = [0_u8; 13];
+        params[0] = cluster.cluster;
+        if let Some((r, g, b)) = setting.effective_rgb() {
+            params[1] = cluster.static_index;
+            params[2] = r;
+            params[3] = g;
+            params[4] = b;
+        } else {
+            params[1] = cluster.disabled_index;
+        }
+        params[12] = 0x01;
+        feature_request(
+            transport,
+            device,
+            feature_index,
+            FUNCTION_RGB_SET_EFFECT,
+            &params,
+        )?;
+    }
+
+    Ok(Some(setting.describe()))
+}
+
 fn is_g502_family(model: &str) -> bool {
     model.trim().to_ascii_lowercase().starts_with("g502")
 }
@@ -1301,77 +1606,122 @@ fn deduplicate_targets(targets: &mut Vec<TargetStatus>) {
 }
 
 fn scan_connected_devices<T: Transport>(transport: &mut T) -> Result<ScanOutcome, HidppError> {
+    let saved_rgb = match load_rgb_setting_at(&rgb_config_path()) {
+        Ok(setting) => setting,
+        Err(error) => {
+            eprintln!("watchers logitech: {error}");
+            None
+        }
+    };
+    scan_connected_devices_with_rgb(transport, saved_rgb)
+}
+
+fn scan_connected_devices_with_rgb<T: Transport>(
+    transport: &mut T,
+    rgb_override: Option<RgbSetting>,
+) -> Result<ScanOutcome, HidppError> {
     let mut scan = ScanOutcome::default();
-    for device in 1..=MAX_DEVICE_INDEX {
-        match ping(transport, device) {
-            PingOutcome::Online { major, .. } => {
-                if major < 2 {
+
+    // Direct USB HID++ >= 2.0 devices (e.g. wired G502 X PLUS) answer on 0xff;
+    // receivers return HID++ 1.0 on 0xff and pair peripherals on slots 1..=7.
+    let mut devices = Vec::new();
+    match ping(transport, DEVICE_INDEX_RECEIVER) {
+        PingOutcome::Online { major, .. } if major >= 2 => {
+            devices.push(DEVICE_INDEX_RECEIVER);
+        }
+        PingOutcome::Io(err) => return Err(err),
+        _ => {
+            devices.extend(1..=MAX_DEVICE_INDEX);
+        }
+    }
+
+    for device in devices {
+        if device != DEVICE_INDEX_RECEIVER {
+            match ping(transport, device) {
+                PingOutcome::Online { major, .. } if major >= 2 => {}
+                PingOutcome::Online { .. } | PingOutcome::Absent => continue,
+                PingOutcome::Unreachable => {
+                    scan.unreachable = true;
                     continue;
                 }
-                let model = match read_device_name(transport, device) {
-                    Ok(Some(model)) => model,
-                    Ok(None) => continue,
-                    Err(err) if is_io_error(&err) => return Err(err),
-                    Err(err) => {
-                        scan.errors.push(format!("device {device} name: {err}"));
-                        if is_unreachable_error(&err) {
-                            scan.unreachable = true;
-                        }
+                PingOutcome::Io(err) => return Err(err),
+            }
+        }
+        let model = match read_device_name(transport, device) {
+            Ok(Some(model)) => model,
+            Ok(None) => continue,
+            Err(err) if is_io_error(&err) => return Err(err),
+            Err(err) => {
+                scan.errors.push(format!("device {device} name: {err}"));
+                if is_unreachable_error(&err) {
+                    scan.unreachable = true;
+                }
+                continue;
+            }
+        };
+        let percentage = match read_unified_battery(transport, device) {
+            Ok(percentage) => percentage,
+            Err(err) if is_io_error(&err) => return Err(err),
+            Err(err) => {
+                scan.errors.push(format!("{model}: battery: {err}"));
+                if is_unreachable_error(&err) {
+                    scan.unreachable = true;
+                    continue;
+                }
+                None
+            }
+        };
+        if let Some(percentage) = percentage {
+            scan.batteries.push(LogitechBattery {
+                model: model.clone(),
+                percentage,
+            });
+        }
+        if is_g502_family(&model) {
+            let onboard = match ensure_onboard_profiles_host(transport, device) {
+                Ok(check) => Some(check),
+                Err(err) if is_io_error(&err) => return Err(err),
+                Err(err) => {
+                    let message = err.to_string();
+                    scan.errors
+                        .push(format!("{model}: onboard profiles: {message}"));
+                    if is_unreachable_error(&err) {
+                        scan.unreachable = true;
                         continue;
                     }
-                };
-                let percentage = match read_unified_battery(transport, device) {
-                    Ok(percentage) => percentage,
-                    Err(err) if is_io_error(&err) => return Err(err),
-                    Err(err) => {
-                        scan.errors.push(format!("{model}: battery: {err}"));
-                        if is_unreachable_error(&err) {
-                            scan.unreachable = true;
-                            continue;
-                        }
-                        None
-                    }
-                };
-                if let Some(percentage) = percentage {
-                    scan.batteries.push(LogitechBattery {
-                        model: model.clone(),
-                        percentage,
-                    });
-                }
-                if is_g502_family(&model) {
-                    let onboard = match ensure_onboard_profiles_host(transport, device) {
-                        Ok(check) => Some(check),
-                        Err(err) if is_io_error(&err) => return Err(err),
-                        Err(err) => {
-                            let message = err.to_string();
-                            scan.errors
-                                .push(format!("{model}: onboard profiles: {message}"));
-                            if is_unreachable_error(&err) {
-                                scan.unreachable = true;
-                                continue;
-                            }
-                            scan.targets.push(TargetStatus {
-                                model,
-                                percentage,
-                                onboard: None,
-                                onboard_error: Some(message),
-                            });
-                            continue;
-                        }
-                    };
                     scan.targets.push(TargetStatus {
                         model,
                         percentage,
-                        onboard,
-                        onboard_error: None,
+                        onboard: None,
+                        onboard_error: Some(message),
+                        rgb_status: None,
                     });
+                    continue;
                 }
-            }
-            PingOutcome::Absent => {}
-            PingOutcome::Unreachable => {
-                scan.unreachable = true;
-            }
-            PingOutcome::Io(err) => return Err(err),
+            };
+            let rgb_status = if let Some(setting) = rgb_override {
+                match apply_rgb_setting(transport, device, setting) {
+                    Ok(status) => status,
+                    Err(err) if is_io_error(&err) => return Err(err),
+                    Err(err) => {
+                        scan.errors.push(format!("{model}: rgb: {err}"));
+                        if is_unreachable_error(&err) {
+                            scan.unreachable = true;
+                            continue;
+                        }
+                        Some(format!("error: {err}"))
+                    }
+                }
+            } else {
+                None
+            };
+            scan.targets.push(TargetStatus {
+                model,
+                percentage,
+                onboard,
+                onboard_error: None,
+                rgb_status,
+            });
         }
     }
     deduplicate_batteries(&mut scan.batteries);
@@ -1543,11 +1893,15 @@ impl DaemonLog {
                 .percentage
                 .map(|value| format!("{value}%"))
                 .unwrap_or_else(|| "battery unknown".to_string());
-            parts.push(format!(
+            let mut summary = format!(
                 "{} {percentage}, {}",
                 target.model,
                 describe_onboard(target)
-            ));
+            );
+            if let Some(rgb) = &target.rgb_status {
+                summary.push_str(&format!(", RGB {rgb}"));
+            }
+            parts.push(summary);
         }
         for battery in &scan.batteries {
             if scan
@@ -1879,12 +2233,22 @@ fn run_once() -> Result<(), String> {
             .percentage
             .map(|value| format!("{value}%"))
             .unwrap_or_else(|| "battery unknown".to_string());
-        println!(
-            "{}: {}, {}",
-            target.model,
-            percentage,
-            describe_onboard(target)
-        );
+        if let Some(rgb) = &target.rgb_status {
+            println!(
+                "{}: {}, {}, RGB {}",
+                target.model,
+                percentage,
+                describe_onboard(target),
+                rgb
+            );
+        } else {
+            println!(
+                "{}: {}, {}",
+                target.model,
+                percentage,
+                describe_onboard(target)
+            );
+        }
     }
     let mut printed = HashSet::new();
     for target in &scan.targets {
@@ -1898,10 +2262,82 @@ fn run_once() -> Result<(), String> {
     Ok(())
 }
 
+fn run_rgb(args: &[String]) -> Result<(), String> {
+    let config_path = rgb_config_path();
+    let Some(arg) = args.first() else {
+        let current = load_rgb_setting_at(&config_path)?.unwrap_or(RgbSetting::Default);
+        println!("RGB: {} ({})", current.describe(), config_path.display());
+        return Ok(());
+    };
+    if args.len() > 1 {
+        return Err("Usage: watchers logitech rgb [<RRGGBB|RRGGBBAA|off|default>]".to_string());
+    }
+
+    let setting = RgbSetting::parse(arg)?;
+    save_rgb_setting_at(&config_path, setting)?;
+
+    ACTIVE_SOFTWARE_ID.store(CLI_SOFTWARE_ID, Ordering::Relaxed);
+    let _guard = lock_io();
+    let paths = receiver_candidates()?;
+    if paths.is_empty() {
+        return Err("no Logitech receiver found".to_string());
+    }
+
+    let mut opened = 0usize;
+    let mut errors = Vec::new();
+    let mut applied = Vec::new();
+    for path in paths {
+        let mut connection = match open_receiver(&path) {
+            Ok(connection) => connection,
+            Err(error) => {
+                errors.push(error.to_string());
+                continue;
+            }
+        };
+        opened += 1;
+        match scan_connected_devices_with_rgb(&mut connection, Some(setting)) {
+            Ok(scan) => {
+                errors.extend(scan.errors);
+                for target in scan.targets {
+                    if let Some(rgb) = target.rgb_status {
+                        applied.push(format!("{}: RGB {rgb}", target.model));
+                    }
+                }
+            }
+            Err(error) => errors.push(format!("{}: {error}", path.display())),
+        }
+    }
+
+    if opened == 0 {
+        return Err(errors.join("; "));
+    }
+    if applied.is_empty() {
+        println!(
+            "Saved RGB {} (will apply when G502 X PLUS is awake/connected)",
+            setting.describe()
+        );
+        for error in errors {
+            eprintln!("watchers logitech: warning: {error}");
+        }
+        return Ok(());
+    }
+    for line in applied {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         None | Some("daemon") => run_daemon(),
         Some("once") => match run_once() {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("watchers logitech: {error}");
+                1
+            }
+        },
+        Some("rgb") => match run_rgb(&args[1..]) {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("watchers logitech: {error}");
@@ -1926,9 +2362,10 @@ fn print_usage() {
         "Usage: watchers logitech [command]
 
 Commands:
-  daemon (default)  cache the G502 X PLUS battery, keep onboard profiles disabled and
-                    install/repair the hidraw udev rule with an administrator prompt
+  daemon (default)  cache the G502 X PLUS battery, keep onboard profiles disabled,
+                    re-apply saved RGB on wake, and maintain the hidraw udev rule
   once              one-shot refresh and status output for diagnostics
+  rgb [value]       show or set G502 X PLUS color (RRGGBB, RRGGBBAA, off, or default)
 
 The watcher discovers Logitech receivers through /sys/class/hidraw and talks HID++ 2.0
 to their vendor hidraw interface. The daemon installs its udev rule automatically."
@@ -1952,6 +2389,9 @@ mod tests {
         calls: Vec<(u8, u16, Vec<u8>)>,
         onboard_mode: u8,
         unsupported_feature: Option<u16>,
+        wired_device: bool,
+        rgb_sw_control: Option<(u8, u8)>,
+        rgb_last_effect: Option<Vec<u8>>,
     }
 
     impl FakeTransport {
@@ -1960,6 +2400,9 @@ mod tests {
                 calls: Vec::new(),
                 onboard_mode,
                 unsupported_feature: None,
+                wired_device: false,
+                rgb_sw_control: None,
+                rgb_last_effect: None,
             }
         }
 
@@ -1981,13 +2424,18 @@ mod tests {
             _timeout: Duration,
         ) -> Result<Vec<u8>, HidppError> {
             self.calls.push((device, code, params.to_vec()));
+            let expected_device = if self.wired_device {
+                DEVICE_INDEX_RECEIVER
+            } else {
+                1
+            };
             if code == peripheral_code(ROOT_FEATURE_INDEX, FUNCTION_PING) {
-                if device == 1 {
+                if device == expected_device {
                     return Ok(vec![4, 2, params[2]]);
                 }
                 return Err(HidppError::Protocol(0x08));
             }
-            if device != 1 {
+            if device != expected_device {
                 return Err(HidppError::Protocol(0x08));
             }
             if code == peripheral_code(ROOT_FEATURE_INDEX, 0x00) {
@@ -1998,6 +2446,7 @@ mod tests {
                 let index = match feature {
                     FEATURE_DEVICE_NAME => 3,
                     FEATURE_UNIFIED_BATTERY => 6,
+                    FEATURE_RGB_EFFECTS => 9,
                     FEATURE_ONBOARD_PROFILES => 11,
                     _ => 0,
                 };
@@ -2017,6 +2466,28 @@ mod tests {
             }
             if code == peripheral_code(11, FUNCTION_GET_ONBOARD_MODE) {
                 return Ok(vec![self.onboard_mode]);
+            }
+            if code == peripheral_code(9, FUNCTION_RGB_GET_INFO) {
+                if params == [0xff, 0xff, 0x00] {
+                    return Ok(vec![0xff, 0x00, 0x01, 0x00, 0x63, 0x00, 0x26, 0x06]);
+                }
+                if params == [0x00, 0xff, 0x00] {
+                    return Ok(vec![0x00, 0x00, 0x00, 0x01, 0x02]);
+                }
+                if params == [0x00, 0x00, 0x00] {
+                    return Ok(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+                }
+                if params == [0x00, 0x01, 0x00] {
+                    return Ok(vec![0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]);
+                }
+            }
+            if code == peripheral_code(9, FUNCTION_RGB_SET_SW_CONTROL) {
+                self.rgb_sw_control = Some((params[1], params[2]));
+                return Ok(Vec::new());
+            }
+            if code == peripheral_code(9, FUNCTION_RGB_SET_EFFECT) {
+                self.rgb_last_effect = Some(params.to_vec());
+                return Ok(Vec::new());
             }
             if code == peripheral_code(11, FUNCTION_SET_ONBOARD_MODE) {
                 self.onboard_mode = params[0];
@@ -2188,7 +2659,7 @@ mod tests {
     #[test]
     fn scans_g502_battery_and_leaves_onboard_mode_disabled() {
         let mut transport = FakeTransport::new(ONBOARD_MODE_HOST);
-        let scan = scan_connected_devices(&mut transport).unwrap();
+        let scan = scan_connected_devices_with_rgb(&mut transport, None).unwrap();
         assert_eq!(
             scan.batteries,
             vec![LogitechBattery {
@@ -2280,6 +2751,7 @@ mod tests {
                 changed: false,
             }),
             onboard_error: None,
+            rgb_status: None,
         });
         let initial = merge_snapshot(&Snapshot::new(), &fresh, now);
         assert_eq!(initial.batteries, fresh.batteries);
@@ -2334,6 +2806,7 @@ mod tests {
                 changed: false,
             }),
             onboard_error: None,
+            rgb_status: None,
         });
         let mut fresh = ScanOutcome {
             receivers_opened: 1,
@@ -2433,5 +2906,79 @@ mod tests {
         assert_eq!(mode, 0o700);
         drop(script);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn parses_hex_rgb_with_optional_alpha_and_scales_channels() {
+        let parsed = RgbSetting::parse("375D767D").unwrap();
+        assert_eq!(
+            parsed,
+            RgbSetting::Static {
+                r: 0x37,
+                g: 0x5d,
+                b: 0x76,
+                alpha: 0x7d,
+            }
+        );
+        assert_eq!(parsed.effective_rgb(), Some((27, 46, 58)));
+        assert_eq!(
+            RgbSetting::parse("#ff8000").unwrap().effective_rgb(),
+            Some((255, 128, 0))
+        );
+        assert_eq!(RgbSetting::parse("375D7600").unwrap().effective_rgb(), None);
+        assert_eq!(RgbSetting::parse("off").unwrap(), RgbSetting::Off);
+        assert_eq!(RgbSetting::parse("default").unwrap(), RgbSetting::Default);
+        assert!(RgbSetting::parse("12345").is_err());
+        assert!(RgbSetting::parse("zzzzzz").is_err());
+    }
+
+    #[test]
+    fn rgb_config_persists_and_clears_on_default() {
+        let dir = temp_test_dir("rgb-cfg");
+        let path = dir.join(RGB_CONFIG_FILE);
+        assert_eq!(load_rgb_setting_at(&path).unwrap(), None);
+
+        let color = RgbSetting::parse("375D767D").unwrap();
+        save_rgb_setting_at(&path, color).unwrap();
+        assert_eq!(load_rgb_setting_at(&path).unwrap(), Some(color));
+
+        save_rgb_setting_at(&path, RgbSetting::Off).unwrap();
+        assert_eq!(load_rgb_setting_at(&path).unwrap(), Some(RgbSetting::Off));
+
+        save_rgb_setting_at(&path, RgbSetting::Default).unwrap();
+        assert!(!path.exists());
+        assert_eq!(load_rgb_setting_at(&path).unwrap(), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn applies_static_off_and_default_rgb_via_hidpp_and_supports_wired_device() {
+        let mut transport = FakeTransport::new(ONBOARD_MODE_HOST);
+        let setting = RgbSetting::parse("375D767D").unwrap();
+        let scan = scan_connected_devices_with_rgb(&mut transport, Some(setting)).unwrap();
+        assert_eq!(transport.rgb_sw_control, Some((RGB_CONTROL_SOFTWARE, RGB_CONTROL_FLAGS)));
+        assert_eq!(
+            transport.rgb_last_effect.as_deref(),
+            Some(&[0, 1, 27, 46, 58, 0, 0, 0, 0, 0, 0, 0, 1][..])
+        );
+        assert_eq!(
+            scan.targets[0].rgb_status.as_deref(),
+            Some("#375D767D (effective #1B2E3A)")
+        );
+
+        let mut wired = FakeTransport::new(ONBOARD_MODE_HOST);
+        wired.wired_device = true;
+        let wired_scan = scan_connected_devices_with_rgb(&mut wired, Some(RgbSetting::Off)).unwrap();
+        assert_eq!(wired_scan.targets.len(), 1);
+        assert_eq!(wired.rgb_sw_control, Some((RGB_CONTROL_SOFTWARE, RGB_CONTROL_FLAGS)));
+        assert_eq!(
+            wired.rgb_last_effect.as_deref(),
+            Some(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1][..])
+        );
+
+        let mut release = FakeTransport::new(ONBOARD_MODE_HOST);
+        scan_connected_devices_with_rgb(&mut release, Some(RgbSetting::Default)).unwrap();
+        assert_eq!(release.rgb_sw_control, Some((RGB_CONTROL_DEVICE, 0x00)));
+        assert!(release.rgb_last_effect.is_none());
     }
 }
