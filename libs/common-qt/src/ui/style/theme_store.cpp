@@ -409,7 +409,8 @@ void syncButtonInk(QAbstractButton *button) {
   if (!button) {
     return;
   }
-  const QColor ink = StylePrivate::buttonInk(button, button->isEnabled());
+  const QColor ink = StylePrivate::buttonInk(
+      button, button->isEnabled(), button->isCheckable() && button->isChecked());
   if (!ink.isValid()) {
     return;
   }
@@ -500,7 +501,8 @@ void recolorButtonIcon(QAbstractButton *button) {
   }
   // Match the shared button-label painter. The palette's default ButtonText
   // can stay light even when a variant uses a light fill and dark foreground.
-  const QColor ink = StylePrivate::buttonInk(button, button->isEnabled());
+  const QColor ink = StylePrivate::buttonInk(
+      button, button->isEnabled(), button->isCheckable() && button->isChecked());
   if (!ink.isValid()) {
     return;
   }

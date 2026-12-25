@@ -471,7 +471,32 @@ QColor restingButtonFill(const QWidget *widget, const VariantColors &variants) {
   return borderless ? themeColor(ColorRole::ButtonSurface) : variants.fill;
 }
 
-QColor buttonInk(const QWidget *widget, bool enabled, bool pressed) {
+QColor resolvedButtonFill(const QWidget *widget, bool enabled, bool checked, qreal hover,
+                          qreal press) {
+  const QColor instance = widget ? widget->property(StyleProperties::Fill).value<QColor>()
+                                 : QColor();
+  if (instance.isValid()) {
+    return mixColor(mixColor(instance, instance.lighter(115), hover), pressedShade(instance),
+                    press);
+  }
+
+  const VariantColors variants = resolveVariant(styleVariant(widget), smallControl(widget));
+  bool hasSegmentPosition = false;
+  if (widget) {
+    widget->property(StyleProperties::SegmentPosition).toInt(&hasSegmentPosition);
+  }
+  const QColor toggle =
+      widget ? widget->property(StyleProperties::SegmentToggleColor).value<QColor>() : QColor();
+  const QColor selected = toggle.isValid() ? toggle : themeColor(ThemeCore::ButtonSelected);
+  const QColor selectedHover =
+      toggle.isValid() ? toggle.lighter(120) : themeColor(ThemeCore::ButtonSelectedHover);
+  return ThemeCore::buttonFill(
+      enabled, checked, restingButtonFill(widget, variants),
+      hasSegmentPosition ? themeColor(ThemeCore::ButtonSelected) : variants.hoverFill,
+      themeColor(ThemeCore::ButtonDisabled), selected, selectedHover, hover, press);
+}
+
+QColor buttonInk(const QWidget *widget, bool enabled, bool checked, qreal hover, qreal press) {
   if (widget) {
     const QColor instanceInk = widget->property(StyleProperties::Ink).value<QColor>();
     if (instanceInk.isValid()) {
@@ -481,27 +506,18 @@ QColor buttonInk(const QWidget *widget, bool enabled, bool pressed) {
   if (!enabled) {
     return themeColor(ColorRole::DimText);
   }
-  const auto *button = qobject_cast<const QAbstractButton *>(widget);
-  if (button && button->isCheckable() && button->isChecked()) {
-    const QColor instanceFill = widget->property(StyleProperties::Fill).value<QColor>();
-    const QColor toggle = widget->property(StyleProperties::SegmentToggleColor).value<QColor>();
-    const QColor activeFill = instanceFill.isValid()
-        ? instanceFill
-        : (toggle.isValid() ? toggle : themeColor(ColorRole::Selection));
-    return contrastTextColor(activeFill);
+
+  const auto variant = styleVariant(widget);
+  const QColor ink = variantInk(variant, smallControl(widget));
+  if (variant == StyleVariant::Flat) {
+    return ink;
   }
-  if (pressed) {
-    // The held button darkens its own fill; the label has to follow that shade
-    // rather than the ink chosen for the resting one (dark on a pastel accent
-    // would vanish on the deeper press colour).
-    const QColor instanceFill =
-        widget ? widget->property(StyleProperties::Fill).value<QColor>() : QColor();
-    const VariantColors variants = resolveVariant(styleVariant(widget), smallControl(widget));
-    const QColor resting =
-        instanceFill.isValid() ? instanceFill : restingButtonFill(widget, variants);
-    return contrastTextColor(pressedShade(resting));
+  const QColor fill = resolvedButtonFill(widget, enabled, checked, hover, press);
+  if (!fill.isValid() || fill.alpha() < 255 ||
+      ThemeCore::contrastRatio(ink, fill) >= 4.5) {
+    return ink;
   }
-  return variantInk(styleVariant(widget), smallControl(widget));
+  return contrastTextColor(fill);
 }
 
 namespace {

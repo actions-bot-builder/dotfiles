@@ -147,6 +147,8 @@ using ThemeCore::VariantColors;
 /// own fill. The panel and the label ink both read the resting fill from here so
 /// they cannot disagree about which colour is being held.
 QColor restingButtonFill(const QWidget *widget, const VariantColors &variants);
+QColor resolvedButtonFill(const QWidget *widget, bool enabled, bool checked,
+                          qreal hover, qreal press);
 
 VariantColors resolveVariant(std::optional<StyleVariant> variant, bool small);
 
@@ -159,9 +161,10 @@ int smallRadius();
 
 /// Text colour a variant's label is drawn with.
 QColor variantInk(std::optional<StyleVariant> variant, bool small);
-/// The one foreground used by a themed button's label and monochrome icon.
-/// While `pressed`, the label contrasts with the darker held fill instead.
-QColor buttonInk(const QWidget *widget, bool enabled = true, bool pressed = false);
+/// The foreground used by a themed button's label and monochrome icon, chosen
+/// to contrast with the fill currently being painted.
+QColor buttonInk(const QWidget *widget, bool enabled = true, bool checked = false,
+                 qreal hover = 0.0, qreal press = 0.0);
 /// Recolour a single-colour icon while leaving genuinely multi-colour artwork intact.
 QPixmap recolorMonochromeIcon(const QPixmap &source, const QColor &ink);
 
