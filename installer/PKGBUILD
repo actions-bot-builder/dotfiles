@@ -7,7 +7,7 @@ url='https://github.com/actions-bot-builder/dotfiles'
 license=('GPL-3.0-or-later' 'Apache-2.0')
 depends=('python' 'pyside6' 'polkit' 'git')
 optdepends=(
-  'commonui-sdk>=0.0.25: shared QML runtime for SDK-backed Plasma widgets'
+  'commonui-sdk>=0.0.26: shared QML runtime for SDK-backed Plasma widgets'
   'github-cli: optional authentication for GitHub API requests'
 )
 makedepends=('git')

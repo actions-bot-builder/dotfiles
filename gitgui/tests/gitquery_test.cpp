@@ -44,6 +44,17 @@ bool initRepo(const QString &repoPath) {
                              QStringLiteral("test@example.com")});
 }
 
+QString gitOutputAt(const QString &repoPath, const QStringList &args) {
+  QProcess proc;
+  QStringList allArgs = {QStringLiteral("-C"), repoPath};
+  allArgs.append(args);
+  proc.start(QStringLiteral("git"), allArgs);
+  if (!proc.waitForStarted(5000) || !proc.waitForFinished(15000)) {
+    return QString();
+  }
+  return QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+}
+
 int countOccurrences(const QString &haystack, const QString &needle) {
   int count = 0;
   for (int index = haystack.indexOf(needle); index >= 0;
@@ -84,6 +95,13 @@ private slots:
   void unstagedRenameShowsOneDiff();
   void combinedDiffKeepsFilteredSelectionToItsOwnCommits();
   void combinedDiffOfSeparateBranchesShowsEachCommit();
+  void detectsImageFileExtensions_data();
+  void detectsImageFileExtensions();
+  void retrievesRemoteOriginUrl_data();
+  void retrievesRemoteOriginUrl();
+  void retrievesImageDiffPair_data();
+  void retrievesImageDiffPair();
+  void reportsImageDiffErrorsAndSizeLimits();
 
 private:
   std::unique_ptr<QTemporaryDir> m_tempDir;
@@ -669,6 +687,250 @@ void GitQueryTest::combinedDiffKeepsFilteredSelectionToItsOwnCommits() {
   QCOMPARE(countOccurrences(diff, QStringLiteral("diff --git")), 1);
   QVERIFY(diff.contains(QStringLiteral("+line3")));
   QVERIFY(diff.contains(QStringLiteral("+line4")));
+}
+
+void GitQueryTest::detectsImageFileExtensions_data() {
+  QTest::addColumn<QString>("filePath");
+  QTest::addColumn<bool>("expected");
+
+  QTest::newRow("png") << QStringLiteral("img.png") << true;
+  QTest::newRow("jpg") << QStringLiteral("photo.jpg") << true;
+  QTest::newRow("jpeg") << QStringLiteral("photo.jpeg") << true;
+  QTest::newRow("gif") << QStringLiteral("anim.gif") << true;
+  QTest::newRow("bmp") << QStringLiteral("draw.bmp") << true;
+  QTest::newRow("svg") << QStringLiteral("vector.svg") << true;
+  QTest::newRow("svgz") << QStringLiteral("vector.svgz") << true;
+  QTest::newRow("webp") << QStringLiteral("pic.webp") << true;
+  QTest::newRow("ico") << QStringLiteral("app.ico") << true;
+  QTest::newRow("tiff") << QStringLiteral("scan.tiff") << true;
+  QTest::newRow("tif") << QStringLiteral("scan.tif") << true;
+  QTest::newRow("avif") << QStringLiteral("banner.avif") << true;
+  QTest::newRow("xpm") << QStringLiteral("icon.xpm") << true;
+  QTest::newRow("pbm") << QStringLiteral("mask.pbm") << true;
+  QTest::newRow("pgm") << QStringLiteral("gray.pgm") << true;
+  QTest::newRow("ppm") << QStringLiteral("color.ppm") << true;
+  QTest::newRow("uppercase-PNG") << QStringLiteral("ASSET.PNG") << true;
+  QTest::newRow("uppercase-JPG") << QStringLiteral("PHOTO.JPG") << true;
+  QTest::newRow("nested-path") << QStringLiteral("src/assets/icons/close.svg") << true;
+  QTest::newRow("cpp") << QStringLiteral("main.cpp") << false;
+  QTest::newRow("h") << QStringLiteral("main.h") << false;
+  QTest::newRow("rs") << QStringLiteral("lib.rs") << false;
+  QTest::newRow("py") << QStringLiteral("test.py") << false;
+  QTest::newRow("txt") << QStringLiteral("notes.txt") << false;
+  QTest::newRow("json") << QStringLiteral("package.json") << false;
+  QTest::newRow("pdf") << QStringLiteral("doc.pdf") << false;
+  QTest::newRow("no-ext") << QStringLiteral("Makefile") << false;
+  QTest::newRow("empty") << QStringLiteral("") << false;
+}
+
+void GitQueryTest::detectsImageFileExtensions() {
+  QFETCH(QString, filePath);
+  QFETCH(bool, expected);
+  QCOMPARE(GitQuery::isImageFile(filePath), expected);
+}
+
+void GitQueryTest::retrievesRemoteOriginUrl_data() {
+  QTest::addColumn<QString>("remoteConfig");
+  QTest::addColumn<QString>("expectedUrl");
+
+  QTest::newRow("https-origin")
+      << QStringLiteral("https://github.com/myorg/myrepo.git")
+      << QStringLiteral("https://github.com/myorg/myrepo.git");
+  QTest::newRow("ssh-origin")
+      << QStringLiteral("git@github.com:myorg/myrepo.git")
+      << QStringLiteral("git@github.com:myorg/myrepo.git");
+  QTest::newRow("custom-port-ssh")
+      << QStringLiteral("ssh://git@git.local:2222/project/repo.git")
+      << QStringLiteral("ssh://git@git.local:2222/project/repo.git");
+  QTest::newRow("no-remote")
+      << QString()
+      << QString();
+}
+
+void GitQueryTest::retrievesRemoteOriginUrl() {
+  QFETCH(QString, remoteConfig);
+  QFETCH(QString, expectedUrl);
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repo = dir.path();
+  QVERIFY(initRepo(repo));
+
+  if (!remoteConfig.isEmpty()) {
+    QVERIFY(runGitAt(repo, {QStringLiteral("remote"), QStringLiteral("add"),
+                            QStringLiteral("origin"), remoteConfig}));
+  }
+
+  QCOMPARE(GitQuery::remoteOriginUrl(repo), expectedUrl);
+  QCOMPARE(GitQuery::remoteOriginUrl(dir.filePath(QStringLiteral("does_not_exist"))), QString());
+  QCOMPARE(GitQuery::remoteOriginUrl(QString()), QString());
+}
+
+void GitQueryTest::retrievesImageDiffPair_data() {
+  QTest::addColumn<QString>("scenario");
+  QTest::addColumn<QString>("filePath");
+  QTest::addColumn<bool>("expectIsImage");
+  QTest::addColumn<bool>("expectOldBytes");
+  QTest::addColumn<bool>("expectNewBytes");
+  QTest::addColumn<QString>("expectedOldLabel");
+  QTest::addColumn<QString>("expectedNewLabel");
+
+  QTest::newRow("worktree-modified-png")
+      << QStringLiteral("wt-modified") << QStringLiteral("logo.png")
+      << true << true << true << QStringLiteral("HEAD") << QStringLiteral("Working tree");
+  QTest::newRow("worktree-untracked-png")
+      << QStringLiteral("wt-untracked") << QStringLiteral("icon.png")
+      << true << false << true << QStringLiteral("None") << QStringLiteral("Working tree");
+  QTest::newRow("worktree-deleted-png")
+      << QStringLiteral("wt-deleted") << QStringLiteral("logo.png")
+      << true << true << false << QStringLiteral("HEAD") << QStringLiteral("Deleted");
+  QTest::newRow("committed-added-png")
+      << QStringLiteral("commit-added") << QStringLiteral("logo.png")
+      << true << false << true << QStringLiteral("None") << QStringLiteral("short-hash");
+  QTest::newRow("committed-modified-png")
+      << QStringLiteral("commit-modified") << QStringLiteral("logo.png")
+      << true << true << true << QStringLiteral("parent") << QStringLiteral("short-hash");
+  QTest::newRow("non-image-text-file")
+      << QStringLiteral("text-file") << QStringLiteral("readme.txt")
+      << false << false << false << QString() << QString();
+}
+
+void GitQueryTest::retrievesImageDiffPair() {
+  QFETCH(QString, scenario);
+  QFETCH(QString, filePath);
+  QFETCH(bool, expectIsImage);
+  QFETCH(bool, expectOldBytes);
+  QFETCH(bool, expectNewBytes);
+  QFETCH(QString, expectedOldLabel);
+  QFETCH(QString, expectedNewLabel);
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repo = dir.path();
+  QVERIFY(initRepo(repo));
+
+  const QByteArray img1 = "PNG-TEST-DATA-V1";
+  const QByteArray img2 = "PNG-TEST-DATA-V2";
+
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("logo.png")), img1));
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("readme.txt")), "initial text\n"));
+  QVERIFY(runGitAt(repo, {QStringLiteral("add"), QStringLiteral(".")}));
+  QVERIFY(runGitAt(repo, {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("init logo")}));
+
+  GitItem item;
+  item.filePath = filePath;
+
+  if (scenario == QStringLiteral("wt-modified")) {
+    QVERIFY(writeBytesAt(QDir(repo).filePath(filePath), img2));
+    item.workingTree = true;
+    item.status = 'M';
+  } else if (scenario == QStringLiteral("wt-untracked")) {
+    QVERIFY(writeBytesAt(QDir(repo).filePath(filePath), img2));
+    item.workingTree = true;
+    item.untracked = true;
+    item.status = 'A';
+  } else if (scenario == QStringLiteral("wt-deleted")) {
+    QVERIFY(QFile::remove(QDir(repo).filePath(filePath)));
+    item.workingTree = true;
+    item.status = 'D';
+  } else if (scenario == QStringLiteral("commit-added")) {
+    const QString commitHash = gitOutputAt(repo, {QStringLiteral("rev-parse"), QStringLiteral("HEAD")});
+    item.commitHash = commitHash;
+    item.commitAbbrev = commitHash.left(7);
+    item.status = 'A';
+  } else if (scenario == QStringLiteral("commit-modified")) {
+    QVERIFY(writeBytesAt(QDir(repo).filePath(filePath), img2));
+    QVERIFY(runGitAt(repo, {QStringLiteral("commit"), QStringLiteral("-am"), QStringLiteral("update logo")}));
+    const QString commitHash = gitOutputAt(repo, {QStringLiteral("rev-parse"), QStringLiteral("HEAD")});
+    item.commitHash = commitHash;
+    item.commitAbbrev = commitHash.left(7);
+    item.status = 'M';
+  } else if (scenario == QStringLiteral("text-file")) {
+    item.workingTree = true;
+    item.status = 'M';
+  }
+
+  const GitQuery::ImageDiffPair pair = GitQuery::getImageDiffPair(repo, item);
+  QCOMPARE(pair.isImage, expectIsImage);
+  if (!expectIsImage) {
+    return;
+  }
+
+  QCOMPARE(!pair.oldBytes.isEmpty(), expectOldBytes);
+  QCOMPARE(!pair.newBytes.isEmpty(), expectNewBytes);
+
+  if (expectedOldLabel == QStringLiteral("parent")) {
+    QVERIFY(pair.oldLabel.contains(QStringLiteral("Before")));
+  } else {
+    QCOMPARE(pair.oldLabel, expectedOldLabel);
+  }
+
+  if (expectedNewLabel == QStringLiteral("short-hash")) {
+    QCOMPARE(pair.newLabel, item.commitAbbrev);
+  } else {
+    QCOMPARE(pair.newLabel, expectedNewLabel);
+  }
+}
+
+void GitQueryTest::reportsImageDiffErrorsAndSizeLimits() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repo = dir.path();
+  QVERIFY(initRepo(repo));
+
+  // Missing working-tree image reports an error instead of a silent empty side.
+  GitItem missing;
+  missing.workingTree = true;
+  missing.untracked = true;
+  missing.status = 'A';
+  missing.filePath = QStringLiteral("missing.png");
+  QString error;
+  const GitQuery::ImageDiffPair missingPair = GitQuery::getImageDiffPair(repo, missing, &error);
+  QVERIFY(missingPair.isImage);
+  QVERIFY(missingPair.oldBytes.isEmpty());
+  QVERIFY(missingPair.newBytes.isEmpty());
+  QVERIFY(!error.isEmpty());
+  QVERIFY(missingPair.error.contains(QStringLiteral("does not exist"), Qt::CaseInsensitive));
+
+  // Oversized on-disk image is rejected from stat before its bytes are read.
+  const QString hugePath = QDir(repo).filePath(QStringLiteral("huge.png"));
+  {
+    QFile huge(hugePath);
+    QVERIFY(huge.open(QIODevice::WriteOnly));
+    QVERIFY(huge.resize(GitQuery::kMaxImageDiffBytes + 1));
+  }
+  GitItem hugeDisk;
+  hugeDisk.workingTree = true;
+  hugeDisk.untracked = true;
+  hugeDisk.status = 'A';
+  hugeDisk.filePath = QStringLiteral("huge.png");
+  error.clear();
+  const GitQuery::ImageDiffPair diskPair = GitQuery::getImageDiffPair(repo, hugeDisk, &error);
+  QVERIFY(diskPair.isImage);
+  QVERIFY(diskPair.oldBytes.isEmpty());
+  QVERIFY(diskPair.newBytes.isEmpty());
+  QVERIFY(!error.isEmpty());
+  QVERIFY(error.contains(QStringLiteral("too large"), Qt::CaseInsensitive));
+
+  // Oversized Git blob is rejected by its object size before `git show`.
+  QVERIFY(runGitAt(repo, {QStringLiteral("add"), QStringLiteral("huge.png")}));
+  QVERIFY(runGitAt(repo, {QStringLiteral("commit"), QStringLiteral("-m"),
+                          QStringLiteral("add huge image")}));
+  const QString commitHash =
+      gitOutputAt(repo, {QStringLiteral("rev-parse"), QStringLiteral("HEAD")});
+  QVERIFY(!commitHash.isEmpty());
+  GitItem hugeCommit;
+  hugeCommit.commitHash = commitHash;
+  hugeCommit.commitAbbrev = commitHash.left(7);
+  hugeCommit.status = 'A';
+  hugeCommit.filePath = QStringLiteral("huge.png");
+  error.clear();
+  const GitQuery::ImageDiffPair blobPair = GitQuery::getImageDiffPair(repo, hugeCommit, &error);
+  QVERIFY(blobPair.isImage);
+  QVERIFY(blobPair.oldBytes.isEmpty());
+  QVERIFY(blobPair.newBytes.isEmpty());
+  QVERIFY(!error.isEmpty());
+  QVERIFY(error.contains(QStringLiteral("too large"), Qt::CaseInsensitive));
 }
 
 void GitQueryTest::combinedDiffOfSeparateBranchesShowsEachCommit() {
