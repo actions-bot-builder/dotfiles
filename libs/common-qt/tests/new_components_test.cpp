@@ -922,8 +922,12 @@ void NewComponentsTest::heatmapGridTransposesAndEmitsOriginalCoordinates() {
   QImage rendered(grid.size(), QImage::Format_ARGB32_Premultiplied);
   rendered.fill(Qt::transparent);
   grid.render(&rendered);
-  QCOMPARE(rendered.pixelColor(grid.width() - 36, 40), QColor(Qt::red));
-  QVERIFY(qGray(rendered.pixel(155, 45)) < qGray(rendered.pixel(170, 45)));
+  // The row-header column is sized to its labels, so locate the right cell
+  // from the widget width instead of assuming a fixed header width.
+  const int rightCellLeft = grid.width() - 42;
+  QCOMPARE(rendered.pixelColor(rightCellLeft + 6, 40), QColor(Qt::red));
+  QVERIFY(qGray(rendered.pixel(rightCellLeft + 1, 45)) <
+          qGray(rendered.pixel(rightCellLeft + 16, 45)));
   QTest::mouseMove(&grid, transposedCell);
   QCOMPARE(QToolTip::text(), QStringLiteral("Seven and a half"));
   QTest::mouseClick(&grid, Qt::LeftButton, Qt::NoModifier, transposedCell);
@@ -958,7 +962,9 @@ void NewComponentsTest::heatmapGridPaintsDiagonalLine() {
   QApplication::processEvents();
   const QImage withLine = grid.grab().toImage();
 
-  QVERIFY(withoutLine.pixelColor(132, 43) != withLine.pixelColor(132, 43));
+  const int cellLeft = grid.width() - 42;
+  const QPoint lineCenter(cellLeft + 19, 32 + 11);
+  QVERIFY(withoutLine.pixelColor(lineCenter) != withLine.pixelColor(lineCenter));
 }
 
 void NewComponentsTest::heatmapGridScrollsWhenTheShowOutgrowsTheViewport() {

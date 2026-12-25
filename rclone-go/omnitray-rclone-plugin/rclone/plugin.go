@@ -284,14 +284,7 @@ func (p *RclonePlugin) HandleAction(ctx context.Context, action string, payload 
 		}
 
 	case ActionFollowLog:
-		logFile := config.RcloneLogPath(p.cfg.LogDir, payload)
-		if err := os.MkdirAll(filepath.Dir(logFile), 0o750); err == nil {
-			if _, err := os.Stat(logFile); os.IsNotExist(err) {
-				_ = os.WriteFile(logFile, []byte{}, 0o600)
-			}
-		}
-		cmd := fmt.Sprintf("tail -n 50 -F %s", omnitray.ShellQuote(logFile))
-		if err := p.terminal.Run(cmd); err != nil {
+		if err := FollowLog(p.cfg.LogDir, payload, p.terminal); err != nil {
 			slog.Warn("Failed to open terminal for following log", "error", err)
 		}
 

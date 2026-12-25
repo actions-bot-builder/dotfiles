@@ -1006,6 +1006,10 @@ PlasmoidItem {
                                     readonly property var conflicts: Utils.asList(st.duplicates)
                                     readonly property var files: filesExpanded ? Utils.latestFiles(modelData) : []
                                     readonly property color statusColor: root.remoteStatusColor(modelData)
+                                    readonly property string statusTone: Utils.remoteStatusTone(modelData)
+                                    readonly property color statusLabelColor: statusTone === "warning" ? UI.Theme.warning
+                                        : statusTone === "danger" ? UI.Theme.danger : statusColor
+                                    readonly property bool statusOpensLog: statusTone.length > 0
                                     readonly property double lastSyncMs: Utils.parseTimestampMs(st.last_sync)
 
                                     // Always start collapsed: the panel stays
@@ -1026,6 +1030,14 @@ PlasmoidItem {
                                         if (command.length > 0
                                                 && !Native.NativeShell.runDetachedShellCommand(command))
                                             console.warn("Could not start Dolphin to select the file")
+                                    }
+
+                                    function followLiveLog() {
+                                        const command = Utils.followLiveLogCommand(
+                                            Utils.remoteLocalPath(modelData))
+                                        if (command.length > 0
+                                                && !Native.NativeShell.runDetachedShellCommand(command))
+                                            console.warn("Could not start the live rclone log viewer")
                                     }
 
                                     Rectangle {
@@ -1061,14 +1073,17 @@ PlasmoidItem {
                                             onClicked: remoteRow.openLocal(Utils.remoteLocalPath(remoteRow.modelData))
                                         }
 
-                                        Text {
+                                        UI.ClickableText {
                                             text: Utils.remoteStatusLabel(remoteRow.modelData)
                                             visible: text.trim().toLowerCase() !== "ok"
+                                            interactive: remoteRow.statusOpensLog
+                                            restColor: remoteRow.statusLabelColor
+                                            hoverColor: remoteRow.statusLabelColor
                                             textFormat: Text.PlainText
-                                            color: remoteRow.statusColor
                                             font.family: UI.Theme.fontFamily
                                             font.pixelSize: UI.Theme.xsFontSize
                                             font.weight: Font.DemiBold
+                                            onClicked: remoteRow.followLiveLog()
                                         }
 
                                         Text {

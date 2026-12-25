@@ -42,6 +42,10 @@ const (
 func main() {
 	args, configPath, debugMode := parseGlobalCLIArgs(os.Args[1:])
 
+	if runFollowLogCommand(args, rclone.TerminalRunnerFunc(omnitray.RunTerminal)) {
+		return
+	}
+
 	level := slog.LevelInfo
 	if debugMode {
 		level = slog.LevelDebug
@@ -212,7 +216,7 @@ func parseGlobalCLIArgs(args []string) ([]string, string, bool) {
 			} else {
 				commandArgs = append(commandArgs, args[index])
 			}
-		case "--root", "--file", "--epoch":
+		case "--root", "--file", "--epoch", "--local-path":
 			commandArgs = append(commandArgs, args[index])
 			if index+1 < len(args) {
 				index++
