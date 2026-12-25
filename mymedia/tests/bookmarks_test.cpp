@@ -1580,6 +1580,7 @@ void BookmarksTest::bookmarkImportDeleteSourceKeepsMultiSourceCandidateSelected(
   QCOMPARE(sourceCombo->count(), 2);
   const int scrollBeforeDelete = list->verticalScrollBar()->value();
   QVERIFY(scrollBeforeDelete > 0);
+  QCOMPARE(scrollBeforeDelete, list->verticalScrollBar()->maximum());
 
   deleteSourceBtn->click();
   QApplication::processEvents();
@@ -1588,7 +1589,12 @@ void BookmarksTest::bookmarkImportDeleteSourceKeepsMultiSourceCandidateSelected(
   QCOMPARE(list->currentRow(), targetRow);
   QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), QStringLiteral("tt9100015"));
   QCOMPARE(sourceCombo->count(), 1);
-  QCOMPARE(list->verticalScrollBar()->value(), scrollBeforeDelete);
+  // The saved scroll edge is the bottom of the list; after the repopulate the
+  // viewport stays anchored there and the selected candidate remains visible.
+  QCOMPARE(list->verticalScrollBar()->value(), list->verticalScrollBar()->maximum());
+  QVERIFY(list->verticalScrollBar()->value() > 0);
+  const QRect selectedRect = list->visualItemRect(list->currentItem());
+  QVERIFY(list->viewport()->rect().contains(selectedRect.center()));
 
   bridge->abort();
 }

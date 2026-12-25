@@ -174,6 +174,27 @@ void ItemDetailsWidget::hideFramePathPopover() {
   }
 }
 
+void ItemDetailsWidget::showFrameTextFallback() {
+  const QString fileName = QFileInfo(m_historyPath).fileName();
+  if (fileName.isEmpty()) {
+    return;
+  }
+  // Dot-separated release filenames have no spaces, so Qt wordWrap clips both
+  // sides. Elide in the middle with the mono font instead.
+  CommonUi::applyCodeFont(m_frameLabel);
+  m_frameLabel->setWordWrap(false);
+  const int avail = qMax(80, m_frameLabel->contentsRect().width() - 12);
+  m_frameLabel->setText(m_frameLabel->fontMetrics().elidedText(fileName, Qt::ElideMiddle, avail));
+  // The frame is only a preview: a playable file or a revealable folder stays
+  // clickable even when extraction produced no image.
+  if (m_framePlayable || !m_historyRevealTarget.isEmpty()) {
+    m_frameLabel->setCursor(Qt::PointingHandCursor);
+  } else {
+    m_frameLabel->unsetCursor();
+  }
+  m_frameTextFallback = true;
+}
+
 void ItemDetailsWidget::resetFramePreview() {
   m_historyPath.clear();
   m_historyRevealTarget.clear();
@@ -220,6 +241,7 @@ void ItemDetailsWidget::showTorrentFramePreview(const QString &torrentFileName,
   m_frameInput.clear();
   m_framePosition = -1;
   m_frameSource = QPixmap();
+  m_frameTextFallback = false;
   m_frameLabel->setPixmap(QPixmap());
   m_frameLabel->setWordWrap(true);
   QString text = QStringLiteral("Torrent stream");
@@ -266,6 +288,7 @@ void ItemDetailsWidget::updateFramePreview(const QString &historyPath, bool play
     m_frameInput.clear();
     m_framePosition = -1;
     m_frameSource = QPixmap();
+    m_frameTextFallback = false;
     m_frameLabel->setPixmap(QPixmap());
     m_frameLabel->clear();
     m_frameLabel->setToolTip(QString());
@@ -283,18 +306,7 @@ void ItemDetailsWidget::updateFramePreview(const QString &historyPath, bool play
     m_framePosition = -1;
     m_frameSource = QPixmap();
     m_frameLabel->setPixmap(QPixmap());
-    // REGRESSION GUARD: Dot-separated release filenames have no spaces, so Qt
-    // wordWrap clips both sides. Elide in the middle with the mono font instead.
-    CommonUi::applyCodeFont(m_frameLabel);
-    m_frameLabel->setWordWrap(false);
-    const QString fileName = QFileInfo(historyPath).fileName();
-    const int avail = qMax(80, m_frameLabel->contentsRect().width() - 12);
-    m_frameLabel->setText(m_frameLabel->fontMetrics().elidedText(fileName, Qt::ElideMiddle, avail));
-    if (m_historyRevealTarget.isEmpty()) {
-      m_frameLabel->unsetCursor();
-    } else {
-      m_frameLabel->setCursor(Qt::PointingHandCursor);
-    }
+    showFrameTextFallback();
     m_frameLabel->show();
     return;
   }
@@ -307,6 +319,7 @@ void ItemDetailsWidget::updateFramePreview(const QString &historyPath, bool play
   m_frameInput = frameInput;
   m_framePosition = position;
   m_frameSource = QPixmap();
+  m_frameTextFallback = false;
   m_frameLabel->setPixmap(QPixmap());
   m_frameLabel->setWordWrap(false);
   m_frameLabel->setText(QStringLiteral("Loading frame…"));
@@ -323,6 +336,7 @@ void ItemDetailsWidget::applyFramePixmap() {
   if (room.width() <= 0 || room.height() <= 0) {
     return;
   }
+  m_frameTextFallback = false;
   m_frameLabel->setText(QString());
   m_frameLabel->setPixmap(
       m_frameSource.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation));
@@ -417,10 +431,8 @@ bool ItemDetailsWidget::eventFilter(QObject *obj, QEvent *event) {
     } else if (event->type() == QEvent::Resize) {
       if (!m_frameSource.isNull()) {
         applyFramePixmap();
-      } else if (!m_framePlayable && !m_frameIsTorrent && !m_historyPath.isEmpty()) {
-        const int avail = qMax(80, m_frameLabel->contentsRect().width() - 12);
-        m_frameLabel->setText(m_frameLabel->fontMetrics().elidedText(
-            QFileInfo(m_historyPath).fileName(), Qt::ElideMiddle, avail));
+      } else if (m_frameTextFallback) {
+        showFrameTextFallback();
       }
     }
   }

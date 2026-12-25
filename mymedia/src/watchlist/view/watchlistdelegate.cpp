@@ -8,6 +8,8 @@
 
 
 #include <common-qt/widgets.h>
+#include <QAbstractItemView>
+#include <QItemSelectionModel>
 
 static const QString s_openButtonText = QStringLiteral("Open");
 static constexpr int kOpenButtonIconSize = 14;
@@ -49,9 +51,19 @@ struct ItemRects {
   QRect localButton;
 };
 
+const QAbstractItemView *itemViewForOption(const QStyleOptionViewItem &option) {
+  if (!option.widget) {
+    return nullptr;
+  }
+  if (auto *view = qobject_cast<const QAbstractItemView *>(option.widget)) {
+    return view;
+  }
+  return qobject_cast<const QAbstractItemView *>(option.widget->parentWidget());
+}
+
 /// Single row layout shared by painting and hit-testing so the two agree.
 ItemRects computeItemRects(const QStyleOptionViewItem &option, const QModelIndex &index,
-                           bool showOpenButton = true) {
+                           bool showOpenButton, bool showRowAction) {
   ItemRects rects;
   rects.cell = option.rect.adjusted(2, 2, -2, -2);
   const int thumbWidth = 32;
@@ -64,7 +76,6 @@ ItemRects computeItemRects(const QStyleOptionViewItem &option, const QModelIndex
   const bool hasLocalFolder = !index.data(WatchlistModel::LocalFolderRole).toString().isEmpty();
   const bool hasRemoteFolder =
       !index.data(WatchlistModel::RemoteAvailabilityRole).toString().isEmpty();
-  const bool showRowAction = (option.state & (QStyle::State_MouseOver | QStyle::State_Selected)) != 0;
   if (showOpenButton && showRowAction && (hasLocalFolder || hasRemoteFolder)) {
     rects.localButton = calculateLocalButtonRect(rects.cell, option.font);
     rightEdge = rects.localButton.left() - 6;
@@ -86,7 +97,7 @@ ItemRects computeItemRects(const QStyleOptionViewItem &option, const QModelIndex
 }
 /// Notes share the title line immediately following the title.
 static QRect calculateNotesRect(const QStyleOptionViewItem &option, const QModelIndex &index,
-                                bool showNotes) {
+                                bool showNotes, bool showRowAction) {
   if (!showNotes) {
     return QRect();
   }
@@ -95,7 +106,7 @@ static QRect calculateNotesRect(const QStyleOptionViewItem &option, const QModel
     return QRect();
   }
 
-  const QRect titleRect = computeItemRects(option, index).title;
+  const QRect titleRect = computeItemRects(option, index, true, showRowAction).title;
   const QString displayTitle = listDisplayTitle(index.data(WatchlistModel::TitleRole).toString());
 
   QFont titleFont = option.font;
@@ -163,6 +174,28 @@ QSize WatchlistDelegate::sizeHint(const QStyleOptionViewItem &, const QModelInde
   return QSize(220, 52);
 }
 
+bool WatchlistDelegate::rowActionVisible(const QStyleOptionViewItem &option,
+                                         const QModelIndex &index) const {
+  if (!m_showOpenButton || !index.isValid()) {
+    return false;
+  }
+  if (index.data(WatchlistModel::LocalFolderRole).toString().isEmpty() &&
+      index.data(WatchlistModel::RemoteAvailabilityRole).toString().isEmpty()) {
+    return false;
+  }
+  if (option.state & (QStyle::State_MouseOver | QStyle::State_Selected)) {
+    return true;
+  }
+  if (m_buttonFocused &&
+      (!m_focusedButtonIndex.isValid() || m_focusedButtonIndex == index)) {
+    return true;
+  }
+  // Item views call editorEvent with an option that does not carry the row's
+  // selection or hover state, so resolve selection from the owning view too.
+  const QAbstractItemView *view = itemViewForOption(option);
+  return view && view->selectionModel() && view->selectionModel()->isSelected(index);
+}
+
 bool WatchlistDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
                                     const QStyleOptionViewItem &option, const QModelIndex &index) {
   const bool handled = CommonUi::InteractiveCardDelegate::editorEvent(event, model, option, index);
@@ -209,12 +242,8 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
   const QString title = index.data(WatchlistModel::TitleRole).toString();
   const QString itemType = index.data(WatchlistModel::TypeRole).toString();
   const int priority = index.data(WatchlistModel::PriorityRole).toInt();
-  const QString localPath = index.data(WatchlistModel::LocalFolderRole).toString();
   const QString notes = index.data(WatchlistModel::NotesRole).toString().trimmed();
-  const bool hasLocalFolder = !localPath.isEmpty();
-  const bool hasRemoteFolder =
-      !index.data(WatchlistModel::RemoteAvailabilityRole).toString().isEmpty();
-  const bool hasOpenTarget = m_showOpenButton && (isSelected || isHovered || m_buttonFocused) && (hasLocalFolder || hasRemoteFolder);
+  const bool hasOpenTarget = rowActionVisible(option, index);
 
   // Up-to-date cards in the latest-watched panel read as de-emphasised, the
   // same way deleted and ignored rows do.
@@ -223,7 +252,7 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
       !isIgnored;
   const bool isDimmed = isDeleted || isIgnored || isUpToDate;
 
-  const ItemRects layout = computeItemRects(option, index, m_showOpenButton);
+  const ItemRects layout = computeItemRects(option, index, m_showOpenButton, hasOpenTarget);
   const QRect &rect = layout.cell;
 
   QColor bgColor;
@@ -457,7 +486,7 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     }
   }
 
-  const QRect notesRect = calculateNotesRect(option, index, m_showNotes);
+  const QRect notesRect = calculateNotesRect(option, index, m_showNotes, hasOpenTarget);
   if (notesRect.isValid() && !notes.isEmpty()) {
     QString singleLineNotes = "— " + notes;
     singleLineNotes.replace('\n', " ");
@@ -559,19 +588,17 @@ QVector<CommonUi::CardAction> WatchlistDelegate::actionAreas(const QStyleOptionV
     return areas;
   }
 
-  const ItemRects rects = computeItemRects(option, index, m_showOpenButton);
-  const QString localPath = index.data(WatchlistModel::LocalFolderRole).toString();
-  const bool hasRemoteFolder =
-      !index.data(WatchlistModel::RemoteAvailabilityRole).toString().isEmpty();
+  const bool showRowAction = rowActionVisible(option, index);
+  const ItemRects rects = computeItemRects(option, index, m_showOpenButton, showRowAction);
 
   // Order is priority: earlier areas win where they overlap.
-  if (m_showOpenButton && (!localPath.isEmpty() || hasRemoteFolder)) {
+  if (showRowAction) {
     areas.append({rects.localButton, HoverLocal, {}, Qt::PointingHandCursor});
   }
 
   if (m_showNotes) {
     const QString notes = index.data(WatchlistModel::NotesRole).toString().trimmed();
-    const QRect notesRect = calculateNotesRect(option, index, true);
+    const QRect notesRect = calculateNotesRect(option, index, true, showRowAction);
     if (!notes.isEmpty() && notesRect.isValid()) {
       areas.append({notesRect, HoverNotes, {}, Qt::PointingHandCursor});
     }

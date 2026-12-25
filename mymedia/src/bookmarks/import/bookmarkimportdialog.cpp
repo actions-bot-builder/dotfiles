@@ -415,14 +415,18 @@ void BookmarkImportDialog::repopulateList(const QString &targetImdbId) {
 
 void BookmarkImportDialog::selectCandidateRow(int row, int scrollPosition) {
   m_listWidget->doItemsLayout();
-  if (QScrollBar *scrollBar = m_listWidget->verticalScrollBar()) {
-    scrollBar->setValue(scrollPosition);
-  }
   m_listWidget->setCurrentRow(row);
   if (QItemSelectionModel *selectionModel = m_listWidget->selectionModel()) {
     selectionModel->select(m_listWidget->model()->index(row, 0),
                            QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
   }
+  // Restore the saved viewport offset after the selection settled: setting the
+  // current row can first nudge the scrollbar to reveal that row, which would
+  // lose the user's exact scroll position.
+  if (QScrollBar *scrollBar = m_listWidget->verticalScrollBar()) {
+    scrollBar->setValue(scrollPosition);
+  }
+  m_listWidget->scrollToItem(m_listWidget->item(row), QAbstractItemView::EnsureVisible);
   onItemSelectionChanged();
   m_listWidget->viewport()->update();
 }

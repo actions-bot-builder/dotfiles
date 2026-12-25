@@ -251,6 +251,9 @@ private:
   void resetFramePreview();
   void showFramePathPopover(const QPoint &globalPos);
   void hideFramePathPopover();
+  /// Shows the recorded file as one elided line when no video frame can be
+  /// rendered, so dot-separated release names are not clipped by word wrap.
+  void showFrameTextFallback();
   void applyFramePixmap();
   void resetActionButtons();
   /// Stores the sibling episode resolved for the current history, then lets
@@ -318,6 +321,7 @@ private:
   QPixmap m_posterDisplay;
   QLabel *m_frameLabel = nullptr;
   QPixmap m_frameSource;
+  bool m_frameTextFallback = false;
   CommonUi::AsyncVideoFrameExtractor *m_frameLoader = nullptr;
   QString m_framePath;
   double m_framePosition = -1;

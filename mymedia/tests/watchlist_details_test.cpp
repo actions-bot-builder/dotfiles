@@ -1778,6 +1778,8 @@ void WatchlistDetailsTest::detailsPanelActionColumnAndFramePreview() {
   QTRY_COMPARE_WITH_TIMEOUT(frame->text(),
                             QFileInfo(historyFile.fileName()).fileName(), 5000);
   QVERIFY(!frame->wordWrap());
+  QVERIFY(frame->fontMetrics().horizontalAdvance(frame->text()) <=
+          frame->contentsRect().width());
 
   QSignalSpy playSpy(&h.widget, &WatchlistWidget::playLocalFileRequested);
   QVERIFY(playSpy.isValid());
