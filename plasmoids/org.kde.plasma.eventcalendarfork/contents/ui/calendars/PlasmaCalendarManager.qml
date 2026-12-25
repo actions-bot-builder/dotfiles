@@ -17,8 +17,27 @@ CalendarManager {
 	calendarManagerId: "plasma"
 
 	property var executable: ExecUtil {}
-	property var calendarModel: Qt.createQmlObject("import org.kde.plasma.PimCalendars; PimCalendarsModel {}", plasmaCalendarManager)
+	property var calendarModel: null
+	property bool calendarModelChecked: false
 	property var eventPluginsManager: null
+
+	function ensureCalendarModel() {
+		if (calendarModelChecked) {
+			return !!calendarModel
+		}
+		calendarModelChecked = true
+		try {
+			calendarModel = Qt.createQmlObject(
+				"import org.kde.plasma.PimCalendars; PimCalendarsModel {}",
+				plasmaCalendarManager
+			)
+			return true
+		} catch (e) {
+			logger.debug('PimCalendarsModel unavailable', e)
+			calendarModel = null
+			return false
+		}
+	}
 
 	function ensureEventPluginsManager() {
 		if (eventPluginsManager) {
@@ -50,7 +69,7 @@ CalendarManager {
 		// https://github.com/KDE/kdepim-addons/blob/master/plugins/plasma/pimeventsplugin/PimEventsConfig.qml
 		// https://github.com/KDE/kdepim-addons/blob/master/plugins/plasma/pimeventsplugin/pimcalendarsmodel.cpp
 
-		if (!calendarModel) {
+		if (!ensureCalendarModel()) {
 			logger.debug('KDEPIM Not installed as PimCalendarsModel import failed.', calendarModel)
 			return
 		}

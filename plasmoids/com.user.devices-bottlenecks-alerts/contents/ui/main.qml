@@ -58,8 +58,10 @@ PlasmoidItem {
             return
         }
         const scriptPath = decodeURIComponent(scriptUrl.replace(/^file:\/\//, ""))
-        const command = "exec bash " + root.shellQuote(scriptPath) +
-            " refresh " + String(requestStartedAt)
+        // The checker is optional in standalone checkouts; do not ask bash to
+        // open a missing path, which floods the journal on every plasmashell start.
+        const command = "if [ -f " + root.shellQuote(scriptPath) + " ]; then exec bash " +
+            root.shellQuote(scriptPath) + " refresh " + String(requestStartedAt) + "; fi"
         if (!Native.NativeShell.runDetachedShellCommand(command))
             console.warn("Could not start the home backup health check")
     }

@@ -366,6 +366,11 @@ def test_setup_links_ram_build_units_dropins_and_reaper_script(tmp_path: Path) -
     dropin.parent.mkdir(parents=True)
     (units / "dotfiles-build.slice").write_text("[Slice]\n", encoding="utf-8")
     dropin.write_text("[Slice]\n", encoding="utf-8")
+    service_dropin = (
+        units / "plasma-plasmashell.service.d" / "10-commonui-resilience.conf"
+    )
+    service_dropin.parent.mkdir(parents=True)
+    service_dropin.write_text("[Unit]\nStartLimitIntervalSec=0\n", encoding="utf-8")
     (units / "ram-build-reaper.service").write_text(
         "[Service]\nExecStart=/bin/true\n", encoding="utf-8"
     )
@@ -373,6 +378,8 @@ def test_setup_links_ram_build_units_dropins_and_reaper_script(tmp_path: Path) -
     scripts.mkdir()
     reaper = scripts / "ram-build-reaper.sh"
     reaper.write_text("#!/bin/sh\n", encoding="utf-8")
+    crash_guard = scripts / "plasma_crash_guard.py"
+    crash_guard.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
     data = tmp_path / "data"
     config = tmp_path / "config"
     bin_home = tmp_path / "bin"
@@ -389,10 +396,16 @@ def test_setup_links_ram_build_units_dropins_and_reaper_script(tmp_path: Path) -
         (units / "dotfiles-build.slice", config / "systemd/user/dotfiles-build.slice"),
         (dropin, config / "systemd/user/dotfiles-build.slice.d/20-oom-priority.conf"),
         (
+            service_dropin,
+            config / "systemd/user/plasma-plasmashell.service.d/"
+            "10-commonui-resilience.conf",
+        ),
+        (
             units / "ram-build-reaper.service",
             config / "systemd/user/ram-build-reaper.service",
         ),
         (reaper, bin_home / "ram-build-reaper.sh"),
+        (crash_guard, bin_home / "plasma-crash-guard"),
     ):
         assert destination.is_symlink()
         assert destination.resolve() == source.resolve()

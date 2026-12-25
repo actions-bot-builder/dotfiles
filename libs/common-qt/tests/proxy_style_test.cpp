@@ -443,7 +443,7 @@ void ProxyStyleTest::pushButtonAnimatesHover() {
 }
 
 // A toggled button keeps its selection fill, but the pointer lifts it one step
-// (#3a4f7a -> #4f6ca6) so it still reads as a button that can be pressed again.
+// (#2c3d5e -> #415987) so it still reads as a button that can be pressed again.
 void ProxyStyleTest::toggledButtonBrightensOnHover() {
   CommonUi::installProxyStyle(qApp);
   QWidget host;
@@ -457,8 +457,8 @@ void ProxyStyleTest::toggledButtonBrightensOnHover() {
 
   const QColor toggled = CommonUi::themeColor(CommonUi::ColorRole::Selection);
   const QColor hovered = CommonUi::themeColor(CommonUi::ColorRole::ToggledButtonHover);
-  QCOMPARE(toggled, QColor(QStringLiteral("#3a4f7a")));
-  QCOMPARE(hovered, QColor(QStringLiteral("#4f6ca6")));
+  QCOMPARE(toggled, QColor(QStringLiteral("#2c3d5e")));
+  QCOMPARE(hovered, QColor(QStringLiteral("#415987")));
 
   const auto fill = [button]() {
     const QImage shot = button->grab().toImage();
@@ -706,9 +706,9 @@ void ProxyStyleTest::defaultButtonsUseButtonSurface() {
 
 void ProxyStyleTest::pressedButtonKeepsItsLabelReadable() {
   // Holding a button deepens its own background: the fill is derived from the
-  // resting colour at paint time, so a green button stays green and its label
-  // keeps the ink that contrasts with that shade. A palette colour picked per
-  // variant used to turn the pastel buttons near-black with unreadable text.
+  // resting colour at paint time, so a tinted button keeps its hue and its
+  // label keeps the ink that contrasts with that shade. A palette colour picked
+  // per variant used to turn the tinted buttons near-black with unreadable text.
   const auto labelBand = [](const QImage &image) {
     const int pad = CommonUi::scalePx(16);
     const int half = CommonUi::scalePx(7);
@@ -726,7 +726,12 @@ void ProxyStyleTest::pressedButtonKeepsItsLabelReadable() {
     const QColor heldFill = heldFillOf(button);
     QVERIFY2(heldFill != CommonUi::themeColor(CommonUi::ColorRole::PressedSurface),
              "the held fill must not jump to the palette's pressed surface");
-    QVERIFY2(std::abs(heldFill.hue() - restingFill.hue()) <= 2,
+    // Dark tinted fills are low-saturation, so integer rounding of the darker
+    // shade can move the hue a few degrees; a palette jump moves it much more.
+    const int restingHue = restingFill.hue();
+    const int heldHue = heldFill.hue();
+    const int hueDelta = std::min(std::abs(heldHue - restingHue), 360 - std::abs(heldHue - restingHue));
+    QVERIFY2(hueDelta <= 10,
              qPrintable(QStringLiteral("held fill %1 lost the resting hue %2")
                             .arg(heldFill.name(), restingFill.name())));
     QVERIFY2(luminance(heldFill) < luminance(restingFill),
@@ -747,26 +752,31 @@ void ProxyStyleTest::pressedButtonKeepsItsLabelReadable() {
           >= 4.5);
   checkHeldShade(primary, accent);
 
-  // The watchlist's "Mark as watched" is a green button.
+  // The watchlist's "Mark as watched" uses the tinted green success variant.
   QPushButton watched(QStringLiteral("Mark as watched"));
   CommonUi::setStyleVariant(&watched, CommonUi::StyleVariant::DarkGreen);
   const QImage restingWatched = showAndGrab(&watched, QSize(180, 32));
-  const QColor green = CommonUi::themeColor(CommonUi::ColorRole::Success);
-  QCOMPARE(pixelAt(restingWatched, CommonUi::scalePx(10), restingWatched.height() / 2), green);
+  const QColor greenTint = CommonUi::themeColor(CommonUi::ColorRole::ButtonSuccessTint);
+  QCOMPARE(pixelAt(restingWatched, CommonUi::scalePx(10), restingWatched.height() / 2),
+           greenTint);
   QColor heldGreen;
-  checkHeldShade(watched, green, &heldGreen);
+  checkHeldShade(watched, greenTint, &heldGreen);
 
-  // Hovering brightens the green; pressing it must still land on the same
+  // Hovering brightens the tint; pressing it must still land on the same
   // darker held shade rather than settling back onto the hover colour.
-  QPushButton hoveredGreen(QStringLiteral("Mark as watched"));
-  CommonUi::setStyleVariant(&hoveredGreen, CommonUi::StyleVariant::DarkGreen);
-  showAndGrab(&hoveredGreen, QSize(180, 32));
+  watched.hide();
+  QWidget hoverHost;
+  auto *hoverLayout = new QVBoxLayout(&hoverHost);
+  auto *hoveredGreen = new QPushButton(QStringLiteral("Mark as watched"), &hoverHost);
+  CommonUi::setStyleVariant(hoveredGreen, CommonUi::StyleVariant::DarkGreen);
+  hoverLayout->addWidget(hoveredGreen);
+  showAndGrab(&hoverHost, QSize(180, 60));
   QEnterEvent hover(QPointF(4, 4), QPointF(4, 4), QPointF(4, 4));
-  QApplication::sendEvent(&hoveredGreen, &hover);
-  QTRY_COMPARE_WITH_TIMEOUT(heldFillOf(hoveredGreen),
-                            CommonUi::themeColor(CommonUi::ColorRole::SuccessText), 1500);
-  hoveredGreen.setDown(true);
-  QCOMPARE(heldFillOf(hoveredGreen), heldGreen);
+  QApplication::sendEvent(hoveredGreen, &hover);
+  QTRY_VERIFY_WITH_TIMEOUT(heldFillOf(*hoveredGreen) != greenTint, 1500);
+  QVERIFY(luminance(heldFillOf(*hoveredGreen)) > luminance(greenTint));
+  hoveredGreen->setDown(true);
+  QCOMPARE(heldFillOf(*hoveredGreen), heldGreen);
 
   // ...and its "Remove" button is the danger variant.
   QPushButton remove(QStringLiteral("Remove"));
@@ -1025,7 +1035,7 @@ void ProxyStyleTest::comboPopupKeepsItsCornersTransparent() {
   }
   const QColor hoverPixel =
       hoveredRow.pixelColor(hoveredRow.width() / 2, hoveredRow.height() / 2);
-  const QColor expectedHover = CommonUi::rowHoverColor();
+  const QColor expectedHover = CommonUi::themeColor(CommonUi::ColorRole::RowHoverNeutral);
   QCOMPARE(hoverPixel.alpha(), expectedHover.alpha());
   QVERIFY(std::abs(hoverPixel.red() - expectedHover.red()) <= 1);
   QVERIFY(std::abs(hoverPixel.green() - expectedHover.green()) <= 1);

@@ -35,6 +35,23 @@ TestCase {
         compare(bridge.playlists[0], "Favorites")
     }
 
+    function test_singlePlayerSignalWatcherHandlesAllSignals() {
+        const watcher = findChild(bridge, "playerStatusSignalWatcher")
+        verify(watcher)
+        verify(typeof watcher.dbusplasmoidStatusChanged === "function")
+        verify(typeof watcher.dbusplasmoidTracksChanged === "function")
+        verify(typeof watcher.dbusplasmoidArtistLinksChanged === "function")
+        verify(typeof watcher.dbusplasmoidArtworkReady === "function")
+        compare(findChild(bridge, "playerTracksSignalWatcher"), null)
+        compare(findChild(bridge, "playerArtistLinksSignalWatcher"), null)
+
+        watcher.dbusplasmoidTracksChanged(JSON.stringify([
+            { r: 0, t: "Signal Track", a: "Artist", d: "1:00", p: "/music/signal.flac" }
+        ]))
+        compare(bridge.tracks.length, 1)
+        compare(bridge.tracks[0].t, "Signal Track")
+    }
+
     function test_dbusOwnerChangeClearsPlayerWhenServiceStops() {
         const watcher = findChild(bridge, "playerServiceSignalWatcher")
         verify(watcher)

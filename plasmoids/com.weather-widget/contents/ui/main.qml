@@ -45,6 +45,7 @@ PlasmoidItem {
     WeatherCache {
         id: weatherCache
         cacheId: cacheData.plasmoidCacheId
+        debugLogging: main.debugLogging
     }
     Plasma5Support.DataSource {
         id: dataSource

@@ -424,6 +424,10 @@ Item {
         callPlayer("cycleRepeatMode")
     }
 
+    // SignalWatcher matches by interface and invokes a handler named after the
+    // signal member; every watcher on this interface receives every signal and
+    // warns when that signal has no handler. Keep all player signal handlers on
+    // one watcher so status updates cannot flood the journal.
     DBus.SignalWatcher {
         objectName: "playerStatusSignalWatcher"
         enabled: bridge.bridgeEnabled
@@ -438,14 +442,6 @@ Item {
                 bridge.applyStatus(null)
             }
         }
-    }
-
-    DBus.SignalWatcher {
-        objectName: "playerTracksSignalWatcher"
-        enabled: bridge.bridgeEnabled
-        service: "org.dotfiles.musicplayer"
-        path: "/org/dotfiles/musicplayer"
-        iface: "org.dotfiles.musicplayer"
 
         function dbusplasmoidTracksChanged(tracksJson) {
             try {
@@ -454,14 +450,6 @@ Item {
                 bridge.applyTracks([])
             }
         }
-    }
-
-    DBus.SignalWatcher {
-        objectName: "playerArtistLinksSignalWatcher"
-        enabled: bridge.bridgeEnabled
-        service: "org.dotfiles.musicplayer"
-        path: "/org/dotfiles/musicplayer"
-        iface: "org.dotfiles.musicplayer"
 
         function dbusplasmoidArtistLinksChanged() {
             bridge.requestTracks(bridge.playlistName)

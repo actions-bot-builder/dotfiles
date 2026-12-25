@@ -223,14 +223,31 @@ TestCase {
         const unrated = create("import CommonUi\nScoreBadge { score: 0; text: '0' }")
         compare(unrated.fillColor.toString(), Theme.elevated.toString())
 
-        const danger = create("import CommonUi\nScoreBadge { score: 2.4; text: '2.4' }")
-        compare(danger.fillColor.toString(), Theme.danger.toString())
+        const low = create("import CommonUi\nScoreBadge { score: 2.4; text: '2.4' }")
+        compare(low.fillColor.toString(), Theme.scoreLow.toString())
+        verify(low.fillColor.toString() !== Theme.danger.toString())
 
-        const orange = create("import CommonUi\nScoreBadge { score: 7.5; text: '7.5' }")
-        compare(orange.fillColor.toString(), Theme.orange.toString())
+        const lowBelowDecent = create("import CommonUi\nScoreBadge { score: 5.9; text: '5.9' }")
+        compare(lowBelowDecent.fillColor.toString(), Theme.scoreLow.toString())
+
+        const mid = create("import CommonUi\nScoreBadge { score: 6; text: '6' }")
+        compare(mid.fillColor.toString(), Theme.scoreMid.toString())
+        verify(mid.fillColor.toString() !== Theme.danger.toString())
+
+        const midBelowGood = create("import CommonUi\nScoreBadge { score: 7.49; text: '7.49' }")
+        compare(midBelowGood.fillColor.toString(), Theme.scoreMid.toString())
+
+        const goodBoundary = create("import CommonUi\nScoreBadge { score: 7.5; text: '7.5' }")
+        compare(goodBoundary.fillColor.toString(), Theme.scoreGood.toString())
+
+        const goodBelowHigh = create("import CommonUi\nScoreBadge { score: 7.99; text: '7.99' }")
+        compare(goodBelowHigh.fillColor.toString(), Theme.scoreGood.toString())
 
         const high = create("import CommonUi\nScoreBadge { score: 8; text: '8' }")
         compare(high.fillColor.toString(), Theme.scoreHigh.toString())
+
+        const highBelowExcellent = create("import CommonUi\nScoreBadge { score: 8.99; text: '8.99' }")
+        compare(highBelowExcellent.fillColor.toString(), Theme.scoreHigh.toString())
 
         const excellent = create("import CommonUi\nScoreBadge { score: 9; text: '9' }")
         compare(excellent.fillColor.toString(), Theme.scoreExcellent.toString())
@@ -240,9 +257,14 @@ TestCase {
         compare(exceptional.fillColor.toString(), Theme.scoreExceptional.toString())
 
         unrated.destroy()
-        danger.destroy()
-        orange.destroy()
+        low.destroy()
+        lowBelowDecent.destroy()
+        mid.destroy()
+        midBelowGood.destroy()
+        goodBoundary.destroy()
+        goodBelowHigh.destroy()
         high.destroy()
+        highBelowExcellent.destroy()
         excellent.destroy()
         exceptional.destroy()
     }
@@ -326,15 +348,16 @@ TestCase {
         verify(row !== null)
         tryVerify(() => host.active)
 
-        // A compact row is transparent at rest, takes the shared row-hover fill
-        // under the pointer, and its content sits inside the row surface.
+        // A compact row is transparent at rest, takes the neutral list-row hover
+        // fill under the pointer, and its content sits inside the row surface.
         compare(row.color.toString(), "#00000000")
         verify(textItem(row, "row") !== null)
         verify(textItem(row, "row").parent !== row)
 
         mouseMove(row, 20, 10)
         tryCompare(row, "hovered", true)
-        compare(row.color.toString(), Theme.rowHover.toString())
+        compare(row.color.toString(), Theme.controlListRowHover.toString())
+        verify(row.color.toString() !== Theme.selection.toString())
 
         let clicks = 0
         row.clicked.connect(() => clicks += 1)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -126,7 +127,9 @@ def main() -> None:
     for required in ("--minimized", "function openWindow", "SignalWatcher",
                      "function requestStatus", "function requestTracks", "plasmoidTracksJson",
                      "plasmoidStatusJson", "plasmoidStatusChanged", "plasmoidTracksChanged",
-                     "function dbusplasmoidStatusChanged", "function dbusNameOwnerChanged",
+                     "function dbusplasmoidStatusChanged", "function dbusplasmoidTracksChanged",
+                     "function dbusplasmoidArtistLinksChanged", "function dbusplasmoidArtworkReady",
+                     "function dbusNameOwnerChanged",
                      "function playerMessage", "new DBus.dbusMessage",
                      "interface: iface",
                      "bridgeEnabled",
@@ -138,6 +141,20 @@ def main() -> None:
                      "function holdLocalState", "function nextLoopState"):
         if required not in bridge:
             fail(f"PlayerBridge.qml is missing {required!r}")
+    player_watchers = [
+        match.group("body")
+        for match in re.finditer(r"DBus\.SignalWatcher\s*\{(?P<body>.*?)\n    \}", bridge, re.S)
+        if 'service: "org.dotfiles.musicplayer"' in match.group("body")
+    ]
+    if len(player_watchers) != 1:
+        fail(
+            "PlayerBridge.qml must use exactly one musicplayer SignalWatcher; "
+            "duplicate watchers warn about each other's signals"
+        )
+    for handler in ("dbusplasmoidStatusChanged", "dbusplasmoidTracksChanged",
+                    "dbusplasmoidArtistLinksChanged", "dbusplasmoidArtworkReady"):
+        if f"function {handler}" not in player_watchers[0]:
+            fail(f"the musicplayer SignalWatcher is missing handler {handler!r}")
     if "dbus-send" in bridge or "qdbus" in bridge or "status.json" in bridge or "tracks.json" in bridge:
         fail("PlayerBridge.qml still polls runtime files or invokes D-Bus through shell commands")
     if "--headless" in bridge or "startInBackground" in bridge:
