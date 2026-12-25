@@ -16,10 +16,10 @@ func (sh *Shell) buildDialogsToastsPage() fluidui.Element {
 			fluidui.FlexRow(
 				fluidui.NewButton("Information", fluidui.ButtonProps{Trigger: "basic-dialog"}),
 				fluidui.NewButton("Confirm", fluidui.ButtonProps{Variant: fluidui.Secondary, Trigger: "basic-dialog"}),
-				fluidui.NewButton("Destructive", fluidui.ButtonProps{Variant: fluidui.Destructive, Trigger: "basic-dialog"}),
+				fluidui.NewButton("Destructive", fluidui.ButtonProps{Variant: fluidui.Destructive, Trigger: "destructive-dialog"}),
 			).Gap(tokens.Space6),
-			fluidui.NewInput(fluidui.InputProps{Value: heading.Get()}).BindValue(heading),
-			fluidui.NewInput(fluidui.InputProps{Value: message.Get()}).BindValue(message),
+			qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: heading.Get()}).BindValue(heading)),
+			qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: message.Get()}).BindValue(message)),
 		),
 		groupBox("InAppToast / ErrorToast",
 			fluidui.FlexRow(

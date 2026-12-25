@@ -16,7 +16,7 @@ docs/repo-map.tsv
 **/.venv/
 **/dist/
 Testing/
-**/bin/style-debugger-wails
+**/bin/style-debugger-wails*
 libs/design-tokens/generated/design-tokens.bundle.json
 libs/common-qt/api/
 compile_commands.json

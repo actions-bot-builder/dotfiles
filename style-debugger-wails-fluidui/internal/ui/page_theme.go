@@ -67,10 +67,10 @@ func (sh *Shell) buildThemeContrastPage() fluidui.Element {
 			).Gap(tokens.Space6).Align(fluidui.AlignCenter),
 		),
 		groupBox("Tag Preview",
-			fluidui.NewInput(fluidui.InputProps{
+			qLineEdit(fluidui.NewInput(fluidui.InputProps{
 				Value:    tagRef.Get(),
 				OnChange: func(v string) { tagRef.Set(v); sh.invalidate() },
-			}),
+			})),
 			dynamicTagBadge(tagRef, cfgRef),
 			fluidui.FlexRow(
 				tagBadge("ANIME", cfgRef),
@@ -84,17 +84,17 @@ func (sh *Shell) buildThemeContrastPage() fluidui.Element {
 		groupBox("Live Theme Overrides",
 			fluidui.FlexRow(
 				captionText("Accent"),
-				fluidui.NewInput(fluidui.InputProps{
+				qLineEdit(fluidui.NewInput(fluidui.InputProps{
 					Value:    accentDraft,
 					OnChange: func(v string) { accentDraft = v },
-				}).Grow(1),
+				})).Grow(1),
 			).Gap(tokens.Space8).Align(fluidui.AlignCenter),
 			fluidui.FlexRow(
 				captionText("Window"),
-				fluidui.NewInput(fluidui.InputProps{
+				qLineEdit(fluidui.NewInput(fluidui.InputProps{
 					Value:    windowDraft,
 					OnChange: func(v string) { windowDraft = v },
-				}).Grow(1),
+				})).Grow(1),
 			).Gap(tokens.Space8).Align(fluidui.AlignCenter),
 			fluidui.FlexRow(
 				fluidui.NewButton("Apply Live", fluidui.ButtonProps{

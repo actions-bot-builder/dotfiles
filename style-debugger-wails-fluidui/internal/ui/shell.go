@@ -195,6 +195,7 @@ func (sh *Shell) Build() fluidui.Element {
 		sh.buildUiSettingsDialog(),
 		sh.buildPreviewDialog(),
 		sh.buildBasicDialog(),
+		sh.buildDestructiveDialog(),
 	).ID("style-debugger-root")
 
 	return shell

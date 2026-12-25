@@ -17,7 +17,7 @@ func (sh *Shell) buildThemeEditorDialog() fluidui.Element {
 	for _, entry := range theme.EditorTokens {
 		tok := entry
 		cur := draft.Color(tok.Name, tokens.ColorAccentPrimary)
-		hexInput := fluidui.NewInput(fluidui.InputProps{
+		hexInput := qLineEdit(fluidui.NewInput(fluidui.InputProps{
 			Value: draft.Colors[tok.Name],
 			OnChange: func(v string) {
 				if norm, ok := theme.ParseHexColor(v); ok {
@@ -27,7 +27,12 @@ func (sh *Shell) buildThemeEditorDialog() fluidui.Element {
 					sh.setStatus("Changed " + tok.Label)
 				}
 			},
-		}).WithFlex(fluidui.FlexStyle{Width: fluidui.Px(110), NoShrink: true})
+		})).WithFlex(fluidui.FlexStyle{
+			Width:     fluidui.Px(110),
+			Height:    fluidui.Px(qLineEditHeight),
+			MinHeight: fluidui.Px(qLineEditHeight),
+			NoShrink:  true,
+		})
 
 		rows = append(rows, fluidui.FlexRow(
 			captionText(tok.Label).Grow(1),
@@ -89,10 +94,10 @@ func (sh *Shell) buildComponentDebugDialog() fluidui.Element {
 		Title:       "Component debug tree",
 		Description: "Runtime geometry and state summary for the active FluidUI window.",
 	},
-		fluidui.NewTextarea(fluidui.TextareaProps{
+		qTextArea(fluidui.NewTextarea(fluidui.TextareaProps{
 			Value:    report,
 			Disabled: true,
-		}).WithFlex(fluidui.FlexStyle{Width: fluidui.Percent(100), Height: fluidui.Px(180)}),
+		})).WithFlex(fluidui.FlexStyle{Width: fluidui.Percent(100), Height: fluidui.Px(180)}),
 		fluidui.FlexRow(
 			fluidui.NewButton("Close", fluidui.ButtonProps{CloseTarget: "debug-tree-dialog"}),
 		).Justify(fluidui.JustifyEnd),
@@ -153,10 +158,10 @@ func (sh *Shell) buildErrorDetailsDialog() fluidui.Element {
 		Title:       "Request Details",
 		Description: "Diagnostic payload matching CommonUI ErrorDetailsDialog.",
 	},
-		fluidui.NewTextarea(fluidui.TextareaProps{
+		qTextArea(fluidui.NewTextarea(fluidui.TextareaProps{
 			Value:    detail,
 			Disabled: true,
-		}).WithFlex(fluidui.FlexStyle{Width: fluidui.Percent(100), Height: fluidui.Px(180)}),
+		})).WithFlex(fluidui.FlexStyle{Width: fluidui.Percent(100), Height: fluidui.Px(180)}),
 		fluidui.FlexRow(
 			fluidui.NewButton("Close", fluidui.ButtonProps{CloseTarget: "error-details-dialog"}),
 		).Justify(fluidui.JustifyEnd),
@@ -247,6 +252,27 @@ func (sh *Shell) buildBasicDialog() fluidui.Element {
 			}),
 		).Gap(tokens.Space6).Justify(fluidui.JustifyEnd),
 	).ID("basic-dialog")
+}
+
+func (sh *Shell) buildDestructiveDialog() fluidui.Element {
+	return fluidui.NewDialog(fluidui.DialogProps{
+		Title:       "Delete selected item?",
+		Description: "This action cannot be undone.",
+	},
+		fluidui.FlexRow(
+			fluidui.NewButton("Cancel", fluidui.ButtonProps{
+				Variant:     fluidui.Ghost,
+				CloseTarget: "destructive-dialog",
+			}),
+			fluidui.NewButton("Delete", fluidui.ButtonProps{
+				Variant:     fluidui.Destructive,
+				CloseTarget: "destructive-dialog",
+				OnClick: func() {
+					sh.postToast("Deleted", "The selected item was removed.", fluidui.Destructive)
+				},
+			}).ID("destructive-dialog-confirm"),
+		).Gap(tokens.Space6).Justify(fluidui.JustifyEnd),
+	).ID("destructive-dialog")
 }
 
 // Keep color package imported cleanly if extended with swatches.

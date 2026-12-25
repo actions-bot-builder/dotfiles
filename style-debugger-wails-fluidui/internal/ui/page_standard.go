@@ -14,6 +14,11 @@ func (sh *Shell) buildStandardWidgetsPage() fluidui.Element {
 	groupEnabled := fluidui.NewProperty(true)
 	selectedRadio := fluidui.NewProperty("a")
 	selectedSeg := fluidui.NewProperty("week")
+	clearableText := fluidui.NewProperty("Editable text with clear button")
+	passwordInput := qLineEdit(fluidui.NewInput(fluidui.InputProps{
+		Value: "Example password",
+	}).ID("standard-password-input"))
+	passwordInput.Widget.Password = true
 
 	buttons := groupBox("QPushButton & SmallButton Variants",
 		fluidui.NewButton("Standard QPushButton", fluidui.ButtonProps{
@@ -58,10 +63,16 @@ func (sh *Shell) buildStandardWidgetsPage() fluidui.Element {
 	)
 
 	inputs := groupBox("QLineEdit & QComboBox Validation States",
-		fluidui.NewInput(fluidui.InputProps{Placeholder: "Standard QLineEdit with placeholder…"}),
-		fluidui.NewInput(fluidui.InputProps{Value: "Editable text with clear button"}),
+		qLineEdit(fluidui.NewInput(fluidui.InputProps{Placeholder: "Standard QLineEdit with placeholder…"})),
 		fluidui.FlexRow(
-			fluidui.NewInput(fluidui.InputProps{Value: "~/Projects/my-app"}).Grow(1),
+			qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: clearableText.Get()}).BindValue(clearableText)).Grow(1),
+			fluidui.NewButton("Clear", fluidui.ButtonProps{
+				Variant: fluidui.Ghost,
+				OnClick: func() { clearableText.Set("") },
+			}),
+		).Gap(tokens.Space2),
+		fluidui.FlexRow(
+			qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: "~/Projects/my-app"})).Grow(1),
 			fluidui.NewButton("Browse", fluidui.ButtonProps{
 				Variant: fluidui.Secondary,
 				OnClick: func() {
@@ -73,9 +84,16 @@ func (sh *Shell) buildStandardWidgetsPage() fluidui.Element {
 				},
 			}),
 		).Gap(tokens.Space4),
-		fluidui.NewInput(fluidui.InputProps{Value: "Valid input: /home/user/Documents"}),
-		fluidui.NewInput(fluidui.InputProps{Value: "Error: Invalid directory path not found"}),
-		fluidui.NewInput(fluidui.InputProps{Value: "Disabled Line Edit", Disabled: true}),
+		fluidui.FlexColumn(
+			qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: "Valid input: /home/user/Documents"})),
+			fluidui.Text("Path exists").Color(tokens.ColorAccentSuccess).FontSize(tokens.FontSizeXs),
+		).Gap(tokens.Space2),
+		qLineEdit(fluidui.NewInput(fluidui.InputProps{
+			Value:   "Error: Invalid directory path not found",
+			Invalid: true,
+		})),
+		passwordInput,
+		qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: "Disabled Line Edit", Disabled: true})),
 		fluidui.NewSelect(fluidui.SelectProps{
 			Value: "one",
 			Options: []fluidui.SelectOption{
@@ -106,7 +124,7 @@ func (sh *Shell) buildStandardWidgetsPage() fluidui.Element {
 	)
 
 	calendar := groupBox("QDateTimeEdit & Calendar",
-		fluidui.NewInput(fluidui.InputProps{Value: dateText.Get()}).BindValue(dateText),
+		qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: dateText.Get()}).BindValue(dateText)),
 		fluidui.NewCalendar(fluidui.CalendarProps{
 			Options: fluidui.CalendarOptions{
 				WeekStartsOn: time.Monday,
@@ -141,7 +159,7 @@ func (sh *Shell) buildStandardWidgetsPage() fluidui.Element {
 			}),
 			captionText("Checkable group enabled"),
 		).Gap(tokens.Space6).Align(fluidui.AlignCenter),
-		fluidui.NewInput(fluidui.InputProps{Value: "Controlled by groupbox switch"}),
+		qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: "Controlled by groupbox switch"})),
 	)
 
 	advanced := groupBox("Advanced Inputs & Buttons",
@@ -157,7 +175,7 @@ func (sh *Shell) buildStandardWidgetsPage() fluidui.Element {
 				{Value: "mono", Label: "JetBrainsMono Nerd Font"},
 			},
 		}),
-		fluidui.NewInput(fluidui.InputProps{Value: "Ctrl+Shift+X", Disabled: true}),
+		qLineEdit(fluidui.NewInput(fluidui.InputProps{Value: "Ctrl+Shift+X", Disabled: true})),
 		fluidui.FlexRow(
 			fluidui.NewButton("OK", fluidui.ButtonProps{OnClick: func() { sh.setStatus("OK") }}),
 			fluidui.NewButton("Cancel", fluidui.ButtonProps{Variant: fluidui.Secondary, OnClick: func() { sh.setStatus("Cancel") }}),
