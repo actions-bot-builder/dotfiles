@@ -76,6 +76,7 @@ private:
   bool m_editorExpands = false;
   bool m_resizeWindowWithEditor = false;
   int m_dragStartEditorHeight = 0;
+  int m_dragStartEditorMinimumHeight = 0;
   int m_lastRequestedEditorHeight = 0;
   int m_dragStartWindowHeight = 0;
   int m_dragStartWindowMinimumHeight = 0;

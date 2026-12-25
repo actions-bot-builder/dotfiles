@@ -56,6 +56,7 @@ private slots:
   void dragAutoScrollerScrollsAtBothEdges();
   void dragAutoScrollerStopsAwayFromEdgesAndOnLeave();
   void resizeGripUsesTotalDragDistance();
+  void expandResizeGripRestoresConfiguredMinimum();
   void asyncVideoFrameExtractorCompletesAndCancels();
   void asyncVideoFrameExtractorRetriesAnEarlierSeek();
   void heatmapGridTransposesAndEmitsOriginalCoordinates();
@@ -752,6 +753,38 @@ void NewComponentsTest::resizeGripUsesTotalDragDistance() {
   QMouseEvent shrinkRelease(QEvent::MouseButtonRelease, QPointF(grip->mapFromGlobal(shrinkGlobal)),
                             QPointF(shrinkGlobal), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
   QApplication::sendEvent(grip, &shrinkRelease);
+}
+
+void NewComponentsTest::expandResizeGripRestoresConfiguredMinimum() {
+  CommonUi::ResizableTextEdit edit;
+  edit.setEditorHeight(70);
+  edit.setEditorExpands(true);
+  edit.resize(300, 200);
+  edit.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&edit));
+
+  auto *grip = edit.findChild<CommonUi::ResizeGripHandle *>();
+  QVERIFY(grip);
+  const int configuredMinimum = edit.editor()->minimumHeight();
+  QVERIFY(configuredMinimum > 0);
+  QVERIFY(edit.editor()->height() > configuredMinimum);
+
+  const auto sendDrag = [&](QEvent::Type type, const QPoint &global, Qt::MouseButton button,
+                            Qt::MouseButtons buttons) {
+    QMouseEvent event(type, QPointF(grip->mapFromGlobal(global)), QPointF(global), button,
+                      buttons, Qt::NoModifier);
+    QApplication::sendEvent(grip, &event);
+  };
+  const QPoint startGlobal = grip->mapToGlobal(QPoint(4, 4));
+  sendDrag(QEvent::MouseButtonPress, startGlobal, Qt::LeftButton, Qt::LeftButton);
+  sendDrag(QEvent::MouseMove, startGlobal + QPoint(0, 30), Qt::NoButton, Qt::LeftButton);
+  QCOMPARE(edit.editor()->minimumHeight(), configuredMinimum + 30);
+  // Returning to the starting height restores the configured floor instead of
+  // pinning the expanding editor to the height the parent layout stretched it
+  // to during the drag.
+  sendDrag(QEvent::MouseMove, startGlobal, Qt::NoButton, Qt::LeftButton);
+  QCOMPARE(edit.editor()->minimumHeight(), configuredMinimum);
+  sendDrag(QEvent::MouseButtonRelease, startGlobal, Qt::LeftButton, Qt::NoButton);
 }
 
 void NewComponentsTest::asyncVideoFrameExtractorCompletesAndCancels() {
