@@ -128,6 +128,18 @@ else
 	fi
 fi
 
+# --- Fullscreen suppression must follow the current foreground window -------
+require "fullscreen suppression evaluates the foreground window" "$EFFECT_SOURCE" \
+	'PinnedThumbnail::hasForegroundFullscreen(stack)'
+require "fullscreen suppression ignores special windows" "$EFFECT_SOURCE" \
+	'!window->isSpecialWindow()'
+require "fullscreen suppression ignores skip-switcher overlays" "$EFFECT_SOURCE" \
+	'!window->isSkipSwitcher()'
+require "fullscreen suppression moves with stacking changes" "$EFFECT_SOURCE" \
+	'&EffectsHandler::stackingOrderChanged'
+require "fullscreen suppression moves with activation changes" "$EFFECT_SOURCE" \
+	'&EffectsHandler::windowActivated'
+
 # --- The picker QML is located, installed, and wired to the controller -------
 require "effect locates the installed picker QML" "$EFFECT_SOURCE" \
 	'kwin/effects/thumbnailasidefork/qml/PickerOverlay.qml'
