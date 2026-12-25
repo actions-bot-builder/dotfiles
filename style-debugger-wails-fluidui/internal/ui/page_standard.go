@@ -189,12 +189,9 @@ func (sh *Shell) buildStandardWidgetsPage() fluidui.Element {
 		buttons, choices, inputs,
 		numeric, calendar, typography,
 		advanced, browser,
-	).Gap(tokens.Space12).Padding(tokens.Space8)
+	).ID("standard-grid").Gap(tokens.Space12).Padding(tokens.Space8)
 
-	return fluidui.ScrollArea(grid).WithFlex(fluidui.FlexStyle{
-		Grow:      1,
-		MinHeight: fluidui.Px(0),
-	})
+	return scrollPage("page-standard", grid)
 }
 
 func checkRow(label string, checked, disabled bool) fluidui.Element {

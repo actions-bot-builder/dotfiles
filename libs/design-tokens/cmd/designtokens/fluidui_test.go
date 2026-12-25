@@ -40,8 +40,46 @@ func TestFluidUIThemeJSONIsDeterministicAndValid(t *testing.T) {
 	if parsed.Dark["primary"] != "#94b4ea" {
 		t.Fatalf("expected dark.primary=#94b4ea, got %q", parsed.Dark["primary"])
 	}
+	for _, name := range []string{
+		"background",
+		"foreground",
+		"card",
+		"cardForeground",
+		"popover",
+		"popoverForeground",
+		"primaryForeground",
+		"secondary",
+		"muted",
+		"accent",
+		"destructive",
+		"destructiveForeground",
+		"border",
+		"input",
+		"chart1",
+		"chart5",
+		"sidebar",
+		"sidebarPrimary",
+		"sidebarBorder",
+		"sidebarRing",
+	} {
+		if parsed.Dark[name] == "" {
+			t.Errorf("expected generated dark theme token %q", name)
+		}
+	}
 	if parsed.Metrics["buttonHeight"] != float64(24) {
 		t.Fatalf("expected metrics.buttonHeight=24, got %v", parsed.Metrics["buttonHeight"])
+	}
+	for name, want := range map[string]float64{
+		"controlHeight":  24,
+		"textSize":       13,
+		"checkboxSize":   16,
+		"radioSize":      18,
+		"progressHeight": 22,
+		"controlRadius":  5,
+	} {
+		if got := parsed.Metrics[name]; got != want {
+			t.Errorf("metrics.%s = %v, want %v", name, got, want)
+		}
 	}
 }
 

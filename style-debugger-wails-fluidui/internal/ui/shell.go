@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"fmt"
-
 	"github.com/actions-bot-builder/dotfiles/style-debugger-wails-fluidui/internal/theme"
 	"github.com/actions-bot-builder/dotfiles/style-debugger-wails-fluidui/internal/tokens"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -17,7 +15,7 @@ type HostActions struct {
 	Quit            func()
 }
 
-// Shell builds the complete 8-tab Style Debugger window chrome and overlays.
+// Shell builds the complete 7-tab Style Debugger window chrome and overlays.
 type Shell struct {
 	state   *AppState
 	actions HostActions
@@ -98,9 +96,6 @@ func (sh *Shell) BuildApplicationMenu(app *application.App) *application.Menu {
 	fileMenu.Add("Component Debug Tree...").OnClick(func(*application.Context) {
 		sh.openOverlay("debug-tree-dialog")
 	})
-	fileMenu.Add("Theme Editor...").OnClick(func(*application.Context) {
-		sh.openOverlay("theme-editor-dialog")
-	})
 	fileMenu.AddSeparator()
 	fileMenu.Add("Quit").OnClick(func(*application.Context) {
 		if sh.actions.Quit != nil {
@@ -149,7 +144,6 @@ func (sh *Shell) Build() fluidui.Element {
 			{Value: "standard", Text: "Standard Widgets", Children: []fluidui.Element{sh.buildStandardWidgetsPage()}},
 			{Value: "views", Text: "Views & Delegates", Children: []fluidui.Element{sh.buildViewsDelegatesPage()}},
 			{Value: "components", Text: "Components", Children: []fluidui.Element{sh.buildComponentsPage()}},
-			{Value: "matrix", Text: "Component Matrix", Children: []fluidui.Element{sh.buildComponentMatrixPage()}},
 			{Value: "dialogs", Text: "Dialogs & Toasts", Children: []fluidui.Element{sh.buildDialogsToastsPage()}},
 			{Value: "ratings", Text: "Score Badges & Meters", Children: []fluidui.Element{sh.buildRatingsMetersPage()}},
 			{Value: "theme", Text: "Theme & Contrast", Children: []fluidui.Element{sh.buildThemeContrastPage()}},
@@ -159,9 +153,21 @@ func (sh *Shell) Build() fluidui.Element {
 			sh.state.Navigate(value)
 			sh.invalidate()
 		},
-	}).ID("gallery-tabs").WithFlex(fluidui.FlexStyle{
+	}).ID("gallery-tabs")
+	for i := range tabs.Children {
+		if tabs.Children[i].Widget.Kind == fluidui.TabsContentKind {
+			tabs.Children[i] = tabs.Children[i].
+				Fluid().
+				Grow(1).
+				MinWidth(fluidui.Px(0)).
+				MinHeight(fluidui.Px(0))
+		}
+	}
+	tabs = tabs.WithFlex(fluidui.FlexStyle{
 		Direction: fluidui.Column,
+		Width:     fluidui.Percent(100),
 		Grow:      1,
+		MinWidth:  fluidui.Px(0),
 		MinHeight: fluidui.Px(0),
 	})
 
@@ -195,14 +201,6 @@ func (sh *Shell) Build() fluidui.Element {
 }
 
 func (sh *Shell) buildToolbar() fluidui.Element {
-	title := fluidui.NewText("Style Debugger", fluidui.TextProps{
-		Size:   tokens.FontSizeTitle,
-		Weight: tokens.FontWeightBold,
-	}).ID("toolbar-title")
-
-	spacer := fluidui.NewCustom(func(*fluidui.Renderer, fluidui.Rect) {}).
-		WithFlex(fluidui.FlexStyle{Grow: 1})
-
 	bar := fluidui.NewFlex(fluidui.FlexStyle{
 		Direction:  fluidui.Row,
 		AlignItems: fluidui.AlignCenter,
@@ -210,7 +208,6 @@ func (sh *Shell) buildToolbar() fluidui.Element {
 		Padding:    fluidui.Edges{Top: tokens.Space4, Bottom: tokens.Space4, Left: tokens.Space8, Right: tokens.Space8},
 		NoShrink:   true,
 	},
-		title,
 		fluidui.NewButton("Undo", fluidui.ButtonProps{
 			Variant: fluidui.Ghost,
 			OnClick: func() {
@@ -231,26 +228,6 @@ func (sh *Shell) buildToolbar() fluidui.Element {
 			Variant: fluidui.Secondary,
 			Trigger: "theme-editor-dialog",
 		}).ID("toolbar-theme-editor"),
-		fluidui.NewButton("Debug tree", fluidui.ButtonProps{
-			Variant: fluidui.Ghost,
-			Trigger: "debug-tree-dialog",
-		}).ID("toolbar-debug-tree"),
-		fluidui.NewButton("Issues", fluidui.ButtonProps{
-			Variant: fluidui.Ghost,
-			Trigger: "issues-dialog",
-		}).ID("toolbar-issues"),
-		spacer,
-		captionText("Dark mode"),
-		fluidui.NewSwitch(fluidui.SwitchProps{
-			Checked: sh.state.Dark.Get(),
-			OnChange: func(on bool) {
-				sh.state.Dark.Set(on)
-				sh.applyTheme()
-				if err := sh.state.SaveSession(); err != nil {
-					sh.setStatus("Settings not saved: " + err.Error())
-				}
-			},
-		}).ID("toolbar-dark-switch"),
 	).ID("toolbar")
 	bar.Widget.Paint = func(r *fluidui.Renderer, b fluidui.Rect) {
 		r.Fill(b, tokens.RadiusSm, r.Theme.Card)
@@ -260,12 +237,6 @@ func (sh *Shell) buildToolbar() fluidui.Element {
 }
 
 func (sh *Shell) buildStatusBar() fluidui.Element {
-	statsLabel := fmt.Sprintf(
-		"%d table rows · %d folders, %d tracks",
-		sh.state.Stats.Rows,
-		sh.state.Stats.Folders,
-		sh.state.Stats.Tracks,
-	)
 	bar := fluidui.NewFlex(fluidui.FlexStyle{
 		Direction:  fluidui.Row,
 		AlignItems: fluidui.AlignCenter,
@@ -275,7 +246,10 @@ func (sh *Shell) buildStatusBar() fluidui.Element {
 		NoShrink:   true,
 	},
 		fluidui.Text("").BindText(sh.state.Status).FontSize(tokens.FontSizeXs).Grow(1),
-		captionText(statsLabel),
+		fluidui.NewButton("Issues", fluidui.ButtonProps{
+			Variant: fluidui.Ghost,
+			Trigger: "issues-dialog",
+		}).ID("statusbar-issues"),
 	).ID("statusbar")
 	bar.Widget.Paint = func(r *fluidui.Renderer, b fluidui.Rect) {
 		r.Fill(b, tokens.RadiusXs, tokens.ColorSurfaceElevated)

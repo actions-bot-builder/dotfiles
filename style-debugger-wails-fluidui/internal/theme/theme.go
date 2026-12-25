@@ -170,6 +170,15 @@ func (cfg Config) Color(name string, fallback color.NRGBA) color.NRGBA {
 	return fallback
 }
 
+func (cfg Config) scoreColor(threshold string, fallback color.NRGBA) color.NRGBA {
+	if raw := cfg.ScoreColors[threshold]; raw != "" {
+		if c, err := ParseColor(raw); err == nil {
+			return c
+		}
+	}
+	return fallback
+}
+
 // DiffConfigs compares two Config snapshots for the save-confirmation dialog.
 func DiffConfigs(before, after Config) []Change {
 	var changes []Change
@@ -255,6 +264,7 @@ func ToFluidUITheme(cfg Config, dark bool) fluidui.Theme {
 		primary := cfg.Color("accent", tokens.ColorAccentPrimary)
 		t.Primary = Darker(primary, 1.35)
 		t.Ring = t.Primary
+		t.Radius = cfg.CornerRadiusPx
 		return t
 	}
 
@@ -263,11 +273,37 @@ func ToFluidUITheme(cfg Config, dark bool) fluidui.Theme {
 	t.Background = cfg.Color("window", tokens.ColorSurfaceWindow)
 	t.Foreground = cfg.Color("text", tokens.ColorTextPrimary)
 	t.Card = cfg.Color("surface", tokens.ColorSurfaceDefault)
+	t.CardForeground = cfg.Color("text", tokens.ColorTextPrimary)
+	t.Popover = cfg.Color("combo-popup-background", tokens.ColorSurfaceComboPopupBackground)
+	t.PopoverForeground = cfg.Color("text", tokens.ColorTextPrimary)
 	t.Primary = cfg.Color("accent", tokens.ColorAccentPrimary)
 	t.PrimaryForeground = cfg.Color("on-accent", tokens.ColorTextOnAccent)
+	t.Secondary = cfg.Color("raised", tokens.ColorSurfaceRaised)
+	t.SecondaryForeground = cfg.Color("text", tokens.ColorTextPrimary)
+	t.Muted = cfg.Color("elevated", tokens.ColorSurfaceElevated)
 	t.MutedForeground = cfg.Color("muted", tokens.ColorTextSecondary)
+	t.Accent = cfg.Color("focused", tokens.ColorSurfaceFocused)
+	t.AccentForeground = cfg.Color("text", tokens.ColorTextPrimary)
+	t.DestructiveForeground = cfg.Color("on-accent", tokens.ColorTextOnAccent)
 	t.Border = cfg.Color("border", tokens.ColorBorderDefault)
+	t.Input = cfg.Color("input-surface", tokens.ColorSurfaceInput)
 	t.Ring = cfg.Color("accent", tokens.ColorAccentPrimary)
 	t.Destructive = cfg.Color("danger", tokens.ColorAccentDanger)
+	t.Chart = [5]color.NRGBA{
+		cfg.scoreColor("5", tokens.ColorScoreLow),
+		cfg.scoreColor("7.5", tokens.ColorScoreMid),
+		cfg.scoreColor("8", tokens.ColorScoreGood),
+		cfg.scoreColor("9", tokens.ColorScoreHigh),
+		cfg.scoreColor("10", tokens.ColorScoreExcellent),
+	}
+	t.Sidebar = cfg.Color("surface", tokens.ColorSurfaceDefault)
+	t.SidebarForeground = cfg.Color("text", tokens.ColorTextPrimary)
+	t.SidebarPrimary = cfg.Color("accent", tokens.ColorAccentPrimary)
+	t.SidebarPrimaryForeground = cfg.Color("on-accent", tokens.ColorTextOnAccent)
+	t.SidebarAccent = cfg.Color("focused", tokens.ColorSurfaceFocused)
+	t.SidebarAccentForeground = cfg.Color("text", tokens.ColorTextPrimary)
+	t.SidebarBorder = cfg.Color("border-subtle", tokens.ColorBorderSubtle)
+	t.SidebarRing = cfg.Color("accent", tokens.ColorAccentPrimary)
+	t.Radius = cfg.CornerRadiusPx
 	return t
 }

@@ -33,6 +33,15 @@ func groupBox(title string, children ...fluidui.Element) fluidui.Element {
 	return content
 }
 
+func scrollPage(id string, content fluidui.Element) fluidui.Element {
+	return fluidui.ScrollArea(content.Fluid()).ID(id).WithFlex(fluidui.FlexStyle{
+		Width:     fluidui.Percent(100),
+		Grow:      1,
+		MinWidth:  fluidui.Px(0),
+		MinHeight: fluidui.Px(0),
+	})
+}
+
 // sectionLabel draws an accent-colored compact section heading.
 func sectionLabel(text string) fluidui.Element {
 	return fluidui.Text(text).FontSize(tokens.FontSizeXs).Weight(tokens.FontWeightBold)

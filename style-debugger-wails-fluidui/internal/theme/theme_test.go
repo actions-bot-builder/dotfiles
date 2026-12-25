@@ -31,9 +31,28 @@ func TestDiffConfigsAndToFluidUITheme(t *testing.T) {
 	if darkTheme.Primary != tokens.ColorAccentPrimary {
 		t.Fatalf("unexpected primary: %v", darkTheme.Primary)
 	}
+	if darkTheme.Background != tokens.ColorSurfaceWindow ||
+		darkTheme.Card != tokens.ColorSurfaceDefault ||
+		darkTheme.CardForeground != tokens.ColorTextPrimary ||
+		darkTheme.Popover != tokens.ColorSurfaceComboPopupBackground ||
+		darkTheme.Secondary != tokens.ColorSurfaceRaised ||
+		darkTheme.Muted != tokens.ColorSurfaceElevated ||
+		darkTheme.Input != tokens.ColorSurfaceInput ||
+		darkTheme.SidebarBorder != tokens.ColorBorderSubtle {
+		t.Fatalf("theme does not use the generated surface, text, and border tokens: %+v", darkTheme)
+	}
+	if darkTheme.Radius != tokens.GeometryCornerRadiusPx {
+		t.Fatalf("theme radius = %v, want generated token %v", darkTheme.Radius, tokens.GeometryCornerRadiusPx)
+	}
+	if darkTheme.Chart[0] != tokens.ColorAccentDanger || darkTheme.Chart[4] != tokens.ColorScoreExceptional {
+		t.Fatalf("chart colors do not use configured score tokens: %+v", darkTheme.Chart)
+	}
 
 	overridden := ToFluidUITheme(next, true)
 	if got := ToHex(overridden.Primary); got != "#ff5500" {
 		t.Fatalf("override primary = %s, want #ff5500", got)
+	}
+	if got := ToHex(overridden.SidebarPrimary); got != "#ff5500" {
+		t.Fatalf("sidebar primary override = %s, want #ff5500", got)
 	}
 }
