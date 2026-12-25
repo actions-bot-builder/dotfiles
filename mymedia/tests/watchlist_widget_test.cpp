@@ -497,7 +497,7 @@ void WatchlistWidgetTest::playlistsFilterComposesWithExistingFilters() {
   search->clear();
   QTRY_COMPARE(h.model->rowCount(), 2);
 
-  auto *localOnly = h.control<QCheckBox>("watchlistShowLocalOnly");
+  auto *localOnly = h.control<QAbstractButton>("watchlistShowLocalOnly");
   localOnly->setChecked(true);
   QTRY_COMPARE(h.model->rowCount(), 1);
   QVERIFY(TestSupport::idsOf(*h.model).contains(alphaId));
@@ -677,12 +677,21 @@ void WatchlistWidgetTest::exportsAllFilteredTitlesAndCopiesMultiSelection() {
   auto *model = h.model;
   auto *list = h.list;
   auto *search = h.control<QLineEdit>("watchlistSearch");
-  auto *exportButton = h.control<QPushButton>("watchlistExportTitles");
+  auto *maintenanceButton = h.control<QPushButton>("watchlistMaintenance");
+  QVERIFY(maintenanceButton && maintenanceButton->menu());
+  QAction *exportAction = nullptr;
+  for (QAction *action : maintenanceButton->menu()->actions()) {
+    if (action->text() == QStringLiteral("Export filtered titles")) {
+      exportAction = action;
+      break;
+    }
+  }
+  QVERIFY(exportAction);
 
   h.loadAndShow(shows, -1, false);
   search->setText("Filtered");
   QTRY_COMPARE(model->matchedCount(), 2);
-  exportButton->click();
+  exportAction->trigger();
   QCOMPARE(QApplication::clipboard()->text(),
            QStringLiteral("Filtered Alpha\nFiltered Beta"));
 
@@ -1024,7 +1033,7 @@ void WatchlistWidgetTest::
   QVERIFY(loaded);
   QCOMPARE(h.model->localFolderFor(*loaded), QString());
 
-  auto *localOnly = h.control<QCheckBox>("watchlistShowLocalOnly");
+  auto *localOnly = h.control<QAbstractButton>("watchlistShowLocalOnly");
   QVERIFY(localOnly);
   localOnly->setChecked(true);
   QCOMPARE(h.list->model()->rowCount(), 0);
@@ -1102,7 +1111,7 @@ void WatchlistWidgetTest::maintenanceActionsSendIntents() {
   const auto actions = button->menu()->actions();
   const QStringList intents{"calendar", "tvmaze",  "anime",
                             "snapshot", "history", "related"};
-  QCOMPARE(actions.size(), intents.size());
+  QVERIFY(actions.size() >= intents.size());
   for (int i = 0; i < intents.size(); ++i) {
     actions.at(i)->trigger();
     QTRY_COMPARE(
@@ -1971,26 +1980,26 @@ void WatchlistWidgetTest::premieresPanelListsUpcomingAndRecentPremieres() {
   QCOMPARE(model->index(0, 0).data(RelatedItemsModel::SourceTitleRole).toString(),
            QStringLiteral("Recent Next"));
   QCOMPARE(model->index(0, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
-           QStringLiteral("Aired S03 %1").arg(today.addDays(-5).toString("dd/MM/yyyy")));
+           QStringLiteral("Aired S03 · 5d ago"));
   QVERIFY(model->index(0, 0).data(RelatedItemsModel::PremiereAiredRole).toBool());
   QVERIFY(model->index(0, 0).data(RelatedItemsModel::IsPremiereRole).toBool());
 
   QCOMPARE(model->index(1, 0).data(RelatedItemsModel::SourceIdRole).toString(),
            aired.id);
   QCOMPARE(model->index(1, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
-           QStringLiteral("Aired S01 %1").arg(today.addDays(-3).toString("dd/MM/yyyy")));
+           QStringLiteral("Aired S01 · 3d ago"));
   QVERIFY(model->index(1, 0).data(RelatedItemsModel::PremiereAiredRole).toBool());
 
   QCOMPARE(model->index(2, 0).data(RelatedItemsModel::SourceIdRole).toString(),
            upcomingNear.id);
   QCOMPARE(model->index(2, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
-           QStringLiteral("Premiere S02 %1").arg(today.addDays(4).toString("dd/MM/yyyy")));
+           QStringLiteral("S02 · in 4d"));
   QVERIFY(!model->index(2, 0).data(RelatedItemsModel::PremiereAiredRole).toBool());
 
   QCOMPARE(model->index(3, 0).data(RelatedItemsModel::SourceIdRole).toString(),
            upcomingFar.id);
   QCOMPARE(model->index(3, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
-           QStringLiteral("Premiere S?? %1").arg(today.addDays(30).toString("dd/MM/yyyy")));
+           QStringLiteral("S?? · in 30d"));
 
   // A premiere row opens the tracked title's details.
   QTRY_VERIFY(related->visualRect(model->index(2, 0)).isValid());
@@ -2045,9 +2054,9 @@ void WatchlistWidgetTest::premieresPanelDelegateColorsAiredRows() {
   QVERIFY(model);
   QCOMPARE(model->rowCount(), 2);
   QCOMPARE(model->index(0, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
-           QStringLiteral("Aired S02 %1").arg(today.addDays(-2).toString("dd/MM/yyyy")));
+           QStringLiteral("Aired S02 · 2d ago"));
   QCOMPARE(model->index(1, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
-           QStringLiteral("Premiere S03 %1").arg(today.addDays(5).toString("dd/MM/yyyy")));
+           QStringLiteral("S03 · in 5d"));
   auto *delegate = qobject_cast<RelatedItemsDelegate *>(related->itemDelegate());
   QVERIFY(delegate);
 

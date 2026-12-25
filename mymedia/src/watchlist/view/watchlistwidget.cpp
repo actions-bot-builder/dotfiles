@@ -367,7 +367,7 @@ void WatchlistWidget::updateConfig(const Config &config) {
   refreshUntrackedMedia();
 }
 
-void WatchlistWidget::applyModelToggle(QCheckBox *check, bool enable,
+void WatchlistWidget::applyModelToggle(QAbstractButton *check, bool enable,
                                        void (WatchlistModel::*setter)(bool)) {
   if (check) {
     check->setChecked(enable);

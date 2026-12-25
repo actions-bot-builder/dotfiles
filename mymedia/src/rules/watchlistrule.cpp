@@ -262,7 +262,7 @@ QList<WatchlistRule> RuleEngine::defaultRules() const {
   add("rule_trash", "Soft-deleted / Trash", {{"is_deleted", "equals", true}}, 100, "TRASH",
       themeColor(ColorRole::DimText), themeColor(ColorRole::ElevatedSurface), "Soft-deleted");
   add("rule_ignored", "Ignored", {{"is_ignored", "equals", true}}, 90, "IGNORED",
-      themeColor(ColorRole::DimText), themeColor(ColorRole::DimText), "Ignored");
+      themeColor(ColorRole::DimText), themeColor(ColorRole::DimText), "");
   add("rule_playing_game", "Actively Playing Game",
       {{"type", "equals", "game"},
        {"is_in_progress", "equals", true},
@@ -302,7 +302,7 @@ QList<WatchlistRule> RuleEngine::defaultRules() const {
       CommonUi::themeColor(CommonUi::ColorRole::Orange), "Awaiting release");
   add("rule_backlog", "Backlog Queue",
       {{"is_backlog", "equals", true}, {"is_completed", "equals", false}}, 2, "BACKLOG",
-      themeColor(ColorRole::Accent), themeColor(ColorRole::Accent), "Backlog");
+      themeColor(ColorRole::Accent), themeColor(ColorRole::Accent), "");
   add("rule_pending_movie", "Pending Movies",
       {{"type", "equals", "movie"}, {"is_completed", "equals", false}}, 3, "MOVIE",
       themeColor(ColorRole::Accent), themeColor(ColorRole::Error), "Pending Movie");

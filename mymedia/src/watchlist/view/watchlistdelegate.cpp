@@ -110,7 +110,10 @@ static QRect calculateNotesRect(const QStyleOptionViewItem &option, const QModel
     return QRect();
   }
 
-  return QRect(notesLeft, titleRect.top(), titleRect.right() - notesLeft, titleRect.height());
+  // Cap inline notes so long sentences do not dominate the title line; the
+  // hover popover still displays the full note text.
+  const int avail = titleRect.right() - notesLeft;
+  return QRect(notesLeft, titleRect.top(), qMin(avail, 240), titleRect.height());
 }
 
 WatchlistDelegate::WatchlistDelegate(CatalogueController *catalogue, QObject *parent)
@@ -373,35 +376,53 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
 
   const int maxSubRight = subRect.right();
 
-  const QColor blueColor = (isDimmed)
-                               ? themeColor(ColorRole::DimText)
-                               : ((isSelected || isOpened) ? themeColor(ColorRole::AccentText)
-                                                           : themeColor(ColorRole::Accent));
-  painter->setPen(blueColor);
+  // REGRESSION GUARD: Older saved watchlist_rules.json files may repeat the
+  // badge word in subtitle_template (e.g. "Backlog  BACKLOG", "Ignored  IGNORED").
+  // Keep only the colored badge when the two match case-insensitively.
+  const bool subtitleDuplicatesBadge =
+      !extraBadgeText.isEmpty() &&
+      extraBadgeText.compare(blueSubtitle, Qt::CaseInsensitive) == 0;
+  const QString shownSubtitle = subtitleDuplicatesBadge ? QString() : blueSubtitle;
 
-  const int blueTextWidth = fmSub.horizontalAdvance(blueSubtitle);
-  const int blueWidth = blueTextWidth + 8;
-  QRect blueRect = subRect;
-  blueRect.setWidth(std::min(blueWidth, std::max(0, maxSubRight - subRect.left())));
+  int currentBadgeLeft = subRect.left();
+  if (!shownSubtitle.isEmpty()) {
+    const QColor blueColor = (isDimmed)
+                                 ? themeColor(ColorRole::DimText)
+                                 : ((isSelected || isOpened) ? themeColor(ColorRole::AccentText)
+                                                             : themeColor(ColorRole::Accent));
+    painter->setPen(blueColor);
 
-  painter->drawText(blueRect, Qt::AlignLeft | Qt::AlignVCenter,
-                    fmSub.elidedText(blueSubtitle, Qt::ElideRight, blueRect.width()));
+    const int blueTextWidth = fmSub.horizontalAdvance(shownSubtitle);
+    const int blueWidth = blueTextWidth + 8;
+    QRect blueRect = subRect;
+    blueRect.setWidth(std::min(blueWidth, std::max(0, maxSubRight - subRect.left())));
 
-  int currentBadgeLeft = blueRect.left() + blueTextWidth + 8;
+    painter->drawText(blueRect, Qt::AlignLeft | Qt::AlignVCenter,
+                      fmSub.elidedText(shownSubtitle, Qt::ElideRight, blueRect.width()));
+    currentBadgeLeft = blueRect.left() + blueTextWidth + 8;
+  }
 
   if (!extraBadgeText.isEmpty()) {
     QRect badgeRect = subRect;
     badgeRect.setLeft(currentBadgeLeft);
 
     if (badgeRect.left() < maxSubRight - 10) {
+      // Quiet routine WATCHING badges so exception states (AIRING, NEW SEASON,
+      // BACKLOG) stand out immediately during scanning.
+      const bool quietBadge =
+          extraBadgeText.compare(QLatin1String("WATCHING"), Qt::CaseInsensitive) == 0;
       QFont badgeFont = subFont;
-      badgeFont.setBold(true);
+      badgeFont.setBold(!quietBadge);
       painter->setFont(badgeFont);
 
-      QColor extraBadgeColor = ruleBadgeColor.isValid()
-                                   ? ruleBadgeColor
-                                   : ((isSelected || isOpened) ? themeColor(ColorRole::AccentText)
-                                                               : themeColor(ColorRole::Accent));
+      QColor extraBadgeColor = quietBadge
+                                   ? (isDimmed ? themeColor(ColorRole::DimText)
+                                               : themeColor(ColorRole::SecondaryText))
+                                   : (ruleBadgeColor.isValid()
+                                          ? ruleBadgeColor
+                                          : ((isSelected || isOpened)
+                                                 ? themeColor(ColorRole::AccentText)
+                                                 : themeColor(ColorRole::Accent)));
       painter->setPen(extraBadgeColor);
       QFontMetrics fmBadge(badgeFont);
       const int badgeWidth = fmBadge.horizontalAdvance(extraBadgeText) + 6;
@@ -446,11 +467,12 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     }
 
     QFont notesFont = subFont;
+    notesFont.setItalic(true);
     painter->setFont(notesFont);
     painter->setPen((isDimmed)
                         ? themeColor(ColorRole::DimText)
-                        : ((isSelected || isOpened) ? themeColor(ColorRole::PrimaryText)
-                                                    : themeColor(ColorRole::SecondaryText)));
+                        : ((isSelected || isOpened) ? themeColor(ColorRole::SecondaryText)
+                                                    : themeColor(ColorRole::DimText)));
     QFontMetrics fmNotes(notesFont);
     const QString elidedNotes =
         fmNotes.elidedText(singleLineNotes, Qt::ElideRight, notesRect.width());

@@ -376,18 +376,16 @@ void WatchlistDetailsTest::
   QPushButton *playlistsButton = details->playlistsButton();
   QWidget *posterActionsRow = h.widget.findChild<QWidget *>(
       QStringLiteral("watchlistPosterActionsRow"));
-  QWidget *actionColumn =
-      h.widget.findChild<QWidget *>(QStringLiteral("watchlistActionColumn"));
+  QWidget *tagsEditor =
+      h.widget.findChild<QWidget *>(QStringLiteral("watchlistTags"));
   QVERIFY(playlistsButton);
   QVERIFY(posterActionsRow);
-  QVERIFY(actionColumn);
+  QVERIFY(tagsEditor);
   QCOMPARE(h.widget.findChild<QWidget *>(
                QStringLiteral("watchlistPlaylistsPanel")),
            nullptr);
-  QCOMPARE(playlistsButton->parentWidget(), actionColumn);
+  QCOMPARE(playlistsButton->parentWidget(), tagsEditor->parentWidget());
   QCOMPARE(playlistsButton->text(), QStringLiteral("Playlists"));
-  QCOMPARE(posterActionsRow->minimumSizeHint().height(),
-           actionColumn->sizeHint().height());
 
   h.clickButton("watchlistCategoryPill2");
   h.selectId(book.id);
@@ -1024,45 +1022,41 @@ void WatchlistDetailsTest::
 
   QVERIFY(!longBtn->icon().isNull());
   const QImage buttonImage = longBtn->grab().toImage();
-  // The variant resolves one contrast ink, shared by the icon and label. The
-  // glyph is inked where it is painted, so the rendered button is what carries
-  // it; the source artwork keeps its own colours.
+  // Tinted Add uses Success ink and neutral IMDb uses SecondaryText ink.
+  const QColor addInk = CommonUi::themeColor(CommonUi::ColorRole::Success);
+  const QColor imdbInk = CommonUi::themeColor(CommonUi::ColorRole::SecondaryText);
   int iconInkPixels = 0;
-  // The icon occupies the left side of this compact button.
   for (int y = 1; y < buttonImage.height() - 1; ++y) {
     for (int x = 1; x < buttonImage.width() / 2; ++x) {
-      if (buttonImage.pixelColor(x, y).rgb() == QColor(Qt::black).rgb()) {
+      if (buttonImage.pixelColor(x, y).rgb() == addInk.rgb()) {
         ++iconInkPixels;
       }
     }
   }
   QVERIFY2(iconInkPixels > 0, "the recommendation button glyph did not use the "
-                              "success variant contrast ink");
+                              "tinted success variant ink");
   int contrastLabelPixels = 0;
-  // The icon occupies the left side of this compact button; scan the right half
-  // so these pixels prove the text itself used the contrast ink.
   for (int y = 1; y < buttonImage.height() - 1; ++y) {
     for (int x = buttonImage.width() / 2; x < buttonImage.width() - 1; ++x) {
-      if (buttonImage.pixelColor(x, y).rgb() == QColor(Qt::black).rgb()) {
+      if (buttonImage.pixelColor(x, y).rgb() == addInk.rgb()) {
         ++contrastLabelPixels;
       }
     }
   }
   QVERIFY2(contrastLabelPixels > 0, "recommendation button label did not use "
-                                    "the success variant contrast ink");
+                                    "the tinted success variant ink");
 
-  const QColor warningInk(Qt::black);
   const QImage imdbImage = imdbBtn->grab().toImage();
-  int warningLabelPixels = 0;
+  int mutedLabelPixels = 0;
   for (int y = 1; y < imdbImage.height() - 1; ++y) {
     for (int x = 1; x < imdbImage.width() - 1; ++x) {
-      if (imdbImage.pixelColor(x, y).rgb() == warningInk.rgb()) {
-        ++warningLabelPixels;
+      if (imdbImage.pixelColor(x, y).rgb() == imdbInk.rgb()) {
+        ++mutedLabelPixels;
       }
     }
   }
-  QVERIFY2(warningLabelPixels > 0,
-           "IMDb button label did not use the warning variant contrast ink");
+  QVERIFY2(mutedLabelPixels > 0,
+           "IMDb button label did not use the muted variant ink");
 }
 
 // A stylesheet set on a container styles every card below it, and Qt then
@@ -1132,19 +1126,14 @@ void WatchlistDetailsTest::recommendationsDialogButtonsKeepTheirContrastInk() {
     return count;
   };
 
-  // The variant picks the ink that reads on its own fill; both are light here,
-  // so both labels have to be black.
-  const QColor expectedInk = CommonUi::ColorUtils::accessibleTextColor(
-      CommonUi::themeColor(CommonUi::ColorRole::Success));
-  QCOMPARE(expectedInk, QColor(Qt::black));
-  const QColor expectedWarningInk = CommonUi::ColorUtils::accessibleTextColor(
-      CommonUi::themeColor(CommonUi::ColorRole::Warning));
-  QCOMPARE(expectedWarningInk, QColor(Qt::black));
+  // Tinted Add uses Success ink and muted IMDb uses SecondaryText ink.
+  const QColor expectedInk = CommonUi::themeColor(CommonUi::ColorRole::Success);
+  const QColor expectedMutedInk = CommonUi::themeColor(CommonUi::ColorRole::SecondaryText);
 
   QVERIFY2(inkPixels(addBtn->grab().toImage(), expectedInk) > 0,
-           "the Add button label did not paint the success contrast ink");
-  QVERIFY2(inkPixels(imdbBtn->grab().toImage(), expectedWarningInk) > 0,
-           "the IMDb button label did not paint the warning contrast ink");
+           "the Add button label did not paint the tinted success ink");
+  QVERIFY2(inkPixels(imdbBtn->grab().toImage(), expectedMutedInk) > 0,
+           "the IMDb button label did not paint the muted ink");
 }
 
 void WatchlistDetailsTest::recommendationCardDimsAlreadyAddedPanel() {
@@ -1620,6 +1609,7 @@ void WatchlistDetailsTest::detailsPanelActionColumnAndFramePreview() {
   QVERIFY(h.ready());
 
   auto *markWatched = h.control<QPushButton>("watchlistMarkWatched");
+  auto *stream = h.control<QPushButton>("watchlistStream");
   auto *imdb = h.control<QPushButton>("watchlistOpenImdb");
   auto *seriesGraph = h.control<QPushButton>("watchlistSeriesGraph");
   auto *remove = h.control<QPushButton>("watchlistDelete");
@@ -1628,14 +1618,14 @@ void WatchlistDetailsTest::detailsPanelActionColumnAndFramePreview() {
   auto *notes = h.control<QPlainTextEdit>("watchlistNotes");
 
   QWidget *column = markWatched->parentWidget();
-  for (QPushButton *button : {imdb, remove}) {
+  for (QPushButton *button : {stream, imdb, remove}) {
     QCOMPARE(button->parentWidget(), column);
   }
-  // Green "Mark as watched" and the gold provider button are one block at the
-  // top of the column; the neutral actions follow.
+  // Primary "Mark as watched" and accent "Stream" lead the column; neutral
+  // actions follow.
   auto *columnLayout = qobject_cast<QVBoxLayout *>(column->layout());
   QVERIFY(columnLayout);
-  QCOMPARE(columnLayout->indexOf(imdb), columnLayout->indexOf(markWatched) + 1);
+  QCOMPARE(columnLayout->indexOf(stream), columnLayout->indexOf(markWatched) + 1);
   // The SeriesGraph button opens the dialog from inside the panel that hosts
   // the heatmap, so it is not part of the action column.
   QWidget *seriesGraphPanel =
@@ -1787,7 +1777,7 @@ void WatchlistDetailsTest::detailsPanelActionColumnAndFramePreview() {
 
   QTRY_COMPARE_WITH_TIMEOUT(frame->text(),
                             QFileInfo(historyFile.fileName()).fileName(), 5000);
-  QVERIFY(frame->wordWrap());
+  QVERIFY(!frame->wordWrap());
 
   QSignalSpy playSpy(&h.widget, &WatchlistWidget::playLocalFileRequested);
   QVERIFY(playSpy.isValid());

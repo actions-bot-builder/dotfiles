@@ -1217,7 +1217,7 @@ void WatchlistCoreTest::filterLocallyAvailableOption() {
   model.setShowLocalOnly(false);
   QCOMPARE(model.rowCount(), 2);
 
-  auto *localOnlyCheck = h.control<QCheckBox>("watchlistShowLocalOnly");
+  auto *localOnlyCheck = h.control<QAbstractButton>("watchlistShowLocalOnly");
 
   h.loadAndShow({withLocal, withoutLocal}, -1, false);
   h.widget.setSortByRecentlyWatched(false);
@@ -1321,8 +1321,8 @@ void WatchlistCoreTest::filterAvailableAnywhereOption() {
   model.setShowAvailableAnywhere(false);
   QCOMPARE(idsOf(model), QStringList{"tt_with_local"});
 
-  auto *anywhereCheck = h.control<QCheckBox>("watchlistShowAvailableAnywhere");
-  auto *localOnlyCheck = h.control<QCheckBox>("watchlistShowLocalOnly");
+  auto *anywhereCheck = h.control<QAbstractButton>("watchlistShowAvailableAnywhere");
+  auto *localOnlyCheck = h.control<QAbstractButton>("watchlistShowLocalOnly");
   QVERIFY(!anywhereCheck->isChecked());
 
   h.loadAndShow({withLocal, withRemote, withNeither}, -1, false);
@@ -1832,7 +1832,7 @@ void WatchlistCoreTest::filterAndSortByRecentlyWatchedOption() {
   model.setSortByRecentlyWatched(false);
   QCOMPARE(model.rowCount(), 7);
 
-  auto *localOnlyCheck = h.control<QCheckBox>("watchlistShowLocalOnly");
+  auto *localOnlyCheck = h.control<QAbstractButton>("watchlistShowLocalOnly");
 
   h.loadAndShow(shows, -1, false);
   QCOMPARE(h.list->model()->rowCount(), 7);
@@ -2829,7 +2829,7 @@ void WatchlistCoreTest::historyFrameFallbackSurvivesModelRowRebuild() {
   QSignalSpy playSpy(&h.widget, &WatchlistWidget::playLocalFileRequested);
   QVERIFY(playSpy.isValid());
   QTRY_COMPARE_WITH_TIMEOUT(frame->text(), QFileInfo(played).fileName(), 5000);
-  QVERIFY(frame->wordWrap());
+  QVERIFY(!frame->wordWrap());
   QTest::mouseClick(frame, Qt::LeftButton);
   QCOMPARE(playSpy.count(), 0);
   QVERIFY(h.widget.isMediaTreePopupVisible());
