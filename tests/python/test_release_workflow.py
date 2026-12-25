@@ -697,6 +697,27 @@ def test_source_only_version_changes_still_run_their_selected_tests():
     ) < record_script.index('gh release view "$tag" --json body --jq .body')
 
 
+def test_wails_fluidui_tests_run_in_a_non_blocking_job():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    job = workflow["jobs"]["style_debugger_wails_fluidui_tests"]
+
+    assert job["continue-on-error"] is True
+    assert "needs" not in job
+    setup_go = next(
+        step
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/setup-go@")
+    )
+    assert setup_go["with"]["go-version-file"] == "style-debugger-wails-fluidui/go.mod"
+    test_step = next(
+        step
+        for step in job["steps"]
+        if step.get("name") == "Run Wails FluidUI headless tests (non-blocking)"
+    )
+    assert test_step["continue-on-error"] is True
+    assert "make -C style-debugger-wails-fluidui test-headless" in test_step["run"]
+
+
 def test_record_test_status_does_not_relabel_a_release_built_from_another_commit(
     tmp_path,
 ):

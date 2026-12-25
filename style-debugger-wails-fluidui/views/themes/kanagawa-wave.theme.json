@@ -1,0 +1,15 @@
+{
+  "extends": "borealis",
+  "tokens": {
+    "primary": "#94b4ea",
+    "radius": "5px",
+    "ring": "{primary}"
+  },
+  "dark": {
+    "primary": "#94b4ea",
+    "ring": "{primary}"
+  },
+  "metrics": {
+    "buttonHeight": 24
+  }
+}

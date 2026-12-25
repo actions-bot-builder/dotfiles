@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "description": "Summary metric tile for gallery statistics.",
+  "props": [
+    { "name": "caption", "default": "Table rows" },
+    { "name": "value", "default": "10,000" }
+  ],
+  "events": ["press"],
+  "root": {
+    "id": "tile",
+    "type": "card",
+    "children": [
+      {
+        "id": "caption",
+        "type": "text",
+        "props": { "text": "{caption}", "muted": true }
+      },
+      {
+        "id": "value",
+        "type": "heading",
+        "props": { "text": "{value}", "level": 3 }
+      },
+      {
+        "id": "open",
+        "type": "button",
+        "props": { "label": "Inspect" },
+        "events": { "click": "{press}" }
+      }
+    ]
+  }
+}

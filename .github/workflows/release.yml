@@ -79,6 +79,7 @@ on:
       - "style-debugger-rust/**"
       - "style-debugger-rust-slint/**"
       - "style-debugger-wails/**"
+      - "style-debugger-wails-fluidui/**"
       - "watchlistd/**"
       - "watchers/**"
       - "rclone-go/mytoolbox/**"
@@ -173,6 +174,7 @@ on:
       - "style-debugger-rust/**"
       - "style-debugger-rust-slint/**"
       - "style-debugger-wails/**"
+      - "style-debugger-wails-fluidui/**"
       - "watchlistd/**"
       - "watchers/**"
       - "rclone-go/mytoolbox/**"
@@ -240,6 +242,22 @@ jobs:
         run: |
           make -C libs/design-tokens test
           make test-eventcalendar EVENTCALENDAR_PYTHON="$RUNNER_TEMP/eventcalendar-tests/bin/python"
+
+  style_debugger_wails_fluidui_tests:
+    name: Wails FluidUI tests (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: style-debugger-wails-fluidui/go.mod
+          cache: false
+      - name: Run Wails FluidUI headless tests (non-blocking)
+        continue-on-error: true
+        run: make -C style-debugger-wails-fluidui test-headless
 
   plan:
     runs-on: ubuntu-latest
@@ -637,7 +655,7 @@ jobs:
             git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers mold ccache sccache go \
             rust qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami syntax-highlighting kwindowsystem kio \
             knotifications kwin kcmutils dolphin libplasma layer-shell-qt mpv luajit taglib rubberband libzip alsa-lib \
-            libpulse sqlite python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator gtk4 webkitgtk-6.0 \
+            libpulse sqlite python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator webkitgtk-6.0 gtk4 \
             libxkbcommon nodejs npm pnpm chromium xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep fd yq \
             wl-clipboard dbus glib2 ca-certificates qt6-svg qt6-wayland pkgconf wayland wayland-protocols
           # END GENERATED: build-packages
@@ -794,7 +812,7 @@ jobs:
             git cmake ninja extra-cmake-modules clang clazy compiler-rt gtest vulkan-headers mold ccache sccache go \
             rust qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami syntax-highlighting kwindowsystem kio \
             knotifications kwin kcmutils dolphin libplasma layer-shell-qt mpv luajit taglib rubberband libzip alsa-lib \
-            libpulse sqlite python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator gtk4 webkitgtk-6.0 \
+            libpulse sqlite python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator webkitgtk-6.0 gtk4 \
             libxkbcommon nodejs npm pnpm chromium xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep fd yq \
             wl-clipboard dbus glib2 ca-certificates qt6-svg qt6-wayland pkgconf wayland wayland-protocols \
             qt6-webengine plasma-workspace plasma5support noto-fonts ttf-dejavu ttf-liberation

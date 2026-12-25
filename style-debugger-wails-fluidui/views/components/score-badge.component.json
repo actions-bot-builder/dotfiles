@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "description": "Compact rating badge matching CommonUI ScoreBadge.",
+  "props": [
+    { "name": "label", "default": "8.7" }
+  ],
+  "events": ["press"],
+  "root": {
+    "id": "badge",
+    "type": "card",
+    "children": [
+      {
+        "id": "value",
+        "type": "text",
+        "props": { "text": "{label}" }
+      },
+      {
+        "id": "trigger",
+        "type": "button",
+        "props": { "label": "{label}" },
+        "events": { "click": "{press}" }
+      }
+    ]
+  }
+}

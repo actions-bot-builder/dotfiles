@@ -36,6 +36,8 @@ func main() {
 		webTSOut     = flag.String("web-ts-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.ts"), "Output TypeScript token module path")
 		// The declaration sits beside the stylesheet it types, so `import type { CssTokenName } from "./tokens.css"` resolves to it. A tokens.d.ts next to tokens.ts would be shadowed by the implementation file.
 		webDTSOut          = flag.String("web-dts-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.css.d.ts"), "Output CSS custom-property declaration path")
+		fluidUIThemeOut    = flag.String("fluidui-theme-out", filepath.Join("..", "..", "style-debugger-wails-fluidui", "views", "themes", "kanagawa-wave.theme.json"), "Output FluidUI/Constructor theme JSON path")
+		fluidUIGoOut       = flag.String("fluidui-go-out", filepath.Join("..", "..", "style-debugger-wails-fluidui", "internal", "tokens", "design_tokens.go"), "Output FluidUI Go token module path")
 		zedOut             = flag.String("zed-out", filepath.Join("generated", "zed", "commonui-kanagawa-wave.json"), "Output Zed theme JSON path")
 		kdeOutDir          = flag.String("kde-out-dir", filepath.Join("generated", "kde"), "Output directory for the KDE color scheme, Plasma desktop theme, and Konsole scheme")
 		chromeOut          = flag.String("chrome-out", filepath.Join("generated", "chrome", "manifest.json"), "Output Chrome theme manifest path")
@@ -78,6 +80,8 @@ func main() {
 		WebCSSOut:          *webCSSOut,
 		WebTSOut:           *webTSOut,
 		WebDTSOut:          *webDTSOut,
+		FluidUIThemeOut:    *fluidUIThemeOut,
+		FluidUIGoOut:       *fluidUIGoOut,
 		ZedOut:             *zedOut,
 		KdeOutDir:          *kdeOutDir,
 		ChromeOut:          *chromeOut,
@@ -107,6 +111,8 @@ type Config struct {
 	WebCSSOut          string
 	WebTSOut           string
 	WebDTSOut          string
+	FluidUIThemeOut    string
+	FluidUIGoOut       string
 	ZedOut             string
 	KdeOutDir          string
 	ChromeOut          string
@@ -215,6 +221,20 @@ func run(cfg Config) error {
 		{Path: cfg.WebCSSOut, Content: webCSS},
 		{Path: cfg.WebTSOut, Content: webTS},
 		{Path: cfg.WebDTSOut, Content: RenderWebDTS(resolved)},
+	}
+	if cfg.FluidUIThemeOut != "" {
+		fluidTheme, err := RenderFluidUIThemeJSON(resolved)
+		if err != nil {
+			return err
+		}
+		outputs = append(outputs, OutputTarget{Path: cfg.FluidUIThemeOut, Content: fluidTheme})
+	}
+	if cfg.FluidUIGoOut != "" {
+		fluidGo, err := RenderFluidUIGo(resolved)
+		if err != nil {
+			return err
+		}
+		outputs = append(outputs, OutputTarget{Path: cfg.FluidUIGoOut, Content: fluidGo})
 	}
 	if cfg.ZedOut != "" {
 		outputs = append(outputs, OutputTarget{Path: cfg.ZedOut, Content: zedTheme})

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "style-debugger",
+  "requires": ["wails.native-views/1"],
+  "theme": {
+    "family": "kanagawa-wave",
+    "mode": "dark"
+  },
+  "windows": [
+    {
+      "id": "main",
+      "name": "Style Debugger",
+      "title": "Style Debugger",
+      "width": 1440,
+      "height": 920,
+      "minWidth": 960,
+      "minHeight": 600,
+      "root": {
+        "id": "shell",
+        "type": "page",
+        "props": {
+          "gap": "14px",
+          "padding": "16px",
+          "scroll": false
+        },
+        "children": [
+          {
+            "id": "toolbar",
+            "type": "row",
+            "props": { "gap": "12px" },
+            "children": [
+              { "id": "brand", "type": "heading", "props": { "text": "Style Debugger", "level": 3 } },
+              { "id": "theme-editor", "type": "button", "props": { "label": "Theme editor", "variant": "secondary" } },
+              { "id": "debug-tree", "type": "button", "props": { "label": "Debug tree", "variant": "outline" } }
+            ]
+          },
+          {
+            "id": "stats-row",
+            "type": "row",
+            "props": { "gap": "12px" },
+            "children": [
+              { "id": "stat-rows", "type": "stat-panel", "props": { "caption": "Table rows", "value": "10,000" } },
+              { "id": "stat-folders", "type": "stat-panel", "props": { "caption": "Folders", "value": "4" } },
+              { "id": "stat-tracks", "type": "stat-panel", "props": { "caption": "Tracks", "value": "6" } },
+              { "id": "sample-score", "type": "score-badge", "props": { "label": "IMDB: 8.7" } }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

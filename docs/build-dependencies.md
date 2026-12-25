@@ -29,7 +29,8 @@ their exact build dependencies.
 | `kde` | `syntax-highlighting kwindowsystem kio knotifications kwin kcmutils dolphin libplasma layer-shell-qt` | KF6/KWin/Dolphin plugins, LayerShellQt, and apps using KDE Frameworks |
 | `media` | `mpv luajit taglib rubberband libzip alsa-lib libpulse sqlite` | Media playback/editing, embedded tag support, audio devices, and SQLite search storage |
 | `python` | `python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator` | Python tests, generated bindings, and the Python style debugger |
-| `wails` | `gtk4 webkitgtk-6.0 libxkbcommon` | Wails v3 desktop runtime and frontend bridge |
+| `wails` | `webkitgtk-6.0` | WebKitGTK frontend bridge for Wails applications |
+| `wails-fluidui` | `gtk4 libxkbcommon` | Wails v3 FluidUI native renderer; no WebKitGTK |
 | `web` | `nodejs npm pnpm chromium` | Userscript builds/tests and Wails frontend assets/tests |
 | `integration` | `xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep fd yq wl-clipboard dbus glib2` | Headless GUI tests, install/desktop checks, shell contracts, CLI helpers, clipboard, tray integration, and the `fd` runtime used by Everything Search |
 
@@ -61,7 +62,7 @@ and installation details beyond this package matrix.
 | `common-qt` | `base`, `qt`, `media`, `python`, `integration` | Qt runtime libraries, LuaJIT, and libmpv; TagLib support is optional. Release apps link CommonQt statically |
 | `dotfiles-qt` | `base`, `qt`, `integration` | Qt shared library |
 | `common-qt-qml` | `base`, `qt`, `qml`, `kde`, `media`, `integration` | Qt Quick, LuaJIT, TagLib, and KF6 Syntax Highlighting |
-| `common-qt-wails` | `go`, `web`, `wails` | WebKitGTK and GTK runtime |
+| `common-qt-wails` | `go`, `web`, `wails-fluidui`, `wails` | WebKitGTK and GTK runtime |
 | `go-common` | `go`, `integration` | Go shared code |
 | `commonui-sdk` | `base`, `qt`, `qml`, `kde`, `media`, `python`, `integration` | CI-built PySide and CommonUi QML modules for Arch x86_64. The CommonUI installer downloads its release package for app-owned Plasma widgets; its PKGBUILD resolves extra package dependencies |
 | `omnitray-plugin-api` | `go`, `integration` | Go shared plugin API for OmniTray integrations; README |
@@ -86,7 +87,8 @@ and installation details beyond this package matrix.
 | `style-debugger` | `base`, `qt`, `kde`, `integration` | Qt and CommonQt; README |
 | `style-debugger-rust` | `base`, `qt`, `qml`, `kde`, `media`, `rust`, `python`, `integration` | Qt Quick and CommonQt QML plugin; README |
 | `style-debugger-rust-slint` | `base`, `rust`, `integration` | Rust/Slint desktop runtime; README |
-| `style-debugger-wails` | `go`, `web`, `wails`, `integration` | GTK/WebKitGTK runtime; README |
+| `style-debugger-wails` | `go`, `web`, `wails-fluidui`, `wails`, `integration` | GTK/WebKitGTK runtime; README |
+| `style-debugger-wails-fluidui` | `go`, `wails-fluidui` | GTK native renderer; no WebKitGTK |
 | `watchlistd` | `go`, `python`, `integration` | Go service; `mymedia` consumes its API; README |
 | `watchers` | `rust`, `web`, `integration` | Rust daemon and Plasma integrations; README |
 | `mytoolbox` | `go`, `integration` | Go tray app; DBus/GLib integration; README |
