@@ -59,5 +59,5 @@ func (sh *Shell) buildDialogsToastsPage() fluidui.Element {
 		),
 	).Gap(tokens.Space12).Padding(tokens.Space8)
 
-	return fluidui.ScrollArea(grid).WithFlex(fluidui.FlexStyle{Grow: 1, MinHeight: fluidui.Px(0)})
+	return scrollPage("page-dialogs", grid)
 }

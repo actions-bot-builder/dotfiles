@@ -55,5 +55,5 @@ func (sh *Shell) buildRatingsMetersPage() fluidui.Element {
 		),
 	).Gap(tokens.Space8).Padding(tokens.Space8)
 
-	return fluidui.ScrollArea(content).WithFlex(fluidui.FlexStyle{Grow: 1, MinHeight: fluidui.Px(0)})
+	return scrollPage("page-ratings", content)
 }

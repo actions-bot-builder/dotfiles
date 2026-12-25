@@ -133,7 +133,7 @@ func (sh *Shell) buildViewsDelegatesPage() fluidui.Element {
 
 	body := fluidui.FlexRow(listCol, rightCol).Gap(tokens.Space12).Grow(1)
 	_ = query
-	return fluidui.ScrollArea(
+	return scrollPage("page-views",
 		fluidui.FlexColumn(searchRow, body).Gap(tokens.Space8).Padding(tokens.Space8),
-	).WithFlex(fluidui.FlexStyle{Grow: 1, MinHeight: fluidui.Px(0)})
+	)
 }

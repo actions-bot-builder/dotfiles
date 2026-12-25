@@ -115,6 +115,7 @@ func (sh *Shell) buildEditorSyntaxPage() fluidui.Element {
 	return fluidui.FlexColumn(toolbar, editor, footer).
 		Gap(tokens.Space8).
 		Padding(tokens.Space8).
+		ID("page-editor").
 		WithFlex(fluidui.FlexStyle{Grow: 1, MinHeight: fluidui.Px(0)})
 }
 

@@ -8,14 +8,14 @@ import (
 	"fmt"
 	"go/format"
 	"sort"
+	"strconv"
 	"strings"
 )
 
 // fluidUIThemeDoc uses the verified skins.ParseTheme schema fields accepted by
 // Wails v3.2.0 FluidUI and Constructor (`extends`, `tokens`, `dark`, `metrics`).
-// The complete Kanagawa Wave palette, surface, border, score, motion, and
-// geometry tokens are emitted in RenderFluidUIGo so custom painters and live
-// theme overrides share every DTCG value without risking unknown JSON keys.
+// Kanagawa Wave's complete FluidUI color palette and available component
+// metrics are emitted from resolved DTCG tokens.
 type fluidUIThemeDoc struct {
 	Extends string            `json:"extends"`
 	Tokens  map[string]string `json:"tokens"`
@@ -30,10 +30,49 @@ func RenderFluidUIThemeJSON(resolved *ResolvedDocument) (string, error) {
 		return "", fmt.Errorf("missing resolved document")
 	}
 
-	accentPrimary, err := zedSemanticColor(resolved, "semantic.color.accent.primary")
-	if err != nil {
-		return "", fmt.Errorf("fluidui theme accent.primary: %w", err)
+	colorPaths := map[string]string{
+		"background":               "semantic.color.surface.window",
+		"foreground":               "semantic.color.text.primary",
+		"card":                     "semantic.color.surface.default",
+		"cardForeground":           "semantic.color.text.primary",
+		"popover":                  "semantic.color.surface.combo-popup-background",
+		"popoverForeground":        "semantic.color.text.primary",
+		"primary":                  "semantic.color.accent.primary",
+		"primaryForeground":        "semantic.color.text.on-accent",
+		"secondary":                "semantic.color.surface.raised",
+		"secondaryForeground":      "semantic.color.text.primary",
+		"muted":                    "semantic.color.surface.elevated",
+		"mutedForeground":          "semantic.color.text.secondary",
+		"accent":                   "semantic.color.surface.focused",
+		"accentForeground":         "semantic.color.text.primary",
+		"destructive":              "semantic.color.accent.danger",
+		"destructiveForeground":    "semantic.color.text.on-accent",
+		"border":                   "semantic.color.border.default",
+		"input":                    "semantic.color.surface.input",
+		"ring":                     "semantic.color.border.active",
+		"chart1":                   "semantic.color.score.low",
+		"chart2":                   "semantic.color.score.mid",
+		"chart3":                   "semantic.color.score.good",
+		"chart4":                   "semantic.color.score.high",
+		"chart5":                   "semantic.color.score.excellent",
+		"sidebar":                  "semantic.color.surface.default",
+		"sidebarForeground":        "semantic.color.text.primary",
+		"sidebarPrimary":           "semantic.color.accent.primary",
+		"sidebarPrimaryForeground": "semantic.color.text.on-accent",
+		"sidebarAccent":            "semantic.color.surface.focused",
+		"sidebarAccentForeground":  "semantic.color.text.primary",
+		"sidebarBorder":            "semantic.color.border.subtle",
+		"sidebarRing":              "semantic.color.border.active",
 	}
+	darkTokens := make(map[string]string, len(colorPaths))
+	for name, path := range colorPaths {
+		value, err := zedSemanticColor(resolved, path)
+		if err != nil {
+			return "", fmt.Errorf("fluidui theme %s (%s): %w", name, path, err)
+		}
+		darkTokens[name] = value.Hex
+	}
+
 	radiusTok, ok := resolved.Tokens["semantic.geometry.corner-radius-px"]
 	if !ok {
 		return "", fmt.Errorf("missing design token %q", "semantic.geometry.corner-radius-px")
@@ -46,29 +85,48 @@ func RenderFluidUIThemeJSON(resolved *ResolvedDocument) (string, error) {
 		radiusUnit = "px"
 	}
 
-	controlHeightTok, ok := resolved.Tokens["component.button.height-compact"]
-	if !ok {
-		return "", fmt.Errorf("missing design token %q", "component.button.height-compact")
+	metricPaths := map[string]string{
+		"buttonHeight":   "component.button.height-compact",
+		"controlHeight":  "semantic.geometry.control-height-px",
+		"toggleHeight":   "semantic.geometry.control-height-px",
+		"tabHeight":      "semantic.geometry.control-height-px",
+		"tabListHeight":  "semantic.geometry.control-height-px",
+		"tabListGap":     "component.tabs.gap",
+		"textSize":       "semantic.font.size.base",
+		"progressHeight": "component.progress.height",
+		"checkboxSize":   "component.choice.checkbox-size",
+		"radioSize":      "component.choice.radio-size",
+		"menuFontSize":   "semantic.font.size.base",
+		"editorFontSize": "semantic.geometry.code-font-px",
+		"controlRadius":  "semantic.geometry.radius-base",
+		"gap":            "component.tabs.gap",
 	}
-	controlHeightNum, _, err := extractDimension(controlHeightTok.Value)
-	if err != nil {
-		return "", fmt.Errorf("fluidui theme button.height-compact: %w", err)
+	metrics := make(map[string]any, len(metricPaths))
+	for name, path := range metricPaths {
+		token, ok := resolved.Tokens[path]
+		if !ok {
+			return "", fmt.Errorf("missing design token %q", path)
+		}
+		number, _, err := extractDimension(token.Value)
+		if err != nil {
+			return "", fmt.Errorf("fluidui metric %s (%s): %w", name, path, err)
+		}
+		value, err := strconv.ParseFloat(number.Raw, 64)
+		if err != nil {
+			return "", fmt.Errorf("fluidui metric %s (%s): %w", name, path, err)
+		}
+		metrics[name] = value
 	}
 
 	doc := fluidUIThemeDoc{
 		Extends: "borealis",
 		Tokens: map[string]string{
-			"primary": accentPrimary.Hex,
+			"primary": darkTokens["primary"],
 			"ring":    "{primary}",
 			"radius":  radiusNum.Raw + radiusUnit,
 		},
-		Dark: map[string]string{
-			"primary": accentPrimary.Hex,
-			"ring":    "{primary}",
-		},
-		Metrics: map[string]any{
-			"buttonHeight": controlHeightNum.Int,
-		},
+		Dark:    darkTokens,
+		Metrics: metrics,
 	}
 
 	var buf bytes.Buffer

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/actions-bot-builder/dotfiles/style-debugger-wails-fluidui/internal/domain"
 	"github.com/actions-bot-builder/dotfiles/style-debugger-wails-fluidui/internal/services"
 	"github.com/actions-bot-builder/dotfiles/style-debugger-wails-fluidui/internal/theme"
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
@@ -24,7 +23,6 @@ type IssueEntry struct {
 type AppState struct {
 	Gallery  *services.GalleryService
 	Settings *services.SettingsService
-	Stats    domain.Stats
 
 	Page        *fluidui.Property[string]
 	Dark        *fluidui.Property[bool]
@@ -46,12 +44,15 @@ func NewAppState(gallery *services.GalleryService, settings *services.SettingsSe
 	if gallery == nil {
 		gallery = services.NewGalleryService()
 	}
+	page := session.Page
+	if page == "matrix" {
+		page = "components"
+	}
 	base := theme.DefaultConfig()
 	return &AppState{
 		Gallery:     gallery,
 		Settings:    settings,
-		Stats:       gallery.Stats(),
-		Page:        fluidui.NewProperty(session.Page),
+		Page:        fluidui.NewProperty(page),
 		Dark:        fluidui.NewProperty(session.Theme != "light"),
 		ThemeConfig: fluidui.NewProperty(base.Clone()),
 		Baseline:    base,
