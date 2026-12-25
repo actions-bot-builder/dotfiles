@@ -83,8 +83,13 @@
     },
     {
       "name": "wails",
-      "packages": ["gtk4", "webkitgtk-6.0", "libxkbcommon"],
-      "purpose": "Wails v3 desktop runtime and frontend bridge"
+      "packages": ["webkitgtk-6.0"],
+      "purpose": "WebKitGTK frontend bridge for Wails applications"
+    },
+    {
+      "name": "wails-fluidui",
+      "packages": ["gtk4", "libxkbcommon"],
+      "purpose": "Wails v3 FluidUI native renderer; no WebKitGTK"
     },
     {
       "name": "web",
@@ -156,7 +161,7 @@
       "runtime": "Qt Quick, LuaJIT, TagLib, and KF6 Syntax Highlighting"
     },
     "common-qt-wails": {
-      "groups": ["go", "web", "wails"],
+      "groups": ["go", "web", "wails-fluidui", "wails"],
       "runtime": "WebKitGTK and GTK runtime"
     },
     "go-common": {
@@ -252,8 +257,12 @@
       "runtime": "Rust/Slint desktop runtime; README"
     },
     "style-debugger-wails": {
-      "groups": ["go", "web", "wails", "integration"],
+      "groups": ["go", "web", "wails-fluidui", "wails", "integration"],
       "runtime": "GTK/WebKitGTK runtime; README"
+    },
+    "style-debugger-wails-fluidui": {
+      "groups": ["go", "wails-fluidui"],
+      "runtime": "GTK native renderer; no WebKitGTK"
     },
     "watchlistd": {
       "groups": ["go", "python", "integration"],

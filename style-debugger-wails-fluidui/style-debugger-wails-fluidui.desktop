@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Style Debugger (FluidUI)
+GenericName=CommonUI FluidUI Component Gallery
+Comment=Inspect and benchmark CommonUI components in Wails v3.2.0 FluidUI and Constructor
+Exec=style-debugger-wails-fluidui
+Icon=style-debugger-wails-fluidui
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=style-debugger-wails-fluidui
