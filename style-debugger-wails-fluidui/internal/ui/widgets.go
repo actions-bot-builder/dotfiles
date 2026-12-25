@@ -54,33 +54,42 @@ func captionText(text string) fluidui.Element {
 
 // scoreBadge paints a CommonUI ScoreBadge driven by a live score Ref.
 func scoreBadge(scoreRef fluidui.Ref[float64], label string, cfgRef fluidui.Ref[theme.Config]) fluidui.Element {
-	minW := 34.0
-	if label != "" {
-		minW = math.Max(minW, float64(len(label))*6.8+tokens.BadgeScorePaddingX*2+6)
+	if label == "" {
+		return fluidui.NewCustom(func(r *fluidui.Renderer, b fluidui.Rect) {
+			score := scoreRef.Get()
+			cfg := cfgRef.Get()
+			fill := theme.ScoreFill(score, cfg.ScoreColors, tokens.ColorSurfaceElevated)
+			ink := theme.ScoreInk(score, cfg.ScoreColors)
+			r.Fill(b, tokens.BadgeRadius, fill)
+			r.Text(b, fmt.Sprintf("%.1f", score), tokens.FontSizeXs, tokens.FontWeightBold, ink, false)
+		}).WithFlex(fluidui.FlexStyle{
+			Width:    fluidui.Px(34),
+			Height:   fluidui.Px(18),
+			NoShrink: true,
+		})
 	}
-	return fluidui.NewCustom(func(r *fluidui.Renderer, b fluidui.Rect) {
-		score := scoreRef.Get()
-		cfg := cfgRef.Get()
-		fill := theme.ScoreFill(score, cfg.ScoreColors, tokens.ColorSurfaceElevated)
-		ink := theme.ScoreInk(score, cfg.ScoreColors)
-		r.Fill(b, tokens.BadgeRadius, fill)
-		text := label
-		if text == "" {
-			text = fmt.Sprintf("%.1f", score)
-		}
-		r.Text(
-			fluidui.Rect{X: b.X + tokens.BadgeScorePaddingX, Y: b.Y, W: b.W - tokens.BadgeScorePaddingX*2, H: b.H},
-			text,
-			tokens.FontSizeXs,
-			tokens.FontWeightBold,
-			ink,
-			false,
-		)
-	}).WithFlex(fluidui.FlexStyle{
-		Width:    fluidui.Px(minW),
-		Height:   fluidui.Px(18),
-		NoShrink: true,
+
+	text := fluidui.NewText(label, fluidui.TextProps{
+		Size:   tokens.FontSizeXs,
+		Weight: tokens.FontWeightBold,
 	})
+	text.Widget.PaintControl = func(r *fluidui.Renderer, w *fluidui.Widget, _ fluidui.ControlState) bool {
+		score := scoreRef.Get()
+		ink := theme.ScoreInk(score, cfgRef.Get().ScoreColors)
+		r.Text(w.Bounds, w.Text, tokens.FontSizeXs, tokens.FontWeightBold, ink, false)
+		return true
+	}
+	badge := fluidui.FlexRow(text).Align(fluidui.AlignCenter)
+	badge.Widget.Flex.Padding = fluidui.Edges{Left: tokens.BadgeScorePaddingX, Right: tokens.BadgeScorePaddingX}
+	badge.Widget.Flex.Height = fluidui.Px(18)
+	badge.Widget.Flex.MinWidth = fluidui.Px(34)
+	badge.Widget.Flex.NoShrink = true
+	badge.Widget.Paint = func(r *fluidui.Renderer, b fluidui.Rect) {
+		score := scoreRef.Get()
+		fill := theme.ScoreFill(score, cfgRef.Get().ScoreColors, tokens.ColorSurfaceElevated)
+		r.Fill(b, tokens.BadgeRadius, fill)
+	}
+	return badge
 }
 
 // staticScoreBadge builds a ScoreBadge for a fixed rating value.

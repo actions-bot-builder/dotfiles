@@ -74,13 +74,13 @@ func (sh *Shell) buildComponentsPage() fluidui.Element {
 		ID("components-record-list")
 
 	master := groupBox("Master / Detail",
-		fluidui.NewInput(fluidui.InputProps{
+		qLineEdit(fluidui.NewInput(fluidui.InputProps{
 			Placeholder: "Search records…",
 			OnChange:    filterRecords,
-		}),
+		})),
 		recordList,
 		fluidui.Text("").BindText(selectedTitle).FontSize(tokens.FontSizeSm).Weight(tokens.FontWeightBold),
-		fluidui.NewTextarea(fluidui.TextareaProps{Disabled: true}).
+		qTextArea(fluidui.NewTextarea(fluidui.TextareaProps{Disabled: true})).
 			BindValue(selectedDetails).
 			WithFlex(fluidui.FlexStyle{Width: fluidui.Percent(100), Height: fluidui.Px(132)}),
 	).ID("components-master-panel").Fluid()
@@ -106,10 +106,10 @@ func (sh *Shell) buildComponentsPage() fluidui.Element {
 	}).ID("components-readonly-tags").WithFlex(fluidui.FlexStyle{Width: fluidui.Percent(100)})
 
 	notes := fluidui.NewProperty("Drag the divider to resize this note and its preview.")
-	noteEditor := fluidui.NewTextarea(fluidui.TextareaProps{
+	noteEditor := qTextArea(fluidui.NewTextarea(fluidui.TextareaProps{
 		Value:    notes.Get(),
 		OnChange: func(value string) { notes.Set(value) },
-	}).ID("components-notes-editor").Fluid()
+	})).ID("components-notes-editor").Fluid()
 	notePreview := fluidui.FlexColumn(
 		sectionLabel("Preview"),
 		fluidui.Text("").BindText(notes).FontSize(tokens.FontSizeSm),
@@ -130,9 +130,9 @@ func (sh *Shell) buildComponentsPage() fluidui.Element {
 			Height: fluidui.Px(220),
 		})
 
-	directoryInput := fluidui.NewInput(fluidui.InputProps{
+	directoryInput := qLineEdit(fluidui.NewInput(fluidui.InputProps{
 		Placeholder: "Type a path, e.g. ~/Videos",
-	}).Grow(1)
+	})).Grow(1)
 	directoryRow := fluidui.FlexRow(
 		directoryInput,
 		fluidui.NewButton("Browse", fluidui.ButtonProps{
@@ -189,10 +189,10 @@ func (sh *Shell) buildComponentsPage() fluidui.Element {
 			).Gap(tokens.Space6),
 		),
 		groupBox("Search",
-			fluidui.NewInput(fluidui.InputProps{
+			qLineEdit(fluidui.NewInput(fluidui.InputProps{
 				Placeholder: "Filter titles…",
 				OnChange:    filterSearchItems,
-			}),
+			})),
 			searchList,
 		),
 		groupBox("Inset panels",

@@ -93,6 +93,7 @@ flowchart LR
     component_style_debugger_rust["style-debugger-rust<br/>app"]:::app
     component_style_debugger_rust_slint["style-debugger-rust-slint<br/>app"]:::app
     component_style_debugger_wails["style-debugger-wails<br/>app"]:::app
+    component_style_debugger_wails_fluidui["style-debugger-wails-fluidui<br/>shared library"]:::library
     component_watchlistd["watchlistd<br/>app"]:::app
     component_watchers["watchers<br/>app"]:::app
     component_mytoolbox["mytoolbox<br/>app"]:::app
@@ -184,6 +185,7 @@ flowchart LR
     component_design_tokens -->|required by| component_style_debugger_rust_slint
     component_design_tokens -->|required by| component_style_debugger_wails
     component_common_qt_wails -->|required by| component_style_debugger_wails
+    component_design_tokens -->|required by| component_style_debugger_wails_fluidui
     component_go_common -->|required by| component_watchlistd
     component_omnitray -->|required by| component_watchlistd
     component_watchers_protocol -->|required by| component_watchers
