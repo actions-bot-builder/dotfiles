@@ -42,6 +42,8 @@ set(GITGUI_SOURCES
     src/gitsnapshot.h
     src/gitstatuswatcher.cpp
     src/gitstatuswatcher.h
+    src/imagediffview.cpp
+    src/imagediffview.h
     src/main.cpp
     src/mainwindow.cpp
     src/mainwindow.h
@@ -114,6 +116,8 @@ set(GITGUI_CORE_SOURCES
     src/gitsnapshot.h
     src/gitstatuswatcher.cpp
     src/gitstatuswatcher.h
+    src/imagediffview.cpp
+    src/imagediffview.h
     src/mainwindow.cpp
     src/mainwindow.h
     src/mainwindowfiletabs.cpp

@@ -14,6 +14,8 @@ class QResizeEvent;
 class QScrollArea;
 class QShowEvent;
 
+struct ImageDiffLoadResult;
+
 struct AllChangesRow {
   enum class Kind { Repository, File, Error, Empty };
 
@@ -37,10 +39,12 @@ struct AllChangesDiffRequest {
 class AllChangesCanvas final : public QWidget {
 public:
   using DiffLookup = std::function<bool(const QString &, QString *, QString *)>;
+  using ImageDiffLookup = std::function<bool(const QString &, ImageDiffLoadResult *)>;
   using DiffDemand = std::function<void(const QVector<AllChangesDiffRequest> &)>;
   using EditHandler = std::function<void(const AllChangesRow &)>;
 
-  AllChangesCanvas(QScrollArea *scroll, DiffLookup lookup, DiffDemand demand);
+  AllChangesCanvas(QScrollArea *scroll, DiffLookup lookup, DiffDemand demand,
+                   ImageDiffLookup imageLookup = {});
 
   void setRows(QVector<AllChangesRow> rows);
   void diffReady(const QString &identity);
@@ -64,6 +68,7 @@ private:
 
   QScrollArea *m_scroll = nullptr;
   DiffLookup m_diffLookup;
+  ImageDiffLookup m_imageDiffLookup;
   DiffDemand m_diffDemand;
   EditHandler m_editHandler;
   QVector<AllChangesRow> m_rows;

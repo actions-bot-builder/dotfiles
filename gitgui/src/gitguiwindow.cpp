@@ -53,6 +53,7 @@ GitGuiWindow::GitGuiWindow(const QString &initialRepo, const QString &initialPat
   updateAggregateRepositoryLists();
   m_tabs->setCurrentIndex(0);
   updateShortcutScope();
+  updateWindowTitle();
   persistOpenRepositories();
   DotfilesQt::UpdateNotice::attachTo(this, QStringLiteral("gitgui"));
 }
@@ -125,6 +126,7 @@ void GitGuiWindow::setupUi() {
 
 void GitGuiWindow::wireRepositoryView(MainWindow *view) {
   connect(view, &MainWindow::repositoryChanged, this, [this, view](const QString &newRepoPath) {
+    m_originUrlCache.remove(newRepoPath);
     const int index = m_tabs->indexOf(view);
     if (index >= 0) {
       m_tabs->setTabToolTip(index, QDir::toNativeSeparators(newRepoPath));
@@ -134,6 +136,7 @@ void GitGuiWindow::wireRepositoryView(MainWindow *view) {
       updateAggregateRepositoryLists();
     }
     persistOpenRepositories();
+    updateWindowTitle();
   });
   connect(view, &MainWindow::unsavedChangesChanged, this,
           [this, view](bool) { refreshTabTitle(view); });
@@ -233,6 +236,7 @@ void GitGuiWindow::onCurrentTabChanged(int index) {
     materializeRepositoryTab(index);
   }
   updateShortcutScope();
+  updateWindowTitle();
 }
 
 void GitGuiWindow::addRepositoryTab(const QString &repoPath, const QString &pattern) {
@@ -268,11 +272,24 @@ void GitGuiWindow::addRepositoryTab(const QString &repoPath, const QString &patt
   updateShortcutScope();
   updateAggregateRepositoryLists();
   persistOpenRepositories();
+  updateWindowTitle();
 }
 
 void GitGuiWindow::updateShortcutScope() {
   const int current = currentIndex();
-  for (int index = 0; index < tabCount(); ++index) {
+  if (m_allRepositoriesView) {
+    const bool active = (current == 0);
+    for (QShortcut *shortcut : m_allRepositoriesView->findChildren<QShortcut *>()) {
+      shortcut->setEnabled(active);
+    }
+  }
+  if (m_allHistoryView) {
+    const bool active = (current == 1);
+    for (QShortcut *shortcut : m_allHistoryView->findChildren<QShortcut *>()) {
+      shortcut->setEnabled(active);
+    }
+  }
+  for (int index = 2; index < tabCount(); ++index) {
     QWidget *widget = m_tabs ? m_tabs->widget(index) : nullptr;
     MainWindow *view = qobject_cast<MainWindow *>(widget);
     if (!view) {
@@ -315,6 +332,7 @@ void GitGuiWindow::refreshTabTitle(MainWindow *view) {
   }
   const QString name = QFileInfo(view->repositoryPath()).fileName();
   m_tabs->setTabText(index, view->hasUnsavedChanges() ? QStringLiteral("* %1").arg(name) : name);
+  updateWindowTitle();
 }
 
 void GitGuiWindow::refreshAggregateTabTitle() {
@@ -326,6 +344,7 @@ void GitGuiWindow::refreshAggregateTabTitle() {
     m_tabs->setTabText(index, m_allRepositoriesView->unsavedEditors().isEmpty()
                                   ? QStringLiteral("All repositories")
                                   : QStringLiteral("* All repositories"));
+    updateWindowTitle();
   }
 }
 
@@ -434,6 +453,7 @@ void GitGuiWindow::closeTab(int index) {
   updateShortcutScope();
   updateAggregateRepositoryLists();
   persistOpenRepositories();
+  updateWindowTitle();
 }
 
 QStringList GitGuiWindow::openRepositories() const {
@@ -505,6 +525,51 @@ void GitGuiWindow::updateAggregateRepositoryLists() {
   if (m_allHistoryView) {
     m_allHistoryView->setRepositories(repositories);
   }
+}
+
+QString GitGuiWindow::repositoryTitle(const QString &repoPath) const {
+  if (repoPath.isEmpty()) {
+    return QString();
+  }
+  auto found = m_originUrlCache.constFind(repoPath);
+  if (found != m_originUrlCache.constEnd()) {
+    return found.value();
+  }
+  QString remote = GitQuery::remoteOriginUrl(repoPath);
+  if (remote.isEmpty()) {
+    remote = QDir::toNativeSeparators(repoPath);
+  }
+  m_originUrlCache.insert(repoPath, remote);
+  return remote;
+}
+
+void GitGuiWindow::updateWindowTitle() {
+  const int index = currentIndex();
+  if (index < 0 || !m_tabs) {
+    setWindowTitle(QStringLiteral("Git History File Finder & Diff Viewer"));
+    return;
+  }
+  if (index == 0) {
+    setWindowTitle(m_tabs->tabText(0));
+    return;
+  }
+  if (index == 1) {
+    setWindowTitle(m_tabs->tabText(1));
+    return;
+  }
+  const QString repoPath = repositoryPathForTab(index);
+  MainWindow *view = qobject_cast<MainWindow *>(m_tabs->widget(index));
+  const bool dirty = view ? view->hasUnsavedChanges()
+                          : m_tabs->tabText(index).startsWith(QLatin1String("* "));
+
+  QString title = repositoryTitle(repoPath);
+  if (title.isEmpty()) {
+    title = m_tabs->tabText(index);
+  }
+  if (dirty && !title.startsWith(QLatin1String("* "))) {
+    title = QStringLiteral("* %1").arg(title);
+  }
+  setWindowTitle(title);
 }
 
 void GitGuiWindow::activateWithPayload(const QString &payload) {

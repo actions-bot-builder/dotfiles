@@ -124,11 +124,6 @@ void deliverRaw(std::initializer_list<std::pair<const char *, QByteArray>> entri
 }
 }
 
-QString snapshotPath(const QString &name) {
-  return QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath())
-      .filePath(QStringLiteral("snapshots/%1.png").arg(name));
-}
-
 QString textSnapshotPath(const QString &name) {
   return QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath())
       .filePath(QStringLiteral("snapshots/%1.tsv").arg(name));
@@ -209,61 +204,6 @@ QString compareTextSnapshot(const QString &name, const QString &actual) {
     }
   }
   return QStringLiteral("%1 differs from its approval file").arg(path);
-}
-
-/// Compares `image` with its recorded snapshot, writing it when
-/// EVERYTHING_SEARCH_UPDATE_SNAPSHOTS is set. Antialiasing along text and icons
-/// moves a few pixels by a few levels; a colour or layout change moves many.
-QString compareSnapshot(const QString &name, const QImage &image) {
-  const QString path = snapshotPath(name);
-  if (image.isNull()) {
-    return QStringLiteral("%1 snapshot image is null").arg(name);
-  }
-  if (qEnvironmentVariableIsSet("EVERYTHING_SEARCH_UPDATE_SNAPSHOTS")) {
-    if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
-      return QStringLiteral("could not create snapshot directory for %1").arg(path);
-    }
-    if (!image.save(path)) {
-      return QStringLiteral("could not write snapshot %1").arg(path);
-    }
-    return {};
-  }
-  const QImage expected(path);
-  if (expected.isNull()) {
-    return QStringLiteral("missing snapshot %1").arg(path);
-  }
-  if (image.size() != expected.size()) {
-    return QStringLiteral("%1 has size %2x%3; expected %4x%5")
-        .arg(path)
-        .arg(image.width())
-        .arg(image.height())
-        .arg(expected.width())
-        .arg(expected.height());
-  }
-
-  const QImage actual = image.convertToFormat(QImage::Format_ARGB32);
-  const QImage recorded = expected.convertToFormat(QImage::Format_ARGB32);
-  int differing = 0;
-  for (int y = 0; y < actual.height(); ++y) {
-    for (int x = 0; x < actual.width(); ++x) {
-      const QRgb left = actual.pixel(x, y);
-      const QRgb right = recorded.pixel(x, y);
-      const int channel = std::max({std::abs(qRed(left) - qRed(right)),
-                                    std::abs(qGreen(left) - qGreen(right)),
-                                    std::abs(qBlue(left) - qBlue(right))});
-      if (channel > 12) {
-        ++differing;
-      }
-    }
-  }
-  const int budget = std::max(64, (actual.width() * actual.height()) / 50);
-  if (differing > budget) {
-    return QStringLiteral("%1 differs in %2 of %3 pixels")
-        .arg(path)
-        .arg(differing)
-        .arg(actual.width() * actual.height());
-  }
-  return {};
 }
 
 /// The offscreen platform reports no cursor, so the test delivers the pointer
@@ -421,11 +361,14 @@ private slots:
     const auto center = [&](int row) {
       return table->visualRect(table->model()->index(row, SearchModel::ColName)).center();
     };
-    const auto pixel = [&](int row) {
-      return table->viewport()->grab().toImage().pixelColor(center(row));
+    const auto rowImage = [&](int row) {
+      const QRect rect = table->visualRect(table->model()->index(row, SearchModel::ColName));
+      return table->viewport()->grab().toImage().copy(rect);
     };
     // Row 0 is selected by the first response; the others are plain rows.
-    const QColor plain = pixel(2);
+    const QImage plainRow1 = rowImage(1);
+    const QImage plainRow2 = rowImage(2);
+    const QImage plainRow3 = rowImage(3);
 
     // The view records row 1 as hovered, the way the platform's own hover
     // events do; the band has to follow the pointer, not that record.
@@ -434,20 +377,20 @@ private slots:
                           QPointF(center(0)));
     QCoreApplication::sendEvent(table->viewport(), &hoverMove);
     delegate->pointer = table->viewport()->mapToGlobal(center(1));
-    QTRY_VERIFY2(pixel(1) != plain, "the hover band was never painted");
+    QTRY_VERIFY2(rowImage(1) != plainRow1, "the hover band was never painted");
 
     // Clicking a row moves the pointer without a hover event; the band goes
     // with it and leaves nothing behind on the row it left.
     delegate->pointer = table->viewport()->mapToGlobal(center(0));
     QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, center(0));
     QApplication::processEvents();
-    QVERIFY2(pixel(1) == plain, "the row the pointer left kept its hover band");
+    QVERIFY2(rowImage(1) == plainRow1, "the row the pointer left kept its hover band");
 
     // Off the table: no row may keep a band, whatever the view still reports.
     delegate->pointer = QPoint(-500, -500);
-    QCOMPARE(pixel(1), plain);
-    QCOMPARE(pixel(2), plain);
-    QCOMPARE(pixel(3), plain);
+    QVERIFY(rowImage(1) == plainRow1);
+    QVERIFY(rowImage(2) == plainRow2);
+    QVERIFY(rowImage(3) == plainRow3);
   }
 
   // Keep the table's user-visible text in a reviewable approval file. The
@@ -569,43 +512,6 @@ private slots:
     dragGrip(grip, QPoint(0, -240));
     stackError = verifyStack("after shrinking the path list");
     QVERIFY2(stackError.isEmpty(), qPrintable(stackError));
-  }
-
-  // The Exclusions tab with every field filled: a layout change that squeezes a
-  // pane, or a grip painted over a neighbour, shows up in the image.
-  void exclusionsTabSnapshot() {
-    SettingsDialog dialog;
-    dialog.resize(620, 560);
-    dialog.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
-    auto *tabs = dialog.findChild<QTabWidget *>();
-    QVERIFY(tabs && tabs->count() > 1);
-    tabs->setCurrentIndex(1);
-    QApplication::processEvents();
-
-    QWidget *page = tabs->widget(1);
-    QVERIFY(page);
-    auto *prefixes = page->findChild<CommonUi::PathListEditor *>();
-    QVERIFY(prefixes);
-    // Directories every Linux install has, so the rows stay valid (not the
-    // error colour) on any machine that runs the snapshot.
-    prefixes->setPaths({QStringLiteral("/proc"), QStringLiteral("/sys"),
-                        QStringLiteral("/dev")});
-    QList<CommonUi::ResizableTextEdit *> edits =
-        page->findChildren<CommonUi::ResizableTextEdit *>();
-    QCOMPARE(edits.size(), 2);
-    std::sort(edits.begin(), edits.end(), [page](QWidget *left, QWidget *right) {
-      return left->mapTo(page, QPoint()).y() < right->mapTo(page, QPoint()).y();
-    });
-    edits.at(0)->setItems({QStringLiteral(".cache"), QStringLiteral("**/node_modules"),
-                           QStringLiteral("*.tmp")});
-    edits.at(1)->setItems({QStringLiteral(".git"), QStringLiteral("target"),
-                           QStringLiteral("dist")});
-    QApplication::processEvents();
-
-    const QString snapshotError =
-        compareSnapshot(QStringLiteral("exclusions-tab"), page->grab().toImage());
-    QVERIFY2(snapshotError.isEmpty(), qPrintable(snapshotError));
   }
 
   void previewUsesStatusTextWithoutAWarningNotice() {

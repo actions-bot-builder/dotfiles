@@ -3,6 +3,7 @@
 #include "gitquery.h"
 #include "gitrevert.h"
 #include "gitsnapshot.h"
+#include "imagediffview.h"
 
 #include <common-qt/debouncer.h>
 #include <common-qt/file_preview_pane.h>
@@ -181,6 +182,9 @@ private:
   /// Applies a finished `git status` refresh, keeping the selected row.
   void applyWorkingTreeResult(const GitSearchResult &result);
   void ensureSearchQueues();
+  void ensureImageDiffQueue();
+  void cancelPendingImageDiff();
+  void applyImageDiffResult(const ImageDiffLoadResult &result);
   QString workingTreeDiffForItems(const QList<GitItem> &items);
   bool selectItemByPath(const QString &filePath, const QString &commitHash);
   void selectFirstResult();
@@ -293,6 +297,7 @@ private:
 
   CommonUi::FilePreviewPane *m_previewPane = nullptr;
   DiffView *m_diffView = nullptr;
+  ImageDiffView *m_imageDiffView = nullptr;
   FileEditorPane *m_editorPane = nullptr;
   CommonUi::FindBar *m_findBar = nullptr;
 
@@ -318,6 +323,9 @@ private:
   /// here so the window keeps painting. A new search supersedes the previous.
   CommonUi::JobQueue<GitSearchRequest, GitSearchResult> *m_searchQueue = nullptr;
   CommonUi::JobQueue<GitSearchRequest, GitSearchResult> *m_workingTreeQueue = nullptr;
+  CommonUi::JobQueue<ImageDiffRequest, ImageDiffLoadResult> *m_imageDiffQueue = nullptr;
+  quint64 m_activeImageDiffGeneration = 0;
+  mutable CommonUi::LruCache<QString, ImageDiffLoadResult> m_imageDiffCache{8};
   bool m_searchInFlight = false;
   bool m_workingTreeRefreshPending = false;
   /// Row the working-tree refresh must keep selected when its rows land.

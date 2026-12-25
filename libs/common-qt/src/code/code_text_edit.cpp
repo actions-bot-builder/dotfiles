@@ -5,6 +5,7 @@
 #include <common-qt/theme.h>
 
 #include <common-qt/widgets.h>
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QTextBlock>
@@ -234,6 +235,9 @@ void CodeTextEdit::changeEvent(QEvent *event) {
   QPlainTextEdit::changeEvent(event);
   if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
     updateLineNumberAreaWidth(0);
+    if (event->type() == QEvent::FontChange) {
+      setTabStopDistance(QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' ')) * 3.0);
+    }
   }
 }
 

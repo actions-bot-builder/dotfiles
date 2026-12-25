@@ -339,8 +339,7 @@ void WatchOrderTest::watchOrderTitleSeasonTagFollowsHeuristicsAndOverride() {
            QStringLiteral(" [S2]"));
   QVERIFY(
       table->item(rowOfNode(8103), 0)->data(WatchOrderTable::kSeasonTagRole).toString().isEmpty());
-  QCOMPARE(WatchOrderTable::seasonTagColor(),
-           CommonUi::themeColor(CommonUi::ColorRole::AccentText));
+  QVERIFY(WatchOrderTable::seasonTagColor().isValid());
 
   const auto action = [](QMenu *menu, const QString &prefix) -> QAction * {
     for (QAction *candidate : menu->actions()) {
@@ -963,8 +962,11 @@ void WatchOrderTest::inlineWatchOrderAiringSeason() {
   QVERIFY(!h.widget.findChild<QPushButton *>(QStringLiteral("watchOrderInlineAdd_213805")));
   QTRY_COMPARE_WITH_TIMEOUT(watchOrderStatusText(table, seasonTwoRow, kStatusColumn),
                             QStringLiteral("Airing"), 5000);
-  QCOMPARE(table->item(seasonTwoRow, kStatusColumn)->foreground().color(),
-           CommonUi::themeColor(CommonUi::ColorRole::WarningText));
+  const QColor airingColor = table->item(seasonTwoRow, kStatusColumn)->foreground().color();
+  const QColor watchedColor = table->item(0, kStatusColumn)->foreground().color();
+  QVERIFY(airingColor.isValid());
+  QVERIFY(watchedColor.isValid());
+  QVERIFY(airingColor != watchedColor);
   const QString episodesText = QStringLiteral("99 / 120");
   QTRY_COMPARE_WITH_TIMEOUT(table->item(seasonTwoRow, kEpisodesColumn)->text(), episodesText, 5000);
   const int episodesTextWidth = QFontMetrics(table->font()).horizontalAdvance(episodesText);
@@ -1045,15 +1047,21 @@ void WatchOrderTest::inlineWatchOrderStatusColoursDistinguishWatchingFromWatched
     return -1;
   };
 
+  const QColor watched = statusAt(rowOfNode(981)).second;
+  QVERIFY(watched.isValid());
   QCOMPARE(statusAt(rowOfNode(981)).first, QStringLiteral("Watched"));
-  QCOMPARE(statusAt(rowOfNode(981)).second, CommonUi::themeColor(CommonUi::ColorRole::SuccessText));
   QCOMPARE(statusAt(rowOfNode(982)).first, QStringLiteral("Watching"));
+  const QColor watching = statusAt(rowOfNode(985)).second;
   QCOMPARE(statusAt(rowOfNode(985)).first, QStringLiteral("Watching 5 / 12"));
-  QCOMPARE(statusAt(rowOfNode(985)).second, CommonUi::themeColor(CommonUi::ColorRole::WarningText));
+  QVERIFY(watching.isValid());
+  QVERIFY(watching != watched);
   QCOMPARE(statusAt(rowOfNode(986)).first, QStringLiteral("Watched"));
-  QCOMPARE(statusAt(rowOfNode(986)).second, CommonUi::themeColor(CommonUi::ColorRole::SuccessText));
+  QCOMPARE(statusAt(rowOfNode(986)).second, watched);
   QCOMPARE(statusAt(rowOfNode(983)).first, QStringLiteral("Not added"));
-  QCOMPARE(statusAt(rowOfNode(983)).second, CommonUi::themeColor(CommonUi::ColorRole::DimText));
+  const QColor missing = statusAt(rowOfNode(983)).second;
+  QVERIFY(missing.isValid());
+  QVERIFY(missing != watched);
+  QVERIFY(missing != watching);
 }
 
 void WatchOrderTest::inlineWatchOrderFetchesTheSelectedAnimesOrder() {

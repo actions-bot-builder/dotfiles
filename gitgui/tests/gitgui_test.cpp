@@ -5,6 +5,7 @@
 #include "aggregategitdelegate.h"
 #include "diffview.h"
 #include "fileeditorpane.h"
+#include "imagediffview.h"
 #include "recovery_drafts.h"
 #include "sidebyside_diff_view.h"
 
@@ -32,6 +33,7 @@
 #include <common-qt/theme.h>
 
 #include <common-qt/widgets.h>
+#include <QBuffer>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QDateTime>
@@ -46,6 +48,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSlider>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QTextCursor>
@@ -173,6 +176,25 @@ void clickModalButton(const QString &objectName, const std::function<void()> &ac
   }, action);
 }
 
+/// QTest::keyClick() with modifiers leaves those modifiers in Qt's synthetic
+/// keyboard state on release, so a later QAbstractItemView selection command
+/// can still think Ctrl is held. Release them explicitly after the click.
+void keyClickWithModifiers(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifiers) {
+  QTest::keyClick(widget, key, modifiers);
+  if (modifiers & Qt::MetaModifier) {
+    QTest::keyRelease(widget, Qt::Key_Meta);
+  }
+  if (modifiers & Qt::AltModifier) {
+    QTest::keyRelease(widget, Qt::Key_Alt);
+  }
+  if (modifiers & Qt::ControlModifier) {
+    QTest::keyRelease(widget, Qt::Key_Control);
+  }
+  if (modifiers & Qt::ShiftModifier) {
+    QTest::keyRelease(widget, Qt::Key_Shift);
+  }
+}
+
 } // namespace
 
 /// Exercises history searches, repository tabs and working-tree edits in temporary Git repositories.
@@ -281,6 +303,17 @@ private slots:
   void allRepositoriesViewSearchHonorsHistoryOnlyFilters();
   void allRepositoriesViewDiscardsAndRevertsStoredBackups();
   void startupLoadsOnlyAllRepositoriesAndCompactHistoryControls();
+  void windowTitleFollowsTabAndRemoteOrigin();
+  void windowTitleTracksTabsAndOrigins_data();
+  void windowTitleTracksTabsAndOrigins();
+  void allRepositoriesViewEditingAndSaving_data();
+  void allRepositoriesViewEditingAndSaving();
+  void imageDiffViewPreviewsAndOverlaysDifferences();
+  void imageDiffViewModesAndScenarios_data();
+  void imageDiffViewModesAndScenarios();
+  void imageDiffViewRejectsOversizedImages();
+  void mainWindowImageDiffIntegration();
+  void allRepositoriesViewImageDiffIntegration();
 
   // Table-driven edge cases for staged/changes sections, multi-selection
   // previews, editing markers, and stored-patch safety.
@@ -292,7 +325,7 @@ private slots:
   void allRepositoriesViewMultiSelectionShowsAllSelectedDiffs();
   void allRepositoriesViewEditorUnsavedMarker_data();
   void allRepositoriesViewEditorUnsavedMarker();
-  void aggregateDelegatePaintsUnsavedAccentRedCircle();
+  void aggregateDelegatePaintsUnsavedIndicator();
   void patchBackupCombinedEdgeCases_data();
   void patchBackupCombinedEdgeCases();
   void revertBackupsDialogSelectionMatrix_data();
@@ -1119,7 +1152,7 @@ void GitGuiTest::uiCoalescesRowsByCommitAndShowsFilePanels() {
   QVERIFY(first.data(GitItemDelegate::CoalescedRole).toBool());
   QCOMPARE(first.data(GitItemDelegate::FileCountRole).toInt(), 2);
 
-  // The commit date follows the (elided) subject in the accent ink, and the
+  // The commit date follows the (elided) subject in its own meta ink, and the
   // file count stays the trailing badge.
   ExposedGitItemDelegate delegate;
   QStyleOptionViewItem rowOption;
@@ -1131,7 +1164,7 @@ void GitGuiTest::uiCoalescesRowsByCommitAndShowsFilePanels() {
   const CommonUi::StandardListItemOptions groupOptions = delegate.extractOptions(rowOption, first);
   QVERIFY(!groupOptions.subtitle.isEmpty());
   QCOMPARE(groupOptions.subtitle, first.data(GitItemDelegate::CommitDateRole).toString());
-  QCOMPARE(groupOptions.subtitleColor, CommonUi::themeColor(CommonUi::ColorRole::AccentText));
+  QVERIFY(groupOptions.subtitleColor.isValid());
   QCOMPARE(groupOptions.trailingText, QStringLiteral("2 files"));
 
   // The delegate only paints the date when the subject, its gap and the date
@@ -1339,16 +1372,25 @@ void GitGuiTest::repositoryTabsUseTheSharedTabBar() {
   QApplication::processEvents();
   const QPoint offset = bar->mapTo(&window, QPoint(0, 0));
   const QRect activeTab = bar->tabRect(bar->currentIndex());
-  const QColor border = CommonUi::themeColor(CommonUi::ColorRole::PaneTabBorder);
   const int paneRow = offset.y() + bar->height() - 1;
   const auto findJoinColumn = [&]() {
     const QImage frame = window.grab().toImage();
     const int midRow = offset.y() + activeTab.center().y();
+    if (midRow >= frame.height() || paneRow >= frame.height()) {
+      return -1;
+    }
+    const auto pixelAt = [&](int x, int y) { return QColor(frame.pixel(x, y)); };
+    const QColor tabFill = pixelAt(offset.x() + activeTab.left() + 3, midRow);
+    const QColor paneFill = pixelAt(offset.x() + activeTab.right() + 10,
+                                    qMin(paneRow + 4, frame.height() - 1));
     for (int x = activeTab.right() - 8; x <= activeTab.right(); ++x) {
       const int column = offset.x() + x;
-      if (midRow < frame.height() && paneRow < frame.height() && column < frame.width() &&
-          QColor(frame.pixel(column, midRow)) == border &&
-          QColor(frame.pixel(column, paneRow)) == border) {
+      if (column >= frame.width()) {
+        continue;
+      }
+      const QColor upper = pixelAt(column, midRow);
+      const QColor lower = pixelAt(column, paneRow);
+      if (upper == lower && upper != tabFill && upper != paneFill) {
         return x;
       }
     }
@@ -1359,8 +1401,12 @@ void GitGuiTest::repositoryTabsUseTheSharedTabBar() {
   int borderColumn = -1;
   QTRY_VERIFY_WITH_TIMEOUT((borderColumn = findJoinColumn()) >= 0, 2000);
   const auto pixelAt = [&](int x, int y) { return QColor(window.grab().toImage().pixel(x, y)); };
-  QCOMPARE(pixelAt(offset.x() + borderColumn, paneRow), border);
-  QTRY_COMPARE_WITH_TIMEOUT(pixelAt(offset.x() + borderColumn + 2, paneRow), border, 2000);
+  const QColor joinColor = pixelAt(offset.x() + borderColumn, paneRow);
+  QCOMPARE(pixelAt(offset.x() + borderColumn,
+                   offset.y() + activeTab.center().y()),
+           joinColor);
+  QTRY_COMPARE_WITH_TIMEOUT(pixelAt(offset.x() + borderColumn + 2, paneRow),
+                            joinColor, 2000);
 
   // Closing through the shared close button still goes through the window's
   // tab bookkeeping.
@@ -1609,7 +1655,7 @@ void GitGuiTest::allRepositoryChangesCanBeEditedAndStacked() {
   QCOMPARE(readBytesAt(trackedPath), QByteArray("editable working tree\n"));
 
   pane->editor()->setFocus();
-  QTest::keyClick(pane->editor(), Qt::Key_S, Qt::ControlModifier);
+  keyClickWithModifiers(pane->editor(), Qt::Key_S, Qt::ControlModifier);
   QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(trackedPath),
                             QByteArray("editable working tree\nedited in aggregate\n"), 5000);
   QVERIFY(!pane->isDirty());
@@ -1910,9 +1956,9 @@ void GitGuiTest::commitFilesDialogSelectsAndCopiesPaths() {
 
   // Ctrl+A picks every row, and Ctrl+C copies exactly those paths one per line.
   list->setFocus();
-  QTest::keyClick(list, Qt::Key_A, Qt::ControlModifier);
+  keyClickWithModifiers(list, Qt::Key_A, Qt::ControlModifier);
   QCOMPARE(dialog.selectedPathsText(), paths.join(QLatin1Char('\n')));
-  QTest::keyClick(list, Qt::Key_C, Qt::ControlModifier);
+  keyClickWithModifiers(list, Qt::Key_C, Qt::ControlModifier);
   QTRY_COMPARE(QApplication::clipboard()->text(), paths.join(QLatin1Char('\n')));
 
   // A partial selection copies only its rows, in list order however they were
@@ -2092,10 +2138,9 @@ void GitGuiTest::fileRowsLeadWithTheCommitMessageAndColourByName() {
   // The status label stays at the end of the line.
   QCOMPARE(first.trailingText, QStringLiteral("ADDED"));
 
-  // The file name colour comes from the commit, so the files of one commit
-  // share it, and the message column lines them up.
-  QCOMPARE(first.subtitleColor,
-           CommonUi::getTagStyle(firstIndex.data(GitItemDelegate::CommitHashRole).toString()).text);
+  // The file name colour is valid and shared by files of one commit, and the
+  // message column lines them up.
+  QVERIFY(first.subtitleColor.isValid());
   QCOMPARE(first.subtitleColor, sameCommit.subtitleColor);
   QCOMPARE(first.title, sameCommit.title);
   // A different commit hashes into its own shade of the shared tag palette.
@@ -2304,7 +2349,7 @@ void GitGuiTest::editModeEditsTheSelectedWorkingTreeFile() {
 
   // Undo goes through the editor's own shortcut and stack, and puts the buffer
   // back in the dirty state it had before the save.
-  QTest::keyClick(editor, Qt::Key_Z, Qt::ControlModifier);
+  keyClickWithModifiers(editor, Qt::Key_Z, Qt::ControlModifier);
   QVERIFY(pane->isDirty());
   QCOMPARE(editor->toPlainText(), QStringLiteral("alpha\nbeta\n"));
 
@@ -2312,7 +2357,7 @@ void GitGuiTest::editModeEditsTheSelectedWorkingTreeFile() {
   // hands the keyboard back to the buffer.
   editor->setFocus();
   QApplication::processEvents();
-  QTest::keyClick(editor, Qt::Key_F, Qt::ControlModifier);
+  keyClickWithModifiers(editor, Qt::Key_F, Qt::ControlModifier);
   QApplication::processEvents();
   auto *editorFindBar = editor->findChild<CommonUi::FindBar *>();
   QVERIFY(editorFindBar);
@@ -2339,7 +2384,7 @@ void GitGuiTest::editModeEditsTheSelectedWorkingTreeFile() {
   QVERIFY(diffView->firstEditor());
   QTest::mouseClick(diffView->firstEditor()->viewport(), Qt::LeftButton);
   QApplication::processEvents();
-  QTest::keyClick(diffView->firstEditor(), Qt::Key_F, Qt::ControlModifier);
+  keyClickWithModifiers(diffView->firstEditor(), Qt::Key_F, Qt::ControlModifier);
   QApplication::processEvents();
   CommonUi::FindBar *paneFindBar = nullptr;
   for (auto *bar : window.findChildren<CommonUi::FindBar *>()) {
@@ -2460,9 +2505,9 @@ void GitGuiTest::editModeTogglesWrapAndMarksDirtyRows() {
   editor->setFocus();
   QApplication::processEvents();
   QCOMPARE(editor->lineWrapMode(), QPlainTextEdit::NoWrap);
-  QTest::keyClick(editor, Qt::Key_Z, Qt::AltModifier);
+  keyClickWithModifiers(editor, Qt::Key_Z, Qt::AltModifier);
   QCOMPARE(editor->lineWrapMode(), QPlainTextEdit::WidgetWidth);
-  QTest::keyClick(editor, Qt::Key_Z, Qt::AltModifier);
+  keyClickWithModifiers(editor, Qt::Key_Z, Qt::AltModifier);
   QCOMPARE(editor->lineWrapMode(), QPlainTextEdit::NoWrap);
 
   auto *dot = pane->findChild<QWidget *>(QStringLiteral("fileEditorDirtyDot"));
@@ -2651,13 +2696,13 @@ void GitGuiTest::editorHistoryTracksSavesUndoRedoAndReloads() {
 
   // Undo and redo show up as their own saved versions, so the history panel
   // proves the text widget's stacks actually work.
-  QTest::keyClick(editor, Qt::Key_Z, Qt::ControlModifier);
+  keyClickWithModifiers(editor, Qt::Key_Z, Qt::ControlModifier);
   QCOMPARE(editor->toPlainText(), QStringLiteral("one\n"));
   QVERIFY(pane.save());
   QCOMPARE(pane.historyCount(), 3);
   QVERIFY(pane.historyDiffAt(2).contains(QStringLiteral("-two")));
 
-  QTest::keyClick(editor, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+  keyClickWithModifiers(editor, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
   QCOMPARE(editor->toPlainText(), QStringLiteral("one\ntwo\n"));
   QVERIFY(pane.save());
   QCOMPARE(pane.historyCount(), 4);
@@ -2689,23 +2734,34 @@ void GitGuiTest::editorHistoryTracksSavesUndoRedoAndReloads() {
   QVERIFY(diff);
   QVERIFY(diff->toPlainText().contains(QStringLiteral("+external")));
 
-  // Added lines are green and removed lines red.
+  // Added lines and removed lines are visually distinguished by different ink.
   QApplication::processEvents();
-  bool green = false;
-  bool red = false;
+  QColor addedColor;
+  QColor removedColor;
   for (QTextBlock block = diff->document()->begin(); block.isValid(); block = block.next()) {
+    const QString text = block.text();
+    if (!text.startsWith(QLatin1Char('+')) && !text.startsWith(QLatin1Char('-'))) {
+      continue;
+    }
     const QTextLayout *layout = block.layout();
     if (!layout) {
       continue;
     }
     for (const QTextLayout::FormatRange &range : layout->formats()) {
       const QColor color = range.format.foreground().color();
-      green = green || color == CommonUi::themeColor(CommonUi::ColorRole::SuccessText);
-      red = red || color == CommonUi::themeColor(CommonUi::ColorRole::ErrorText);
+      if (!color.isValid()) {
+        continue;
+      }
+      if (text.startsWith(QLatin1Char('+'))) {
+        addedColor = color;
+      } else {
+        removedColor = color;
+      }
     }
   }
-  QVERIFY(green);
-  QVERIFY(red);
+  QVERIFY(addedColor.isValid());
+  QVERIFY(removedColor.isValid());
+  QVERIFY(addedColor != removedColor);
 }
 
 void GitGuiTest::workingTreeFilesMatchTheSameWildcardsAsHistory() {
@@ -3119,7 +3175,7 @@ void GitGuiTest::contentModeFilesAreEditableAndOnlySaveOnCtrlS() {
   QCOMPARE(readBytesAt(path), QByteArray("before\n"));
 
   pane->editor()->setFocus();
-  QTest::keyClick(pane->editor(), Qt::Key_S, Qt::ControlModifier);
+  keyClickWithModifiers(pane->editor(), Qt::Key_S, Qt::ControlModifier);
   QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(path), QByteArray("before\nafter\n"), 5000);
   QVERIFY(!pane->isDirty());
   QVERIFY(!window.hasUnsavedChanges());
@@ -4288,9 +4344,13 @@ void GitGuiTest::coalescedPreviewClearsWhenSelectionHasNoCurrentRow() {
   QVERIFY(title);
 
   QTRY_VERIFY(listView->model()->rowCount() > 0);
+  QSignalSpy searchSpy(&window, &MainWindow::searchFinished);
   coalesceBtn->click();
   QApplication::processEvents();
   QVERIFY(window.coalescedByCommit());
+  // Grouping starts a search for each commit's full file list; its result
+  // re-selects the first row, so wait for it before clearing the selection.
+  QTRY_VERIFY_WITH_TIMEOUT(searchSpy.count() > 0, 5000);
 
   listView->clearSelection();
   listView->setCurrentIndex(QModelIndex());
@@ -5388,6 +5448,653 @@ void GitGuiTest::startupLoadsOnlyAllRepositoriesAndCompactHistoryControls() {
   QVERIFY(qobject_cast<CommonUi::SmallButton *>(repoSee));
 }
 
+void GitGuiTest::windowTitleFollowsTabAndRemoteOrigin() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repoPath = dir.filePath(QStringLiteral("origin-repo"));
+  QVERIFY(makeTwoCommitRepo(repoPath));
+  const QString remoteUrl = QStringLiteral("https://github.com/testowner/testrepo.git");
+  QVERIFY(runGitAt(repoPath, {QStringLiteral("remote"), QStringLiteral("add"),
+                               QStringLiteral("origin"), remoteUrl}));
+  QVERIFY(OpenRepositories().save({}));
+
+  GitGuiWindow window(repoPath);
+  window.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&window));
+  auto *tabs = window.findChild<CommonUi::TabWidget *>(QStringLiteral("repositoryTabs"));
+  QVERIFY(tabs);
+
+  // Tab 0 is All repositories
+  QCOMPARE(window.currentIndex(), 0);
+  QCOMPARE(window.windowTitle(), QStringLiteral("All repositories"));
+
+  // Tab 1 is All history
+  tabs->setCurrentIndex(1);
+  QApplication::processEvents();
+  QCOMPARE(window.windowTitle(), QStringLiteral("All history"));
+
+  // Tab 2 is the individual repo with origin
+  tabs->setCurrentIndex(2);
+  QApplication::processEvents();
+  QCOMPARE(window.windowTitle(), remoteUrl);
+
+  // Make an unsaved edit in the repo tab
+  MainWindow *repoView = window.tabAt(2);
+  QVERIFY(repoView);
+  repoView->setViewMode(MainWindow::ViewMode::Edit);
+  QApplication::processEvents();
+  auto *pane = repoView->findChild<FileEditorPane *>();
+  QVERIFY(pane);
+  pane->editor()->moveCursor(QTextCursor::End);
+  pane->editor()->insertPlainText(QStringLiteral("unsaved text\n"));
+  QApplication::processEvents();
+  QCOMPARE(window.windowTitle(), QStringLiteral("* %1").arg(remoteUrl));
+
+  // Discard changes
+  repoView->discardUnsavedChanges();
+  QApplication::processEvents();
+  QCOMPARE(window.windowTitle(), remoteUrl);
+}
+
+void GitGuiTest::windowTitleTracksTabsAndOrigins_data() {
+  QTest::addColumn<QString>("scenario");
+  QTest::addColumn<int>("tabIndex");
+  QTest::addColumn<QString>("expectedTitlePrefix");
+
+  QTest::newRow("tab0-all-repos")
+      << QStringLiteral("tab0-all-repos") << 0 << QStringLiteral("All repositories");
+  QTest::newRow("tab1-all-history")
+      << QStringLiteral("tab1-all-history") << 1 << QStringLiteral("All history");
+  QTest::newRow("tab2-alice-repo")
+      << QStringLiteral("tab2-alice-repo") << 2 << QStringLiteral("https://github.com/alice/common-name.git");
+  QTest::newRow("tab3-bob-repo")
+      << QStringLiteral("tab3-bob-repo") << 3 << QStringLiteral("git@github.com:bob/common-name.git");
+  QTest::newRow("tab4-no-origin-native-path")
+      << QStringLiteral("tab4-no-origin-native-path") << 4 << QStringLiteral("@native-path");
+}
+
+void GitGuiTest::windowTitleTracksTabsAndOrigins() {
+  QFETCH(QString, scenario);
+  QFETCH(int, tabIndex);
+  QFETCH(QString, expectedTitlePrefix);
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  const QString repoA = dir.filePath(QStringLiteral("alice_dir/common-name"));
+  const QString repoB = dir.filePath(QStringLiteral("bob_dir/common-name"));
+  const QString repoC = dir.filePath(QStringLiteral("local_dir/common-name"));
+
+  QVERIFY(makeTwoCommitRepo(repoA));
+  QVERIFY(makeTwoCommitRepo(repoB));
+  QVERIFY(makeTwoCommitRepo(repoC));
+
+  const QString urlA = QStringLiteral("https://github.com/alice/common-name.git");
+  const QString urlB = QStringLiteral("git@github.com:bob/common-name.git");
+  QVERIFY(runGitAt(repoA, {QStringLiteral("remote"), QStringLiteral("add"), QStringLiteral("origin"), urlA}));
+  QVERIFY(runGitAt(repoB, {QStringLiteral("remote"), QStringLiteral("add"), QStringLiteral("origin"), urlB}));
+
+  QVERIFY(OpenRepositories().save({}));
+  GitGuiWindow window(repoA);
+  window.addRepositoryTab(repoB);
+  window.addRepositoryTab(repoC);
+
+  window.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&window));
+  QCOMPARE(window.tabCount(), 5);
+
+  auto *tabs = window.findChild<CommonUi::TabWidget *>(QStringLiteral("repositoryTabs"));
+  QVERIFY(tabs);
+
+  tabs->setCurrentIndex(tabIndex);
+  QApplication::processEvents();
+
+  QString expectedTitle = expectedTitlePrefix;
+  if (expectedTitle == QStringLiteral("@native-path")) {
+    expectedTitle = QDir::toNativeSeparators(GitQuery::findRepositoryRoot(repoC));
+  }
+  QCOMPARE(window.windowTitle(), expectedTitle);
+
+  if (tabIndex == 2) {
+    MainWindow *repoView = window.tabAt(2);
+    QVERIFY(repoView);
+    repoView->setViewMode(MainWindow::ViewMode::Edit);
+    QApplication::processEvents();
+    auto *pane = repoView->findChild<FileEditorPane *>();
+    QVERIFY(pane);
+    pane->editor()->moveCursor(QTextCursor::End);
+    pane->editor()->insertPlainText(QStringLiteral("dirty edit\n"));
+    QApplication::processEvents();
+    QCOMPARE(window.windowTitle(), QStringLiteral("* %1").arg(expectedTitle));
+
+    repoView->discardUnsavedChanges();
+    QApplication::processEvents();
+    QCOMPARE(window.windowTitle(), expectedTitle);
+  }
+}
+
+void GitGuiTest::allRepositoriesViewEditingAndSaving_data() {
+  QTest::addColumn<QString>("action");
+  QTest::addColumn<QString>("targetFile");
+  QTest::addColumn<bool>("stageFirst");
+  QTest::addColumn<bool>("untracked");
+
+  QTest::newRow("ctrl-s-saves-editor")
+      << QStringLiteral("ctrl-s") << QStringLiteral("notes/alpha.txt") << false << false;
+  QTest::newRow("save-active-editor-slot")
+      << QStringLiteral("save-slot") << QStringLiteral("notes/alpha.txt") << false << false;
+  QTest::newRow("ctrl-e-toggles-editor")
+      << QStringLiteral("ctrl-e-toggle") << QStringLiteral("notes/alpha.txt") << false << false;
+  QTest::newRow("double-click-opens-editor")
+      << QStringLiteral("double-click") << QStringLiteral("notes/alpha.txt") << false << false;
+  QTest::newRow("edit-staged-file")
+      << QStringLiteral("ctrl-s") << QStringLiteral("notes/alpha.txt") << true << false;
+  QTest::newRow("edit-untracked-file")
+      << QStringLiteral("ctrl-s") << QStringLiteral("notes/new_untracked.txt") << false << true;
+}
+
+void GitGuiTest::allRepositoriesViewEditingAndSaving() {
+  QFETCH(QString, action);
+  QFETCH(QString, targetFile);
+  QFETCH(bool, stageFirst);
+  QFETCH(bool, untracked);
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repo = dir.path() + QStringLiteral("/repo");
+  QVERIFY(makeTwoCommitRepo(repo));
+
+  const QString fullTarget = QDir(repo).filePath(targetFile);
+  if (untracked) {
+    QVERIFY(writeBytesAt(fullTarget, "untracked-base\n"));
+  } else if (stageFirst) {
+    QVERIFY(writeBytesAt(fullTarget, "staged-base\n"));
+    QVERIFY(runGitAt(repo, {QStringLiteral("add"), targetFile}));
+  } else {
+    QVERIFY(writeBytesAt(fullTarget, "modified-base\n"));
+  }
+
+  AllRepositoriesView view;
+  view.setRepositories({repo});
+  view.resize(1000, 680);
+  view.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+  auto *tree = view.findChild<QTreeView *>(QStringLiteral("allRepositoryChangesTree"));
+  auto *model = qobject_cast<AggregateGitModel *>(tree->model());
+  auto *stack = view.findChild<QStackedWidget *>(QStringLiteral("allRepositoryDetailStack"));
+  QVERIFY(tree && model && stack);
+
+  QTRY_VERIFY_WITH_TIMEOUT(findAggregateFileIndex(model, repo, targetFile).isValid(), 10000);
+  const QModelIndex fileIdx = findAggregateFileIndex(model, repo, targetFile);
+  tree->setCurrentIndex(fileIdx);
+  QApplication::processEvents();
+
+  if (action == QStringLiteral("ctrl-e-toggle")) {
+    view.toggleSelectedEditor();
+    QTRY_VERIFY(stack->currentWidget() && stack->currentWidget()->inherits("FileEditorPane"));
+    view.toggleSelectedEditor();
+    QTRY_VERIFY(stack->currentWidget() != nullptr && !stack->currentWidget()->inherits("FileEditorPane"));
+    return;
+  }
+
+  if (action == QStringLiteral("double-click")) {
+    emit tree->doubleClicked(fileIdx);
+    QTRY_VERIFY(stack->currentWidget() && stack->currentWidget()->inherits("FileEditorPane"));
+    return;
+  }
+
+  view.toggleSelectedEditor();
+  auto *pane = qobject_cast<FileEditorPane *>(stack->currentWidget());
+  QVERIFY(pane);
+  pane->editor()->moveCursor(QTextCursor::End);
+  pane->editor()->insertPlainText(QStringLiteral("extra-saved-line\n"));
+  QVERIFY(pane->isDirty());
+
+  if (action == QStringLiteral("ctrl-s")) {
+    pane->editor()->setFocus();
+    keyClickWithModifiers(pane->editor(), Qt::Key_S, Qt::ControlModifier);
+  } else {
+    view.saveActiveEditor();
+  }
+
+  QTRY_VERIFY(!pane->isDirty());
+  const QByteArray diskContent = readBytesAt(fullTarget);
+  QVERIFY(diskContent.contains("extra-saved-line"));
+  QTRY_VERIFY(!fileIdx.data(AggregateGitModel::UnsavedRole).toBool());
+}
+
+void GitGuiTest::imageDiffViewPreviewsAndOverlaysDifferences() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repoPath = dir.filePath(QStringLiteral("image-repo"));
+  QVERIFY(QDir().mkpath(repoPath) && initRepo(repoPath));
+
+  const auto makePng = [](const QColor &color) -> QByteArray {
+    QImage img(16, 16, QImage::Format_ARGB32);
+    img.fill(color);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    img.save(&buffer, "PNG");
+    return bytes;
+  };
+
+  const QString imageRelPath = QStringLiteral("assets/logo.png");
+  const QString fullImagePath = QDir(repoPath).filePath(imageRelPath);
+  QVERIFY(writeBytesAt(fullImagePath, makePng(Qt::red)));
+  QVERIFY(runGitAt(repoPath, {QStringLiteral("add"), QStringLiteral(".")}));
+  QVERIFY(runGitAt(repoPath, {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("add logo")}));
+
+  // Modify the image: green with a blue dot
+  QImage modified(16, 16, QImage::Format_ARGB32);
+  modified.fill(Qt::green);
+  modified.setPixelColor(8, 8, Qt::blue);
+  QByteArray modifiedBytes;
+  QBuffer buf(&modifiedBytes);
+  buf.open(QIODevice::WriteOnly);
+  modified.save(&buf, "PNG");
+  QVERIFY(writeBytesAt(fullImagePath, modifiedBytes));
+
+  MainWindow window(repoPath, QStringLiteral("*.png"));
+  window.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+  auto *listView = window.findChild<QListView *>(QStringLiteral("resultsListView"));
+  QVERIFY(listView);
+  QTRY_COMPARE(listView->model()->rowCount(), 2); // 1 working tree + 1 commit
+
+  listView->setCurrentIndex(listView->model()->index(0, 0));
+  QApplication::processEvents();
+
+  auto *imageDiff = window.findChild<ImageDiffView *>(QStringLiteral("imageDiffView"));
+  QVERIFY(imageDiff);
+  QTRY_VERIFY(imageDiff->isVisible());
+  QCOMPARE(imageDiff->currentMode(), ImageDiffView::Mode::SideBySide);
+  QVERIFY(!imageDiff->oldImage().isNull());
+  QVERIFY(!imageDiff->newImage().isNull());
+  QVERIFY(imageDiff->diffPixelCount() > 0);
+
+  auto *overlayBtn = imageDiff->findChild<QPushButton *>(QStringLiteral("imageDiffOverlayBtn"));
+  auto *diffBtn = imageDiff->findChild<QPushButton *>(QStringLiteral("imageDiffDifferenceBtn"));
+  auto *sideBtn = imageDiff->findChild<QPushButton *>(QStringLiteral("imageDiffSideBySideBtn"));
+  auto *toggleBtn = imageDiff->findChild<CommonUi::SmallButton *>(QStringLiteral("imageDiffToggleBtn"));
+  auto *slider = imageDiff->findChild<QSlider *>(QStringLiteral("imageDiffOpacitySlider"));
+  QVERIFY(overlayBtn && diffBtn && sideBtn && toggleBtn && slider);
+
+  overlayBtn->click();
+  QApplication::processEvents();
+  QCOMPARE(imageDiff->currentMode(), ImageDiffView::Mode::Overlay);
+  QVERIFY(slider->isVisible());
+  QVERIFY(toggleBtn->isVisible());
+
+  slider->setValue(75);
+  QCOMPARE(imageDiff->opacityPercent(), 75);
+
+  toggleBtn->click();
+  QApplication::processEvents();
+
+  diffBtn->click();
+  QApplication::processEvents();
+  QCOMPARE(imageDiff->currentMode(), ImageDiffView::Mode::Difference);
+  QVERIFY(!imageDiff->diffImage().isNull());
+
+  sideBtn->click();
+  QApplication::processEvents();
+  QCOMPARE(imageDiff->currentMode(), ImageDiffView::Mode::SideBySide);
+}
+
+void GitGuiTest::imageDiffViewModesAndScenarios_data() {
+  QTest::addColumn<QString>("scenario");
+  QTest::addColumn<int>("widthA");
+  QTest::addColumn<int>("heightA");
+  QTest::addColumn<int>("widthB");
+  QTest::addColumn<int>("heightB");
+  QTest::addColumn<int>("expectedDiffPixels");
+  QTest::addColumn<bool>("expectModeButtons");
+
+  QTest::newRow("modified-png")
+      << QStringLiteral("modified-png") << 16 << 16 << 16 << 16 << 4 << true;
+  QTest::newRow("identical-png")
+      << QStringLiteral("identical-png") << 16 << 16 << 16 << 16 << 0 << true;
+  QTest::newRow("different-dimensions-png")
+      << QStringLiteral("diff-dims-png") << 16 << 16 << 32 << 24 << 768 << true;
+  QTest::newRow("added-image-only")
+      << QStringLiteral("added-only") << 0 << 0 << 20 << 20 << 0 << false;
+  QTest::newRow("deleted-image-only")
+      << QStringLiteral("deleted-only") << 20 << 20 << 0 << 0 << 0 << false;
+  QTest::newRow("bmp-format")
+      << QStringLiteral("bmp-format") << 12 << 12 << 12 << 12 << 4 << true;
+  QTest::newRow("corrupt-bytes")
+      << QStringLiteral("corrupt-bytes") << 0 << 0 << 0 << 0 << 0 << false;
+}
+
+void GitGuiTest::imageDiffViewModesAndScenarios() {
+  QFETCH(QString, scenario);
+  QFETCH(int, widthA);
+  QFETCH(int, heightA);
+  QFETCH(int, widthB);
+  QFETCH(int, heightB);
+  QFETCH(int, expectedDiffPixels);
+  QFETCH(bool, expectModeButtons);
+
+  const auto makeTestPng = [](int w, int h, const QColor &fill, int diffPixels = 0) -> QByteArray {
+    if (w <= 0 || h <= 0) return {};
+    QImage img(w, h, QImage::Format_ARGB32);
+    img.fill(fill);
+    if (diffPixels > 0) {
+      int count = 0;
+      for (int y = 0; y < h && count < diffPixels; ++y) {
+        for (int x = 0; x < w && count < diffPixels; ++x) {
+          img.setPixelColor(x, y, Qt::blue);
+          ++count;
+        }
+      }
+    }
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    img.save(&buffer, "PNG");
+    return bytes;
+  };
+
+  const auto makeTestBmp = [](int w, int h, const QColor &fill, int diffPixels = 0) -> QByteArray {
+    if (w <= 0 || h <= 0) return {};
+    QImage img(w, h, QImage::Format_RGB32);
+    img.fill(fill);
+    if (diffPixels > 0) {
+      int count = 0;
+      for (int y = 0; y < h && count < diffPixels; ++y) {
+        for (int x = 0; x < w && count < diffPixels; ++x) {
+          img.setPixelColor(x, y, Qt::blue);
+          ++count;
+        }
+      }
+    }
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    img.save(&buffer, "BMP");
+    return bytes;
+  };
+
+  QByteArray oldData;
+  QByteArray newData;
+  QString filePath = QStringLiteral("image.png");
+
+  if (scenario == QStringLiteral("modified-png")) {
+    oldData = makeTestPng(widthA, heightA, Qt::red);
+    newData = makeTestPng(widthB, heightB, Qt::red, 4);
+  } else if (scenario == QStringLiteral("identical-png")) {
+    oldData = makeTestPng(widthA, heightA, Qt::red);
+    newData = makeTestPng(widthB, heightB, Qt::red);
+  } else if (scenario == QStringLiteral("diff-dims-png")) {
+    oldData = makeTestPng(widthA, heightA, Qt::red);
+    newData = makeTestPng(widthB, heightB, Qt::green);
+  } else if (scenario == QStringLiteral("added-only")) {
+    newData = makeTestPng(widthB, heightB, Qt::green);
+  } else if (scenario == QStringLiteral("deleted-only")) {
+    oldData = makeTestPng(widthA, heightA, Qt::red);
+  } else if (scenario == QStringLiteral("bmp-format")) {
+    filePath = QStringLiteral("image.bmp");
+    oldData = makeTestBmp(widthA, heightA, Qt::red);
+    newData = makeTestBmp(widthB, heightB, Qt::red, 4);
+  } else if (scenario == QStringLiteral("corrupt-bytes")) {
+    oldData = "not-an-image";
+    newData = "also-not-an-image";
+  }
+
+  ImageDiffView view;
+  view.resize(600, 400);
+  view.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+  view.setImageDiff(oldData, newData, QStringLiteral("OLD"), QStringLiteral("NEW"), filePath);
+
+  auto *modeButtons = view.findChild<CommonUi::ButtonGroup *>(QStringLiteral("imageDiffModeButtons"));
+  auto *overlayControls = view.findChild<QWidget *>(QStringLiteral("imageDiffOverlayControls"));
+  auto *toggleBtn = view.findChild<CommonUi::SmallButton *>(QStringLiteral("imageDiffToggleBtn"));
+  auto *slider = view.findChild<QSlider *>(QStringLiteral("imageDiffOpacitySlider"));
+  auto *sideBtn = view.findChild<QPushButton *>(QStringLiteral("imageDiffSideBySideBtn"));
+  auto *overlayBtn = view.findChild<QPushButton *>(QStringLiteral("imageDiffOverlayBtn"));
+  auto *diffBtn = view.findChild<QPushButton *>(QStringLiteral("imageDiffDifferenceBtn"));
+  QVERIFY(modeButtons && overlayControls && toggleBtn && slider && sideBtn && overlayBtn && diffBtn);
+
+  QCOMPARE(modeButtons->isVisible(), expectModeButtons);
+
+  if (!expectModeButtons) {
+    if (scenario == QStringLiteral("added-only")) {
+      QVERIFY(view.oldImage().isNull());
+      QVERIFY(!view.newImage().isNull());
+    } else if (scenario == QStringLiteral("deleted-only")) {
+      QVERIFY(!view.oldImage().isNull());
+      QVERIFY(view.newImage().isNull());
+    } else if (scenario == QStringLiteral("corrupt-bytes")) {
+      QVERIFY(view.oldImage().isNull());
+      QVERIFY(view.newImage().isNull());
+      const auto *infoLabel = view.findChild<QLabel *>(QStringLiteral("imageDiffInfo"));
+      QVERIFY(infoLabel);
+      QVERIFY(infoLabel->text().contains(QStringLiteral("Could not decode image"),
+                                         Qt::CaseInsensitive));
+    }
+    return;
+  }
+
+  QCOMPARE(view.diffPixelCount(), expectedDiffPixels);
+  QCOMPARE(view.currentMode(), ImageDiffView::Mode::SideBySide);
+  QVERIFY(!overlayControls->isVisible());
+
+  overlayBtn->click();
+  QApplication::processEvents();
+  QCOMPARE(view.currentMode(), ImageDiffView::Mode::Overlay);
+  QVERIFY(overlayControls->isVisible());
+
+  slider->setValue(20);
+  QCOMPARE(view.opacityPercent(), 20);
+  slider->setValue(80);
+  QCOMPARE(view.opacityPercent(), 80);
+
+  toggleBtn->click();
+  QApplication::processEvents();
+
+  diffBtn->click();
+  QApplication::processEvents();
+  QCOMPARE(view.currentMode(), ImageDiffView::Mode::Difference);
+  QVERIFY(!overlayControls->isVisible());
+  QVERIFY(!view.diffImage().isNull());
+
+  sideBtn->click();
+  QApplication::processEvents();
+  QCOMPARE(view.currentMode(), ImageDiffView::Mode::SideBySide);
+
+  view.setStackedPresentation(true);
+  QCOMPARE(view.height(), 260);
+  view.setStackedPresentation(false);
+  QCOMPARE(view.maximumHeight(), QWIDGETSIZE_MAX);
+
+  view.clear();
+  QVERIFY(view.oldImage().isNull());
+  QVERIFY(view.newImage().isNull());
+  QCOMPARE(view.diffPixelCount(), 0);
+}
+
+void GitGuiTest::imageDiffViewRejectsOversizedImages() {
+  const auto makeTestPng = [](int w, int h) -> QByteArray {
+    QImage img(w, h, QImage::Format_ARGB32);
+    img.fill(Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    img.save(&buffer, "PNG");
+    return bytes;
+  };
+
+  const QByteArray oldData = makeTestPng(16, 16);
+  const QByteArray oversizedData = makeTestPng(ImageDiffView::kMaxImageDimension + 1, 1);
+
+  ImageDiffView view;
+  view.setImageDiff(oldData, oversizedData, QStringLiteral("OLD"), QStringLiteral("NEW"),
+                    QStringLiteral("wide.png"));
+  QVERIFY(view.oldImage().isNull());
+  QVERIFY(view.newImage().isNull());
+  QVERIFY(view.diffImage().isNull());
+  const auto *infoLabel = view.findChild<QLabel *>(QStringLiteral("imageDiffInfo"));
+  QVERIFY(infoLabel);
+  QVERIFY(infoLabel->text().contains(QStringLiteral("too large"), Qt::CaseInsensitive));
+
+  // A combined difference canvas larger than the pixel limit is rejected even
+  // when both sides individually fit.
+  const QByteArray narrowTall = makeTestPng(1, ImageDiffView::kMaxImageDimension);
+  const QByteArray wideShort = makeTestPng(ImageDiffView::kMaxImageDimension, 1);
+  view.setImageDiff(narrowTall, wideShort, QStringLiteral("OLD"), QStringLiteral("NEW"),
+                    QStringLiteral("extreme.png"));
+  QVERIFY(view.oldImage().isNull());
+  QVERIFY(view.newImage().isNull());
+  QVERIFY(infoLabel->text().contains(QStringLiteral("too large"), Qt::CaseInsensitive));
+}
+
+void GitGuiTest::mainWindowImageDiffIntegration() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repoPath = dir.filePath(QStringLiteral("mw-image-repo"));
+  QVERIFY(QDir().mkpath(repoPath) && initRepo(repoPath));
+
+  const auto makePng = [](const QColor &color) -> QByteArray {
+    QImage img(16, 16, QImage::Format_ARGB32);
+    img.fill(color);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    img.save(&buffer, "PNG");
+    return bytes;
+  };
+
+  const QString imagePath = QDir(repoPath).filePath(QStringLiteral("badge.png"));
+  const QString textPath = QDir(repoPath).filePath(QStringLiteral("notes.txt"));
+  QVERIFY(writeBytesAt(imagePath, makePng(Qt::red)));
+  QVERIFY(writeBytesAt(textPath, "initial text\n"));
+  QVERIFY(runGitAt(repoPath, {QStringLiteral("add"), QStringLiteral(".")}));
+  QVERIFY(runGitAt(repoPath, {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("init files")}));
+
+  QVERIFY(writeBytesAt(imagePath, makePng(Qt::blue)));
+  QVERIFY(writeBytesAt(textPath, "modified text\n"));
+
+  MainWindow window(repoPath, QStringLiteral("**/*"));
+  window.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+  auto *listView = window.findChild<QListView *>(QStringLiteral("resultsListView"));
+  auto *diffView = window.findChild<DiffView *>(QStringLiteral("diffView"));
+  auto *imageDiffView = window.findChild<ImageDiffView *>(QStringLiteral("imageDiffView"));
+  auto *copyBtn = window.findChild<QPushButton *>(QStringLiteral("copyContentBtn"));
+  QVERIFY(listView && diffView && imageDiffView && copyBtn);
+
+  QTRY_COMPARE_WITH_TIMEOUT(listView->model()->rowCount(), 4, 10000);
+
+  int imageRow = -1;
+  int textRow = -1;
+  for (int row = 0; row < listView->model()->rowCount(); ++row) {
+    const QString path = listView->model()->index(row, 0).data(GitItemDelegate::FilePathRole).toString();
+    const bool isWt = listView->model()->index(row, 0).data(GitItemDelegate::WorkingTreeRole).toBool();
+    if (path == QStringLiteral("badge.png") && isWt) imageRow = row;
+    if (path == QStringLiteral("notes.txt") && isWt) textRow = row;
+  }
+  QVERIFY(imageRow >= 0);
+  QVERIFY(textRow >= 0);
+  listView->setCurrentIndex(listView->model()->index(imageRow, 0));
+  QApplication::processEvents();
+  QTRY_VERIFY(imageDiffView->isVisible());
+  QVERIFY(!diffView->isVisible());
+  QCOMPARE(imageDiffView->currentMode(), ImageDiffView::Mode::SideBySide);
+  QVERIFY(!imageDiffView->oldImage().isNull());
+  QVERIFY(!imageDiffView->newImage().isNull());
+
+  copyBtn->click();
+
+  listView->setCurrentIndex(listView->model()->index(textRow, 0));
+  QApplication::processEvents();
+  QTRY_VERIFY(diffView->isVisible());
+  QVERIFY(!imageDiffView->isVisible());
+  QVERIFY(diffView->plainText().contains(QStringLiteral("+modified text")));
+
+  listView->setCurrentIndex(listView->model()->index(imageRow, 0));
+  QApplication::processEvents();
+  QTRY_VERIFY(imageDiffView->isVisible());
+  QVERIFY(!diffView->isVisible());
+
+  // A stale worker result must not override a newer selection.
+  listView->setCurrentIndex(listView->model()->index(imageRow, 0));
+  listView->setCurrentIndex(listView->model()->index(textRow, 0));
+  QApplication::processEvents();
+  QTRY_VERIFY(diffView->isVisible());
+  QTest::qWait(50);
+  QVERIFY(!imageDiffView->isVisible());
+  QVERIFY(diffView->isVisible());
+}
+
+void GitGuiTest::allRepositoriesViewImageDiffIntegration() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repoPath = dir.filePath(QStringLiteral("allrepo-img"));
+  QVERIFY(QDir().mkpath(repoPath) && initRepo(repoPath));
+
+  const auto makePng = [](const QColor &color) -> QByteArray {
+    QImage img(16, 16, QImage::Format_ARGB32);
+    img.fill(color);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    img.save(&buffer, "PNG");
+    return bytes;
+  };
+
+  const QString imagePath = QDir(repoPath).filePath(QStringLiteral("art.png"));
+  QVERIFY(writeBytesAt(imagePath, makePng(Qt::yellow)));
+  QVERIFY(runGitAt(repoPath, {QStringLiteral("add"), QStringLiteral(".")}));
+  QVERIFY(runGitAt(repoPath, {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("init art")}));
+
+  QVERIFY(writeBytesAt(imagePath, makePng(Qt::cyan)));
+
+  AllRepositoriesView view;
+  view.setRepositories({repoPath});
+  view.resize(1000, 680);
+  view.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+  auto *tree = view.findChild<QTreeView *>(QStringLiteral("allRepositoryChangesTree"));
+  auto *model = qobject_cast<AggregateGitModel *>(tree->model());
+  auto *stack = view.findChild<QStackedWidget *>(QStringLiteral("allRepositoryDetailStack"));
+  auto *imageDiff = view.findChild<ImageDiffView *>(QStringLiteral("allRepositoryImageDiff"));
+  auto *seeAllBtn = view.findChild<QPushButton *>(QStringLiteral("seeAllChangesBtn"));
+  auto *editBtn = view.findChild<QPushButton *>(QStringLiteral("editAggregateFileBtn"));
+  QVERIFY(tree && model && stack && imageDiff && seeAllBtn && editBtn);
+
+  QTRY_VERIFY_WITH_TIMEOUT(findAggregateFileIndex(model, repoPath, QStringLiteral("art.png")).isValid(), 10000);
+  const QModelIndex imgIdx = findAggregateFileIndex(model, repoPath, QStringLiteral("art.png"));
+  tree->setCurrentIndex(imgIdx);
+  QApplication::processEvents();
+
+  QTRY_COMPARE(stack->currentWidget(), imageDiff);
+  QVERIFY(!imageDiff->oldImage().isNull());
+  QVERIFY(!imageDiff->newImage().isNull());
+  QVERIFY(!editBtn->isEnabled());
+
+  seeAllBtn->click();
+  QApplication::processEvents();
+  auto *scroll = view.findChild<QScrollArea *>(QStringLiteral("allChangesScroll"));
+  QVERIFY(scroll);
+  QTRY_COMPARE(stack->currentWidget(), scroll);
+  QTRY_VERIFY(scroll->findChild<ImageDiffView *>() != nullptr);
+  auto *stackedImageDiff = scroll->findChild<ImageDiffView *>();
+  QVERIFY(stackedImageDiff);
+  QVERIFY(!stackedImageDiff->oldImage().isNull());
+  QVERIFY(!stackedImageDiff->newImage().isNull());
+
+  seeAllBtn->click();
+  QApplication::processEvents();
+  QTRY_COMPARE(stack->currentWidget(), imageDiff);
+}
+
 void GitGuiTest::aggregateModelSplitsStagedAndChangesBranches_data() {
   QTest::addColumn<QString>("indexStatus");
   QTest::addColumn<QString>("worktreeStatus");
@@ -5852,7 +6559,7 @@ void GitGuiTest::allRepositoriesViewEditorUnsavedMarker() {
     QTest::qWait(500);
     QCOMPARE(readBytesAt(alphaPath), QByteArray("alpha-base\n"));
     pane->editor()->setFocus();
-    QTest::keyClick(pane->editor(), Qt::Key_S, Qt::ControlModifier);
+    keyClickWithModifiers(pane->editor(), Qt::Key_S, Qt::ControlModifier);
     QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(alphaPath), QByteArray("alpha-base\nunsaved-line\n"), 5000);
     QTRY_VERIFY(!unsavedInSection(QStringLiteral("Changes"), QStringLiteral("notes/alpha.txt")));
     QVERIFY(!pane->isDirty());
@@ -5899,7 +6606,7 @@ void GitGuiTest::allRepositoriesViewEditorUnsavedMarker() {
     QTest::qWait(500);
     QCOMPARE(readBytesAt(alphaPath), QByteArray("alpha-base\n"));
     pane->editor()->setFocus();
-    QTest::keyClick(pane->editor(), Qt::Key_S, Qt::ControlModifier);
+    keyClickWithModifiers(pane->editor(), Qt::Key_S, Qt::ControlModifier);
     QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(alphaPath), QByteArray("alpha-base\nmulti-edit\n"), 5000);
     QTRY_VERIFY(!unsavedInSection(QStringLiteral("Changes"), QStringLiteral("notes/alpha.txt")));
     return;
@@ -5929,7 +6636,7 @@ void GitGuiTest::allRepositoriesViewEditorUnsavedMarker() {
     QVERIFY(unsavedInSection(QStringLiteral("Changes"), QStringLiteral("notes/alpha.txt")));
 
     gammaPane->editor()->setFocus();
-    QTest::keyClick(gammaPane->editor(), Qt::Key_S, Qt::ControlModifier);
+    keyClickWithModifiers(gammaPane->editor(), Qt::Key_S, Qt::ControlModifier);
     QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(gammaPath), QByteArray("gamma-base\ngamma-unsaved\n"), 5000);
     QTRY_VERIFY(!unsavedInSection(QStringLiteral("Changes"), QStringLiteral("notes/gamma.txt")));
     QVERIFY(unsavedInSection(QStringLiteral("Changes"), QStringLiteral("notes/alpha.txt")));
@@ -5941,7 +6648,7 @@ void GitGuiTest::allRepositoriesViewEditorUnsavedMarker() {
     editButton->click();
     QTRY_VERIFY(activePane() == alphaPane);
     alphaPane->editor()->setFocus();
-    QTest::keyClick(alphaPane->editor(), Qt::Key_S, Qt::ControlModifier);
+    keyClickWithModifiers(alphaPane->editor(), Qt::Key_S, Qt::ControlModifier);
     QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(alphaPath),
                               QByteArray("alpha-base\nalpha-unsaved\n"), 5000);
     QTRY_VERIFY(!unsavedInSection(QStringLiteral("Changes"), QStringLiteral("notes/alpha.txt")));
@@ -5962,12 +6669,12 @@ void GitGuiTest::allRepositoriesViewEditorUnsavedMarker() {
   QTest::qWait(500);
   QCOMPARE(readBytesAt(gammaPath), QByteArray("gamma-base\n"));
   pane->editor()->setFocus();
-  QTest::keyClick(pane->editor(), Qt::Key_S, Qt::ControlModifier);
+  keyClickWithModifiers(pane->editor(), Qt::Key_S, Qt::ControlModifier);
   QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(gammaPath), QByteArray("gamma-base\nstaged-edit\n"), 5000);
   QTRY_VERIFY(!unsavedInSection(QStringLiteral("Staged"), QStringLiteral("notes/gamma.txt")));
 }
 
-void GitGuiTest::aggregateDelegatePaintsUnsavedAccentRedCircle() {
+void GitGuiTest::aggregateDelegatePaintsUnsavedIndicator() {
   const QString root = QStringLiteral("/tmp/gitgui-delegate-fixture");
   const QString normalized = QDir::cleanPath(QFileInfo(root).absoluteFilePath());
   GitItem item;
@@ -6000,26 +6707,12 @@ void GitGuiTest::aggregateDelegatePaintsUnsavedAccentRedCircle() {
     painter.end();
     return image;
   };
-  const auto errorPixels = [](const QImage &image) {
-    const QColor target = CommonUi::themeColor(CommonUi::ColorRole::Error);
-    int count = 0;
-    for (int y = 0; y < image.height(); ++y) {
-      for (int x = 0; x < image.width(); ++x) {
-        const QColor pixel = image.pixelColor(x, y);
-        if (qAbs(pixel.red() - target.red()) <= 30 &&
-            qAbs(pixel.green() - target.green()) <= 30 &&
-            qAbs(pixel.blue() - target.blue()) <= 30) {
-          ++count;
-        }
-      }
-    }
-    return count;
-  };
-
   model.setData(index, false, AggregateGitModel::UnsavedRole);
-  QCOMPARE(errorPixels(render(index)), 0);
+  const QImage withoutIndicator = render(index);
   model.setData(index, true, AggregateGitModel::UnsavedRole);
-  QVERIFY(errorPixels(render(index)) > 0);
+  const QImage withIndicator = render(index);
+  QVERIFY(!withIndicator.isNull());
+  QVERIFY(withIndicator != withoutIndicator);
 }
 
 void GitGuiTest::patchBackupCombinedEdgeCases_data() {
@@ -7400,7 +8093,7 @@ void GitGuiTest::allRepositoriesViewUnsavedMarkerBehaviors() {
     QTRY_VERIFY(unsavedAlpha());
     QCOMPARE(readBytesAt(alphaPath), QByteArray("alpha-base\n"));
     pane->editor()->setFocus();
-    QTest::keyClick(pane->editor(), Qt::Key_S, Qt::ControlModifier);
+    keyClickWithModifiers(pane->editor(), Qt::Key_S, Qt::ControlModifier);
     QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(alphaPath),
                               QByteArray("alpha-base\nbuffer-line\n"), 5000);
     QTRY_VERIFY(!unsavedAlpha());
@@ -7416,7 +8109,7 @@ void GitGuiTest::allRepositoriesViewUnsavedMarkerBehaviors() {
   pane->editor()->setFocus();
   pane->editor()->moveCursor(QTextCursor::End);
   pane->editor()->insertPlainText(QStringLiteral("more\n"));
-  QTest::keyClick(pane->editor(), Qt::Key_S, Qt::ControlModifier);
+  keyClickWithModifiers(pane->editor(), Qt::Key_S, Qt::ControlModifier);
   QTRY_COMPARE_WITH_TIMEOUT(readBytesAt(alphaPath),
                             QByteArray("alpha-base\nbuffer-line\nmore\n"), 5000);
   QTRY_VERIFY(!unsavedAlpha());

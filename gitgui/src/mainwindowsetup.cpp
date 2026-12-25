@@ -3,6 +3,7 @@
 #include "commitfilesdialog.h"
 #include "diffview.h"
 #include "fileeditorpane.h"
+#include "imagediffview.h"
 
 #include <common-qt/find_bar.h>
 #include <common-qt/small_button.h>
@@ -339,6 +340,11 @@ void MainWindow::setupPreviewAndEditor(QVBoxLayout *detailLayout) {
   m_diffView = new DiffView(m_detailPane);
   m_diffView->hide();
   detailLayout->addWidget(m_diffView, 1);
+
+  m_imageDiffView = new ImageDiffView(m_detailPane);
+  m_imageDiffView->setObjectName(QStringLiteral("imageDiffView"));
+  m_imageDiffView->hide();
+  detailLayout->addWidget(m_imageDiffView, 1);
 
   // Edit mode: a pane of its own, because it edits the file on disk while the
   // preview shows commit snapshots.
