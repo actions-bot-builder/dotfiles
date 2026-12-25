@@ -65,6 +65,9 @@ TestCase {
         ]))
         compare(bridge.tracks.length, 1)
         compare(bridge.tracks[0].t, "Signal Track")
+
+        watcher.dbusplasmoidArtworkReady("/music/signal.flac", "file:///cover.jpg")
+        compare(bridge.tracks[0].art, "file:///cover.jpg")
     }
 
     function test_dbusOwnerChangeClearsPlayerWhenServiceStops() {

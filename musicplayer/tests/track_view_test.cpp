@@ -1,3 +1,4 @@
+#include "metadata/tag_reader.h"
 #include "models/library_filter_proxy.h"
 #include "models/track_model.h"
 #include "ui/cover_thumbs.h"
@@ -10,6 +11,7 @@
 #include <common-qt/widgets.h>
 #include <common-qt/text_utils.h>
 #include <QCommonStyle>
+#include <QFile>
 #include <QImage>
 #include <QLabel>
 #include <QPainter>
@@ -414,16 +416,41 @@ void TrackViewTest::playlistPopoverShrinksOnFirstHoverOverShorterList() {
 }
 
 void TrackViewTest::hoveringAlbumArtCellShowsPopoverAndUnhoverClearsIt() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString songPath = dir.filePath(QStringLiteral("hover-cover.mp3"));
+  QByteArray frames;
+  for (int frame = 0; frame < 4; ++frame) {
+    frames += QByteArray::fromHex("fffb90c0") + QByteArray(413, '\0');
+  }
+  QFile song(songPath);
+  QVERIFY(song.open(QIODevice::WriteOnly));
+  QCOMPARE(song.write(frames), frames.size());
+  song.close();
+
+  QImage art(120, 120, QImage::Format_RGB32);
+  art.fill(QColor(190, 70, 90));
+  const QString artPath = dir.filePath(QStringLiteral("hover-cover.png"));
+  QVERIFY(art.save(artPath));
+  QVERIFY(TagReader::writeAlbumArt(songPath, artPath));
+
   TableViewFixture fx;
+  fx.model.setTracks({makeTrack(songPath, QStringLiteral("Cover"), 60000)});
+  fx.showStoredOrder();
   const QRect artCell = fx.table.visualRect(fx.proxy.index(0, TrackModel::ColAlbumArt));
-  QMouseEvent move(QEvent::MouseMove, artCell.center(), fx.table.viewport()->mapToGlobal(artCell.center()),
-                   Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+  QMouseEvent move(QEvent::MouseMove, artCell.center(),
+                   fx.table.viewport()->mapToGlobal(artCell.center()), Qt::NoButton,
+                   Qt::NoButton, Qt::NoModifier);
   QApplication::sendEvent(fx.table.viewport(), &move);
 
-  // Moving out of the album art cell (to ColTitle) cancels the hover immediately
+  // The popover appears once the hover delay passes and the embedded cover is read.
+  QTRY_VERIFY_WITH_TIMEOUT(fx.table.isCoverPopoverVisible(), 3000);
+
+  // Moving out of the album art cell (to ColTitle) cancels the preview immediately.
   const QRect titleCell = fx.table.visualRect(fx.proxy.index(0, TrackModel::ColTitle));
-  QMouseEvent moveAway(QEvent::MouseMove, titleCell.center(), fx.table.viewport()->mapToGlobal(titleCell.center()),
-                       Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+  QMouseEvent moveAway(QEvent::MouseMove, titleCell.center(),
+                       fx.table.viewport()->mapToGlobal(titleCell.center()), Qt::NoButton,
+                       Qt::NoButton, Qt::NoModifier);
   QApplication::sendEvent(fx.table.viewport(), &moveAway);
   QVERIFY(!fx.table.isCoverPopoverVisible());
 }
