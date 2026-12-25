@@ -12,6 +12,7 @@
 #include "core/output.h"
 #include "core/renderviewport.h"
 #include "effect/effecthandler.h"
+#include "fullscreenpolicy.h"
 #include "pinnedthumbnaildbus.h"
 #include "thumbnailasideconfig.h"
 #include "thumbnaillayout.h"
@@ -121,6 +122,10 @@ ThumbnailAsideForkEffect::ThumbnailAsideForkEffect()
             &ThumbnailAsideForkEffect::slotScreenAdded);
     connect(effects, &EffectsHandler::screenRemoved, this,
             &ThumbnailAsideForkEffect::slotScreenRemoved);
+    connect(effects, &EffectsHandler::stackingOrderChanged, this,
+            &ThumbnailAsideForkEffect::slotWindowStackingChanged);
+    connect(effects, &EffectsHandler::windowActivated, this,
+            &ThumbnailAsideForkEffect::slotWindowStackingChanged);
 
     m_pickerModel = new PinnedThumbnail::WindowPickerModel(this);
 
@@ -447,7 +452,16 @@ void ThumbnailAsideForkEffect::slotWindowAdded(EffectWindow *window)
 
     connect(window, &EffectWindow::windowFullScreenChanged, this,
             &ThumbnailAsideForkEffect::slotFullscreenStateChanged);
+    connect(window, &EffectWindow::minimizedChanged, this,
+            &ThumbnailAsideForkEffect::slotWindowStackingChanged);
+    connect(window, &EffectWindow::windowHiddenChanged, this,
+            &ThumbnailAsideForkEffect::slotWindowStackingChanged);
+    connect(window, &EffectWindow::windowDesktopsChanged, this,
+            &ThumbnailAsideForkEffect::slotWindowStackingChanged);
+    connect(window, &EffectWindow::windowFrameGeometryChanged, this,
+            &ThumbnailAsideForkEffect::slotWindowStackingChanged);
     updateFullscreenTracking(window);
+    slotWindowStackingChanged();
 
     if (isRunning()) {
         rebuildPickerModel();
@@ -460,9 +474,14 @@ void ThumbnailAsideForkEffect::slotWindowClosed(EffectWindow *window)
         return;
     }
 
-    stopFullscreenTracking(window);
+    const bool wasFullscreen = m_fullscreenWindows.remove(window);
     disconnect(window, &EffectWindow::windowFullScreenChanged, this,
                &ThumbnailAsideForkEffect::slotFullscreenStateChanged);
+    if (wasFullscreen) {
+        repaintAll();
+    } else {
+        slotWindowStackingChanged();
+    }
 
     if (m_idsByWindow.contains(window)) {
         removeWindow(window);
@@ -498,19 +517,11 @@ void ThumbnailAsideForkEffect::slotFullscreenStateChanged(EffectWindow *window)
     updateFullscreenTracking(window);
 }
 
-void ThumbnailAsideForkEffect::slotFullscreenGeometryChanged(EffectWindow *, const RectF &)
+void ThumbnailAsideForkEffect::slotWindowStackingChanged()
 {
-    repaintAll();
-}
-
-void ThumbnailAsideForkEffect::slotFullscreenMinimizedChanged(EffectWindow *)
-{
-    repaintAll();
-}
-
-void ThumbnailAsideForkEffect::slotFullscreenVisibilityChanged(EffectWindow *)
-{
-    repaintAll();
+    if (!m_fullscreenWindows.isEmpty()) {
+        repaintAll();
+    }
 }
 
 void ThumbnailAsideForkEffect::slotOutputGeometryChanged()
@@ -620,45 +631,42 @@ void ThumbnailAsideForkEffect::updateFullscreenTracking(EffectWindow *window)
         return;
     }
 
-    if (!shouldTrack) {
-        stopFullscreenTracking(window);
-        return;
-    }
-
-    m_fullscreenWindows.insert(window);
-    QVector<QMetaObject::Connection> connections;
-    connections.append(connect(window, &EffectWindow::windowFrameGeometryChanged, this,
-                               &ThumbnailAsideForkEffect::slotFullscreenGeometryChanged));
-    connections.append(connect(window, &EffectWindow::minimizedChanged, this,
-                               &ThumbnailAsideForkEffect::slotFullscreenMinimizedChanged));
-    connections.append(connect(window, &EffectWindow::windowDesktopsChanged, this,
-                               &ThumbnailAsideForkEffect::slotFullscreenVisibilityChanged));
-    connections.append(connect(window, &EffectWindow::windowHiddenChanged, this,
-                               &ThumbnailAsideForkEffect::slotFullscreenVisibilityChanged));
-    m_fullscreenConnections.insert(window, connections);
-    repaintAll();
-}
-
-void ThumbnailAsideForkEffect::stopFullscreenTracking(EffectWindow *window)
-{
-    if (!m_fullscreenWindows.remove(window)) {
-        return;
-    }
-
-    for (const QMetaObject::Connection &connection : m_fullscreenConnections.take(window)) {
-        disconnect(connection);
+    if (shouldTrack) {
+        m_fullscreenWindows.insert(window);
+    } else {
+        m_fullscreenWindows.remove(window);
     }
     repaintAll();
 }
 
 bool ThumbnailAsideForkEffect::hasFullscreenWindowOn(LogicalOutput *screen) const
 {
-    for (EffectWindow *window : m_fullscreenWindows) {
-        if (window && window->screen() == screen && window->isVisible()) {
-            return true;
-        }
+    if (!screen) {
+        return false;
     }
-    return false;
+
+    const auto windows = effects->stackingOrder();
+    const EffectWindow *active = effects->activeWindow();
+    QVector<PinnedThumbnail::StackWindow> stack;
+    stack.reserve(windows.size());
+    for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
+        EffectWindow *window = *it;
+        if (!window || window->isDeleted()) {
+            continue;
+        }
+
+        const bool fullscreen = window->isFullScreen();
+        PinnedThumbnail::StackWindow entry;
+        entry.eligible = !window->isSpecialWindow()
+            && (window->isNormalWindow() || window->isDialog())
+            && (fullscreen || !window->isSkipSwitcher());
+        entry.onOutput = window->screen() == screen;
+        entry.visible = window->isVisible();
+        entry.fullscreen = fullscreen;
+        entry.active = window == active;
+        stack.append(entry);
+    }
+    return PinnedThumbnail::hasForegroundFullscreen(stack);
 }
 
 bool ThumbnailAsideForkEffect::canPaintOutput(LogicalOutput *screen) const

@@ -2,7 +2,7 @@
   "KPlugin": {
     "Name": "Pinned Thumbnails",
     "Description": "Pin window thumbnails across outputs",
-    "Version": "0.7.1",
+    "Version": "0.7.2",
     "Category": "Appearance",
     "EnabledByDefault": false,
     "License": "GPL",

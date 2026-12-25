@@ -9,7 +9,7 @@
 
 #pragma once
 
-#define THUMBNAILASIDEFORK_VERSION "0.7.1"
+#define THUMBNAILASIDEFORK_VERSION "0.7.2"
 
 #include "effect/quickeffect.h"
 
@@ -86,9 +86,7 @@ private Q_SLOTS:
     void slotWindowDamaged(KWin::EffectWindow *window);
     void slotWindowMinimizedChanged(KWin::EffectWindow *window);
     void slotFullscreenStateChanged(KWin::EffectWindow *window);
-    void slotFullscreenGeometryChanged(KWin::EffectWindow *window, const RectF &oldGeometry);
-    void slotFullscreenMinimizedChanged(KWin::EffectWindow *window);
-    void slotFullscreenVisibilityChanged(KWin::EffectWindow *window);
+    void slotWindowStackingChanged();
     void slotOutputGeometryChanged();
     void slotScreenAdded(KWin::LogicalOutput *screen);
     void slotScreenRemoved(KWin::LogicalOutput *screen);
@@ -106,7 +104,6 @@ private:
     void removeWindow(EffectWindow *window);
     void connectOutput(LogicalOutput *screen);
     void updateFullscreenTracking(EffectWindow *window);
-    void stopFullscreenTracking(EffectWindow *window);
     bool hasFullscreenWindowOn(LogicalOutput *screen) const;
     bool canPaintOutput(LogicalOutput *screen) const;
     void repaintWindow(EffectWindow *window);
@@ -117,7 +114,6 @@ private:
     QHash<EffectWindow *, QUuid> m_idsByWindow;
     QVector<QUuid> m_order;
     QHash<LogicalOutput *, QVector<QMetaObject::Connection>> m_outputConnections;
-    QHash<EffectWindow *, QVector<QMetaObject::Connection>> m_fullscreenConnections;
     QSet<EffectWindow *> m_fullscreenWindows;
     PinnedThumbnail::WindowPickerModel *m_pickerModel = nullptr;
     PinnedThumbnailDbus *m_dbus = nullptr;

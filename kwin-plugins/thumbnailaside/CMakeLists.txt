@@ -28,6 +28,7 @@ endif()
 set(thumbnailaside_SOURCES
     main.cpp
     thumbnailaside.cpp
+    fullscreenpolicy.cpp
     pinnedthumbnaildbus.cpp
     thumbnaillayout.cpp
     windowpickermodel.cpp
@@ -93,6 +94,13 @@ if(BUILD_TESTING)
     )
     target_link_libraries(tst_windowpickermodel PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
     add_test(NAME tst_windowpickermodel COMMAND tst_windowpickermodel)
+
+    add_executable(tst_fullscreenpolicy
+        tests/tst_fullscreenpolicy.cpp
+        fullscreenpolicy.cpp
+    )
+    target_link_libraries(tst_fullscreenpolicy PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME tst_fullscreenpolicy COMMAND tst_fullscreenpolicy)
 
     # Guards the wiring that needs a running compositor to exercise: shortcut
     # registration in the effect, the picker install path, the dismissal

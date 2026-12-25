@@ -72,11 +72,14 @@ compatibility wrapper for the same Make target.
   listed window.
 - Window identity is KWin's `internalId`; multiple windows from one app can be
   pinned independently.
-- Only pinned windows receive damage handlers. Geometry and minimize handlers
-  are also attached to fullscreen windows so suppression follows output moves
-  and visibility changes.
+- Only pinned windows receive damage handlers. Geometry, minimize, hidden,
+  desktop, stacking, and activation changes update fullscreen suppression,
+  including while a fullscreen window exists in the background.
 - Fullscreen state is tracked through KWin signals. Thumbnails are suppressed
-  on the fullscreen output, while other outputs can continue to show them.
+  only while a fullscreen window is actually foreground on its output; a
+  fullscreen window covered by normal windows (for example a game left running
+  in the background) does not hide them. Other outputs can continue to show
+  thumbnails while one output is fullscreen.
 - Screen lock and full-screen effects suppress thumbnail painting.
 - The effect returns `false` from `blocksDirectScanout()`. This is intended to
   avoid a global scanout block; output-specific direct-scanout behavior still
