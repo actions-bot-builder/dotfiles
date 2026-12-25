@@ -1,4 +1,5 @@
 """Exercise the PySide6 gallery and its bound CommonQt components."""
+from pathlib import Path
 
 import os
 
