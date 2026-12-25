@@ -39,7 +39,7 @@ test-plasmoids:
 	link=../plasmoids/common-ui; created=0; \
 	if [ ! -e "$$link" ] && [ ! -L "$$link" ]; then ln -s ../libs/common-qt-qml/CommonUi "$$link"; created=1; fi; \
 	trap 'if [ "$$created" = 1 ]; then unlink "$$link"; fi' EXIT; \
-	QT_QPA_PLATFORM=offscreen qmltestrunner $(QML_MODULE_IMPORT_ARG) $(QML_NATIVE_IMPORT_ARG) -input tests/qml -o -,txt; \
+	bash ../scripts/run-isolated-cpp-test.sh env QT_QPA_PLATFORM=offscreen qmltestrunner $(QML_MODULE_IMPORT_ARG) $(QML_NATIVE_IMPORT_ARG) -input tests/qml -o -,txt; \
 	python3 tests/check_plasmoids.py
 
 install: app

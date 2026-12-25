@@ -6,8 +6,17 @@ TestCase {
     name: "MusicPlayerPlasmoidBridge"
     when: windowShown
 
+    property var launchedCommands: []
+
     Shared.PlayerBridge {
         id: bridge
+        bridgeEnabled: false
+    }
+
+    // A disabled bridge with the production command path, to prove that tests
+    // cannot launch the user's installed player or touch a live instance.
+    Shared.PlayerBridge {
+        id: disabledBridge
         bridgeEnabled: false
     }
 
@@ -15,6 +24,12 @@ TestCase {
         id: startupSpy
         target: bridge
         signalName: "playerStartRequested"
+    }
+
+    function initTestCase() {
+        bridge.commandRunner = function(cmd) {
+            launchedCommands.push(String(cmd))
+        }
     }
 
     function test_dbusStatusSignalHandlerMakesPlayerOnline() {
@@ -215,17 +230,30 @@ TestCase {
     function test_offlinePlayRequestsMinimizedPlayerStartup() {
         bridge.applyStatus(null)
         startupSpy.clear()
+        launchedCommands = []
 
         bridge.togglePlayPause()
 
         compare(startupSpy.count, 1)
         compare(startupSpy.signalArguments[0][0], true)
+        compare(launchedCommands.length, 1)
+        compare(launchedCommands[0], "musicplayer --minimized --play")
         verify(bridge.launchPending)
 
         // A second widget click while the process is starting does not spawn
         // another copy or trigger the single-instance window activation path.
         bridge.togglePlayPause()
         compare(startupSpy.count, 1)
+        compare(launchedCommands.length, 1)
+    }
+
+    function test_disabledBridgeNeverExecutesLaunchCommands() {
+        disabledBridge.applyStatus(null)
+        disabledBridge.togglePlayPause()
+
+        const source = findChild(disabledBridge, "playerCommandSource")
+        verify(source)
+        compare(source.connectedSources.length, 0)
     }
 
     function test_staleLaunchPlayAfterStartDoesNotAutoPlayOnRestart() {
@@ -233,12 +261,15 @@ TestCase {
         verify(watcher)
         bridge.applyStatus(null)
         startupSpy.clear()
+        launchedCommands = []
 
         // First click starts minimized; second click queues play while launch is pending.
         bridge.startMinimized()
         bridge.togglePlayPause()
         verify(bridge.launchPending)
         verify(bridge.launchPlayAfterStart)
+        compare(launchedCommands.length, 1)
+        compare(launchedCommands[0], "musicplayer --minimized")
 
         // Status arriving directly clears the deferred play flag so a later restart
         // cannot unexpectedly start playback.

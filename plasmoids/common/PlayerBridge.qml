@@ -35,6 +35,9 @@ Item {
     property var playlists: []
 
     property bool bridgeEnabled: true
+    /// Tests assign a recorder here so bridge behavior can be checked without
+    /// spawning the user's installed musicplayer binary.
+    property var commandRunner: null
     property bool launchPending: false
     property bool launchPendingWillPlay: false
     property bool launchPlayAfterStart: false
@@ -236,11 +239,19 @@ Item {
     }
 
     function runCommand(cmd) {
-        if (cmd)
+        if (!cmd)
+            return
+        if (commandRunner) {
+            commandRunner(String(cmd))
+            return
+        }
+        if (bridgeEnabled)
             commandSource.connectSource(cmd)
     }
 
     function callPlayer(method, args, callback) {
+        if (!bridgeEnabled)
+            return null
         const reply = DBus.SessionBus.asyncCall(playerMessage(
             "org.dotfiles.musicplayer", "/org/dotfiles/musicplayer",
             "org.dotfiles.musicplayer", method, args))
@@ -493,7 +504,7 @@ Item {
                     bridge.launchPlayAfterStart = false
                     launchTimeout.stop()
                     if (playAfterStart)
-                        bridge.callPlayer("togglePlayPause", [])
+                        bridge.callPlayer("startPlayback", [])
                     bridge.requestStatus()
                 }
             } else if (name === "org.mpris.MediaPlayer2.musicplayer" && !String(newOwner)) {
@@ -513,6 +524,7 @@ Item {
     // command once, and only a user action connects one.
     P5Support.DataSource {
         id: commandSource
+        objectName: "playerCommandSource"
         engine: "executable"
 
         onNewData: (sourceName, data) => {

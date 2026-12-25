@@ -601,18 +601,27 @@ void MainWindow::updatePlayPauseButton() {
   }
 }
 
-void MainWindow::onPlayPauseClicked() {
-  if (m_audio->state() != PlaybackState::Playing) {
-    if (m_audio->currentFilePath().isEmpty() && m_proxyModel->rowCount() > 0) {
-      int row = 0;
-      if (m_trackTable && m_trackTable->currentIndex().isValid()) {
-        row = m_trackTable->currentIndex().row();
-      }
-      onPlayTrack(m_proxyModel->index(row, 0));
-      return;
-    }
+void MainWindow::startPlayback() {
+  if (m_audio->state() == PlaybackState::Playing) {
+    return;
   }
-  m_audio->togglePause();
+  if (m_audio->currentFilePath().isEmpty() && m_proxyModel->rowCount() > 0) {
+    int row = 0;
+    if (m_trackTable && m_trackTable->currentIndex().isValid()) {
+      row = m_trackTable->currentIndex().row();
+    }
+    onPlayTrack(m_proxyModel->index(row, 0));
+    return;
+  }
+  m_audio->play();
+}
+
+void MainWindow::onPlayPauseClicked() {
+  if (m_audio->state() == PlaybackState::Playing) {
+    m_audio->pause();
+    return;
+  }
+  startPlayback();
 }
 
 void MainWindow::togglePlayPause() { onPlayPauseClicked(); }

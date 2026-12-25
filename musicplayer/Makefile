@@ -28,7 +28,7 @@ test: configure
 	$(MAKE) -C $(CURDIR) test-plasmoids
 
 test-plasmoids:
-	QT_QPA_PLATFORM=offscreen qmltestrunner $(QML_NATIVE_IMPORT_ARG) -input tests/qml -o -,txt
+	bash ../scripts/run-isolated-cpp-test.sh env QT_QPA_PLATFORM=offscreen qmltestrunner $(QML_NATIVE_IMPORT_ARG) -input tests/qml -o -,txt
 	python3 tests/check_plasmoids.py
 
 test-%: CMAKE_ARGS += -DBUILD_TESTING=ON
