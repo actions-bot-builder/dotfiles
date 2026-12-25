@@ -155,18 +155,11 @@ void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
               return;
             }
             if (image.isNull()) {
-              // The entry's own name, not the stream URL.
-              m_frameLabel->setWordWrap(true);
-              m_frameLabel->setText(QFileInfo(m_historyPath).fileName());
-              // The frame is only a preview: a file that is still there keeps
-              // playing from this label, so it keeps the play cursor.
-              if (m_framePlayable || !m_historyRevealTarget.isEmpty()) {
-                m_frameLabel->setCursor(Qt::PointingHandCursor);
-              } else {
-                m_frameLabel->unsetCursor();
-              }
+              showFrameTextFallback();
+              m_frameLabel->show();
               return;
             }
+            m_frameTextFallback = false;
             m_frameSource = QPixmap::fromImage(image);
             applyFramePixmap();
           });

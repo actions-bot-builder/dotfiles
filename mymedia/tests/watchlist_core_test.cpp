@@ -2847,7 +2847,9 @@ void WatchlistCoreTest::historyFrameClickPlaysAFileWhoseFrameFailed() {
 
   auto *frame = h.control<QLabel>("watchlistLastFrame");
   QTRY_COMPARE_WITH_TIMEOUT(frame->text(), QFileInfo(played).fileName(), 5000);
-  QVERIFY(frame->wordWrap());
+  QVERIFY(!frame->wordWrap());
+  QVERIFY(frame->fontMetrics().horizontalAdvance(frame->text()) <=
+          frame->contentsRect().width());
   QCOMPARE(frame->cursor().shape(), Qt::PointingHandCursor);
 
   QSignalSpy playSpy(&h.widget, &WatchlistWidget::playLocalFileRequested);

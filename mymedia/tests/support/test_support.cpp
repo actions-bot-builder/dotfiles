@@ -206,6 +206,15 @@ bool clickDelegateOpenButton(QListView *list) {
   if (!delegate || !index.isValid()) {
     return false;
   }
+  if (QItemSelectionModel *selection = list->selectionModel()) {
+    if (!selection->isSelected(index)) {
+      selection->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect |
+                                           QItemSelectionModel::Rows);
+      QCoreApplication::processEvents();
+    }
+  }
+  // Mirror the option an item view passes to editorEvent: geometry and widget
+  // only, without synthetic selection or hover flags.
   QStyleOptionViewItem option;
   option.initFrom(list->viewport());
   option.rect = list->visualRect(index);
@@ -213,7 +222,7 @@ bool clickDelegateOpenButton(QListView *list) {
   option.widget = list->viewport();
   for (const CommonUi::CardAction &area : delegate->actionAreas(option, index)) {
     if (area.actionId == WatchlistDelegate::HoverLocal) {
-      if (!option.rect.contains(area.rect.center())) {
+      if (!area.rect.isValid() || !option.rect.contains(area.rect.center())) {
         return false;
       }
       QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, area.rect.center());

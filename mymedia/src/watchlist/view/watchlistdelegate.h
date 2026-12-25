@@ -85,6 +85,7 @@ protected:
                    const QModelIndex &index) override;
 
 private:
+  bool rowActionVisible(const QStyleOptionViewItem &option, const QModelIndex &index) const;
   void showNotesPopover(const QString &notes, const QPoint &globalPos,
                         QWidget *parentWidget = nullptr);
   void onActionClicked(const QModelIndex &index, int actionId);
