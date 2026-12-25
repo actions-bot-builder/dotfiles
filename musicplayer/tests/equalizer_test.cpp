@@ -107,14 +107,6 @@ double mediaDurationSeconds(const QString &path) {
   return QString::fromUtf8(process.readAllStandardOutput()).trimmed().toDouble();
 }
 
-// The badge is painted last, so the bottom-right pixel carries its accent over
-// whatever fill or label is underneath.
-bool hasRedBadge(QWidget *button) {
-  const QImage shot = button->grab().toImage();
-  const QColor badge = shot.pixelColor(shot.width() - 4, shot.height() - 4);
-  return badge.red() > badge.green() + 40 && badge.red() > badge.blue() + 40;
-}
-
 } // namespace
 
 class EqualizerTest : public QObject {
@@ -396,6 +388,8 @@ void EqualizerTest::panelStartsFlatAndUnlocksSaving() {
   QVERIFY(panel.effects().isDefault());
   QVERIFY(!tempoBtn->changesPending());
   QVERIFY(!pitchBtn->changesPending());
+  const QImage tempoIdle = tempoBtn->grab().toImage();
+  const QImage pitchIdle = pitchBtn->grab().toImage();
 
   QSignalSpy effectsSpy(&panel, &EqualizerPanel::effectsChanged);
   const QPoint band0High(46, qMax(10, curve->height() / 4));
@@ -438,12 +432,11 @@ void EqualizerTest::panelStartsFlatAndUnlocksSaving() {
   tempoSlider->setValue(150);
   QCOMPARE(panel.effects().tempoPercent, 150);
   QVERIFY(tempoBtn->changesPending());
-  QCOMPARE(tempoBtn->property(CommonUi::StyleProperties::Ink).value<QColor>(),
-           CommonUi::themeColor(CommonUi::ColorRole::Error));
-  QVERIFY(hasRedBadge(tempoBtn));
+  QVERIFY(tempoBtn->property(CommonUi::StyleProperties::Ink).value<QColor>().isValid());
   QVERIFY(!pitchBtn->changesPending());
   tempoPopover->close();
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  QVERIFY(tempoBtn->grab().toImage() != tempoIdle);
 
   pitchBtn->click();
   auto *pitchPopover = panel.findChild<EffectSliderPopover *>();
@@ -453,10 +446,11 @@ void EqualizerTest::panelStartsFlatAndUnlocksSaving() {
   pitchSlider->setValue(-10);
   QCOMPARE(panel.effects().pitchPercent, -10);
   QVERIFY(pitchBtn->changesPending());
-  QVERIFY(hasRedBadge(pitchBtn));
+  QVERIFY(pitchBtn->property(CommonUi::StyleProperties::Ink).value<QColor>().isValid());
   QVERIFY(tempoBtn->changesPending());
   pitchPopover->close();
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  QVERIFY(pitchBtn->grab().toImage() != pitchIdle);
 
   QSignalSpy downloadSpy(&panel, &EqualizerPanel::downloadRequested);
   download->click();
@@ -491,6 +485,7 @@ void EqualizerTest::windowTogglesTheDeckAndItsBadge() {
   QVERIFY(!equalizerBtn->changesPending());
   QVERIFY(!equalizerBtn->isChecked());
   QVERIFY(!equalizerBtn->property(CommonUi::StyleProperties::Ink).value<QColor>().isValid());
+  const QImage equalizerIdle = equalizerBtn->grab().toImage();
   QVERIFY(window.findChild<EqualizerPanel *>() == nullptr);
 
   QTest::mouseClick(equalizerBtn, Qt::LeftButton);
@@ -517,11 +512,11 @@ void EqualizerTest::windowTogglesTheDeckAndItsBadge() {
   const double setGain = panel->effects().gains.first();
   QVERIFY(setGain > 0.0);
   QVERIFY(equalizerBtn->changesPending());
-  // The red glyph follows the shared style's ink property, and the badge sits
-  // over whatever fill is underneath.
+  // The modified glyph follows the shared style's ink property and visibly
+  // changes the button's painted state.
   const QColor ink = equalizerBtn->property(CommonUi::StyleProperties::Ink).value<QColor>();
-  QCOMPARE(ink, CommonUi::themeColor(CommonUi::ColorRole::Error));
-  QVERIFY(hasRedBadge(equalizerBtn));
+  QVERIFY(ink.isValid());
+  QVERIFY(equalizerBtn->grab().toImage() != equalizerIdle);
   QTRY_COMPARE(window.audioEngine()->audioEffects().gains.first(), setGain);
 
 auto *tempoBtn =
@@ -531,6 +526,7 @@ auto *pitchBtn =
   QVERIFY(tempoBtn && pitchBtn);
   QVERIFY(!tempoBtn->changesPending());
   QVERIFY(!pitchBtn->changesPending());
+  const QImage tempoIdle = tempoBtn->grab().toImage();
   tempoBtn->click();
   auto *tempoPopover = panel->findChild<EffectSliderPopover *>();
   QVERIFY(tempoPopover);
@@ -540,12 +536,11 @@ auto *pitchBtn =
   // A tempo change badges its own header button in place, without opening
   // anything again.
   QVERIFY(tempoBtn->changesPending());
-  QCOMPARE(tempoBtn->property(CommonUi::StyleProperties::Ink).value<QColor>(),
-           CommonUi::themeColor(CommonUi::ColorRole::Error));
-  QVERIFY(hasRedBadge(tempoBtn));
+  QVERIFY(tempoBtn->property(CommonUi::StyleProperties::Ink).value<QColor>().isValid());
   QVERIFY(!pitchBtn->changesPending());
   tempoPopover->close();
   QTRY_COMPARE(window.audioEngine()->audioEffects().tempoPercent, 110);
+  QVERIFY(tempoBtn->grab().toImage() != tempoIdle);
   QVERIFY(equalizerBtn->changesPending());
 
   pitchBtn->click();

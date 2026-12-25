@@ -19,6 +19,7 @@ private slots:
   void windowShortcutKeepsCtrlFOutsideTheEditor();
   void ctrlCCopiesSelectedTextOverridingWindowShortcut();
   void usesTheSharedCodeFont();
+  void tabsAreThreeSpacesWide();
   void whitespaceMarkersCanBeEnabledAndDisabled();
 };
 
@@ -175,6 +176,19 @@ void CodeTextEditTest::usesTheSharedCodeFont() {
   QVERIFY(qAbs(metrics.horizontalAdvance(QStringLiteral("iiii")) -
                metrics.horizontalAdvance(QStringLiteral("WWWW"))) < 0.01);
   QCOMPARE(QFontInfo(editor.document()->defaultFont()).family(), family);
+}
+
+void CodeTextEditTest::tabsAreThreeSpacesWide() {
+  CommonUi::CodeTextEdit editor;
+  editor.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&editor));
+
+  const QFontMetricsF metrics(editor.font());
+  const qreal expected = metrics.horizontalAdvance(QLatin1Char(' ')) * 3.0;
+  QVERIFY2(qAbs(editor.tabStopDistance() - expected) < 0.01,
+           qPrintable(QStringLiteral("tab stop %1, expected %2")
+                          .arg(editor.tabStopDistance())
+                          .arg(expected)));
 }
 
 void CodeTextEditTest::whitespaceMarkersCanBeEnabledAndDisabled() {

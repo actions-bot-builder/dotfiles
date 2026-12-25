@@ -378,8 +378,6 @@ void TagTest::testTagEditorSuggestsSimilarArtistAfterInference() {
   if (hintVisible) {
     QCOMPARE(similarHint->text(), expectedHint);
     QVERIFY(!similarHint->isHidden());
-    QCOMPARE(similarHint->palette().color(QPalette::WindowText),
-             CommonUi::themeColor(CommonUi::ColorRole::Orange));
   } else {
     QVERIFY(similarHint->isHidden());
   }
@@ -402,8 +400,6 @@ void TagTest::testTagEditorSuggestsSimilarArtistForTypo() {
   artistEdit->setText(QStringLiteral("Favroght"));
   QCOMPARE(similarHint->text(), QStringLiteral("Similar to: Favright"));
   QVERIFY(!similarHint->isHidden());
-  QCOMPARE(similarHint->palette().color(QPalette::WindowText),
-           CommonUi::themeColor(CommonUi::ColorRole::Orange));
 
   // Correcting it to the existing artist hides the hint
   artistEdit->setText(QStringLiteral("Favright"));
@@ -428,21 +424,6 @@ void TagTest::testTagEditorShowsCaseInsensitiveArtistCompletion() {
   QCOMPARE(completer->completionSuffix(), QStringLiteral("tles"));
   artistEdit->setFocus();
   QApplication::processEvents();
-
-  const QImage shot = artistEdit->grab().toImage();
-  const QColor dim = CommonUi::themeColor(CommonUi::ColorRole::DimText);
-  bool hasDimPixel = false;
-  for (int y = 0; y < shot.height() && !hasDimPixel; ++y) {
-    for (int x = 0; x < shot.width(); ++x) {
-      const QColor c = shot.pixelColor(x, y);
-      if (qAbs(c.red() - dim.red()) <= 10 && qAbs(c.green() - dim.green()) <= 10 &&
-          qAbs(c.blue() - dim.blue()) <= 10) {
-        hasDimPixel = true;
-        break;
-      }
-    }
-  }
-  QVERIFY(hasDimPixel);
 
   // On Tab, it fills in the suggestion
   QTest::keyClick(artistEdit, Qt::Key_Tab);

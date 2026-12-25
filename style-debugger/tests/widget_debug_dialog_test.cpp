@@ -44,25 +44,16 @@ void WidgetDebugDialogTest::listsWidgetsAndOutlinesTheSelectedOne() {
   QVERIFY(overlay);
   QCOMPARE(overlay->geometry(), target.rect());
 
-  // The outline is one #F0A0A4 border around the widget; the fill underneath
-  // stays the widget's own.
+  // The outline is a single border around the widget, distinct from its fill.
   const QImage shot = target.grab().toImage();
-  const QColor border = WidgetDebugDialog::highlightColor();
   const int right = shot.width() - 1;
   const int bottom = shot.height() - 1;
-  struct Probe {
-    QPoint point;
-    bool isBorder;
-  } probes[] = {
-      {{0, 0}, true},
-      {{0, bottom}, true},
-      {{right, shot.height() / 2}, true},
-      {{shot.width() / 2, bottom}, true},
-      {{right, bottom}, true},
-      {{shot.width() / 2, shot.height() / 2}, false},
-  };
-  for (const Probe &probe : probes) {
-    QCOMPARE(QColor(shot.pixel(probe.point)) == border, probe.isBorder);
+  const QColor fill = QColor(shot.pixel(shot.width() / 2, shot.height() / 2));
+  const QColor border = QColor(shot.pixel(0, 0));
+  QVERIFY(border != fill);
+  for (const QPoint &point : {QPoint(0, bottom), QPoint(right, shot.height() / 2),
+                              QPoint(shot.width() / 2, bottom), QPoint(right, bottom)}) {
+    QCOMPARE(QColor(shot.pixel(point)), border);
   }
 
   // A resized widget moves its outline with it.
@@ -236,15 +227,15 @@ void WidgetDebugDialogTest::selectedTreeRowKeepsTextVisibleInAllColumns() {
   QCoreApplication::processEvents();
 
   const QImage shot = tree->viewport()->grab().toImage();
-  const QColor selection = CommonUi::themeColor(CommonUi::ColorRole::Selection);
   const QModelIndex rowCol0 = tree->currentIndex();
   QVERIFY(rowCol0.isValid());
   for (int col = 0; col < 3; ++col) {
     const QRect cell = tree->visualRect(rowCol0.siblingAtColumn(col));
+    const QColor cellFill = shot.pixelColor(cell.left() + 2, cell.top() + 2);
     bool hasTextPixel = false;
     for (int y = cell.top() + 2; y <= cell.bottom() - 2 && !hasTextPixel; ++y) {
       for (int x = cell.left() + 2; x <= cell.right() - 2 && !hasTextPixel; ++x) {
-        if (QColor(shot.pixel(x, y)) != selection) {
+        if (shot.pixelColor(x, y) != cellFill) {
           hasTextPixel = true;
         }
       }

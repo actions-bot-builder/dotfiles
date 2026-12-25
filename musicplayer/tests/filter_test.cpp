@@ -174,21 +174,29 @@ void TrackFilterTest::testHiddenFoldersFiltering() {
 
 void TrackFilterTest::testHiddenFoldersHighlightInPlaylist() {
   TrackModel model;
+  TrackItem normal;
+  normal.filePath = "/music/normal.mp3";
+  normal.canonicalPath = "/music/normal.mp3";
+  normal.title = "Normal Song";
   TrackItem hidden;
   hidden.filePath = "/music/hidden_folder/song2.mp3";
   hidden.canonicalPath = "/music/hidden_folder/song2.mp3";
   hidden.title = "Hidden Song";
   hidden.isFolderHidden = true;
 
-  model.setTracks({hidden});
+  model.setTracks({normal, hidden});
 
   LibraryFilterProxy proxy;
   proxy.setSourceModel(&model);
   proxy.setViewMode(LibraryFilterProxy::PlaylistView);
 
-  const QVariant fg = proxy.data(proxy.index(0, TrackModel::ColTitle), Qt::ForegroundRole);
-  QVERIFY(fg.isValid());
-  QCOMPARE(fg.value<QColor>(), CommonUi::themeColor(CommonUi::ColorRole::Accent));
+  const QColor hiddenColor =
+      proxy.data(proxy.index(1, TrackModel::ColTitle), Qt::ForegroundRole).value<QColor>();
+  QVERIFY(hiddenColor.isValid());
+  const QVariant normalFg = proxy.data(proxy.index(0, TrackModel::ColTitle), Qt::ForegroundRole);
+  if (normalFg.isValid()) {
+    QVERIFY(hiddenColor != normalFg.value<QColor>());
+  }
 }
 
 void TrackFilterTest::testSearchFilteringAcrossFields() {

@@ -13,6 +13,7 @@
 #include <common-qt/widgets.h>
 #include <QApplication>
 #include <QFile>
+#include <QFontMetricsF>
 #include <QIcon>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -143,6 +144,9 @@ void applyCodeFont(QWidget *widget, int pixelSize) {
   widget->setFont(font);
   if (auto *plainEdit = qobject_cast<QPlainTextEdit *>(widget)) {
     plainEdit->document()->setDefaultFont(font);
+    // A source tab is three columns wide, matching the three-space markers a
+    // code editor draws instead of eight-character default stops.
+    plainEdit->setTabStopDistance(QFontMetricsF(font).horizontalAdvance(QLatin1Char(' ')) * 3.0);
   } else if (auto *richEdit = qobject_cast<QTextEdit *>(widget)) {
     richEdit->document()->setDefaultFont(font);
   }

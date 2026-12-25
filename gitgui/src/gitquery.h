@@ -213,4 +213,30 @@ public:
   /// message header `git show` prints by default.
   static QString getCommitDiff(const QString &repoPath, const QList<GitItem> &items,
                                QString *errorMessage = nullptr);
+
+  /// True when `filePath` has an image extension.
+  static bool isImageFile(const QString &filePath);
+
+  /// Query configured git remote origin URL for the repository.
+  static QString remoteOriginUrl(const QString &repoPath);
+
+  /// Largest encoded image side accepted for image diff previews. The size is
+  /// checked before reading a blob or file so a huge image cannot stall or
+  /// exhaust memory.
+  static constexpr qint64 kMaxImageDiffBytes = 16 * 1024 * 1024;
+
+  struct ImageDiffPair {
+    QByteArray oldBytes;
+    QByteArray newBytes;
+    QString oldLabel;
+    QString newLabel;
+    QString error;
+    bool isImage = false;
+  };
+  static ImageDiffPair getImageDiffPair(const QString &repoPath, const GitItem &item,
+                                        QString *errorMessage = nullptr,
+                                        WorkingTreeDiffScope scope =
+                                            WorkingTreeDiffScope::Combined,
+                                        const CommonUi::ProcessRunner::CancelToken &cancelToken =
+                                            {});
 };

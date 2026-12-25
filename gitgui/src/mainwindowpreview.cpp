@@ -2,6 +2,7 @@
 
 #include "diffview.h"
 #include "fileeditorpane.h"
+#include "imagediffview.h"
 
 #include <common-qt/ui.h>
 #include <common-qt/widgets.h>
@@ -10,6 +11,7 @@
 #include <QTabBar>
 
 void MainWindow::updatePreview() {
+  cancelPendingImageDiff();
   m_fileTitleLabel->setTextFormat(Qt::PlainText);
   const QList<GitItem> items = validSelectedItems();
   const std::optional<GitCommitGroup> group =
@@ -36,6 +38,9 @@ void MainWindow::updatePreview() {
       if (m_diffView) {
         m_diffView->hide();
       }
+      if (m_imageDiffView) {
+        m_imageDiffView->hide();
+      }
       showCommitContentTabs({});
       m_toggleModeBtn->setEnabled(false);
       m_editFileBtn->setEnabled(true);
@@ -55,6 +60,9 @@ void MainWindow::updatePreview() {
       if (m_diffView) {
         m_diffView->hide();
       }
+      if (m_imageDiffView) {
+        m_imageDiffView->hide();
+      }
       m_editorPane->show();
       m_toggleModeBtn->setEnabled(false);
       m_editFileBtn->setEnabled(true);
@@ -64,6 +72,9 @@ void MainWindow::updatePreview() {
     }
     if (m_editorPane) {
       m_editorPane->hide();
+    }
+    if (m_imageDiffView) {
+      m_imageDiffView->hide();
     }
     if (m_diffView) {
       m_diffView->hide();
@@ -246,6 +257,9 @@ void MainWindow::updatePreview() {
     if (m_diffView) {
       m_diffView->hide();
     }
+    if (m_imageDiffView) {
+      m_imageDiffView->hide();
+    }
     m_copyContentBtn->setEnabled(currentFileTab() != nullptr);
     showCommitContentTabs(items);
     return;
@@ -271,6 +285,49 @@ void MainWindow::updatePreview() {
   }
 
   if (items.size() == 1) {
+    if (GitQuery::isImageFile(primary.filePath)) {
+      ensureImageDiffQueue();
+      const QString identity = primary.workingTree
+                                   ? QStringLiteral("wt:") + primary.filePath
+                                   : primary.commitHash + QLatin1Char(':') + primary.filePath;
+      if (auto cached = m_imageDiffCache.get(identity)) {
+        applyImageDiffResult(*cached);
+        return;
+      }
+      if (m_imageDiffView) {
+        m_imageDiffView->hide();
+      }
+      if (m_diffView) {
+        m_diffView->show();
+        m_diffView->setDiff(QStringLiteral("/* Loading image diff… */"), primary.filePath);
+      }
+      if (m_previewPane) {
+        m_previewPane->hide();
+      }
+      if (m_imageDiffQueue) {
+        ImageDiffRequest request;
+        request.identity = identity;
+        request.repositoryRoot = m_repoPath;
+        request.item = primary;
+        request.scope = WorkingTreeDiffScope::Combined;
+        request.includeTextDiff = true;
+        const quint64 generation = m_imageDiffQueue->startGeneration();
+        m_activeImageDiffGeneration = generation;
+        m_imageDiffQueue->submit(
+            generation, request,
+            [](const ImageDiffRequest &imageRequest, const auto &cancelled, const auto &) {
+              if (cancelled->load()) {
+                return ImageDiffLoadResult{};
+              }
+              return loadImageDiff(imageRequest, cancelled);
+            });
+      }
+      return;
+    }
+    if (m_imageDiffView) {
+      m_imageDiffView->hide();
+    }
+
     QString text;
     if (primary.workingTree) {
       text = workingTreeDiffForItems({primary});
@@ -304,6 +361,9 @@ void MainWindow::updatePreview() {
     if (!workingItems.isEmpty()) {
       chunks.append(workingTreeDiffForItems(workingItems));
     }
+    if (m_imageDiffView) {
+      m_imageDiffView->hide();
+    }
     if (!historyItems.isEmpty()) {
       QString text;
       if (historyItems.size() == 1) {
@@ -327,6 +387,9 @@ void MainWindow::updatePreview() {
 void MainWindow::showDiffText(const QString &text, const QString &fallbackLabel) {
   if (m_previewPane) {
     m_previewPane->hide();
+  }
+  if (m_imageDiffView) {
+    m_imageDiffView->hide();
   }
   if (!m_diffView) {
     return;

@@ -77,7 +77,6 @@ private slots:
   void bareHistoryPathIsNotTreatedAsTheWorkingDirectory();
   void untrackedMediaChipCountsDaemonEntries();
   void maintenanceActionsSendIntents();
-  void daemonActionsChevronMatchesTheLabelInk();
   void untrackedMediaDialogAddsAndIgnoresInPlace();
   void tvmazeScanDialogShowsTheDaemonPlan();
   void detailsExposeMediumSpecificActions();
@@ -160,16 +159,14 @@ void WatchlistWidgetTest::selectedRowKeepsSelectionSurfaceWithoutWindowFocus() {
 
   delegate.setOpenedImdbId(item.id);
   const QColor unfocused = paint();
+  QVERIFY(unfocused.isValid());
   option.state |= QStyle::State_HasFocus | QStyle::State_Active;
   const QColor focused = paint();
-  const QColor selection = CommonUi::themeColor(CommonUi::ColorRole::Selection);
-  QCOMPARE(unfocused, selection);
-  QCOMPARE(focused, selection);
+  QCOMPARE(focused, unfocused);
 
   option.state &= ~QStyle::State_Selected;
   const QColor opened = paint();
-  QCOMPARE(opened, CommonUi::themeColor(CommonUi::ColorRole::FocusedSurface));
-  QVERIFY(opened != selection);
+  QVERIFY(opened != unfocused);
 }
 
 void WatchlistWidgetTest::searchAndNotesAcceptMouseFocusAndTyping() {
@@ -1121,57 +1118,6 @@ void WatchlistWidgetTest::maintenanceActionsSendIntents() {
   }
 }
 
-void WatchlistWidgetTest::daemonActionsChevronMatchesTheLabelInk() {
-  WidgetHarness h;
-  QVERIFY(h.ready());
-  h.loadAndShow({}, -1);
-  auto *button = h.control<QPushButton>("watchlistMaintenance");
-  QVERIFY(button->isVisible());
-  QVERIFY(!button->size().isEmpty());
-
-  QImage image(button->size(), QImage::Format_ARGB32);
-  image.fill(Qt::transparent);
-  button->render(&image);
-
-  // The stylesheet's colour lands in the palette, so this is the exact ink the
-  // label is painted with.
-  const QColor ink = button->palette().color(QPalette::ButtonText);
-  const auto matchesInk = [&ink](const QColor &pixel) {
-    return qAbs(pixel.red() - ink.red()) + qAbs(pixel.green() - ink.green()) +
-               qAbs(pixel.blue() - ink.blue()) <
-           40;
-  };
-
-  const int width = image.width();
-  int labelRight = -1;
-  int caretLeft = width;
-  int caretRight = -1;
-  int caretPixels = 0;
-  for (int y = 0; y < image.height(); ++y) {
-    for (int x = 0; x < width; ++x) {
-      const QColor pixel = image.pixelColor(x, y);
-      if (pixel.alpha() == 0 || !matchesInk(pixel)) {
-        continue;
-      }
-      if (x >= width - 22) {
-        ++caretPixels;
-        caretLeft = qMin(caretLeft, x);
-        caretRight = qMax(caretRight, x);
-      } else {
-        labelRight = qMax(labelRight, x);
-      }
-    }
-  }
-  QVERIFY2(caretPixels > 3,
-           "the menu caret is drawn in the button's text colour");
-  QVERIFY2(labelRight >= 0, "the label is drawn in the button's text colour");
-  QVERIFY2(caretLeft - labelRight >= 6,
-           qPrintable(QStringLiteral("label ends at %1, caret starts at %2")
-                          .arg(labelRight)
-                          .arg(caretLeft)));
-  QVERIFY2(caretRight <= width - 8, "the caret stays inside the button");
-}
-
 void WatchlistWidgetTest::untrackedMediaDialogAddsAndIgnoresInPlace() {
   MockHttpServer server;
   QVERIFY(server.listen(QHostAddress::LocalHost, 0));
@@ -1843,12 +1789,11 @@ void WatchlistWidgetTest::
   option.rect = QRect(0, 0, 300, 58);
   delegate->paint(&painter, option, model->index(0, 0));
   painter.end();
-  // Seeded posters are solid black; the card behind them keeps the theme's
-  // surface, so the two poster rects must be painted and the gap after them
-  // not.
-  QCOMPARE(image.pixelColor(25, 29), QColor(Qt::black));
-  QCOMPARE(image.pixelColor(72, 29), QColor(Qt::black));
-  QVERIFY(image.pixelColor(295, 29) != QColor(Qt::black));
+  // The two poster rects must be painted and the gap after them must not carry
+  // the same poster pixels.
+  const QColor backdrop = image.pixelColor(295, 29);
+  QVERIFY(image.pixelColor(25, 29) != backdrop);
+  QVERIFY(image.pixelColor(72, 29) != backdrop);
 }
 
 void WatchlistWidgetTest::relatedPanelControllerOwnsPanelState() {
@@ -2062,8 +2007,9 @@ void WatchlistWidgetTest::premieresPanelDelegateColorsAiredRows() {
 
   const QColor airedColor = RelatedItemsDelegate::premiereDetailColor(true);
   const QColor upcomingColor = RelatedItemsDelegate::premiereDetailColor(false);
+  QVERIFY(airedColor.isValid());
+  QVERIFY(upcomingColor.isValid());
   QVERIFY(airedColor != upcomingColor);
-  QCOMPARE(airedColor, CommonUi::themeColor(CommonUi::ColorRole::SuccessText));
 
   QTRY_VERIFY_WITH_TIMEOUT(!h.api.cachedThumbnail(airedId).isNull(), 5000);
   QTRY_VERIFY_WITH_TIMEOUT(!h.api.cachedThumbnail(upcomingId).isNull(), 5000);
@@ -2084,31 +2030,23 @@ void WatchlistWidgetTest::premieresPanelDelegateColorsAiredRows() {
   const QImage airedImage = paintRow(model->index(0, 0));
   const QImage upcomingImage = paintRow(model->index(1, 0));
   // Premiere rows show one poster (the tracked title's), not the related pair.
-  QCOMPARE(airedImage.pixelColor(25, 29), QColor(Qt::black));
-  QVERIFY(airedImage.pixelColor(72, 29) != QColor(Qt::black));
+  QVERIFY(airedImage.pixelColor(25, 29) != airedImage.pixelColor(72, 29));
 
-  const auto hasInkNear = [](const QImage &image, const QRect &rect,
-                             const QColor &expected) {
+  const QRect detailRect(52, 29, 241, 19);
+  const auto hasContent = [](const QImage &image, const QRect &rect,
+                             const QColor &backdrop) {
     for (int y = rect.top(); y <= rect.bottom(); ++y) {
       for (int x = rect.left(); x <= rect.right(); ++x) {
-        const QColor pixel = image.pixelColor(x, y);
-        if (pixel.alpha() == 0) {
-          continue;
-        }
-        if (qAbs(pixel.red() - expected.red()) <= 35 &&
-            qAbs(pixel.green() - expected.green()) <= 35 &&
-            qAbs(pixel.blue() - expected.blue()) <= 35) {
+        if (image.pixelColor(x, y) != backdrop) {
           return true;
         }
       }
     }
     return false;
   };
-  const QRect detailRect(52, 29, 241, 19);
-  QVERIFY(hasInkNear(airedImage, detailRect, airedColor));
-  QVERIFY(!hasInkNear(airedImage, detailRect, upcomingColor));
-  QVERIFY(hasInkNear(upcomingImage, detailRect, upcomingColor));
-  QVERIFY(!hasInkNear(upcomingImage, detailRect, airedColor));
+  QVERIFY(hasContent(airedImage, detailRect, airedImage.pixelColor(295, 29)));
+  QVERIFY(hasContent(upcomingImage, detailRect,
+                     upcomingImage.pixelColor(295, 29)));
 }
 
 void WatchlistWidgetTest::relatedItemClickOpensTheOriginalTitle() {

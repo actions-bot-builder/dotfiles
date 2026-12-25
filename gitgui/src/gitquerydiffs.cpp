@@ -484,6 +484,244 @@ QString GitQuery::getCombinedFileDiff(const QString &repoPath, const QList<GitIt
   return QString::fromUtf8(res.standardOutput);
 }
 
+bool GitQuery::isImageFile(const QString &filePath) {
+  const QString ext = QFileInfo(filePath).suffix().toLower();
+  if (ext.isEmpty()) {
+    return false;
+  }
+  static const QSet<QString> imageExtensions = {
+      QStringLiteral("png"),  QStringLiteral("jpg"),  QStringLiteral("jpeg"),
+      QStringLiteral("gif"),  QStringLiteral("bmp"),  QStringLiteral("svg"),
+      QStringLiteral("svgz"), QStringLiteral("webp"), QStringLiteral("ico"),
+      QStringLiteral("tiff"), QStringLiteral("tif"),  QStringLiteral("avif"),
+      QStringLiteral("xpm"),  QStringLiteral("pbm"),  QStringLiteral("pgm"),
+      QStringLiteral("ppm")
+  };
+  return imageExtensions.contains(ext);
+}
+
+QString GitQuery::remoteOriginUrl(const QString &repoPath) {
+  if (repoPath.trimmed().isEmpty()) {
+    return QString();
+  }
+  const CommonUi::ProcessResult res = CommonUi::ProcessRunner::runSync(
+      QStringLiteral("git"),
+      {QStringLiteral("-C"), repoPath, QStringLiteral("config"), QStringLiteral("--get"),
+       QStringLiteral("remote.origin.url")},
+      5000);
+  if (res.succeeded()) {
+    const QString url = QString::fromUtf8(res.standardOutput).trimmed();
+    if (!url.isEmpty()) {
+      return url;
+    }
+  }
+  const CommonUi::ProcessResult resRemote = CommonUi::ProcessRunner::runSync(
+      QStringLiteral("git"),
+      {QStringLiteral("-C"), repoPath, QStringLiteral("remote"), QStringLiteral("get-url"),
+       QStringLiteral("origin")},
+      5000);
+  if (resRemote.succeeded()) {
+    const QString url = QString::fromUtf8(resRemote.standardOutput).trimmed();
+    if (!url.isEmpty()) {
+      return url;
+    }
+  }
+  return QString();
+}
+
+GitQuery::ImageDiffPair GitQuery::getImageDiffPair(
+    const QString &repoPath, const GitItem &item, QString *errorMessage,
+    WorkingTreeDiffScope scope, const CommonUi::ProcessRunner::CancelToken &cancelToken) {
+  ImageDiffPair pair;
+  pair.isImage = isImageFile(item.filePath);
+  const auto finish = [&]() {
+    if (errorMessage) {
+      *errorMessage = pair.error;
+    }
+    return pair;
+  };
+  if (repoPath.isEmpty() || item.filePath.isEmpty() || !pair.isImage) {
+    return finish();
+  }
+
+  const QString oldPath = item.oldFilePath.isEmpty() ? item.filePath : item.oldFilePath;
+  const auto setError = [&](const QString &message) {
+    if (pair.error.isEmpty()) {
+      pair.error = message;
+    }
+  };
+  const auto isCancelled = [&]() { return cancelToken && cancelToken->load(); };
+  const auto tooLargeMessage = [](const QString &path) {
+    return QStringLiteral("Image %1 is too large to preview (maximum %2 MiB per side).")
+        .arg(path)
+        .arg(kMaxImageDiffBytes / (1024 * 1024));
+  };
+
+  const auto readDisk = [&](const QString &relPath) -> QByteArray {
+    if (isCancelled()) {
+      return {};
+    }
+    const QFileInfo info(QDir(repoPath).filePath(relPath));
+    if (!info.exists()) {
+      setError(QStringLiteral("Could not read image %1: the file does not exist.").arg(relPath));
+      return {};
+    }
+    if (!info.isFile()) {
+      setError(QStringLiteral("Could not read image %1: not a regular file.").arg(relPath));
+      return {};
+    }
+    if (info.size() > kMaxImageDiffBytes) {
+      setError(tooLargeMessage(relPath));
+      return {};
+    }
+    QFile file(info.filePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+      setError(QStringLiteral("Could not read image %1: %2").arg(relPath, file.errorString()));
+      return {};
+    }
+    const QByteArray data = file.read(kMaxImageDiffBytes + 1);
+    if (data.size() > kMaxImageDiffBytes) {
+      setError(tooLargeMessage(relPath));
+      return {};
+    }
+    return data;
+  };
+
+  const auto readGitShow = [&](const QString &refPath) -> QByteArray {
+    if (isCancelled()) {
+      return {};
+    }
+    // Check the blob size first so a large object is never streamed into the
+    // GUI or worker process memory just to be discarded afterwards.
+    const CommonUi::ProcessResult sizeResult = CommonUi::ProcessRunner::runSync(
+        QStringLiteral("git"),
+        {QStringLiteral("-C"), repoPath, QStringLiteral("cat-file"), QStringLiteral("-s"),
+         refPath},
+        cancelToken, 10000);
+    if (sizeResult.cancelled || isCancelled()) {
+      return {};
+    }
+    if (!sizeResult.succeeded()) {
+      const QString err = sizeResult.standardError.trimmed();
+      setError(err.isEmpty()
+                   ? QStringLiteral("Could not read image %1 from Git.").arg(refPath)
+                   : QStringLiteral("Could not read image %1 from Git: %2").arg(refPath, err));
+      return {};
+    }
+    bool ok = false;
+    const qint64 blobSize =
+        QString::fromUtf8(sizeResult.standardOutput).trimmed().toLongLong(&ok);
+    if (!ok) {
+      setError(QStringLiteral("Could not read image %1 from Git: invalid object size.")
+                   .arg(refPath));
+      return {};
+    }
+    if (blobSize > kMaxImageDiffBytes) {
+      setError(tooLargeMessage(refPath));
+      return {};
+    }
+    const CommonUi::ProcessResult res = CommonUi::ProcessRunner::runSync(
+        QStringLiteral("git"),
+        {QStringLiteral("-C"), repoPath, QStringLiteral("show"), refPath},
+        cancelToken, 10000);
+    if (res.cancelled || isCancelled()) {
+      return {};
+    }
+    if (!res.succeeded()) {
+      const QString err = res.standardError.trimmed();
+      setError(err.isEmpty()
+                   ? QStringLiteral("Could not read image %1 from Git.").arg(refPath)
+                   : QStringLiteral("Could not read image %1 from Git: %2").arg(refPath, err));
+      return {};
+    }
+    if (res.standardOutput.size() > kMaxImageDiffBytes) {
+      setError(tooLargeMessage(refPath));
+      return {};
+    }
+    return res.standardOutput;
+  };
+
+  if (item.workingTree) {
+    if (item.untracked) {
+      pair.oldLabel = QStringLiteral("None");
+      pair.newBytes = readDisk(item.filePath);
+      pair.newLabel = QStringLiteral("Working tree");
+      return finish();
+    }
+
+    if (scope == WorkingTreeDiffScope::Staged) {
+      if (item.indexStatus == 'A' || item.status == 'A') {
+        pair.oldLabel = QStringLiteral("None");
+      } else {
+        pair.oldBytes = readGitShow(QStringLiteral("HEAD:") + oldPath);
+        pair.oldLabel = QStringLiteral("HEAD");
+      }
+      if (item.indexStatus == 'D') {
+        pair.newLabel = QStringLiteral("Deleted");
+      } else {
+        pair.newBytes = readGitShow(QStringLiteral(":") + item.filePath);
+        pair.newLabel = QStringLiteral("Staged");
+      }
+      return finish();
+    }
+
+    if (scope == WorkingTreeDiffScope::Unstaged) {
+      // The unstaged side compares against the index entry for the current
+      // path: a staged rename already moved the entry away from oldPath.
+      if (item.indexStatus == 'D') {
+        pair.oldLabel = QStringLiteral("None");
+        pair.newLabel = QStringLiteral("Deleted");
+        return finish();
+      }
+      pair.oldBytes = readGitShow(QStringLiteral(":") + item.filePath);
+      pair.oldLabel = QStringLiteral("Staged");
+      if (item.worktreeStatus == 'D') {
+        pair.newLabel = QStringLiteral("Deleted");
+      } else {
+        pair.newBytes = readDisk(item.filePath);
+        pair.newLabel = QStringLiteral("Working tree");
+      }
+      return finish();
+    }
+
+    if (item.status == 'A') {
+      pair.oldLabel = QStringLiteral("None");
+      pair.newBytes = readDisk(item.filePath);
+      pair.newLabel = QStringLiteral("Working tree");
+    } else if (item.status == 'D') {
+      pair.oldBytes = readGitShow(QStringLiteral("HEAD:") + oldPath);
+      pair.oldLabel = QStringLiteral("HEAD");
+      pair.newLabel = QStringLiteral("Deleted");
+    } else {
+      pair.oldBytes = readGitShow(QStringLiteral("HEAD:") + oldPath);
+      pair.oldLabel = QStringLiteral("HEAD");
+      pair.newBytes = readDisk(item.filePath);
+      pair.newLabel = QStringLiteral("Working tree");
+    }
+    return finish();
+  }
+
+  if (item.commitHash.isEmpty()) {
+    return finish();
+  }
+
+  if (item.isAdded()) {
+    pair.oldLabel = QStringLiteral("None");
+    pair.newBytes = readGitShow(item.commitHash + QLatin1Char(':') + item.filePath);
+    pair.newLabel = item.commitAbbrev;
+  } else if (item.isDeleted()) {
+    pair.oldBytes = readGitShow(item.commitHash + QStringLiteral("~1:") + oldPath);
+    pair.oldLabel = QStringLiteral("Before %1").arg(item.commitAbbrev);
+    pair.newLabel = QStringLiteral("Deleted");
+  } else {
+    pair.oldBytes = readGitShow(item.commitHash + QStringLiteral("~1:") + oldPath);
+    pair.oldLabel = QStringLiteral("Before %1").arg(item.commitAbbrev);
+    pair.newBytes = readGitShow(item.commitHash + QLatin1Char(':') + item.filePath);
+    pair.newLabel = item.commitAbbrev;
+  }
+  return finish();
+}
+
 QString GitQuery::getCommitDiff(const QString &repoPath, const QList<GitItem> &items,
                                 QString *errorMessage) {
   if (repoPath.isEmpty() || items.isEmpty()) {

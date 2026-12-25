@@ -3,6 +3,7 @@
 #include "allchangescanvas.h"
 #include "aggregategitmodel.h"
 #include "gitoperations.h"
+#include "imagediffview.h"
 
 #include <common-qt/job_queue.h>
 #include <common-qt/lru_cache.h>
@@ -52,6 +53,8 @@ struct RepositoryDiffResult {
   QString identity;
   QString diff;
   QString error;
+  bool isImage = false;
+  ImageDiffLoadResult image;
 };
 
 /// Working-tree-only view of the changes across open repositories.
@@ -79,6 +82,8 @@ public slots:
   void commitStaged();
   void openRevertBackups();
   void updateActionStates();
+  void toggleSelectedEditor();
+  void saveActiveEditor();
 
 signals:
   void repositoryTabRequested(const QString &repositoryRoot, const QString &path);
@@ -105,11 +110,12 @@ private:
   bool editorIsUnsaved(const RepositoryGitItem &record) const;
   void openEditorFor(const RepositoryGitItem &record);
   void restartDiffQueue();
+  void cancelPendingImagePreview();
+  void applyImagePreviewResult(const ImageDiffLoadResult &result);
   void updateVisibleDiffRequests(const QVector<AllChangesDiffRequest> &requests);
   void startNextVisibleDiff();
   void setShowingAllChanges(bool showing);
   void openSelectedInRepositoryTab();
-  void toggleSelectedEditor();
   FileEditorPane *editorFor(const RepositoryGitItem &record, bool create);
   QString editorIdentity(const QString &root, const QString &path) const;
   enum class FileSelectionOperation { Stage, Unstage, Discard };
@@ -153,6 +159,7 @@ private:
   QStackedWidget *m_detailStack = nullptr;
   QWidget *m_diffPage = nullptr;
   SideBySideDiffView *m_diffView = nullptr;
+  ImageDiffView *m_imageDiffView = nullptr;
   QScrollArea *m_allChangesScroll = nullptr;
   AllChangesCanvas *m_allChangesContent = nullptr;
   QPushButton *m_editFileButton = nullptr;
@@ -161,9 +168,12 @@ private:
 
   CommonUi::JobQueue<RepositoryStatusRequest, RepositoryStatusResult> *m_statusQueue = nullptr;
   std::unique_ptr<CommonUi::JobQueue<AllChangesDiffRequest, RepositoryDiffResult>> m_diffQueue;
+  std::unique_ptr<CommonUi::JobQueue<ImageDiffRequest, ImageDiffLoadResult>> m_imagePreviewQueue;
+  quint64 m_activeImagePreviewGeneration = 0;
   quint64 m_activeDiffGeneration = 0;
   QString m_activeDiffIdentity;
   QVector<AllChangesDiffRequest> m_visibleDiffRequests;
   CommonUi::LruCache<QString, QString> m_diffErrors{64};
   mutable CommonUi::LruCache<QString, QString> m_diffCache{250};
+  mutable CommonUi::LruCache<QString, ImageDiffLoadResult> m_imageDiffCache{8};
 };

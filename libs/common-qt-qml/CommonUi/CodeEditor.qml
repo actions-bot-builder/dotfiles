@@ -50,6 +50,12 @@ Flickable {
     property int gutterWidth: 44
     property bool wrapLines: false
 
+    FontMetrics {
+        id: codeFontMetrics
+        font.family: Theme.monoFontFamily
+        font.pixelSize: Theme.codeFontSize
+    }
+
     readonly property string lineNumbers: {
         const lines = control.lineCount
         let text = ""
@@ -138,6 +144,9 @@ Flickable {
 
         font.family: Theme.monoFontFamily
         font.pixelSize: Theme.codeFontSize
+        // A tab is three spaces wide, matching the three-space markers a code
+        // editor draws instead of eight-character default stops.
+        tabStopDistance: codeFontMetrics.advanceWidth(" ") * 3
         color: control.enabled ? Theme.text : Theme.dimText
         selectionColor: control.findSelectionPaletteActive
                         ? control.findSelectionColor : control.selectionColor

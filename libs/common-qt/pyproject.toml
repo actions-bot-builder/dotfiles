@@ -6,7 +6,7 @@ build-backend = "scikit_build_core.build"
 name = "commonui"
 # Copied from VERSION, which CMake also reads: scripts/check_version.py is what
 # keeps the two equal, and the release workflow is the only writer.
-version = "0.0.10"
+version = "0.0.11"
 description = "A Qt 6 / PySide6 widget and shared-style library"
 readme = "README.md"
 license = { file = "LICENSE" }

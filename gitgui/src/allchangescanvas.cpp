@@ -1,5 +1,6 @@
 #include "allchangescanvas.h"
 
+#include "imagediffview.h"
 #include "sidebyside_diff_view.h"
 
 #include <common-qt/theme.h>
@@ -26,9 +27,10 @@ constexpr int kErrorRowHeight = 64;
 
 } // namespace
 
-AllChangesCanvas::AllChangesCanvas(QScrollArea *scroll, DiffLookup lookup, DiffDemand demand)
+AllChangesCanvas::AllChangesCanvas(QScrollArea *scroll, DiffLookup lookup, DiffDemand demand,
+                                   ImageDiffLookup imageLookup)
     : QWidget(scroll), m_scroll(scroll), m_diffLookup(std::move(lookup)),
-      m_diffDemand(std::move(demand)) {
+      m_imageDiffLookup(std::move(imageLookup)), m_diffDemand(std::move(demand)) {
   setObjectName(QStringLiteral("allChangesCanvas"));
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
   connect(m_scroll->verticalScrollBar(), &QScrollBar::valueChanged, this,
@@ -194,6 +196,27 @@ QWidget *AllChangesCanvas::createRow(int index) {
   }
   layout->addLayout(headerRow);
 
+  if (GitQuery::isImageFile(entry.item.filePath)) {
+    ImageDiffLoadResult loaded;
+    if (m_imageDiffLookup && m_imageDiffLookup(entry.identity, &loaded)) {
+      auto *imageDiff = new ImageDiffView(row);
+      imageDiff->setStackedPresentation(true);
+      const QString filePath =
+          loaded.filePath.isEmpty() ? entry.item.filePath : loaded.filePath;
+      if (!loaded.error.isEmpty()) {
+        imageDiff->setImageDiffError(filePath, loaded.error);
+      } else {
+        imageDiff->setImageDiffData(loaded.data, loaded.oldLabel, loaded.newLabel, filePath);
+      }
+      layout->addWidget(imageDiff);
+    } else {
+      auto *loadingLabel = new QLabel(QStringLiteral("Loading image…"), row);
+      CommonUi::setStyleVariant(loadingLabel, CommonUi::StyleVariant::Muted);
+      layout->addWidget(loadingLabel);
+    }
+    return row;
+  }
+
   QString diff;
   QString error;
   if (m_diffLookup(entry.identity, &diff, &error)) {
@@ -223,6 +246,16 @@ int AllChangesCanvas::measuredHeight(int index, QWidget *row) const {
     return kRepositoryRowHeight;
   }
   if (entry.kind == AllChangesRow::Kind::File) {
+    if (const auto *imageDiff = row->findChild<ImageDiffView *>()) {
+      const auto *label = row->findChild<QLabel *>(QStringLiteral("allChangeFilePath"));
+      const int labelHeight = label ? label->sizeHint().height() : 0;
+      // Stacked rows fix the image view height; its layout sizeHint can be
+      // taller for a large image and would leave a blank gap under the view.
+      const int imageHeight = imageDiff->minimumHeight() == imageDiff->maximumHeight()
+                                  ? imageDiff->maximumHeight()
+                                  : imageDiff->sizeHint().height();
+      return qMax(48, labelHeight + 6 + imageHeight);
+    }
     if (!row->findChild<SideBySideDiffView *>()) {
       return kEstimatedFileRowHeight;
     }
@@ -307,6 +340,20 @@ void AllChangesCanvas::refreshVisibleRowsOnce() {
   for (int index = first; index <= last; ++index) {
     const AllChangesRow &entry = m_rows.at(index);
     if (entry.kind != AllChangesRow::Kind::File || !m_materialized.contains(index)) {
+      continue;
+    }
+    if (m_materialized.value(index)->findChild<ImageDiffView *>()) {
+      continue;
+    }
+    if (GitQuery::isImageFile(entry.item.filePath)) {
+      if (!m_imageDiffLookup) {
+        continue;
+      }
+      ImageDiffLoadResult loaded;
+      if (m_imageDiffLookup(entry.identity, &loaded)) {
+        continue;
+      }
+      requested.append({entry.repositoryRoot, entry.item, entry.identity, entry.scope});
       continue;
     }
     QString diff;

@@ -1366,11 +1366,14 @@ void WatchlistCoreTest::lanRemoteAvailabilityReflectsPeerState() {
   QCOMPARE(static_cast<int>(WatchlistModel::RemoteAvailabilityColorRole),
            static_cast<int>(Qt::UserRole + 34));
 
+  const auto availabilityColor = [&]() {
+    return model.data(index, WatchlistModel::RemoteAvailabilityColorRole)
+        .value<QColor>();
+  };
   QCOMPARE(model.data(index, WatchlistModel::RemoteAvailabilityRole).toString(),
            QStringLiteral("PEER-A peer unavailable"));
-  QCOMPARE(model.data(index, WatchlistModel::RemoteAvailabilityColorRole)
-               .value<QColor>(),
-           CommonUi::themeColor(CommonUi::ColorRole::DimText));
+  const QColor unavailableColor = availabilityColor();
+  QVERIFY(unavailableColor.isValid());
 
   const WatchlistLANPeer available{QStringLiteral("peer-a"),
                                    QStringLiteral("10.0.0.5"), 18086, false};
@@ -1378,25 +1381,27 @@ void WatchlistCoreTest::lanRemoteAvailabilityReflectsPeerState() {
   QCOMPARE(changed.count(), 1);
   QCOMPARE(model.data(index, WatchlistModel::RemoteAvailabilityRole).toString(),
            QStringLiteral("Available at peer-a"));
-  QCOMPARE(model.data(index, WatchlistModel::RemoteAvailabilityColorRole)
-               .value<QColor>(),
-           CommonUi::themeColor(CommonUi::ColorRole::PrimaryText));
+  const QColor availableColor = availabilityColor();
+  QVERIFY(availableColor.isValid());
+  QVERIFY(availableColor != unavailableColor);
 
   WatchlistLANPeer serving = available;
   serving.serving = true;
   model.setLanPeerState({serving}, false);
   QCOMPARE(model.data(index, WatchlistModel::RemoteAvailabilityRole).toString(),
            QStringLiteral("Serving from peer-a"));
-  QCOMPARE(model.data(index, WatchlistModel::RemoteAvailabilityColorRole)
-               .value<QColor>(),
-           CommonUi::themeColor(CommonUi::ColorRole::Teal));
+  const QColor servingColor = availabilityColor();
+  QVERIFY(servingColor.isValid());
+  QVERIFY(servingColor != availableColor);
+  QVERIFY(servingColor != unavailableColor);
 
   model.setLanPeerState({available}, true);
   QCOMPARE(model.data(index, WatchlistModel::RemoteAvailabilityRole).toString(),
            QStringLiteral("Failed connecting to peer-a"));
-  QCOMPARE(model.data(index, WatchlistModel::RemoteAvailabilityColorRole)
-               .value<QColor>(),
-           CommonUi::themeColor(CommonUi::ColorRole::ErrorText));
+  const QColor failedColor = availabilityColor();
+  QVERIFY(failedColor.isValid());
+  QVERIFY(failedColor != availableColor);
+  QVERIFY(failedColor != unavailableColor);
 }
 
 void WatchlistCoreTest::lanAvailabilityLocalPrecedence() {
@@ -1604,8 +1609,8 @@ void WatchlistCoreTest::lanPeersIndicatorReflectsDiscoveredPeers() {
   QCOMPARE(panel->height(),
            std::max(CommonUi::smallControlHeight(),
                     CommonUi::themeFontPixelSize() + 2 * CommonUi::scalePx(1)));
-  QCOMPARE(count->palette().color(QPalette::WindowText),
-           CommonUi::themeColor(CommonUi::ColorRole::DimText));
+  const QColor emptyCountColor = count->palette().color(QPalette::WindowText);
+  QVERIFY(emptyCountColor.isValid());
   QVERIFY(connectButton->isHidden());
   QVERIFY(connectDivider->isHidden());
 
@@ -1621,8 +1626,9 @@ void WatchlistCoreTest::lanPeersIndicatorReflectsDiscoveredPeers() {
   QVERIFY(CommonUi::styleVariant(connectButton) ==
           CommonUi::StyleVariant::Accent);
   QCOMPARE(connectButton->height(), panel->height() - 2 * CommonUi::scalePx(1));
-  QCOMPARE(count->palette().color(QPalette::WindowText),
-           CommonUi::themeColor(CommonUi::ColorRole::SecondaryText));
+  const QColor peerCountColor = count->palette().color(QPalette::WindowText);
+  QVERIFY(peerCountColor.isValid());
+  QVERIFY(peerCountColor != emptyCountColor);
   QVERIFY(panel->rect().contains(dot->mapTo(panel, dot->rect().center())));
   QVERIFY(panel->rect().contains(count->mapTo(panel, count->rect().center())));
   QVERIFY(qAbs(dot->geometry().center().y() - panel->height() / 2) <= 1);

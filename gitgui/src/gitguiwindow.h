@@ -57,6 +57,9 @@ protected:
   void closeEvent(QCloseEvent *event) override;
 
 private:
+  void updateWindowTitle();
+  QString repositoryTitle(const QString &repoPath) const;
+
   /// False when closing `index` must not happen (cancel, or a failed save).
   bool confirmCloseTab(int index);
   bool confirmAggregateEditors(const QString &repositoryRoot = QString());
@@ -87,4 +90,5 @@ private:
   QString m_initialPattern;
   bool m_initializingTabs = false;
   bool m_restoringFixedTabs = false;
+  mutable QHash<QString, QString> m_originUrlCache;
 };

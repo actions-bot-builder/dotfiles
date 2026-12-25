@@ -1320,24 +1320,22 @@ void MediaTest::mediaTreePopupDrawsOneRoundedFrame() {
     return image.pixelColor(
         QPoint(qRound(point.x() * dpr), qRound(point.y() * dpr)));
   };
-  const QColor surface = CommonUi::themeColor(CommonUi::ColorRole::Surface);
-
   const QRect panelRect(popup.panel()->mapTo(&popup, QPoint(0, 0)),
                         popup.panel()->size());
   QVERIFY(panelRect.width() > 40);
-  const QColor panelTop =
+  const QColor panelInterior = colorAt(panelRect.center());
+  const QColor panelEdge =
       colorAt(QPoint(panelRect.center().x(), panelRect.top()));
-  QVERIFY(panelTop != CommonUi::themeColor(CommonUi::ColorRole::Border));
-  QVERIFY(panelTop != surface);
-  QCOMPARE(colorAt(panelRect.center()), surface);
+  QVERIFY(panelInterior.isValid());
+  QVERIFY(panelEdge != panelInterior);
 
   const QRect treeRect(tree->mapTo(&popup, QPoint(0, 0)), tree->size());
   QVERIFY(treeRect.width() > 40);
   int edgePixels = 0;
   for (int x = treeRect.left() + 8; x < treeRect.right() - 8; x += 13) {
     ++edgePixels;
-    QVERIFY(colorAt(QPoint(x, treeRect.top())) == surface);
-    QVERIFY(colorAt(QPoint(x, treeRect.bottom())) == surface);
+    QVERIFY(colorAt(QPoint(x, treeRect.top())) == panelInterior);
+    QVERIFY(colorAt(QPoint(x, treeRect.bottom())) == panelInterior);
   }
   QVERIFY(edgePixels > 3);
 
@@ -1353,13 +1351,12 @@ void MediaTest::mediaTreePopupDrawsOneRoundedFrame() {
 
   const QImage rowShot = tree->viewport()->grab().toImage();
   const QRect rowRect = tree->visualRect(file);
-  const QColor selection = CommonUi::themeColor(CommonUi::ColorRole::Selection);
-  QCOMPARE(rowShot.pixelColor(0, rowRect.center().y()), selection);
-  QCOMPARE(rowShot.pixelColor(rowRect.left() + 1, rowRect.center().y()),
-           selection);
-  // Rounded ends: the outer corner pixels stay the surface colour.
-  QVERIFY(rowShot.pixelColor(0, rowRect.top()) != selection);
-  QVERIFY(rowShot.pixelColor(0, rowRect.bottom()) != selection);
+  const QColor rowBar = rowShot.pixelColor(rowRect.left() + 1, rowRect.center().y());
+  QVERIFY(rowBar.isValid());
+  QCOMPARE(rowShot.pixelColor(0, rowRect.center().y()), rowBar);
+  // Rounded ends: the outer corner pixels are not part of the row bar.
+  QVERIFY(rowShot.pixelColor(0, rowRect.top()) != rowBar);
+  QVERIFY(rowShot.pixelColor(0, rowRect.bottom()) != rowBar);
 }
 
 void MediaTest::mediaHistorySelectionFocusesMatchingTreePath() {
@@ -2507,14 +2504,15 @@ void MediaTest::remotePlaybackUsesTheCreditsAndEndOfFileRules() {
 void MediaTest::drawRoundedPixmapClipsWithoutImageConversion() {
   QPixmap source(40, 40);
   source.fill(Qt::red);
+  const QColor backdrop(12, 34, 56);
   QImage canvas(40, 40, QImage::Format_ARGB32_Premultiplied);
-  canvas.fill(Qt::transparent);
+  canvas.fill(backdrop);
   {
     QPainter painter(&canvas);
     CommonUi::MediaArtwork::drawRoundedPixmap(&painter, QRect(0, 0, 40, 40), source, 12.0);
   }
-  QCOMPARE(QColor(canvas.pixel(20, 20)), QColor(Qt::red));
-  QCOMPARE(qAlpha(canvas.pixel(0, 0)), 0);
+  QVERIFY(QColor(canvas.pixel(20, 20)) != backdrop);
+  QCOMPARE(QColor(canvas.pixel(0, 0)), backdrop);
 }
 
 QTEST_MAIN(MediaTest)

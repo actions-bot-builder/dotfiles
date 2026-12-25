@@ -64,6 +64,15 @@ AllRepositoriesView::AllRepositoriesView(const QString &initialPattern, QWidget 
   m_diffCache.setSizeFunction(
       [](const QString &, const QString &diff) { return static_cast<qint64>(diff.size()) * 2; });
   m_diffCache.setByteBudget(32 * 1024 * 1024);
+  m_imageDiffCache.setSizeFunction(
+      [](const QString &, const ImageDiffLoadResult &result) {
+        return static_cast<qint64>(result.data.oldImage.sizeInBytes()) +
+               static_cast<qint64>(result.data.newImage.sizeInBytes()) +
+               static_cast<qint64>(result.data.diffImage.sizeInBytes()) +
+               static_cast<qint64>(result.error.size() + result.filePath.size() +
+                                   result.oldLabel.size() + result.newLabel.size());
+      });
+  m_imageDiffCache.setByteBudget(160LL * 1024 * 1024);
   setupUi(initialPattern);
   ensureQueue();
 }
@@ -72,8 +81,12 @@ AllRepositoriesView::~AllRepositoriesView() {
   if (m_allChangesContent) {
     m_allChangesContent->disableDiffDemand();
   }
-  // The queue owns a thread pool, so it must be stopped explicitly: it is not
-  // parented to the widget.
+  // The queues own thread pools, so they must be stopped explicitly: they are
+  // not parented to the widget.
+  if (m_imagePreviewQueue) {
+    m_imagePreviewQueue->cancelAll();
+    m_imagePreviewQueue.reset();
+  }
   if (m_statusQueue) {
     m_statusQueue->cancelAll();
     delete m_statusQueue;
@@ -250,6 +263,10 @@ void AllRepositoriesView::setupUi(const QString &initialPattern) {
   diffLayout->addWidget(m_diffView, 1);
   m_detailStack->addWidget(m_diffPage);
 
+  m_imageDiffView = new ImageDiffView(m_detailStack);
+  m_imageDiffView->setObjectName(QStringLiteral("allRepositoryImageDiff"));
+  m_detailStack->addWidget(m_imageDiffView);
+
   m_allChangesScroll = new QScrollArea(m_detailStack);
   m_allChangesScroll->setObjectName(QStringLiteral("allChangesScroll"));
   m_allChangesScroll->setWidgetResizable(true);
@@ -268,6 +285,13 @@ void AllRepositoriesView::setupUi(const QString &initialPattern) {
       },
       [this](const QVector<AllChangesDiffRequest> &requests) {
         updateVisibleDiffRequests(requests);
+      },
+      [this](const QString &identity, ImageDiffLoadResult *result) {
+        if (auto cached = m_imageDiffCache.get(identity)) {
+          *result = *cached;
+          return true;
+        }
+        return false;
       });
   m_allChangesContent->setEditHandler([this](const AllChangesRow &row) {
     if (!row.repositoryRoot.isEmpty() && !row.item.filePath.isEmpty()) {
@@ -366,7 +390,7 @@ void AllRepositoriesView::setupUi(const QString &initialPattern) {
   connect(m_treeView, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) {
     if (m_model->kindAt(index) == AggregateGitModel::ItemKind::File) {
       m_treeView->setCurrentIndex(index);
-      openSelectedInRepositoryTab();
+      toggleSelectedEditor();
     }
   });
   connect(m_searchBar, &QLineEdit::textChanged, this, &AllRepositoriesView::setSearchText);
@@ -377,6 +401,14 @@ void AllRepositoriesView::setupUi(const QString &initialPattern) {
   m_refreshDebounce->setInterval(120);
   connect(m_refreshDebounce, &QTimer::timeout, this,
           &AllRepositoriesView::drainPendingRefreshes);
+
+  // Ctrl+S belongs to FileEditorPane: a second Save shortcut in this parent
+  // would have the same key and WidgetWithChildrenShortcut context, which Qt
+  // treats as ambiguous and then fires neither one.
+  auto *editShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+E")), this);
+  editShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(editShortcut, &QShortcut::activated, this, &AllRepositoriesView::toggleSelectedEditor);
+
   updateActionStates();
 }
 
@@ -418,7 +450,9 @@ void AllRepositoriesView::ensureQueue() {
               });
           m_activeDiffIdentity.clear();
           if (stillVisible) {
-            if (result.error.isEmpty()) {
+            if (result.isImage) {
+              m_imageDiffCache.insert(result.identity, result.image);
+            } else if (result.error.isEmpty()) {
               m_diffErrors.remove(result.identity);
               m_diffCache.insert(result.identity, result.diff);
             } else {
@@ -430,6 +464,23 @@ void AllRepositoriesView::ensureQueue() {
         },
         nullptr);
     m_activeDiffGeneration = m_diffQueue->startGeneration();
+  }
+  if (!m_imagePreviewQueue) {
+    m_imagePreviewQueue =
+        std::make_unique<CommonUi::JobQueue<ImageDiffRequest, ImageDiffLoadResult>>(this, 1);
+    m_activeImagePreviewGeneration = m_imagePreviewQueue->generation();
+    m_imagePreviewQueue->setHandlers(
+        nullptr,
+        [this](quint64 generation, const ImageDiffLoadResult &result) {
+          if (generation != m_activeImagePreviewGeneration || !m_imageDiffView) {
+            return;
+          }
+          if (!result.identity.isEmpty()) {
+            m_imageDiffCache.insert(result.identity, result);
+          }
+          applyImagePreviewResult(result);
+        },
+        nullptr);
   }
 }
 
@@ -633,6 +684,9 @@ void AllRepositoriesView::clearDiffCachesForRoot(const QString &root) {
   m_diffErrors.removeIf([&identityPrefix](const QString &identity) {
     return identity.startsWith(identityPrefix);
   });
+  m_imageDiffCache.removeIf([&identityPrefix](const QString &identity) {
+    return identity.startsWith(identityPrefix);
+  });
 }
 
 void AllRepositoriesView::rebuildModel() {
@@ -748,6 +802,7 @@ void AllRepositoriesView::rebuildModel() {
 }
 
 void AllRepositoriesView::updatePreview() {
+  cancelPendingImagePreview();
   const QList<RepositoryGitItem> selected = selectedRepositoryItems();
   const QList<SelectedDiffItem> entries = previewItems(selected);
   RepositoryGitItem record;
@@ -768,7 +823,8 @@ void AllRepositoriesView::updatePreview() {
 
   m_openRepositoryButton->setEnabled(true);
   const QString absolutePath = QDir(record.repositoryRoot).filePath(record.item.filePath);
-  const bool editable = QFileInfo(absolutePath).isFile() || record.item.isDeleted();
+  const bool isImage = GitQuery::isImageFile(record.item.filePath);
+  const bool editable = (QFileInfo(absolutePath).isFile() || record.item.isDeleted()) && !isImage;
   m_editFileButton->setEnabled(editable);
   const QString key = editorIdentity(record.repositoryRoot, record.item.filePath);
   FileEditorPane *pane = m_editors.value(key).pane;
@@ -796,6 +852,38 @@ void AllRepositoriesView::updatePreview() {
     }
     m_editFileButton->setText(QStringLiteral("Edit file"));
     updateSelectedChanges(entries);
+    return;
+  }
+
+  if (isImage) {
+    ensureQueue();
+    const WorkingTreeDiffScope scope =
+        entries.isEmpty() ? WorkingTreeDiffScope::Combined : entries.first().scope;
+    const QString identity = diffCacheKey(record, scope);
+    if (auto cached = m_imageDiffCache.get(identity)) {
+      applyImagePreviewResult(*cached);
+      return;
+    }
+    m_diffView->setDiff(QStringLiteral("/* Loading image diff… */"), record.item.filePath);
+    m_detailStack->setCurrentWidget(m_diffPage);
+    m_editFileButton->setText(QStringLiteral("Edit file"));
+    if (m_imagePreviewQueue) {
+      ImageDiffRequest request;
+      request.identity = identity;
+      request.repositoryRoot = record.repositoryRoot;
+      request.item = record.item;
+      request.scope = scope;
+      const quint64 generation = m_imagePreviewQueue->startGeneration();
+      m_activeImagePreviewGeneration = generation;
+      m_imagePreviewQueue->submit(
+          generation, request,
+          [](const ImageDiffRequest &imageRequest, const auto &cancelled, const auto &) {
+            if (cancelled->load()) {
+              return ImageDiffLoadResult{};
+            }
+            return loadImageDiff(imageRequest, cancelled);
+          });
+    }
     return;
   }
 
@@ -1022,9 +1110,35 @@ void AllRepositoriesView::updateAllChanges() {
 
 void AllRepositoriesView::restartDiffQueue() {
   ensureQueue();
+  cancelPendingImagePreview();
   m_activeDiffGeneration = m_diffQueue->startGeneration();
   m_activeDiffIdentity.clear();
   m_visibleDiffRequests.clear();
+}
+
+void AllRepositoriesView::cancelPendingImagePreview() {
+  if (!m_imagePreviewQueue) {
+    return;
+  }
+  m_activeImagePreviewGeneration = m_imagePreviewQueue->startGeneration();
+}
+
+void AllRepositoriesView::applyImagePreviewResult(const ImageDiffLoadResult &result) {
+  if (!m_imageDiffView) {
+    return;
+  }
+  if (!result.isImage) {
+    m_imageDiffView->setImageDiffError(
+        result.filePath,
+        result.error.isEmpty() ? QStringLiteral("No image data available") : result.error);
+  } else if (!result.error.isEmpty()) {
+    m_imageDiffView->setImageDiffError(result.filePath, result.error);
+  } else {
+    m_imageDiffView->setImageDiffData(result.data, result.oldLabel, result.newLabel,
+                                      result.filePath);
+  }
+  m_detailStack->setCurrentWidget(m_imageDiffView);
+  m_editFileButton->setText(QStringLiteral("Edit file"));
 }
 
 void AllRepositoriesView::updateVisibleDiffRequests(
@@ -1038,7 +1152,12 @@ void AllRepositoriesView::startNextVisibleDiff() {
     return;
   }
   for (const AllChangesDiffRequest &request : std::as_const(m_visibleDiffRequests)) {
-    if (m_diffCache.contains(request.identity) || m_diffErrors.contains(request.identity)) {
+    if (GitQuery::isImageFile(request.item.filePath)) {
+      if (m_imageDiffCache.contains(request.identity)) {
+        continue;
+      }
+    } else if (m_diffCache.contains(request.identity) ||
+               m_diffErrors.contains(request.identity)) {
       continue;
     }
     m_activeDiffIdentity = request.identity;
@@ -1047,7 +1166,19 @@ void AllRepositoriesView::startNextVisibleDiff() {
         [](const AllChangesDiffRequest &diffRequest, const auto &cancelled, const auto &) {
           RepositoryDiffResult result;
           result.identity = diffRequest.identity;
-          if (!cancelled->load()) {
+          if (cancelled->load()) {
+            return result;
+          }
+          if (GitQuery::isImageFile(diffRequest.item.filePath)) {
+            ImageDiffRequest imageRequest;
+            imageRequest.identity = diffRequest.identity;
+            imageRequest.repositoryRoot = diffRequest.repositoryRoot;
+            imageRequest.item = diffRequest.item;
+            imageRequest.scope = diffRequest.scope;
+            result.isImage = true;
+            result.image = loadImageDiff(imageRequest, cancelled);
+            result.image.identity = diffRequest.identity;
+          } else {
             result.diff = GitQuery::getWorkingTreeDiff(diffRequest.repositoryRoot,
                                                        diffRequest.item, &result.error,
                                                        diffRequest.scope);
@@ -1184,6 +1315,26 @@ void AllRepositoriesView::toggleSelectedEditor() {
   }
 
   openEditorFor(record);
+}
+
+void AllRepositoriesView::saveActiveEditor() {
+  FileEditorPane *pane = qobject_cast<FileEditorPane *>(m_detailStack->currentWidget());
+  if (!pane) {
+    RepositoryGitItem record;
+    if (m_model && m_model->repositoryItemAt(m_treeView->currentIndex(), &record)) {
+      openEditorFor(record);
+      pane = qobject_cast<FileEditorPane *>(m_detailStack->currentWidget());
+    } else {
+      const QList<RepositoryGitItem> selected = selectedRepositoryItems();
+      if (!selected.isEmpty()) {
+        openEditorFor(selected.first());
+        pane = qobject_cast<FileEditorPane *>(m_detailStack->currentWidget());
+      }
+    }
+  }
+  if (pane) {
+    pane->save();
+  }
 }
 
 QList<FileEditorPane *> AllRepositoriesView::unsavedEditors(const QString &repositoryRoot) const {
@@ -1498,6 +1649,9 @@ void AllRepositoriesView::showTreeContextMenu(const QPoint &pos) {
   QAction *stageAction = menu.addAction(QStringLiteral("Stage"));
   QAction *unstageAction = menu.addAction(QStringLiteral("Unstage"));
   QAction *discardAction = menu.addAction(QStringLiteral("Discard changes"));
+  QAction *editAction = menu.addAction(QStringLiteral("Edit file"));
+  editAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+E")));
+  editAction->setEnabled(onFile && !GitQuery::isImageFile(record.item.filePath));
   const QList<RepositoryGitItem> selected = selectedRepositoryItems();
   bool canStage = false;
   bool canUnstage = false;
@@ -1515,5 +1669,7 @@ void AllRepositoriesView::showTreeContextMenu(const QPoint &pos) {
     unstageSelectedFiles();
   } else if (chosen == discardAction) {
     discardSelectedFiles();
+  } else if (chosen == editAction) {
+    toggleSelectedEditor();
   }
 }

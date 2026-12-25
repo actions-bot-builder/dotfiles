@@ -3,6 +3,7 @@
 #include <common-qt/code.h>
 
 #include "diffview.h"
+#include "imagediffview.h"
 
 #include "fileeditorpane.h"
 #include "gitstatuswatcher.h"
@@ -214,6 +215,16 @@ void GitItemDelegate::paintSubtitle(QPainter *painter, const QRect &rect, const 
 
 MainWindow::MainWindow(const QString &initialRepo, const QString &initialPattern, QWidget *parent)
     : QWidget(parent) {
+  m_imageDiffCache.setSizeFunction(
+      [](const QString &, const ImageDiffLoadResult &result) {
+        return static_cast<qint64>(result.data.oldImage.sizeInBytes()) +
+               static_cast<qint64>(result.data.newImage.sizeInBytes()) +
+               static_cast<qint64>(result.data.diffImage.sizeInBytes()) +
+               static_cast<qint64>(result.textDiff.size()) * 2 +
+               static_cast<qint64>(result.error.size() + result.filePath.size() +
+                                   result.oldLabel.size() + result.newLabel.size());
+      });
+  m_imageDiffCache.setByteBudget(160LL * 1024 * 1024);
   // Created before the first setRepositoryPath(): that call points it at the
   // repository too, and the signals are only emitted once the UI exists.
   m_statusWatcher = new GitStatusWatcher(this);
@@ -295,6 +306,11 @@ MainWindow::MainWindow(const QString &initialRepo, const QString &initialPattern
 MainWindow::~MainWindow() {
   // Cancel before the queues join: no result may land on a half-destroyed
   // window, and a running `git log` must not delay the close.
+  if (m_imageDiffQueue) {
+    m_imageDiffQueue->cancelAll();
+    delete m_imageDiffQueue;
+    m_imageDiffQueue = nullptr;
+  }
   if (m_searchQueue) {
     m_searchQueue->cancelAll();
     delete m_searchQueue;
@@ -457,6 +473,7 @@ bool MainWindow::switchRepository(const QString &repositoryRoot) {
   }
   setRepositoryPath(repositoryRoot);
   m_diffCache.clear();
+  m_imageDiffCache.clear();
   startSearch();
   return true;
 }
@@ -531,6 +548,57 @@ void MainWindow::ensureSearchQueues() {
         nullptr, [this](quint64, const GitSearchResult &result) { applyWorkingTreeResult(result); },
         nullptr);
   }
+}
+
+void MainWindow::ensureImageDiffQueue() {
+  if (m_imageDiffQueue) {
+    return;
+  }
+  m_imageDiffQueue = new CommonUi::JobQueue<ImageDiffRequest, ImageDiffLoadResult>(this, 1);
+  m_activeImageDiffGeneration = m_imageDiffQueue->generation();
+  m_imageDiffQueue->setHandlers(
+      nullptr,
+      [this](quint64 generation, const ImageDiffLoadResult &result) {
+        if (generation != m_activeImageDiffGeneration || !m_imageDiffView) {
+          return;
+        }
+        if (!result.identity.isEmpty()) {
+          m_imageDiffCache.insert(result.identity, result);
+        }
+        applyImageDiffResult(result);
+      },
+      nullptr);
+}
+
+void MainWindow::cancelPendingImageDiff() {
+  if (!m_imageDiffQueue) {
+    return;
+  }
+  m_activeImageDiffGeneration = m_imageDiffQueue->startGeneration();
+}
+
+void MainWindow::applyImageDiffResult(const ImageDiffLoadResult &result) {
+  if (!m_imageDiffView) {
+    return;
+  }
+  if (!result.isImage) {
+    m_imageDiffView->setImageDiffError(
+        result.filePath,
+        result.error.isEmpty() ? QStringLiteral("No image data available") : result.error);
+  } else if (!result.error.isEmpty()) {
+    m_imageDiffView->setImageDiffError(result.filePath, result.error);
+  } else {
+    m_imageDiffView->setImageDiffData(result.data, result.oldLabel, result.newLabel,
+                                      result.filePath);
+  }
+  if (m_diffView) {
+    m_diffView->setDiff(result.textDiff, result.filePath);
+    m_diffView->hide();
+  }
+  if (m_previewPane) {
+    m_previewPane->hide();
+  }
+  m_imageDiffView->show();
 }
 
 void MainWindow::startSearch() {
@@ -625,6 +693,7 @@ void MainWindow::applyWorkingTreeResult(const GitSearchResult &result) {
   m_workingTreeItems = result.workingTree;
   m_workingTreeFingerprint = result.workingTreeFingerprint;
   m_diffCache.clear();
+  m_imageDiffCache.clear();
   populateResultsList();
   if (!m_refreshKeepPath.isEmpty()) {
     selectItemByPath(m_refreshKeepPath, m_refreshKeepHash);
@@ -1040,6 +1109,9 @@ void MainWindow::showEditorForSelection() {
   if (m_diffView) {
     m_diffView->hide();
   }
+  if (m_imageDiffView) {
+    m_imageDiffView->hide();
+  }
   hideCommitContentTabs();
   setDetailActionsVisible(true);
   m_editorPane->show();
@@ -1216,6 +1288,7 @@ void MainWindow::applyReverts(const QList<RevertPlanItem> &items) {
   if (reverted > 0) {
     // A cached diff would describe a file state that no longer exists.
     m_diffCache.clear();
+    m_imageDiffCache.clear();
   }
 
   if (failures.isEmpty()) {
@@ -1275,6 +1348,7 @@ void MainWindow::openSnapshotsDialog() {
   }
   if (restored > 0) {
     m_diffCache.clear();
+    m_imageDiffCache.clear();
   }
 
   if (failures.isEmpty()) {
@@ -1396,10 +1470,12 @@ void MainWindow::copyCurrentPreview() {
       }
     }
   }
-  if (m_diffView && m_diffView->isVisible()) {
-    CommonUi::Clipboard::copyText(m_diffView->rawDiff());
-    m_statusMessage->setText(QStringLiteral("Copied diff to clipboard."));
-    return;
+  if (m_diffView && (m_diffView->isVisible() || (m_imageDiffView && m_imageDiffView->isVisible()))) {
+    if (!m_diffView->rawDiff().isEmpty()) {
+      CommonUi::Clipboard::copyText(m_diffView->rawDiff());
+      m_statusMessage->setText(QStringLiteral("Copied diff to clipboard."));
+      return;
+    }
   }
   if (m_previewPane) {
     CommonUi::Clipboard::copyText(m_previewPane->textView()->toPlainText());
