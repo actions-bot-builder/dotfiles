@@ -216,6 +216,13 @@ TestCase {
         compare(meter.displayCaption, "")
         compare(meter.implicitHeight, Theme.contractMeterHeightPx)
         verify(withoutCaption > Theme.contractMeterHeightPx)
+
+        const track = findChild(meter, "meterBarTrack")
+        verify(track)
+        compare(track.height, Theme.contractMeterHeightPx)
+        meter.barHeight = Theme.space4
+        compare(meter.implicitHeight, Theme.space4)
+        compare(track.height, Theme.space4)
         meter.destroy()
     }
 

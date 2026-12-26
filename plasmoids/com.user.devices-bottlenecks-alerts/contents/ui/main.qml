@@ -68,44 +68,6 @@ PlasmoidItem {
 
     Component.onCompleted: root.refreshBackupHealth()
 
-    function getIconType(modelName) {
-        let lower = (modelName || "").toLowerCase();
-        if (lower.indexOf("headset") !== -1 ||
-            lower.indexOf("headphones") !== -1 ||
-            lower.indexOf("headphone") !== -1 ||
-            lower.indexOf("ear") !== -1 ||
-            lower.indexOf("arctis") !== -1 ||
-            lower.indexOf("hs") !== -1 ||
-            lower.indexOf("xm5") !== -1 ||
-            lower.indexOf("audio") !== -1) {
-            return "headset";
-        }
-        if (lower.indexOf("mouse") !== -1 ||
-            lower.indexOf("mice") !== -1 ||
-            lower.indexOf("g502") !== -1 ||
-            lower.indexOf("superlight") !== -1 ||
-            lower.indexOf("mx ") !== -1 ||
-            lower.indexOf("mous") !== -1 ||
-            lower.indexOf("pointer") !== -1) {
-            return "mouse";
-        }
-        return "battery";
-    }
-
-    function getSvgDataUri(iconType, fillColor) {
-        let path = "";
-        if (iconType === "headset") {
-            path = "M12 2c-4.97 0-9 4.03-9 9v7c0 1.1.9 2 2 2h3v-8H5v-1c0-3.87 3.13-7 7-7s7 3.13 7 7v1h-3v8h3c1.1 0 2-.9 2-2v-7c0-4.97-4.03-9-9-9z";
-        } else if (iconType === "mouse") {
-            path = "M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93z M4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4z M11 1.07C7.05 1.56 4 4.92 4 9h7V1.07z";
-        } else {
-            path = "M7 2h10v2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V2z";
-        }
-
-        let svg = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="' + path + '" fill="' + fillColor + '"/></svg>';
-        return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
-    }
-
     function refreshNow() {
         monitor.request("RefreshDevices", [])
     }
@@ -240,62 +202,10 @@ PlasmoidItem {
                     Repeater {
                         model: root.batteries
 
-                        delegate: UI.Card {
+                        delegate: BatteryCard {
                             required property var modelData
-                            readonly property int pct: modelData.percentage !== undefined ? Number(modelData.percentage) : 0
-                            readonly property bool hasPct: modelData.percentage !== undefined
-                            readonly property string mdl: modelData.model || "Unknown Device"
-                            readonly property bool isLow: !!modelData.is_low
-                            readonly property color barFill: isLow ? UI.Theme.danger : (pct <= 30 ? UI.Theme.warning : UI.Theme.success)
-
                             Layout.fillWidth: true
-                            radius: UI.Theme.radius
-                            color: isLow ? UI.Theme.dangerSurface : UI.Theme.surface
-                            border.color: isLow ? UI.Theme.danger : UI.Theme.border
-                            implicitHeight: batteryLayout.implicitHeight + 2 * UI.Theme.space8
-
-                            RowLayout {
-                                id: batteryLayout
-                                anchors.fill: parent
-                                anchors.margins: UI.Theme.space8
-                                spacing: UI.Theme.space8
-
-                                Image {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    Layout.preferredWidth: UI.Theme.space16
-                                    Layout.fillHeight: true
-                                    sourceSize.width: 32
-                                    sourceSize.height: 32
-                                    fillMode: Image.PreserveAspectFit
-                                    source: root.getSvgDataUri(
-                                        modelData.type || root.getIconType(mdl),
-                                        isLow ? UI.Theme.danger.toString() : UI.Theme.accent.toString()
-                                    )
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.alignment: Qt.AlignVCenter
-                                    spacing: UI.Theme.space4
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: mdl
-                                        textFormat: Text.PlainText
-                                        elide: Text.ElideRight
-                                        color: isLow ? UI.Theme.danger : UI.Theme.text
-                                        font.family: UI.Theme.fontFamily
-                                        font.pixelSize: UI.Theme.smFontSize
-                                        font.weight: Font.DemiBold
-                                    }
-
-                                    UI.MeterBar {
-                                        Layout.fillWidth: true
-                                        value: hasPct ? pct / 100 : 0
-                                        fillColor: barFill
-                                    }
-                                }
-                            }
+                            battery: modelData
                         }
                     }
                 }

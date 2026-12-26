@@ -54,7 +54,9 @@ if [ "$apps_root" != "$repo_root" ] && [ -d "$repo_root/plasmoids" ]; then
 fi
 python3 "$apps_root/scripts/check-qml-click-cursors.py" "${cursor_args[@]}"
 
-import_args=(-I "$apps_root/libs/common-qt-qml")
+# Name the in-tree qmldir explicitly so an installed CommonUi package cannot
+# shadow the checkout's QML types during linting.
+import_args=(-I "$apps_root/libs/common-qt-qml" -i "$common_ui_dir/qmldir")
 if [ -d "$repo_root/plasmoids" ]; then
     import_args+=(-I "$repo_root/plasmoids")
 fi
