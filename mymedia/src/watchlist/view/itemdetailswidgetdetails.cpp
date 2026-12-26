@@ -232,7 +232,7 @@ void ItemDetailsWidget::updateDetails() {
         setTextStyle(m_seasonsLabel, {Orange, FontScale::Base, true});
         m_seasonsLabel->setText("Pending Movie (Unwatched)");
       }
-      m_markWatchedBtn->setText("Mark Movie Watched");
+      m_markWatchedBtn->setText("Mark as watched");
       CommonUi::setStyleVariant(m_markWatchedBtn, CommonUi::StyleVariant::DarkGreen);
       setBacklogButton(s->isBacklog, "Remove from Backlog", "Move movie to Backlog");
     }
