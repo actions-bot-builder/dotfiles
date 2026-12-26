@@ -25,6 +25,14 @@ contacting GitHub; versions remain unverified and install/update stays disabled.
 `--install-updates` runs the app update and Plasma widget setup once releases
 verify; a second launch forwards the request to the already running window
 instead of opening another one.
+The installer checks its own published revision and applies verified updates
+automatically in the background. After a successful self-update it restarts
+in the system tray without showing a window; it does not automatically start an
+app/widget bulk update. The window's close button hides it in the tray.
+Left-clicking the tray icon opens it, and the right-click menu provides
+**Update all** and **Quit**. `--start-hidden` starts directly in the tray when
+available (for example, `make run-commonui-installer ARGS=--start-hidden`);
+when no tray is available, it opens the window instead.
 
 Choose the private repo, sync repo, and Zettelkasten directory in the UI.
 `dotfiles` holds credentials in `.env`, while `dotfiles-sync` holds

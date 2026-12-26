@@ -65,7 +65,7 @@ help:
 		'$(APP_MAKE) release-build [BASE=<git-ref>] [APP=<component>[,...]] CPU=<matrix-target>' \
 		'$(APP_MAKE) release-test [BASE=<git-ref>] [APP=<component>[,...]] CPU=<matrix-target>' \
 		'$(APP_MAKE) install-release APP=<component> CPU=<matrix-target> [RELEASE_REPO=owner/repo]' \
-		'$(APP_MAKE) run-commonui-installer' \
+		'$(APP_MAKE) run-commonui-installer [ARGS="--start-hidden"]' \
 		'$(APP_MAKE) install-commonui-installer' \
 		'$(APP_MAKE) install-commonui-sdk' \
 		'$(APP_MAKE) install-plasmoids' \
@@ -87,7 +87,7 @@ what-to-release:
 	@$(PYTHON) scripts/what_to_release.py
 
 run-commonui-installer:
-	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.main
+	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.main $(ARGS)
 
 # Install app-owned runtime links from this checkout. The setup script plans
 # every link before changing anything and refuses to overwrite non-symlinks;

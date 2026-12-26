@@ -29,12 +29,14 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
+    QSystemTrayIcon,
 )
 
 from commonui_installer.installer_logging import DEFAULT_LOG_HOURS, InstallerLog
 from commonui_installer import model, self_update
 from commonui_installer.main import (
     InstallerSingleInstance,
+    InstallerTray,
     InstallerWindow,
     github_icon,
     installer_icon,
@@ -449,8 +451,6 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     "commonui_installer.main.self_update.sdk_release_is_published",
                     return_value=True,
                 ), patch.object(window, "_start_installer_update") as start_update, patch.object(
-                    window, "_send_installer_update_notification"
-                ) as notify_update, patch.object(
                     window,
                     "_github_get",
                     return_value=Reply(json.dumps({
@@ -461,23 +461,13 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         ],
                     }).encode()),
                 ):
-                    # A newer revision never installs itself: it is only
-                    # offered for explicit consent.
+                    # A verified newer revision starts the background update.
                     window._installer_revision_finished(Reply(json.dumps({"sha": latest_revision}).encode()))  # noqa: SLF001
-                    start_update.assert_not_called()
-                    notify_update.assert_called_once()
+                    start_update.assert_called_once_with(latest_revision)
                     check_runs.assert_not_called()
                     self.assertEqual(window.installer_update_ready_revision, latest_revision)
-                    self.assertFalse(window.install_installer_update_button.isHidden())
-
-                    window.request_installer_update_now()
-                    start_update.assert_called_once_with(latest_revision)
-                    self.assertIsNone(window.installer_update_ready_revision)
-                    self.assertTrue(window.install_installer_update_button.isHidden())
-                    self.assertIn("--install-updates", window.restart_args)
 
                     start_update.reset_mock()
-                    notify_update.reset_mock()
                     window._installer_revision_finished(Reply(json.dumps({"sha": installed_revision}).encode()))  # noqa: SLF001
                     start_update.assert_not_called()
                     self.assertIn(
@@ -493,13 +483,9 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
 
                     sdk_health.return_value = "CommonUI SDK QML runtime files are missing"
                     window._installer_revision_finished(Reply(json.dumps({"sha": installed_revision}).encode()))
-                    start_update.assert_not_called()
-                    notify_update.assert_called_once()
+                    start_update.assert_called_once_with(installed_revision)
                     self.assertEqual(window.installer_update_ready_revision, installed_revision)
                     self.assertEqual(window.installer_sdk_repair_revision, installed_revision)
-
-                    window.request_installer_update_now()
-                    start_update.assert_called_once_with(installed_revision)
 
                     start_update.reset_mock()
                     sdk_health.return_value = (
@@ -567,6 +553,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertTrue(window.cancel_installer_update_button.isEnabled())
                 self.assertEqual(window.installer_update_status_label.text(), progress)
                 self.assertEqual(window.statusBar().currentMessage(), progress)
+                self.assertIn("--start-hidden", window.restart_args)
+                self.assertNotIn("--install-updates", window.restart_args)
 
                 # The revision check refreshes rows immediately after starting
                 # the child process. That refresh must not hide its progress.
@@ -713,6 +701,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         "--restart-arg=--skip-release-check",
                         "--restart-arg=--app",
                         "--restart-arg=musicplayer",
+                        "--restart-arg=--start-hidden",
                     ],
                 )
                 close_window.assert_called_once_with()
@@ -1655,19 +1644,16 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     return_value="failed",
                 ) as check_runs, patch.object(
                     window, "_start_installer_update"
-                ) as start_update, patch.object(
-                    window, "_send_installer_update_notification"
-                ) as notify_update:
+                ) as start_update:
                     window._installer_revision_compare_finished(  # noqa: SLF001
                         revision, Reply(compare_payload)
                     )
                 check_runs.assert_not_called()
                 self.assertFalse(window.installer_ci_pending)
                 self.assertFalse(window.installer_ci_failed)
-                start_update.assert_not_called()
-                notify_update.assert_called_once()
+                start_update.assert_called_once_with(revision)
                 self.assertEqual(window.installer_update_ready_revision, revision)
-                self.assertIn("Installer update is ready", window.installer_update_status)
+                self.assertIn("in the background", window.log.read_all())
             finally:
                 window.close()
 
@@ -2498,18 +2484,15 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     )
                     sdk_health.assert_called_once_with(window.apps_root)
 
-                # A newer revision is offered, not started.
-                with patch.object(window, "_start_installer_update") as start_update, patch.object(
-                    window, "_send_installer_update_notification"
-                ):
+                # A newer revision starts its verified background update.
+                with patch.object(window, "_start_installer_update") as start_update:
                     window._installer_revision_compare_finished(  # noqa: SLF001
                         new_revision, Reply(compare_payload)
                     )
                     self.assertFalse(window.installer_ci_pending)
                     self.assertFalse(window.installer_ci_failed)
-                    start_update.assert_not_called()
+                    start_update.assert_called_once_with(new_revision)
                     self.assertEqual(window.installer_update_ready_revision, new_revision)
-                    self.assertFalse(window.install_installer_update_button.isHidden())
 
                 # Disabling check_remote stops polling.
                 window.check_remote = False
@@ -2824,7 +2807,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 "manual attention",
             ),
         )
-        for case, reply_revision, issue, health_calls, starts_on_consent, repaired, status in cases:
+        for case, reply_revision, issue, health_calls, starts_automatically, repaired, status in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 FakeProcess.instances.clear()
@@ -2849,9 +2832,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         ),
                     ) as check_runs, patch(
                         "commonui_installer.main.QProcess", FakeProcess
-                    ), patch.object(
-                        window, "_send_installer_update_notification"
-                    ), patch.object(
+                    ), patch.object(window, "_connect_process_logging"), patch.object(
                         window,
                         "_github_get",
                         return_value=Reply(json.dumps({
@@ -2864,27 +2845,11 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         )
                     check_runs.assert_not_called()
                     self.assertEqual(health.call_count, health_calls)
-                    # Nothing installs before the user consents.
-                    self.assertFalse(FakeProcess.instances)
                     if status:
                         self.assertIn(status, window.installer_update_status)
                     expected_ready = {"changed": latest, "repairable": installed}.get(case)
                     self.assertEqual(window.installer_update_ready_revision, expected_ready)
-                    if expected_ready is not None:
-                        self.assertFalse(window.install_installer_update_button.isHidden())
-
-                    FakeProcess.instances.clear()
-                    with patch(
-                        "commonui_installer.main.QProcess", FakeProcess
-                    ), patch(
-                        "commonui_installer.main.self_update.installed_revision",
-                        return_value=installed,
-                    ), patch(
-                        "commonui_installer.main.self_update.sdk_health_issue",
-                        return_value=issue,
-                    ):
-                        window.request_installer_update_now()
-                    if starts_on_consent:
+                    if starts_automatically:
                         self.assertEqual(len(FakeProcess.instances), 1)
                         process = FakeProcess.instances[0]
                         self.assertTrue(process.started)
@@ -2892,6 +2857,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                             "--repair-sdk" in process.arguments, repaired
                         )
                         self.assertIn("--use-stored-sudo", process.arguments)
+                        self.assertIn("--start-hidden", window.restart_args)
+                        self.assertNotIn("--install-updates", window.restart_args)
                     else:
                         self.assertFalse(FakeProcess.instances)
                 finally:
@@ -3085,6 +3052,9 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
     def test_command_line_can_request_an_app_selection(self) -> None:
         self.assertEqual(parse_args(["--app", "zettelkasten-app"]).app, "zettelkasten-app")
 
+    def test_command_line_can_start_hidden(self) -> None:
+        self.assertTrue(parse_args(["--start-hidden"]).start_hidden)
+
     def test_command_line_does_not_mark_fallback_manifest_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -3100,11 +3070,14 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             ]
             with patch("commonui_installer.main.QApplication") as application_cls, patch(
                 "commonui_installer.main.InstallerSingleInstance"
-            ) as single_cls, patch("commonui_installer.main.InstallerWindow") as window_cls:
+            ) as single_cls, patch(
+                "commonui_installer.main.InstallerWindow"
+            ) as window_cls, patch("commonui_installer.main.InstallerTray") as tray_cls:
                 application = application_cls.return_value
                 single = single_cls.return_value
                 single.is_primary = True
                 application.exec.return_value = 0
+                tray_cls.return_value.icon = None
 
                 self.assertEqual(main(common), 0)
                 self.assertIsNone(window_cls.call_args.kwargs["manifest_path"])
@@ -3116,6 +3089,97 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
 
                 self.assertEqual(main([*common, "--manifest", str(explicit)]), 0)
                 self.assertEqual(window_cls.call_args.kwargs["manifest_path"], explicit)
+                window_cls.return_value.show.reset_mock()
+                self.assertEqual(main([*common, "--start-hidden"]), 0)
+                window_cls.return_value.show.assert_called_once_with()
+                tray_cls.return_value.icon = object()
+                window_cls.return_value.show.reset_mock()
+                self.assertEqual(main([*common, "--start-hidden"]), 0)
+                window_cls.return_value.show.assert_not_called()
+
+    def test_system_tray_left_click_and_context_menu_actions(self) -> None:
+        class Signal:
+            def __init__(self) -> None:
+                self.callback: Callable[..., object] | None = None
+
+            def connect(self, callback: Callable[..., object]) -> None:
+                self.callback = callback
+
+            def emit(self, *args: object) -> None:
+                if self.callback is not None:
+                    self.callback(*args)
+
+        class FakeTrayIcon:
+            ActivationReason = QSystemTrayIcon.ActivationReason
+
+            @staticmethod
+            def isSystemTrayAvailable() -> bool:
+                return True
+
+            def __init__(self, _icon: object, _parent: object) -> None:
+                self.activated = Signal()
+                self.visible = False
+
+            def setToolTip(self, _text: str) -> None:
+                pass
+
+            def setContextMenu(self, _menu: object) -> None:
+                pass
+
+            def show(self) -> None:
+                self.visible = True
+
+            def isVisible(self) -> bool:
+                return self.visible
+
+            def hide(self) -> None:
+                self.visible = False
+
+        class CloseEvent:
+            accepted: bool | None = None
+
+            def accept(self) -> None:
+                self.accepted = True
+
+            def ignore(self) -> None:
+                self.accepted = False
+
+        with tempfile.TemporaryDirectory() as temporary:
+            window = InstallerWindow(
+                apps_root=APPS_ROOT,
+                data_home=Path(temporary) / "data",
+                install_dir=Path(temporary) / "bin",
+                repo="actions-bot-builder/dotfiles",
+                check_remote=False,
+            )
+            try:
+                with patch("commonui_installer.main.QSystemTrayIcon", FakeTrayIcon):
+                    tray = InstallerTray(window)
+                self.assertEqual(
+                    [action.text() for action in tray.menu.actions() if action.text()],
+                    ["Update all", "Quit"],
+                )
+                window.system_tray_icon = tray.icon
+                window.show()
+                close_event = CloseEvent()
+                window.closeEvent(close_event)  # noqa: SLF001
+                self.assertFalse(close_event.accepted)
+                self.assertFalse(window.isVisible())
+                self.assertTrue(tray.icon.isVisible())
+                with patch.object(window, "activate_existing_instance") as activate:
+                    tray.icon.activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
+                    activate.assert_called_once_with()
+                    tray.update_all_action.trigger()
+                    activate.assert_called_with("install-updates")
+                with patch.object(window, "quit_from_tray") as quit_from_tray:
+                    tray.quit_action.trigger()
+                    quit_from_tray.assert_called_once_with()
+                with patch("commonui_installer.main.QApplication.quit") as quit_app:
+                    window.quit_from_tray()
+                    quit_app.assert_called_once_with()
+                self.assertFalse(tray.icon.isVisible())
+            finally:
+                window.close()
 
     def test_plasmoid_status_banner_auto_heals_and_repairs_conflicts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -3215,60 +3279,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             finally:
                 window.close()
 
-    def test_installer_update_notification_action_starts_the_update(self) -> None:
-        class Signal:
-            def __init__(self) -> None:
-                self.callbacks: list[Callable[..., None]] = []
-
-            def connect(self, callback: Callable[..., None]) -> None:
-                self.callbacks.append(callback)
-
-            def emit(self, *args: object) -> None:
-                for callback in self.callbacks:
-                    callback(*args)
-
-        class FakeProcess:
-            instances: list["FakeProcess"] = []
-            ExitStatus = QProcess.ExitStatus
-            ProcessError = QProcess.ProcessError
-
-            def __init__(self, _parent: object) -> None:
-                self.finished = Signal()
-                self.errorOccurred = Signal()
-                self.program = ""
-                self.arguments: list[str] = []
-                self.stdout_bytes = b""
-                self.terminated = False
-                FakeProcess.instances.append(self)
-
-            def setProgram(self, program: str) -> None:
-                self.program = program
-
-            def setArguments(self, arguments: list[str]) -> None:
-                self.arguments = arguments
-
-            def start(self) -> None:
-                pass
-
-            def state(self) -> object:
-                return QProcess.ProcessState.NotRunning
-
-            def terminate(self) -> None:
-                self.terminated = True
-
-            def readAllStandardOutput(self) -> bytes:
-                return self.stdout_bytes
-
-            def deleteLater(self) -> None:
-                pass
-
-        real_which = shutil.which
-        with tempfile.TemporaryDirectory() as temporary, patch(
-            "commonui_installer.main.shutil.which",
-            side_effect=lambda name: (
-                "/usr/bin/notify-send" if name == "notify-send" else real_which(name)
-            ),
-        ), patch("commonui_installer.main.QProcess", FakeProcess):
+    def test_verified_installer_update_starts_automatically_once(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
             window = InstallerWindow(
                 apps_root=APPS_ROOT,
                 data_home=Path(temporary) / "data",
@@ -3278,31 +3290,12 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             )
             try:
                 revision = "b" * 40
-                window._offer_installer_update(revision)  # noqa: SLF001
-                self.assertEqual(window.installer_update_ready_revision, revision)
-                self.assertEqual(len(FakeProcess.instances), 1)
-                notification = FakeProcess.instances[0]
-                self.assertEqual(notification.program, "/usr/bin/notify-send")
-                self.assertIn("critical", notification.arguments)
-                self.assertIn("--wait", notification.arguments)
-                action_index = notification.arguments.index("-A")
-                self.assertEqual(
-                    notification.arguments[action_index + 1], "Update=Update"
-                )
-                self.assertIn("is ready", window.installer_update_status)
-
-                # A repeated offer for the same revision does not notify twice.
-                window._offer_installer_update(revision)  # noqa: SLF001
-                self.assertEqual(len(FakeProcess.instances), 1)
-
                 with patch.object(window, "_start_installer_update") as start_update:
-                    notification.stdout_bytes = b"Update\n"
-                    notification.finished.emit(0, QProcess.ExitStatus.NormalExit)
+                    window._offer_installer_update(revision)  # noqa: SLF001
+                    window._offer_installer_update(revision)  # noqa: SLF001
                 start_update.assert_called_once_with(revision)
-                self.assertIsNone(window.installer_update_ready_revision)
-                self.assertTrue(window.install_installer_update_button.isHidden())
-                self.assertIn("--install-updates", window.restart_args)
-                self.assertIsNone(window.installer_update_notification_process)
+                self.assertEqual(window.installer_update_ready_revision, revision)
+                self.assertIn("applying it in the background", window.log.read_all())
             finally:
                 window.close()
 
