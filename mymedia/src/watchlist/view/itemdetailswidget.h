@@ -264,10 +264,6 @@ private:
   /// own dates are season-level, so they cannot name the next episode.
   void updateAiringSuffix(const MediaItem *item, bool isItemDeleted);
   void applyAiringSuffix();
-  /// The Movie tick stores the medium the user chose. The daemon drops the
-  /// provider fields of the other medium, so a film a show provider captured
-  /// stops presenting that show's seasons.
-  void movieOverrideToggled(bool movie);
   /// Shows the title's provider scores where a series would show its graph,
   /// and hides each badge when its provider knows no score for the title.
   void updateRatings(const MediaItem &item, bool isItemDeleted);
@@ -330,7 +326,6 @@ private:
   QLabel *m_seasonsLabel = nullptr;
   QWidget *m_seasonsRow = nullptr;
   QCheckBox *m_trackNextSeasonCheck = nullptr;
-  QCheckBox *m_movieOverrideCheck = nullptr;
   CommonUi::ScoreBadge *m_imdbRatingBadge = nullptr;
   CommonUi::ScoreBadge *m_anilistRatingBadge = nullptr;
   QString m_imdbRatingUrl;

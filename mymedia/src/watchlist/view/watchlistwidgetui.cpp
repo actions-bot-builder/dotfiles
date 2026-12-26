@@ -266,6 +266,7 @@ void WatchlistWidget::setupFilterBar() {
   m_filterBar->addWidget(sortLabel);
   m_sortCombo = new QComboBox(this);
   m_sortCombo->setObjectName(QStringLiteral("watchlistSort"));
+  CommonUi::setCompact(m_sortCombo);
   m_sortCombo->addItem(QStringLiteral("Priority rules"), QStringLiteral("priority"));
   m_sortCombo->addItem(QStringLiteral("Modified date"), QStringLiteral("modified"));
   m_sortCombo->addItem(QStringLiteral("Added date"), QStringLiteral("added"));

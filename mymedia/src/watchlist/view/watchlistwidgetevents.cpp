@@ -1,6 +1,7 @@
 #include "watchlist/view/watchlistwidget.h"
 #include "kindle/kindlecontroller.h"
 #include "watchlist/view/watchlistrowmenu.h"
+#include "watchlist/controller/watchlistactioncontroller.h"
 #include "api/watchlistclient.h"
 #include "watchlist/controller/remoteplaybackcontroller.h"
 
@@ -102,6 +103,9 @@ WatchlistRowMenu *WatchlistWidget::rowMenu() {
     emit streamTorrentRequested(item->title, item->id);
   };
   actions.setBacklog = [this](const QString &imdbId) { setBacklogFor(imdbId); };
+  actions.setMovie = [this](const QString &imdbId, bool movie) {
+    m_actions->setItemType(imdbId, movie ? QStringLiteral("movie") : QStringLiteral("tv"));
+  };
   actions.setIgnored = [this](const QString &imdbId) { setIgnoredFor(imdbId); };
   actions.fullyIgnore = [this](const QString &imdbId) { fullyIgnoreShowFor(imdbId); };
   actions.reorderToFirst = [this](const QString &imdbId) { reorderToFirstInCategory(imdbId); };

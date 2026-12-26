@@ -138,7 +138,6 @@ void ItemDetailsWidget::updateDetails() {
     m_titleEditor->setText("No title selected");
     m_tagsEditor->hide();
     m_seasonsLabel->clear();
-    m_movieOverrideCheck->hide();
     clearProviderRating(m_imdbRatingBadge);
     clearProviderRating(m_anilistRatingBadge);
     m_imdbRatingUrl.clear();
@@ -444,12 +443,6 @@ void ItemDetailsWidget::updateDetails() {
 
   m_inlineWatchOrder->setItem(isItemDeleted ? nullptr : s);
 
-  {
-    const QSignalBlocker blocker(m_movieOverrideCheck);
-    m_movieOverrideCheck->setChecked(s->isMovie());
-    m_movieOverrideCheck->setEnabled(!isItemDeleted);
-    m_movieOverrideCheck->setVisible(!isItemDeleted && (s->isMovie() || s->isTV()));
-  }
   updateRatings(*s, isItemDeleted);
 
   const bool isAnime = s->tags.contains("ANIME", Qt::CaseInsensitive);
@@ -605,18 +598,6 @@ void ItemDetailsWidget::updateAiringSuffix(const MediaItem *item, bool isItemDel
         self->m_airing = ok ? schedule : AniListAiringSchedule();
         self->applyAiringSuffix();
       });
-}
-
-void ItemDetailsWidget::movieOverrideToggled(bool movie) {
-  const MediaItem *item = currentItem();
-  if (!m_presenter->hasClient() || !item) {
-    return;
-  }
-  const QString type = movie ? QStringLiteral("movie") : QStringLiteral("tv");
-  if (item->type.compare(type, Qt::CaseInsensitive) == 0) {
-    return;
-  }
-  m_presenter->setItemType(item->id, type);
 }
 
 // Scores ride along on the item the daemon refreshed on its provider-check

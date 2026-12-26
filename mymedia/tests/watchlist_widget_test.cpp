@@ -1824,21 +1824,24 @@ void WatchlistWidgetTest::
   auto *delegate =
       qobject_cast<RelatedItemsDelegate *>(related->itemDelegate());
   QVERIFY(delegate);
-  QImage image(300, 58, QImage::Format_ARGB32);
-  image.fill(Qt::transparent);
-  QPainter painter(&image);
   QStyleOptionViewItem option;
   option.initFrom(related->viewport());
   option.font = related->font();
   option.widget = related->viewport();
-  option.rect = QRect(0, 0, 300, 58);
+  option.rect = QRect(0, 0, 300, 52);
+  QCOMPARE(delegate->sizeHint(option, model->index(0, 0)), QSize(220, 52));
+  QCOMPARE(delegate->sizeHint(option, model->index(0, 0)).height(),
+           latest->itemDelegate()->sizeHint(option, QModelIndex()).height());
+  QImage image(300, 52, QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+  QPainter painter(&image);
   delegate->paint(&painter, option, model->index(0, 0));
   painter.end();
   // The two poster rects must be painted and the gap after them must not carry
   // the same poster pixels.
-  const QColor backdrop = image.pixelColor(295, 29);
-  QVERIFY(image.pixelColor(25, 29) != backdrop);
-  QVERIFY(image.pixelColor(72, 29) != backdrop);
+  const QColor backdrop = image.pixelColor(295, 26);
+  QVERIFY(image.pixelColor(25, 26) != backdrop);
+  QVERIFY(image.pixelColor(70, 26) != backdrop);
 }
 
 void WatchlistWidgetTest::relatedPanelControllerOwnsPanelState() {
@@ -2060,14 +2063,14 @@ void WatchlistWidgetTest::premieresPanelDelegateColorsAiredRows() {
   QTRY_VERIFY_WITH_TIMEOUT(!h.api.cachedThumbnail(upcomingId).isNull(), 5000);
 
   const auto paintRow = [&](const QModelIndex &index) {
-    QImage image(300, 58, QImage::Format_ARGB32);
+    QImage image(300, 52, QImage::Format_ARGB32);
     image.fill(Qt::transparent);
     QPainter painter(&image);
     QStyleOptionViewItem option;
     option.initFrom(related->viewport());
     option.font = related->font();
     option.widget = related->viewport();
-    option.rect = QRect(0, 0, 300, 58);
+    option.rect = QRect(0, 0, 300, 52);
     delegate->paint(&painter, option, index);
     painter.end();
     return image;
@@ -2075,9 +2078,9 @@ void WatchlistWidgetTest::premieresPanelDelegateColorsAiredRows() {
   const QImage airedImage = paintRow(model->index(0, 0));
   const QImage upcomingImage = paintRow(model->index(1, 0));
   // Premiere rows show one poster (the tracked title's), not the related pair.
-  QVERIFY(airedImage.pixelColor(25, 29) != airedImage.pixelColor(72, 29));
+  QVERIFY(airedImage.pixelColor(25, 26) != airedImage.pixelColor(72, 26));
 
-  const QRect detailRect(52, 29, 241, 19);
+  const QRect detailRect(50, 26, 240, 16);
   const auto hasContent = [](const QImage &image, const QRect &rect,
                              const QColor &backdrop) {
     for (int y = rect.top(); y <= rect.bottom(); ++y) {
@@ -2089,9 +2092,9 @@ void WatchlistWidgetTest::premieresPanelDelegateColorsAiredRows() {
     }
     return false;
   };
-  QVERIFY(hasContent(airedImage, detailRect, airedImage.pixelColor(295, 29)));
+  QVERIFY(hasContent(airedImage, detailRect, airedImage.pixelColor(295, 26)));
   QVERIFY(hasContent(upcomingImage, detailRect,
-                     upcomingImage.pixelColor(295, 29)));
+                     upcomingImage.pixelColor(295, 26)));
 }
 
 void WatchlistWidgetTest::relatedItemClickOpensTheOriginalTitle() {
