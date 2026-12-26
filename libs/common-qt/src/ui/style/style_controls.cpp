@@ -369,7 +369,8 @@ void drawButtonPanel(QPainter *painter, const QRectF &rect, const QStyleOption *
                        bottomLeft);
   }
   if (variant == StyleVariant::Primary) {
-    drawInsetShadow(painter, rect, radius);
+    const PanelCorners corners{topLeft, topRight, bottomRight, bottomLeft};
+    drawInsetShadow(painter, rect, radius, true, true, true, 1.0, &corners);
   }
   // Inset-panel actions use a quiet fill at rest and rely on the hover fill,
   // without a raised edge or outline, to show their interactive state.

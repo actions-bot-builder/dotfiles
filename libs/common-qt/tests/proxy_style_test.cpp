@@ -208,6 +208,7 @@ private slots:
   void itemViewsTrackThePointer();
   void treeBranchLinesClearTheChevron();
   void segmentButtonsShareOneHeight();
+  void primaryVariantKeepsSquareSegmentCorners();
   void hoveredSegmentKeepsItsInnerBorderVisible();
   void inlineLabelEditSizesItsEditorToTheText();
   void variantsKeepTheirInkReadable();
@@ -2002,6 +2003,22 @@ void ProxyStyleTest::segmentButtonsShareOneHeight() {
   QCOMPARE(plain->height(), withMenu->height());
   QCOMPARE(plain->y(), withMenu->y());
   QVERIFY(plain->height() > CommonUi::smallControlHeight());
+}
+
+void ProxyStyleTest::primaryVariantKeepsSquareSegmentCorners() {
+  CommonUi::ButtonGroup group(CommonUi::ButtonSize::M);
+  group.addButton(QStringLiteral("Before"), 0, false);
+  auto *primary = group.addButton(QStringLiteral("Add Title"), 1, false);
+  group.addButton(QStringLiteral("After"), 2, false);
+  CommonUi::setStyleVariant(primary, CommonUi::StyleVariant::Primary);
+  group.resize(group.sizeHint());
+
+  const QImage shot = showAndGrab(&group);
+  const QRect segment = primary->geometry();
+  const int sampleY = segment.top() + CommonUi::scalePx(2);
+  const QColor corner = pixelAt(shot, segment.left() + CommonUi::scalePx(1), sampleY);
+  const QColor nextToCorner = pixelAt(shot, segment.left() + CommonUi::scalePx(8), sampleY);
+  QCOMPARE(corner, nextToCorner);
 }
 
 void ProxyStyleTest::hoveredSegmentKeepsItsInnerBorderVisible() {

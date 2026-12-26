@@ -212,7 +212,8 @@ void drawRaisedRelief(QPainter *painter, const QRectF &rect, qreal topLeft, qrea
 }
 
 void drawInsetShadow(QPainter *painter, const QRectF &rect, qreal radius, bool shadeLeft,
-                     bool shadeRight, bool shadeTop, qreal strength) {
+                     bool shadeRight, bool shadeTop, qreal strength,
+                     const PanelCorners *clipCorners) {
   if (!painter || rect.isEmpty()) {
     return;
   }
@@ -229,7 +230,11 @@ void drawInsetShadow(QPainter *painter, const QRectF &rect, qreal radius, bool s
   painter->save();
   painter->setRenderHint(QPainter::Antialiasing, true);
   QPainterPath clip;
-  clip.addRoundedRect(rect, radius, radius);
+  if (clipCorners) {
+    clip = clipCorners->path(rect);
+  } else {
+    clip.addRoundedRect(rect, radius, radius);
+  }
   painter->setClipPath(clip, Qt::IntersectClip);
 
   QColor shade(Qt::black);

@@ -94,7 +94,7 @@ void roundedRectCorners(QPainter *painter, const QRectF &rect, const QColor &fil
                         qreal bottomLeft, qreal strokeWidth = 1.0);
 void drawInsetShadow(QPainter *painter, const QRectF &rect, qreal radius,
                      bool shadeLeft = true, bool shadeRight = true, bool shadeTop = true,
-                     qreal strength = 1.0);
+                     qreal strength = 1.0, const PanelCorners *clipCorners = nullptr);
 void drawRaisedRelief(QPainter *painter, const QRectF &rect, qreal topLeft, qreal topRight,
                       qreal bottomRight, qreal bottomLeft, qreal hover, qreal press,
                       bool enabled);
