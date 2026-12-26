@@ -35,10 +35,10 @@ UI.Card {
         Image {
             id: batteryIcon
             objectName: "batteryIcon"
-            // The icon is square: let it fill the row height and preserve its
-            // aspect ratio instead of compressing it to a fixed-width slot.
+            // Keep the icon column narrower than the row height; preserve the
+            // source aspect ratio within that slot.
             Layout.alignment: Qt.AlignVCenter
-            Layout.preferredWidth: height
+            Layout.preferredWidth: UI.Theme.space24
             Layout.preferredHeight: UI.Theme.space32
             Layout.fillHeight: true
             sourceSize.width: 32

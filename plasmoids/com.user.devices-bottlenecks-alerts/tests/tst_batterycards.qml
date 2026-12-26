@@ -29,7 +29,7 @@ TestCase {
         }
     }
 
-    function test_iconFillsRowHeightAndMeterIsThin() {
+    function test_iconUsesNarrowSlotAndMeterIsThin() {
         const card = createTemporaryObject(cardComponent, hostWindow.contentItem)
         verify(card)
 
@@ -41,9 +41,9 @@ TestCase {
 
         tryCompare(icon, "status", Image.Ready)
         tryCompare(icon, "height", UI.Theme.space32)
-        compare(icon.width, icon.height)
-        compare(icon.paintedWidth, icon.height)
-        compare(icon.paintedHeight, icon.height)
+        compare(icon.width, UI.Theme.space24)
+        compare(icon.paintedWidth, UI.Theme.space24)
+        compare(icon.paintedHeight, UI.Theme.space24)
 
         compare(meter.barHeight, UI.Theme.space4)
         compare(meter.implicitHeight, UI.Theme.space4)
