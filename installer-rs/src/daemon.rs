@@ -1,0 +1,1151 @@
+use crate::config::{
+    CONFIG_DIRECTORY, DEFAULT_REPO, PRIVATE_REPO_VARIABLE, SYNC_REPO_VARIABLE, config_path,
+    installed_state_path, load_config, xdg_config_home,
+};
+use crate::desktop::sync_desktop_entries;
+use crate::github::GitHubClient;
+use crate::installer::{ReleaseBackend, format_queue_summary, run_install_queue};
+use crate::ipc::{IpcEndpoints, SingleInstance};
+use crate::logging::InstallerLog;
+use crate::manifest::{
+    DevBuildInfo, InstalledEntry, app_status, component_has_plasmoid_bundle, component_index,
+    decode_active_release_run_ids, decode_github_manifest_response,
+    decode_github_release_versions, decode_latest_release_run, detect_cpu_target,
+    github_head_commit_url, github_manifest_url, github_next_page_url,
+    github_release_workflow_runs_url, github_releases_url, installable_components, load_manifest,
+    pending_release_message, read_development_builds, read_installed_state,
+    release_component_for_cpu, release_run_failure_message, write_manifest_cache,
+};
+use crate::plasmoids::{inspect_plasmoids, setup_plasmoids};
+use crate::self_update::{
+    DEFAULT_ASSET_NAME, UpdateOutcome, check_for_self_update, decode_revision_response,
+    is_cargo_target_binary, perform_self_update, reexec_self, repair_sdk_package,
+    resolve_self_binary_path, sdk_health_issue, sdk_health_issue_is_repairable,
+};
+use crate::systemd::{reconcile_user_services, restart_services_for_installs};
+use crate::{BUILD_REVISION, BUILD_VERSION, parse_v00_sequence};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashSet};
+use std::io::Write;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+pub const POLL_INTERVAL_SECS: u64 = 60;
+pub const SELF_UPDATE_INTERVAL_SECS: u64 = 300;
+pub const FAILED_RETRY_COOLDOWN_SECS: u64 = 1800;
+
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+static USER_STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn handle_stop_signal(_sig: libc::c_int) {
+    USER_STOP_REQUESTED.store(true, Ordering::SeqCst);
+    STOP_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+fn install_signal_handlers() {
+    STOP_REQUESTED.store(false, Ordering::SeqCst);
+    USER_STOP_REQUESTED.store(false, Ordering::SeqCst);
+    unsafe {
+        libc::signal(libc::SIGTERM, handle_stop_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGINT, handle_stop_signal as *const () as libc::sighandler_t);
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DaemonOptions {
+    pub apps_root: PathBuf,
+    pub data_home: PathBuf,
+    pub install_dir: PathBuf,
+    pub repo: String,
+    pub manifest_path: Option<PathBuf>,
+    pub release_script: Option<PathBuf>,
+    pub skip_release_check: bool,
+    pub isolated_data_home: bool,
+    pub restart_args: Vec<String>,
+}
+
+enum WorkerCommand {
+    SyncAll,
+    SyncOutdated,
+    SyncApp(String),
+    ReinstallAll,
+    Refresh,
+    SelfUpdate { force: bool },
+    Shutdown,
+}
+
+#[derive(Debug, Clone)]
+struct DaemonStatus {
+    cpu: String,
+    installed_count: usize,
+    available_count: usize,
+    last_head: String,
+    last_status: String,
+    last_error: String,
+    failed_backoff: Vec<String>,
+    busy: bool,
+    current_task: String,
+    installable_ids: HashSet<String>,
+}
+
+struct DaemonState {
+    manifest: Value,
+    manifest_path: PathBuf,
+    manifest_explicit: bool,
+    release_script: PathBuf,
+    selected_cpu: String,
+    installed: BTreeMap<String, InstalledEntry>,
+    available_versions: BTreeMap<String, BTreeMap<String, String>>,
+    active_release_run_ids: Vec<u64>,
+    last_head_sha: String,
+    last_status: String,
+    last_error: String,
+    failed_backoff: BTreeMap<(String, String), Instant>,
+    sdk_verified_revision: String,
+    sdk_repair_retry_at: Option<Instant>,
+    last_not_writable_version: String,
+}
+
+fn has_any_available_version(versions: &BTreeMap<String, BTreeMap<String, String>>) -> bool {
+    versions.values().any(|m| !m.is_empty())
+}
+
+fn has_pending_release(state: &DaemonState) -> bool {
+    if state.selected_cpu.is_empty() || !has_any_available_version(&state.available_versions) {
+        return false;
+    }
+    installable_components(&state.manifest).iter().any(|comp| {
+        let Some(id) = comp.get("id").and_then(Value::as_str) else {
+            return false;
+        };
+        let pub_ver = state
+            .available_versions
+            .get(id)
+            .and_then(|m| m.get(&state.selected_cpu))
+            .map(String::as_str);
+        pending_release_message(comp, pub_ver, &state.selected_cpu, false).is_some()
+    })
+}
+
+fn sync_status(
+    state: &DaemonState,
+    shared: &Arc<Mutex<DaemonStatus>>,
+    busy: bool,
+    current_task: &str,
+) {
+    let installable_ids = installable_components(&state.manifest)
+        .into_iter()
+        .filter_map(|c| c.get("id").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let mut guard = shared.lock().unwrap_or_else(|e| e.into_inner());
+    guard.cpu = state.selected_cpu.clone();
+    guard.installed_count = state.installed.len();
+    guard.available_count = state
+        .available_versions
+        .values()
+        .filter(|m| m.contains_key(&state.selected_cpu))
+        .count();
+    guard.last_head = state.last_head_sha.clone();
+    guard.last_status = state.last_status.clone();
+    guard.last_error = state.last_error.clone();
+    guard.failed_backoff = state
+        .failed_backoff
+        .keys()
+        .map(|(id, ver)| format!("{id}@{ver}"))
+        .collect();
+    guard.busy = busy;
+    guard.current_task = current_task.to_owned();
+    guard.installable_ids = installable_ids;
+}
+
+pub fn outdated_installed_ids(
+    manifest: &Value,
+    installed: &BTreeMap<String, InstalledEntry>,
+    dev_builds: &BTreeMap<String, DevBuildInfo>,
+    available_versions: &BTreeMap<String, BTreeMap<String, String>>,
+    selected_cpu: &str,
+    repo: &str,
+    failed_backoff: &BTreeMap<(String, String), Instant>,
+    now: Instant,
+) -> Vec<String> {
+    if available_versions.is_empty() || selected_cpu.is_empty() {
+        return Vec::new();
+    }
+    let mut ids = Vec::new();
+    for comp in installable_components(manifest) {
+        let Some(id) = comp.get("id").and_then(Value::as_str) else { continue };
+        let Some(avail_ver) = available_versions.get(id).and_then(|m| m.get(selected_cpu)) else {
+            continue;
+        };
+        if dev_builds.contains_key(id) {
+            continue;
+        }
+        let Some(inst) = installed.get(id) else {
+            continue;
+        };
+        if inst.repo != repo {
+            continue;
+        }
+        let Some(avail_seq) = parse_v00_sequence(avail_ver) else {
+            continue;
+        };
+        let Some(inst_seq) = parse_v00_sequence(&inst.version) else {
+            continue;
+        };
+        if avail_seq < inst_seq || (avail_seq == inst_seq && inst.cpu == selected_cpu) {
+            continue;
+        }
+        if let Some(&retry_at) = failed_backoff.get(&(id.to_owned(), avail_ver.clone()))
+            && now < retry_at
+        {
+            continue;
+        }
+        ids.push(id.to_owned());
+    }
+    ids
+}
+
+pub fn sync_all_ids(
+    manifest: &Value,
+    installed: &BTreeMap<String, InstalledEntry>,
+    dev_builds: &BTreeMap<String, DevBuildInfo>,
+    available_versions: &BTreeMap<String, BTreeMap<String, String>>,
+    selected_cpu: &str,
+    repo: &str,
+) -> Vec<String> {
+    if available_versions.is_empty() || selected_cpu.is_empty() {
+        return Vec::new();
+    }
+    let mut ids = Vec::new();
+    for comp in installable_components(manifest) {
+        let Some(id) = comp.get("id").and_then(Value::as_str) else { continue };
+        if !available_versions.get(id).is_some_and(|m| m.contains_key(selected_cpu)) {
+            continue;
+        }
+        if dev_builds.contains_key(id) {
+            continue;
+        }
+        let rel_comp = release_component_for_cpu(&comp, selected_cpu, available_versions);
+        if app_status(&rel_comp, installed.get(id), selected_cpu, repo, None) != "Up to date" {
+            ids.push(id.to_owned());
+        }
+    }
+    ids
+}
+
+fn fetch_all_release_pages(client: &GitHubClient, repo: &str) -> Result<Vec<u8>, String> {
+    let mut url = github_releases_url(repo, 1)?;
+    let mut visited = HashSet::new();
+    visited.insert(url.clone());
+    let mut all = Vec::new();
+    for _ in 0..100 {
+        let (body, link) = client.get_json(&url)?;
+        let val: Value = serde_json::from_slice(&body)
+            .map_err(|_| "GitHub returned an invalid published release page".to_owned())?;
+        let arr = val.as_array().ok_or_else(|| "GitHub returned an invalid published release page".to_owned())?;
+        for item in arr {
+            if !item.is_object() {
+                return Err("GitHub returned an invalid published release page".to_owned());
+            }
+            all.push(item.clone());
+        }
+        let Some(next) = github_next_page_url(&link, Some(repo))? else { break };
+        if !visited.insert(next.clone()) {
+            return Err("GitHub returned a repeated release page".to_owned());
+        }
+        url = next;
+    }
+    serde_json::to_vec(&Value::Array(all)).map_err(|e| e.to_string())
+}
+
+fn config_home_for(opts: &DaemonOptions) -> PathBuf {
+    if opts.isolated_data_home {
+        opts.data_home.join("isolated-config-home")
+    } else {
+        xdg_config_home().unwrap_or_else(|_| opts.data_home.join("config"))
+    }
+}
+
+fn refresh_desktop(opts: &DaemonOptions, state: &DaemonState, launcher_exe: &Path, log: &InstallerLog) {
+    match sync_desktop_entries(
+        &state.manifest,
+        &opts.apps_root,
+        &opts.data_home,
+        &opts.install_dir,
+        &state.installed,
+        launcher_exe,
+    ) {
+        Ok(paths) if !paths.is_empty() => {
+            log.write("INFO", &format!("Refreshed {} desktop entries", paths.len()));
+        }
+        Ok(_) => {}
+        Err(err) => {
+            log.write("WARNING", &format!("Could not refresh desktop entries: {err}"));
+        }
+    }
+}
+
+fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, force: bool) -> String {
+    let cfg_home = config_home_for(opts);
+    let private_repo = load_config(&config_path(&opts.data_home))
+        .ok()
+        .and_then(|m| m.get(PRIVATE_REPO_VARIABLE).cloned())
+        .unwrap_or_default();
+    let replace_roots = crate::config::private_checkout_roots(&private_repo);
+    if !force && opts.isolated_data_home {
+        return "Plasma widgets unchanged (isolated data home).".to_owned();
+    }
+    if !force {
+        match inspect_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, &replace_roots, Some(manifest)) {
+            Ok(status) if status.auto_fixable => {
+                log.write("INFO", &format!("Self-healing Plasma widgets: {}", status.summary));
+            }
+            Ok(_) => return "Plasma widgets are up to date.".to_owned(),
+            Err(err) => {
+                log.write("WARNING", &format!("Could not inspect Plasma widgets: {err}"));
+                return format!("Plasma widgets failed: {err}");
+            }
+        }
+    }
+    fn plasmashell_running_for_user() -> bool {
+        let uid = unsafe { libc::getuid() };
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else {
+                continue;
+            };
+            if !name_str.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            let path = entry.path();
+            if std::fs::metadata(&path).ok().is_none_or(|m| m.uid() != uid) {
+                continue;
+            }
+            if std::fs::read_to_string(path.join("comm")).is_ok_and(|c| c.trim() == "plasmashell") {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn stop_plasmashell_for_migration(log: &InstallerLog) -> bool {
+        let Some(ctl) = crate::which("systemctl") else {
+            return false;
+        };
+        log.write("INFO", "Stopping Plasma Shell temporarily to migrate applet IDs");
+        let out = crate::systemd::run_command_with_timeout(
+            &ctl.to_string_lossy(),
+            &["--user", "stop", "plasma-plasmashell.service"],
+            Duration::from_secs(15),
+        );
+        if out.code != 0 {
+            log.write(
+                "WARNING",
+                &format!("Could not stop Plasma Shell for migration: {}", out.stderr.trim()),
+            );
+            return false;
+        }
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while plasmashell_running_for_user() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        !plasmashell_running_for_user()
+    }
+
+    match setup_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, false, &replace_roots, Some(manifest)) {
+        Ok(mut res) => {
+            let mut should_restart = res.updated;
+            if res.migration_needs_plasmashell_stop
+                && !opts.isolated_data_home
+                && stop_plasmashell_for_migration(log)
+            {
+                should_restart = true;
+                if let Ok(migrated) = setup_plasmoids(
+                    &opts.apps_root,
+                    &opts.data_home,
+                    &cfg_home,
+                    false,
+                    &replace_roots,
+                    Some(manifest),
+                ) {
+                    res = migrated;
+                }
+            }
+            log.write("INFO", &res.message);
+            if (should_restart || force) && !opts.isolated_data_home {
+                let out = crate::systemd::run_command_with_timeout(
+                    "systemctl",
+                    &["--user", "restart", "plasma-plasmashell.service"],
+                    Duration::from_secs(30),
+                );
+                if out.code != 0 {
+                    log.write(
+                        "ERROR",
+                        &format!("Plasma Shell restart failed: {}", out.stderr.trim()),
+                    );
+                }
+            }
+            res.message
+        }
+        Err(err) => {
+            log.write("ERROR", &format!("Plasma widget setup failed: {err}"));
+            format!("Plasma widgets failed: {err}")
+        }
+    }
+}
+
+fn run_queue_and_post_steps(
+    opts: &DaemonOptions,
+    state: &mut DaemonState,
+    app_ids: &[String],
+    setup_widgets: bool,
+    launcher_exe: &Path,
+    log: &InstallerLog,
+) -> String {
+    let backend = ReleaseBackend::for_paths(
+        state.release_script.clone(),
+        state.manifest_path.clone(),
+        opts.repo.clone(),
+        opts.install_dir.clone(),
+        opts.data_home.clone(),
+    );
+    let summary = match run_install_queue(
+        &backend,
+        &state.manifest,
+        app_ids,
+        &state.selected_cpu,
+        &state.available_versions,
+        log,
+    ) {
+        Ok(s) => s,
+        Err(err) => {
+            log.write("ERROR", &err);
+            state.last_error = err.clone();
+            return err;
+        }
+    };
+    let retry_at = Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS);
+    for id in &summary.succeeded {
+        if let Some(ver) = state.available_versions.get(id).and_then(|m| m.get(&state.selected_cpu)) {
+            state.failed_backoff.remove(&(id.clone(), ver.clone()));
+        }
+    }
+    for id in summary.failed.keys() {
+        if let Some(ver) = state.available_versions.get(id).and_then(|m| m.get(&state.selected_cpu)) {
+            state.failed_backoff.insert((id.clone(), ver.clone()), retry_at);
+        }
+    }
+    state.installed = read_installed_state(&installed_state_path(&opts.data_home)).unwrap_or_default();
+    let mut parts = vec![format_queue_summary(&summary)];
+    if !summary.succeeded.is_empty() {
+        if !opts.isolated_data_home
+            && let Ok(msg) = restart_services_for_installs(&summary.succeeded, &state.manifest)
+        {
+            parts.push(msg);
+        }
+        refresh_desktop(opts, state, launcher_exe, log);
+    }
+    let has_bundle = summary.succeeded.iter().any(|id| {
+        component_index(&state.manifest)
+            .get(id)
+            .is_some_and(component_has_plasmoid_bundle)
+    });
+    if setup_widgets || has_bundle {
+        parts.push(heal_plasmoids(opts, &state.manifest, log, has_bundle));
+    }
+    let text = parts.join(" ");
+    state.last_status = text.clone();
+    log.write("INFO", &text);
+    text
+}
+
+fn poll_releases(
+    client: &GitHubClient,
+    opts: &DaemonOptions,
+    state: &mut DaemonState,
+    launcher_exe: &Path,
+    log: &InstallerLog,
+    force_full: bool,
+) -> bool {
+    let head_url = match github_head_commit_url(&opts.repo) {
+        Ok(u) => u,
+        Err(err) => {
+            state.last_error = err.clone();
+            log.write("ERROR", &err);
+            return false;
+        }
+    };
+    let head_sha = match client.get_json(&head_url).and_then(|(b, _)| decode_revision_response(&b)) {
+        Ok(s) => s,
+        Err(err) => {
+            state.last_error = err.clone();
+            log.write("WARNING", &format!("Remote HEAD check failed: {err}"));
+            return false;
+        }
+    };
+    let head_changed = !state.last_head_sha.is_empty() && state.last_head_sha != head_sha;
+    if head_changed {
+        state.failed_backoff.clear();
+        state.sdk_repair_retry_at = None;
+    }
+    let should_fetch_full = force_full
+        || head_changed
+        || !has_any_available_version(&state.available_versions)
+        || !state.last_error.is_empty()
+        || has_pending_release(state)
+        || !state.active_release_run_ids.is_empty();
+    state.last_head_sha = head_sha.clone();
+    if should_fetch_full {
+        let manifest_url = match github_manifest_url(&opts.repo) {
+            Ok(u) => u,
+            Err(err) => {
+                state.last_error = err;
+                return head_changed;
+            }
+        };
+        let manifest = match client
+            .get_json(&manifest_url)
+            .and_then(|(b, _)| decode_github_manifest_response(&b))
+        {
+            Ok(m) => m,
+            Err(err) => {
+                state.last_error = err.clone();
+                log.write("ERROR", &format!("Release manifest check failed: {err}"));
+                return head_changed;
+            }
+        };
+        if let Ok(cached_path) = write_manifest_cache(&opts.data_home, &manifest)
+            && !state.manifest_explicit
+        {
+            state.manifest_path = cached_path;
+        }
+        state.manifest = manifest;
+        if let Some(targets) = state.manifest.get("cpu_targets").and_then(Value::as_object)
+            && (state.selected_cpu.is_empty() || !targets.contains_key(&state.selected_cpu))
+        {
+            state.selected_cpu = detect_cpu_target(targets, None, None);
+        }
+
+        let pages_bytes = match fetch_all_release_pages(client, &opts.repo) {
+            Ok(b) => b,
+            Err(err) => {
+                state.last_error = err.clone();
+                log.write("ERROR", &format!("Release asset check failed: {err}"));
+                return head_changed;
+            }
+        };
+        match decode_github_release_versions(&pages_bytes, &state.manifest) {
+            Ok(versions) => {
+                state.available_versions = versions;
+                state.last_error.clear();
+                let count = state
+                    .available_versions
+                    .values()
+                    .filter(|m| m.contains_key(&state.selected_cpu))
+                    .count();
+                log.write(
+                    "INFO",
+                    &format!(
+                        "Verified releases for {count} apps (cpu={}, head={})",
+                        state.selected_cpu,
+                        &head_sha[..head_sha.len().min(12)]
+                    ),
+                );
+            }
+            Err(err) => {
+                state.last_error = err.clone();
+                log.write("ERROR", &err);
+                return head_changed;
+            }
+        }
+
+        if let Ok(url) = github_release_workflow_runs_url(&opts.repo)
+            && let Ok((body, _)) = client.get_json(&url)
+        {
+            state.active_release_run_ids = decode_active_release_run_ids(&body).unwrap_or_default();
+            if let Ok(Some(run)) = decode_latest_release_run(&body, &opts.repo)
+                && run.head_sha == head_sha
+                && let Some(msg) = release_run_failure_message(Some(&run))
+            {
+                log.write("WARNING", &format!("{msg}: {}", run.url));
+            }
+        }
+        state.installed = read_installed_state(&installed_state_path(&opts.data_home)).unwrap_or_default();
+        refresh_desktop(opts, state, launcher_exe, log);
+    }
+
+    if !opts.isolated_data_home
+        && !BUILD_REVISION.is_empty()
+        && state.sdk_verified_revision != BUILD_REVISION
+        && state.sdk_repair_retry_at.is_none_or(|t| Instant::now() >= t)
+    {
+        if let Some(issue) = sdk_health_issue(&opts.apps_root, None) {
+            log.write("WARNING", &format!("CommonUI SDK health issue: {issue}"));
+            if sdk_health_issue_is_repairable(&issue)
+                && let Some(req_ver) = crate::self_update::required_sdk_version(&opts.apps_root)
+            {
+                match repair_sdk_package(client, &req_ver, &opts.data_home) {
+                    Ok(()) => {
+                        log.write("INFO", &format!("Repaired CommonUI SDK {req_ver}"));
+                        state.sdk_verified_revision = BUILD_REVISION.to_owned();
+                        state.sdk_repair_retry_at = None;
+                    }
+                    Err(err) => {
+                        log.write("WARNING", &format!("CommonUI SDK repair failed: {err}"));
+                        state.sdk_repair_retry_at =
+                            Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
+                    }
+                }
+            } else {
+                state.sdk_repair_retry_at =
+                    Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
+            }
+        } else {
+            state.sdk_verified_revision = BUILD_REVISION.to_owned();
+            state.sdk_repair_retry_at = None;
+        }
+    }
+
+    if !has_any_available_version(&state.available_versions) || !state.last_error.is_empty() {
+        return head_changed;
+    }
+    state.installed = read_installed_state(&installed_state_path(&opts.data_home)).unwrap_or_default();
+
+    // Silently auto-update outdated installed release apps in the background (no toasts).
+    let dev_builds = read_development_builds(&opts.install_dir);
+    let outdated = outdated_installed_ids(
+        &state.manifest,
+        &state.installed,
+        &dev_builds,
+        &state.available_versions,
+        &state.selected_cpu,
+        &opts.repo,
+        &state.failed_backoff,
+        Instant::now(),
+    );
+    if !outdated.is_empty() {
+        log.write(
+            "INFO",
+            &format!("Auto-updating outdated installed apps in background: {}", outdated.join(", ")),
+        );
+        run_queue_and_post_steps(opts, state, &outdated, false, launcher_exe, log);
+    } else if should_fetch_full {
+        state.last_status = "up to date".to_owned();
+    }
+    head_changed
+}
+
+pub fn run_daemon(opts: DaemonOptions) -> i32 {
+    install_signal_handlers();
+    let endpoints = IpcEndpoints::for_instance(&opts.data_home, &opts.repo, opts.isolated_data_home);
+    let mut single = match SingleInstance::acquire(&endpoints) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("commonui-installer: {err}");
+            return 2;
+        }
+    };
+    if !single.is_primary {
+        eprintln!("commonui-installer: daemon is already running (use `commonui-installer status`).");
+        return 1;
+    }
+
+    let log = InstallerLog::new(opts.data_home.join(CONFIG_DIRECTORY).join("installer.log"));
+    let manifest_explicit = opts.manifest_path.is_some();
+    let manifest_path = opts
+        .manifest_path
+        .clone()
+        .unwrap_or_else(|| opts.apps_root.join("release-components.json"));
+    let release_script = opts
+        .release_script
+        .clone()
+        .unwrap_or_else(|| opts.apps_root.join("scripts/app_release.py"));
+    let manifest = match load_manifest(&manifest_path) {
+        Ok(m) => m,
+        Err(err) => {
+            log.write("ERROR", &err);
+            return 2;
+        }
+    };
+    let selected_cpu = manifest
+        .get("cpu_targets")
+        .and_then(Value::as_object)
+        .map(|t| detect_cpu_target(t, None, None))
+        .unwrap_or_default();
+    let installed = read_installed_state(&installed_state_path(&opts.data_home)).unwrap_or_default();
+
+    log.write(
+        "INFO",
+        &format!(
+            "Daemon started; version={BUILD_VERSION}; rev={BUILD_REVISION}; apps_root={}; install_dir={}; data_home={}; repo={}",
+            opts.apps_root.display(),
+            opts.install_dir.display(),
+            opts.data_home.display(),
+            opts.repo
+        ),
+    );
+
+    if !opts.isolated_data_home && config_path(&opts.data_home).exists() {
+        match load_config(&config_path(&opts.data_home)) {
+            Ok(cfg) => {
+                match reconcile_user_services(
+                    &xdg_config_home().unwrap_or_else(|_| opts.data_home.join("config")),
+                    cfg.get(PRIVATE_REPO_VARIABLE).map(String::as_str).unwrap_or(""),
+                    cfg.get(SYNC_REPO_VARIABLE).map(String::as_str).unwrap_or(""),
+                    Some(&opts.data_home.join("watchers/userscripts")),
+                ) {
+                    Ok(msg) => { log.write("INFO", &msg); }
+                    Err(err) => { log.write("WARNING", &format!("Could not reconcile user services: {err}")); }
+                }
+            }
+            Err(err) => { log.write("WARNING", &format!("Could not load launcher config: {err}")); }
+        }
+    }
+
+    let launcher_exe = resolve_self_binary_path().unwrap_or_else(|_| PathBuf::from("commonui-installer"));
+    let mut state = DaemonState {
+        manifest,
+        manifest_path,
+        manifest_explicit,
+        release_script,
+        selected_cpu,
+        installed,
+        available_versions: BTreeMap::new(),
+        active_release_run_ids: Vec::new(),
+        last_head_sha: String::new(),
+        last_status: "starting".to_owned(),
+        last_error: String::new(),
+        failed_backoff: BTreeMap::new(),
+        sdk_verified_revision: String::new(),
+        sdk_repair_retry_at: None,
+        last_not_writable_version: String::new(),
+    };
+    refresh_desktop(&opts, &state, &launcher_exe, &log);
+    if !opts.isolated_data_home {
+        heal_plasmoids(&opts, &state.manifest, &log, false);
+    }
+
+    let shared_status = Arc::new(Mutex::new(DaemonStatus {
+        cpu: state.selected_cpu.clone(),
+        installed_count: state.installed.len(),
+        available_count: 0,
+        last_head: String::new(),
+        last_status: state.last_status.clone(),
+        last_error: String::new(),
+        failed_backoff: Vec::new(),
+        busy: false,
+        current_task: String::new(),
+        installable_ids: installable_components(&state.manifest)
+            .into_iter()
+            .filter_map(|c| c.get("id").and_then(Value::as_str).map(str::to_owned))
+            .collect(),
+    }));
+    let reexec_requested = Arc::new(AtomicBool::new(false));
+    let can_self_update = !opts.skip_release_check
+        && !opts.isolated_data_home
+        && opts.repo == DEFAULT_REPO
+        && !is_cargo_target_binary(&launcher_exe);
+
+    let (tx, rx) = mpsc::channel::<WorkerCommand>();
+    let opts_worker = opts.clone();
+    let launcher_exe_worker = launcher_exe.clone();
+    let log_worker = log.clone();
+    let status_worker = Arc::clone(&shared_status);
+    let reexec_worker = Arc::clone(&reexec_requested);
+    let worker = std::thread::spawn(move || {
+        let client = GitHubClient::new(Duration::from_secs(20), Some(&opts_worker.data_home), true);
+        let mut last_poll: Option<Instant> = None;
+        let mut last_self_update: Option<Instant> = None;
+        let mut force_self_update = false;
+        let mut force_self_update_arg = false;
+        let mut force_poll = false;
+
+        while !STOP_REQUESTED.load(Ordering::SeqCst) {
+            if can_self_update
+                && (force_self_update
+                    || last_self_update
+                        .is_none_or(|t| t.elapsed() >= Duration::from_secs(SELF_UPDATE_INTERVAL_SECS)))
+            {
+                let force = force_self_update_arg;
+                force_self_update = false;
+                force_self_update_arg = false;
+                last_self_update = Some(Instant::now());
+                sync_status(&state, &status_worker, true, "self-update");
+                match perform_self_update(
+                    &client,
+                    &opts_worker.repo,
+                    &opts_worker.data_home,
+                    &launcher_exe_worker,
+                    DEFAULT_ASSET_NAME,
+                    BUILD_VERSION,
+                    None,
+                    force,
+                ) {
+                    Ok(UpdateOutcome::UpToDate) => {}
+                    Ok(UpdateOutcome::NotWritable(rel)) => {
+                        let msg = format!(
+                            "Installer update {} is available, but {} is not user-writable",
+                            rel.version_str,
+                            launcher_exe_worker.display()
+                        );
+                        if state.last_not_writable_version != rel.version_str {
+                            state.last_not_writable_version = rel.version_str;
+                            log_worker.write("WARNING", &msg);
+                        }
+                        state.last_status = msg;
+                    }
+                    Ok(UpdateOutcome::Updated(rel)) => {
+                        log_worker.write(
+                            "INFO",
+                            &format!(
+                                "Self-updated commonui-installer {BUILD_VERSION} -> {}; re-execing",
+                                rel.version_str
+                            ),
+                        );
+                        if !USER_STOP_REQUESTED.load(Ordering::SeqCst) {
+                            reexec_worker.store(true, Ordering::SeqCst);
+                        }
+                        STOP_REQUESTED.store(true, Ordering::SeqCst);
+                        sync_status(&state, &status_worker, false, "");
+                        break;
+                    }
+                    Err(err) => {
+                        log_worker.write("WARNING", &format!("Self-update check failed: {err}"));
+                    }
+                }
+                sync_status(&state, &status_worker, false, "");
+            }
+
+            if !opts_worker.skip_release_check
+                && (force_poll
+                    || last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(POLL_INTERVAL_SECS)))
+            {
+                let full = force_poll;
+                force_poll = false;
+                sync_status(&state, &status_worker, true, "checking releases");
+                let head_changed = poll_releases(
+                    &client,
+                    &opts_worker,
+                    &mut state,
+                    &launcher_exe_worker,
+                    &log_worker,
+                    full,
+                );
+                if head_changed && can_self_update {
+                    last_self_update = None;
+                }
+                last_poll = Some(Instant::now());
+                sync_status(&state, &status_worker, false, "");
+            }
+
+            match rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(WorkerCommand::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Ok(WorkerCommand::Refresh) => {
+                    state.failed_backoff.clear();
+                    state.sdk_repair_retry_at = None;
+                    force_poll = true;
+                    force_self_update = true;
+                }
+                Ok(WorkerCommand::SelfUpdate { force }) => {
+                    force_self_update = true;
+                    force_self_update_arg = force;
+                }
+                Ok(WorkerCommand::SyncAll) => {
+                    state.failed_backoff.clear();
+                    sync_status(&state, &status_worker, true, "sync all");
+                    if !opts_worker.skip_release_check
+                        && !has_any_available_version(&state.available_versions)
+                    {
+                        poll_releases(
+                            &client,
+                            &opts_worker,
+                            &mut state,
+                            &launcher_exe_worker,
+                            &log_worker,
+                            true,
+                        );
+                    }
+                    if !opts_worker.skip_release_check && !state.last_error.is_empty() {
+                        state.last_status = format!("Release verification failed: {}", state.last_error);
+                        log_worker.write("WARNING", &state.last_status);
+                    } else {
+                        state.installed =
+                            read_installed_state(&installed_state_path(&opts_worker.data_home))
+                                .unwrap_or_default();
+                        let dev_builds = read_development_builds(&opts_worker.install_dir);
+                        let ids = sync_all_ids(
+                            &state.manifest,
+                            &state.installed,
+                            &dev_builds,
+                            &state.available_versions,
+                            &state.selected_cpu,
+                            &opts_worker.repo,
+                        );
+                        if ids.is_empty() {
+                            let msg = heal_plasmoids(&opts_worker, &state.manifest, &log_worker, false);
+                            state.last_status = format!("All apps up to date. {msg}");
+                            log_worker.write("INFO", &state.last_status);
+                        } else {
+                            run_queue_and_post_steps(
+                                &opts_worker,
+                                &mut state,
+                                &ids,
+                                true,
+                                &launcher_exe_worker,
+                                &log_worker,
+                            );
+                        }
+                    }
+                    sync_status(&state, &status_worker, false, "");
+                }
+                Ok(WorkerCommand::SyncOutdated) => {
+                    state.failed_backoff.clear();
+                    sync_status(&state, &status_worker, true, "sync outdated");
+                    if !opts_worker.skip_release_check
+                        && !has_any_available_version(&state.available_versions)
+                    {
+                        poll_releases(
+                            &client,
+                            &opts_worker,
+                            &mut state,
+                            &launcher_exe_worker,
+                            &log_worker,
+                            true,
+                        );
+                    }
+                    if !opts_worker.skip_release_check && !state.last_error.is_empty() {
+                        state.last_status = format!("Release verification failed: {}", state.last_error);
+                        log_worker.write("WARNING", &state.last_status);
+                    } else {
+                        state.installed =
+                            read_installed_state(&installed_state_path(&opts_worker.data_home))
+                                .unwrap_or_default();
+                        let dev_builds = read_development_builds(&opts_worker.install_dir);
+                        let ids = outdated_installed_ids(
+                            &state.manifest,
+                            &state.installed,
+                            &dev_builds,
+                            &state.available_versions,
+                            &state.selected_cpu,
+                            &opts_worker.repo,
+                            &state.failed_backoff,
+                            Instant::now(),
+                        );
+                        if ids.is_empty() {
+                            state.last_status = "No outdated installed apps.".to_owned();
+                            log_worker.write("INFO", &state.last_status);
+                        } else {
+                            run_queue_and_post_steps(
+                                &opts_worker,
+                                &mut state,
+                                &ids,
+                                true,
+                                &launcher_exe_worker,
+                                &log_worker,
+                            );
+                        }
+                    }
+                    sync_status(&state, &status_worker, false, "");
+                }
+                Ok(WorkerCommand::SyncApp(app_id)) => {
+                    state.failed_backoff.retain(|(id, _), _| id != &app_id);
+                    sync_status(&state, &status_worker, true, &format!("sync {app_id}"));
+                    if !opts_worker.skip_release_check
+                        && !has_any_available_version(&state.available_versions)
+                    {
+                        poll_releases(
+                            &client,
+                            &opts_worker,
+                            &mut state,
+                            &launcher_exe_worker,
+                            &log_worker,
+                            true,
+                        );
+                    }
+                    if !opts_worker.skip_release_check && !state.last_error.is_empty() {
+                        state.last_status = format!("Release verification failed: {}", state.last_error);
+                        log_worker.write("WARNING", &state.last_status);
+                    } else {
+                        run_queue_and_post_steps(
+                            &opts_worker,
+                            &mut state,
+                            &[app_id],
+                            false,
+                            &launcher_exe_worker,
+                            &log_worker,
+                        );
+                    }
+                    sync_status(&state, &status_worker, false, "");
+                }
+                Ok(WorkerCommand::ReinstallAll) => {
+                    state.failed_backoff.clear();
+                    sync_status(&state, &status_worker, true, "reinstall-all");
+                    if !opts_worker.skip_release_check
+                        && !has_any_available_version(&state.available_versions)
+                    {
+                        poll_releases(
+                            &client,
+                            &opts_worker,
+                            &mut state,
+                            &launcher_exe_worker,
+                            &log_worker,
+                            true,
+                        );
+                    }
+                    if !opts_worker.skip_release_check && !state.last_error.is_empty() {
+                        state.last_status = format!("Release verification failed: {}", state.last_error);
+                        log_worker.write("WARNING", &state.last_status);
+                    } else {
+                        let ids: Vec<String> = installable_components(&state.manifest)
+                            .into_iter()
+                            .filter_map(|c| c.get("id").and_then(Value::as_str).map(str::to_owned))
+                            .filter(|id| {
+                                state
+                                    .available_versions
+                                    .get(id)
+                                    .is_some_and(|m| m.contains_key(&state.selected_cpu))
+                            })
+                            .collect();
+                        run_queue_and_post_steps(
+                            &opts_worker,
+                            &mut state,
+                            &ids,
+                            true,
+                            &launcher_exe_worker,
+                            &log_worker,
+                        );
+                    }
+                    sync_status(&state, &status_worker, false, "");
+                }
+            }
+        }
+    });
+
+    while !STOP_REQUESTED.load(Ordering::SeqCst) {
+        if let Some((req, arg, mut stream)) = single.poll_request() {
+            let reply = match req.as_str() {
+                "sync-all" | "install-updates" => {
+                    let _ = tx.send(WorkerCommand::SyncAll);
+                    Some(json!({"ok": true, "message": "queued sync all"}))
+                }
+                "sync-outdated" => {
+                    let _ = tx.send(WorkerCommand::SyncOutdated);
+                    Some(json!({"ok": true, "message": "queued sync outdated"}))
+                }
+                "sync-app" | "install" => match arg {
+                    Some(app) => {
+                        let valid = shared_status
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .installable_ids
+                            .contains(&app);
+                        if valid {
+                            let _ = tx.send(WorkerCommand::SyncApp(app.clone()));
+                            Some(json!({"ok": true, "message": format!("queued sync {app}")}))
+                        } else {
+                            Some(json!({"ok": false, "error": format!("unknown installable app: {app}")}))
+                        }
+                    }
+                    None => Some(json!({"ok": false, "error": "missing app id"})),
+                },
+                "reinstall-all" => {
+                    let _ = tx.send(WorkerCommand::ReinstallAll);
+                    Some(json!({"ok": true, "message": "queued reinstall-all"}))
+                }
+                "refresh" => {
+                    let _ = tx.send(WorkerCommand::Refresh);
+                    Some(json!({"ok": true, "message": "queued refresh"}))
+                }
+                "update" | "self-update" => {
+                    if opts.skip_release_check {
+                        Some(json!({"ok": false, "error": "daemon was started with --skip-release-check"}))
+                    } else if arg.as_deref() == Some("check-only") {
+                        let repo_check = opts.repo.clone();
+                        let data_home_check = opts.data_home.clone();
+                        std::thread::spawn(move || {
+                            let check_client =
+                                GitHubClient::new(Duration::from_secs(20), Some(&data_home_check), true);
+                            let reply = match check_for_self_update(
+                                &check_client,
+                                &repo_check,
+                                None,
+                                DEFAULT_ASSET_NAME,
+                                BUILD_VERSION,
+                                false,
+                            ) {
+                                Ok(Some(rel)) => json!({
+                                    "ok": true,
+                                    "update_available": true,
+                                    "current_version": BUILD_VERSION,
+                                    "available_version": rel.version_str,
+                                    "tag": rel.tag_name,
+                                }),
+                                Ok(None) => json!({
+                                    "ok": true,
+                                    "update_available": false,
+                                    "current_version": BUILD_VERSION,
+                                }),
+                                Err(err) => json!({"ok": false, "error": err}),
+                            };
+                            let _ = writeln!(stream, "{reply}");
+                        });
+                        continue;
+                    } else {
+                        let force = arg.as_deref() == Some("force");
+                        let _ = tx.send(WorkerCommand::SelfUpdate { force });
+                        Some(json!({"ok": true, "message": "queued self-update"}))
+                    }
+                }
+                "stop" | "quit" => {
+                    USER_STOP_REQUESTED.store(true, Ordering::SeqCst);
+                    STOP_REQUESTED.store(true, Ordering::SeqCst);
+                    Some(json!({"ok": true, "message": "stopping"}))
+                }
+                "status" => {
+                    let snapshot = shared_status
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    Some(json!({
+                        "ok": true,
+                        "version": BUILD_VERSION,
+                        "revision": BUILD_REVISION,
+                        "cpu": snapshot.cpu,
+                        "repo": opts.repo,
+                        "installed_count": snapshot.installed_count,
+                        "available_count": snapshot.available_count,
+                        "last_head": snapshot.last_head,
+                        "last_status": snapshot.last_status,
+                        "last_error": snapshot.last_error,
+                        "failed_backoff": snapshot.failed_backoff,
+                        "busy": snapshot.busy,
+                        "current_task": snapshot.current_task,
+                    }))
+                }
+                other => Some(json!({"ok": false, "error": format!("unknown request: {other}")})),
+            };
+            if let Some(reply) = reply {
+                let _ = writeln!(stream, "{reply}");
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let _ = tx.send(WorkerCommand::Shutdown);
+    let _ = worker.join();
+    single.release();
+    if reexec_requested.load(Ordering::SeqCst) && !USER_STOP_REQUESTED.load(Ordering::SeqCst) {
+        let err = reexec_self(&launcher_exe, &opts.restart_args);
+        log.write("ERROR", &err);
+        return 1;
+    }
+    log.write("INFO", "Daemon stopping cleanly");
+    0
+}

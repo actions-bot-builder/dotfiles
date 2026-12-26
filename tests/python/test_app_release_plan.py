@@ -255,7 +255,7 @@ def test_default_version_command_updates_common_qt_and_dependent_metadata(tmp_pa
     sdk_version_file.write_text("0.0.1\n", encoding="utf-8")
     sdk_pkgbuild = tmp_path / "commonui-sdk/PKGBUILD"
     sdk_pkgbuild.write_text("pkgver=0.0.1\npkgrel=1\n", encoding="utf-8")
-    installer_pkgbuild = tmp_path / "installer/PKGBUILD"
+    installer_pkgbuild = tmp_path / "installer-rs/PKGBUILD"
     installer_pkgbuild.parent.mkdir(parents=True)
     installer_pkgbuild.write_text(
         "optdepends=(\n"

@@ -1,0 +1,274 @@
+use commonui_installer::config::DEFAULT_REPO;
+use commonui_installer::manifest::{
+    app_status, decode_active_release_job_versions, decode_active_release_run_ids,
+    decode_github_manifest_response, decode_github_release_test_statuses,
+    decode_github_release_versions, decode_github_releases_response, decode_latest_release_run,
+    detect_cpu_target, expected_release_assets, github_next_page_url, github_releases_url,
+    pending_release_message, release_run_failure_message, validate_manifest_shape,
+};
+use commonui_installer::notify::{
+    login_update_autostart_path, notify_send_argv, remove_login_update_autostart,
+    write_login_update_autostart,
+};
+use commonui_installer::systemd::{
+    CmdOutput, SERVICE_DROPIN_NAME, reconcile_user_services_with,
+    restart_services_for_installs_with, write_user_service_dropins,
+};
+use commonui_installer::base64_encode;
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SEQ: AtomicU64 = AtomicU64::new(0);
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "commonui-rel-test-{name}-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn fixture_manifest(components: Value) -> Value {
+    json!({
+        "schema_version": 1,
+        "tag_format": "{component}-v0.0.{sequence}",
+        "cpu_targets": {"native": {}, "intel13": {}, "intel11": {}, "amd5700u": {}},
+        "components": components,
+    })
+}
+
+#[test]
+fn cpu_target_detection_matches_profiles_and_fallbacks() {
+    let mut targets = Map::new();
+    for k in ["native", "intel13", "intel11", "amd5700u"] {
+        targets.insert(k.to_owned(), json!({}));
+    }
+    assert_eq!(detect_cpu_target(&targets, Some("13th Gen Intel(R) Core(TM) i7-13700H"), Some("x86_64")), "intel13");
+    assert_eq!(detect_cpu_target(&targets, Some("Intel(R) Core(TM) i7-1165G7"), Some("x86_64")), "intel11");
+    assert_eq!(detect_cpu_target(&targets, Some("AMD Ryzen 7 5700U with Radeon"), Some("x86_64")), "amd5700u");
+    assert_eq!(detect_cpu_target(&targets, Some("Intel Core Ultra 7 155H"), Some("x86_64")), "native");
+    assert_eq!(detect_cpu_target(&targets, Some("Apple M3"), Some("arm64")), "");
+}
+
+#[test]
+fn manifest_and_pagination_validation() {
+    let manifest = fixture_manifest(json!([
+        {"id": "sample-app", "version": "v0.0.4", "release": true, "install": "binary", "artifact": "{app}/sample-app"}
+    ]));
+    assert!(validate_manifest_shape(manifest.clone()).is_ok());
+
+    let mut bad_ver = manifest.clone();
+    bad_ver["components"][0]["version"] = json!("v0.0.01");
+    assert!(validate_manifest_shape(bad_ver).is_err());
+
+    let mut escaped = manifest.clone();
+    escaped["tag_format"] = json!("{{component}}-{sequence}");
+    assert!(validate_manifest_shape(escaped).is_err());
+
+    let encoded = base64_encode(&serde_json::to_vec(&manifest).unwrap());
+    let payload = serde_json::to_vec(&json!({"encoding": "base64", "content": format!("\n{encoded}")})).unwrap();
+    assert_eq!(decode_github_manifest_response(&payload).unwrap(), manifest);
+
+    assert_eq!(github_releases_url("owner/apps", 1).unwrap(), "https://api.github.com/repos/owner/apps/releases?per_page=100&page=1");
+    assert_eq!(
+        github_next_page_url("<https://api.github.com/repositories/12345/releases?page=2>; rel=\"next\"", Some("owner/apps")).unwrap(),
+        Some("https://api.github.com/repositories/12345/releases?page=2".to_owned())
+    );
+    assert_eq!(github_next_page_url("<http://api.github.com/repos/owner/apps/releases?page=2>; rel=\"next\"", None).unwrap(), None);
+    assert_eq!(github_next_page_url("<https://api.github.com/repositories/012/releases?page=2>; rel=\"next\"", None).unwrap(), None);
+    assert!(github_next_page_url("<https://api.github.com/repos/other/apps/releases?page=2>; rel=\"next\"", Some("owner/apps")).is_err());
+}
+
+#[test]
+fn release_inventory_fallback_and_test_statuses() {
+    let manifest = fixture_manifest(json!([
+        {
+            "id": "audio-editor",
+            "version": "v0.0.4",
+            "release": true,
+            "install": "binary",
+            "artifact": "{app}/audioeditor",
+            "runtime_assets": [
+                {"source": "audioeditor-mue.xml", "install": "mime/packages/audioeditor-mue.xml", "introduced_in": "v0.0.4"}
+            ]
+        }
+    ]));
+    let releases = serde_json::to_vec(&json!([
+        {"tag_name": "audio-editor-v0.0.3", "draft": false, "assets": [{"name": "audio-editor-intel13-audioeditor"}]},
+        {"tag_name": "audio-editor-v0.0.4", "draft": false, "assets": [{"name": "audio-editor-intel13-audioeditor"}]}
+    ])).unwrap();
+    let vers = decode_github_release_versions(&releases, &manifest).unwrap();
+    assert_eq!(vers["audio-editor"]["intel13"], "v0.0.3");
+    assert_eq!(decode_github_releases_response(&releases, &manifest).unwrap()["audio-editor"], BTreeSet::from(["intel13".to_owned()]));
+
+    let assets = expected_release_assets(&manifest["components"][0], "intel13", Some("v0.0.4")).unwrap();
+    assert!(assets.contains("audio-editor-intel13-runtime-mime-packages-audioeditor-mue.xml"));
+
+    let run_url = "https://github.com/owner/apps/actions/runs/123";
+    let marker = format!("<!-- commonui-ci-tests: {} -->", json!({
+        "schema_version": 1, "component": "audio-editor", "version": "v0.0.4", "result": "failure", "url": run_url
+    }));
+    let status_payload = serde_json::to_vec(&json!([
+        {"tag_name": "audio-editor-v0.0.4", "draft": false, "body": format!("Notes\n{marker}")}
+    ])).unwrap();
+    let statuses = decode_github_release_test_statuses(&status_payload, &manifest, "owner/apps").unwrap();
+    assert_eq!(statuses["audio-editor"].result, "failure");
+    assert_eq!(statuses["audio-editor"].url, run_url);
+
+    let comp = &manifest["components"][0];
+    assert!(pending_release_message(comp, Some("v0.0.3"), "intel13", true).unwrap().contains("Release build in progress"));
+    assert_eq!(app_status(comp, None, "intel13", DEFAULT_REPO, None), "Not installed");
+}
+
+#[test]
+fn release_workflow_run_and_job_decoders() {
+    let runs = serde_json::to_vec(&json!({
+        "workflow_runs": [
+            {"id": 222, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "failure",
+             "html_url": "https://github.com/owner/apps/actions/runs/222", "head_sha": "a".repeat(40)},
+            {"id": 123, "event": "push", "head_branch": "main", "status": "in_progress", "conclusion": null,
+             "html_url": "https://github.com/owner/apps/actions/runs/123", "head_sha": "b".repeat(40)}
+        ]
+    })).unwrap();
+    let latest = decode_latest_release_run(&runs, "owner/apps").unwrap().unwrap();
+    assert_eq!(latest.id, 222);
+    assert_eq!(release_run_failure_message(Some(&latest)).as_deref(), Some("Latest release workflow run failed"));
+    assert_eq!(decode_active_release_run_ids(&runs).unwrap(), vec![123]);
+
+    let jobs = serde_json::to_vec(&json!({
+        "jobs": [
+            {"name": "Publish mytoolbox@v0.0.9", "status": "in_progress"},
+            {"name": "Publish musicplayer@v0.0.8", "status": "in_progress"}
+        ]
+    })).unwrap();
+    let pending = BTreeMap::from([("mytoolbox".to_owned(), "v0.0.9".to_owned()), ("musicplayer".to_owned(), "v0.0.9".to_owned())]);
+    assert_eq!(decode_active_release_job_versions(&jobs, &pending).unwrap().len(), 1);
+}
+
+#[test]
+fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
+    let tmp = TempDir::new("systemd");
+    let private_dir = tmp.0.join("private \"repo\"/100% data");
+    let sync_dir = tmp.0.join("sync repo");
+    let userscripts = tmp.0.join("data/watchers/userscripts");
+    let changed = write_user_service_dropins(
+        &tmp.0.join("config"),
+        &private_dir.to_string_lossy(),
+        &sync_dir.to_string_lossy(),
+        Some(&userscripts),
+    ).unwrap();
+    assert_eq!(changed.len(), 3);
+    assert!(changed.iter().all(|p| p.file_name().and_then(|n| n.to_str()) == Some(SERVICE_DROPIN_NAME)));
+    assert!(changed.iter().all(|p| fs::metadata(p).unwrap().permissions().mode() & 0o777 == 0o600));
+    assert!(write_user_service_dropins(&tmp.0.join("config"), &private_dir.to_string_lossy(), &sync_dir.to_string_lossy(), Some(&userscripts)).unwrap().is_empty());
+
+    let mut restarted = Vec::new();
+    let manifest = json!({
+        "components": [
+            {"id": "watchlistd", "install_requires": []},
+            {"id": "mymedia", "install_requires": ["watchlistd"]}
+        ]
+    });
+    let msg = restart_services_for_installs_with(
+        &["mymedia".to_owned(), "watchlistd".to_owned()],
+        &manifest,
+        Some("/usr/bin/systemctl"),
+        |_ctl, args| {
+            if args.contains(&"restart") {
+                restarted.push(args.last().unwrap().to_string());
+            }
+            let code = if args.contains(&"is-active") && args.last() == Some(&"watchlistd.service") { 0 } else if args.contains(&"is-active") { 3 } else { 0 };
+            CmdOutput { code, stdout: String::new(), stderr: String::new() }
+        },
+    ).unwrap();
+    assert!(msg.contains("watchlistd.service"));
+    assert_eq!(restarted, vec!["watchlistd.service"]);
+
+    let rec = reconcile_user_services_with(
+        &tmp.0.join("config2"),
+        &tmp.0.join("priv").to_string_lossy(),
+        &tmp.0.join("sync").to_string_lossy(),
+        None,
+        Some("/usr/bin/systemctl"),
+        |_ctl, _args| CmdOutput { code: 0, stdout: "active\n".to_owned(), stderr: String::new() },
+    ).unwrap();
+    assert!(rec.contains("restarted: watchlistd.service"));
+
+    let unavailable = reconcile_user_services_with(
+        &tmp.0.join("config3"),
+        &tmp.0.join("priv").to_string_lossy(),
+        &tmp.0.join("sync").to_string_lossy(),
+        None,
+        Some(""),
+        |_ctl, _args| unreachable!(),
+    ).unwrap();
+    assert!(unavailable.contains("systemctl unavailable"));
+
+    let reload_fail = reconcile_user_services_with(
+        &tmp.0.join("config4"),
+        &tmp.0.join("priv").to_string_lossy(),
+        &tmp.0.join("sync").to_string_lossy(),
+        None,
+        Some("/usr/bin/systemctl"),
+        |_ctl, _args| CmdOutput { code: 1, stdout: String::new(), stderr: "err".to_owned() },
+    ).unwrap();
+    assert!(reload_fail.contains("reload failed"));
+
+    let mut recover_calls = Vec::new();
+    let recovered = restart_services_for_installs_with(
+        &["watchlistd".to_owned()],
+        &manifest,
+        Some("/usr/bin/systemctl"),
+        |_ctl, args| {
+            recover_calls.push(args.join(" "));
+            if args.contains(&"is-active") {
+                CmdOutput { code: 3, stdout: "failed\n".to_owned(), stderr: String::new() }
+            } else {
+                CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+            }
+        },
+    ).unwrap();
+    assert!(recovered.contains("watchlistd.service"));
+    assert!(recover_calls.iter().any(|c| c.contains("reset-failed watchlistd.service")));
+
+    let none_active = restart_services_for_installs_with(
+        &["watchlistd".to_owned()],
+        &manifest,
+        Some("/usr/bin/systemctl"),
+        |_ctl, args| {
+            let code = if args.contains(&"is-active") { 3 } else { 0 };
+            CmdOutput { code, stdout: "inactive\n".to_owned(), stderr: String::new() }
+        },
+    ).unwrap();
+    assert!(none_active.contains("no affected service was active"));
+
+    let autostart = login_update_autostart_path(&tmp.0.join("cfg"));
+    write_login_update_autostart(&autostart, &["/usr/bin/commonui-installer".to_owned(), "--check-updates-after-login".to_owned()]).unwrap();
+    assert!(fs::read_to_string(&autostart).unwrap().contains("OnlyShowIn=KDE;"));
+    assert!(remove_login_update_autostart(&autostart));
+
+    let foreign = login_update_autostart_path(&tmp.0.join("other-cfg"));
+    fs::create_dir_all(foreign.parent().unwrap()).unwrap();
+    fs::write(&foreign, "[Desktop Entry]\nExec=/bin/true\n").unwrap();
+    assert!(write_login_update_autostart(&foreign, &["/bin/x".to_owned()]).is_err());
+    assert!(!remove_login_update_autostart(&foreign));
+
+    let with_action = notify_send_argv("/usr/bin/notify-send", "msg", true);
+    assert!(with_action.contains(&"-A".to_owned()) && with_action.contains(&"--wait".to_owned()));
+    let plain = notify_send_argv("/usr/bin/notify-send", "msg", false);
+    assert!(!plain.contains(&"-A".to_owned()));
+}

@@ -1,0 +1,18 @@
+[Unit]
+Description=CommonUI Apps release watcher and auto-updater daemon
+After=graphical-session.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/commonui-installer daemon
+Restart=on-failure
+RestartSec=10
+# The daemon itself stays at a few MB RSS; allow headroom for child helpers
+# (check_commonui_sdk.py importing PySide6/QtQml and app_release.py).
+MemoryHigh=128M
+MemoryMax=512M
+OOMScoreAdjust=200
+
+[Install]
+WantedBy=default.target

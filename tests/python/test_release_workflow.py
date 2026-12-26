@@ -296,10 +296,7 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
         for step in checks["steps"]
         if "test-python-contracts" in step.get("run", "")
     )
-    assert (
-        'PYTHONPATH=installer make PYTHON="$installer_python" '
-        "test-python-contracts"
-    ) in run_step
+    assert 'make PYTHON="$installer_python" test-python-contracts' in run_step
     assert 'installer_python="$RUNNER_TEMP/installer-tests/bin/python"' in run_step
     install_python_step = next(
         step["run"]
@@ -328,11 +325,6 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
     assert (
         APP_ROOT / "plasmoids/com.user.mytoolbox-widget/tests/tst_mytoolboxutils.qml"
     ).is_file()
-    assert "installer/tests" in next(
-        step["run"]
-        for step in checks["steps"]
-        if "unittest discover" in step.get("run", "")
-    )
     eventcalendar_step = next(
         step["run"]
         for step in checks["steps"]
@@ -680,7 +672,7 @@ def test_release_checks_run_generated_commonqt_source_and_doc_checks():
     test_step = next(
         step
         for step in checks["steps"]
-        if "unittest discover -s installer/tests" in step.get("run", "")
+        if "make check-generated" in step.get("run", "")
     )
     assert "make check-generated" in test_step["run"]
     setup_go = next(

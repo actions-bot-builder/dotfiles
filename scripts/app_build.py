@@ -1909,7 +1909,7 @@ def test_all_components(cpu: str, manifest: dict[str, Any]) -> None:
 
 
 def _write_sdk_installer_requirement(version: str) -> None:
-    path = APPS_ROOT / "installer/PKGBUILD"
+    path = APPS_ROOT / "installer-rs/PKGBUILD"
     if not path.is_file():
         return
     contents = path.read_text(encoding="utf-8")
@@ -1921,7 +1921,7 @@ def _write_sdk_installer_requirement(version: str) -> None:
     )
     if count != 1:
         raise ValueError(
-            "installer/PKGBUILD must declare the commonui-sdk optdepend version requirement"
+            "installer-rs/PKGBUILD must declare the commonui-sdk optdepend version requirement"
         )
     if updated_contents != contents:
         path.write_text(updated_contents, encoding="utf-8")

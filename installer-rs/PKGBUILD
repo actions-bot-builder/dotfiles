@@ -1,17 +1,17 @@
 pkgname=commonui-installer
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='Install and launch optimized CommonUI app releases'
-arch=('any')
+pkgdesc='Lightweight Rust daemon to install, update, and launch CommonUI app releases'
+arch=('x86_64')
 url='https://github.com/actions-bot-builder/dotfiles'
 license=('GPL-3.0-or-later' 'Apache-2.0')
-depends=('python' 'pyside6' 'polkit' 'git')
+depends=('python' 'polkit' 'git')
 optdepends=(
   'commonui-sdk>=0.0.31: shared QML runtime for SDK-backed Plasma widgets'
   'github-cli: optional authentication for GitHub API requests'
   'libsecret: remember the sudo password in the desktop wallet (secret-tool)'
 )
-makedepends=('git')
+makedepends=('git' 'rust')
 _commonui_revision_ref='branch=main'
 if [[ -n "${COMMONUI_INSTALLER_REVISION:-}" ]]; then
   if [[ ! "${COMMONUI_INSTALLER_REVISION}" =~ ^[0-9a-f]{40}$ ]]; then
@@ -23,8 +23,19 @@ fi
 source=("${pkgname}::git+https://github.com/actions-bot-builder/dotfiles.git#${_commonui_revision_ref}")
 sha256sums=('SKIP')
 
+_app_root() {
+  local checkout="${srcdir}/${pkgname}"
+  if [[ -f "${checkout}/apps/release-components.json" ]]; then
+    printf '%s\n' "${checkout}/apps"
+  elif [[ -f "${checkout}/release-components.json" ]]; then
+    printf '%s\n' "${checkout}"
+  else
+    error 'release-components.json was not found in the repository checkout'
+    return 1
+  fi
+}
+
 pkgver() {
-  # A refreshed recipe must reinstall even if it builds the same source commit.
   local recipe_file="${BASH_SOURCE[0]}"
   if [[ "${recipe_file}" != /* ]]; then
     recipe_file="${PWD}/${recipe_file}"
@@ -35,36 +46,44 @@ pkgver() {
   recipe_fingerprint="${recipe_fingerprint:0:8}"
 
   cd "${srcdir}/${pkgname}"
-  printf '0.1.0.r%s.g%s.p%s' \
+  local base_ver="0.1.0"
+  if [[ -f "installer-rs/VERSION" ]]; then
+    base_ver="$(tr -d ' \t\r\n' < installer-rs/VERSION)"
+  fi
+  printf '%s.r%s.g%s.p%s' \
+    "${base_ver}" \
     "$(git rev-list --count HEAD)" \
     "$(git rev-parse --short=12 HEAD)" \
     "${recipe_fingerprint}"
 }
 
+build() {
+  local app_root revision base_ver lock_args=()
+  app_root="$(_app_root)"
+  revision="$(git -C "${srcdir}/${pkgname}" rev-parse HEAD)"
+  base_ver="$(tr -d ' \t\r\n' < "${app_root}/installer-rs/VERSION")"
+  cd "${app_root}/installer-rs"
+  if [[ -f Cargo.lock ]]; then
+    lock_args=(--locked)
+  fi
+  COMMONUI_INSTALLER_VERSION="${base_ver}" \
+  COMMONUI_INSTALLER_REVISION="${revision}" \
+  RUSTFLAGS="-C target-cpu=x86-64" \
+    cargo build --release "${lock_args[@]}" --target x86_64-unknown-linux-gnu
+}
+
 package() {
   local checkout="${srcdir}/${pkgname}"
-  local app_root
-  if [[ -f "${checkout}/apps/release-components.json" ]]; then
-    app_root="${checkout}/apps"
-  elif [[ -f "${checkout}/release-components.json" ]]; then
-    app_root="${checkout}"
-  else
-    error 'release-components.json was not found in the repository checkout'
-    return 1
-  fi
-
-  local revision
+  local app_root revision
+  app_root="$(_app_root)"
   revision="$(git -C "${checkout}" rev-parse HEAD)"
-  if [[ ! "${revision}" =~ ^[0-9a-f]{40}$ ]]; then
-    error 'could not determine the full installer source revision'
-    return 1
-  fi
-  if [[ -n "${COMMONUI_INSTALLER_REVISION:-}" && "${revision}" != "${COMMONUI_INSTALLER_REVISION}" ]]; then
-    error 'installer source revision does not match the requested update revision'
-    return 1
-  fi
 
   local install_root="${pkgdir}/usr/lib/commonui-installer"
+  local bin_path="${app_root}/installer-rs/target/x86_64-unknown-linux-gnu/release/commonui-installer"
+  install -Dm755 "${bin_path}" "${pkgdir}/usr/bin/commonui-installer"
+  "${bin_path}" completion bash > "${srcdir}/commonui-installer.bash"
+  install -Dm644 "${srcdir}/commonui-installer.bash" \
+    "${pkgdir}/usr/share/bash-completion/completions/commonui-installer"
   install -Dm644 /dev/stdin "${install_root}/BUILD_REVISION" <<<"${revision}"
   install -Dm644 "${app_root}/release-components.json" "${install_root}/release-components.json"
   install -Dm755 "${app_root}/scripts/app_release.py" "${install_root}/scripts/app_release.py"
@@ -72,22 +91,15 @@ package() {
   install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${install_root}/scripts/dotfiles_sync_gate.py"
   install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${pkgdir}/usr/bin/dotfiles-sync-gate"
   install -Dm755 "${app_root}/scripts/setup_symlinks.py" "${install_root}/scripts/setup_symlinks.py"
-  install -Dm644 "${app_root}/installer/commonui_installer/__init__.py" "${install_root}/commonui_installer/__init__.py"
-  install -Dm644 "${app_root}/installer/commonui_installer/main.py" "${install_root}/commonui_installer/main.py"
-  install -Dm644 "${app_root}/installer/commonui_installer/installer_logging.py" \
-    "${install_root}/commonui_installer/installer_logging.py"
-  install -Dm644 "${app_root}/installer/commonui_installer/model.py" "${install_root}/commonui_installer/model.py"
-  install -Dm644 "${app_root}/installer/commonui_installer/self_update.py" \
-    "${install_root}/commonui_installer/self_update.py"
-  install -Dm755 "${app_root}/installer/commonui_installer/launch_app.py" "${install_root}/commonui_installer/launch_app.py"
-  install -Dm644 "${app_root}/installer/commonui_installer/assets/commonui-installer.svg" \
-    "${install_root}/commonui_installer/assets/commonui-installer.svg"
-  install -Dm644 "${app_root}/installer/commonui_installer/assets/github.svg" \
-    "${install_root}/commonui_installer/assets/github.svg"
-  install -Dm644 "${app_root}/installer/commonui_installer/assets/commonui-installer.svg" \
+  install -Dm644 "${app_root}/installer-rs/assets/commonui-installer.svg" \
     "${pkgdir}/usr/share/icons/hicolor/scalable/apps/commonui-installer.svg"
+  install -Dm644 "${app_root}/installer-rs/PKGBUILD" "${pkgdir}/usr/share/commonui-installer/PKGBUILD"
 
-  install -Dm644 "${app_root}/installer/PKGBUILD" "${pkgdir}/usr/share/commonui-installer/PKGBUILD"
+  sed 's|%h/.local/bin/commonui-installer|/usr/bin/commonui-installer|' \
+    "${app_root}/installer-rs/systemd/commonui-installer.service" \
+    > "${srcdir}/commonui-installer.service"
+  install -Dm644 "${srcdir}/commonui-installer.service" \
+    "${pkgdir}/usr/lib/systemd/user/commonui-installer.service"
 
   for unit in watchlistd/watchlistd.service watchers/watchers.service rclone-go/mytoolbox/mytoolbox.service; do
     install -Dm644 "${app_root}/${unit}" "${pkgdir}/usr/lib/systemd/user/${unit##*/}"
@@ -98,24 +110,15 @@ package() {
   install -Dm644 "${app_root}/audio-editor/audioeditor-mue.xml" \
     "${pkgdir}/usr/share/mime/packages/audioeditor-mue.xml"
 
-  if [[ -f "${app_root}/libs/common-qt/bindings/commonui_tokens.py" ]]; then
-    install -Dm644 "${app_root}/libs/common-qt/bindings/commonui_tokens.py" \
-      "${pkgdir}/usr/share/commonui-installer/commonui_tokens.py"
-  fi
-
-  # Include public widget sources, desktop templates, and matching local icons;
-  # application binaries remain release-managed per user.
   python - "${app_root}" "${install_root}" <<'PY'
 import json
-import os
 import shutil
 import sys
 from pathlib import Path
 
 root, destination = map(Path, sys.argv[1:])
 manifest = json.loads((root / "release-components.json").read_text(encoding="utf-8"))
-plasmoid_roots = sorted({*root.glob("*/plasmoids"), root / "plasmoids"})
-for plasmoid_root in plasmoid_roots:
+for plasmoid_root in sorted({*root.glob("*/plasmoids"), root / "plasmoids"}):
     if plasmoid_root.is_symlink() or not plasmoid_root.is_dir():
         continue
     target = destination / plasmoid_root.relative_to(root)
@@ -135,8 +138,7 @@ for component in manifest["components"]:
         target = target_dir / desktop.name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(desktop, target)
-        current_group = ""
-        icon_name = None
+        current_group, icon_name = "", None
         for line in desktop.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
             if stripped.startswith("[") and stripped.endswith("]"):
@@ -146,57 +148,14 @@ for component in manifest["components"]:
                 break
         if icon_name and not Path(icon_name).is_absolute():
             icons = sorted(
-                (
-                    icon
-                    for icon in source_dir.rglob("*")
-                    if icon.stem == icon_name
-                    and icon.suffix.lower() in {".svg", ".png"}
-                    and not icon.is_symlink()
-                    and icon.is_file()
-                ),
+                (icon for icon in source_dir.rglob("*") if icon.stem == icon_name and icon.suffix.lower() in {".svg", ".png"} and not icon.is_symlink() and icon.is_file()),
                 key=lambda icon: (icon.suffix.lower() != ".svg", icon.as_posix()),
             )
-            for icon in icons:
-                icon_target = target_dir / icon.relative_to(source_dir)
+            if icons:
+                icon_target = target_dir / icons[0].relative_to(source_dir)
                 icon_target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(icon, icon_target)
-                break
+                shutil.copyfile(icons[0], icon_target)
 PY
-
-  install -Dm755 /dev/stdin "${pkgdir}/usr/bin/commonui-installer" <<'SH'
-#!/bin/sh
-export PYTHONPATH=/usr/lib/commonui-installer${PYTHONPATH:+:$PYTHONPATH}
-login_check=0
-login_only=1
-expect_value=0
-for arg in "$@"; do
-  if [ "$expect_value" -eq 1 ]; then
-    expect_value=0
-    continue
-  fi
-  case "$arg" in
-    --check-updates-after-login) login_check=1 ;;
-    --repo|--data-home) expect_value=1 ;;
-    --repo=*|--data-home=*) ;;
-    *) login_only=0; break ;;
-  esac
-done
-if [ "$login_check" -eq 1 ] && [ "$login_only" -eq 1 ] && [ "$expect_value" -eq 0 ]; then
-  exec /usr/bin/python3 -m commonui_installer.model "$@"
-fi
-exec /usr/bin/python3 -m commonui_installer.main "$@"
-SH
-
-  install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/commonui-installer.desktop" <<'DESKTOP'
-[Desktop Entry]
-Type=Application
-Name=CommonUI Apps Installer
-Comment=Install and update optimized app releases
-Exec=commonui-installer
-Icon=commonui-installer
-Terminal=false
-Categories=System;Settings;
-DESKTOP
 
   if [[ -f "${app_root}/LICENSES/GPL-3.0-or-later.txt" ]]; then
     install -Dm644 "${app_root}/LICENSES/GPL-3.0-or-later.txt" \

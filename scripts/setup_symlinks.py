@@ -494,9 +494,9 @@ def _plasmoid_metadata_id(package_dir: Path) -> str | None:
 def _managed_plasmoid_roots(destination: Path) -> tuple[Path, ...]:
     roots = [COMMONUI_INSTALLER_ROOT]
     if len(destination.parents) >= 3:
-        roots.append(
-            destination.parents[2] / "commonui-apps-launcher" / "plasmoid-sources"
-        )
+        data_home = destination.parents[2]
+        roots.append(data_home / "commonui-installer")
+        roots.append(data_home / "commonui-apps-launcher" / "plasmoid-sources")
     return tuple(roots)
 
 

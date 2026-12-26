@@ -1,0 +1,252 @@
+use crate::config::{DEFAULT_REPO, xdg_data_home};
+use crate::{FileLock, atomic_write, sync_dir, which};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+pub const AUTOSTART_FILENAME: &str = "commonui-installer-update-check.desktop";
+pub const AUTOSTART_MARKER_KEY: &str = "X-CommonUI-Installer-Autostart";
+
+pub fn login_update_autostart_path(config_home: &Path) -> PathBuf {
+    config_home.join("autostart").join(AUTOSTART_FILENAME)
+}
+
+pub fn default_installer_gui_command() -> Vec<String> {
+    if let Some(installed) = which("commonui-installer") {
+        return vec![installed.to_string_lossy().into_owned()];
+    }
+    let packaged = Path::new("/usr/bin/commonui-installer");
+    if packaged.is_file() {
+        return vec![packaged.to_string_lossy().into_owned()];
+    }
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "commonui-installer".to_owned());
+    vec![exe]
+}
+
+pub fn default_login_update_check_command() -> Vec<String> {
+    let mut cmd = default_installer_gui_command();
+    cmd.push("--check-updates-after-login".to_owned());
+    cmd
+}
+
+pub fn installer_update_action_command(
+    repo: Option<&str>,
+    data_home: Option<&Path>,
+) -> Vec<String> {
+    let mut command = default_installer_gui_command();
+    command.push("--install-updates".to_owned());
+    if let Some(r) = repo
+        && !r.is_empty()
+        && r != DEFAULT_REPO
+    {
+        command.push("--repo".to_owned());
+        command.push(r.to_owned());
+    }
+    if let Some(dh) = data_home
+        && dh.is_absolute()
+    {
+        let is_default = xdg_data_home().ok().as_deref() == Some(dh);
+        if !is_default {
+            command.push("--data-home".to_owned());
+            command.push(dh.to_string_lossy().into_owned());
+        }
+    }
+    command
+}
+
+fn autostart_desktop_argument(value: &str) -> String {
+    let escaped = value
+        .replace('%', "%%")
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('`', "\\`")
+        .replace('$', "\\$");
+    format!("\"{escaped}\"")
+}
+
+pub fn login_update_autostart_contents(command: &[String]) -> Result<String, String> {
+    if command.is_empty()
+        || command
+            .iter()
+            .any(|arg| arg.is_empty() || arg.chars().any(|c| matches!(c, '\n' | '\r' | '\0')))
+    {
+        return Err("login update check command is invalid".to_owned());
+    }
+    let exec_line = command
+        .iter()
+        .map(|arg| autostart_desktop_argument(arg))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let lines = [
+        "[Desktop Entry]".to_owned(),
+        "Type=Application".to_owned(),
+        "Name=CommonUI Apps Update Check".to_owned(),
+        "Comment=Check for CommonUI app updates once after login".to_owned(),
+        format!("Exec={exec_line}"),
+        "Icon=commonui-installer".to_owned(),
+        "Terminal=false".to_owned(),
+        "StartupNotify=false".to_owned(),
+        "OnlyShowIn=KDE;".to_owned(),
+        "X-GNOME-Autostart-enabled=true".to_owned(),
+        format!("{AUTOSTART_MARKER_KEY}=1"),
+    ];
+    Ok(format!("{}\n", lines.join("\n")))
+}
+
+fn autostart_is_managed(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return false;
+    }
+    let Ok(text) = fs::read_to_string(path) else {
+        return false;
+    };
+    let mut group = "";
+    for line in text.lines() {
+        let stripped = line.trim();
+        if stripped.starts_with('[') && stripped.ends_with(']') {
+            group = stripped;
+        } else if group == "[Desktop Entry]"
+            && let Some((key, value)) = stripped.split_once('=')
+            && key.trim() == AUTOSTART_MARKER_KEY
+        {
+            return value.trim() == "1";
+        }
+    }
+    false
+}
+
+pub fn write_login_update_autostart(path: &Path, command: &[String]) -> Result<PathBuf, String> {
+    let contents = login_update_autostart_contents(command)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("could not create autostart dir: {e}"))?;
+    }
+    let lock_path = path.with_file_name(format!(
+        "{}.lock",
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| AUTOSTART_FILENAME.to_owned())
+    ));
+    let _lock = FileLock::acquire_exclusive(&lock_path, "autostart lock")?;
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return Err("autostart entry must not be a symlink".to_owned());
+        }
+        if !meta.is_file() {
+            return Err("autostart entry must be a regular file".to_owned());
+        }
+        if !autostart_is_managed(path) {
+            return Err(format!(
+                "{} already exists and is not managed by CommonUI Apps Installer",
+                path.display()
+            ));
+        }
+    }
+    atomic_write(path, contents.as_bytes(), 0o644)
+        .map_err(|e| format!("could not write autostart entry: {e}"))?;
+    Ok(path.to_path_buf())
+}
+
+pub fn remove_login_update_autostart(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return false;
+    }
+    let lock_path = path.with_file_name(format!(
+        "{}.lock",
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| AUTOSTART_FILENAME.to_owned())
+    ));
+    let Ok(_lock) = FileLock::acquire_exclusive(&lock_path, "autostart lock") else {
+        return false;
+    };
+    if !autostart_is_managed(path) {
+        return false;
+    }
+    if fs::remove_file(path).is_err() {
+        return false;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = sync_dir(parent);
+    }
+    true
+}
+
+pub fn notify_send_argv(notify_send: &str, body: &str, with_update_action: bool) -> Vec<String> {
+    let mut args = vec![
+        notify_send.to_owned(),
+        "-u".to_owned(),
+        "critical".to_owned(),
+        "-a".to_owned(),
+        "commonui-installer".to_owned(),
+        "-i".to_owned(),
+        "commonui-installer".to_owned(),
+        "CommonUI Apps".to_owned(),
+        body.to_owned(),
+    ];
+    if with_update_action {
+        args.push("-A".to_owned());
+        args.push("Update=Update".to_owned());
+        args.push("--wait".to_owned());
+    }
+    args
+}
+
+pub fn send_notification_with_action(
+    body: &str,
+    launch_command: Option<&[String]>,
+    on_update_clicked: Option<Box<dyn FnOnce() + Send>>,
+) -> bool {
+    if body.trim().is_empty() {
+        return false;
+    }
+    if let Some(notify_send) = which("notify-send") {
+        let has_action = launch_command.is_some() || on_update_clicked.is_some();
+        let argv = notify_send_argv(&notify_send.to_string_lossy(), body, has_action);
+        let result = Command::new(&argv[0])
+            .args(&argv[1..])
+            .output();
+        if let Ok(output) = result
+            && output.status.success()
+        {
+            if has_action && String::from_utf8_lossy(&output.stdout).trim() == "Update" {
+                if let Some(cb) = on_update_clicked {
+                    cb();
+                } else if let Some(cmd) = launch_command
+                    && let Some((program, rest)) = cmd.split_first()
+                {
+                    let _ = Command::new(program)
+                        .args(rest)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn();
+                }
+            }
+            return true;
+        }
+    }
+    if let Some(kdialog) = which("kdialog") {
+        let status = Command::new(kdialog)
+            .args(["--title", "CommonUI Apps", "--passivepopup", body, "10"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if status.is_ok_and(|s| s.success()) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn send_login_update_notification(body: &str, launch_command: Option<&[String]>) -> bool {
+    send_notification_with_action(body, launch_command, None)
+}

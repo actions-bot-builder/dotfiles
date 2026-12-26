@@ -238,8 +238,7 @@ jobs:
           python3 scripts/app_build.py check-version-files
           make check-generated
           bash -n commonui-sdk/PKGBUILD
-          QT_QPA_PLATFORM=offscreen PYTHONPATH=installer "$installer_python" -m unittest discover -s installer/tests -v
-          PYTHONPATH=installer make PYTHON="$installer_python" test-python-contracts
+          make PYTHON="$installer_python" test-python-contracts
       - name: Test design-token generator and Event Calendar
         run: |
           make -C libs/design-tokens test

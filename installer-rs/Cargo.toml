@@ -1,0 +1,28 @@
+[package]
+name = "commonui-installer"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Lightweight Rust daemon to check, update, and launch CommonUI app releases"
+
+[lib]
+name = "commonui_installer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "commonui-installer"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+ureq = "3"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
