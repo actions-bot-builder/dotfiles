@@ -311,7 +311,7 @@ void WatchlistMutationsTest::movieWatchedToggleDataIntegrity() {
 
   h.loadAndShow({movie});
 
-  QCOMPARE(markWatchedBtn->text(), QStringLiteral("Mark Movie Watched"));
+  QCOMPARE(markWatchedBtn->text(), QStringLiteral("Mark as watched"));
   QCOMPARE(model->data(model->index(0, 0), WatchlistModel::PriorityRole).toInt(), 3);
 
   markWatchedBtn->click();
@@ -321,7 +321,7 @@ void WatchlistMutationsTest::movieWatchedToggleDataIntegrity() {
   QVERIFY(sWatched && sWatched->completedAt.isValid());
 
   markWatchedBtn->click();
-  QTRY_COMPARE(markWatchedBtn->text(), QStringLiteral("Mark Movie Watched"));
+  QTRY_COMPARE(markWatchedBtn->text(), QStringLiteral("Mark as watched"));
   QCOMPARE(model->data(model->index(0, 0), WatchlistModel::PriorityRole).toInt(), 3);
   const MediaItem *sUnwatched = model->showAt(0);
   QVERIFY(sUnwatched && !sUnwatched->completedAt.isValid());

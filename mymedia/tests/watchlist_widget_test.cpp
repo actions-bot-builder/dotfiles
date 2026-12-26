@@ -32,6 +32,7 @@
 #include <QPainter>
 #include <QSet>
 #include <QSignalSpy>
+#include <QStandardItemModel>
 #include <QSplitter>
 #include <QtTest/QTest>
 #include <common-qt/button_group.h>
@@ -130,6 +131,7 @@ private slots:
   void titleEditCommitsWhenSelectionChangesToAnotherItem();
   void addingGameOnVideoTabSwitchesToGamesCategory();
   void selectedRowKeepsSelectionSurfaceWithoutWindowFocus();
+  void watchingBadgeUsesTheSameBoldWeightAsOtherBadges();
 };
 
 void WatchlistWidgetTest::selectedRowKeepsSelectionSurfaceWithoutWindowFocus() {
@@ -167,6 +169,49 @@ void WatchlistWidgetTest::selectedRowKeepsSelectionSurfaceWithoutWindowFocus() {
   option.state &= ~QStyle::State_Selected;
   const QColor opened = paint();
   QVERIFY(opened != unfocused);
+}
+
+void WatchlistWidgetTest::watchingBadgeUsesTheSameBoldWeightAsOtherBadges() {
+  QStandardItemModel model(1, 1);
+  const QModelIndex index = model.index(0, 0);
+  model.setData(index, QStringLiteral("Example"), WatchlistModel::TitleRole);
+  model.setData(index, QStringLiteral("WATCHING"), WatchlistModel::EvaluationBadgeRole);
+
+  QStyleOptionViewItem option;
+  option.font = QApplication::font();
+  option.rect = QRect(0, 0, 340, 52);
+
+  WatchlistDelegate delegate(nullptr);
+  delegate.setShowNotes(false);
+  delegate.setShowOpenButton(false);
+  delegate.setShowPosterAction(false);
+
+  QImage actual(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+  actual.fill(Qt::transparent);
+  {
+    QPainter painter(&actual);
+    delegate.paint(&painter, option, index);
+  }
+
+  QFont badgeFont = option.font;
+  badgeFont.setPointSize(8);
+  badgeFont.setBold(true);
+  const QFontMetrics metrics(badgeFont);
+  constexpr int badgeLeft = 49;
+  const int badgeWidth = metrics.horizontalAdvance(QStringLiteral("WATCHING")) + 6;
+  const QRect badgeRect(badgeLeft, 25, badgeWidth, 24);
+
+  QImage expected(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+  expected.fill(CommonUi::themeColor(CommonUi::ColorRole::Surface));
+  {
+    QPainter painter(&expected);
+    painter.setFont(badgeFont);
+    painter.setPen(CommonUi::themeColor(CommonUi::ColorRole::SecondaryText));
+    painter.drawText(badgeRect, Qt::AlignLeft | Qt::AlignVCenter,
+                     metrics.elidedText(QStringLiteral("WATCHING"), Qt::ElideRight,
+                                        badgeRect.width()));
+  }
+  QCOMPARE(actual.copy(badgeRect), expected.copy(badgeRect));
 }
 
 void WatchlistWidgetTest::searchAndNotesAcceptMouseFocusAndTyping() {

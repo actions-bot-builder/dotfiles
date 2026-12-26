@@ -436,15 +436,15 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     badgeRect.setLeft(currentBadgeLeft);
 
     if (badgeRect.left() < maxSubRight - 10) {
-      // Quiet routine WATCHING badges so exception states (AIRING, NEW SEASON,
-      // BACKLOG) stand out immediately during scanning.
-      const bool quietBadge =
+      // Keep routine WATCHING badges quieter in color while matching the
+      // emphasis weight used by the other status badges.
+      const bool watchingBadge =
           extraBadgeText.compare(QLatin1String("WATCHING"), Qt::CaseInsensitive) == 0;
       QFont badgeFont = subFont;
-      badgeFont.setBold(!quietBadge);
+      badgeFont.setBold(true);
       painter->setFont(badgeFont);
 
-      QColor extraBadgeColor = quietBadge
+      QColor extraBadgeColor = watchingBadge
                                    ? (isDimmed ? themeColor(ColorRole::DimText)
                                                : themeColor(ColorRole::SecondaryText))
                                    : (ruleBadgeColor.isValid()
