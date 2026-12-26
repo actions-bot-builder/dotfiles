@@ -128,6 +128,7 @@ private slots:
   void destroyingTheTableWithCellWidgetsDoesNotCrash();
   void copyShortcutCopiesSelectedCells();
   void copyFallsBackToCurrentCell();
+  void openCellEditorOnClickUsesPointingHandCursor();
   void cellTextElidesAtTheLastFittingCharacter();
   void contentSizedColumnPaintsItsFullText();
   void contentSizedHeaderPaintsItsFullLabel_data();
@@ -393,6 +394,72 @@ void TableWidgetTest::copyFallsBackToCurrentCell() {
                                              QItemSelectionModel::NoUpdate);
   QVERIFY(fx.table.copySelectedCells());
   QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("r2c1"));
+}
+
+void TableWidgetTest::openCellEditorOnClickUsesPointingHandCursor() {
+  CommonUi::TableWidget table(2, 3);
+  table.setEditTriggers(QAbstractItemView::NoEditTriggers);
+  // Default QTableWidgetItem flags include ItemIsEditable; columns outside the
+  // click-edit list must still keep the normal cursor.
+  table.setItem(0, 0, new QTableWidgetItem(QStringLiteral("Title")));
+
+  auto *editable = new QTableWidgetItem(QStringLiteral("TV"));
+  editable->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
+  table.setItem(0, 1, editable);
+
+  auto *disabled = new QTableWidgetItem(QStringLiteral("Disabled"));
+  disabled->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEditable);
+  table.setItem(0, 2, disabled);
+
+  auto *readOnly = new QTableWidgetItem(QStringLiteral("NEW"));
+  readOnly->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+  table.setItem(1, 1, readOnly);
+
+  for (int row = 0; row < table.rowCount(); ++row) {
+    table.setRowHeight(row, 24);
+  }
+  CommonUi::openCellEditorOnClick(&table, {1, 2});
+  table.setHoverRowHighlight(true);
+  table.setHoverRowHighlight(false);
+  table.resize(360, 160);
+  table.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&table));
+
+  QWindow *window = table.window()->windowHandle();
+  QVERIFY(window);
+  const auto cellCenter = [&table](int row, int column) {
+    return table.viewport()->mapTo(table.window(),
+                                   table.visualRect(table.model()->index(row, column)).center());
+  };
+
+  QTest::mouseMove(window, cellCenter(0, 1));
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::PointingHandCursor);
+
+  QTest::mouseMove(window, cellCenter(1, 1));
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::ArrowCursor);
+
+  QTest::mouseMove(window, cellCenter(0, 0));
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::ArrowCursor);
+
+  QTest::mouseMove(window, cellCenter(0, 1));
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::PointingHandCursor);
+
+  QTest::mouseMove(window, cellCenter(0, 2));
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::ArrowCursor);
+
+  QTest::mouseMove(window, cellCenter(0, 1));
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::PointingHandCursor);
+
+  // Row 1, column 2 has no item.
+  QTest::mouseMove(window, cellCenter(1, 2));
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::ArrowCursor);
+
+  QTest::mouseMove(window, cellCenter(0, 1));
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::PointingHandCursor);
+
+  QEvent leave(QEvent::Leave);
+  QCoreApplication::sendEvent(table.viewport(), &leave);
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::ArrowCursor);
 }
 
 void TableWidgetTest::cellTextElidesAtTheLastFittingCharacter() {
