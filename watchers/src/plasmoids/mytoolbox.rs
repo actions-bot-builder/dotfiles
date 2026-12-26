@@ -12,7 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 const MAIN_FILE: &str = "mytoolbox-status.json";
 const SERVICES_FILE: &str = "mytoolbox-services-status.json";
-const UPSTREAM_STALE_AFTER: Duration = Duration::from_secs(60);
+const UPSTREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
+const UPSTREAM_STALE_AFTER: Duration = UPSTREAM_HEARTBEAT_INTERVAL.saturating_mul(2);
 // Directory inotify does not report mtime-only changes to child files.
 const UPSTREAM_CHECK_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -58,7 +59,7 @@ fn run_once(publisher: &Publisher) -> Result<(), String> {
             upstream_stale = false;
             record_refresh(publisher, &directory, &mut last_error);
         }
-        if !upstream_stale && last_upstream_event.elapsed() >= UPSTREAM_STALE_AFTER {
+        if !upstream_stale && upstream_is_stale(last_upstream_event) {
             upstream_stale = true;
             publish_stale_error(publisher, &mut last_error);
         }
@@ -149,6 +150,10 @@ fn refresh_last_upstream_event(directory: &Path, last_event: &mut Instant) -> bo
     true
 }
 
+fn upstream_is_stale(last_event: Instant) -> bool {
+    last_event.elapsed() >= UPSTREAM_STALE_AFTER
+}
+
 fn last_upstream_event(directory: &Path, file_name: &str) -> Instant {
     let modified = fs::symlink_metadata(directory.join(file_name))
         .and_then(|metadata| metadata.modified())
@@ -171,8 +176,11 @@ fn record_refresh(publisher: &Publisher, directory: &Path, last_error: &mut Stri
 }
 
 fn publish_stale_error(publisher: &Publisher, last_error: &mut String) {
-    let error = "MyToolbox status files have not changed for 60 seconds";
-    let message = publisher.fail("mytoolbox", error).err().map_or_else(
+    let error = format!(
+        "MyToolbox status files have not changed for {} seconds",
+        UPSTREAM_STALE_AFTER.as_secs()
+    );
+    let message = publisher.fail("mytoolbox", &error).err().map_or_else(
         || error.to_string(),
         |publish_error| format!("{error}; could not publish error: {publish_error}"),
     );
@@ -344,13 +352,14 @@ fn take_string(fields: &mut Map<String, Value>, key: &str) -> String {
 mod tests {
     use super::{
         last_upstream_event, normalize, read_combined, refresh_after_file_change,
-        refresh_last_upstream_event, MAIN_FILE, SERVICES_FILE, UPSTREAM_STALE_AFTER,
+        refresh_last_upstream_event, upstream_is_stale, MAIN_FILE, SERVICES_FILE,
+        UPSTREAM_HEARTBEAT_INTERVAL, UPSTREAM_STALE_AFTER,
     };
     use crate::plasmoids::export::{Publisher, Status};
     use serde_json::json;
     use std::fs::{self, File};
     use std::path::PathBuf;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     struct TempDir(PathBuf);
 
@@ -393,6 +402,16 @@ mod tests {
             .unwrap();
         assert!(refresh_last_upstream_event(&directory.0, &mut last_event));
         assert!(last_event.elapsed() < UPSTREAM_STALE_AFTER);
+    }
+
+    #[test]
+    fn tolerates_a_delayed_minute_heartbeat_before_marking_upstream_stale() {
+        let after_expected_heartbeat =
+            Instant::now() - UPSTREAM_HEARTBEAT_INTERVAL - Duration::from_secs(1);
+        assert!(!upstream_is_stale(after_expected_heartbeat));
+
+        let beyond_grace = Instant::now() - UPSTREAM_STALE_AFTER - Duration::from_secs(1);
+        assert!(upstream_is_stale(beyond_grace));
     }
 
     #[test]
