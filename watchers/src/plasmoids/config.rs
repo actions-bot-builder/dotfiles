@@ -6,6 +6,8 @@ use std::env;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
@@ -58,7 +60,7 @@ pub struct ServiceConfig {
     pub scope: ServiceScope,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum ServiceScope {
     User,
@@ -260,11 +262,32 @@ fn default_services() -> Vec<ServiceConfig> {
 /// watcher reads all Disk Usage applet instances and unions their lists so a
 /// drive marked external on one widget stops producing SMART health errors for
 /// every consumer (Disk Usage and Devices & Alerts).
+type ExternalDiskCache = Option<(PathBuf, Option<(Option<SystemTime>, u64)>, HashSet<String>)>;
+
+static EXTERNAL_DISK_CACHE: Mutex<ExternalDiskCache> = Mutex::new(None);
+
 pub fn external_disk_ids() -> HashSet<String> {
     let path = crate::taskbar::plasma_config_path();
-    fs::read_to_string(path)
-        .map(|text| parse_external_disk_ids(&text))
-        .unwrap_or_default()
+    let stamp = fs::metadata(&path)
+        .ok()
+        .map(|meta| (meta.modified().ok(), meta.len()));
+    let mut guard = EXTERNAL_DISK_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((cached_path, cached_stamp, cached_ids)) = guard.as_ref() {
+        if *cached_path == path && *cached_stamp == stamp {
+            return cached_ids.clone();
+        }
+    }
+    let ids = if stamp.is_some() {
+        fs::read_to_string(&path)
+            .map(|text| parse_external_disk_ids(&text))
+            .unwrap_or_default()
+    } else {
+        HashSet::new()
+    };
+    *guard = Some((path, stamp, ids.clone()));
+    ids
 }
 
 fn parse_external_disk_ids(text: &str) -> HashSet<String> {

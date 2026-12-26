@@ -1068,6 +1068,7 @@ def setup_symlinks_for_roots(
     run_package_installers: bool = False,
     bin_home: Path | str | None = None,
     report_conflicts: bool = False,
+    check_sdk: bool = True,
 ) -> SetupReport:
     """Plan links from several app roots together, then apply them once."""
     roots = tuple(dict.fromkeys(Path(root) for root in apps_roots))
@@ -1085,6 +1086,7 @@ def setup_symlinks_for_roots(
             run_package_installers=run_package_installers,
             bin_home=bin_home,
             report_conflicts=report_conflicts,
+            check_sdk=check_sdk,
         )
     resolved_data_home = default_data_home() if data_home is None else Path(data_home)
     if not resolved_data_home.is_absolute():
@@ -1105,6 +1107,7 @@ def setup_symlinks_for_roots(
             run_package_installers=run_package_installers,
             bin_home=bin_home,
             report_conflicts=report_conflicts,
+            check_sdk=check_sdk,
         )
     finally:
         _release_setup_lock(lock)
@@ -1122,6 +1125,7 @@ def _setup_symlinks_for_roots_locked(
     run_package_installers: bool = False,
     bin_home: Path | str | None = None,
     report_conflicts: bool = False,
+    check_sdk: bool = True,
 ) -> SetupReport:
     """Plan and apply links while the data-home setup lock is held."""
     roots = tuple(dict.fromkeys(Path(root) for root in apps_roots))
@@ -1150,23 +1154,24 @@ def _setup_symlinks_for_roots_locked(
     package_names: set[str] = set()
     if "plasmoids" in selected:
         # Verify SDK-based packages before touching any existing links.
-        requirements = set()
-        for root in roots:
-            marker = root / "commonui-sdk.required"
-            if marker.is_symlink():
-                raise SetupSymlinkError(f"invalid SDK marker: {marker}")
-            if marker.is_file():
-                requirements.add(marker.read_text(encoding="ascii").strip())
-        for version in sorted(requirements):
-            try:
-                probe = subprocess.run(
-                    [sys.executable, str(Path(__file__).with_name("check_commonui_sdk.py")), version],
-                    capture_output=True, text=True, timeout=30, check=False,
-                )
-            except subprocess.TimeoutExpired as error:
-                raise SetupSymlinkError("CommonUI SDK probe timed out") from error
-            if probe.returncode:
-                raise SetupSymlinkError(probe.stderr.strip() or "CommonUI SDK probe failed")
+        if check_sdk:
+            requirements = set()
+            for root in roots:
+                marker = root / "commonui-sdk.required"
+                if marker.is_symlink():
+                    raise SetupSymlinkError(f"invalid SDK marker: {marker}")
+                if marker.is_file():
+                    requirements.add(marker.read_text(encoding="ascii").strip())
+            for version in sorted(requirements):
+                try:
+                    probe = subprocess.run(
+                        [sys.executable, str(Path(__file__).with_name("check_commonui_sdk.py")), version],
+                        capture_output=True, text=True, timeout=30, check=False,
+                    )
+                except subprocess.TimeoutExpired as error:
+                    raise SetupSymlinkError("CommonUI SDK probe timed out") from error
+                if probe.returncode:
+                    raise SetupSymlinkError(probe.stderr.strip() or "CommonUI SDK probe failed")
         # Roots are ordered by preference: installed release bundles come
         # before the checkout, so the first package with an ID wins.
         for apps_root in roots:

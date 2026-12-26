@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const TBW_TTL: Duration = Duration::from_secs(600);
+const TBW_TTL: Duration = Duration::from_secs(3600);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 const SMART_WRAPPER: &str = "/usr/local/bin/dotfiles-smartctl";
 const SUDO: &str = "/usr/bin/sudo";
@@ -45,6 +45,17 @@ impl SmartCache {
         self.data = data;
         if !self.data.health_errors.is_empty() {
             self.recompute_health_error();
+        }
+        if let Some(last_ms) = self.data.last_health_check_ms {
+            let age_ms = now_ms().saturating_sub(last_ms);
+            if age_ms < 24 * 3600 * 1000 {
+                if let Some(at) = Instant::now().checked_sub(Duration::from_millis(age_ms)) {
+                    self.last_health_attempt = Some(at);
+                    if !self.data.tbw.is_empty() {
+                        self.last_tbw_attempt = Some(at);
+                    }
+                }
+            }
         }
     }
 
@@ -134,35 +145,48 @@ impl SmartCache {
         health_interval: Duration,
     ) {
         let now = Instant::now();
+        let tbw_interval = if health_interval >= TBW_TTL {
+            health_interval
+        } else {
+            TBW_TTL
+        };
         let refresh_tbw = !tbw_devices.is_empty()
             && (force
                 || self
                     .last_tbw_attempt
-                    .is_none_or(|last| now.duration_since(last) >= TBW_TTL));
+                    .is_none_or(|last| now.duration_since(last) >= tbw_interval));
         let refresh_health = !health_devices.is_empty()
             && (force
                 || self
                     .last_health_attempt
                     .is_none_or(|last| now.duration_since(last) >= health_interval));
+        let mut tbw_health = HashMap::new();
         if refresh_tbw {
             self.last_tbw_attempt = Some(now);
-            self.refresh_tbw(tbw_devices);
+            tbw_health = self.refresh_tbw(tbw_devices);
         }
         if refresh_health {
             self.last_health_attempt = Some(now);
-            self.refresh_health(health_devices);
+            self.refresh_health(health_devices, &tbw_health);
         }
     }
 
-    fn refresh_tbw(&mut self, disks: &[String]) {
+    fn refresh_tbw(&mut self, disks: &[String]) -> HashMap<String, bool> {
         let mut errors = HashMap::new();
+        let mut health_by_disk = HashMap::new();
         for name in disks {
             match query_tbw(name) {
-                Ok(Some(value)) => {
+                Ok((Some(value), health)) => {
                     self.data.tbw.insert(name.clone(), value);
                     self.data.smart_errors.remove(name);
+                    if let Some(passed) = health {
+                        health_by_disk.insert(name.clone(), passed);
+                    }
                 }
-                Ok(None) => {
+                Ok((None, health)) => {
+                    if let Some(passed) = health {
+                        health_by_disk.insert(name.clone(), passed);
+                    }
                     if !self.data.tbw.contains_key(name) {
                         errors.insert(
                             name.clone(),
@@ -180,13 +204,18 @@ impl SmartCache {
         for (name, error) in errors {
             self.data.smart_errors.insert(name, error);
         }
+        health_by_disk
     }
 
-    fn refresh_health(&mut self, disks: &[String]) {
+    fn refresh_health(&mut self, disks: &[String], tbw_health: &HashMap<String, bool>) {
         let mut current_alerts = Vec::new();
         let mut failed_names = Vec::new();
         for name in disks {
-            match query_health(name) {
+            let result = match tbw_health.get(name).copied() {
+                Some(passed) => Ok(Some(passed)),
+                None => query_health(name),
+            };
+            match result {
                 Ok(Some(false)) => {
                     self.data.health_errors.remove(name);
                     current_alerts.push(format!("🚨 /dev/{name} SMART FAILING!"));
@@ -222,11 +251,20 @@ impl SmartCache {
     }
 }
 
-fn query_tbw(name: &str) -> Result<Option<String>, String> {
+fn extract_health_from_json(text: &str) -> Option<bool> {
+    let parsed: Value = serde_json::from_str(text).ok()?;
+    parsed
+        .get("smart_status")
+        .and_then(|status| status.get("passed"))
+        .and_then(Value::as_bool)
+}
+
+fn query_tbw(name: &str) -> Result<(Option<String>, Option<bool>), String> {
     let device = format!("/dev/{name}");
     let mut errors = Vec::new();
     let mut readable = false;
-    for (program, prefix) in smart_commands() {
+    let mut health_from_json = None;
+    for (program, prefix) in smart_commands(&device) {
         for json_output in [true, false] {
             let mut args = prefix.clone();
             // The installed sudo wrapper has a strict allowlist for its
@@ -241,13 +279,16 @@ fn query_tbw(name: &str) -> Result<Option<String>, String> {
                 }
             };
             let stdout = String::from_utf8_lossy(&output.stdout);
+            if json_output && health_from_json.is_none() {
+                health_from_json = extract_health_from_json(&stdout);
+            }
             let value = if json_output {
                 parse_tbw_json(&stdout)
             } else {
                 parse_tbw_text(&stdout)
             };
             if let Some(value) = value {
-                return Ok(Some(value));
+                return Ok((Some(value), health_from_json));
             }
             let code = output.status.code().unwrap_or(-1);
             if code >= 0 && code & 0x07 == 0 {
@@ -263,7 +304,7 @@ fn query_tbw(name: &str) -> Result<Option<String>, String> {
         }
     }
     if readable {
-        Ok(None)
+        Ok((None, health_from_json))
     } else {
         Err(if errors.is_empty() {
             "SMART data unavailable".into()
@@ -339,12 +380,15 @@ fn standby_was_skipped(exit_code: Option<i32>, stderr: &str) -> bool {
     exit_code == Some(2) && stderr.to_ascii_lowercase().contains("standby")
 }
 
-fn smart_commands() -> Vec<(&'static str, Vec<String>)> {
+fn smart_commands(device: &str) -> Vec<(&'static str, Vec<String>)> {
     let mut commands = Vec::new();
-    if program_exists("smartctl") {
+    let sudo_available = program_exists("sudo") || std::path::Path::new(SUDO).is_file();
+    let wrapper_available = std::path::Path::new(SMART_WRAPPER).is_file();
+    let device_readable = std::fs::OpenOptions::new().read(true).open(device).is_ok();
+    if program_exists("smartctl") && (device_readable || !(sudo_available && wrapper_available)) {
         commands.push(("smartctl", Vec::new()));
     }
-    if program_exists("sudo") || std::path::Path::new(SUDO).is_file() {
+    if sudo_available {
         commands.push((SUDO, vec!["-n".into(), SMART_WRAPPER.into()]));
     }
     commands
@@ -379,7 +423,7 @@ fn run_bounded(
                     .wait_with_output()
                     .map_err(|err| format!("could not collect {program} output: {err}"))
             }
-            Ok(None) if start.elapsed() < timeout => thread::sleep(Duration::from_millis(25)),
+            Ok(None) if start.elapsed() < timeout => thread::sleep(Duration::from_millis(50)),
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();

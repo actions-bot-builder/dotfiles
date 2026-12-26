@@ -184,6 +184,13 @@ fn daemon_ipc_lifecycle_validates_sync_targets_and_cleans_up_without_notify_send
     assert!(!bad_sync.status.success());
     assert!(String::from_utf8_lossy(&bad_sync.stderr).contains("unknown installable app"));
 
+    let updates = Command::new(exe)
+        .args(["updates", "--json", "--data-home", &data.to_string_lossy(), "--repo", "isolated/repo"])
+        .output()
+        .unwrap();
+    assert!(!updates.status.success());
+    assert!(String::from_utf8_lossy(&updates.stderr).contains("skip-release-check"));
+
     let refresh = Command::new(exe)
         .args(["refresh", "--data-home", &data.to_string_lossy(), "--repo", "isolated/repo"])
         .output()
@@ -257,7 +264,7 @@ fn bash_completion_parses_and_completes_commands_and_apps() {
     assert!(probe.status.success());
     let out = String::from_utf8_lossy(&probe.stdout);
     assert!(out.contains("all") && out.contains("outdated") && out.contains("musicplayer") && out.contains("mymedia"), "{out}");
-    assert!(script.contains("set-login-check") && script.contains("check-updates") && script.contains("refresh") && script.contains("reinstall-all"));
+    assert!(script.contains("set-login-check") && script.contains("check-updates") && script.contains("updates") && script.contains("refresh") && script.contains("reinstall-all"));
 }
 
 #[test]

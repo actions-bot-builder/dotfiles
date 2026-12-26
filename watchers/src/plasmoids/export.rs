@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -34,10 +35,15 @@ pub struct Envelope {
     pub data: Value,
 }
 
+#[derive(Debug, Default)]
+struct PublisherState {
+    cache: HashMap<String, Envelope>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Publisher {
     directory: PathBuf,
-    gate: Arc<Mutex<()>>,
+    state: Arc<Mutex<PublisherState>>,
 }
 
 impl Publisher {
@@ -50,7 +56,7 @@ impl Publisher {
             .map_err(|err| format!("{}: {err}", directory.as_ref().display()))?;
         Ok(Self {
             directory: directory.as_ref().to_path_buf(),
-            gate: Arc::new(Mutex::new(())),
+            state: Arc::new(Mutex::new(PublisherState::default())),
         })
     }
 
@@ -61,19 +67,19 @@ impl Publisher {
         error: Option<String>,
         data: Value,
     ) -> Result<Envelope, String> {
-        let _guard = self.lock()?;
-        self.publish_at(source, status, error, data, now_ms(), false)
+        let mut guard = self.lock()?;
+        self.publish_at(&mut guard, source, status, error, data, now_ms(), false)
     }
 
     /// Create an initial export only when no file exists; restarts never replace the last valid
     /// collection with an empty placeholder.
     pub fn initialize(&self, source: &str, data: Value) -> Result<(), String> {
-        let _guard = self.lock()?;
+        let mut guard = self.lock()?;
         let path = self.path(source)?;
         match fs::symlink_metadata(&path) {
             Ok(_) => Ok(()),
             Err(err) if err.kind() == io::ErrorKind::NotFound => self
-                .publish_at(source, Status::Initializing, None, data, now_ms(), false)
+                .publish_at(&mut guard, source, Status::Initializing, None, data, now_ms(), false)
                 .map(|_| ()),
             Err(err) => Err(format!("could not inspect {}: {err}", path.display())),
         }
@@ -82,14 +88,15 @@ impl Publisher {
     /// Writes a heartbeat even when its payload is unchanged. Export payload files do not use
     /// this path: their freshness is represented by the shared status heartbeat instead.
     pub fn heartbeat(&self, data: Value) -> Result<Envelope, String> {
-        let _guard = self.lock()?;
-        self.publish_at("status", Status::Ok, None, data, now_ms(), true)
+        let mut guard = self.lock()?;
+        self.publish_at(&mut guard, "status", Status::Ok, None, data, now_ms(), true)
     }
 
     pub fn fail(&self, source: &str, error: impl Into<String>) -> Result<Envelope, String> {
-        let _guard = self.lock()?;
-        let previous = self.read(source)?.unwrap_or_else(initial_envelope);
+        let mut guard = self.lock()?;
+        let previous = self.previous_envelope(&mut guard, source)?;
         self.publish_at(
+            &mut guard,
             source,
             Status::Error,
             Some(error.into()),
@@ -121,8 +128,22 @@ impl Publisher {
             .map_err(|err| format!("invalid {}: {err}", path.display()))
     }
 
+    fn previous_envelope(
+        &self,
+        state: &mut PublisherState,
+        source: &str,
+    ) -> Result<Envelope, String> {
+        if let Some(cached) = state.cache.get(source) {
+            return Ok(cached.clone());
+        }
+        let loaded = self.read(source)?.unwrap_or_else(initial_envelope);
+        state.cache.insert(source.to_owned(), loaded.clone());
+        Ok(loaded)
+    }
+
     fn publish_at(
         &self,
+        state: &mut PublisherState,
         source: &str,
         status: Status,
         error: Option<String>,
@@ -131,7 +152,7 @@ impl Publisher {
         touch_heartbeat: bool,
     ) -> Result<Envelope, String> {
         let path = self.path(source)?;
-        let previous = self.read(source)?.unwrap_or_else(initial_envelope);
+        let previous = self.previous_envelope(state, source)?;
         let is_success = matches!(status, Status::Ok | Status::Degraded);
         let meaningful_change =
             previous.data != data || previous.status != status || previous.error != error;
@@ -156,6 +177,7 @@ impl Publisher {
         let bytes = serde_json::to_vec(&envelope)
             .map_err(|err| format!("could not serialize {}: {err}", path.display()))?;
         self.atomic_write(&path, &bytes)?;
+        state.cache.insert(source.to_owned(), envelope.clone());
         Ok(envelope)
     }
 
@@ -170,8 +192,8 @@ impl Publisher {
         Ok(self.directory.join(format!("{source}.json")))
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
-        self.gate
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, PublisherState>, String> {
+        self.state
             .lock()
             .map_err(|_| "export publication lock is poisoned".to_string())
     }

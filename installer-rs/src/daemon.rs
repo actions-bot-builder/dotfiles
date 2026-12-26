@@ -2,9 +2,9 @@ use crate::config::{
     CONFIG_DIRECTORY, DEFAULT_REPO, PRIVATE_REPO_VARIABLE, SYNC_REPO_VARIABLE, config_path,
     installed_state_path, load_config, load_config_login_update_check, xdg_config_home,
 };
-use crate::desktop::sync_desktop_entries;
+use crate::desktop::sync_desktop_entries_report;
 use crate::github::GitHubClient;
-use crate::health::{inspect_installed_app, inspect_installed_apps, prepare_app_repair};
+use crate::health::{FileStatDigest, inspect_installed_app, inspect_installed_apps_cached, prepare_app_repair};
 use crate::installer::{ReleaseBackend, format_queue_summary, run_install_queue};
 use crate::ipc::{IpcEndpoints, SingleInstance};
 use crate::logging::InstallerLog;
@@ -15,7 +15,7 @@ use crate::manifest::{
     decode_github_release_versions, decode_latest_release_run, detect_cpu_target,
     github_head_commit_url, github_manifest_url, github_next_page_url,
     github_release_workflow_runs_url, github_releases_url, installable_components, load_manifest,
-    pending_release_message, read_development_builds, read_installed_state,
+    read_development_builds, read_installed_state,
     release_component_for_cpu, release_run_failure_message, write_manifest_cache,
 };
 use crate::notify::{
@@ -26,15 +26,16 @@ use crate::plasmoids::{
     inspect_plasmoids, plasmoid_source_roots, quarantine_plasmoid_conflicts, setup_plasmoids,
 };
 use crate::self_update::{
-    DEFAULT_ASSET_NAME, DEFAULT_GITHUB_API_ROOT, SdkRelease, UpdateOutcome,
+    DEFAULT_ASSET_NAME, DEFAULT_GITHUB_API_ROOT, SdkRelease, SelfUpdateRelease, UpdateOutcome,
     apply_systemd_reconcile, check_for_self_update, decode_latest_sdk_release,
     decode_revision_response, install_sdk_release, installed_payload_issue, installed_sdk_version,
     is_cargo_target_binary, perform_self_update, reconcile_payload_assets, reexec_self,
     required_sdk_version_for_roots, resolve_sdk_release, resolve_self_binary_path,
-    sdk_health_issue_for_requirement, sdk_health_issue_is_repairable, sdk_version_is_older,
+    sdk_health_issue_for_requirement, sdk_health_issue_is_repairable, sdk_runtime_present,
+    sdk_version_is_older,
 };
 use crate::systemd::{reconcile_user_services, restart_services_for_installs};
-use crate::{BUILD_REVISION, BUILD_VERSION, parse_semver, parse_v00_sequence};
+use crate::{BUILD_REVISION, BUILD_VERSION, parse_semver, parse_v00_sequence, trim_process_heap};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
@@ -44,9 +45,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-pub const POLL_INTERVAL_SECS: u64 = 60;
-pub const SELF_UPDATE_INTERVAL_SECS: u64 = 300;
-pub const LOCAL_HEAL_INTERVAL_SECS: u64 = 60;
+pub const POLL_INTERVAL_SECS: u64 = 3600;
+pub const ACTIVE_RELEASE_POLL_INTERVAL_SECS: u64 = 300;
+pub const SELF_UPDATE_INTERVAL_SECS: u64 = 3600;
+pub const LOCAL_HEAL_INTERVAL_SECS: u64 = 3600;
 pub const FAILED_RETRY_COOLDOWN_SECS: u64 = 1800;
 
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -101,6 +103,9 @@ struct DaemonStatus {
     busy: bool,
     current_task: String,
     installable_ids: HashSet<String>,
+    manifest: Value,
+    available_versions: BTreeMap<String, BTreeMap<String, String>>,
+    latest_self_update: Option<SelfUpdateRelease>,
 }
 
 struct DaemonState {
@@ -119,46 +124,15 @@ struct DaemonState {
     self_heal_backoff: BTreeMap<String, Instant>,
     asset_digests: BTreeMap<String, ReleaseAssetDigestSet>,
     latest_sdk_release: Option<SdkRelease>,
+    latest_self_update: Option<SelfUpdateRelease>,
+    verified_sdk_key: Option<(Option<String>, Option<String>)>,
+    file_digest_cache: BTreeMap<PathBuf, FileStatDigest>,
     sdk_repair_retry_at: Option<Instant>,
     last_not_writable_version: String,
 }
 
 fn has_any_available_version(versions: &BTreeMap<String, BTreeMap<String, String>>) -> bool {
     versions.values().any(|m| !m.is_empty())
-}
-
-fn has_pending_release(state: &DaemonState) -> bool {
-    if state.selected_cpu.is_empty() || !has_any_available_version(&state.available_versions) {
-        return false;
-    }
-    installable_components(&state.manifest).iter().any(|comp| {
-        let Some(id) = comp.get("id").and_then(Value::as_str) else {
-            return false;
-        };
-        let pub_ver = state
-            .available_versions
-            .get(id)
-            .and_then(|m| m.get(&state.selected_cpu))
-            .map(String::as_str);
-        pending_release_message(comp, pub_ver, &state.selected_cpu, false).is_some()
-    })
-}
-
-fn sdk_release_pending(state: &DaemonState) -> bool {
-    let components = component_index(&state.manifest);
-    let declared = components
-        .get("commonui-sdk")
-        .and_then(|component| component.get("version"))
-        .and_then(Value::as_str)
-        .and_then(|version| version.strip_prefix('v'))
-        .and_then(parse_semver);
-    let Some(declared) = declared else {
-        return false;
-    };
-    state
-        .latest_sdk_release
-        .as_ref()
-        .is_none_or(|release| release.version < declared)
 }
 
 fn sync_status(
@@ -190,6 +164,149 @@ fn sync_status(
     guard.busy = busy;
     guard.current_task = current_task.to_owned();
     guard.installable_ids = installable_ids;
+    guard.manifest = state.manifest.clone();
+    guard.available_versions = state.available_versions.clone();
+    guard.latest_self_update = state.latest_self_update.clone();
+}
+
+pub fn build_updates_report(
+    manifest: &Value,
+    installed: &BTreeMap<String, InstalledEntry>,
+    dev_builds: &BTreeMap<String, DevBuildInfo>,
+    available_versions: &BTreeMap<String, BTreeMap<String, String>>,
+    selected_cpu: &str,
+    repo: &str,
+    self_update: Option<&SelfUpdateRelease>,
+) -> Value {
+    let mut updates = Vec::new();
+    let mut not_installed = Vec::new();
+    let mut pending = Vec::new();
+    let mut dev_list = Vec::new();
+    let mut up_to_date_count = 0usize;
+
+    for comp in installable_components(manifest) {
+        let Some(id) = comp.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let avail = available_versions.get(id).and_then(|m| m.get(selected_cpu));
+        if let Some(dev) = dev_builds.get(id) {
+            dev_list.push(json!({
+                "id": id,
+                "branch": dev.branch,
+                "dirty": dev.dirty,
+                "available": avail,
+            }));
+            continue;
+        }
+        if let Some(entry) = installed.get(id) {
+            match avail {
+                Some(avail_ver) => {
+                    let avail_seq = parse_v00_sequence(avail_ver);
+                    let inst_seq = parse_v00_sequence(&entry.version);
+                    let outdated = entry.repo != repo
+                        || match (avail_seq, inst_seq) {
+                            (Some(a), Some(b)) => a > b || (a == b && entry.cpu != selected_cpu),
+                            _ => entry.version != *avail_ver || entry.cpu != selected_cpu,
+                        };
+                    if outdated {
+                        updates.push(json!({
+                            "id": id,
+                            "installed": entry.version,
+                            "available": avail_ver,
+                            "installed_cpu": entry.cpu,
+                            "cpu": selected_cpu,
+                            "repo": entry.repo,
+                        }));
+                    } else {
+                        up_to_date_count += 1;
+                    }
+                }
+                None => {
+                    up_to_date_count += 1;
+                }
+            }
+        } else if let Some(avail_ver) = avail {
+            not_installed.push(json!({
+                "id": id,
+                "available": avail_ver,
+            }));
+        } else if let Some(declared) = comp.get("version").and_then(Value::as_str) {
+            pending.push(json!({
+                "id": id,
+                "declared": declared,
+            }));
+        }
+    }
+
+    let self_update_json = match self_update {
+        Some(rel) if parse_semver(&rel.version_str) > parse_semver(BUILD_VERSION) => json!({
+            "update_available": true,
+            "current_version": BUILD_VERSION,
+            "available_version": rel.version_str,
+            "tag": rel.tag_name,
+        }),
+        _ => json!({
+            "update_available": false,
+            "current_version": BUILD_VERSION,
+        }),
+    };
+
+    json!({
+        "ok": true,
+        "cpu": selected_cpu,
+        "repo": repo,
+        "self_update": self_update_json,
+        "updates": updates,
+        "up_to_date_count": up_to_date_count,
+        "not_installed": not_installed,
+        "pending": pending,
+        "dev_builds": dev_list,
+    })
+}
+
+pub fn fetch_updates_report(
+    client: &GitHubClient,
+    repo: &str,
+    data_home: &Path,
+    install_dir: &Path,
+) -> Result<Value, String> {
+    let manifest_url = github_manifest_url(repo)?;
+    let (manifest_payload, _) = client.get_json(&manifest_url)?;
+    let manifest = decode_github_manifest_response(&manifest_payload)?;
+    let selected_cpu = manifest
+        .get("cpu_targets")
+        .and_then(Value::as_object)
+        .map(|targets| detect_cpu_target(targets, None, None))
+        .unwrap_or_default();
+    if selected_cpu.is_empty() {
+        return Err("could not determine a supported CPU target".to_owned());
+    }
+    let pages_bytes = fetch_all_release_pages(client, repo)?;
+    let available_versions = decode_github_release_versions(&pages_bytes, &manifest)?;
+    drop(pages_bytes);
+    let self_update = check_for_self_update(
+        client,
+        repo,
+        None,
+        DEFAULT_ASSET_NAME,
+        BUILD_VERSION,
+        false,
+    )
+    .ok()
+    .flatten();
+    let installed = read_installed_state(&installed_state_path(data_home))?;
+    let dev_builds = read_development_builds(install_dir);
+    let report = build_updates_report(
+        &manifest,
+        &installed,
+        &dev_builds,
+        &available_versions,
+        &selected_cpu,
+        repo,
+        self_update.as_ref(),
+    );
+    trim_process_heap();
+    Ok(report)
 }
 
 pub fn outdated_installed_ids(
@@ -301,7 +418,7 @@ fn config_home_for(opts: &DaemonOptions) -> PathBuf {
 }
 
 fn refresh_desktop(opts: &DaemonOptions, state: &DaemonState, launcher_exe: &Path, log: &InstallerLog) {
-    match sync_desktop_entries(
+    match sync_desktop_entries_report(
         &state.manifest,
         &opts.apps_root,
         &opts.data_home,
@@ -309,8 +426,8 @@ fn refresh_desktop(opts: &DaemonOptions, state: &DaemonState, launcher_exe: &Pat
         &state.installed,
         launcher_exe,
     ) {
-        Ok(paths) if !paths.is_empty() => {
-            log.write("INFO", &format!("Refreshed {} desktop entries", paths.len()));
+        Ok(report) if report.changed > 0 => {
+            log.write("INFO", &format!("Refreshed {} desktop entries", report.changed));
         }
         Ok(_) => {}
         Err(err) => {
@@ -562,7 +679,7 @@ fn local_self_heal(
     }
     let dev_builds: BTreeSet<String> = read_development_builds(&opts.install_dir).keys().cloned().collect();
     let components = component_index(&state.manifest);
-    let issues = inspect_installed_apps(
+    let issues = inspect_installed_apps_cached(
         &state.manifest,
         &state.installed,
         &dev_builds,
@@ -571,6 +688,7 @@ fn local_self_heal(
         &opts.install_dir,
         &opts.data_home,
         &state.asset_digests,
+        Some(&mut state.file_digest_cache),
     );
     let now = Instant::now();
     let mut damaged = Vec::new();
@@ -680,6 +798,7 @@ fn local_self_heal(
             parts.push(widget_msg);
         }
     }
+    trim_process_heap();
     if parts.is_empty() {
         "Self-heal complete: no issues found.".to_owned()
     } else {
@@ -785,14 +904,26 @@ fn poll_releases(
     if head_changed {
         state.failed_backoff.clear();
         state.sdk_repair_retry_at = None;
+        state.verified_sdk_key = None;
     }
-    let should_fetch_full = force_full
+    let mut checked_runs_body: Option<Vec<u8>> = None;
+    let mut should_fetch_full = force_full
         || head_changed
         || !has_any_available_version(&state.available_versions)
-        || !state.last_error.is_empty()
-        || has_pending_release(state)
-        || sdk_release_pending(state)
-        || !state.active_release_run_ids.is_empty();
+        || !state.last_error.is_empty();
+    if !should_fetch_full && !state.active_release_run_ids.is_empty() {
+        if let Ok(url) = github_release_workflow_runs_url(&opts.repo)
+            && let Ok((body, _)) = client.get_json(&url)
+        {
+            let next_active = decode_active_release_run_ids(&body).unwrap_or_default();
+            if next_active != state.active_release_run_ids {
+                should_fetch_full = true;
+            }
+            checked_runs_body = Some(body);
+        } else {
+            should_fetch_full = true;
+        }
+    }
     state.last_head_sha = head_sha.clone();
     if should_fetch_full {
         let manifest_url = match github_manifest_url(&opts.repo) {
@@ -881,10 +1012,16 @@ fn poll_releases(
                 return head_changed;
             }
         }
+        drop(pages_bytes);
 
-        if let Ok(url) = github_release_workflow_runs_url(&opts.repo)
-            && let Ok((body, _)) = client.get_json(&url)
-        {
+        let runs_body = if let Some(body) = checked_runs_body {
+            Some(body)
+        } else if let Ok(url) = github_release_workflow_runs_url(&opts.repo) {
+            client.get_json(&url).ok().map(|(body, _)| body)
+        } else {
+            None
+        };
+        if let Some(body) = runs_body {
             state.active_release_run_ids = decode_active_release_run_ids(&body).unwrap_or_default();
             if let Ok(Some(run)) = decode_latest_release_run(&body, &opts.repo)
                 && run.head_sha == head_sha
@@ -893,8 +1030,11 @@ fn poll_releases(
                 log.write("WARNING", &format!("{msg}: {}", run.url));
             }
         }
+        let prev_installed = state.installed.clone();
         state.installed = read_installed_state(&installed_state_path(&opts.data_home)).unwrap_or_default();
-        refresh_desktop(opts, state, launcher_exe, log);
+        if state.installed != prev_installed {
+            refresh_desktop(opts, state, launcher_exe, log);
+        }
     }
 
     if !opts.isolated_data_home
@@ -904,12 +1044,26 @@ fn poll_releases(
         let source_roots =
             plasmoid_source_roots(&opts.apps_root, &opts.data_home, Some(&state.manifest));
         let required = required_sdk_version_for_roots(&opts.apps_root, &source_roots);
-        let mut issue =
-            sdk_health_issue_for_requirement(&opts.apps_root, None, required.as_deref());
+        let installed = installed_sdk_version();
+        let sdk_key = (installed.clone(), required.clone());
+        let need_probe = force_full
+            || !sdk_runtime_present(None)
+            || installed.is_none()
+            || state.verified_sdk_key.as_ref() != Some(&sdk_key);
+        let mut issue = if need_probe {
+            sdk_health_issue_for_requirement(&opts.apps_root, None, required.as_deref())
+        } else {
+            None
+        };
+        if issue.is_none() {
+            state.verified_sdk_key = Some(sdk_key);
+        } else {
+            state.verified_sdk_key = None;
+        }
         if issue.is_none()
             && let Some(latest) = state.latest_sdk_release.as_ref()
-            && let Some(installed) = installed_sdk_version()
-            && sdk_version_is_older(&installed, &latest.version_str)
+            && let Some(installed) = installed.as_ref()
+            && sdk_version_is_older(installed, &latest.version_str)
         {
             issue = Some(format!(
                 "commonui-sdk {installed} is older than latest available {}",
@@ -990,6 +1144,7 @@ fn poll_releases(
     } else if should_fetch_full {
         state.last_status = "up to date".to_owned();
     }
+    trim_process_heap();
     head_changed
 }
 
@@ -1077,6 +1232,9 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         self_heal_backoff: BTreeMap::new(),
         asset_digests: BTreeMap::new(),
         latest_sdk_release: None,
+        latest_self_update: None,
+        verified_sdk_key: None,
+        file_digest_cache: BTreeMap::new(),
         sdk_repair_retry_at: None,
         last_not_writable_version: String::new(),
     };
@@ -1100,8 +1258,6 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
             }
         }
     }
-    refresh_desktop(&opts, &state, &launcher_exe, &log);
-    heal_plasmoids(&opts, &state.manifest, &log, false);
 
     let shared_status = Arc::new(Mutex::new(DaemonStatus {
         cpu: state.selected_cpu.clone(),
@@ -1117,6 +1273,9 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
             .into_iter()
             .filter_map(|c| c.get("id").and_then(Value::as_str).map(str::to_owned))
             .collect(),
+        manifest: state.manifest.clone(),
+        available_versions: BTreeMap::new(),
+        latest_self_update: None,
     }));
     let reexec_requested = Arc::new(AtomicBool::new(false));
     let can_self_update = !opts.skip_release_check
@@ -1182,7 +1341,9 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     None,
                     force,
                 ) {
-                    Ok(UpdateOutcome::UpToDate) => {}
+                    Ok(UpdateOutcome::UpToDate) => {
+                        state.latest_self_update = None;
+                    }
                     Ok(UpdateOutcome::NotWritable(rel)) => {
                         let msg = format!(
                             "Installer update {} is available, but {} is not user-writable",
@@ -1190,9 +1351,10 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             launcher_exe_worker.display()
                         );
                         if state.last_not_writable_version != rel.version_str {
-                            state.last_not_writable_version = rel.version_str;
+                            state.last_not_writable_version = rel.version_str.clone();
                             log_worker.write("WARNING", &msg);
                         }
+                        state.latest_self_update = Some(rel);
                         state.last_status = msg;
                     }
                     Ok(UpdateOutcome::Updated(rel)) => {
@@ -1214,12 +1376,18 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                         log_worker.write("WARNING", &format!("Self-update check failed: {err}"));
                     }
                 }
+                trim_process_heap();
                 sync_status(&state, &status_worker, false, "");
             }
 
+            let poll_interval = if state.active_release_run_ids.is_empty() {
+                POLL_INTERVAL_SECS
+            } else {
+                ACTIVE_RELEASE_POLL_INTERVAL_SECS
+            };
             if !opts_worker.skip_release_check
                 && (force_poll
-                    || last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(POLL_INTERVAL_SECS)))
+                    || last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(poll_interval)))
             {
                 let full = force_poll;
                 force_poll = false;
@@ -1245,6 +1413,8 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 Ok(WorkerCommand::Refresh) => {
                     state.failed_backoff.clear();
                     state.self_heal_backoff.clear();
+                    state.file_digest_cache.clear();
+                    state.verified_sdk_key = None;
                     state.sdk_repair_retry_at = None;
                     force_poll = true;
                     force_self_update = true;
@@ -1503,6 +1673,51 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                         let force = arg.as_deref() == Some("force");
                         let _ = tx.send(WorkerCommand::SelfUpdate { force });
                         Some(json!({"ok": true, "message": "queued self-update"}))
+                    }
+                }
+                "updates" | "available-updates" => {
+                    let force_refresh = arg.as_deref().is_some_and(|a| a.contains("refresh"));
+                    let snapshot = shared_status
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    if !force_refresh && has_any_available_version(&snapshot.available_versions) {
+                        let installed = read_installed_state(&installed_state_path(&opts.data_home))
+                            .unwrap_or_default();
+                        let dev_builds = read_development_builds(&opts.install_dir);
+                        Some(build_updates_report(
+                            &snapshot.manifest,
+                            &installed,
+                            &dev_builds,
+                            &snapshot.available_versions,
+                            &snapshot.cpu,
+                            &opts.repo,
+                            snapshot.latest_self_update.as_ref(),
+                        ))
+                    } else if opts.skip_release_check {
+                        Some(json!({"ok": false, "error": "daemon was started with --skip-release-check"}))
+                    } else {
+                        let repo_check = opts.repo.clone();
+                        let data_home_check = opts.data_home.clone();
+                        let install_dir_check = opts.install_dir.clone();
+                        std::thread::spawn(move || {
+                            let check_client = GitHubClient::new(
+                                Duration::from_secs(20),
+                                Some(&data_home_check),
+                                true,
+                            );
+                            let reply = match fetch_updates_report(
+                                &check_client,
+                                &repo_check,
+                                &data_home_check,
+                                &install_dir_check,
+                            ) {
+                                Ok(report) => report,
+                                Err(err) => json!({"ok": false, "error": err}),
+                            };
+                            let _ = writeln!(stream, "{reply}");
+                        });
+                        continue;
                     }
                 }
                 "stop" | "quit" => {

@@ -14,6 +14,7 @@ mod app;
 mod chrome_cache;
 mod daemon;
 mod data_revision;
+mod dbus;
 mod diskio;
 mod focus;
 mod hydration;
@@ -26,6 +27,13 @@ mod plasmoids;
 mod sync_guard;
 mod taskbar;
 mod userscripts;
+
+pub(crate) fn trim_process_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
 
 fn version_string() -> &'static str {
     concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"))

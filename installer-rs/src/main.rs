@@ -6,7 +6,7 @@ use commonui_installer::config::{
     private_checkout_roots, save_config, save_login_update_check, store_sudo_password,
     stored_sudo_password, validate_sudo_password, xdg_config_home, xdg_data_home,
 };
-use commonui_installer::daemon::{DaemonOptions, run_daemon};
+use commonui_installer::daemon::{DaemonOptions, fetch_updates_report, run_daemon};
 use commonui_installer::desktop::{launch_app_main, sync_desktop_entries};
 use commonui_installer::github::GitHubClient;
 use commonui_installer::ipc::{IpcEndpoints, SingleInstance};
@@ -40,6 +40,7 @@ Usage:
   commonui-installer install-self [--no-systemd] [--force]
   commonui-installer daemon [OPTIONS]
   commonui-installer sync <all|outdated|reinstall-all|<app>>
+  commonui-installer updates [--json] [--refresh] [--standalone]
   commonui-installer update [--check-only] [--standalone] [--force]
   commonui-installer status
   commonui-installer refresh
@@ -132,6 +133,62 @@ fn reject_unknown_flags(command_flags: &[String], allowed: &[&str], cmd: &str) {
             eprintln!("commonui-installer: unknown option '{flag}' for '{cmd}'");
             std::process::exit(2);
         }
+    }
+}
+
+fn print_updates_report(report: &Value) {
+    let cpu = report.get("cpu").and_then(Value::as_str).unwrap_or("unknown");
+    let repo = report.get("repo").and_then(Value::as_str).unwrap_or("");
+    println!("CPU target: {cpu} ({repo})");
+    if let Some(self_upd) = report.get("self_update") {
+        let cur = self_upd.get("current_version").and_then(Value::as_str).unwrap_or(BUILD_VERSION);
+        if self_upd.get("update_available").and_then(Value::as_bool) == Some(true) {
+            let avail = self_upd.get("available_version").and_then(Value::as_str).unwrap_or("");
+            println!("Installer: {cur} -> {avail} available (run: commonui-installer update)");
+        } else {
+            println!("Installer: {cur} (up to date)");
+        }
+    }
+    let updates = report.get("updates").and_then(Value::as_array).cloned().unwrap_or_default();
+    let up_to_date_count = report.get("up_to_date_count").and_then(Value::as_u64).unwrap_or(0);
+    if updates.is_empty() {
+        println!("App updates: none ({up_to_date_count} installed app(s) up to date)");
+    } else {
+        println!("App updates available ({}):", updates.len());
+        for item in &updates {
+            let id = item.get("id").and_then(Value::as_str).unwrap_or("");
+            let installed = item.get("installed").and_then(Value::as_str).unwrap_or("");
+            let available = item.get("available").and_then(Value::as_str).unwrap_or("");
+            let inst_cpu = item.get("installed_cpu").and_then(Value::as_str).unwrap_or(cpu);
+            if inst_cpu != cpu {
+                println!("  {id}: {installed} ({inst_cpu}) -> {available} ({cpu})");
+            } else {
+                println!("  {id}: {installed} -> {available}");
+            }
+        }
+        println!("Up to date: {up_to_date_count} installed app(s)");
+        println!("Apply updates: commonui-installer sync outdated");
+    }
+    if let Some(not_installed) = report.get("not_installed").and_then(Value::as_array)
+        && !not_installed.is_empty()
+    {
+        let items: Vec<String> = not_installed
+            .iter()
+            .filter_map(|item| {
+                Some(format!(
+                    "{} ({})",
+                    item.get("id")?.as_str()?,
+                    item.get("available")?.as_str()?
+                ))
+            })
+            .collect();
+        println!("Not installed ({}): {}", items.len(), items.join(", "));
+    }
+    if let Some(dev_builds) = report.get("dev_builds").and_then(Value::as_array)
+        && !dev_builds.is_empty()
+    {
+        let names: Vec<&str> = dev_builds.iter().filter_map(|d| d.get("id").and_then(Value::as_str)).collect();
+        println!("Development builds (skipped): {}", names.join(", "));
     }
 }
 
@@ -343,6 +400,65 @@ fn main() {
         "reinstall-all" => {
             reject_unknown_flags(&command_flags, &[], cmd);
             send_daemon_command(&data_home, &repo, isolated_data_home, "reinstall-all", None)
+        }
+        "updates" | "available-updates" => {
+            reject_unknown_flags(&command_flags, &["--json", "--refresh", "--standalone"], cmd);
+            if !is_valid_repo(&repo) {
+                eprintln!("commonui-installer: repository must use owner/name form");
+                std::process::exit(2);
+            }
+            let json_output = command_flags.iter().any(|f| f == "--json");
+            let refresh = command_flags.iter().any(|f| f == "--refresh");
+            let standalone = command_flags.iter().any(|f| f == "--standalone");
+            let daemon_reply = if standalone {
+                None
+            } else {
+                let endpoints = IpcEndpoints::for_instance(&data_home, &repo, isolated_data_home);
+                SingleInstance::send_request_endpoints(
+                    &endpoints,
+                    "updates",
+                    refresh.then_some("refresh"),
+                )
+            };
+            if let Some(reply) = daemon_reply {
+                match serde_json::from_str::<Value>(&reply) {
+                    Ok(val) if val.get("ok").and_then(Value::as_bool) == Some(false) => {
+                        eprintln!(
+                            "commonui-installer: {}",
+                            val.get("error").and_then(Value::as_str).unwrap_or("request rejected")
+                        );
+                        1
+                    }
+                    Ok(val) => {
+                        if json_output {
+                            println!("{reply}");
+                        } else {
+                            print_updates_report(&val);
+                        }
+                        0
+                    }
+                    Err(_) => {
+                        println!("{reply}");
+                        0
+                    }
+                }
+            } else {
+                let client = GitHubClient::new(Duration::from_secs(30), Some(&data_home), true);
+                match fetch_updates_report(&client, &repo, &data_home, &install_dir) {
+                    Ok(report) => {
+                        if json_output {
+                            println!("{report}");
+                        } else {
+                            print_updates_report(&report);
+                        }
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("commonui-installer: {e}");
+                        1
+                    }
+                }
+            }
         }
         "status" => {
             reject_unknown_flags(&command_flags, &[], cmd);

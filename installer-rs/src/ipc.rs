@@ -145,7 +145,7 @@ impl SingleInstance {
         while Instant::now() < deadline {
             if let Ok(mut stream) = UnixStream::connect(socket_path) {
                 let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
                 if stream.write_all(payload.as_bytes()).is_ok() {
                     let _ = stream.flush();
                     let mut reply = String::new();

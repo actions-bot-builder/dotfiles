@@ -23,6 +23,7 @@ pub fn run_all() -> ! {
     // Startup only: clean main release builds check for published updates in
     // the background; development, dirty, and feature builds skip GitHub.
     versioncheck::start_startup("watchers", Build::stamped("watchers"));
+    crate::trim_process_heap();
 
     let handles = [
         spawn("focus", || crate::focus::run_daemon()),

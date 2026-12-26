@@ -183,6 +183,7 @@ fn run_setup_symlinks_json(
     replace_foreign_roots: &[PathBuf],
     dry_run: bool,
     report_conflicts: bool,
+    check_sdk: bool,
 ) -> Result<Value, String> {
     let script = apps_root.join("scripts/setup_symlinks.py");
     if !script.is_file() {
@@ -196,6 +197,7 @@ fn run_setup_symlinks_json(
         "replace_foreign_roots": replace_foreign_roots,
         "dry_run": dry_run,
         "report_conflicts": report_conflicts,
+        "check_sdk": check_sdk,
     });
     let bridge = r#"
 import importlib.util, json, sys
@@ -220,6 +222,7 @@ try:
         dry_run=req["dry_run"],
         replace_foreign_roots=tuple(Path(p) for p in req["replace_foreign_roots"]),
         report_conflicts=req["report_conflicts"],
+        check_sdk=req.get("check_sdk", True),
     )
     print(json.dumps({
         "ok": True,
@@ -304,7 +307,7 @@ pub fn inspect_plasmoids(
         }
     }
     let (prev_fp, fp_writable) = read_fingerprints(data_home);
-    let res = run_setup_symlinks_json(apps_root, &roots, data_home, config_home, replace_foreign_roots, true, true)?;
+    let res = run_setup_symlinks_json(apps_root, &roots, data_home, config_home, replace_foreign_roots, true, true, false)?;
     if res.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err(res.get("error").and_then(Value::as_str).unwrap_or("plasmoid inspection failed").to_owned());
     }
@@ -613,7 +616,7 @@ pub fn setup_plasmoids(
     } else {
         unlink_broken_plasmoid_links(&roots, data_home)
     };
-    let res = run_setup_symlinks_json(apps_root, &roots, data_home, config_home, replace_foreign_roots, dry_run, false)?;
+    let res = run_setup_symlinks_json(apps_root, &roots, data_home, config_home, replace_foreign_roots, dry_run, false, !dry_run)?;
     if res.get("ok").and_then(Value::as_bool) != Some(true) {
         let err = res.get("error").and_then(Value::as_str).unwrap_or("plasmoid setup failed");
         if err.starts_with("refusing to change runtime links:") {

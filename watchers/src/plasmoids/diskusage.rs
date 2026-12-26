@@ -8,7 +8,7 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
@@ -165,7 +165,9 @@ pub struct DiskCollector {
     failed_mounts: Vec<FailedMount>,
     failed_mounts_refreshed: Option<Instant>,
     topology_dirty: bool,
-    system_bus: Option<Connection>,
+    fstab: HashMap<String, String>,
+    fstab_mounts: HashSet<String>,
+    fstab_stamp: Option<Option<(Option<SystemTime>, u64)>>,
 }
 
 impl DiskCollector {
@@ -176,8 +178,27 @@ impl DiskCollector {
             failed_mounts: Vec::new(),
             failed_mounts_refreshed: None,
             topology_dirty: false,
-            system_bus: None,
+            fstab: HashMap::new(),
+            fstab_mounts: HashSet::new(),
+            fstab_stamp: None,
         })
+    }
+
+    fn refresh_fstab_if_changed(&mut self) {
+        let path = Path::new("/etc/fstab");
+        let stamp = fs::metadata(path)
+            .ok()
+            .map(|meta| (meta.modified().ok(), meta.len()));
+        if self.fstab_stamp == Some(stamp) {
+            return;
+        }
+        self.fstab = if stamp.is_some() {
+            read_fstab(path)
+        } else {
+            HashMap::new()
+        };
+        self.fstab_mounts = self.fstab.keys().cloned().collect();
+        self.fstab_stamp = Some(stamp);
     }
 
     /// Capacity and mount state are refreshed frequently; static topology and udev metadata are
@@ -201,13 +222,13 @@ impl DiskCollector {
             self.failed_mounts = self.failed_systemd_mounts();
             self.failed_mounts_refreshed = Some(Instant::now());
         }
-        let fstab = read_fstab(Path::new("/etc/fstab"));
+        self.refresh_fstab_if_changed();
         let mounts_text = fs::read_to_string("/proc/self/mountinfo")
             .map_err(|err| format!("could not read /proc/self/mountinfo: {err}"))?;
-        let mounts = parse_mountinfo(&mounts_text, &fstab.keys().cloned().collect());
+        let mounts = parse_mountinfo(&mounts_text, &self.fstab_mounts);
         Ok(build_snapshot(
             &mounts,
-            &fstab,
+            &self.fstab,
             &self.nodes,
             &self.failed_mounts,
             configured_external_ids,
@@ -452,10 +473,7 @@ impl DiskCollector {
             String,
             u32,
         );
-        if self.system_bus.is_none() {
-            self.system_bus = Connection::system().ok();
-        }
-        let Some(connection) = self.system_bus.as_ref() else {
+        let Some(connection) = crate::dbus::system() else {
             return Vec::new();
         };
         let Ok(reply) = connection.call_method(
@@ -465,7 +483,7 @@ impl DiskCollector {
             "ListUnits",
             &(),
         ) else {
-            self.system_bus = None;
+            crate::dbus::clear_system();
             return Vec::new();
         };
         let units = reply
@@ -480,8 +498,8 @@ impl DiskCollector {
                     return None;
                 }
                 let what =
-                    systemd_mount_property(connection, unit.5.as_str(), "What").unwrap_or_default();
-                let fs_type = systemd_mount_property(connection, unit.5.as_str(), "Type")
+                    systemd_mount_property(&connection, unit.5.as_str(), "What").unwrap_or_default();
+                let fs_type = systemd_mount_property(&connection, unit.5.as_str(), "Type")
                     .unwrap_or_default()
                     .to_ascii_lowercase();
                 if NETWORK_FS.contains(&fs_type.as_str()) || fs_type.starts_with("fuse.") {

@@ -19,7 +19,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use zbus::blocking::connection::Builder;
 use zbus::blocking::Connection;
 use zbus::interface;
 
@@ -35,7 +34,7 @@ fn state_dir(config: &Config) -> String {
 }
 
 struct FocusService {
-    osd: Option<Connection>,
+    osd_enabled: bool,
     config: Arc<ConfigStore>,
 }
 
@@ -45,12 +44,12 @@ impl FocusService {
     fn notify_of_focus(&self, payload: &str) {
         // Snapshot per event so a live reload can swap the rules mid-session.
         let config = self.config.snapshot();
-        handle_focus(payload, self.osd.as_ref(), &config);
+        handle_focus(payload, self.osd_enabled, &config);
     }
 }
 
 /// Applies one focus update: publish state, switch the Kanata layer, emit warnings.
-fn handle_focus(payload: &str, osd: Option<&Connection>, config: &Config) {
+fn handle_focus(payload: &str, osd_enabled: bool, config: &Config) {
     let mut state = rules::parse_payload(payload);
 
     // The PID is the authoritative source for the process name; recomputing it in-process
@@ -70,16 +69,14 @@ fn handle_focus(payload: &str, osd: Option<&Connection>, config: &Config) {
         eprintln!("watchers: could not apply layer '{layer}': {err}");
     }
 
-    if let Some(warning) = config.warning_for(&state, &read_ee_mode(config)) {
-        if let Some(osd) = osd.cloned() {
+    if osd_enabled {
+        if let Some(warning) = config.warning_for(&state, &read_ee_mode(config)) {
             let icon = warning.icon.clone();
             let text = warning.message.clone();
             // Off the D-Bus service thread: the OSD is nice-to-have and must never delay
             // the next focus event.
             std::thread::spawn(move || {
-                if let Err(err) = show_text(&osd, &icon, &text) {
-                    eprintln!("watchers: could not show KDE OSD: {err}");
-                }
+                crate::osd::show_text(&icon, &text);
             });
         }
     }
@@ -113,16 +110,7 @@ fn read_ee_mode(config: &Config) -> String {
         .unwrap_or_default()
 }
 
-fn show_text(conn: &Connection, icon: &str, text: &str) -> zbus::Result<()> {
-    conn.call_method(
-        Some("org.kde.plasmashell"),
-        "/org/kde/osdService",
-        Some("org.kde.osdService"),
-        "showText",
-        &(icon, text),
-    )?;
-    Ok(())
-}
+
 
 pub fn run_daemon() -> ! {
     // A broken config at startup must be loud instead of being silently replaced, because the
@@ -149,15 +137,11 @@ pub fn run_daemon() -> ! {
 }
 
 fn daemon_once(config: Arc<ConfigStore>) -> Result<(), Box<dyn std::error::Error>> {
-    let osd = Builder::session()?
-        .method_timeout(Duration::from_millis(1500))
-        .build()?;
-
     let connection = Connection::session()?;
     connection.object_server().at(
         OBJECT_PATH,
         FocusService {
-            osd: Some(osd),
+            osd_enabled: true,
             config,
         },
     )?;
@@ -186,7 +170,7 @@ fn one_shot_notify(args: &[String]) -> i32 {
         return 2;
     }
     let config = load_config_or_exit();
-    handle_focus(&args.join(" "), None, &config);
+    handle_focus(&args.join(" "), false, &config);
     0
 }
 

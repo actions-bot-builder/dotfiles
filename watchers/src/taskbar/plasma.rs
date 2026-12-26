@@ -1,10 +1,8 @@
 //! KDE Plasma scripting through native D-Bus (`org.kde.PlasmaShell.evaluateScript`).
 
 use std::process::{Command, Stdio};
-use std::time::Duration;
 
 use serde::Deserialize;
-use zbus::blocking::connection::Builder;
 use zbus::blocking::Connection;
 
 use super::core::effective_launchers;
@@ -59,11 +57,8 @@ pub struct PlasmaClient {
 
 impl PlasmaClient {
     pub fn new() -> Result<Self, String> {
-        let connection = Builder::session()
-            .map_err(|e| format!("session bus error: {e}"))?
-            .method_timeout(Duration::from_secs(8))
-            .build()
-            .map_err(|e| format!("could not connect to session bus: {e}"))?;
+        let connection = crate::dbus::session()
+            .ok_or_else(|| "could not connect to session bus".to_string())?;
         Ok(Self {
             connection: Some(connection),
         })
@@ -73,12 +68,12 @@ impl PlasmaClient {
         Self { connection: None }
     }
 
-    fn ensure_connection(&mut self) -> Result<&Connection, String> {
+    fn ensure_connection(&mut self) -> Result<Connection, String> {
         if self.connection.is_none() {
             *self = Self::new()?;
         }
         self.connection
-            .as_ref()
+            .clone()
             .ok_or_else(|| "Plasma D-Bus connection not ready".to_string())
     }
 
@@ -92,7 +87,13 @@ impl PlasmaClient {
                 "evaluateScript",
                 &(script),
             )
-            .map_err(|e| format!("evaluateScript call failed: {e}"))?;
+            .map_err(|e| {
+                if matches!(e, zbus::Error::InputOutput(_)) {
+                    self.connection = None;
+                    crate::dbus::clear_session();
+                }
+                format!("evaluateScript call failed: {e}")
+            })?;
 
         let output: String = msg
             .body()

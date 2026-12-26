@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::ffi::{c_void, CString};
 use std::fs::{self, OpenOptions};
 use std::os::fd::AsRawFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zbus::blocking::Connection;
@@ -23,12 +23,20 @@ const BTRFS_SPACE_INFO_NR: u32 = 20;
 const BTRFS_GET_DEV_STATS_NR: u32 = 52;
 const BTRFS_METADATA_FLAG: u64 = 1 << 1;
 
+#[derive(Clone, Debug)]
+struct UPowerDeviceMeta {
+    native_path: String,
+    model: String,
+    device_type: u32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct DeviceState {
     cpu_sample: Option<CpuSample>,
     last_mouse_notifications: HashMap<String, Value>,
-    system_bus: Option<Connection>,
-    session_bus: Option<Connection>,
+    cpu_hwmon_path: Option<PathBuf>,
+    btrfs_uuids: HashMap<String, Option<String>>,
+    upower_meta: HashMap<String, UPowerDeviceMeta>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,7 +82,7 @@ impl DeviceState {
         smart: &SmartData,
     ) -> Result<Value, String> {
         let mut alerts = Vec::new();
-        if let Some(temp) = cpu_temperature_c(Path::new("/sys/class/hwmon")) {
+        if let Some(temp) = self.cached_cpu_temperature_c() {
             if temp > thresholds.cpu_temp_c {
                 alerts.push(format!("🔥 CPU: {temp:.1}°C"));
             }
@@ -137,7 +145,7 @@ impl DeviceState {
                             break;
                         }
                     }
-                    if btrfs_device_has_errors(Path::new(mount)) {
+                    if self.btrfs_device_has_errors(Path::new(mount)) {
                         alerts.push(format!("⚠️ {} HW ERRORS!", disk.device));
                         break;
                     }
@@ -156,6 +164,37 @@ impl DeviceState {
             "disk_health_alerts": smart.health_alerts,
             "smart_error": smart.health_error,
         }))
+    }
+
+    fn cached_cpu_temperature_c(&mut self) -> Option<f64> {
+        if let Some(path) = &self.cpu_hwmon_path {
+            if let Ok(raw) = fs::read_to_string(path) {
+                if let Ok(value) = raw.trim().parse::<i64>() {
+                    return Some(value as f64 / 1000.0);
+                }
+            }
+            self.cpu_hwmon_path = None;
+        }
+        let found = find_cpu_temp_path(Path::new("/sys/class/hwmon"));
+        if let Some((path, temp)) = found {
+            self.cpu_hwmon_path = Some(path);
+            Some(temp)
+        } else {
+            None
+        }
+    }
+
+    fn btrfs_device_has_errors(&mut self, path: &Path) -> bool {
+        let key = path.to_string_lossy().into_owned();
+        let uuid = self
+            .btrfs_uuids
+            .entry(key)
+            .or_insert_with(|| btrfs_uuid_for_mount(path))
+            .clone();
+        let Some(uuid) = uuid else {
+            return false;
+        };
+        btrfs_device_has_errors_for_uuid(path, &uuid)
     }
 
     fn io_wait_percent(&mut self, path: &Path) -> Option<f64> {
@@ -232,7 +271,7 @@ fn parse_cpu_sample(text: &str) -> Option<CpuSample> {
     })
 }
 
-fn cpu_temperature_c(root: &Path) -> Option<f64> {
+fn find_cpu_temp_path(root: &Path) -> Option<(PathBuf, f64)> {
     let entries = fs::read_dir(root).ok()?;
     let mut candidates = Vec::new();
     for entry in entries.filter_map(Result::ok) {
@@ -249,13 +288,14 @@ fn cpu_temperature_c(root: &Path) -> Option<f64> {
             if !name.starts_with("temp") || !name.ends_with("_input") {
                 continue;
             }
-            let Ok(value) = fs::read_to_string(file.path()) else {
+            let input_path = file.path();
+            let Ok(value) = fs::read_to_string(&input_path) else {
                 continue;
             };
             let Ok(value) = value.trim().parse::<i64>() else {
                 continue;
             };
-            let label = file.path().with_file_name(name.replace("_input", "_label"));
+            let label = input_path.with_file_name(name.replace("_input", "_label"));
             let label = fs::read_to_string(label)
                 .unwrap_or_default()
                 .trim()
@@ -272,12 +312,12 @@ fn cpu_temperature_c(root: &Path) -> Option<f64> {
                 4
             };
             if priority < 4 {
-                candidates.push((priority, value as f64 / 1000.0));
+                candidates.push((priority, input_path, value as f64 / 1000.0));
             }
         }
     }
-    candidates.sort_by_key(|(priority, _)| *priority);
-    candidates.first().map(|(_, temperature)| *temperature)
+    candidates.sort_by_key(|(priority, _, _)| *priority);
+    candidates.into_iter().next().map(|(_, path, temp)| (path, temp))
 }
 
 fn gpu_stats() -> Option<(f64, f64)> {
@@ -407,10 +447,7 @@ fn sysfs_gpu_stats(root: &Path) -> Option<(f64, f64)> {
 
 impl DeviceState {
     fn notify_mouse_charged(&mut self, percentage: u32) {
-        if self.session_bus.is_none() {
-            self.session_bus = Connection::session().ok();
-        }
-        let Some(connection) = self.session_bus.as_ref() else {
+        let Some(connection) = crate::dbus::session() else {
             return;
         };
         let actions: Vec<String> = Vec::new();
@@ -431,8 +468,8 @@ impl DeviceState {
                 -1_i32,
             ),
         );
-        if result.is_err() {
-            self.session_bus = None;
+        if matches!(result, Err(zbus::Error::InputOutput(_))) {
+            crate::dbus::clear_session();
         }
     }
 
@@ -481,10 +518,7 @@ fn normalize_batteries(batteries: Vec<Battery>, low_threshold: f64) -> Vec<Batte
 
 impl DeviceState {
     fn upower_batteries(&mut self) -> (Vec<Battery>, bool) {
-        if self.system_bus.is_none() {
-            self.system_bus = Connection::system().ok();
-        }
-        let Some(connection) = self.system_bus.as_ref() else {
+        let Some(connection) = crate::dbus::system() else {
             return (Vec::new(), false);
         };
         let Ok(reply) = connection.call_method(
@@ -494,7 +528,7 @@ impl DeviceState {
             "EnumerateDevices",
             &(),
         ) else {
-            self.system_bus = None;
+            crate::dbus::clear_system();
             return (Vec::new(), false);
         };
         let Ok(paths) = reply
@@ -503,6 +537,9 @@ impl DeviceState {
         else {
             return (Vec::new(), false);
         };
+        let active_paths: std::collections::HashSet<&str> =
+            paths.iter().map(|path| path.as_str()).collect();
+        self.upower_meta.retain(|path, _| active_paths.contains(path.as_str()));
         let mut mouse_present = false;
         let batteries = paths
             .into_iter()
@@ -515,7 +552,7 @@ impl DeviceState {
                     return None;
                 }
                 let present = dbus_get_property::<bool>(
-                    connection,
+                    &connection,
                     UPOWER_DEST,
                     path_text,
                     UPOWER_DEVICE_IFACE,
@@ -525,38 +562,43 @@ impl DeviceState {
                 if !present {
                     return None;
                 }
-                let native_path = dbus_get_property::<String>(
-                    connection,
-                    UPOWER_DEST,
-                    path_text,
-                    UPOWER_DEVICE_IFACE,
-                    "NativePath",
-                )
-                .unwrap_or_default();
-                let model = dbus_get_property::<String>(
-                    connection,
-                    UPOWER_DEST,
-                    path_text,
-                    UPOWER_DEVICE_IFACE,
-                    "Model",
-                )
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-                let device_type = dbus_get_property::<u32>(
-                    connection,
-                    UPOWER_DEST,
-                    path_text,
-                    UPOWER_DEVICE_IFACE,
-                    "Type",
-                )
-                .unwrap_or_default();
-                mouse_present |= device_type == 5
-                    || native_path.to_ascii_lowercase().contains("mouse")
-                    || model.to_ascii_lowercase().contains("mouse")
-                    || model.to_ascii_lowercase().contains("input-mouse");
+                let meta = self
+                    .upower_meta
+                    .entry(path_text.to_owned())
+                    .or_insert_with(|| UPowerDeviceMeta {
+                        native_path: dbus_get_property::<String>(
+                            &connection,
+                            UPOWER_DEST,
+                            path_text,
+                            UPOWER_DEVICE_IFACE,
+                            "NativePath",
+                        )
+                        .unwrap_or_default(),
+                        model: dbus_get_property::<String>(
+                            &connection,
+                            UPOWER_DEST,
+                            path_text,
+                            UPOWER_DEVICE_IFACE,
+                            "Model",
+                        )
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
+                        device_type: dbus_get_property::<u32>(
+                            &connection,
+                            UPOWER_DEST,
+                            path_text,
+                            UPOWER_DEVICE_IFACE,
+                            "Type",
+                        )
+                        .unwrap_or_default(),
+                    });
+                mouse_present |= meta.device_type == 5
+                    || meta.native_path.to_ascii_lowercase().contains("mouse")
+                    || meta.model.to_ascii_lowercase().contains("mouse")
+                    || meta.model.to_ascii_lowercase().contains("input-mouse");
                 let percentage = dbus_get_property::<f64>(
-                    connection,
+                    &connection,
                     UPOWER_DEST,
                     path_text,
                     UPOWER_DEVICE_IFACE,
@@ -566,7 +608,11 @@ impl DeviceState {
                 if !percentage.is_finite() || !(0.0..=100.0).contains(&percentage) {
                     return None;
                 }
-                let model = if model.is_empty() { native_path } else { model };
+                let model = if meta.model.is_empty() {
+                    meta.native_path.clone()
+                } else {
+                    meta.model.clone()
+                };
                 Some(Battery {
                     model,
                     percentage: percentage.round() as u32,
@@ -742,10 +788,7 @@ fn btrfs_space(path: &Path) -> Option<(u64, u64)> {
     (total > 0).then_some((total, used))
 }
 
-fn btrfs_device_has_errors(path: &Path) -> bool {
-    let Some(uuid) = btrfs_uuid_for_mount(path) else {
-        return false;
-    };
+fn btrfs_device_has_errors_for_uuid(path: &Path, uuid: &str) -> bool {
     let directory = Path::new("/sys/fs/btrfs").join(uuid).join("devinfo");
     let Ok(entries) = fs::read_dir(directory) else {
         return false;

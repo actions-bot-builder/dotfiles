@@ -3,7 +3,7 @@ use crate::manifest::{
     InstalledEntry, component_index, component_requires_sync_repo, runtime_environment,
     safe_relative_path,
 };
-use crate::{atomic_write, is_valid_component_id, is_valid_desktop_env_name, is_valid_env_name, is_valid_repo, which};
+use crate::{atomic_write_if_changed, is_valid_component_id, is_valid_desktop_env_name, is_valid_env_name, is_valid_repo, which};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -322,12 +322,12 @@ fn copy_matching_icon(
     icon_name: Option<&str>,
     data_home: &Path,
     app_id: &str,
-) -> (Option<String>, Option<PathBuf>, bool) {
+) -> (Option<String>, Option<PathBuf>, bool, bool) {
     let Some(name) = icon_name else {
-        return (None, None, false);
+        return (None, None, false, false);
     };
     if Path::new(name).file_name().and_then(|s| s.to_str()) != Some(name) {
-        return (None, None, false);
+        return (None, None, false, false);
     }
     let mut matches = Vec::new();
     collect_icon_matches(component_dir, name, &mut matches);
@@ -353,13 +353,13 @@ fn copy_matching_icon(
             had_error = true;
             continue;
         };
-        if atomic_write(&target, &bytes, 0o644).is_err() {
+        let Ok(changed) = atomic_write_if_changed(&target, &bytes, 0o644) else {
             had_error = true;
             continue;
-        }
-        return (Some(target.to_string_lossy().into_owned()), Some(target), had_error);
+        };
+        return (Some(target.to_string_lossy().into_owned()), Some(target), had_error, changed);
     }
-    (None, None, had_error)
+    (None, None, had_error, false)
 }
 
 fn sync_gate_source(apps_root: &Path) -> Option<PathBuf> {
@@ -439,7 +439,7 @@ fn binary_name_for(component: &Value, executable: &str) -> Result<String, String
     Err(format!("cannot match desktop command for {id} to a release binary"))
 }
 
-pub fn write_app_wrapper(
+pub fn write_app_wrapper_if_changed(
     path: &Path,
     launcher_exe: &Path,
     app_id: &str,
@@ -448,7 +448,7 @@ pub fn write_app_wrapper(
     runtime_env: &[(String, PathBuf)],
     desktop_env: &[String],
     require_sync: bool,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let mut cmd = vec![launcher_exe.to_string_lossy().into_owned(), "launch-app".to_owned()];
     if require_sync {
         cmd.push("--require-sync".to_owned());
@@ -471,8 +471,31 @@ pub fn write_app_wrapper(
     }
     let quoted = cmd.iter().map(|p| shell_quote(p)).collect::<Vec<_>>().join(" ");
     let script = format!("#!/bin/sh\n# commonui-app-launcher: {app_id}\nexec {quoted} -- \"$@\"\n");
-    atomic_write(path, script.as_bytes(), 0o755)
+    atomic_write_if_changed(path, script.as_bytes(), 0o755)
         .map_err(|e| format!("could not write wrapper {}: {e}", path.display()))
+}
+
+pub fn write_app_wrapper(
+    path: &Path,
+    launcher_exe: &Path,
+    app_id: &str,
+    binary: &Path,
+    data_home: &Path,
+    runtime_env: &[(String, PathBuf)],
+    desktop_env: &[String],
+    require_sync: bool,
+) -> Result<(), String> {
+    write_app_wrapper_if_changed(
+        path,
+        launcher_exe,
+        app_id,
+        binary,
+        data_home,
+        runtime_env,
+        desktop_env,
+        require_sync,
+    )
+    .map(|_| ())
 }
 
 fn read_icon_registry(path: &Path) -> (BTreeSet<String>, bool) {
@@ -497,24 +520,34 @@ fn read_icon_registry(path: &Path) -> (BTreeSet<String>, bool) {
     (out, writable)
 }
 
-pub fn sync_desktop_entries(
+#[derive(Debug, Clone, Default)]
+pub struct DesktopSyncReport {
+    pub outputs: Vec<PathBuf>,
+    pub changed: usize,
+}
+
+pub fn sync_desktop_entries_report(
     manifest: &Value,
     apps_root: &Path,
     data_home: &Path,
     install_dir: &Path,
     installed: &BTreeMap<String, InstalledEntry>,
     launcher_exe: &Path,
-) -> Result<Vec<PathBuf>, String> {
+) -> Result<DesktopSyncReport, String> {
     let components = component_index(manifest);
+    let mut changed = 0usize;
     if let Some(gate_src) = sync_gate_source(apps_root) {
         let bytes = fs::read(&gate_src)
             .map_err(|e| format!("could not read sync gate helper: {e}"))?;
-        atomic_write(
+        if atomic_write_if_changed(
             &data_home.join(CONFIG_DIRECTORY).join(GATE_SCRIPT_FILENAME),
             &bytes,
             0o755,
         )
-        .map_err(|e| format!("could not install sync gate helper: {e}"))?;
+        .map_err(|e| format!("could not install sync gate helper: {e}"))?
+        {
+            changed += 1;
+        }
     } else if installed.keys().any(|id| {
         components.get(id).is_some_and(|c| {
             c.get("install").and_then(Value::as_str) == Some("binary")
@@ -569,7 +602,7 @@ pub fn sync_desktop_entries(
                 failed_app_ids.insert(app_id.clone());
                 continue;
             }
-            let result = (|| -> Result<Option<PathBuf>, String> {
+            let result = (|| -> Result<Option<(PathBuf, bool)>, String> {
                 let contents = fs::read_to_string(&template).map_err(|e| e.to_string())?;
                 let mut in_entry = false;
                 let mut exec_val = None;
@@ -603,7 +636,7 @@ pub fn sync_desktop_entries(
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| app_id.clone());
                 let wrapper = wrapper_dir.join(format!("{app_id}-{stem}"));
-                let (icon_name, icon_path, icon_failed) = copy_matching_icon(
+                let (icon_name, icon_path, icon_failed, icon_changed) = copy_matching_icon(
                     &component_dir,
                     desktop_icon_name(&contents).as_deref(),
                     data_home,
@@ -625,7 +658,7 @@ pub fn sync_desktop_entries(
                     icon_name.as_deref(),
                 )?;
                 let rt_env = runtime_environment(component, data_home)?;
-                write_app_wrapper(
+                let wrapper_changed = write_app_wrapper_if_changed(
                     &wrapper,
                     launcher_exe,
                     app_id,
@@ -635,15 +668,18 @@ pub fn sync_desktop_entries(
                     &desktop_env,
                     component_requires_sync_repo(component) || template_uses_gate,
                 )?;
-                atomic_write(&desktop_output, rendered.as_bytes(), 0o755)
+                let desktop_changed = atomic_write_if_changed(&desktop_output, rendered.as_bytes(), 0o755)
                     .map_err(|e| e.to_string())?;
                 expected_wrappers.insert(wrapper);
-                Ok(Some(desktop_output))
+                Ok(Some((desktop_output, icon_changed || wrapper_changed || desktop_changed)))
             })();
             match result {
-                Ok(Some(out)) => {
+                Ok(Some((out, item_changed))) => {
                     expected_desktops.insert(out.clone());
                     outputs.push(out);
+                    if item_changed {
+                        changed += 1;
+                    }
                 }
                 Ok(None) => {}
                 Err(_) => {
@@ -665,8 +701,9 @@ pub fn sync_desktop_entries(
             if let Some(marker) = desktop_entry_marker(&path)
                 && !failed_app_ids.contains(&marker)
                 && components.contains_key(&marker)
+                && fs::remove_file(path).is_ok()
             {
-                let _ = fs::remove_file(path);
+                changed += 1;
             }
         }
     }
@@ -692,8 +729,9 @@ pub fn sync_desktop_entries(
                 && is_valid_component_id(marker)
                 && !failed_app_ids.contains(marker)
                 && components.contains_key(marker)
+                && fs::remove_file(path).is_ok()
             {
-                let _ = fs::remove_file(path);
+                changed += 1;
             }
         }
     }
@@ -718,8 +756,9 @@ pub fn sync_desktop_entries(
                 if let Ok(meta) = fs::symlink_metadata(&target)
                     && !meta.file_type().is_symlink()
                     && meta.is_file()
+                    && fs::remove_file(target).is_ok()
                 {
-                    let _ = fs::remove_file(target);
+                    changed += 1;
                 }
             }
         }
@@ -731,7 +770,26 @@ pub fn sync_desktop_entries(
         write_versioned_registry(&icon_registry_path, "icons", json!(all_icons), 0o600);
     }
 
-    Ok(outputs)
+    Ok(DesktopSyncReport { outputs, changed })
+}
+
+pub fn sync_desktop_entries(
+    manifest: &Value,
+    apps_root: &Path,
+    data_home: &Path,
+    install_dir: &Path,
+    installed: &BTreeMap<String, InstalledEntry>,
+    launcher_exe: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    sync_desktop_entries_report(
+        manifest,
+        apps_root,
+        data_home,
+        install_dir,
+        installed,
+        launcher_exe,
+    )
+    .map(|report| report.outputs)
 }
 
 fn report_launch_error(message: &str) {

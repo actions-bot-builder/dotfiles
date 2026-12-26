@@ -3,6 +3,7 @@
 use crate::plasmoids::config::{MonitorConfig, ServiceConfig, ServiceScope};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -20,24 +21,22 @@ pub struct ServiceMonitor {
     dead_since: HashMap<String, u64>,
     status_path: PathBuf,
     dead_since_path: PathBuf,
-    session_bus: Option<Connection>,
-    system_bus: Option<Connection>,
-    session_bus_error: Option<String>,
-    system_bus_error: Option<String>,
+    unit_paths: HashMap<(ServiceScope, String), zbus::zvariant::OwnedObjectPath>,
+    last_failed_written: Option<Value>,
 }
 
 impl ServiceMonitor {
     pub fn new() -> Self {
         let status_path = service_status_path();
         let dead_since_path = status_path.with_file_name("mytoolbox-services-dead-since.json");
+        let last_failed_written = read_json(&status_path)
+            .and_then(|previous| previous.get("failed_services").cloned());
         Self {
             dead_since: read_dead_since(&dead_since_path),
             status_path,
             dead_since_path,
-            session_bus: None,
-            system_bus: None,
-            session_bus_error: None,
-            system_bus_error: None,
+            unit_paths: HashMap::new(),
+            last_failed_written,
         }
     }
 
@@ -55,40 +54,25 @@ impl ServiceMonitor {
             .services
             .iter()
             .any(|service| service.scope == ServiceScope::System);
-        if needs_session && self.session_bus.is_none() {
-            match Connection::session() {
-                Ok(connection) => {
-                    self.session_bus = Some(connection);
-                    self.session_bus_error = None;
-                }
-                Err(error) => self.session_bus_error = Some(error.to_string()),
-            }
-        }
-        if needs_system && self.system_bus.is_none() {
-            match Connection::system() {
-                Ok(connection) => {
-                    self.system_bus = Some(connection);
-                    self.system_bus_error = None;
-                }
-                Err(error) => self.system_bus_error = Some(error.to_string()),
-            }
-        }
-        if needs_session && self.session_bus.is_none() {
-            return Err(format!(
-                "could not connect to the user systemd bus: {}",
-                self.session_bus_error
-                    .as_deref()
-                    .unwrap_or("connection unavailable")
-            ));
-        }
-        if needs_system && self.system_bus.is_none() {
-            return Err(format!(
-                "could not connect to the system systemd bus: {}",
-                self.system_bus_error
-                    .as_deref()
-                    .unwrap_or("connection unavailable")
-            ));
-        }
+        let session_bus = if needs_session {
+            Some(
+                crate::dbus::session().ok_or_else(|| {
+                    "could not connect to the user systemd bus: connection unavailable".to_string()
+                })?,
+            )
+        } else {
+            None
+        };
+        let system_bus = if needs_system {
+            Some(
+                crate::dbus::system().ok_or_else(|| {
+                    "could not connect to the system systemd bus: connection unavailable"
+                        .to_string()
+                })?,
+            )
+        } else {
+            None
+        };
         let previous_dead_since = self.dead_since.clone();
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
@@ -96,6 +80,7 @@ impl ServiceMonitor {
         let state_dir = home.join(".local/state");
         let mut reset_session = false;
         let mut reset_system = false;
+        let unit_paths = &mut self.unit_paths;
         let failed = collect_service_failures(
             config,
             now,
@@ -104,13 +89,13 @@ impl ServiceMonitor {
             &mut self.dead_since,
             |service| {
                 let connection = match service.scope {
-                    ServiceScope::User => self.session_bus.as_ref(),
-                    ServiceScope::System => self.system_bus.as_ref(),
+                    ServiceScope::User => session_bus.as_ref(),
+                    ServiceScope::System => system_bus.as_ref(),
                 };
                 let Some(connection) = connection else {
                     return false;
                 };
-                match unit_is_active(connection, &service.unit) {
+                match unit_is_active_cached(connection, service.scope, &service.unit, unit_paths) {
                     Ok(active) => active,
                     Err(UnitQueryError::Method) => false,
                     Err(UnitQueryError::Transport) => {
@@ -124,10 +109,12 @@ impl ServiceMonitor {
             },
         );
         if reset_session {
-            self.session_bus = None;
+            crate::dbus::clear_session();
+            self.unit_paths.retain(|(scope, _), _| *scope != ServiceScope::User);
         }
         if reset_system {
-            self.system_bus = None;
+            crate::dbus::clear_system();
+            self.unit_paths.retain(|(scope, _), _| *scope != ServiceScope::System);
         }
         if self.dead_since != previous_dead_since {
             atomic_write_json(&self.dead_since_path, &json!(self.dead_since))?;
@@ -137,11 +124,9 @@ impl ServiceMonitor {
             "timestamp": iso_timestamp(now),
             "failed_services": failed,
         });
-        let unchanged = read_json(&self.status_path)
-            .and_then(|previous| previous.get("failed_services").cloned())
-            .is_some_and(|previous| previous == status["failed_services"]);
-        if !unchanged {
+        if self.last_failed_written.as_ref() != Some(&status["failed_services"]) {
             atomic_write_json(&self.status_path, &status)?;
+            self.last_failed_written = Some(status["failed_services"].clone());
         }
         Ok(status)
     }
@@ -188,23 +173,10 @@ enum UnitQueryError {
     Transport,
 }
 
-fn unit_is_active(connection: &Connection, unit: &str) -> Result<bool, UnitQueryError> {
-    let reply = connection
-        .call_method(
-            Some(SYSTEMD_DEST),
-            SYSTEMD_PATH,
-            Some(SYSTEMD_MANAGER),
-            "GetUnit",
-            &(unit,),
-        )
-        .map_err(|err| match err {
-            zbus::Error::InputOutput(_) => UnitQueryError::Transport,
-            _ => UnitQueryError::Method,
-        })?;
-    let path: zbus::zvariant::OwnedObjectPath = reply
-        .body()
-        .deserialize()
-        .map_err(|_| UnitQueryError::Method)?;
+fn query_unit_active_state(
+    connection: &Connection,
+    path: &zbus::zvariant::OwnedObjectPath,
+) -> Result<bool, UnitQueryError> {
     let prop_reply = connection
         .call_method(
             Some(SYSTEMD_DEST),
@@ -223,6 +195,43 @@ fn unit_is_active(connection: &Connection, unit: &str) -> Result<bool, UnitQuery
         .map_err(|_| UnitQueryError::Method)?;
     let state = String::try_from(value).map_err(|_| UnitQueryError::Method)?;
     Ok(state == "active")
+}
+
+fn unit_is_active_cached(
+    connection: &Connection,
+    scope: ServiceScope,
+    unit: &str,
+    unit_paths: &mut HashMap<(ServiceScope, String), zbus::zvariant::OwnedObjectPath>,
+) -> Result<bool, UnitQueryError> {
+    let key = (scope, unit.to_owned());
+    if let Some(path) = unit_paths.get(&key).cloned() {
+        match query_unit_active_state(connection, &path) {
+            Ok(active) => return Ok(active),
+            Err(UnitQueryError::Transport) => return Err(UnitQueryError::Transport),
+            Err(UnitQueryError::Method) => {
+                unit_paths.remove(&key);
+            }
+        }
+    }
+    let reply = connection
+        .call_method(
+            Some(SYSTEMD_DEST),
+            SYSTEMD_PATH,
+            Some(SYSTEMD_MANAGER),
+            "GetUnit",
+            &(unit,),
+        )
+        .map_err(|err| match err {
+            zbus::Error::InputOutput(_) => UnitQueryError::Transport,
+            _ => UnitQueryError::Method,
+        })?;
+    let path: zbus::zvariant::OwnedObjectPath = reply
+        .body()
+        .deserialize()
+        .map_err(|_| UnitQueryError::Method)?;
+    let active = query_unit_active_state(connection, &path)?;
+    unit_paths.insert(key, path);
+    Ok(active)
 }
 
 fn check_autostart(now: u64, uptime: u64, state_dir: &Path) -> Vec<Value> {

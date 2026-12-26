@@ -105,7 +105,8 @@ const PING_TIMEOUT: Duration = Duration::from_secs(4);
 const REFRESH_INTERVAL: Duration = Duration::from_secs(300);
 const CACHE_TTL: Duration = Duration::from_secs(360);
 const EMPTY_CACHE_TTL: Duration = Duration::from_secs(60);
-const RECONNECT_DELAY: Duration = Duration::from_secs(5);
+const RECONNECT_DELAY: Duration = Duration::from_secs(30);
+const UDEV_CHECK_INTERVAL: Duration = Duration::from_secs(300);
 const NOTIFICATION_SETTLE: Duration = Duration::from_millis(150);
 
 const NOTIFICATION_CONNECT_DISCONNECT: u8 = 0x40;
@@ -2087,29 +2088,38 @@ pub fn run_daemon() -> ! {
     let mut logger = DaemonLog::default();
     let mut setup = SetupState::new();
     let mut last_rule_status: Option<RuleStatus> = None;
+    let mut next_rule_check = Instant::now();
     loop {
-        let rule_status = match udev_rule_status(Path::new(UDEV_RULES_DIR)) {
-            Ok(status) => {
-                if status == RuleStatus::Current
-                    && last_rule_status.is_some_and(|previous| previous != RuleStatus::Current)
-                    && !setup.awaiting_verification
-                {
-                    setup.reset(Instant::now());
+        let rule_status = if last_rule_status == Some(RuleStatus::Current)
+            && Instant::now() < next_rule_check
+        {
+            Some(RuleStatus::Current)
+        } else {
+            match udev_rule_status(Path::new(UDEV_RULES_DIR)) {
+                Ok(status) => {
+                    if status == RuleStatus::Current {
+                        next_rule_check = Instant::now() + UDEV_CHECK_INTERVAL;
+                        if last_rule_status.is_some_and(|previous| previous != RuleStatus::Current)
+                            && !setup.awaiting_verification
+                        {
+                            setup.reset(Instant::now());
+                        }
+                    }
+                    last_rule_status = Some(status);
+                    Some(status)
                 }
-                last_rule_status = Some(status);
-                Some(status)
-            }
-            Err(error) => {
-                last_rule_status = None;
-                let now = Instant::now();
-                if setup.can_attempt(now) {
-                    try_elevated_setup(
-                        &format!("could not inspect Logitech udev rule: {error}"),
-                        &mut logger,
-                        &mut setup,
-                    );
+                Err(error) => {
+                    last_rule_status = None;
+                    let now = Instant::now();
+                    if setup.can_attempt(now) {
+                        try_elevated_setup(
+                            &format!("could not inspect Logitech udev rule: {error}"),
+                            &mut logger,
+                            &mut setup,
+                        );
+                    }
+                    None
                 }
-                None
             }
         };
         if let Some(status @ (RuleStatus::Missing | RuleStatus::Outdated)) = rule_status {

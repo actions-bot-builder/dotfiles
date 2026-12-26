@@ -54,24 +54,13 @@ impl Player {
 
 /// The session-bus client used to read MPRIS; created once, on first use.
 pub fn instance() -> Option<&'static Mpris> {
-    static MPRIS: OnceLock<Option<Mpris>> = OnceLock::new();
-    MPRIS.get_or_init(Mpris::connect).as_ref()
+    static MPRIS: OnceLock<Mpris> = OnceLock::new();
+    Some(MPRIS.get_or_init(|| Mpris))
 }
 
-pub struct Mpris {
-    connection: Connection,
-}
+pub struct Mpris;
 
 impl Mpris {
-    fn connect() -> Option<Self> {
-        let connection = zbus::blocking::connection::Builder::session()
-            .ok()?
-            .method_timeout(Duration::from_millis(500))
-            .build()
-            .ok()?;
-        Some(Self { connection })
-    }
-
     /// Drops every stream whose owning MPRIS player says it is not playing. Streams without a
     /// matching player (mpv, games, ...) are left untouched.
     pub fn retain_playing(&self, streams: &mut Vec<Stream>) {
@@ -80,13 +69,23 @@ impl Mpris {
     }
 
     fn players(&self) -> zbus::Result<Vec<Player>> {
-        let reply = self.connection.call_method(
+        let Some(connection) = crate::dbus::session() else {
+            return Ok(Vec::new());
+        };
+        let reply = match connection.call_method(
             Some("org.freedesktop.DBus"),
             "/org/freedesktop/DBus",
             Some("org.freedesktop.DBus"),
             "ListNames",
             &(),
-        )?;
+        ) {
+            Ok(reply) => reply,
+            Err(err @ zbus::Error::InputOutput(_)) => {
+                crate::dbus::clear_session();
+                return Err(err);
+            }
+            Err(err) => return Err(err),
+        };
         let names: Vec<String> = reply.body().deserialize()?;
         let mut players = Vec::new();
         for name in names {
@@ -95,13 +94,13 @@ impl Mpris {
                 continue;
             }
 
-            let identity = get_string_property(&self.connection, name, ROOT_IFACE, "Identity")
+            let identity = get_string_property(&connection, name, ROOT_IFACE, "Identity")
                 .unwrap_or_default();
             let desktop_entry =
-                get_string_property(&self.connection, name, ROOT_IFACE, "DesktopEntry")
+                get_string_property(&connection, name, ROOT_IFACE, "DesktopEntry")
                     .unwrap_or_default();
             let Ok(status) =
-                get_string_property(&self.connection, name, PLAYER_IFACE, "PlaybackStatus")
+                get_string_property(&connection, name, PLAYER_IFACE, "PlaybackStatus")
             else {
                 continue;
             };

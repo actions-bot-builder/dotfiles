@@ -35,9 +35,7 @@ fn run_once(publisher: &Publisher) -> Result<(), String> {
         .watches()
         .add(
             &directory,
-            WatchMask::MODIFY
-                | WatchMask::CLOSE_WRITE
-                | WatchMask::ATTRIB
+            WatchMask::CLOSE_WRITE
                 | WatchMask::CREATE
                 | WatchMask::DELETE
                 | WatchMask::MOVED_TO

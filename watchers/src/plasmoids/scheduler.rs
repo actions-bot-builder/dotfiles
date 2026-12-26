@@ -19,7 +19,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use zbus::blocking::Connection;
 
-const CAPACITY_REFRESH: Duration = Duration::from_secs(5);
+const CAPACITY_REFRESH: Duration = Duration::from_secs(15);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default)]
@@ -111,6 +111,7 @@ pub fn spawn(
             if let Err(error) = publisher.heartbeat(data) {
                 eprintln!("watchers plasmoids: heartbeat publication failed: {error}");
             }
+            crate::trim_process_heap();
             heartbeat_at = Instant::now() + HEARTBEAT_INTERVAL;
         }
     }
@@ -523,7 +524,7 @@ fn start_service_worker(publisher: Publisher, config: MonitorConfig) {
                     }
                 }
             }
-            thread::sleep(Duration::from_secs(config.interval_secs));
+            thread::sleep(Duration::from_secs(config.interval_secs.max(30)));
         }
     });
     let publisher_for_adapter = publisher.clone();

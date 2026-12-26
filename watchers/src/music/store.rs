@@ -1,6 +1,7 @@
 use super::{matcher, Event, MatchCandidate, PlayRecord, TagChange};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::error::Error;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -21,6 +22,7 @@ pub struct Store {
     conn: Mutex<Connection>,
     batches_dir: PathBuf,
     writer_id: String,
+    ingested_cache: Mutex<HashMap<String, i64>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -123,30 +125,47 @@ impl Store {
             conn: Mutex::new(connection),
             batches_dir,
             writer_id,
+            ingested_cache: Mutex::new(HashMap::new()),
         };
         store.ingest_available()?;
         Ok(store)
     }
 
     pub fn ingest_available(&self) -> Result<usize> {
-        let mut paths = fs::read_dir(&self.batches_dir)?
-            .filter_map(std::result::Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
-            .collect::<Vec<_>>();
-        paths.sort();
+        let mut candidates = Vec::new();
+        for entry in fs::read_dir(&self.batches_dir)?.filter_map(std::result::Result::ok) {
+            let path = entry.path();
+            if !path.extension().is_some_and(|ext| ext == "jsonl") {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|name| name.to_str()).map(str::to_owned) else {
+                continue;
+            };
+            let byte_length = entry.metadata()?.len() as i64;
+            candidates.push((name, path, byte_length));
+        }
+        candidates.sort_by(|a, b| a.0.cmp(&b.0));
+        {
+            let cache = self
+                .ingested_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if candidates
+                .iter()
+                .all(|(name, _, len)| cache.get(name) == Some(len))
+            {
+                return Ok(0);
+            }
+        }
 
         let conn = self.lock()?;
         let mut imported = 0;
-        for path in paths {
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            let byte_length = fs::metadata(&path)?.len() as i64;
+        let mut newly_verified = Vec::new();
+        for (name, path, byte_length) in candidates {
             let known_length = conn
                 .query_row(
                     "SELECT byte_length FROM imported_batches WHERE name = ?1",
-                    [name],
+                    [&name],
                     |row| row.get::<_, i64>(0),
                 )
                 .optional()?;
@@ -158,6 +177,7 @@ impl Store {
                     )
                     .into());
                 }
+                newly_verified.push((name, byte_length));
                 continue;
             }
 
@@ -185,7 +205,17 @@ impl Store {
                 increment_revision(&tx)?;
             }
             tx.commit()?;
+            newly_verified.push((name, byte_length));
             imported += 1;
+        }
+        if !newly_verified.is_empty() {
+            let mut cache = self
+                .ingested_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for (name, len) in newly_verified {
+                cache.insert(name, len);
+            }
         }
         Ok(imported)
     }

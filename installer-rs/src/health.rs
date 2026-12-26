@@ -8,12 +8,49 @@ use crate::{parse_v00_sequence, sha256_file, sync_dir};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static REPAIR_BACKUP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStatDigest {
+    pub dev: u64,
+    pub ino: u64,
+    pub len: u64,
+    pub mtime_sec: i64,
+    pub mtime_nsec: i64,
+    pub ctime_sec: i64,
+    pub ctime_nsec: i64,
+    pub sha256: String,
+}
+
+impl FileStatDigest {
+    fn matches(&self, meta: &fs::Metadata) -> bool {
+        self.dev == meta.dev()
+            && self.ino == meta.ino()
+            && self.len == meta.len()
+            && self.mtime_sec == meta.mtime()
+            && self.mtime_nsec == meta.mtime_nsec()
+            && self.ctime_sec == meta.ctime()
+            && self.ctime_nsec == meta.ctime_nsec()
+    }
+
+    fn from_meta(meta: &fs::Metadata, sha256: String) -> Self {
+        Self {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            len: meta.len(),
+            mtime_sec: meta.mtime(),
+            mtime_nsec: meta.mtime_nsec(),
+            ctime_sec: meta.ctime(),
+            ctime_nsec: meta.ctime_nsec(),
+            sha256,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledAppHealth {
@@ -314,9 +351,11 @@ fn check_parent_paths(
 
 fn verify_file_digest(
     path: &Path,
+    meta: &fs::Metadata,
     asset_name: Option<&str>,
     digests: Option<&BTreeMap<String, String>>,
     label: &str,
+    mut cache: Option<&mut BTreeMap<PathBuf, FileStatDigest>>,
     problems: &mut Vec<String>,
 ) {
     let Some(expected) = asset_name
@@ -324,12 +363,29 @@ fn verify_file_digest(
     else {
         return;
     };
+    if let Some(entry) = cache.as_ref().and_then(|map| map.get(path))
+        && entry.matches(meta)
+    {
+        if !entry.sha256.eq_ignore_ascii_case(expected) {
+            problems.push(format!(
+                "{label} SHA-256 mismatch: {}",
+                path.display()
+            ));
+        }
+        return;
+    }
     match sha256_file(path) {
-        Ok(actual) if actual.eq_ignore_ascii_case(expected) => {}
-        Ok(_) => problems.push(format!(
-            "{label} SHA-256 mismatch: {}",
-            path.display()
-        )),
+        Ok(actual) => {
+            if !actual.eq_ignore_ascii_case(expected) {
+                problems.push(format!(
+                    "{label} SHA-256 mismatch: {}",
+                    path.display()
+                ));
+            }
+            if let Some(map) = cache.as_mut() {
+                map.insert(path.to_path_buf(), FileStatDigest::from_meta(meta, actual));
+            }
+        }
         Err(err) => problems.push(format!(
             "{label} could not be hashed ({}): {err}",
             path.display()
@@ -472,13 +528,14 @@ fn inspect_bundle_roots(
     }
 }
 
-pub fn inspect_installed_app(
+pub fn inspect_installed_app_cached(
     component: &Value,
     cpu: &str,
     installed: &InstalledEntry,
     install_dir: &Path,
     data_home: &Path,
     asset_digests: Option<&BTreeMap<String, String>>,
+    mut digest_cache: Option<&mut BTreeMap<PathBuf, FileStatDigest>>,
 ) -> Result<InstalledAppHealth, String> {
     let id = component
         .get("id")
@@ -552,9 +609,11 @@ pub fn inspect_installed_app(
                 }
                 verify_file_digest(
                     &target.path,
+                    &meta,
                     target.asset_name.as_deref(),
                     asset_digests,
                     &target.label,
+                    digest_cache.as_deref_mut(),
                     &mut problems,
                 );
             }
@@ -572,7 +631,26 @@ pub fn inspect_installed_app(
     })
 }
 
-pub fn inspect_installed_apps(
+pub fn inspect_installed_app(
+    component: &Value,
+    cpu: &str,
+    installed: &InstalledEntry,
+    install_dir: &Path,
+    data_home: &Path,
+    asset_digests: Option<&BTreeMap<String, String>>,
+) -> Result<InstalledAppHealth, String> {
+    inspect_installed_app_cached(
+        component,
+        cpu,
+        installed,
+        install_dir,
+        data_home,
+        asset_digests,
+        None,
+    )
+}
+
+pub fn inspect_installed_apps_cached(
     manifest: &Value,
     installed: &BTreeMap<String, InstalledEntry>,
     dev_builds: &BTreeSet<String>,
@@ -581,6 +659,7 @@ pub fn inspect_installed_apps(
     install_dir: &Path,
     data_home: &Path,
     asset_digests: &BTreeMap<String, crate::manifest::ReleaseAssetDigestSet>,
+    mut digest_cache: Option<&mut BTreeMap<PathBuf, FileStatDigest>>,
 ) -> Vec<InstalledAppHealth> {
     let components = component_index(manifest);
     let mut issues = Vec::new();
@@ -601,13 +680,14 @@ pub fn inspect_installed_apps(
             .get(id)
             .filter(|set| set.version == entry.version && entry.cpu == cpu)
             .map(|set| &set.digests);
-        let result = inspect_installed_app(
+        let result = inspect_installed_app_cached(
             &components[id],
             cpu,
             entry,
             install_dir,
             data_home,
             digest_set,
+            digest_cache.as_deref_mut(),
         );
         match result {
             Ok(health) if !health.is_healthy() => issues.push(health),
@@ -619,6 +699,29 @@ pub fn inspect_installed_apps(
         }
     }
     issues
+}
+
+pub fn inspect_installed_apps(
+    manifest: &Value,
+    installed: &BTreeMap<String, InstalledEntry>,
+    dev_builds: &BTreeSet<String>,
+    cpu: &str,
+    repo: &str,
+    install_dir: &Path,
+    data_home: &Path,
+    asset_digests: &BTreeMap<String, crate::manifest::ReleaseAssetDigestSet>,
+) -> Vec<InstalledAppHealth> {
+    inspect_installed_apps_cached(
+        manifest,
+        installed,
+        dev_builds,
+        cpu,
+        repo,
+        install_dir,
+        data_home,
+        asset_digests,
+        None,
+    )
 }
 
 fn quarantine_root(data_home: &Path) -> Result<PathBuf, String> {

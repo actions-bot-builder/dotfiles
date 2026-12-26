@@ -209,7 +209,7 @@ pub fn run_daemon() -> ! {
         thread::Builder::new()
             .name("music-db-maintenance".to_string())
             .spawn(move || loop {
-                thread::sleep(Duration::from_secs(10));
+                thread::sleep(Duration::from_secs(30));
                 if let Err(err) = store.ingest_available() {
                     eprintln!("watchers media: could not import synchronized music batches: {err}");
                 }

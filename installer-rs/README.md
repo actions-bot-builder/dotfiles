@@ -41,6 +41,7 @@ On a dev checkout you can also run `make -C installer-rs install-service`.
   dependencies via `scripts/app_release.py`.
 - `commonui-installer reinstall-all` — reinstalls all apps with a verified
   release for the selected CPU target, then sets up Plasma widgets.
+- `commonui-installer updates [--json] [--refresh] [--standalone]` — lists available app and installer updates against the currently installed versions.
 - `commonui-installer status` — prints daemon status or local installed state.
 - `commonui-installer refresh` — asks the running daemon to run self-heal and
   poll GitHub now.
@@ -78,7 +79,7 @@ files changed (skipping docs/tests-only commits), and publishes the binary,
 payload archive, and their GitHub SHA-256 digests. It also refreshes the
 rolling `commonui-installer-latest` bootstrap release.
 
-The running daemon periodically polls GitHub Releases, verifies the published
+The running daemon checks GitHub once per hour (or every 5 minutes while a release workflow is actively building) for new commits, app releases, and installer self-updates, verifies the published
 `sha256:...` digests for both the binary and `commonui-installer-payload.tar.gz`,
 executes `<staged> --version`, atomically swaps the payload and binary, drops its
 lock/socket, and calls `exec()` in place so its PID stays intact under systemd.

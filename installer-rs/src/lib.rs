@@ -381,7 +381,14 @@ pub fn set_mode(file: &File, mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-pub fn atomic_write(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
+pub fn trim_process_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+pub fn atomic_write_if_changed(path: &Path, contents: &[u8], mode: u32) -> io::Result<bool> {
     use std::os::unix::fs::PermissionsExt;
     if let Ok(meta) = fs::symlink_metadata(path)
         && !meta.file_type().is_symlink()
@@ -389,7 +396,7 @@ pub fn atomic_write(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
         && (meta.permissions().mode() & 0o777) == (mode & 0o777)
         && fs::read(path).is_ok_and(|existing| existing == contents)
     {
-        return Ok(());
+        return Ok(false);
     }
     let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
     fs::create_dir_all(parent)?;
@@ -408,7 +415,11 @@ pub fn atomic_write(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
     if result.is_err() {
         let _ = fs::remove_file(&temp_path);
     }
-    result
+    result.map(|()| true)
+}
+
+pub fn atomic_write(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
+    atomic_write_if_changed(path, contents, mode).map(|_| ())
 }
 
 pub struct FileLock {
