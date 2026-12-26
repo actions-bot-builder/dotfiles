@@ -54,12 +54,14 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QStyle,
+    QSystemTrayIcon,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -382,7 +384,7 @@ class InstallerWindow(QMainWindow):
         self.applications = model.installable_components(self.manifest)
         self.initial_app_id = initial_app_id
         self.check_remote = check_remote
-        # Set by --install-updates or a forwarded notification request: run
+        # Set by --install-updates or a forwarded instance request: run
         # the bulk app and widget update once releases are verified.
         self.install_updates = bool(install_updates)
         self.restart_args = list(sys.argv[1:] if restart_args is None else restart_args)
@@ -448,9 +450,10 @@ class InstallerWindow(QMainWindow):
         self.installer_update_build_stage = "installer package"
         self.pending_installer_revision: str | None = None
         self.installer_update_ready_revision: str | None = None
-        self.installer_update_notification_process: QProcess | None = None
-        self.installer_update_notified_revision: str = ""
         self._allow_close_for_restart = False
+        self._quit_requested = False
+        self.system_tray_icon: QSystemTrayIcon | None = None
+        self.tray_controller: InstallerTray | None = None
         self.service_process: QProcess | None = None
         self.service_command_timer: QTimer | None = None
         self.service_queue: list[tuple[str, str]] = []
@@ -631,20 +634,6 @@ class InstallerWindow(QMainWindow):
         )
         self.statusBar().addPermanentWidget(self.cancel_installer_update_button)
 
-        # Installer updates never start on their own: when one is verified and
-        # ready, the window offers it here and through a critical desktop
-        # notification whose Update action goes down the same path.
-        self.install_installer_update_button = QPushButton("Update installer", self)
-        self.install_installer_update_button.setObjectName("installInstallerUpdateButton")
-        self.install_installer_update_button.setToolTip(
-            "Install the ready installer update, then update apps and Plasma widgets after the restart."
-        )
-        self.install_installer_update_button.setVisible(False)
-        self.install_installer_update_button.clicked.connect(
-            self.request_installer_update_now
-        )
-        self.statusBar().addPermanentWidget(self.install_installer_update_button)
-
         bulk_actions = QHBoxLayout()
         self.install_update_button = QPushButton("Install/update apps and plasmoids")
         self.install_update_button.setObjectName("installUpdateAppsAndPlasmoidsButton")
@@ -762,9 +751,16 @@ class InstallerWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._allow_close_for_restart:
-            self._stop_installer_update_notification()
             self.ci_poll_timer.stop()
             event.accept()
+            return
+        if (
+            self.system_tray_icon is not None
+            and self.system_tray_icon.isVisible()
+            and not self._quit_requested
+        ):
+            self.hide()
+            event.ignore()
             return
         if (
             self.install_process is not None
@@ -777,12 +773,24 @@ class InstallerWindow(QMainWindow):
                 != QProcess.ProcessState.NotRunning
             )
         ):
+            self._quit_requested = False
             self.statusBar().showMessage("Finish the current operation before closing.")
+            if self.system_tray_icon is not None:
+                self.showNormal()
+                self.raise_()
+                self.activateWindow()
             event.ignore()
             return
-        self._stop_installer_update_notification()
         self.ci_poll_timer.stop()
+        if self.system_tray_icon is not None:
+            self.system_tray_icon.hide()
         event.accept()
+
+    def quit_from_tray(self) -> None:
+        self._quit_requested = True
+        self.close()
+        if self._quit_requested:
+            QApplication.quit()
 
     def _schedule_rows_refresh(self, *_args: Any) -> None:
         self.path_refresh_timer.start()
@@ -1875,6 +1883,10 @@ class InstallerWindow(QMainWindow):
         self.installer_update_status = message
         self.installer_update_status_label.setText(message)
         self.installer_update_status_label.setVisible(bool(message))
+        if self.system_tray_icon is not None:
+            self.system_tray_icon.setToolTip(
+                message or "CommonUI Apps Installer"
+            )
         palette = self.installer_update_status_label.palette()
         if not message:
             palette.setColor(
@@ -2206,7 +2218,7 @@ class InstallerWindow(QMainWindow):
             self.refresh_rows()
 
     def _offer_installer_update(self, revision: str, *, repair: bool = False) -> None:
-        """Stage a verified installer update and wait for explicit consent."""
+        """Start a verified installer update without waiting for user consent."""
         if (
             self.installer_update_process is not None
             or self.installer_update_in_progress
@@ -2217,120 +2229,18 @@ class InstallerWindow(QMainWindow):
         if self.installer_update_ready_revision == revision:
             return
         self.installer_update_ready_revision = revision
-        self.install_installer_update_button.setVisible(True)
-        message = (
-            "Installer update with a CommonUI SDK repair is ready — start it from "
-            "the Update installer button or the desktop notification."
-            if repair
-            else "Installer update is ready — start it from the Update installer "
-            "button or the desktop notification."
+        purpose = "CommonUI SDK repair" if repair else "installer update"
+        self._log(
+            "INFO",
+            f"Verified {purpose} {revision[:12]}; applying it in the background",
         )
-        self._set_installer_update_status(message)
-        self._send_installer_update_notification(revision, message)
-        self.refresh_rows()
+        self._start_installer_update(revision)
 
     def _discard_stale_installer_update_offer(self, keep: str | None = None) -> None:
         revision = self.installer_update_ready_revision
         if revision is None or revision == keep:
             return
         self.installer_update_ready_revision = None
-        self.install_installer_update_button.setVisible(False)
-        self._stop_installer_update_notification()
-
-    def request_installer_update_now(self, *_args: Any) -> None:
-        """User consent: install the staged update, then update apps after restart."""
-        revision = self.installer_update_ready_revision
-        if revision is None:
-            return
-        self.installer_update_ready_revision = None
-        self.install_installer_update_button.setVisible(False)
-        self._stop_installer_update_notification()
-        if "--install-updates" not in self.restart_args:
-            self.restart_args = [*self.restart_args, "--install-updates"]
-        self._log(
-            "INFO", f"Installer update to {revision[:12]} approved; starting it now"
-        )
-        self._start_installer_update(revision)
-
-    def _send_installer_update_notification(self, revision: str, message: str) -> None:
-        if self.installer_update_notified_revision == revision:
-            return
-        notify_send = shutil.which("notify-send")
-        if not notify_send:
-            return
-        self._stop_installer_update_notification()
-        arguments = [
-            "-u",
-            "critical",
-            "-a",
-            "commonui-installer",
-            "-i",
-            "commonui-installer",
-            "CommonUI installer update ready",
-            message + " Update now to also refresh apps and Plasma widgets.",
-            "-A",
-            "Update=Update",
-            "--wait",
-        ]
-        process = QProcess(self)
-        self.installer_update_notification_process = process
-        self.installer_update_notified_revision = revision
-        process.finished.connect(
-            lambda exit_code, exit_status, current=process: (
-                self._installer_update_notification_finished(
-                    current, exit_code, exit_status
-                )
-            )
-        )
-        process.errorOccurred.connect(
-            lambda error, current=process: (
-                self._installer_update_notification_error(current, error)
-            )
-        )
-        process.setProgram(notify_send)
-        process.setArguments(arguments)
-        self._log(
-            "INFO",
-            "Notifying that an installer update is ready: "
-            + shlex.join([notify_send, *arguments]),
-        )
-        process.start()
-
-    def _stop_installer_update_notification(self) -> None:
-        process = self.installer_update_notification_process
-        self.installer_update_notification_process = None
-        if process is None:
-            return
-        if process.state() != QProcess.ProcessState.NotRunning:
-            process.terminate()
-        process.deleteLater()
-
-    def _installer_update_notification_error(
-        self, process: QProcess, error: QProcess.ProcessError
-    ) -> None:
-        if process is not self.installer_update_notification_process:
-            return
-        if error == QProcess.ProcessError.FailedToStart:
-            self._log("WARNING", "Could not show the installer update notification")
-            self._stop_installer_update_notification()
-
-    def _installer_update_notification_finished(
-        self,
-        process: QProcess,
-        exit_code: int,
-        _exit_status: QProcess.ExitStatus,
-    ) -> None:
-        if process is not self.installer_update_notification_process:
-            return
-        self.installer_update_notification_process = None
-        action = bytes(process.readAllStandardOutput()).decode(
-            "utf-8", errors="replace"
-        ).strip()
-        process.deleteLater()
-        if exit_code != 0 or action != "Update":
-            return
-        self._log("INFO", "Installer update approved from the desktop notification")
-        self.request_installer_update_now()
 
     def _maybe_auto_install_updates(self) -> None:
         """Run the requested one-shot bulk update once releases are verified."""
@@ -2358,6 +2268,10 @@ class InstallerWindow(QMainWindow):
             return
         self.pending_installer_revision = None
         self.installer_update_in_progress = True
+        if "--start-hidden" not in self.restart_args:
+            self.restart_args.append("--start-hidden")
+        if self.system_tray_icon is not None and self.system_tray_icon.isVisible():
+            self.hide()
         self.installer_update_build_stage = "installer package"
         self.centralWidget().setEnabled(False)
         self.cancel_installer_update_button.setText("Cancel update")
@@ -2462,6 +2376,8 @@ class InstallerWindow(QMainWindow):
             f"Installer self-update finished: exit_code={exit_code}, exit_status={exit_status}",
         )
         if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
+            if "--start-hidden" not in self.restart_args:
+                self.restart_args.append("--start-hidden")
             start_time = self_update.process_start_time(os.getpid())
             if start_time is None:
                 self._finish_installer_update(
@@ -2508,6 +2424,7 @@ class InstallerWindow(QMainWindow):
     def _finish_installer_update(self, process: QProcess, message: str) -> None:
         if process is not self.installer_update_process:
             return
+        self.installer_update_ready_revision = None
         self.installer_update_process = None
         self.installer_update_in_progress = False
         self.cancel_installer_update_button.setVisible(False)
@@ -2516,6 +2433,12 @@ class InstallerWindow(QMainWindow):
         self.centralWidget().setEnabled(True)
         self._set_installer_update_status(message)
         process.deleteLater()
+        if self.system_tray_icon is not None:
+            self.system_tray_icon.showMessage(
+                "CommonUI installer update failed",
+                message,
+                QSystemTrayIcon.MessageIcon.Critical,
+            )
         self.refresh_rows()
 
     def check_latest_manifest(self, *_args: Any) -> None:
@@ -3774,7 +3697,7 @@ class InstallerWindow(QMainWindow):
             self.install_updates = True
             self._log(
                 "INFO",
-                "App and Plasma widget updates requested from a desktop notification",
+                "App and Plasma widget updates requested from the system tray",
             )
             self.refresh_rows()
         elif app_id:
@@ -3800,6 +3723,36 @@ class InstallerWindow(QMainWindow):
             installed=installed,
             launcher_source=Path(__file__).with_name("launch_app.py"),
         )
+
+
+class InstallerTray:
+    """Keep the installer available from the KDE system tray."""
+
+    def __init__(self, window: InstallerWindow) -> None:
+        self.window = window
+        self.menu = QMenu(window)
+        self.update_all_action = self.menu.addAction("Update all")
+        self.update_all_action.triggered.connect(
+            lambda: window.activate_existing_instance("install-updates")
+        )
+        self.menu.addSeparator()
+        self.quit_action = self.menu.addAction("Quit")
+        self.quit_action.triggered.connect(window.quit_from_tray)
+        self.icon: QSystemTrayIcon | None = None
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        self.icon = QSystemTrayIcon(installer_icon(), window)
+        self.icon.setToolTip("CommonUI Apps Installer")
+        self.icon.setContextMenu(self.menu)
+        self.icon.activated.connect(self._activated)
+        self.icon.show()
+
+    def _activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in {
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        }:
+            self.window.activate_existing_instance()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -3833,6 +3786,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--install-updates",
         action="store_true",
         help="Install app updates and set up Plasma widgets once releases are verified",
+    )
+    parser.add_argument(
+        "--start-hidden",
+        action="store_true",
+        help="Start in the system tray without showing the installer window",
     )
     return parser.parse_args(argv)
 
@@ -3888,12 +3846,23 @@ def main(argv: list[str] | None = None) -> int:
             isolated_data_home=bool(args.data_home),
         )
         single_instance.set_activation_handler(window.activate_existing_instance)
+        tray = InstallerTray(window)
+        window.tray_controller = tray
+        window.system_tray_icon = tray.icon
     except (OSError, RuntimeError, ValueError) as error:
         message = f"commonui-installer: {error}"
         print(message, file=sys.stdout, flush=True)
         print(message, file=sys.stderr, flush=True)
         return 2
-    window.show()
+    if args.start_hidden and tray.icon is not None:
+        window._log("INFO", "Installer started in the system tray")
+    else:
+        if args.start_hidden:
+            window._log(
+                "WARNING",
+                "System tray is unavailable; showing the installer window instead",
+            )
+        window.show()
     return application.exec()
 
 
