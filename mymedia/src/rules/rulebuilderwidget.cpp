@@ -183,25 +183,17 @@ void RuleBuilderWidget::setupUi() {
           [this]() { commitEditorChange(QStringLiteral("Change badge text")); });
   badgeRow->addWidget(m_badgeTextEdit, 1);
 
-  m_badgeColorBtn = new CommonUi::ColorSwatchButton("Badge Color", m_editorContainer);
-  m_badgeColorBtn->setPickerTitle(QStringLiteral("Select Badge Color"));
+  m_badgeColorBtn = new CommonUi::ColorSwatchButton("Color", m_editorContainer);
+  m_badgeColorBtn->setPickerTitle(QStringLiteral("Select Badge & Stripe Color"));
+  m_badgeColorBtn->setToolTip(QStringLiteral("Sets both the badge and stripe color"));
   connect(m_badgeColorBtn, &CommonUi::ColorSwatchButton::colorChanged, this,
           [this](const QColor &color) {
             m_badgeColor = color;
-            validateAndApplyCurrent();
-            commitEditorChange(QStringLiteral("Change badge colour"));
-          });
-  badgeRow->addWidget(m_badgeColorBtn);
-
-  m_stripeColorBtn = new CommonUi::ColorSwatchButton("Stripe Color", m_editorContainer);
-  m_stripeColorBtn->setPickerTitle(QStringLiteral("Select Stripe Accent Color"));
-  connect(m_stripeColorBtn, &CommonUi::ColorSwatchButton::colorChanged, this,
-          [this](const QColor &color) {
             m_stripeColor = color;
             validateAndApplyCurrent();
-            commitEditorChange(QStringLiteral("Change stripe colour"));
+            commitEditorChange(QStringLiteral("Change color"));
           });
-  badgeRow->addWidget(m_stripeColorBtn);
+  badgeRow->addWidget(m_badgeColorBtn);
   editLayout->addLayout(badgeRow);
 
   auto *subRow = new QHBoxLayout();

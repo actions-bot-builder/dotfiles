@@ -29,8 +29,9 @@ public:
     m_item = item;
     m_subtitle = rule.formatSubtitle(item);
     m_badge = rule.formatBadge(item);
-    m_badgeColor = rule.badgeColor;
-    m_stripeColor = rule.stripeColor;
+    const QColor accent = rule.badgeColor.isValid() ? rule.badgeColor : rule.stripeColor;
+    m_badgeColor = accent;
+    m_stripeColor = accent;
     m_priority = rule.priority;
     if (m_hasRow) {
       emit dataChanged(index(0), index(0));

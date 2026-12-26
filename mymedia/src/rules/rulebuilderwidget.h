@@ -135,8 +135,6 @@ private:
   QLineEdit *m_badgeTextEdit = nullptr;
   CommonUi::ColorSwatchButton *m_badgeColorBtn = nullptr;
   QColor m_badgeColor;
-
-  CommonUi::ColorSwatchButton *m_stripeColorBtn = nullptr;
   QColor m_stripeColor;
 
   QLineEdit *m_subtitleTmplEdit = nullptr;
