@@ -34,8 +34,34 @@ PlasmoidItem {
         ? Math.round(root.swapUsedKib * 100 / root.swapTotalKib) : 0
     readonly property color swapColor: root.swapPercent > 90 ? UI.Theme.danger
         : (root.swapPercent > 60 ? UI.Theme.warning : UI.Theme.accent)
-    // Numeric column shared by the header and each row's memory values.
-    readonly property int valueColumnWidth: UI.Theme.space48 + UI.Theme.space8
+    // Numeric column shared by the header and each row's memory values. Size
+    // it from the current widest value and the column headers plus a small cell
+    // pad instead of a wide fixed gutter, so the memory columns pack tightly
+    // while headers and values keep some breathing room and stay aligned.
+    readonly property string valueColumnSample: {
+        let maxKib = 0
+        for (const row of root.rows) {
+            maxKib = Math.max(maxKib, row.uss, row.pss, row.rss, row.swap)
+        }
+        const valueText = root.memory(maxKib)
+        const digits = valueText.indexOf(".")
+        return "0".repeat(Math.max(1, digits)) + ".00"
+    }
+    TextMetrics {
+        id: valueColumnMetrics
+        font.family: UI.Theme.fontFamily
+        font.pixelSize: UI.Theme.smFontSize
+        text: root.valueColumnSample
+    }
+    TextMetrics {
+        id: valueHeaderMetrics
+        font.family: UI.Theme.fontFamily
+        font.pixelSize: UI.Theme.xxsFontSize
+        font.weight: Font.DemiBold
+        text: "SWAP"
+    }
+    readonly property int valueColumnWidth: Math.max(Math.ceil(valueColumnMetrics.width),
+                                                      Math.ceil(valueHeaderMetrics.width)) + UI.Theme.space4
     property string status: ""
     property string clipboardError: ""
     readonly property string consumerId: "psssnapshot-" + Date.now() + "-" + Math.random().toString(36).slice(2)
@@ -196,39 +222,60 @@ PlasmoidItem {
     }
 
     fullRepresentation: UI.Panel {
-        Layout.minimumWidth: 460
-        Layout.minimumHeight: 280
+        id: panel
+
+        Layout.minimumWidth: 240
+        Layout.minimumHeight: 120
         Layout.preferredWidth: 560
         Layout.preferredHeight: 500
 
+        // Collapse secondary sections and tighten edge offsets as the widget
+        // shrinks, so the snapshot remains usable without a large size floor.
+        readonly property real effectiveWidth: width > 0 ? width : 560
+        readonly property real effectiveHeight: height > 0 ? height : 500
+        readonly property bool compactWidth: effectiveWidth < 380
+        readonly property bool compactHeight: effectiveHeight < 220
+        readonly property bool compactLayout: compactWidth || compactHeight
+        readonly property bool compactHeaderButton: effectiveWidth < 340
+        readonly property bool showSummaryCard: effectiveWidth >= 400 && effectiveHeight >= 300
+        readonly property bool showSearchField: effectiveHeight >= 220
+
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: UI.Theme.padding
-            spacing: UI.Theme.spacing
+            anchors.margins: panel.compactLayout ? UI.Theme.space8 : UI.Theme.padding
+            spacing: panel.compactHeight ? UI.Theme.space4 : UI.Theme.spacing
 
             RowLayout {
+                objectName: "pssHeaderRow"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: UI.Theme.spacing
 
                 UI.Header {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     title: "RAM Snapshot"
                     iconSource: UI.Theme.iconUrl("memory.svg")
                 }
 
                 UI.Button {
                     id: snapshotBtn
-                    text: "Snapshot"
+                    objectName: "pssSnapshotButton"
+                    text: panel.compactHeaderButton ? "" : "Snapshot"
                     icon.name: "edit-copy"
                     icon.source: UI.Theme.iconUrl("copy.svg")
                     variant: "accent"
                     enabled: root.rows.length > 0
+                    Accessible.name: qsTr("Snapshot")
                     onClicked: root.copySnapshot()
                 }
             }
 
             UI.Card {
+                objectName: "pssSummaryCard"
+                visible: panel.showSummaryCard
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 implicitHeight: UI.Theme.space48 + UI.Theme.space24
                 radius: UI.Theme.radius
 
@@ -303,8 +350,11 @@ PlasmoidItem {
             }
 
             UI.Card {
+                objectName: "pssTableCard"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                Layout.minimumHeight: 0
                 radius: UI.Theme.radius
 
                 ColumnLayout {
@@ -314,8 +364,11 @@ PlasmoidItem {
 
                     UI.SearchField {
                         id: filterField
+                        objectName: "pssFilterField"
+                        visible: panel.showSearchField
                         Layout.fillWidth: true
-                        Layout.margins: UI.Theme.space8
+                        Layout.minimumWidth: 0
+                        Layout.margins: panel.compactLayout ? UI.Theme.space4 : UI.Theme.space8
                         compact: true
                         placeholderText: qsTr("Filter by process name")
                         Accessible.name: qsTr("Filter processes by name")
@@ -324,14 +377,19 @@ PlasmoidItem {
                     }
 
                     Rectangle {
+                        objectName: "pssTableHeader"
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         implicitHeight: UI.Theme.tableHeaderHeight
                         color: UI.Theme.tableHeaderBg
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: UI.Theme.tableCellInsetHorizontal
-                            anchors.rightMargin: UI.Theme.space12 + list.scrollbarGutter
+                            anchors.leftMargin: panel.compactWidth
+                                ? UI.Theme.space4 : UI.Theme.tableCellInsetHorizontal
+                            anchors.rightMargin: (panel.compactWidth
+                                ? UI.Theme.space6 : UI.Theme.space12) + list.scrollbarGutter
+                            spacing: 0
 
                             Text {
                                 text: "APPLICATION"
@@ -339,7 +397,9 @@ PlasmoidItem {
                                 font.family: UI.Theme.fontFamily
                                 font.pixelSize: UI.Theme.xxsFontSize
                                 font.weight: Font.DemiBold
+                                elide: Text.ElideRight
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                             }
                             Text {
                                 text: "USS"
@@ -348,6 +408,8 @@ PlasmoidItem {
                                 font.pixelSize: UI.Theme.xxsFontSize
                                 font.weight: Font.DemiBold
                                 Layout.preferredWidth: root.valueColumnWidth
+                                Layout.minimumWidth: root.valueColumnWidth
+                                Layout.maximumWidth: root.valueColumnWidth
                                 horizontalAlignment: Text.AlignRight
                             }
                             Text {
@@ -357,6 +419,8 @@ PlasmoidItem {
                                 font.pixelSize: UI.Theme.xxsFontSize
                                 font.weight: Font.DemiBold
                                 Layout.preferredWidth: root.valueColumnWidth
+                                Layout.minimumWidth: root.valueColumnWidth
+                                Layout.maximumWidth: root.valueColumnWidth
                                 horizontalAlignment: Text.AlignRight
                             }
                             Text {
@@ -366,6 +430,8 @@ PlasmoidItem {
                                 font.pixelSize: UI.Theme.xxsFontSize
                                 font.weight: Font.DemiBold
                                 Layout.preferredWidth: root.valueColumnWidth
+                                Layout.minimumWidth: root.valueColumnWidth
+                                Layout.maximumWidth: root.valueColumnWidth
                                 horizontalAlignment: Text.AlignRight
                             }
                             Text {
@@ -375,6 +441,8 @@ PlasmoidItem {
                                 font.pixelSize: UI.Theme.xxsFontSize
                                 font.weight: Font.DemiBold
                                 Layout.preferredWidth: root.valueColumnWidth
+                                Layout.minimumWidth: root.valueColumnWidth
+                                Layout.maximumWidth: root.valueColumnWidth
                                 horizontalAlignment: Text.AlignRight
                             }
                         }
@@ -394,6 +462,8 @@ PlasmoidItem {
                             ? listScroll.width : 0
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.minimumWidth: 0
+                        Layout.minimumHeight: 0
                         clip: true
                         model: root.filteredRows
 
@@ -418,8 +488,11 @@ PlasmoidItem {
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: UI.Theme.tableCellInsetHorizontal
-                                anchors.rightMargin: UI.Theme.space12
+                                anchors.leftMargin: panel.compactWidth
+                                    ? UI.Theme.space4 : UI.Theme.tableCellInsetHorizontal
+                                anchors.rightMargin: panel.compactWidth
+                                    ? UI.Theme.space6 : UI.Theme.space12
+                                spacing: 0
 
                                 Text {
                                     text: root.displayName(modelData)
@@ -429,6 +502,7 @@ PlasmoidItem {
                                     font.pixelSize: UI.Theme.fontSize
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                 }
                                 Text {
                                     text: root.memory(modelData.uss)
@@ -436,6 +510,8 @@ PlasmoidItem {
                                     font.family: UI.Theme.fontFamily
                                     font.pixelSize: UI.Theme.smFontSize
                                     Layout.preferredWidth: root.valueColumnWidth
+                                    Layout.minimumWidth: root.valueColumnWidth
+                                    Layout.maximumWidth: root.valueColumnWidth
                                     horizontalAlignment: Text.AlignRight
                                 }
                                 Text {
@@ -444,6 +520,8 @@ PlasmoidItem {
                                     font.family: UI.Theme.fontFamily
                                     font.pixelSize: UI.Theme.smFontSize
                                     Layout.preferredWidth: root.valueColumnWidth
+                                    Layout.minimumWidth: root.valueColumnWidth
+                                    Layout.maximumWidth: root.valueColumnWidth
                                     horizontalAlignment: Text.AlignRight
                                 }
                                 Text {
@@ -452,6 +530,8 @@ PlasmoidItem {
                                     font.family: UI.Theme.fontFamily
                                     font.pixelSize: UI.Theme.smFontSize
                                     Layout.preferredWidth: root.valueColumnWidth
+                                    Layout.minimumWidth: root.valueColumnWidth
+                                    Layout.maximumWidth: root.valueColumnWidth
                                     horizontalAlignment: Text.AlignRight
                                 }
                                 Text {
@@ -460,6 +540,8 @@ PlasmoidItem {
                                     font.family: UI.Theme.fontFamily
                                     font.pixelSize: UI.Theme.smFontSize
                                     Layout.preferredWidth: root.valueColumnWidth
+                                    Layout.minimumWidth: root.valueColumnWidth
+                                    Layout.maximumWidth: root.valueColumnWidth
                                     horizontalAlignment: Text.AlignRight
                                 }
                             }

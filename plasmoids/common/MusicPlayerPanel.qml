@@ -26,12 +26,43 @@ UI.Panel {
     property var recentSearches: []
     property string selectedTrackPath: ""
     property real trackListScrollPosition: 0
-    readonly property int artworkSize: 112
     readonly property int sortColumn: player ? Number(player.sortColumn) : -1
     readonly property int sortOrder: player ? Number(player.sortOrder) : Qt.AscendingOrder
 
     readonly property int panelPreferredWidth: 780
     readonly property int panelPreferredHeight: 820
+
+    // The desktop widget is freely resizable. Collapse secondary sections as
+    // the available area shrinks so the widget never needs a large hard floor.
+    readonly property real effectiveWidth: width > 0 ? width : panelPreferredWidth
+    readonly property real effectiveHeight: height > 0 ? height : panelPreferredHeight
+    readonly property bool compactWidth: effectiveWidth < 620
+    readonly property bool compactHeight: effectiveHeight < 420
+    readonly property bool showTrackSection: effectiveHeight >= 200
+    readonly property bool showPlaylistPane: !compactWidth && !compactHeight
+    readonly property bool showSearchField: showTrackSection && effectiveHeight >= 220
+    readonly property bool showWaveform: effectiveHeight >= 150
+    readonly property bool showAlbumArt: effectiveWidth >= 300 && effectiveHeight >= 180
+    readonly property bool showTimeLabel: effectiveWidth >= 420
+    readonly property bool showAbRepeatButton: effectiveWidth >= 520
+    readonly property bool showSettingsText: effectiveWidth >= 520
+    readonly property bool showArtistColumn: effectiveWidth >= 440
+    readonly property bool showLinksColumn: effectiveWidth >= 520
+    readonly property bool showDateColumn: effectiveWidth >= 360
+    readonly property int artworkSize: {
+        if (effectiveHeight < 300 || effectiveWidth < 360)
+            return 64
+        if (effectiveHeight < 420 || effectiveWidth < 480)
+            return 80
+        return 112
+    }
+    readonly property int topContentHeight: {
+        if (showAlbumArt)
+            return artworkSize
+        if (showWaveform)
+            return UI.Theme.controlHeight + UI.Theme.space6 + UI.Theme.space48
+        return UI.Theme.controlHeight
+    }
     readonly property var completionEntries: Array.from(recentSearches || [])
         .concat(PlayerUtils.searchSuggestions(player ? player.tracks : []))
 
@@ -131,8 +162,8 @@ UI.Panel {
 
     implicitWidth: panelPreferredWidth
     implicitHeight: panelPreferredHeight
-    Layout.minimumWidth: 620
-    Layout.minimumHeight: 520
+    Layout.minimumWidth: 220
+    Layout.minimumHeight: 120
     Layout.preferredWidth: panelPreferredWidth
     Layout.preferredHeight: panelPreferredHeight
 
@@ -143,10 +174,16 @@ UI.Panel {
 
         // Album art, then the transport rows to its right.
         RowLayout {
+            objectName: "musicPlayerPanelTopRow"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.minimumHeight: 0
+            Layout.preferredHeight: root.topContentHeight
             spacing: UI.Theme.space12
 
             Rectangle {
+                objectName: "musicPlayerPanelArtwork"
+                visible: root.showAlbumArt
                 Layout.preferredWidth: root.artworkSize
                 Layout.preferredHeight: root.artworkSize
                 radius: UI.Theme.smallRadius
@@ -195,13 +232,15 @@ UI.Panel {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.artworkSize
-                Layout.minimumHeight: root.artworkSize
-                Layout.maximumHeight: root.artworkSize
+                Layout.minimumWidth: 0
+                Layout.minimumHeight: 0
+                Layout.preferredHeight: root.topContentHeight
+                Layout.maximumHeight: root.topContentHeight
                 spacing: UI.Theme.space6
 
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: UI.Theme.space8
 
                     // The app's connected transport group: prev, play/pause,
@@ -243,8 +282,10 @@ UI.Panel {
                     }
 
                     UI.Label {
+                        objectName: "nowPlayingLabel"
                         Layout.fillWidth: true
-                        Layout.leftMargin: UI.Theme.space4
+                        Layout.minimumWidth: 0
+                        Layout.leftMargin: root.compactWidth ? 0 : UI.Theme.space4
                         text: root.nowPlayingText
                         font.pixelSize: UI.Theme.mdFontSize
                         font.weight: Font.DemiBold
@@ -252,6 +293,8 @@ UI.Panel {
                     }
 
                     UI.Label {
+                        objectName: "trackTimeLabel"
+                        visible: root.showTimeLabel
                         textStyle: "mono"
                         text: root.timeText
                         color: UI.Theme.muted
@@ -260,6 +303,7 @@ UI.Panel {
 
                     UI.Button {
                         objectName: "abRepeatButton"
+                        visible: root.showAbRepeatButton
                         compact: true
                         Layout.preferredWidth: 46
                         text: root.player && root.player.loopAMs >= 0 && root.player.loopBMs < 0
@@ -276,7 +320,7 @@ UI.Panel {
                     UI.Button {
                         objectName: "settingsButton"
                         compact: true
-                        text: qsTr("Settings")
+                        text: root.showSettingsText ? qsTr("Settings") : ""
                         icon.name: "configure"
                         onClicked: if (root.player) root.player.openSettings()
                         Accessible.name: qsTr("Player Settings")
@@ -284,8 +328,11 @@ UI.Panel {
                 }
 
                 UI.WaveformBar {
+                    visible: root.showWaveform
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    Layout.minimumHeight: 0
                     audioFile: root.player ? root.player.currentFilePath : ""
                     durationMs: root.player ? root.player.durationMs : 0
                     positionMs: root.player ? root.player.positionMs : 0
@@ -309,7 +356,9 @@ UI.Panel {
         UI.SearchField {
             id: trackSearchField
             objectName: "trackSearchField"
+            visible: root.showSearchField
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             compact: true
             placeholderText: qsTr("Filter tracks...")
             Accessible.name: qsTr("Filter tracks")
@@ -336,11 +385,18 @@ UI.Panel {
 
         // Playlist pane beside the track table, as in the app's splitter.
         RowLayout {
+            objectName: "musicPlayerPanelTracksRow"
+            visible: root.showTrackSection
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumWidth: 0
+            Layout.minimumHeight: 0
             spacing: UI.Theme.spacing
 
             UI.Card {
+                id: playlistCard
+                objectName: "musicPlayerPanelPlaylistCard"
+                visible: root.showPlaylistPane
                 Layout.preferredWidth: 190
                 Layout.fillHeight: true
 
@@ -423,8 +479,12 @@ UI.Panel {
             }
 
             UI.Card {
+                id: trackTableCard
+                objectName: "musicPlayerPanelTrackTableCard"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                Layout.minimumHeight: 0
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -435,6 +495,7 @@ UI.Panel {
                     // like the C++ table header, so it cannot grow extra padding.
                     UI.TableHeader {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
 
                         RowLayout {
                             anchors.fill: parent
@@ -492,6 +553,7 @@ UI.Panel {
                             }
                             Item {
                                 objectName: "trackHeader_artist"
+                                visible: root.showArtistColumn
                                 Layout.preferredWidth: 100
                                 Layout.minimumWidth: 64
                                 Layout.maximumWidth: 160
@@ -524,6 +586,8 @@ UI.Panel {
                                 }
                             }
                             Item {
+                                objectName: "trackHeader_links"
+                                visible: root.showLinksColumn
                                 Layout.preferredWidth: 70
                                 Layout.fillHeight: true
 
@@ -538,6 +602,7 @@ UI.Panel {
                             }
                             Item {
                                 objectName: "trackHeader_date"
+                                visible: root.showDateColumn
                                 Layout.preferredWidth: root.dateColumnWidth
                                 Layout.minimumWidth: root.dateColumnWidth
                                 Layout.maximumWidth: root.dateColumnWidth
@@ -576,6 +641,8 @@ UI.Panel {
                         objectName: "trackList"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.minimumWidth: 0
+                        Layout.minimumHeight: 0
                         clip: true
                         model: root.sortedRows
                         currentIndex: -1
@@ -734,6 +801,7 @@ UI.Panel {
                                 Row {
                                     id: artistText
                                     objectName: "artistText_" + trackRow.index
+                                    visible: root.showArtistColumn
                                     Layout.preferredWidth: 100
                                     Layout.minimumWidth: 64
                                     Layout.maximumWidth: 160
@@ -766,6 +834,7 @@ UI.Panel {
 
                                 Row {
                                     objectName: "artistLinks_" + trackRow.index
+                                    visible: root.showLinksColumn
                                     z: 2
                                     Layout.preferredWidth: 70
                                     Layout.minimumWidth: 70
@@ -845,6 +914,8 @@ UI.Panel {
                                 }
 
                                 UI.Label {
+                                    objectName: "trackDate_" + trackRow.index
+                                    visible: root.showDateColumn
                                     text: trackRow.modelData.dt || ""
                                     color: trackRow.isCurrentTrack ? UI.Theme.accentText : UI.Theme.muted
                                     font.pixelSize: UI.Theme.xxsFontSize

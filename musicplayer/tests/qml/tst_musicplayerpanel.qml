@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtTest
 
 import "../../../plasmoids/common" as Shared
@@ -385,5 +386,60 @@ TestCase {
         compare(mock.searchQuery, "author:miles")
         compare(mock.lastCall, "setSearchQuery:author:miles")
         mock.searchQuery = previousSearch
+    }
+
+    function test_panelCanResizeBelowTheFullLayout() {
+        const panel = makePanel()
+
+        // The desktop widget must not inherit a large hard floor from the
+        // full-size layout.
+        verify(panel.Layout.minimumWidth <= 240)
+        verify(panel.Layout.minimumHeight <= 140)
+        verify(panel.showAlbumArt)
+        verify(panel.showPlaylistPane)
+        verify(panel.showSearchField)
+        verify(panel.showTrackSection)
+        verify(panel.showArtistColumn)
+        verify(panel.showLinksColumn)
+        verify(panel.showDateColumn)
+        compare(panel.artworkSize, 112)
+
+        // A narrow, short panel drops the playlist sidebar and lower-priority
+        // columns instead of refusing to shrink.
+        panel.width = 300
+        panel.height = 240
+        verify(panel.compactWidth)
+        verify(panel.compactHeight)
+        verify(!panel.showPlaylistPane)
+        verify(!panel.showArtistColumn)
+        verify(!panel.showLinksColumn)
+        verify(!panel.showDateColumn)
+        verify(panel.showSearchField)
+        verify(panel.showTrackSection)
+        verify(panel.showAlbumArt)
+        compare(panel.artworkSize, 64)
+
+        // At the minimum size the transport controls remain available while
+        // the track table and waveform fold away.
+        panel.width = 220
+        panel.height = 120
+        verify(!panel.showAlbumArt)
+        verify(!panel.showSearchField)
+        verify(!panel.showTrackSection)
+        verify(!panel.showWaveform)
+        verify(findChild(panel, "playPauseButton") !== null)
+        verify(findChild(panel, "settingsButton") !== null)
+
+        // Restoring the size brings the full layout back without reloading.
+        panel.width = 780
+        panel.height = 820
+        verify(panel.showAlbumArt)
+        verify(panel.showPlaylistPane)
+        verify(panel.showSearchField)
+        verify(panel.showTrackSection)
+        verify(panel.showArtistColumn)
+        verify(panel.showLinksColumn)
+        verify(panel.showDateColumn)
+        compare(panel.artworkSize, 112)
     }
 }
