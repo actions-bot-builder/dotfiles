@@ -28,10 +28,8 @@ void RuleBuilderWidget::loadRuleToEditor(int index) {
   m_prioritySpin->setValue(r.priority);
   m_badgeTextEdit->setText(r.badgeText);
   m_badgeColor = r.badgeColor;
-  m_badgeColorBtn->setColor(m_badgeColor);
-
   m_stripeColor = r.stripeColor;
-  m_stripeColorBtn->setColor(m_stripeColor);
+  m_badgeColorBtn->setColor(m_badgeColor.isValid() ? m_badgeColor : m_stripeColor);
 
   m_subtitleTmplEdit->setText(r.subtitleTemplate);
 

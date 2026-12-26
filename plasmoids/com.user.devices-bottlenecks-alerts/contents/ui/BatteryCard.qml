@@ -41,7 +41,7 @@ UI.Card {
             Layout.preferredWidth: UI.Theme.space24
             Layout.preferredHeight: UI.Theme.space32
             Layout.fillHeight: true
-            sourceSize.width: 32
+            sourceSize.width: 28
             sourceSize.height: 32
             fillMode: Image.PreserveAspectFit
             source: BottleneckUtils.deviceIconSource(root.iconType, root.iconColor)

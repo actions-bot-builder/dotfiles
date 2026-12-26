@@ -65,6 +65,7 @@ private slots:
   void testCustomOrderingTakesPrecedence();
   void testModelReactsToRuleChanges();
   void testDaemonDerivedEvaluationIsUsedWhenPresent();
+  void testStripeAndBadgeShareRuleColor();
   void testRuleBuilderUndoRedo();
   void testRuleBuilderConditionEditsAreUndoable();
   void testRuleBuilderUndoBranchClearedByNewEdits();
@@ -2669,6 +2670,46 @@ void RulesTest::testDaemonDerivedEvaluationIsUsedWhenPresent() {
   MediaItem unknownRule = parsed;
   unknownRule.derivedRuleId = QStringLiteral("rule_removed");
   QVERIFY(!RuleEngine::instance().evaluateDerived(unknownRule).has_value());
+}
+
+void RulesTest::testStripeAndBadgeShareRuleColor() {
+  RuleEngine &engine = RuleEngine::instance();
+  const auto restoreDefaults = qScopeGuard([&engine]() { engine.resetToDefaults(); });
+
+  WatchlistRule rule;
+  rule.id = QStringLiteral("shared_color_rule");
+  rule.name = QStringLiteral("Shared Color");
+  rule.priority = 1;
+  rule.badgeText = QStringLiteral("WATCHING");
+  rule.badgeColor = QColor(QStringLiteral("#00bcd4"));
+  rule.stripeColor = QColor(QStringLiteral("#ff0000"));
+  rule.conditions = {{QStringLiteral("type"), QStringLiteral("equals"), QStringLiteral("tv")}};
+
+  WatchlistRule stripeOnly;
+  stripeOnly.id = QStringLiteral("stripe_only_rule");
+  stripeOnly.name = QStringLiteral("Stripe Only");
+  stripeOnly.priority = 2;
+  stripeOnly.stripeColor = QColor(QStringLiteral("#7b1e1e"));
+
+  engine.setRules({rule, stripeOnly});
+
+  MediaItem tv = makeShow(QStringLiteral("tt_shared_tv"), QStringLiteral("TV"), 0, 1);
+  const auto tvEval = engine.evaluate(tv);
+  QCOMPARE(tvEval.badgeColor, QColor(QStringLiteral("#00bcd4")));
+  QCOMPARE(tvEval.stripeColor, QColor(QStringLiteral("#00bcd4")));
+
+  tv.hasDerivedEvaluation = true;
+  tv.derivedRuleId = rule.id;
+  tv.derivedBadgeText = QStringLiteral("WATCHING");
+  const auto derivedEval = engine.evaluateDerived(tv);
+  QVERIFY(derivedEval.has_value());
+  QCOMPARE(derivedEval->badgeColor, QColor(QStringLiteral("#00bcd4")));
+  QCOMPARE(derivedEval->stripeColor, QColor(QStringLiteral("#00bcd4")));
+
+  MediaItem movie = makeMovie(QStringLiteral("tt_shared_movie"), QStringLiteral("Movie"));
+  const auto movieEval = engine.evaluate(movie);
+  QCOMPARE(movieEval.badgeColor, QColor(QStringLiteral("#7b1e1e")));
+  QCOMPARE(movieEval.stripeColor, QColor(QStringLiteral("#7b1e1e")));
 }
 
 void RulesTest::testRuleBuilderTemplateCompletersAttached() {

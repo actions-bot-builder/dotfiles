@@ -260,7 +260,7 @@ QList<WatchlistRule> RuleEngine::defaultRules() const {
   };
 
   add("rule_trash", "Soft-deleted / Trash", {{"is_deleted", "equals", true}}, 100, "TRASH",
-      themeColor(ColorRole::DimText), themeColor(ColorRole::ElevatedSurface), "Soft-deleted");
+      themeColor(ColorRole::DimText), themeColor(ColorRole::DimText), "Soft-deleted");
   add("rule_ignored", "Ignored", {{"is_ignored", "equals", true}}, 90, "IGNORED",
       themeColor(ColorRole::DimText), themeColor(ColorRole::DimText), "");
   add("rule_playing_game", "Actively Playing Game",
@@ -305,7 +305,7 @@ QList<WatchlistRule> RuleEngine::defaultRules() const {
       themeColor(ColorRole::Accent), themeColor(ColorRole::Accent), "");
   add("rule_pending_movie", "Pending Movies",
       {{"type", "equals", "movie"}, {"is_completed", "equals", false}}, 3, "MOVIE",
-      themeColor(ColorRole::Accent), themeColor(ColorRole::Error), "Pending Movie");
+      themeColor(ColorRole::Accent), themeColor(ColorRole::Accent), "Pending Movie");
   add("rule_unwatched_series", "Unwatched TV Series",
       {{"type", "equals", "tv"}, {"is_completed", "equals", false}}, 3, "", QColor(),
       themeColor(ColorRole::Error), "Not started  \u2022  S{latest} Aired");
@@ -320,7 +320,7 @@ QList<WatchlistRule> RuleEngine::defaultRules() const {
       CommonUi::themeColor(CommonUi::ColorRole::Teal), "{creator}  \u2022  Not started");
   add("rule_unplayed_game", "Unplayed Game",
       {{"type", "equals", "game"}, {"is_completed", "equals", false}}, 3, "GAME",
-      themeColor(ColorRole::Accent), CommonUi::themeColor(CommonUi::ColorRole::VioletDeep),
+      themeColor(ColorRole::Accent), themeColor(ColorRole::Accent),
       "{creator}  \u2022  Not played");
   add("rule_completed", "Completed / Finished", {{"is_completed", "equals", true}}, 4, "COMPLETED",
       QColor(), QColor(), "Finished");
@@ -420,8 +420,9 @@ RuleEngine::EvaluationResult RuleEngine::evaluate(const MediaItem &show,
       res.priority = rule.priority;
       res.sortRank = rule.sortRank;
       res.badgeText = rule.formatBadge(show, lastPlayed, now);
-      res.badgeColor = rule.badgeColor;
-      res.stripeColor = rule.stripeColor;
+      const QColor accent = rule.badgeColor.isValid() ? rule.badgeColor : rule.stripeColor;
+      res.badgeColor = accent;
+      res.stripeColor = accent;
       res.subtitle = rule.formatSubtitle(show, lastPlayed, now);
       return res;
     }
@@ -445,8 +446,9 @@ std::optional<RuleEngine::EvaluationResult> RuleEngine::evaluateDerived(
     res.priority = show.derivedPriority;
     res.sortRank = show.derivedSortRank;
     res.badgeText = show.derivedBadgeText;
-    res.badgeColor = rule.badgeColor;
-    res.stripeColor = rule.stripeColor;
+    const QColor accent = rule.badgeColor.isValid() ? rule.badgeColor : rule.stripeColor;
+    res.badgeColor = accent;
+    res.stripeColor = accent;
     res.subtitle = show.derivedSubtitle;
     return res;
   }

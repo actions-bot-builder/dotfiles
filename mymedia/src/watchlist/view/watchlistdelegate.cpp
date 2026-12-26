@@ -273,10 +273,13 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
   painter->setPen(Qt::NoPen);
   painter->drawRoundedRect(rect, 4, 4);
 
+  const QColor ruleBadgeColor =
+      index.data(WatchlistModel::EvaluationBadgeColorRole).value<QColor>();
   const QColor ruleStripeColor =
       index.data(WatchlistModel::EvaluationStripeColorRole).value<QColor>();
-  if (!isDeleted && ruleStripeColor.isValid()) {
-    painter->setBrush(ruleStripeColor);
+  const QColor ruleAccentColor = ruleBadgeColor.isValid() ? ruleBadgeColor : ruleStripeColor;
+  if (!isDeleted && ruleAccentColor.isValid()) {
+    painter->setBrush(ruleAccentColor);
     painter->setPen(Qt::NoPen);
     painter->drawRoundedRect(QRect(rect.left(), rect.top() + 2, 4, rect.height() - 4), 2, 2);
   }
@@ -396,8 +399,6 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
 
   const QString blueSubtitle = index.data(WatchlistModel::EvaluationSubtitleRole).toString();
   const QString extraBadgeText = index.data(WatchlistModel::EvaluationBadgeRole).toString();
-  const QColor ruleBadgeColor =
-      index.data(WatchlistModel::EvaluationBadgeColorRole).value<QColor>();
   const QString remoteAvail = index.data(WatchlistModel::RemoteAvailabilityRole).toString();
 
   painter->setFont(subFont);
@@ -436,22 +437,21 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     badgeRect.setLeft(currentBadgeLeft);
 
     if (badgeRect.left() < maxSubRight - 10) {
-      // Keep routine WATCHING badges quieter in color while matching the
-      // emphasis weight used by the other status badges.
       const bool watchingBadge =
           extraBadgeText.compare(QLatin1String("WATCHING"), Qt::CaseInsensitive) == 0;
       QFont badgeFont = subFont;
       badgeFont.setBold(true);
       painter->setFont(badgeFont);
 
-      QColor extraBadgeColor = watchingBadge
-                                   ? (isDimmed ? themeColor(ColorRole::DimText)
-                                               : themeColor(ColorRole::SecondaryText))
-                                   : (ruleBadgeColor.isValid()
-                                          ? ruleBadgeColor
-                                          : ((isSelected || isOpened)
-                                                 ? themeColor(ColorRole::AccentText)
-                                                 : themeColor(ColorRole::Accent)));
+      QColor extraBadgeColor =
+          ruleAccentColor.isValid()
+              ? ruleAccentColor
+              : (watchingBadge
+                     ? (isDimmed ? themeColor(ColorRole::DimText)
+                                 : themeColor(ColorRole::SecondaryText))
+                     : ((isSelected || isOpened)
+                            ? themeColor(ColorRole::AccentText)
+                            : themeColor(ColorRole::Accent)));
       painter->setPen(extraBadgeColor);
       QFontMetrics fmBadge(badgeFont);
       const int badgeWidth = fmBadge.horizontalAdvance(extraBadgeText) + 6;
