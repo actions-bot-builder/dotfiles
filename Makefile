@@ -211,7 +211,7 @@ release-plan:
 	@$(PYTHON) $(APP_TOOL) plan --base "$(or $(BASE),HEAD)" --head "$(or $(HEAD),WORKTREE)" --format "$(PLAN_FORMAT)"
 
 release-build:
-	@$(PYTHON) $(APP_TOOL) build-selected --base "$(or $(BASE),HEAD)" --head "$(or $(HEAD),WORKTREE)" --cpu "$(CPU)" $(APP_FLAGS) $(if $(COMPONENTS_JSON),--components-json '$(COMPONENTS_JSON)')
+	@$(PYTHON) $(APP_TOOL) build-selected --base "$(or $(BASE),HEAD)" --head "$(or $(HEAD),WORKTREE)" --cpu "$(CPU)" --keep-going $(APP_FLAGS) $(if $(COMPONENTS_JSON),--components-json '$(COMPONENTS_JSON)')
 
 release-test:
 	@$(PYTHON) $(APP_TOOL) test-selected --base "$(or $(BASE),HEAD)" --head "$(or $(HEAD),WORKTREE)" --cpu "$(CPU)" $(APP_FLAGS)

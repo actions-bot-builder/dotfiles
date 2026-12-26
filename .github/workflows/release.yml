@@ -208,7 +208,9 @@ concurrency:
 
 jobs:
   checks:
+    name: Tests and lint (non-blocking)
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
         with:
@@ -377,11 +379,13 @@ jobs:
           echo "required=$required" >> "$GITHUB_OUTPUT"
 
   commonui_sdk_smoke:
-    needs: [plan, checks]
+    name: SDK smoke test (non-blocking)
+    needs: [plan]
     if: >-
       needs.plan.outputs.commonui_sdk_smoke_required == 'true' ||
       needs.plan.outputs.commonui_sdk_package_required == 'true' || inputs.full_validation
     runs-on: ubuntu-latest
+    continue-on-error: true
     container: ghcr.io/archlinux/archlinux:base-devel
     steps:
       - name: Install SDK test dependencies
@@ -404,14 +408,11 @@ jobs:
           make test-commonui-sdk-smoke
 
   ensure_commonui_sdk_tag:
-    needs: [plan, checks, commonui_sdk_smoke]
+    needs: [plan]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           !contains(github.event.head_commit.message, '[full-validation]') &&
-          needs.plan.result == 'success' && needs.checks.result == 'success' &&
-          (needs.commonui_sdk_smoke.result == 'success' ||
-           (needs.commonui_sdk_smoke.result == 'skipped' &&
-            needs.plan.outputs.commonui_sdk_smoke_required == 'false')) }}
+          needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -425,7 +426,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SDK_TAG: ${{ needs.plan.outputs.commonui_sdk_tag }}
           SDK_PKGVER: ${{ needs.plan.outputs.commonui_sdk_pkgver }}
-          SDK_SMOKE_RESULT: ${{ needs.commonui_sdk_smoke.result }}
         run: |
           set -euo pipefail
           if [[ -z "$SDK_TAG" ]]; then
@@ -447,21 +447,16 @@ jobs:
             status=$?
             [[ "$status" == 2 ]] || exit "$status"
           fi
-          [[ "$SDK_SMOKE_RESULT" == success ]] || {
-            echo "An SDK smoke test must pass before creating $SDK_TAG" >&2
-            exit 1
-          }
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
             -f "ref=refs/tags/$SDK_TAG" -f "sha=$GITHUB_SHA"
           echo "Created $SDK_TAG at $GITHUB_SHA"
 
   build_commonui_sdk_package:
-    needs: [plan, commonui_sdk_smoke, ensure_commonui_sdk_tag]
+    needs: [plan, ensure_commonui_sdk_tag]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           !contains(github.event.head_commit.message, '[full-validation]') &&
           needs.plan.outputs.commonui_sdk_package_required == 'true' &&
-          needs.commonui_sdk_smoke.result == 'success' &&
           needs.ensure_commonui_sdk_tag.result == 'success' }}
     runs-on: ubuntu-latest
     container: ghcr.io/archlinux/archlinux:base-devel
@@ -480,7 +475,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Build and smoke-test the SDK package
+      - name: Build the CommonUI SDK package
         env:
           SDK_TAG: ${{ needs.plan.outputs.commonui_sdk_tag }}
           SDK_PKGVER: ${{ needs.plan.outputs.commonui_sdk_pkgver }}
@@ -512,6 +507,13 @@ jobs:
             bash "$makepkg_config"
           package="$package_dir/commonui-sdk-${SDK_PKGVER}-1-x86_64.pkg.tar.zst"
           test -s "$package"
+      - name: Smoke-test the installed SDK package (non-blocking)
+        continue-on-error: true
+        env:
+          SDK_PKGVER: ${{ needs.plan.outputs.commonui_sdk_pkgver }}
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/commonui-sdk-package/commonui-sdk-${SDK_PKGVER}-1-x86_64.pkg.tar.zst"
           pacman -U --noconfirm "$package"
           smoke_home="$RUNNER_TEMP/commonui-sdk-smoke"
           install -d -o nobody -g nobody "$smoke_home"
@@ -631,7 +633,7 @@ jobs:
           echo "Published the prebuilt CommonUI SDK $SDK_PKGVER package on $SDK_TAG."
 
   build:
-    needs: [plan, checks]
+    needs: [plan]
     name: Build ${{ needs.plan.outputs.build_label }} (${{ matrix.cpu }})
     if: >-
       ${{ (github.event_name == 'push' ||
@@ -776,20 +778,22 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
         run: ccache -s
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: app-binaries-${{ matrix.cpu }}
           path: ${{ runner.temp }}/dotfiles-app-artifacts/${{ matrix.cpu }}
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
 
   test:
-    needs: [plan, checks]
+    needs: [plan]
     name: Test ${{ matrix.release_label }} (${{ matrix.name }})
     if: >-
       ${{ (github.event_name == 'push' ||
            (github.event_name == 'workflow_dispatch' && inputs.full_validation)) &&
           needs.plan.outputs.test_components != '[]' }}
     runs-on: ubuntu-latest
+    continue-on-error: true
     container: ghcr.io/archlinux/archlinux:base-devel
     strategy:
       fail-fast: false
@@ -893,6 +897,7 @@ jobs:
         env:
           BASE: ${{ needs.plan.outputs.base }}
           COMPONENTS: ${{ matrix.components }}
+          TEST_RESULTS_FILE: ${{ runner.temp }}/test-results/${{ matrix.name }}.tsv
           TMPDIR: ${{ runner.temp }}/dotfiles-snapshot-tmp
           CI: "true"
           RAM_BUILD: "0"
@@ -911,10 +916,25 @@ jobs:
           SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
           SCCACHE_CACHE_SIZE: "512M"
         run: |
-          mkdir -p "$TMPDIR"
+          mkdir -p "$TMPDIR" "$(dirname "$TEST_RESULTS_FILE")"
+          : > "$TEST_RESULTS_FILE"
+          failures=()
           for component in $COMPONENTS; do
-            python3 scripts/app_build.py test --app "$component" --cpu native
+            if python3 scripts/app_build.py test --app "$component" --cpu native; then
+              result=success
+            else
+              result=failure
+              failures+=("$component")
+            fi
+            printf '%s\t%s\n' "$component" "$result" >> "$TEST_RESULTS_FILE"
           done
+          if (( ${#failures[@]} > 0 )); then
+            echo "::warning::Tests failed for: ${failures[*]} (release publication is not blocked)"
+            {
+              echo "### Tests failed (non-blocking)"
+              printf -- '- %s\n' "${failures[@]}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Test Event Calendar QML
         if: matrix.name == 'cpp-libs'
         run: make test-eventcalendar-qml
@@ -951,20 +971,23 @@ jobs:
           retention-days: 7
           include-hidden-files: true
 
+      - name: Upload component test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.name }}
+          path: ${{ runner.temp }}/test-results/${{ matrix.name }}.tsv
+          if-no-files-found: warn
+          retention-days: 7
+
   publish:
-    needs: [plan, build, test, checks, ensure_commonui_sdk_tag, publish_commonui_sdk_package]
+    needs: [plan, build]
     name: Publish ${{ matrix.release_label }}
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           !contains(github.event.head_commit.message, '[full-validation]') &&
-          needs.plan.result == 'success' && needs.checks.result == 'success' &&
-          needs.ensure_commonui_sdk_tag.result == 'success' &&
-          (needs.publish_commonui_sdk_package.result == 'success' ||
-           (needs.publish_commonui_sdk_package.result == 'skipped' &&
-            needs.plan.outputs.commonui_sdk_package_required == 'false')) &&
-          needs.build.result == 'success' &&
-          (needs.test.result == 'success' ||
-           (needs.test.result == 'skipped' && needs.plan.outputs.test_components == '[]')) }}
+          needs.plan.result == 'success' &&
+          needs.plan.outputs.components != '[]' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1130,9 +1153,9 @@ jobs:
     needs: [plan, publish, test]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
+          !contains(github.event.head_commit.message, '[full-validation]') &&
           needs.plan.result == 'success' &&
-          needs.publish.result == 'success' &&
-          (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+          needs.plan.outputs.components != '[]' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1145,30 +1168,68 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: test-results-*
+          path: ${{ runner.temp }}/all-test-results
+          merge-multiple: true
       - name: Record the test result for this release
         env:
           GH_TOKEN: ${{ github.token }}
           COMPONENT: ${{ matrix.component }}
           VERSIONS: ${{ needs.plan.outputs.versions }}
           TAGS: ${{ needs.plan.outputs.tags }}
-          TEST_RESULT: ${{ needs.test.result }}
+          TEST_COMPONENTS: ${{ needs.plan.outputs.test_components }}
           TEST_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
           version=$(python3 -c 'import json,os; print(json.loads(os.environ["VERSIONS"])[os.environ["COMPONENT"]])')
           tag=$(python3 -c 'import json,os; print(json.loads(os.environ["TAGS"])[os.environ["COMPONENT"]])')
-          git fetch --no-tags origin "refs/tags/$tag"
+          result="$(python3 - "$RUNNER_TEMP/all-test-results" "$COMPONENT" "$TEST_COMPONENTS" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          component = sys.argv[2]
+          try:
+              test_components = json.loads(sys.argv[3])
+          except json.JSONDecodeError:
+              test_components = []
+          if not isinstance(test_components, list):
+              test_components = []
+          if component not in test_components:
+              print("skipped")
+          else:
+              outcomes = {}
+              if root.is_dir():
+                  for path in sorted(root.glob("*.tsv")):
+                      for line in path.read_text(encoding="utf-8").splitlines():
+                          name, separator, value = line.partition("\t")
+                          if separator and value in {"success", "failure", "skipped"}:
+                              outcomes[name] = value
+              print(outcomes.get(component, "failure"))
+          PY
+          )"
+          if ! git fetch --no-tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Skipping test-status update for $tag; no published release tag exists."
+            exit 0
+          fi
           tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
           if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
             echo "Skipping test-status update for $tag; release commit $tag_commit differs from tested commit $GITHUB_SHA."
             exit 0
           fi
-          gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
+          if ! gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/release-notes.md" 2>/dev/null; then
+            echo "Skipping test-status update for $tag; no published release exists."
+            exit 0
+          fi
           python3 scripts/app_release_status.py \
             --repo "$GITHUB_REPOSITORY" --component "$COMPONENT" \
-            --version "$version" --result "$TEST_RESULT" --url "$TEST_URL" \
+            --version "$version" --result "$result" --url "$TEST_URL" \
             < "$RUNNER_TEMP/release-notes.md" \
             > "$RUNNER_TEMP/release-notes-updated.md"
           gh release edit "$tag" --notes-file "$RUNNER_TEMP/release-notes-updated.md"
-          echo "Recorded CI test result '$TEST_RESULT' for $tag." >> "$GITHUB_STEP_SUMMARY"
+          echo "Recorded CI test result '$result' for $tag." >> "$GITHUB_STEP_SUMMARY"

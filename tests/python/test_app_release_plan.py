@@ -644,6 +644,42 @@ def test_release_build_generates_dependency_notices(monkeypatch):
     assert app_build.main(["build-selected", "--base", "HEAD", "--cpu", "intel13"]) == 0
     assert calls == [("watchers", "intel13", True)]
 
+def test_release_build_keep_going_attempts_remaining_components(monkeypatch):
+    state = manifest(
+        component("app-a", release=True),
+        component("app-b", release=True),
+    )
+    calls = []
+
+    def fake_build(identifier, cpu, manifest_value, *, include_dependency_notices=False):
+        calls.append((identifier, cpu, include_dependency_notices))
+        if identifier == "app-a":
+            raise ValueError("compilation failed")
+
+    monkeypatch.setattr(app_build, "load_manifest", lambda: state)
+    monkeypatch.setattr(app_build, "_load_revision_manifest", lambda _ref: state)
+    monkeypatch.setattr(
+        app_build,
+        "release_plan",
+        lambda _base, _head: {"build_components": ["app-a", "app-b"]},
+    )
+    monkeypatch.setattr(app_build, "build_component", fake_build)
+
+    assert (
+        app_build.main(
+            [
+                "build-selected",
+                "--base",
+                "HEAD",
+                "--cpu",
+                "intel13",
+                "--keep-going",
+            ]
+        )
+        == 2
+    )
+    assert calls == [("app-a", "intel13", True), ("app-b", "intel13", True)]
+
 def test_musicplayer_qml_tests_import_the_built_watchers_native_module(tmp_path, monkeypatch):
     state = manifest(
         component(

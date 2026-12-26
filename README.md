@@ -512,7 +512,11 @@ runs tests for affected components and builds the three optimized variants
 for selected releases. Ordinary source changes or a manifest edit without
 any new versions produce no releases. The first push with the manifest
 selects the full inventory once. CI publishes component tags at the commit
-it built. A failed publication can be retried from that workflow run.
+it built. A failed publication can be retried from that workflow run. Each
+component build is isolated with `--keep-going`, so one app's compilation
+failure does not stop other selected apps from building and publishing; a
+component left unpublished is picked up automatically by the next push as a
+recovery release.
 
 ```sh
 make release-plan PLAN_FORMAT=json
@@ -557,8 +561,10 @@ unavailable, push a commit whose message contains `[full-validation]`; it uses
 the same complete plan and skips release publication.
 
 To run the same full matrix and publish its binaries, use `[full-release]` in
-the commit message. Publication still requires all checks and builds to pass;
-native tests run independently, and their result is recorded on each release.
+the commit message. Publication requires only the release planner and
+successful compilation for the component being published; tests, lint, smoke
+checks, and other components' build failures never block it. Test results are
+recorded independently on each release.
 
 Changes to `.github/docker/common-qt/` rebuild the Common Qt toolchain image.
 After that image build succeeds, it automatically starts **Common Qt extended
@@ -566,11 +572,13 @@ checks** for packaging, snapshots, sanitizers, Python bindings, and consumers.
 Changes to `libs/common-qt/` also run those checks against the latest available
 image.
 
-Release publication requires the contract checks, selected CPU builds, and
-selected component tests to succeed. When the release plan has no test
-components, that job is skipped and does not block publication. Each GitHub
-release records the final test result and links to the workflow run, which the
-CommonUI Apps Installer shows for that exact app version.
+Release publication is independent of tests, lint, and SDK smoke checks. Each
+selected CPU build stages whatever compiled successfully, and each component
+publishes from its complete staged assets; when a component's build or tests
+fail, only that component's release is affected. Each GitHub release records
+its component test result and links to the workflow run, which the CommonUI
+Apps Installer shows for that exact app version. A failed component test is
+shown in red as **Tests failed** and sorted first in the installer table.
 
 Run the build API from this repository's root. Component Makefiles provide
 additional local targets for development.

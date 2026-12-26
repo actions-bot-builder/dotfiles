@@ -235,6 +235,48 @@ raise SystemExit(f"unexpected gh command: {args}")
     return result, state
 
 
+def test_sdk_build_and_publish_are_not_gated_by_tests_or_smoke():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+
+    assert jobs["ensure_commonui_sdk_tag"]["needs"] == ["plan"]
+    ensure_script = next(
+        step["run"]
+        for step in jobs["ensure_commonui_sdk_tag"]["steps"]
+        if step.get("name") == "Ensure the CommonUI SDK source tag exists"
+    )
+    assert "SDK_SMOKE_RESULT" not in ensure_script
+    assert "SDK smoke test must pass" not in ensure_script
+
+    build_job = jobs["build_commonui_sdk_package"]
+    assert build_job["needs"] == ["plan", "ensure_commonui_sdk_tag"]
+    assert "commonui_sdk_smoke" not in build_job["if"]
+    assert "checks" not in build_job["if"]
+    build_step = next(
+        step
+        for step in build_job["steps"]
+        if step.get("name") == "Build the CommonUI SDK package"
+    )
+    assert "makepkg" in build_step["run"]
+    assert "pacman -U" not in build_step["run"]
+    smoke_step = next(
+        step
+        for step in build_job["steps"]
+        if step.get("name") == "Smoke-test the installed SDK package (non-blocking)"
+    )
+    assert smoke_step["continue-on-error"] is True
+
+    publish_job = jobs["publish_commonui_sdk_package"]
+    assert publish_job["needs"] == [
+        "plan",
+        "ensure_commonui_sdk_tag",
+        "build_commonui_sdk_package",
+    ]
+    assert "checks" not in publish_job["if"]
+    assert "commonui_sdk_smoke" not in publish_job["if"]
+    assert "needs.test.result" not in publish_job["if"]
+
+
 def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     events = workflow.get("on", workflow.get(True, {}))
@@ -671,24 +713,56 @@ def test_source_only_version_changes_still_run_their_selected_tests():
         assert "github.event_name == 'workflow_dispatch'" in condition
         assert "inputs.full_validation" in condition
         assert f"needs.plan.outputs.{output} != '[]'" in condition
-    assert "needs.build.result == 'success'" in jobs["publish"]["if"]
-    assert "test" in jobs["publish"]["needs"]
-    assert "needs.test.result == 'success'" in jobs["publish"]["if"]
-    assert "needs.test.result == 'skipped'" in jobs["publish"]["if"]
-    assert "needs.plan.outputs.test_components == '[]'" in jobs["publish"]["if"]
+    for job_name in ("build", "test"):
+        assert "checks" not in jobs[job_name]["needs"]
+    assert jobs["checks"]["continue-on-error"] is True
+    assert jobs["test"]["continue-on-error"] is True
+    assert jobs["commonui_sdk_smoke"]["continue-on-error"] is True
+    assert jobs["commonui_sdk_smoke"]["needs"] == ["plan"]
+    for job_name in (
+        "ensure_commonui_sdk_tag",
+        "build_commonui_sdk_package",
+        "publish_commonui_sdk_package",
+        "publish",
+    ):
+        assert "checks" not in jobs[job_name]["needs"]
+        assert "commonui_sdk_smoke" not in jobs[job_name]["needs"]
+    assert "test" not in jobs["publish"]["needs"]
+    assert "needs.test.result" not in jobs["publish"]["if"]
+    assert "needs.checks.result" not in jobs["publish"]["if"]
+    assert "needs.build.result" not in jobs["publish"]["if"]
+    assert "needs.plan.outputs.components != '[]'" in jobs["publish"]["if"]
     assert "test" in jobs["record_test_status"]["needs"]
     test_status_condition = jobs["record_test_status"]["if"]
-    assert "needs.test.result == 'failure'" not in test_status_condition
-    assert "needs.test.result == 'success'" in test_status_condition
-    assert "needs.test.result == 'skipped'" in test_status_condition
-    assert "needs.publish.result == 'success'" in test_status_condition
-    assert "needs.publish.result == 'skipped'" not in test_status_condition
+    assert "needs.test.result" not in test_status_condition
+    assert "needs.publish.result" not in test_status_condition
+    assert (
+        "!contains(github.event.head_commit.message, '[full-validation]')"
+        in test_status_condition
+    )
+    assert "needs.plan.outputs.components != '[]'" in test_status_condition
+    test_step = next(
+        step
+        for step in jobs["test"]["steps"]
+        if step.get("name") == "Test selected apps on the runner CPU"
+    )
+    assert "TEST_RESULTS_FILE" in test_step["env"]
+    assert "for component in $COMPONENTS" in test_step["run"]
+    assert 'failures+=("$component")' in test_step["run"]
+    upload_step = next(
+        step
+        for step in jobs["test"]["steps"]
+        if step.get("name") == "Upload component test results"
+    )
+    assert upload_step["if"] == "always()"
+    assert upload_step["with"]["name"] == "test-results-${{ matrix.name }}"
     record_script = next(
         step["run"]
         for step in jobs["record_test_status"]["steps"]
         if step.get("name") == "Record the test result for this release"
     )
     assert "scripts/app_release_status.py" in record_script
+    assert "TEST_COMPONENTS" in jobs["record_test_status"]["steps"][-1]["env"]
     assert 'git fetch --no-tags origin "refs/tags/$tag"' in record_script
     assert "tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')" in record_script
     assert 'if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then' in record_script
@@ -787,10 +861,13 @@ state_path.write_text(json.dumps(state))
         "GITHUB_REPOSITORY": "actions-bot-builder/dotfiles",
         "GITHUB_RUN_ID": "12345",
         "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
-        "TEST_RESULT": "success",
+        "TEST_COMPONENTS": json.dumps(["app-a"]),
         "TEST_URL": "https://github.com/actions-bot-builder/dotfiles/actions/runs/12345",
         "RUNNER_TEMP": str(runner_temp),
     }
+    results_dir = runner_temp / "all-test-results"
+    results_dir.mkdir()
+    (results_dir / "cpp-apps.tsv").write_text("app-a\tsuccess\n", encoding="utf-8")
 
     result = subprocess.run(
         ["bash", "-c", script],
@@ -826,6 +903,22 @@ state_path.write_text(json.dumps(state))
         ["release", "edit", "app-a-v0.0.5"],
     ]
     assert "CI tests: **passed**" in state["updated_notes"]
+
+    state_path.write_text(
+        json.dumps({"tag_commit": tested_sha, "gh_calls": []}), encoding="utf-8"
+    )
+    (results_dir / "cpp-apps.tsv").write_text("app-a\tfailure\n", encoding="utf-8")
+    failed_result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=current_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert failed_result.returncode == 0, failed_result.stderr
+    assert "CI tests: **failed**" in state["updated_notes"]
 
 def test_publisher_rejects_missing_staged_cpu_before_github_calls(tmp_path):
     result, state = run_publish_script(tmp_path, missing_cpu="native")
@@ -1048,7 +1141,7 @@ def test_full_validation_commit_marker_runs_all_components_without_publishing():
         in workflow["jobs"]["publish"]["if"]
     )
     assert (
-        "needs.publish.result == 'success'"
+        "!contains(github.event.head_commit.message, '[full-validation]')"
         in workflow["jobs"]["record_test_status"]["if"]
     )
 
@@ -1085,7 +1178,7 @@ def test_published_release_reruns_verify_the_complete_asset_inventory():
     assert publisher.rindex("assert_current_main") < publisher.index(
         'gh release edit "$tag" --draft=false'
     )
-    assert "test" in workflow["jobs"]["publish"]["needs"]
+    assert "test" not in workflow["jobs"]["publish"]["needs"]
 
 
 def test_release_api_creates_new_tag_at_the_built_commit():
