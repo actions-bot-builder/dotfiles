@@ -279,16 +279,6 @@ void ItemDetailsWidget::setupSeasonsRow(QVBoxLayout *detailsLayout) {
   seasonsRowLayout->setSpacing(8);
   seasonsRowLayout->addWidget(m_seasonsLabel, 1);
 
-  m_movieOverrideCheck = new QCheckBox("Movie", this);
-  m_movieOverrideCheck->setObjectName("watchlistMovieOverride");
-  m_movieOverrideCheck->setToolTip(
-      "Treat this title as a movie: no series graph, no season tracking. "
-      "Uncheck it to treat the title as a series again");
-  connect(m_movieOverrideCheck, &QCheckBox::toggled, this,
-          &ItemDetailsWidget::movieOverrideToggled);
-  m_movieOverrideCheck->hide();
-  seasonsRowLayout->addWidget(m_movieOverrideCheck, 0, Qt::AlignRight | Qt::AlignVCenter);
-
   m_watchHistoryBtn = new CommonUi::SmallButton(QStringLiteral("S??E??"), this);
   m_watchHistoryBtn->setObjectName("watchlistHistory");
   m_watchHistoryBtn->setIcon(CommonUi::Icons::themeIcon(

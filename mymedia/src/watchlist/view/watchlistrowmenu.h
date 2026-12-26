@@ -48,6 +48,7 @@ public:
     std::function<void(const QString &imdbId)> showLocalMedia;
     std::function<void(const QString &imdbId)> streamTorrent;
     std::function<void(const QString &imdbId)> setBacklog;
+    std::function<void(const QString &imdbId, bool movie)> setMovie;
     std::function<void(const QString &imdbId)> setIgnored;
     std::function<void(const QString &imdbId)> fullyIgnore;
     std::function<void(const QString &imdbId)> reorderToFirst;

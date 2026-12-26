@@ -273,6 +273,15 @@ QMenu *WatchlistRowMenu::build(QListView *view, const QModelIndex &index, bool a
             [this, imdbId]() { m_actions.streamTorrent(imdbId); });
   }
 
+  if (hasItem && !isItemDeleted && (item.isTV() || item.isMovie()) && m_actions.setMovie) {
+    QAction *movieAction = menu->addAction(QStringLiteral("Is movie"));
+    if (item.isMovie()) {
+      movieAction->setIcon(CommonUi::checkmarkIcon());
+    }
+    connect(movieAction, &QAction::triggered, menu,
+            [this, imdbId, movie = item.isMovie()]() { m_actions.setMovie(imdbId, !movie); });
+  }
+
   // A title kept only on a peer has no folder here; its recorded path is the
   // only tree there is. The model's copy also carries the current session's play.
   const QString recordedPath = hasItem && m_model ? m_model->lastWatchedPath(imdbId) : QString();

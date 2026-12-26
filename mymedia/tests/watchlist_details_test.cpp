@@ -22,6 +22,7 @@
 #include "watchlist/controller/watchlistservices.h"
 #include "watchlist/view/watchlistwidget.h"
 #include "watchorder/watchordertable.h"
+#include <QAction>
 #include <QCheckBox>
 #include <QDir>
 #include <QFile>
@@ -30,6 +31,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QListWidget>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QSet>
 #include <QSignalSpy>
@@ -536,26 +538,47 @@ void WatchlistDetailsTest::
       makeShow(QStringLiteral("tt_series"), QStringLiteral("A Series"), 1, 2);
   h.loadAndShowAndSelect({movie, series}, movie.id);
 
-  auto *movieCheck = h.control<QCheckBox>("watchlistMovieOverride");
+  QVERIFY(!h.widget.findChild<QCheckBox *>(
+      QStringLiteral("watchlistMovieOverride")));
   auto *rating = h.control<QLabel>("providerScore_imdb");
   auto *graphPanel = h.control<QWidget>("watchlistSeriesGraphPanel");
 
-  QVERIFY(!movieCheck->isHidden());
-  QVERIFY(movieCheck->isChecked());
+  const auto rowMenuFor = [&h](const QString &id) {
+    const QModelIndex index =
+        h.list->model()->index(TestSupport::rowOf(*h.list->model(), id), 0);
+    return h.widget.buildRowMenu(h.list, index, true);
+  };
+  const auto actionWithText = [](QMenu *menu, const QString &text) -> QAction * {
+    for (QAction *candidate : menu->actions()) {
+      if (candidate->text() == text) {
+        return candidate;
+      }
+    }
+    return nullptr;
+  };
+
+  QMenu *movieMenu = rowMenuFor(movie.id);
+  QAction *movieAction = actionWithText(movieMenu, QStringLiteral("Is movie"));
+  QVERIFY(movieAction);
+  QVERIFY2(!movieAction->icon().isNull(), "a movie row shows the checkmark");
+  delete movieMenu;
+
   QVERIFY2(graphPanel->isHidden(), "a film has no episode graph");
   QCOMPARE(rating->text(), QStringLiteral("IMDB: 6.4 (21K)"));
   QVERIFY(rating->isVisible());
 
   h.selectId(series.id);
   QApplication::processEvents();
-  QVERIFY(!movieCheck->isChecked());
   // The series carries no score, so the label is hidden.
   QVERIFY(!rating->isVisible());
   QVERIFY(!graphPanel->isHidden());
 
-  // Ticking Movie on a series stores the user's medium, so the graph and its
-  // season data go away for good.
-  movieCheck->setChecked(true);
+  QMenu *seriesMenu = rowMenuFor(series.id);
+  QAction *seriesMovieAction =
+      actionWithText(seriesMenu, QStringLiteral("Is movie"));
+  QVERIFY(seriesMovieAction);
+  QVERIFY2(seriesMovieAction->icon().isNull(), "a series row has no checkmark");
+
   const auto storedType = [&daemon]() -> QString {
     for (const MockHttpServer::Request &request : daemon.receivedRequests) {
       if (request.method == "PATCH" &&
@@ -568,7 +591,19 @@ void WatchlistDetailsTest::
     }
     return QString();
   };
+  // Choosing "Is movie" on a series stores the user's medium, so the graph
+  // and its season data go away for good.
+  seriesMovieAction->trigger();
+  delete seriesMenu;
   QTRY_COMPARE_WITH_TIMEOUT(storedType(), QStringLiteral("movie"), 4000);
+
+  QMenu *convertedMenu = rowMenuFor(series.id);
+  QAction *convertedAction =
+      actionWithText(convertedMenu, QStringLiteral("Is movie"));
+  QVERIFY(convertedAction);
+  QVERIFY2(!convertedAction->icon().isNull(),
+           "the converted movie row shows the checkmark");
+  delete convertedMenu;
 
   h.list->setCurrentIndex(QModelIndex());
   QApplication::processEvents();

@@ -14,11 +14,11 @@ namespace {
 
 constexpr int kRowMargin = 2;
 constexpr int kRowPadding = 8;
-constexpr int kPosterWidth = 34;
-constexpr int kPosterHeight = 50;
+constexpr int kPosterWidth = 32;
+constexpr int kPosterHeight = 44;
 constexpr int kPosterGap = 6;
-constexpr int kTextGap = 10;
-constexpr int kRowHeight = 58;
+constexpr int kTextGap = 8;
+constexpr int kRowHeight = 52;
 
 void drawPoster(QPainter *painter, const QRect &rect, const QPixmap &poster) {
   CommonUi::MediaArtwork::drawRoundedPixmap(painter, rect, poster,
@@ -37,7 +37,7 @@ QColor RelatedItemsDelegate::premiereDetailColor(bool aired) {
 }
 
 QSize RelatedItemsDelegate::sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const {
-  return QSize(240, kRowHeight);
+  return QSize(220, kRowHeight);
 }
 
 void RelatedItemsDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
@@ -45,7 +45,7 @@ void RelatedItemsDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
   painter->save();
   painter->setRenderHint(QPainter::Antialiasing, true);
 
-  const QRect cell = option.rect.adjusted(0, kRowMargin, 0, -kRowMargin);
+  const QRect cell = option.rect.adjusted(kRowMargin, kRowMargin, -kRowMargin, -kRowMargin);
   const bool hovered = (option.state & QStyle::State_MouseOver) != 0;
   CommonUi::paintInsetSurface(painter, QRectF(cell),
                               themeColor(hovered ? ColorRole::ElevatedSurface : ColorRole::Surface), 4);
@@ -67,11 +67,10 @@ void RelatedItemsDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     }
 
     QFont titleFont = option.font;
+    titleFont.setPointSize(10);
     titleFont.setBold(true);
     QFont detailFont = option.font;
-    if (detailFont.pointSize() > 8) {
-      detailFont.setPointSize(detailFont.pointSize() - 1);
-    }
+    detailFont.setPointSize(8);
     const int titleHeight = textRect.height() / 2;
     const QRect titleRect(textRect.left(), textRect.top(), textRect.width(), titleHeight);
     const QRect detailRect(textRect.left(), textRect.top() + titleHeight, textRect.width(),
@@ -116,11 +115,10 @@ void RelatedItemsDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
   }
 
   QFont titleFont = option.font;
+  titleFont.setPointSize(10);
   titleFont.setBold(true);
   QFont detailFont = option.font;
-  if (detailFont.pointSize() > 8) {
-    detailFont.setPointSize(detailFont.pointSize() - 1);
-  }
+  detailFont.setPointSize(8);
 
   const int titleHeight = textRect.height() / 2;
   const QRect titleRect(textRect.left(), textRect.top(), textRect.width(), titleHeight);

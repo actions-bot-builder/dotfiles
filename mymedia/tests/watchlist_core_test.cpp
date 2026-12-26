@@ -39,8 +39,10 @@
 #include <QtTest>
 #include <common-qt/footer_panel.h>
 #include <common-qt/inset_panel.h>
+#include <common-qt/proxy_style.h>
 #include <common-qt/issue_log.h>
 #include <common-qt/issues_dialog.h>
+#include <common-qt/style_contract.h>
 #include <common-qt/thumbnail_manager.h>
 #include <common-qt/widgets.h>
 
@@ -138,6 +140,7 @@ private slots:
   void sortsByAddedDateOption();
   void sortsByModifiedDateOption();
   void sortShortcutOpensComboAndLocalShortcutFilters();
+  void sortComboUsesCompactControlHeight();
   void filterLocallyAvailableOption();
   void filterLocallyAvailableExcludesPlayedFileOutsideRoots();
   void filterAvailableAnywhereOption();
@@ -1196,6 +1199,24 @@ void WatchlistCoreTest::sortShortcutOpensComboAndLocalShortcutFilters() {
   QTest::keyClick(&h.widget, Qt::Key_2, Qt::ControlModifier);
   QCOMPARE(h.list->model()->rowCount(), 1);
   QCOMPARE(idAt(*h.list->model(), 0), QStringLiteral("tt_shortcut_local"));
+}
+
+void WatchlistCoreTest::sortComboUsesCompactControlHeight() {
+  const QString previousStyle = QApplication::style()->objectName();
+  const auto restoreStyle = qScopeGuard([previousStyle] { QApplication::setStyle(previousStyle); });
+  CommonUi::installProxyStyle(qApp);
+  WidgetHarness h;
+  QVERIFY(h.ready());
+  h.loadAndShow({makeShow("tt_sort_combo_size", "Sort size", 1, 1)}, -1);
+
+  auto *sortCombo = h.control<QComboBox>("watchlistSort");
+  auto *localButton = h.control<QAbstractButton>("watchlistShowLocalOnly");
+  QVERIFY(sortCombo);
+  QVERIFY(localButton);
+  QVERIFY(sortCombo->property(CommonUi::StyleProperties::Compact).toBool());
+  QCOMPARE(sortCombo->sizeHint().height(), localButton->sizeHint().height());
+  QCOMPARE(sortCombo->sizeHint().height(), CommonUi::smallControlHeight());
+  QCOMPARE(sortCombo->height(), localButton->height());
 }
 
 void WatchlistCoreTest::filterLocallyAvailableOption() {
