@@ -37,9 +37,126 @@ void paintRowHoverOverlay(QTableView *view, int row) {
 }
 
 
+namespace {
+
+bool isClickEditableCell(const QTableWidget *table, const QList<int> &columns,
+                         const QPoint &position) {
+  if (!table) {
+    return false;
+  }
+  const QModelIndex index = table->indexAt(position);
+  if (!index.isValid()) {
+    return false;
+  }
+  if (!columns.isEmpty() && !columns.contains(index.column())) {
+    return false;
+  }
+  // Check the item directly: QTableWidget's model reports ItemIsEditable for
+  // empty cells that have no item for editItem() to open.
+  const QTableWidgetItem *item = table->item(index.row(), index.column());
+  if (!item) {
+    return false;
+  }
+  const Qt::ItemFlags flags = item->flags();
+  return flags.testFlag(Qt::ItemIsEnabled) && flags.testFlag(Qt::ItemIsEditable);
+}
+
+class EditableCellCursorFilter final : public QObject {
+public:
+  EditableCellCursorFilter(QTableWidget *table, QList<int> columns)
+      : QObject(table), m_table(table), m_columns(std::move(columns)) {
+    setObjectName(QStringLiteral("commonUiEditableCellCursorFilter"));
+  }
+
+  void setColumns(const QList<int> &columns) { m_columns = columns; }
+
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    // Check the event type before touching m_table: events arrive during
+    // teardown after the derived widget part has been destroyed.
+    const QEvent::Type type = event->type();
+    if (type != QEvent::MouseMove && type != QEvent::HoverMove &&
+        type != QEvent::Enter && type != QEvent::HoverEnter &&
+        type != QEvent::Leave && type != QEvent::HoverLeave &&
+        type != QEvent::Hide) {
+      return false;
+    }
+    if (!m_table) {
+      return false;
+    }
+    QWidget *viewport = m_table->viewport();
+    if (!viewport || watched != viewport) {
+      return false;
+    }
+    if (type == QEvent::Leave || type == QEvent::HoverLeave || type == QEvent::Hide) {
+      resetCursor(viewport);
+      return false;
+    }
+
+    std::optional<QPoint> position;
+    if (type == QEvent::MouseMove) {
+      position = static_cast<const QMouseEvent *>(event)->position().toPoint();
+    } else if (type == QEvent::HoverMove) {
+      position = static_cast<const QHoverEvent *>(event)->position().toPoint();
+    } else if (QGuiApplication::platformName() != QLatin1String("offscreen")) {
+      position = viewport->mapFromGlobal(QCursor::pos());
+    }
+    if (!position) {
+      return false;
+    }
+
+    if (isClickEditableCell(m_table, m_columns, *position)) {
+      if (!m_showingHand || viewport->cursor().shape() != Qt::PointingHandCursor) {
+        viewport->setCursor(Qt::PointingHandCursor);
+        m_showingHand = true;
+      }
+    } else {
+      resetCursor(viewport);
+    }
+    return false;
+  }
+
+private:
+  void resetCursor(QWidget *viewport) {
+    if (m_showingHand) {
+      viewport->unsetCursor();
+      m_showingHand = false;
+    }
+  }
+
+  QPointer<QTableWidget> m_table;
+  QList<int> m_columns;
+  bool m_showingHand = false;
+};
+
+EditableCellCursorFilter *findEditableCellCursorFilter(const QTableWidget *table) {
+  if (!table) {
+    return nullptr;
+  }
+  return static_cast<EditableCellCursorFilter *>(
+      table->findChild<QObject *>(QStringLiteral("commonUiEditableCellCursorFilter"),
+                                  Qt::FindDirectChildrenOnly));
+}
+
+bool hasEditableCellCursorFilter(const QTableWidget *table) {
+  return findEditableCellCursorFilter(table) != nullptr;
+}
+
+} // namespace
+
 void openCellEditorOnClick(QTableWidget *table, const QList<int> &columns) {
   if (!table) {
     return;
+  }
+  if (QWidget *viewport = table->viewport()) {
+    viewport->setMouseTracking(true);
+    auto *filter = findEditableCellCursorFilter(table);
+    if (!filter) {
+      filter = new EditableCellCursorFilter(table, columns);
+      viewport->installEventFilter(filter);
+    } else {
+      filter->setColumns(columns);
+    }
   }
   QObject::connect(table, &QTableWidget::cellClicked, table,
                    [table, columns](int row, int column) {
@@ -47,7 +164,8 @@ void openCellEditorOnClick(QTableWidget *table, const QList<int> &columns) {
                        return;
                      }
                      QTableWidgetItem *item = table->item(row, column);
-                     if (!item || !(item->flags() & Qt::ItemIsEditable)) {
+                     if (!item || !item->flags().testFlag(Qt::ItemIsEnabled) ||
+                         !item->flags().testFlag(Qt::ItemIsEditable)) {
                        return;
                      }
                      table->editItem(item);
@@ -121,8 +239,9 @@ void TableWidget::setHoverRowHighlight(bool enabled) {
     return;
   }
   m_hoverHighlight = enabled;
-  setMouseTracking(enabled);
-  viewport()->setMouseTracking(enabled);
+  const bool keepTracking = enabled || hasEditableCellCursorFilter(this);
+  setMouseTracking(keepTracking);
+  viewport()->setMouseTracking(keepTracking);
   if (enabled) {
     // Cell widgets (a status combo, an action row) sit above the viewport, so
     // the viewport never sees the mouse moving onto them; watch the viewport's
