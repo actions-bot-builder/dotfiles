@@ -474,6 +474,11 @@ void TabWidgetTest::tabsUseTheSharedTabLook() {
 
   QCOMPARE(tabColor(selected), CommonUi::themeColor(CommonUi::ColorRole::WindowBackground));
   QCOMPARE(tabColor(unselected), CommonUi::themeColor(CommonUi::ColorRole::Surface));
+
+  const QColor selectedTop = QColor(image.pixel(
+      offset.x() + selected.center().x(), offset.y() + selected.top() + 1));
+  QCOMPARE(selectedTop, CommonUi::themeColor(CommonUi::ColorRole::WindowBackground));
+  QVERIFY(selectedTop != CommonUi::themeColor(CommonUi::ColorRole::Accent));
 }
 
 QTEST_MAIN(TabWidgetTest)

@@ -174,7 +174,6 @@ export const tokens = {
   "component.tabs.padding-left": 12,
   "component.tabs.padding-right": 16,
   "component.tabs.pane-border": "#283247",
-  "component.tabs.pane-indicator-height": 2,
   "component.tabs.pane-radius": 4,
   "component.window.button-size": 16,
   "component.window.corner-radius": 5,

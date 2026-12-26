@@ -19,6 +19,7 @@ TestCase {
         property bool isPlaying: false
         property real positionMs: 1000
         property real durationMs: 3000
+        property int repeatMode: 0
         property real loopAMs: -1
         property real loopBMs: -1
         property string title: "Song"
@@ -49,7 +50,10 @@ TestCase {
         }
 
         function openWindow() { record("openWindow") }
-        function openSettings() { record("openSettings") }
+        function setRepeatMode(mode) {
+            repeatMode = mode
+            record("setRepeatMode:" + mode)
+        }
         function prevTrack() { record("prevTrack") }
         function togglePlayPause() { record("togglePlayPause") }
         function nextTrack() { record("nextTrack") }
@@ -81,14 +85,16 @@ TestCase {
 
     function test_transportControlsDriveTheBridge() {
         mock.lastCall = ""
+        const previousRepeatMode = mock.repeatMode
         const panel = makePanel()
         verify(panel)
 
         const play = findChild(panel, "playPauseButton")
         const prev = findChild(panel, "prevButton")
         const next = findChild(panel, "nextButton")
-        const settings = findChild(panel, "settingsButton")
-        verify(play && prev && next && settings)
+        const repeat = findChild(panel, "repeatModeGroup")
+        verify(play && prev && next && repeat)
+        verify(findChild(panel, "settingsButton") === null)
 
         // The panel shows the same start icon the app shows while stopped.
         compare(play.icon.name, "media-playback-start")
@@ -99,8 +105,20 @@ TestCase {
         compare(mock.lastCall, "prevTrack")
         next.clicked()
         compare(mock.lastCall, "nextTrack")
-        settings.clicked()
-        compare(mock.lastCall, "openSettings")
+        const repeatButtons = repeat.buttons()
+        repeat.updateButtons()
+        compare(repeatButtons.map(button => button.text), ["Off", "1", "All"])
+        repeatButtons[2].clicked()
+        compare(mock.lastCall, "setRepeatMode:2")
+        compare(repeat.checkedIndex, 2)
+        compare(repeatButtons[2].checked, true)
+        mock.repeatMode = 1
+        compare(repeat.checkedIndex, 1)
+        verify(repeatButtons[1].checked)
+        repeatButtons[0].clicked()
+        compare(mock.lastCall, "setRepeatMode:0")
+        compare(repeat.checkedIndex, 0)
+        mock.repeatMode = previousRepeatMode
     }
 
     function test_playIconFollowsPlaybackState() {
@@ -428,7 +446,7 @@ TestCase {
         verify(!panel.showTrackSection)
         verify(!panel.showWaveform)
         verify(findChild(panel, "playPauseButton") !== null)
-        verify(findChild(panel, "settingsButton") !== null)
+        verify(findChild(panel, "repeatModeGroup") !== null)
 
         // Restoring the size brings the full layout back without reloading.
         panel.width = 780

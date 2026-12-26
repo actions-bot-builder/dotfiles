@@ -450,7 +450,6 @@ inline constexpr int Gap = 4;
 inline constexpr int PaddingLeft = 12;
 inline constexpr int PaddingRight = 16;
 inline constexpr char PaneBorder[] = "#283247";
-inline constexpr int PaneIndicatorHeight = 2;
 inline constexpr int PaneRadius = 4;
 } // namespace Tabs
 

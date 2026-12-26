@@ -171,7 +171,6 @@ export type CssTokenName =
   | "--component-tabs-padding-left"
   | "--component-tabs-padding-right"
   | "--component-tabs-pane-border"
-  | "--component-tabs-pane-indicator-height"
   | "--component-tabs-pane-radius"
   | "--component-window-button-size"
   | "--component-window-corner-radius"

@@ -15,6 +15,7 @@ using CommonUi::StartMode;
 
 #include <algorithm>
 #include <QDBusConnection>
+#include <QDebug>
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -198,6 +199,19 @@ void MainWindow::cycleRepeatMode() {
   } else {
     m_audio->setRepeatMode(RepeatMode::Off);
   }
+  exportPlasmoidStatus();
+}
+
+void MainWindow::setRepeatMode(int mode) {
+  if (mode < static_cast<int>(RepeatMode::Off) ||
+      mode > static_cast<int>(RepeatMode::All)) {
+    qWarning() << "Musicplayer: ignoring invalid plasmoid repeat mode:" << mode;
+    return;
+  }
+  if (!m_audio) {
+    return;
+  }
+  m_audio->setRepeatMode(static_cast<RepeatMode>(mode));
   exportPlasmoidStatus();
 }
 

@@ -289,7 +289,6 @@ QtObject {
     readonly property int contractTabsGapPx: 4
     readonly property int contractTabsPaddingLeftPx: 12
     readonly property int contractTabsPaddingRightPx: 16
-    readonly property int contractTabsPaneIndicatorHeightPx: 2
     readonly property int contractTabsPaneRadiusPx: 4
     readonly property list<string> contractToastSeverities: ["neutral","success","warning","error"]
     readonly property int contractToastAccentWidthPx: 4
