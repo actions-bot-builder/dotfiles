@@ -552,6 +552,7 @@ def test_ci_plan_outputs_and_published_inventory(tmp_path):
     outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
     assert "watchers" not in json.loads(outputs["components"])
     assert "musicplayer" in json.loads(outputs["components"])
+    assert "musicplayer" in json.loads(outputs["test_components"])
     assert outputs["build_uses_rust"] == "true"
 
     published["assets"].pop()
@@ -727,11 +728,21 @@ def test_source_only_version_changes_still_run_their_selected_tests():
     ):
         assert "checks" not in jobs[job_name]["needs"]
         assert "commonui_sdk_smoke" not in jobs[job_name]["needs"]
+    assert jobs["publish"]["needs"] == ["plan", "build"]
+    assert jobs["publish"]["strategy"]["fail-fast"] is False
+    assert "!cancelled()" in jobs["publish"]["if"]
     assert "test" not in jobs["publish"]["needs"]
     assert "needs.test.result" not in jobs["publish"]["if"]
     assert "needs.checks.result" not in jobs["publish"]["if"]
     assert "needs.build.result" not in jobs["publish"]["if"]
     assert "needs.plan.outputs.components != '[]'" in jobs["publish"]["if"]
+    build_upload = next(
+        step
+        for step in jobs["build"]["steps"]
+        if step.get("with", {}).get("name", "").startswith("app-binaries-")
+    )
+    assert build_upload["if"] == "always()"
+    assert build_upload["with"]["if-no-files-found"] == "warn"
     assert "test" in jobs["record_test_status"]["needs"]
     test_status_condition = jobs["record_test_status"]["if"]
     assert "needs.test.result" not in test_status_condition
@@ -769,6 +780,60 @@ def test_source_only_version_changes_still_run_their_selected_tests():
     assert record_script.index(
         'if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then'
     ) < record_script.index('gh release view "$tag" --json body --jq .body')
+
+
+def test_test_shard_records_each_component_and_continues_after_failure(tmp_path):
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    test_step = next(
+        step
+        for step in workflow["jobs"]["test"]["steps"]
+        if step.get("name") == "Test selected apps on the runner CPU"
+    )
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    call_log = tmp_path / "calls.log"
+    fake_python = fake_bin / "python3"
+    fake_python.write_text(
+        """#!/bin/sh
+printf '%s\n' "$*" >> "$CALL_LOG"
+case "$*" in
+  *"--app app-a"*) exit 1 ;;
+esac
+exit 0
+""",
+        encoding="utf-8",
+    )
+    fake_python.chmod(0o755)
+    results_file = tmp_path / "runner-temp" / "test-results" / "cpp-apps.tsv"
+    summary = tmp_path / "summary.md"
+    environment = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+        "CALL_LOG": str(call_log),
+        "COMPONENTS": "app-a app-b",
+        "TMPDIR": str(tmp_path / "runner-temp" / "snapshot-tmp"),
+        "TEST_RESULTS_FILE": str(results_file),
+        "GITHUB_STEP_SUMMARY": str(summary),
+    }
+
+    result = subprocess.run(
+        ["bash", "-c", test_step["run"]],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert results_file.read_text(encoding="utf-8") == (
+        "app-a\tfailure\napp-b\tsuccess\n"
+    )
+    calls = call_log.read_text(encoding="utf-8")
+    assert "test --app app-a --cpu native" in calls
+    assert "test --app app-b --cpu native" in calls
+    assert "Tests failed for: app-a" in result.stdout
+    assert "### Tests failed (non-blocking)" in summary.read_text(encoding="utf-8")
 
 
 def test_wails_fluidui_tests_run_in_a_non_blocking_job():
@@ -813,7 +878,7 @@ state_path = Path(os.environ["STATUS_STATE"])
 state = json.loads(state_path.read_text())
 args = sys.argv[1:]
 if args[:1] == ["fetch"]:
-    raise SystemExit(0)
+    raise SystemExit(0 if state.get("tag_exists", True) else 128)
 if args[:1] == ["rev-parse"]:
     print(state["tag_commit"])
     raise SystemExit(0)
@@ -830,7 +895,10 @@ state_path = Path(os.environ["STATUS_STATE"])
 state = json.loads(state_path.read_text())
 args = sys.argv[1:]
 state["gh_calls"].append(args)
+state_path.write_text(json.dumps(state))
 if args[:2] == ["release", "view"]:
+    if not state.get("release_exists", True):
+        raise SystemExit(1)
     print("Built from " + os.environ["TAG_COMMIT"] + ".")
 elif args[:2] == ["release", "edit"]:
     notes_path = Path(args[args.index("--notes-file") + 1])
@@ -918,6 +986,81 @@ state_path.write_text(json.dumps(state))
     )
     state = json.loads(state_path.read_text(encoding="utf-8"))
     assert failed_result.returncode == 0, failed_result.stderr
+    assert "CI tests: **failed**" in state["updated_notes"]
+
+    state_path.write_text(
+        json.dumps({"tag_commit": tested_sha, "tag_exists": False, "gh_calls": []}),
+        encoding="utf-8",
+    )
+    (results_dir / "cpp-apps.tsv").write_text("app-a\tsuccess\n", encoding="utf-8")
+    missing_tag = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert missing_tag.returncode == 0, missing_tag.stderr
+    assert "no published release tag exists" in missing_tag.stdout
+    assert state["gh_calls"] == []
+    assert "updated_notes" not in state
+
+    state_path.write_text(
+        json.dumps(
+            {
+                "tag_commit": tested_sha,
+                "tag_exists": True,
+                "release_exists": False,
+                "gh_calls": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    missing_release = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=current_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert missing_release.returncode == 0, missing_release.stderr
+    assert "no published release exists" in missing_release.stdout
+    assert state["gh_calls"] == [["release", "view", "app-a-v0.0.5", "--json", "body", "--jq", ".body"]]
+    assert "updated_notes" not in state
+
+    state_path.write_text(
+        json.dumps({"tag_commit": tested_sha, "gh_calls": []}), encoding="utf-8"
+    )
+    skipped_result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={**current_environment, "TEST_COMPONENTS": json.dumps(["other-app"])},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert skipped_result.returncode == 0, skipped_result.stderr
+    assert "CI tests: **skipped**" in state["updated_notes"]
+
+    state_path.write_text(
+        json.dumps({"tag_commit": tested_sha, "gh_calls": []}), encoding="utf-8"
+    )
+    (results_dir / "cpp-apps.tsv").unlink()
+    missing_results = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=current_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert missing_results.returncode == 0, missing_results.stderr
     assert "CI tests: **failed**" in state["updated_notes"]
 
 def test_publisher_rejects_missing_staged_cpu_before_github_calls(tmp_path):

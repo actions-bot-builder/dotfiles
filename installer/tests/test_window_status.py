@@ -439,7 +439,15 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     return_value=None,
                 ) as sdk_health, patch(
                     "commonui_installer.main.self_update.revision_check_runs_state",
-                    return_value="succeeded",
+                    side_effect=AssertionError(
+                        "installer update must not wait on CI check runs"
+                    ),
+                ) as check_runs, patch(
+                    "commonui_installer.main.self_update.sdk_version_at_revision",
+                    return_value="0.0.31",
+                ), patch(
+                    "commonui_installer.main.self_update.sdk_release_is_published",
+                    return_value=True,
                 ), patch.object(window, "_start_installer_update") as start_update, patch.object(
                     window, "_send_installer_update_notification"
                 ) as notify_update, patch.object(
@@ -447,7 +455,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     "_github_get",
                     return_value=Reply(json.dumps({
                         "status": "ahead",
-                        "files": [{"filename": "installer/commonui_installer/main.py"}],
+                        "files": [
+                            {"filename": "installer/commonui_installer/main.py"},
+                            {"filename": "commonui-sdk/VERSION"},
+                        ],
                     }).encode()),
                 ):
                     # A newer revision never installs itself: it is only
@@ -455,6 +466,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     window._installer_revision_finished(Reply(json.dumps({"sha": latest_revision}).encode()))  # noqa: SLF001
                     start_update.assert_not_called()
                     notify_update.assert_called_once()
+                    check_runs.assert_not_called()
                     self.assertEqual(window.installer_update_ready_revision, latest_revision)
                     self.assertFalse(window.install_installer_update_button.isHidden())
 
@@ -925,6 +937,27 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertEqual(
                     shown_ids,
                     [*app_ids[3:], app_ids[1], app_ids[0], app_ids[2]],
+                )
+
+                window.release_test_statuses_by_version = {
+                    app_ids[2]: {
+                        by_id[app_ids[2]]["version"]: {
+                            "result": "failure",
+                            "url": "https://github.com/actions-bot-builder/dotfiles/actions/runs/123",
+                        }
+                    }
+                }
+                window.refresh_rows()
+                reordered_ids = [
+                    window.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+                    for row in range(window.table.rowCount())
+                ]
+                self.assertEqual(
+                    reordered_ids,
+                    [app_ids[2], *app_ids[3:], app_ids[1], app_ids[0]],
+                )
+                self.assertIn(
+                    "Tests failed", window.table.cellWidget(0, 7).text()
                 )
             finally:
                 window.close()
@@ -1739,6 +1772,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertIsInstance(tests_link, QLabel)
                 self.assertIn("Tests failed", tests_link.text())
                 self.assertIn("actions/runs/123", tests_link.text())
+                self.assertIn(
+                    f"color: {QColor(window.error_color).name()};",
+                    tests_link.text(),
+                )
                 self.assertEqual(
                     tests_link.palette().color(QPalette.ColorRole.WindowText),
                     QColor(window.error_color),
@@ -2807,8 +2844,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         return_value=issue,
                     ) as health, patch(
                         "commonui_installer.main.self_update.revision_check_runs_state",
-                        return_value="succeeded",
-                    ), patch(
+                        side_effect=AssertionError(
+                            "installer update must not wait on CI check runs"
+                        ),
+                    ) as check_runs, patch(
                         "commonui_installer.main.QProcess", FakeProcess
                     ), patch.object(
                         window, "_send_installer_update_notification"
@@ -2823,6 +2862,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         window._installer_revision_finished(  # noqa: SLF001
                             Reply(reply_revision)
                         )
+                    check_runs.assert_not_called()
                     self.assertEqual(health.call_count, health_calls)
                     # Nothing installs before the user consents.
                     self.assertFalse(FakeProcess.instances)
@@ -3338,7 +3378,16 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                         component["id"]: {selected_cpu}
                         for component in window.applications
                     }
+                    window.release_test_statuses = {
+                        component["id"]: {
+                            "result": "failure",
+                            "url": "https://github.com/actions-bot-builder/dotfiles/actions/runs/123",
+                        }
+                        for component in window.applications
+                    }
                     window.refresh_rows()
+                    self.assertTrue(window._release_actions_ready())
+                    self.assertTrue(window.install_update_button.isEnabled())
                     bulk_update.assert_called_once_with()
 
                     window.refresh_rows()

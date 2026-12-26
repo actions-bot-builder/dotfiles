@@ -20,8 +20,10 @@ test_help_uses_commands_relative_to_the_repository_root() {
 test_release_build_accepts_app_lists() {
 	local output
 	output="$(make --no-print-directory -s -n -C "$APPS_ROOT" release-build APP='musicplayer,mymedia' CPU=native)"
+	assert_contains "$output" '--keep-going' || return 1
 	assert_contains "$output" '--app "musicplayer" --app "mymedia"' || return 1
 	output="$(make --no-print-directory -s -n -C "$APPS_ROOT" release-build APP='musicplayer mymedia' CPU=native)"
+	assert_contains "$output" '--keep-going' || return 1
 	assert_contains "$output" '--app "musicplayer" --app "mymedia"' || return 1
 }
 
