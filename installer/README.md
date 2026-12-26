@@ -182,19 +182,19 @@ its required assets before enabling Install or Update.
 When this packaged GUI starts, it checks the canonical public `main` revision.
 If the package is behind, it **never installs itself automatically**: a Polkit
 password prompt interrupting whatever you are doing is unacceptable. Instead it
-waits for explicit consent. When CI checks have passed on the newer revision (and
-the required prebuilt CommonUI SDK release is published, or the installed SDK
-needs a repair), the window shows an **Update installer** button in the status
-bar and sends one critical desktop notification with an **Update** action. Both
-paths start the same self-update, and the restarted installer continues with
-`--install-updates`, which runs the app update and Plasma widget setup
-automatically once releases verify. While the readiness check is waiting on CI,
-app install/update actions are disabled and the status label explains why, so
-the buttons themselves show that something is in flight. When the update is
-approved, it builds the checked installer commit in the user's cache, downloads
-the matching prebuilt SDK package from the SDK GitHub release and checks its
-SHA-256 digest before installation, authorizes pacman, and restarts the GUI.
-The existing window stays open if the check or update fails.
+waits for explicit consent. CI tests and lint do not gate installer updates.
+When the required prebuilt CommonUI SDK release is published (or the installed
+SDK needs a repair), the window shows an **Update installer** button in the
+status bar and sends one critical desktop notification with an **Update**
+action. Both paths start the same self-update, and the restarted installer
+continues with `--install-updates`, which runs the app update and Plasma widget
+setup automatically once releases verify. While the release build is still
+publishing the required SDK release asset, app install/update actions are
+disabled and the status label explains why. When the update is approved, it
+builds the checked installer commit in the user's cache, downloads the matching
+prebuilt SDK package from the SDK GitHub release and checks its SHA-256 digest
+before installation, authorizes pacman, and restarts the GUI. The existing
+window stays open if the check or update fails.
 
 ### Unattended authorization
 

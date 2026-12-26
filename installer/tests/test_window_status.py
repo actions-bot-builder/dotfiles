@@ -1583,15 +1583,10 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             finally:
                 window.close()
 
-    def test_failed_ci_check_reports_failure_instead_of_waiting(self) -> None:
-        class Signal:
-            def connect(self, callback: Callable[..., object]) -> None:
-                callback()
-
+    def test_installer_update_ignores_failed_ci_test_check_runs(self) -> None:
         class Reply(_FakeNetworkReply):
             def __init__(self, payload: bytes) -> None:
                 self.body = payload
-                self.finished = Signal()
 
             def attribute(self, _attribute: object) -> int:
                 return 200
@@ -1625,28 +1620,21 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 with patch(
                     "commonui_installer.main.self_update.revision_check_runs_state",
                     return_value="failed",
-                ), patch.object(window, "_start_installer_update") as start_update:
+                ) as check_runs, patch.object(
+                    window, "_start_installer_update"
+                ) as start_update, patch.object(
+                    window, "_send_installer_update_notification"
+                ) as notify_update:
                     window._installer_revision_compare_finished(  # noqa: SLF001
                         revision, Reply(compare_payload)
                     )
+                check_runs.assert_not_called()
                 self.assertFalse(window.installer_ci_pending)
-                self.assertTrue(window.installer_ci_failed)
+                self.assertFalse(window.installer_ci_failed)
                 start_update.assert_not_called()
-                self.assertIn("Latest CI checks failed", window.installer_update_status)
-                self.assertNotIn(
-                    "waiting for successful CI checks", window.installer_update_status
-                )
-                status_label = window.findChild(QLabel, "installerUpdateStatus")
-                self.assertIsNotNone(status_label)
-                self.assertFalse(status_label.isHidden())
-                self.assertEqual(status_label.text(), window.installer_update_status)
-                self.assertEqual(
-                    status_label.palette().color(QPalette.ColorRole.WindowText),
-                    QColor(window.error_color),
-                )
-                log_text = window.log.read_all()
-                self.assertIn("WARNING", log_text)
-                self.assertIn("Latest CI checks failed", log_text)
+                notify_update.assert_called_once()
+                self.assertEqual(window.installer_update_ready_revision, revision)
+                self.assertIn("Installer update is ready", window.installer_update_status)
             finally:
                 window.close()
 
@@ -1743,10 +1731,18 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     if window.table.item(index, 0).data(Qt.ItemDataRole.UserRole)
                     == "audio-editor"
                 )
+                self.assertEqual(
+                    window.table.item(0, 0).data(Qt.ItemDataRole.UserRole),
+                    "audio-editor",
+                )
                 tests_link = window.table.cellWidget(row, 7)
                 self.assertIsInstance(tests_link, QLabel)
-                self.assertIn("Failed", tests_link.text())
+                self.assertIn("Tests failed", tests_link.text())
                 self.assertIn("actions/runs/123", tests_link.text())
+                self.assertEqual(
+                    tests_link.palette().color(QPalette.ColorRole.WindowText),
+                    QColor(window.error_color),
+                )
                 self.assertTrue(tests_link.openExternalLinks())
             finally:
                 window.close()
@@ -2239,7 +2235,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
             finally:
                 window.close()
 
-    def test_installer_keeps_polling_on_active_or_failed_ci_and_idle_head_changes(
+    def test_installer_keeps_polling_on_pending_sdk_and_idle_head_changes(
         self,
     ) -> None:
         class Signal:
@@ -2271,6 +2267,15 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 "files": [{"filename": "installer/commonui_installer/main.py"}],
             }
         ).encode()
+        sdk_compare_payload = json.dumps(
+            {
+                "status": "ahead",
+                "files": [
+                    {"filename": "installer/commonui_installer/main.py"},
+                    {"filename": "commonui-sdk/VERSION"},
+                ],
+            }
+        ).encode()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             window = InstallerWindow(
@@ -2285,18 +2290,23 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                 self.assertEqual(window.ci_poll_timer.interval(), 60_000)
 
                 window.check_remote = True
-                # Pending CI keeps polling active.
-                with patch(
-                    "commonui_installer.main.self_update.revision_check_runs_state",
-                    return_value="pending",
-                ), patch.object(window, "_start_installer_update") as start_update:
+                # A pending SDK release keeps polling active without consulting test check runs.
+                with patch.object(
+                    window, "_start_installer_update"
+                ) as start_update, patch(
+                    "commonui_installer.main.self_update.sdk_version_at_revision",
+                    return_value="0.0.31",
+                ), patch(
+                    "commonui_installer.main.self_update.sdk_release_is_published",
+                    return_value=False,
+                ):
                     window._installer_revision_compare_finished(  # noqa: SLF001
-                        old_revision, Reply(compare_payload)
+                        old_revision, Reply(sdk_compare_payload)
                     )
                     self.assertTrue(window.installer_ci_pending)
                     self.assertFalse(window.installer_ci_failed)
                     self.assertTrue(window.ci_poll_timer.isActive())
-                    self.assertIn("active CI checks", window.installer_update_status)
+                    self.assertIn("waiting for the CommonUI SDK", window.installer_update_status)
                     start_update.assert_not_called()
 
                 with patch.object(
@@ -2309,34 +2319,7 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     window._poll_active_ci()  # noqa: SLF001
                 check_manifest.assert_called_once_with()
                 check_revision.assert_called_once_with(check_sdk_health=True)
-
-                # Failed CI checks MUST keep polling so an amended/new push is detected.
-                with patch(
-                    "commonui_installer.main.self_update.revision_check_runs_state",
-                    return_value="failed",
-                ), patch.object(window, "_start_installer_update") as start_update:
-                    window._installer_revision_compare_finished(  # noqa: SLF001
-                        old_revision, Reply(compare_payload)
-                    )
-                    self.assertFalse(window.installer_ci_pending)
-                    self.assertTrue(window.installer_ci_failed)
-                    self.assertTrue(window.ci_poll_timer.isActive())
-                    self.assertIn("Latest CI checks failed", window.installer_update_status)
-                    self.assertNotIn(
-                        "waiting for successful CI checks", window.installer_update_status
-                    )
-                    start_update.assert_not_called()
-
-                with patch.object(
-                    window, "check_latest_manifest"
-                ) as check_manifest, patch.object(
-                    window, "check_installer_revision"
-                ) as check_revision, patch.object(
-                    window, "_can_self_update", return_value=True
-                ):
-                    window._poll_active_ci()  # noqa: SLF001
-                check_manifest.assert_called_once_with()
-                check_revision.assert_called_once_with(check_sdk_health=True)
+                window.installer_ci_pending = False
 
                 # Failed latest release run also keeps polling until a new run replaces it.
                 failed_runs = json.dumps(
@@ -2478,11 +2461,8 @@ if instance.is_primary or not instance.notify_existing(sys.argv[3]):
                     )
                     sdk_health.assert_called_once_with(window.apps_root)
 
-                # When CI succeeds, the update is offered, not started.
-                with patch(
-                    "commonui_installer.main.self_update.revision_check_runs_state",
-                    return_value="succeeded",
-                ), patch.object(window, "_start_installer_update") as start_update, patch.object(
+                # A newer revision is offered, not started.
+                with patch.object(window, "_start_installer_update") as start_update, patch.object(
                     window, "_send_installer_update_notification"
                 ):
                     window._installer_revision_compare_finished(  # noqa: SLF001

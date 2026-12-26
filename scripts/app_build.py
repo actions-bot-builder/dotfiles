@@ -2071,6 +2071,11 @@ def main(argv: list[str] | None = None) -> int:
         "--components-json",
         help="optional dependency-ordered component list from a release workflow plan",
     )
+    selected_parser.add_argument(
+        "--keep-going",
+        action="store_true",
+        help="attempt every selected component and report failures after staging successes",
+    )
 
     test_parser = subparsers.add_parser("test", help="run one or more components' tests")
     test_parser.add_argument(
@@ -2172,8 +2177,18 @@ def main(argv: list[str] | None = None) -> int:
                 selected = selected_build_components(
                     result, manifest, args.components_json
                 )
+            failures: list[str] = []
             for identifier in selected:
-                build_component(identifier, args.cpu, manifest, include_dependency_notices=True)
+                if not args.keep_going:
+                    build_component(identifier, args.cpu, manifest, include_dependency_notices=True)
+                    continue
+                try:
+                    build_component(identifier, args.cpu, manifest, include_dependency_notices=True)
+                except Exception as error:
+                    failures.append(identifier)
+                    print(f"app-build: {identifier} build failed: {error}", file=sys.stderr)
+            if failures:
+                raise ValueError("build failed for: " + ", ".join(failures))
             return 0
         if args.command == "test":
             for identifier in args.app:

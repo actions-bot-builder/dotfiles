@@ -1533,16 +1533,11 @@ class InstallerWindow(QMainWindow):
             )
             self.table.setCellWidget(row, 6, action)
 
-            release_version = str(release_component.get("version", ""))
-            test_status = self.release_test_statuses_by_version.get(app_id, {}).get(
-                release_version
-            )
-            if test_status is None and release_version == component.get("version"):
-                test_status = self.release_test_statuses.get(app_id)
+            test_status = self._release_test_status_for(component, release_component)
             test_results = {
                 "pending": "Running",
                 "success": "Passed",
-                "failure": "Failed",
+                "failure": "Tests failed",
                 "skipped": "Skipped",
             }
             tests_label = QLabel()
@@ -1550,7 +1545,17 @@ class InstallerWindow(QMainWindow):
                 result = test_status["result"]
                 display = test_results.get(result, "Unknown")
                 url = html.escape(test_status["url"], quote=True)
-                tests_label.setText(f'<a href="{url}">{display}</a>')
+                if result == "failure":
+                    color = QColor(self.error_color)
+                    tests_label.setText(
+                        f'<a href="{url}" style="color: {color.name()};">{display}</a>'
+                    )
+                    palette = tests_label.palette()
+                    palette.setColor(QPalette.ColorRole.WindowText, color)
+                    palette.setColor(QPalette.ColorRole.Link, color)
+                    tests_label.setPalette(palette)
+                else:
+                    tests_label.setText(f'<a href="{url}">{display}</a>')
                 tests_label.setToolTip(
                     f"CI test result: {display}. Open the workflow run."
                 )
@@ -1622,19 +1627,23 @@ class InstallerWindow(QMainWindow):
         self._maybe_auto_install_updates()
 
     def _table_priority(self, component: dict[str, Any]) -> int:
-        """Keep new installs and actionable updates above already-current apps."""
+        """Keep failing tests, new installs, and updates above current apps."""
         app_id = component["id"]
+        selected_cpu = self.cpu_combo.currentText()
+        release_component = self._release_component_for_cpu(component, selected_cpu)
+        test_status = self._release_test_status_for(component, release_component)
+        if test_status and test_status.get("result") == "failure":
+            return 0
         installed = self.installed.get(app_id)
         development_build = self.development_builds.get(app_id)
         if installed is None and development_build is None:
-            return 0
-        selected_cpu = self.cpu_combo.currentText()
+            return 1
         if (
             self.release_verified
             and self.release_assets_verified
             and selected_cpu in self.available_release_cpus.get(app_id, set())
             and model.app_status(
-                self._release_component_for_cpu(component, selected_cpu),
+                release_component,
                 installed,
                 selected_cpu,
                 self.repo,
@@ -1642,8 +1651,8 @@ class InstallerWindow(QMainWindow):
             )
             != "Up to date"
         ):
-            return 1
-        return 2
+            return 2
+        return 3
 
     def _release_component_for_cpu(
         self, component: dict[str, Any], cpu: str
@@ -1652,6 +1661,18 @@ class InstallerWindow(QMainWindow):
         if version is None or version == component.get("version"):
             return component
         return dict(component, version=version)
+
+    def _release_test_status_for(
+        self, component: dict[str, Any], release_component: dict[str, Any]
+    ) -> dict[str, str] | None:
+        app_id = component["id"]
+        release_version = str(release_component.get("version", ""))
+        status = self.release_test_statuses_by_version.get(app_id, {}).get(
+            release_version
+        )
+        if status is None and release_version == component.get("version"):
+            status = self.release_test_statuses.get(app_id)
+        return status
 
     def _refresh_release_run_status(self) -> None:
         message = model.release_run_failure_message(self.latest_release_run)
@@ -2154,26 +2175,6 @@ class InstallerWindow(QMainWindow):
                 self.installer_sdk_repair_revision = None
                 self._set_installer_update_status("")
                 return
-            check_state = self_update.revision_check_runs_state(
-                revision, timeout=8, token=self.github_token
-            )
-            if check_state != "succeeded":
-                if check_state == "pending":
-                    self.installer_ci_pending = True
-                    self.installer_ci_failed = False
-                    message = "Installer update is waiting for active CI checks on the latest revision."
-                    level = "INFO"
-                else:
-                    self.installer_ci_pending = False
-                    self.installer_ci_failed = True
-                    message = (
-                        "Latest CI checks failed — installer update will retry when "
-                        "CI passes on the latest revision."
-                    )
-                    level = "WARNING"
-                self._log(level, message)
-                self._set_installer_update_status(message)
-                return
             if self_update.revision_changes_sdk_version(payload):
                 sdk_version = self_update.sdk_version_at_revision(revision, timeout=8)
                 if not self_update.sdk_release_is_published(
@@ -2183,7 +2184,7 @@ class InstallerWindow(QMainWindow):
                     self.installer_ci_failed = False
                     message = (
                         f"Installer update is waiting for the CommonUI SDK {sdk_version} "
-                        "release asset; retry after CI publishes it."
+                        "release asset; retry after the release build publishes it."
                     )
                     self._log("INFO", message)
                     self._set_installer_update_status(message)
