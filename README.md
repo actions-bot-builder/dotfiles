@@ -402,9 +402,10 @@ bundles use the CommonUi QML module installed by `commonui-sdk`; run
 `make install-commonui-sdk` to build and install or repair that module from
 this checkout on an Arch based system. This direct target requires `makepkg`
 and uses the host's configured pacman authorization for dependencies and
-installation. The packaged CommonUI installer can bootstrap supported build
-dependencies while it self-updates. The Event Calendar package no longer
-carries a second copy of shared theme files.
+installation. When the SDK version required by the payload is missing or out of
+date, the CommonUI installer repairs that prebuilt package from its versioned
+GitHub release. The Event Calendar package no longer carries a second copy of
+shared theme files.
 `make test-eventcalendar` runs the upstream JavaScript and Python regression
 suites, while its theme contract is generated and checked with
 `make check-design-tokens`. Its Python regression suite needs the packages listed in
@@ -448,24 +449,28 @@ the normal command is sufficient after that migration.
 
 ## CommonUI installer
 
-Run the PySide6 installer from a source checkout with:
+`installer-rs/` is the Rust systemd user daemon for app releases and self-updates.
+Run it from a source checkout with:
 
 ```sh
-make run-commonui-installer
+make run-commonui-installer ARGS="status"
+make run-commonui-installer ARGS="daemon"
 ```
 
 On CachyOS/Arch, install its `commonui-installer` package with
-`make install-commonui-installer`. The installer checks published releases,
-tracks the selected CPU target, and writes per-user launchers. Its repository
-paths can be entered in the UI or passed through `DOTFILES_PRIVATE_REPO`,
-`DOTFILES_SYNC_REPO`, and `ZETTELKASTEN_DIR`. Launchers, services, and install
-targets for `dotfiles-sync` consumers run the shared startup readiness gate
-before app startup; configure the shared checkout before launching them and see
+`make install-commonui-installer`. On machines without a checkout, bootstrap
+it with `install-self` as documented in [`installer-rs/README.md`](installer-rs/README.md);
+the daemon self-updates from `commonui-installer-vX.Y.Z` GitHub releases and
+installs updated app releases without a repository clone. Repository paths can
+be passed through `DOTFILES_PRIVATE_REPO`, `DOTFILES_SYNC_REPO`, and
+`ZETTELKASTEN_DIR` or saved with `save-paths`. Its `sync all` command and daemon
+cycles install available app releases, repair damaged installed files and
+payload assets, refresh desktop entries, and link payload Plasma widgets through
+`scripts/setup_symlinks.py` with the same guards as `make install-plasmoids`. Launchers, services, and install targets for
+`dotfiles-sync` consumers run the shared startup readiness gate before app
+startup; configure the shared checkout before launching them and see
 `docs/dotfiles-sync-readiness.md` for failure/retry behavior and the direct
-launch gap. Its **Install/update apps and
-plasmoids** action installs or updates available app releases, then links the
-checkout's Plasma packages through `scripts/setup_symlinks.py` with the same
-guards as `make install-plasmoids`.
+launch gap.
 
 Project Makefiles accept their usual compiler and dependency overrides. The
 build helper passes the caller's environment through, so set `CC`, `CXX`,

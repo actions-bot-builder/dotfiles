@@ -1,5 +1,5 @@
 use commonui_installer::config::{DEFAULT_REPO, config_path, save_config};
-use commonui_installer::desktop::{desktop_command, parse_desktop_exec, rewrite_desktop, sync_desktop_entries};
+use commonui_installer::desktop::{desktop_command, parse_desktop_exec, rewrite_desktop, shell_quote, sync_desktop_entries};
 use commonui_installer::manifest::{InstalledEntry, component_requires_sync_repo};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -207,4 +207,223 @@ fn sync_desktop_entries_is_idempotent_and_cleans_legacy_entries() {
         (m.ino(), m.mtime_nsec())
     }).collect();
     assert_eq!(before, after);
+}
+
+#[test]
+fn sync_desktop_entries_copies_gate_helper_and_gates_only_sync_consumers() {
+    let tmp = TempDir::new("gating");
+    let apps = tmp.0.join("apps");
+    let scripts = apps.join("scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    let gate_contents = b"#!/usr/bin/env python3\n# synthetic gate\n";
+    fs::write(scripts.join("dotfiles_sync_gate.py"), gate_contents).unwrap();
+    let bin = tmp.0.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    for (id, desktop, icon) in [
+        (
+            "mymedia",
+            "[Desktop Entry]\nName=MyMedia\nExec=dotfiles-sync-gate --app mymedia -- mymedia --tab=mpv %u\nIcon=television\n",
+            "television.svg",
+        ),
+        (
+            "musicplayer",
+            "[Desktop Entry]\nName=Music\nExec=musicplayer %U\nIcon=musicplayer\n",
+            "musicplayer.svg",
+        ),
+    ] {
+        let dir = apps.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{id}.desktop")), desktop).unwrap();
+        fs::write(dir.join(icon), "<svg/>\n").unwrap();
+        fs::write(bin.join(id), "bin").unwrap();
+    }
+    let manifest = json!({
+        "components": [
+            {
+                "id": "mymedia", "release": true, "install": "binary", "path": "mymedia",
+                "artifact": "mymedia",
+                "env_requirements": [{"name": "DOTFILES_SYNC_REPO", "source": "installer"}],
+            },
+            {
+                "id": "musicplayer", "release": true, "install": "binary", "path": "musicplayer",
+                "artifact": "musicplayer", "env_requirements": [],
+            }
+        ]
+    });
+    let installed = BTreeMap::from([
+        ("mymedia".to_owned(), InstalledEntry { version: "v0.0.2".to_owned(), cpu: "intel13".to_owned(), repo: DEFAULT_REPO.to_owned() }),
+        ("musicplayer".to_owned(), InstalledEntry { version: "v0.0.2".to_owned(), cpu: "intel13".to_owned(), repo: DEFAULT_REPO.to_owned() }),
+    ]);
+    let data = tmp.0.join("data");
+    let outputs = sync_desktop_entries(
+        &manifest,
+        &apps,
+        &data,
+        &bin,
+        &installed,
+        Path::new("/usr/bin/commonui-installer"),
+    )
+    .unwrap();
+    assert_eq!(outputs.len(), 2);
+    let gate = data.join("commonui-apps-launcher/dotfiles_sync_gate.py");
+    assert_eq!(fs::read(&gate).unwrap(), gate_contents);
+    assert_eq!(fs::metadata(&gate).unwrap().permissions().mode() & 0o777, 0o755);
+
+    let mymedia_wrapper = fs::read_to_string(data.join("commonui-apps-launcher/wrappers/mymedia-mymedia")).unwrap();
+    assert!(mymedia_wrapper.contains("--require-sync"));
+    assert!(mymedia_wrapper.contains("--app mymedia"));
+    let music_wrapper = fs::read_to_string(data.join("commonui-apps-launcher/wrappers/musicplayer-musicplayer")).unwrap();
+    assert!(!music_wrapper.contains("--require-sync"));
+
+    let mymedia_desktop = fs::read_to_string(data.join("applications/mymedia.desktop")).unwrap();
+    let exec_line = mymedia_desktop.lines().find(|line| line.starts_with("Exec=")).unwrap();
+    assert!(exec_line.contains("mymedia-mymedia"));
+    assert!(exec_line.ends_with(" %u"));
+    assert!(!exec_line.contains("dotfiles-sync-gate"));
+    let music_desktop = fs::read_to_string(data.join("applications/musicplayer.desktop")).unwrap();
+    assert!(music_desktop.contains("musicplayer-musicplayer"));
+}
+
+#[test]
+fn sync_desktop_entries_fails_closed_when_gate_helper_is_missing() {
+    let tmp = TempDir::new("nogate");
+    let apps = tmp.0.join("apps");
+    let comp = apps.join("mymedia");
+    fs::create_dir_all(&comp).unwrap();
+    fs::write(comp.join("mymedia.desktop"), "[Desktop Entry]\nName=MyMedia\nExec=mymedia %u\nIcon=television\n").unwrap();
+    fs::write(comp.join("television.svg"), "<svg/>\n").unwrap();
+    let bin = tmp.0.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("mymedia"), "bin").unwrap();
+    let data = tmp.0.join("data");
+    let manifest = json!({
+        "components": [{
+            "id": "mymedia", "release": true, "install": "binary", "path": "mymedia",
+            "artifact": "mymedia",
+            "env_requirements": [{"name": "DOTFILES_SYNC_REPO", "source": "installer"}],
+        }]
+    });
+    let installed = BTreeMap::from([(
+        "mymedia".to_owned(),
+        InstalledEntry { version: "v0.0.2".to_owned(), cpu: "intel13".to_owned(), repo: DEFAULT_REPO.to_owned() },
+    )]);
+    let err = sync_desktop_entries(
+        &manifest,
+        &apps,
+        &data,
+        &bin,
+        &installed,
+        Path::new("/usr/bin/commonui-installer"),
+    )
+    .unwrap_err();
+    assert!(err.contains("gate helper is missing"), "{err}");
+    assert!(!data.join("applications/mymedia.desktop").exists());
+}
+
+#[test]
+fn launch_app_resolves_gate_helper_cases_table_driven() {
+    let exe = env!("CARGO_BIN_EXE_commonui-installer");
+    let python3 = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join("python3"))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("/usr/bin/python3"));
+
+    for case in [
+        "local-script",
+        "symlinked-local-script-ignored",
+        "path-executable",
+        "missing",
+    ] {
+        let tmp = TempDir::new(case);
+        let data = tmp.0.join("data");
+        let cfg = data.join("commonui-apps-launcher");
+        fs::create_dir_all(&cfg).unwrap();
+        let bin_dir = tmp.0.join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        symlink(&python3, bin_dir.join("python3")).unwrap();
+
+        let path_marker = tmp.0.join("path-marker");
+        let local_marker = tmp.0.join("local-marker");
+        let child_marker = tmp.0.join("child-marker");
+        let path_gate = bin_dir.join("dotfiles-sync-gate");
+        fs::write(
+            &path_gate,
+            format!(
+                "#!/bin/sh\nprintf path > {}\n",
+                shell_quote(&path_marker.to_string_lossy())
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&path_gate, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let local_gate = cfg.join("dotfiles_sync_gate.py");
+        let write_marker_script = |marker: &Path, value: &str| {
+            format!(
+                "from pathlib import Path\nPath({}).write_text('{value}')\n",
+                serde_json::to_string(&marker.to_string_lossy().into_owned()).unwrap()
+            )
+        };
+        match case {
+            "local-script" => {
+                fs::write(&local_gate, write_marker_script(&local_marker, "local")).unwrap();
+            }
+            "symlinked-local-script-ignored" => {
+                let outside = tmp.0.join("outside.py");
+                fs::write(&outside, write_marker_script(&local_marker, "outside")).unwrap();
+                symlink(&outside, &local_gate).unwrap();
+            }
+            "path-executable" => {}
+            "missing" => {
+                fs::remove_file(&path_gate).unwrap();
+            }
+            _ => unreachable!(),
+        }
+
+        let child_code = format!(
+            "import pathlib; pathlib.Path({}).write_text('child')",
+            serde_json::to_string(&child_marker.to_string_lossy().into_owned()).unwrap()
+        );
+        let output = Command::new(exe)
+            .args([
+                "launch-app",
+                "--require-sync",
+                "--app",
+                "mymedia",
+                "--data-home",
+                &data.to_string_lossy(),
+                "--binary",
+                &python3.to_string_lossy(),
+                "--",
+                "-c",
+                &child_code,
+            ])
+            .env("PATH", &bin_dir)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap();
+
+        if case == "missing" {
+            assert!(!output.status.success(), "missing gate must fail closed");
+            assert!(String::from_utf8_lossy(&output.stderr).contains("gate helper is missing"));
+            assert!(!child_marker.exists(), "child must not run without gate helper");
+            continue;
+        }
+        assert!(
+            output.status.success(),
+            "{case}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(child_marker.is_file(), "{case}: child did not run");
+        if case == "local-script" {
+            assert_eq!(fs::read_to_string(&local_marker).unwrap(), "local");
+            assert!(!path_marker.exists(), "PATH gate should not run for local script");
+        } else {
+            assert_eq!(fs::read_to_string(&path_marker).unwrap(), "path");
+            assert!(
+                !local_marker.exists(),
+                "{case}: symlinked local gate must be ignored"
+            );
+        }
+    }
 }

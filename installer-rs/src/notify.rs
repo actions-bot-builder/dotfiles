@@ -27,7 +27,7 @@ pub fn default_installer_gui_command() -> Vec<String> {
 
 pub fn default_login_update_check_command() -> Vec<String> {
     let mut cmd = default_installer_gui_command();
-    cmd.push("--check-updates-after-login".to_owned());
+    cmd.push("check-updates".to_owned());
     cmd
 }
 
@@ -36,7 +36,8 @@ pub fn installer_update_action_command(
     data_home: Option<&Path>,
 ) -> Vec<String> {
     let mut command = default_installer_gui_command();
-    command.push("--install-updates".to_owned());
+    command.push("sync".to_owned());
+    command.push("all".to_owned());
     if let Some(r) = repo
         && !r.is_empty()
         && r != DEFAULT_REPO
@@ -95,7 +96,7 @@ pub fn login_update_autostart_contents(command: &[String]) -> Result<String, Str
     Ok(format!("{}\n", lines.join("\n")))
 }
 
-fn autostart_is_managed(path: &Path) -> bool {
+pub fn autostart_is_managed(path: &Path) -> bool {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return false;
     };

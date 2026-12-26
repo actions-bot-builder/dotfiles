@@ -21,19 +21,32 @@ for already in \
 	"AGENTS.md" \
 	"docs/repo-map.tsv" \
 	"libs/common-qt/API.md" \
-	"installer/PKGBUILD" \
-	"installer/README.md" \
-	"installer/commonui_installer/__init__.py" \
-	"installer/commonui_installer/assets/commonui-installer.svg" \
-	"installer/commonui_installer/installer_logging.py" \
-	"installer/commonui_installer/launch_app.py" \
-	"installer/commonui_installer/main.py" \
-	"installer/commonui_installer/model.py" \
-	"installer/commonui_installer/self_update.py" \
-	"installer/tests/test_model.py" \
-	"installer/tests/test_packaging.py" \
-	"installer/tests/test_self_update.py" \
-	"installer/tests/test_window_status.py"; do
+	"installer-rs/PKGBUILD" \
+	"installer-rs/README.md" \
+	"installer-rs/Cargo.toml" \
+	"installer-rs/Makefile" \
+	"installer-rs/build.rs" \
+	"installer-rs/install_payload.py" \
+	"installer-rs/systemd/commonui-installer.service" \
+	"installer-rs/src/completions.rs" \
+	"installer-rs/src/config.rs" \
+	"installer-rs/src/daemon.rs" \
+	"installer-rs/src/desktop.rs" \
+	"installer-rs/src/github.rs" \
+	"installer-rs/src/installer.rs" \
+	"installer-rs/src/ipc.rs" \
+	"installer-rs/src/lib.rs" \
+	"installer-rs/src/logging.rs" \
+	"installer-rs/src/login_check.rs" \
+	"installer-rs/src/main.rs" \
+	"installer-rs/src/manifest.rs" \
+	"installer-rs/src/notify.rs" \
+	"installer-rs/src/plasmoids.rs" \
+	"installer-rs/src/self_update.rs" \
+	"installer-rs/src/systemd.rs" \
+	"installer-rs/tests/desktop_and_sync_gate.rs" \
+	"installer-rs/tests/release_model.rs" \
+	"installer-rs/tests/self_update.rs"; do
 	SEEN["$already"]=1
 done
 
@@ -164,7 +177,7 @@ for f in "${EXPLICIT_FILES[@]}"; do
 	emit_file "$f"
 done
 
-# 2. All desktop entries and PKGBUILDs (tiny files, directly parsed by installer/commonui_installer/model.py)
+# 2. All desktop entries and PKGBUILDs (tiny files, directly parsed by installer-rs/src/manifest.rs)
 while IFS= read -r -d '' f; do
 	emit_file "$f"
 done < <(find . -maxdepth 4 \( -name '*.desktop' -o -name 'PKGBUILD' \) -not -path './.git/*' -print0 | sort -z)

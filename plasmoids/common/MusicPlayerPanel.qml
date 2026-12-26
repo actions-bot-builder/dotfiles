@@ -26,6 +26,12 @@ UI.Panel {
     property var recentSearches: []
     property string selectedTrackPath: ""
     property real trackListScrollPosition: 0
+    // Rows shown by the track ListView. Kept separate from player.tracks so an
+    // incoming payload can be applied after remembering the current scroll
+    // position instead of letting the model reset erase it first.
+    property var trackRows: []
+    property bool _syncingTrackRows: false
+    property int _trackRowsRevision: 0
     readonly property int sortColumn: player ? Number(player.sortColumn) : -1
     readonly property int sortOrder: player ? Number(player.sortOrder) : Qt.AscendingOrder
 
@@ -69,7 +75,7 @@ UI.Panel {
     // aliases and hidden folders) and in its displayed order. Rendering that
     // list directly keeps the plasmoid on the same filter logic as the app;
     // filtering again in QML would drop alias matches.
-    readonly property var filteredRows: player ? player.tracks : []
+    readonly property var filteredRows: trackRows
     readonly property var sortedRows: filteredRows
     readonly property bool librarySelected: !player || player.playlistName.length === 0
     readonly property int displayedSortColumn: librarySelected ? sortColumn : -1
@@ -109,14 +115,30 @@ UI.Panel {
         text: "DATE"
     }
 
-    // Replacing a JS-array ListView model resets its scroll offset. Restore it
-    // after the view has processed the updated tracks; clamp when filtering or
-    // removing rows shortened the content.
+    // Replacing a JS-array ListView model resets its scroll offset to zero.
+    // Restore the saved position after the view has processed the updated
+    // tracks; clamp when filtering or removing rows shortened the content.
     function restoreTrackListScroll() {
+        const revision = root._trackRowsRevision
         Qt.callLater(() => Qt.callLater(() => {
-            trackList.contentY = Math.min(trackListScrollPosition,
+            if (!root || !trackList || revision !== root._trackRowsRevision)
+                return
+            trackList.contentY = Math.min(root.trackListScrollPosition,
                                           Math.max(0, trackList.contentHeight - trackList.height))
+            root._syncingTrackRows = false
         }))
+    }
+
+    function syncTrackListRows() {
+        const rows = root.player && root.player.tracks ? root.player.tracks : []
+        if (rows === trackRows)
+            return
+        if (!root._syncingTrackRows && trackList)
+            root.trackListScrollPosition = trackList.contentY
+        root._syncingTrackRows = true
+        root.trackRows = rows
+        root._trackRowsRevision += 1
+        root.restoreTrackListScroll()
     }
 
     Connections {
@@ -125,13 +147,16 @@ UI.Panel {
             root.searchText = String(root.player.searchQuery || "")
         }
         function onTracksChanged() {
-            root.restoreTrackListScroll()
+            root.syncTrackListRows()
         }
     }
+
+    onPlayerChanged: syncTrackListRows()
 
     Component.onCompleted: {
         if (root.player)
             searchText = String(root.player.searchQuery || "")
+        root.syncTrackListRows()
     }
 
     function rememberSearch(query) {
@@ -671,7 +696,14 @@ UI.Panel {
                         clip: true
                         model: root.sortedRows
                         currentIndex: -1
-                        onMovementEnded: root.trackListScrollPosition = contentY
+                        // Track every position change, not only movementEnded:
+                        // wheel scrolling and scrollbar drags update contentY
+                        // without ending a flick, and artwork/payload updates
+                        // must restore from the latest user position.
+                        onContentYChanged: {
+                            if (!root._syncingTrackRows)
+                                root.trackListScrollPosition = contentY
+                        }
 
                         QQC.ScrollBar.vertical: UI.ScrollBar {
                             id: trackScroll

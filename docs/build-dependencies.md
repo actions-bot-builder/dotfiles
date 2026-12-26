@@ -41,7 +41,7 @@ declares its additional packages in `commonui-sdk/PKGBUILD`; every one of
 them is included in the release workflow package baseline as well, and
 package builds still resolve any missing prerequisites with
 `makepkg --syncdeps`. The installer package itself declares its runtime
-and build dependencies in `installer/PKGBUILD`.
+and build dependencies in `installer-rs/PKGBUILD`.
 
 `base-devel` is supplied by the workflow's `archlinux:base-devel` container.
 For selected Rust releases the workflow installs cargo-about 0.9.3. Release

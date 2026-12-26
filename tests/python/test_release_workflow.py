@@ -296,16 +296,16 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
         for step in checks["steps"]
         if "test-python-contracts" in step.get("run", "")
     )
-    assert 'make PYTHON="$installer_python" test-python-contracts' in run_step
-    assert 'installer_python="$RUNNER_TEMP/installer-tests/bin/python"' in run_step
+    assert 'make PYTHON="$test_python" test-python-contracts' in run_step
+    assert 'test_python="$RUNNER_TEMP/test-python/bin/python"' in run_step
     install_python_step = next(
         step["run"]
         for step in checks["steps"]
-        if step.get("name") == "Install installer test dependencies"
+        if step.get("name") == "Install Python test dependencies"
     )
-    assert 'python3 -m venv "$RUNNER_TEMP/installer-tests"' in install_python_step
+    assert 'python3 -m venv "$RUNNER_TEMP/test-python"' in install_python_step
     assert (
-        '"$RUNNER_TEMP/installer-tests/bin/python" -m pip install'
+        '"$RUNNER_TEMP/test-python/bin/python" -m pip install'
         in install_python_step
     )
     makefile = (APP_ROOT / "Makefile").read_text(encoding="utf-8")

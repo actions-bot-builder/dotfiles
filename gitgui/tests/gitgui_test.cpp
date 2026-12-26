@@ -336,6 +336,7 @@ private slots:
   void gitOpsRejectsInvalidRequests();
   void aggregateModelEmptySectionsAndMixedOrdering();
   void allRepositoriesViewMixedSelectionMovesAllFiles();
+  void allRepositoriesViewHeaderClicksHighlightTheClickedRow();
   void allRepositoriesViewMultiSelectionUpdatesAndManyFiles();
   void allRepositoriesViewUnsavedMarkerBehaviors_data();
   void allRepositoriesViewUnsavedMarkerBehaviors();
@@ -7910,6 +7911,115 @@ void GitGuiTest::allRepositoriesViewMixedSelectionMovesAllFiles() {
   QVERIFY(tree->isExpanded(repoRow));
   QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
   QCOMPARE(stack->currentWidget(), scroll);
+}
+
+void GitGuiTest::allRepositoriesViewHeaderClicksHighlightTheClickedRow() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString repo = dir.path() + QStringLiteral("/repo");
+  QVERIFY(makeTwoCommitRepo(repo));
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/alpha.txt")),
+                       "alpha-header-highlight\n"));
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/beta.txt")),
+                       "beta-header-highlight\n"));
+  QVERIFY(runGitAt(repo, {QStringLiteral("add"), QStringLiteral("notes/beta.txt")}));
+  QVERIFY(writeBytesAt(QDir(repo).filePath(QStringLiteral("notes/gamma.txt")),
+                       "gamma-header-highlight\n"));
+
+  AllRepositoriesView view;
+  view.setRepositories({repo});
+  view.resize(1100, 760);
+  view.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&view));
+  auto *tree = view.findChild<QTreeView *>(QStringLiteral("allRepositoryChangesTree"));
+  QVERIFY(tree);
+  auto *model = qobject_cast<AggregateGitModel *>(tree->model());
+  QVERIFY(model);
+
+  QTRY_VERIFY_WITH_TIMEOUT(
+      findAggregateFileIndexInSection(model, repo, QStringLiteral("Changes"),
+                                      QStringLiteral("notes/alpha.txt"))
+          .isValid(),
+      10000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      findAggregateFileIndexInSection(model, repo, QStringLiteral("Staged"),
+                                      QStringLiteral("notes/beta.txt"))
+          .isValid(),
+      10000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      findAggregateFileIndexInSection(model, repo, QStringLiteral("Changes"),
+                                      QStringLiteral("notes/gamma.txt"))
+          .isValid(),
+      10000);
+  tree->expandAll();
+  QApplication::processEvents();
+
+  const auto clickRow = [&](const QModelIndex &index) {
+    tree->scrollTo(index);
+    QApplication::processEvents();
+    const QRect rect = tree->visualRect(index);
+    if (!rect.isValid()) {
+      return false;
+    }
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, rect.center());
+    QApplication::processEvents();
+    return true;
+  };
+  const auto rowSelected = [&](const QModelIndex &index) {
+    return index.isValid() && tree->selectionModel()->isSelected(index) &&
+           tree->currentIndex() == index;
+  };
+
+  // Clicking a repository header keeps the header itself selected/current while
+  // selecting all of its descendant files.
+  QVERIFY(clickRow(findRepositoryRow(model, repo)));
+  QTRY_VERIFY_WITH_TIMEOUT(rowSelected(findRepositoryRow(model, repo)), 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 3, 5000);
+
+  // Clicking Staged leaves that section header highlighted and selects only
+  // its staged file, clearing the repository header and Changes descendants.
+  QVERIFY(clickRow(findSectionIndex(model, repo, QStringLiteral("Staged"))));
+  QTRY_VERIFY_WITH_TIMEOUT(
+      rowSelected(findSectionIndex(model, repo, QStringLiteral("Staged"))), 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 1, 5000);
+  const auto betaInStaged = [&]() {
+    return findAggregateFileIndexInSection(model, repo, QStringLiteral("Staged"),
+                                           QStringLiteral("notes/beta.txt"));
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(betaInStaged().isValid() &&
+                               tree->selectionModel()->isSelected(betaInStaged()),
+                           5000);
+  QVERIFY(!tree->selectionModel()->isSelected(findRepositoryRow(model, repo)));
+
+  // Same for Changes: its header stays highlighted along with both files.
+  QVERIFY(clickRow(findSectionIndex(model, repo, QStringLiteral("Changes"))));
+  QTRY_VERIFY_WITH_TIMEOUT(
+      rowSelected(findSectionIndex(model, repo, QStringLiteral("Changes"))), 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 2, 5000);
+  QVERIFY(!tree->selectionModel()->isSelected(
+      findSectionIndex(model, repo, QStringLiteral("Staged"))));
+
+  // A model rebuild triggered by a refresh must preserve the highlighted
+  // header and its file selection rather than dropping back to files only.
+  QSignalSpy resetSpy(model, &QAbstractItemModel::modelReset);
+  view.refreshRepository(repo);
+  QTRY_VERIFY_WITH_TIMEOUT(resetSpy.count() > 0, 5000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      findAggregateFileIndexInSection(model, repo, QStringLiteral("Changes"),
+                                      QStringLiteral("notes/alpha.txt"))
+          .isValid(),
+      10000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      rowSelected(findSectionIndex(model, repo, QStringLiteral("Changes"))), 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 2, 5000);
+
+  // Clicking a file selects just that file, so the section highlight does not
+  // get stuck on the previous header.
+  QVERIFY(clickRow(findAggregateFileIndexInSection(
+      model, repo, QStringLiteral("Changes"), QStringLiteral("notes/alpha.txt"))));
+  QTRY_COMPARE_WITH_TIMEOUT(view.selectedRepositoryItems().size(), 1, 5000);
+  QVERIFY(!tree->selectionModel()->isSelected(
+      findSectionIndex(model, repo, QStringLiteral("Changes"))));
 }
 
 void GitGuiTest::allRepositoriesViewMultiSelectionUpdatesAndManyFiles() {

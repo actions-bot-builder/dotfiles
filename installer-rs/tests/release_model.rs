@@ -257,7 +257,7 @@ fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
     assert!(none_active.contains("no affected service was active"));
 
     let autostart = login_update_autostart_path(&tmp.0.join("cfg"));
-    write_login_update_autostart(&autostart, &["/usr/bin/commonui-installer".to_owned(), "--check-updates-after-login".to_owned()]).unwrap();
+    write_login_update_autostart(&autostart, &["/usr/bin/commonui-installer".to_owned(), "check-updates".to_owned()]).unwrap();
     assert!(fs::read_to_string(&autostart).unwrap().contains("OnlyShowIn=KDE;"));
     assert!(remove_login_update_autostart(&autostart));
 

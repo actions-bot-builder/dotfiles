@@ -3,6 +3,7 @@ pub mod config;
 pub mod daemon;
 pub mod desktop;
 pub mod github;
+pub mod health;
 pub mod installer;
 pub mod ipc;
 pub mod logging;

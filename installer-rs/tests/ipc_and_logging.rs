@@ -1,10 +1,12 @@
 use commonui_installer::ipc::{IpcEndpoints, SingleInstance};
 use commonui_installer::logging::{InstallerLog, MAX_LOG_BYTES};
 use commonui_installer::parse_iso_timestamp;
+use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
@@ -90,22 +92,245 @@ fn single_instance_ipc_round_trip_and_reacquire() {
 }
 
 #[test]
-fn packaging_files_match_version_and_systemd_contract() {
+fn packaging_files_match_version_sdk_floor_and_payload_contract() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app_root = root.parent().unwrap();
     let version = fs::read_to_string(root.join("VERSION")).unwrap().trim().to_owned();
     let cargo = fs::read_to_string(root.join("Cargo.toml")).unwrap();
     assert!(cargo.contains(&format!("version = \"{version}\"")));
+
+    let sdk_version = fs::read_to_string(app_root.join("commonui-sdk/VERSION"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    assert!(sdk_version.starts_with("0.0."));
+    let manifest: Value = serde_json::from_str(
+        &fs::read_to_string(app_root.join("release-components.json")).unwrap(),
+    )
+    .unwrap();
+    let sdk = manifest["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|component| component["id"].as_str() == Some("commonui-sdk"))
+        .unwrap();
+    assert_eq!(sdk["version"].as_str(), Some(format!("v{sdk_version}").as_str()));
+    let sdk_pkgbuild = fs::read_to_string(app_root.join("commonui-sdk/PKGBUILD")).unwrap();
+    assert!(
+        sdk_pkgbuild
+            .lines()
+            .any(|line| line == format!("pkgver={sdk_version}")),
+        "commonui-sdk/PKGBUILD pkgver disagrees with commonui-sdk/VERSION"
+    );
+
     let pkgbuild = fs::read_to_string(root.join("PKGBUILD")).unwrap();
+    assert!(pkgbuild.contains(&format!(
+        "commonui-sdk>={sdk_version}: shared QML runtime for SDK-backed Plasma widgets"
+    )));
+    let depends = pkgbuild
+        .lines()
+        .find(|line| line.starts_with("depends=("))
+        .unwrap();
+    assert!(!depends.contains("commonui-sdk"));
+    assert!(pkgbuild.contains("install_payload.py"));
+    assert!(pkgbuild.contains("10-commonui-resilience.conf"));
     assert!(pkgbuild.contains("commonui-installer.service"));
     assert!(pkgbuild.contains("bash-completion/completions/commonui-installer"));
     assert!(pkgbuild.contains("dotfiles-sync-gate"));
     assert!(!pkgbuild.contains("'pyside6'"));
+
     let unit = fs::read_to_string(root.join("systemd/commonui-installer.service")).unwrap();
     assert!(unit.contains("ExecStart=%h/.local/bin/commonui-installer daemon"));
     assert!(unit.contains("Restart=on-failure"));
     let makefile = fs::read_to_string(root.join("Makefile")).unwrap();
     assert!(makefile.contains("install-payload"));
+    assert!(makefile.contains("install_payload.py"));
     assert!(makefile.contains("install-completion"));
     assert!(makefile.contains("bash-completion/completions"));
+
+    let workflow = fs::read_to_string(app_root.join(".github/workflows/installer-rs.yml")).unwrap();
+    for required in [
+        "\"release-components.json\"",
+        "\"installer-rs/install_payload.py\"",
+        "\"*/*.svg\"",
+        "\"*/*.png\"",
+        ":(glob)*/*.svg",
+        ":(glob)*/*.png",
+        "install_payload.py",
+        "commonui-installer-latest",
+    ] {
+        assert!(workflow.contains(required), "installer workflow missing {required}");
+    }
+}
+
+#[test]
+fn installer_payload_script_copies_all_runtime_assets_without_symlinks() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app_root = root.parent().unwrap().to_path_buf();
+    let tmp = TempDir::new("payload-script");
+    let dest = tmp.0.join("payload");
+    let output = Command::new("python3")
+        .arg(root.join("install_payload.py"))
+        .arg(&app_root)
+        .arg(&dest)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    for rel in [
+        "release-components.json",
+        "commonui-sdk.required",
+        "mime/audioeditor-mue.xml",
+        "scripts/app_release.py",
+        "scripts/app_build.py",
+        "scripts/dotfiles_sync_gate.py",
+        "scripts/setup_symlinks.py",
+        "scripts/check_commonui_sdk.py",
+        "scripts/plasma_crash_guard.py",
+        "scripts/ram-build-reaper.sh",
+        "systemd/commonui-installer.service",
+        "systemd/watchlistd.service",
+        "systemd/watchers.service",
+        "systemd/mytoolbox.service",
+        "systemd/everything-search-hdd-indexer.service",
+        "systemd/everything-search-hdd-indexer.timer",
+        "systemd/plasma-plasmashell.service.d/10-commonui-resilience.conf",
+    ] {
+        let meta = fs::symlink_metadata(dest.join(rel))
+            .unwrap_or_else(|err| panic!("missing payload file {rel}: {err}"));
+        assert!(meta.file_type().is_file(), "{rel} must be a regular file");
+    }
+    assert_eq!(
+        fs::read_to_string(dest.join("commonui-sdk.required"))
+            .unwrap()
+            .trim(),
+        sdk_version(&app_root)
+    );
+    for script in [
+        "app_release.py",
+        "dotfiles_sync_gate.py",
+        "setup_symlinks.py",
+        "plasma_crash_guard.py",
+        "ram-build-reaper.sh",
+    ] {
+        let mode = fs::metadata(dest.join("scripts").join(script))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_ne!(mode & 0o111, 0, "{script} must be executable");
+    }
+    for app in [
+        "mymedia/mymedia.desktop",
+        "mymedia/mpv-browser.desktop",
+        "mymedia/television.svg",
+        "musicplayer/musicplayer.desktop",
+        "musicplayer/musicplayer.svg",
+        "plasmoids/org.kde.plasma.eventcalendarfork/metadata.json",
+    ] {
+        assert!(dest.join(app).is_file(), "missing payload asset {app}");
+    }
+    assert!(fs::symlink_metadata(dest.join("plasmoids/common-ui")).is_err());
+
+    fn assert_no_symlinks(dir: &Path) {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path).unwrap();
+            assert!(
+                !meta.file_type().is_symlink(),
+                "unexpected payload symlink {}",
+                path.display()
+            );
+            if meta.is_dir() {
+                assert_no_symlinks(&path);
+            }
+        }
+    }
+    assert_no_symlinks(&dest);
+}
+
+fn sdk_version(app_root: &Path) -> String {
+    fs::read_to_string(app_root.join("commonui-sdk/VERSION"))
+        .unwrap()
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn pkgver_includes_recipe_fingerprint_and_repository_revision() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let version = fs::read_to_string(root.join("VERSION")).unwrap().trim().to_owned();
+    let tmp = TempDir::new("pkgver");
+    let package_dir = tmp.0.join("package");
+    fs::create_dir_all(&package_dir).unwrap();
+    let pkgbuild = package_dir.join("PKGBUILD");
+    fs::copy(root.join("PKGBUILD"), &pkgbuild).unwrap();
+
+    let source_root = tmp.0.join("src");
+    let checkout = source_root.join("commonui-installer");
+    fs::create_dir_all(&checkout).unwrap();
+    fs::write(checkout.join("source.txt"), "source\n").unwrap();
+    let run = |program: &str, args: &[&str], cwd: &Path| {
+        let out = Command::new(program).args(args).current_dir(cwd).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{program} {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
+    run("git", &["init", "-q"], &checkout);
+    run("git", &["add", "source.txt"], &checkout);
+    run(
+        "git",
+        &[
+            "-c",
+            "user.name=Installer Test",
+            "-c",
+            "user.email=installer-test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "fixture",
+        ],
+        &checkout,
+    );
+
+    let package_version = || {
+        let out = Command::new("bash")
+            .args(["-c", "source \"$PKGBUILD_FILE\"; pkgver"])
+            .current_dir(&package_dir)
+            .env("PKGBUILD_FILE", &pkgbuild)
+            .env("srcdir", &source_root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let is_recipe_fingerprint = |value: &str| {
+        let Some((_, fingerprint)) = value.rsplit_once(".p") else {
+            return false;
+        };
+        fingerprint.len() == 8 && fingerprint.chars().all(|c| c.is_ascii_hexdigit())
+    };
+
+    let first = package_version();
+    assert!(first.starts_with(&format!("{version}.r1.g")), "{first}");
+    assert!(is_recipe_fingerprint(&first), "{first}");
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&pkgbuild)
+        .unwrap()
+        .write_all(b"\n# recipe-only change\n")
+        .unwrap();
+    let second = package_version();
+    assert_ne!(first, second);
+    assert!(second.starts_with(&format!("{version}.r1.g")), "{second}");
+    assert!(is_recipe_fingerprint(&second), "{second}");
 }
 

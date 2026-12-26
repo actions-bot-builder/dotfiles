@@ -1,7 +1,7 @@
 use crate::config::{CONFIG_DIRECTORY, SYNC_REPO_VARIABLE, environment_presence};
 use crate::{
-    ParsedUrl, atomic_write, base64_decode, is_valid_component_id, is_valid_env_name,
-    is_valid_repo, parse_v00_sequence,
+    ParsedUrl, atomic_write, base64_decode, is_sha256_hex, is_valid_component_id,
+    is_valid_env_name, is_valid_repo, parse_v00_sequence,
 };
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -19,6 +19,12 @@ pub struct InstalledEntry {
     pub version: String,
     pub cpu: String,
     pub repo: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseAssetDigestSet {
+    pub version: String,
+    pub digests: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -874,6 +880,82 @@ pub fn decode_github_release_versions(
         available.insert(id, present);
     }
     Ok(available)
+}
+
+pub fn decode_github_release_asset_digests(
+    payload: &[u8],
+    manifest: &Value,
+    cpu: &str,
+    versions: &BTreeMap<String, BTreeMap<String, String>>,
+) -> Result<BTreeMap<String, ReleaseAssetDigestSet>, String> {
+    let releases: Value = serde_json::from_slice(payload)
+        .map_err(|_| "could not decode the published release list".to_owned())?;
+    let list = releases
+        .as_array()
+        .ok_or_else(|| "GitHub returned an invalid release list".to_owned())?;
+    let mut out = BTreeMap::new();
+    for component in installable_components(manifest) {
+        let Some(id) = component.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(version) = versions.get(id).and_then(|m| m.get(cpu)) else {
+            continue;
+        };
+        let mut selected = component.clone();
+        if let Some(obj) = selected.as_object_mut() {
+            obj.insert("version".to_owned(), Value::String(version.clone()));
+        }
+        let tag = release_tag(&selected, manifest)?;
+        let expected = expected_release_assets(&component, cpu, Some(version))?;
+        let mut digests = BTreeMap::new();
+        for release in list {
+            let Some(obj) = release.as_object() else {
+                continue;
+            };
+            if obj.get("draft").and_then(Value::as_bool) == Some(true)
+                || obj.get("tag_name").and_then(Value::as_str) != Some(tag.as_str())
+            {
+                continue;
+            }
+            let Some(assets) = obj.get("assets").and_then(Value::as_array) else {
+                continue;
+            };
+            for asset in assets {
+                let Some(aobj) = asset.as_object() else {
+                    continue;
+                };
+                let state = aobj.get("state").and_then(Value::as_str).unwrap_or("uploaded");
+                if state != "uploaded" {
+                    continue;
+                }
+                let Some(name) = aobj.get("name").and_then(Value::as_str) else {
+                    continue;
+                };
+                if !expected.contains(name) {
+                    continue;
+                }
+                let Some(digest) = aobj.get("digest").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(hex) = digest.strip_prefix("sha256:") else {
+                    continue;
+                };
+                if is_sha256_hex(hex) {
+                    digests.insert(name.to_owned(), hex.to_owned());
+                }
+            }
+        }
+        if !digests.is_empty() {
+            out.insert(
+                id.to_owned(),
+                ReleaseAssetDigestSet {
+                    version: version.clone(),
+                    digests,
+                },
+            );
+        }
+    }
+    Ok(out)
 }
 
 pub fn decode_github_releases_response(

@@ -5,13 +5,13 @@ pkgdesc='Lightweight Rust daemon to install, update, and launch CommonUI app rel
 arch=('x86_64')
 url='https://github.com/actions-bot-builder/dotfiles'
 license=('GPL-3.0-or-later' 'Apache-2.0')
-depends=('python' 'polkit' 'git')
+depends=('python' 'polkit' 'git' 'tar')
 optdepends=(
   'commonui-sdk>=0.0.31: shared QML runtime for SDK-backed Plasma widgets'
   'github-cli: optional authentication for GitHub API requests'
   'libsecret: remember the sudo password in the desktop wallet (secret-tool)'
 )
-makedepends=('git' 'rust')
+makedepends=('git' 'rust' 'python')
 _commonui_revision_ref='branch=main'
 if [[ -n "${COMMONUI_INSTALLER_REVISION:-}" ]]; then
   if [[ ! "${COMMONUI_INSTALLER_REVISION}" =~ ^[0-9a-f]{40}$ ]]; then
@@ -85,12 +85,8 @@ package() {
   install -Dm644 "${srcdir}/commonui-installer.bash" \
     "${pkgdir}/usr/share/bash-completion/completions/commonui-installer"
   install -Dm644 /dev/stdin "${install_root}/BUILD_REVISION" <<<"${revision}"
-  install -Dm644 "${app_root}/release-components.json" "${install_root}/release-components.json"
-  install -Dm755 "${app_root}/scripts/app_release.py" "${install_root}/scripts/app_release.py"
-  install -Dm644 "${app_root}/scripts/app_build.py" "${install_root}/scripts/app_build.py"
-  install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${install_root}/scripts/dotfiles_sync_gate.py"
+  python3 "${app_root}/installer-rs/install_payload.py" "${app_root}" "${install_root}"
   install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${pkgdir}/usr/bin/dotfiles-sync-gate"
-  install -Dm755 "${app_root}/scripts/setup_symlinks.py" "${install_root}/scripts/setup_symlinks.py"
   install -Dm644 "${app_root}/installer-rs/assets/commonui-installer.svg" \
     "${pkgdir}/usr/share/icons/hicolor/scalable/apps/commonui-installer.svg"
   install -Dm644 "${app_root}/installer-rs/PKGBUILD" "${pkgdir}/usr/share/commonui-installer/PKGBUILD"
@@ -107,55 +103,10 @@ package() {
   for unit in everything-search/everything-search-hdd-indexer.service everything-search/everything-search-hdd-indexer.timer; do
     install -Dm644 "${app_root}/${unit}" "${pkgdir}/usr/lib/systemd/user/${unit##*/}"
   done
+  install -Dm644 "${app_root}/systemd/user/plasma-plasmashell.service.d/10-commonui-resilience.conf" \
+    "${pkgdir}/usr/lib/systemd/user/plasma-plasmashell.service.d/10-commonui-resilience.conf"
   install -Dm644 "${app_root}/audio-editor/audioeditor-mue.xml" \
     "${pkgdir}/usr/share/mime/packages/audioeditor-mue.xml"
-
-  python - "${app_root}" "${install_root}" <<'PY'
-import json
-import shutil
-import sys
-from pathlib import Path
-
-root, destination = map(Path, sys.argv[1:])
-manifest = json.loads((root / "release-components.json").read_text(encoding="utf-8"))
-for plasmoid_root in sorted({*root.glob("*/plasmoids"), root / "plasmoids"}):
-    if plasmoid_root.is_symlink() or not plasmoid_root.is_dir():
-        continue
-    target = destination / plasmoid_root.relative_to(root)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(plasmoid_root, target, symlinks=True, dirs_exist_ok=True)
-shutil.copyfile(root / "commonui-sdk/VERSION", destination / "commonui-sdk.required")
-shutil.copyfile(root / "scripts/check_commonui_sdk.py", destination / "scripts/check_commonui_sdk.py")
-for component in manifest["components"]:
-    if not component.get("release") or component.get("install") != "binary":
-        continue
-    relative = Path(component["path"])
-    source_dir = root / relative
-    target_dir = destination / relative
-    for desktop in source_dir.glob("*.desktop"):
-        if desktop.is_symlink() or not desktop.is_file():
-            continue
-        target = target_dir / desktop.name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(desktop, target)
-        current_group, icon_name = "", None
-        for line in desktop.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                current_group = stripped
-            elif current_group == "[Desktop Entry]" and stripped.startswith("Icon="):
-                icon_name = stripped[len("Icon="):].strip()
-                break
-        if icon_name and not Path(icon_name).is_absolute():
-            icons = sorted(
-                (icon for icon in source_dir.rglob("*") if icon.stem == icon_name and icon.suffix.lower() in {".svg", ".png"} and not icon.is_symlink() and icon.is_file()),
-                key=lambda icon: (icon.suffix.lower() != ".svg", icon.as_posix()),
-            )
-            if icons:
-                icon_target = target_dir / icons[0].relative_to(source_dir)
-                icon_target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(icons[0], icon_target)
-PY
 
   if [[ -f "${app_root}/LICENSES/GPL-3.0-or-later.txt" ]]; then
     install -Dm644 "${app_root}/LICENSES/GPL-3.0-or-later.txt" \

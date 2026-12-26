@@ -979,11 +979,17 @@ void AllRepositoriesView::selectHeaderDescendants(const QModelIndex &index) {
 
   QItemSelectionModel *selection = m_treeView->selectionModel();
   const QModelIndexList selectedRows = selection->selectedRows();
-  bool alreadySelected = selectedRows.size() == files.size() &&
+  // Keep the clicked header row selected along with its file descendants so
+  // the tree paints a persistent background on the row the user came from.
+  QModelIndexList expectedRows;
+  expectedRows.reserve(files.size() + 1);
+  expectedRows.append(index);
+  expectedRows.append(files);
+  bool alreadySelected = selectedRows.size() == expectedRows.size() &&
                          m_treeView->currentIndex() == index;
   if (alreadySelected) {
-    for (const QModelIndex &file : files) {
-      if (!selectedRows.contains(file)) {
+    for (const QModelIndex &row : std::as_const(expectedRows)) {
+      if (!selectedRows.contains(row)) {
         alreadySelected = false;
         break;
       }
@@ -996,6 +1002,7 @@ void AllRepositoriesView::selectHeaderDescendants(const QModelIndex &index) {
   {
     QSignalBlocker blocker(selection);
     selection->clearSelection();
+    selection->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
     for (const QModelIndex &file : files) {
       selection->select(file, QItemSelectionModel::Select | QItemSelectionModel::Rows);
     }

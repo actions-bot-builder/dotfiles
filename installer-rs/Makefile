@@ -46,14 +46,10 @@ install-completion: build-release
 
 install-payload:
 	@set -eu; \
-	mkdir -p "$(PAYLOAD_DIR)/scripts"; \
-	install -m644 "$(APP_ROOT)/release-components.json" "$(PAYLOAD_DIR)/release-components.json"; \
-	install -m755 "$(APP_ROOT)/scripts/app_release.py" "$(PAYLOAD_DIR)/scripts/app_release.py"; \
-	install -m644 "$(APP_ROOT)/scripts/app_build.py" "$(PAYLOAD_DIR)/scripts/app_build.py"; \
-	install -m755 "$(APP_ROOT)/scripts/dotfiles_sync_gate.py" "$(PAYLOAD_DIR)/scripts/dotfiles_sync_gate.py"; \
-	install -m755 "$(APP_ROOT)/scripts/setup_symlinks.py" "$(PAYLOAD_DIR)/scripts/setup_symlinks.py"; \
-	install -m644 "$(APP_ROOT)/scripts/check_commonui_sdk.py" "$(PAYLOAD_DIR)/scripts/check_commonui_sdk.py"; \
-	install -m644 "$(APP_ROOT)/commonui-sdk/VERSION" "$(PAYLOAD_DIR)/commonui-sdk.required"; \
+	mkdir -p "$(PAYLOAD_DIR)"; \
+	if rev="$$(git -C "$(APP_ROOT)" rev-parse HEAD 2>/dev/null)"; then \
+		printf '%s\n' "$$rev" > "$(PAYLOAD_DIR)/BUILD_REVISION"; \
+	fi; \
 	python3 install_payload.py "$(APP_ROOT)" "$(PAYLOAD_DIR)"
 
 install-service: install

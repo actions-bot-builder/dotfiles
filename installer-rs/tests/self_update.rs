@@ -1,9 +1,12 @@
 use commonui_installer::github::GitHubClient;
 use commonui_installer::self_update::{
-    DEFAULT_ASSET_NAME, UpdateOutcome, check_for_self_update_with_api_root,
-    decode_latest_installer_release, decode_revision_response, is_cargo_target_binary,
-    package_failure_hint, perform_self_update_with_api_root, process_start_time,
-    sdk_health_issue_is_repairable, verify_candidate_binary,
+    DEFAULT_ASSET_NAME, DEFAULT_PAYLOAD_ASSET_NAME, UpdateOutcome,
+    check_for_self_update_with_api_root, decode_latest_installer_release,
+    decode_latest_sdk_release_with_base, decode_revision_response, install_self_with_api_root,
+    is_cargo_target_binary, package_failure_hint, perform_self_update_with_api_root,
+    process_start_time, reconcile_payload_assets, required_sdk_version_for_roots,
+    resolve_sdk_release, sdk_health_issue_is_repairable, sdk_release_satisfies,
+    sdk_version_is_older, verify_candidate_binary,
 };
 use commonui_installer::{FileLock, sha256_hex};
 use serde_json::json;
@@ -104,6 +107,164 @@ fn revision_and_release_decoding_and_hints() {
     assert!(sdk_health_issue_is_repairable("CommonUI SDK QML runtime files are missing"));
     assert!(process_start_time(std::process::id()).is_some());
     assert!(process_start_time(999_999_999).is_none());
+}
+
+#[test]
+fn commonui_sdk_requirement_aggregates_roots_and_selects_latest_release() {
+    let tmp = TempDir::new("sdk-agg");
+    let payload = tmp.0.join("payload");
+    let bundle = tmp.0.join("bundle");
+    fs::create_dir_all(&payload).unwrap();
+    fs::create_dir_all(&bundle).unwrap();
+    fs::write(payload.join("commonui-sdk.required"), "0.0.31\n").unwrap();
+    fs::write(bundle.join("commonui-sdk.required"), "0.0.33\n").unwrap();
+    assert_eq!(
+        required_sdk_version_for_roots(&payload, &[payload.clone(), bundle.clone()]),
+        Some("0.0.33".to_owned())
+    );
+    assert_eq!(
+        required_sdk_version_for_roots(&payload, &[bundle.clone(), payload.clone()]),
+        Some("0.0.33".to_owned())
+    );
+    fs::write(bundle.join("commonui-sdk.required"), "0.0.32\n").unwrap();
+    assert_eq!(
+        required_sdk_version_for_roots(&payload, &[payload.clone(), bundle.clone()]),
+        Some("0.0.32".to_owned())
+    );
+    fs::remove_file(bundle.join("commonui-sdk.required")).unwrap();
+    assert_eq!(
+        required_sdk_version_for_roots(&payload, &[payload.clone(), bundle.clone()]),
+        Some("0.0.31".to_owned())
+    );
+    let dev = tmp.0.join("dev");
+    fs::create_dir_all(dev.join("commonui-sdk")).unwrap();
+    fs::write(dev.join("commonui-sdk/VERSION"), "0.0.30\n").unwrap();
+    assert_eq!(
+        required_sdk_version_for_roots(&dev, &[dev.clone()]),
+        Some("0.0.30".to_owned())
+    );
+
+    let digest = format!("sha256:{}", "f".repeat(64));
+    let sdk_release = |ver: &str, id: u64| -> serde_json::Value {
+        json!({
+            "tag_name": format!("commonui-sdk-v{ver}"),
+            "draft": false,
+            "assets": [{
+                "name": format!("commonui-sdk-{ver}-1-x86_64.pkg.tar.zst"),
+                "id": id,
+                "state": "uploaded",
+                "digest": digest,
+            }]
+        })
+    };
+    let mut prerelease = sdk_release("0.0.33", 33);
+    prerelease["prerelease"] = json!(true);
+    let mut draft = sdk_release("0.0.34", 34);
+    draft["draft"] = json!(true);
+    let mut bad_digest = sdk_release("0.0.35", 35);
+    bad_digest["assets"][0]["digest"] = json!("sha256:bad");
+    let mut uploading = sdk_release("0.0.36", 36);
+    uploading["assets"][0]["state"] = json!("uploading");
+    let mut insecure_url = sdk_release("0.0.37", 37);
+    insecure_url["assets"][0]["browser_download_url"] = json!("http://github.com/insecure");
+    let mut wrong_asset = sdk_release("0.0.38", 38);
+    wrong_asset["assets"][0]["name"] = json!("commonui-sdk-0.0.38-1-x86_64.zip");
+    let releases = json!([
+        sdk_release("0.0.31", 31),
+        sdk_release("0.0.32", 32),
+        prerelease,
+        draft,
+        bad_digest,
+        uploading,
+        insecure_url,
+        wrong_asset,
+    ]);
+    let body = serde_json::to_vec(&releases).unwrap();
+    let rel = decode_latest_sdk_release_with_base(
+        &body,
+        "owner/apps",
+        "https://api.github.com",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(rel.version_str, "0.0.32");
+    assert_eq!(rel.tag_name, "commonui-sdk-v0.0.32");
+    assert_eq!(rel.asset_name, "commonui-sdk-0.0.32-1-x86_64.pkg.tar.zst");
+    assert_eq!(rel.asset_id, 32);
+    assert_eq!(
+        rel.download_url,
+        "https://api.github.com/repos/owner/apps/releases/assets/32"
+    );
+    assert!(sdk_release_satisfies(&rel, "0.0.31").is_ok());
+    assert!(sdk_release_satisfies(&rel, "0.0.32").is_ok());
+    let err = sdk_release_satisfies(&rel, "0.0.33").unwrap_err();
+    assert!(err.contains("does not satisfy required 0.0.33"), "{err}");
+    assert!(sdk_release_satisfies(&rel, "bad").is_err());
+    assert!(sdk_version_is_older("0.0.31", "0.0.32"));
+    assert!(!sdk_version_is_older("0.0.32", "0.0.32"));
+    assert!(!sdk_version_is_older("0.0.33", "0.0.32"));
+    assert!(!sdk_version_is_older("bad", "0.0.32"));
+}
+
+#[test]
+fn sdk_repair_resolves_latest_published_release_and_enforces_minimum() {
+    let tmp = TempDir::new("sdk-resolve");
+    let data = tmp.0.join("data");
+    let digest = format!("sha256:{}", "e".repeat(64));
+    let release_body = serde_json::to_vec(&json!([
+        {
+            "tag_name": "commonui-sdk-v0.0.31",
+            "draft": false,
+            "assets": [{
+                "name": "commonui-sdk-0.0.31-1-x86_64.pkg.tar.zst",
+                "id": 31,
+                "digest": digest,
+            }]
+        },
+        {
+            "tag_name": "commonui-sdk-v0.0.32",
+            "draft": false,
+            "assets": [{
+                "name": "commonui-sdk-0.0.32-1-x86_64.pkg.tar.zst",
+                "id": 32,
+                "digest": digest,
+            }]
+        }
+    ]))
+    .unwrap();
+    let base = spawn_mock_server(2, move |path| {
+        if path.starts_with("/repos/owner/apps/releases?per_page=100&page=1") {
+            (200, vec![], release_body.clone())
+        } else {
+            (404, vec![], b"{}".to_vec())
+        }
+    });
+    let client = GitHubClient::new(Duration::from_secs(5), Some(&data), false);
+    client.set_token(None);
+
+    let latest = resolve_sdk_release(&client, "owner/apps", &base, "0.0.31", None, true)
+        .unwrap();
+    assert_eq!(latest.version_str, "0.0.32");
+    assert_eq!(latest.asset_id, 32);
+    assert_eq!(
+        latest.download_url,
+        format!("{base}/repos/owner/apps/releases/assets/32")
+    );
+
+    let known = resolve_sdk_release(
+        &client,
+        "owner/apps",
+        "http://127.0.0.1:9",
+        "0.0.31",
+        Some(&latest),
+        true,
+    )
+    .unwrap();
+    assert_eq!(known, latest);
+
+    let err = resolve_sdk_release(&client, "owner/apps", &base, "0.0.33", None, true)
+        .unwrap_err();
+    assert!(err.contains("does not satisfy required 0.0.33"), "{err}");
 }
 
 #[test]
@@ -273,4 +434,255 @@ fn self_update_lock_rejects_symlinks_and_serializes_access() {
     assert!(FileLock::try_acquire_exclusive(&lock_path, "self-update lock").unwrap().is_none());
     drop(lock);
     assert!(FileLock::try_acquire_exclusive(&lock_path, "self-update lock").unwrap().is_some());
+}
+
+fn create_payload_tarball(work_dir: &std::path::Path, rev: &str, with_symlink: bool) -> Vec<u8> {
+    let src = work_dir.join("payload-src");
+    let _ = fs::remove_dir_all(&src);
+    fs::create_dir_all(src.join("scripts")).unwrap();
+    fs::create_dir_all(src.join("systemd/plasma-plasmashell.service.d")).unwrap();
+    fs::create_dir_all(src.join("mime")).unwrap();
+    fs::create_dir_all(src.join("completions")).unwrap();
+    fs::write(src.join("BUILD_REVISION"), format!("{rev}\n")).unwrap();
+    fs::write(
+        src.join("release-components.json"),
+        json!({
+            "schema_version": 1,
+            "tag_format": "{component}-v0.0.{sequence}",
+            "cpu_targets": {"native": {}},
+            "components": [{"id": "sample-app", "version": "v0.0.1", "release": true, "install": "binary", "artifact": "sample-app"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(src.join("commonui-sdk.required"), "0.0.31\n").unwrap();
+    fs::write(src.join("scripts/dotfiles_sync_gate.py"), "#!/usr/bin/env python3\n# gate\n").unwrap();
+    fs::write(src.join("scripts/plasma_crash_guard.py"), "#!/usr/bin/env python3\n# guard\n").unwrap();
+    fs::write(src.join("systemd/commonui-installer.service"), "[Service]\nExecStart=%h/.local/bin/commonui-installer daemon\n").unwrap();
+    fs::write(src.join("systemd/watchlistd.service"), "[Service]\nExecStart=%h/.local/bin/watchlistd\n").unwrap();
+    fs::write(src.join("systemd/plasma-plasmashell.service.d/10-commonui-resilience.conf"), "[Unit]\nStartLimitIntervalSec=0\n").unwrap();
+    fs::write(src.join("mime/audioeditor-mue.xml"), "<mime-info/>\n").unwrap();
+    fs::write(src.join("completions/commonui-installer.bash"), "# completion\n").unwrap();
+    if with_symlink {
+        std::os::unix::fs::symlink("/etc/passwd", src.join("scripts/evil")).unwrap();
+    }
+    let tar_out = work_dir.join("payload.tar.gz");
+    let status = std::process::Command::new("tar")
+        .args(["-C", &src.to_string_lossy(), "-czf", &tar_out.to_string_lossy(), "."])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let bytes = fs::read(&tar_out).unwrap();
+    let _ = fs::remove_file(&tar_out);
+    let _ = fs::remove_dir_all(&src);
+    bytes
+}
+
+#[test]
+fn self_update_updates_payload_and_install_self_works_without_repo() {
+    let tmp = TempDir::new("payload");
+    let data = tmp.0.join("data");
+    let cfg = tmp.0.join("config");
+    let bin_dir = tmp.0.join("bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let target = bin_dir.join("commonui-installer");
+    let old_bin = b"#!/bin/sh\necho 'commonui-installer 0.1.0'\n".to_vec();
+    fs::write(&target, &old_bin).unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let new_bin = b"#!/bin/sh\necho 'commonui-installer 0.1.9 (cccccccccccccccccccccccccccccccccccccccc)'\n".to_vec();
+    let bin_digest = sha256_hex(&new_bin);
+    let same_version_bin = format!(
+        "#!/bin/sh\necho 'commonui-installer {}'\n",
+        commonui_installer::BUILD_VERSION
+    )
+    .into_bytes();
+    let same_version_bin_digest = sha256_hex(&same_version_bin);
+    let good_tar = create_payload_tarball(&tmp.0, &"c".repeat(40), false);
+    let good_tar_digest = sha256_hex(&good_tar);
+    let evil_tar = create_payload_tarball(&tmp.0, &"d".repeat(40), true);
+    let evil_tar_digest = sha256_hex(&evil_tar);
+
+    let bad_meta = serde_json::to_vec(&json!([{
+        "tag_name": "commonui-installer-v0.1.9", "draft": false,
+        "assets": [
+            {"name": DEFAULT_ASSET_NAME, "id": 10, "digest": format!("sha256:{bin_digest}")},
+            {"name": DEFAULT_PAYLOAD_ASSET_NAME, "id": 11, "digest": "sha256:bad"}
+        ]
+    }]))
+    .unwrap();
+    assert!(decode_latest_installer_release(&bad_meta, "owner/apps", DEFAULT_ASSET_NAME).unwrap().is_none());
+
+    let bin_srv = new_bin.clone();
+    let same_bin_srv = same_version_bin.clone();
+    let tar_srv = good_tar.clone();
+    let tar_srv2 = good_tar.clone();
+    let evil_srv = evil_tar.clone();
+    let bin_d = bin_digest.clone();
+    let same_bin_d = same_version_bin_digest.clone();
+    let tar_d = good_tar_digest.clone();
+    let evil_d = evil_tar_digest.clone();
+    let base = spawn_mock_server(24, move |path| {
+        if path.starts_with("/repos/evil/apps/releases?") {
+            (200, vec![], serde_json::to_vec(&json!([{
+                "tag_name": "commonui-installer-v0.1.9", "draft": false,
+                "assets": [
+                    {"name": DEFAULT_ASSET_NAME, "id": 1, "digest": format!("sha256:{bin_d}")},
+                    {"name": DEFAULT_PAYLOAD_ASSET_NAME, "id": 2, "digest": format!("sha256:{evil_d}")}
+                ]
+            }])).unwrap())
+        } else if path == "/repos/evil/apps/releases/assets/1" {
+            (200, vec![], bin_srv.clone())
+        } else if path == "/repos/evil/apps/releases/assets/2" {
+            (200, vec![], evil_srv.clone())
+        } else if path.starts_with("/repos/owner/apps/releases?") {
+            (200, vec![], serde_json::to_vec(&json!([{
+                "tag_name": "commonui-installer-v0.1.9", "draft": false,
+                "assets": [
+                    {"name": DEFAULT_ASSET_NAME, "id": 10, "digest": format!("sha256:{bin_d}")},
+                    {"name": DEFAULT_PAYLOAD_ASSET_NAME, "id": 11, "digest": format!("sha256:{tar_d}")}
+                ]
+            }])).unwrap())
+        } else if path == "/repos/owner/apps/releases/assets/10" {
+            (200, vec![], bin_srv.clone())
+        } else if path == "/repos/owner/apps/releases/assets/11" {
+            (200, vec![], tar_srv.clone())
+        } else if path.starts_with("/repos/same/apps/releases?") {
+            (200, vec![], serde_json::to_vec(&json!([{
+                "tag_name": format!("commonui-installer-v{}", commonui_installer::BUILD_VERSION),
+                "draft": false,
+                "assets": [
+                    {"name": DEFAULT_ASSET_NAME, "id": 20, "digest": format!("sha256:{same_bin_d}")},
+                    {"name": DEFAULT_PAYLOAD_ASSET_NAME, "id": 21, "digest": format!("sha256:{tar_d}")}
+                ]
+            }])).unwrap())
+        } else if path == "/repos/same/apps/releases/assets/20" {
+            (200, vec![], same_bin_srv.clone())
+        } else if path == "/repos/same/apps/releases/assets/21" {
+            (200, vec![], tar_srv2.clone())
+        } else {
+            (404, vec![], b"{}".to_vec())
+        }
+    });
+
+    let client = GitHubClient::new(Duration::from_secs(5), Some(&data), false);
+    client.set_token(None);
+
+    // Symlink inside payload tarball must fail BEFORE swapping the binary.
+    let err = perform_self_update_with_api_root(
+        &client, "evil/apps", &data, &target, DEFAULT_ASSET_NAME, "0.1.0", &base, true, false,
+    )
+    .unwrap_err();
+    assert!(err.contains("unsupported entry type"), "{err}");
+    assert_eq!(fs::read(&target).unwrap(), old_bin);
+
+    // Valid self-update installs BOTH the binary and the payload tree.
+    let out = perform_self_update_with_api_root(
+        &client, "owner/apps", &data, &target, DEFAULT_ASSET_NAME, "0.1.0", &base, true, false,
+    )
+    .unwrap();
+    match out {
+        UpdateOutcome::Updated(rel) => assert!(rel.payload.is_some()),
+        other => panic!("expected Updated, got {other:?}"),
+    }
+    assert_eq!(fs::read(&target).unwrap(), new_bin);
+    let payload_dir = data.join("commonui-installer");
+    assert!(payload_dir.join("release-components.json").is_file());
+    assert_eq!(fs::read_to_string(payload_dir.join("BUILD_REVISION")).unwrap().trim(), "c".repeat(40));
+
+    // Reconcile preserves an existing live dev symlink while installing regular assets.
+    let live_target = tmp.0.join("repo-unit.service");
+    fs::write(&live_target, "[Service]\n# dev-owned\n").unwrap();
+    let watchlist_dest = cfg.join("systemd/user/watchlistd.service");
+    fs::create_dir_all(watchlist_dest.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&live_target, &watchlist_dest).unwrap();
+
+    let rep = reconcile_payload_assets(&payload_dir, &data, &cfg, &bin_dir, false, true).unwrap();
+    assert!(rep.systemd_changed);
+    assert!(watchlist_dest.is_symlink());
+    assert_eq!(fs::read_to_string(&live_target).unwrap(), "[Service]\n# dev-owned\n");
+    assert!(bin_dir.join("dotfiles-sync-gate").is_file());
+    assert!(bin_dir.join("plasma-crash-guard").is_file());
+    assert!(data.join("mime/packages/audioeditor-mue.xml").is_file());
+    assert!(data.join("bash-completion/completions/commonui-installer").is_file());
+    let svc = fs::read_to_string(cfg.join("systemd/user/commonui-installer.service")).unwrap();
+    assert!(svc.contains(&bin_dir.join("commonui-installer").to_string_lossy().into_owned()));
+
+    // install_self bootstraps a fresh data_home without any repo.
+    let fresh_data = tmp.0.join("fresh-data");
+    let fresh_cfg = tmp.0.join("fresh-cfg");
+    let fresh_bin = tmp.0.join("fresh-bin");
+    fs::create_dir_all(&fresh_bin).unwrap();
+    fs::write(fresh_bin.join("commonui-installer"), &old_bin).unwrap();
+    fs::set_permissions(fresh_bin.join("commonui-installer"), fs::Permissions::from_mode(0o755)).unwrap();
+    let msg = install_self_with_api_root(
+        &client, "owner/apps", &fresh_data, &fresh_cfg, &fresh_bin, &base, true, DEFAULT_ASSET_NAME, false, false, false,
+    )
+    .unwrap();
+    assert!(msg.contains("0.1.9"));
+    assert!(fresh_data.join("commonui-installer/release-components.json").is_file());
+    assert!(fresh_bin.join("dotfiles-sync-gate").is_file());
+    assert!(fresh_cfg.join("systemd/user/commonui-installer.service").is_file());
+    assert!(fresh_cfg.join("systemd/user/watchlistd.service").is_file());
+
+    // When the downloaded binary already matches the latest release version, install_self still fetches the payload.
+    let same_data = tmp.0.join("same-data");
+    let same_cfg = tmp.0.join("same-cfg");
+    let same_bin = tmp.0.join("same-bin");
+    fs::create_dir_all(&same_bin).unwrap();
+    let same_msg = install_self_with_api_root(
+        &client, "same/apps", &same_data, &same_cfg, &same_bin, &base, true, DEFAULT_ASSET_NAME, false, false, false,
+    )
+    .unwrap();
+    assert!(same_msg.contains(commonui_installer::BUILD_VERSION));
+    assert!(same_data.join("commonui-installer/release-components.json").is_file());
+    assert!(same_bin.join("dotfiles-sync-gate").is_file());
+    assert!(same_cfg.join("systemd/user/commonui-installer.service").is_file());
+
+    fs::write(
+        same_data.join("commonui-installer/BUILD_REVISION"),
+        format!("{}\n", "d".repeat(40)),
+    )
+    .unwrap();
+    install_self_with_api_root(
+        &client,
+        "same/apps",
+        &same_data,
+        &same_cfg,
+        &same_bin,
+        &base,
+        true,
+        DEFAULT_ASSET_NAME,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(same_data.join("commonui-installer/BUILD_REVISION"))
+            .unwrap()
+            .trim(),
+        "c".repeat(40)
+    );
+
+    // --force reinstalls the same-version binary as well as the payload.
+    let forced = install_self_with_api_root(
+        &client,
+        "same/apps",
+        &same_data,
+        &same_cfg,
+        &same_bin,
+        &base,
+        true,
+        DEFAULT_ASSET_NAME,
+        false,
+        false,
+        true,
+    )
+    .unwrap();
+    assert!(forced.contains(commonui_installer::BUILD_VERSION));
+    assert_eq!(
+        fs::read(same_bin.join("commonui-installer")).unwrap(),
+        same_version_bin
+    );
 }

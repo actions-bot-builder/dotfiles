@@ -21,8 +21,8 @@ use commonui_installer::notify::{
 };
 use commonui_installer::plasmoids::{inspect_plasmoids, setup_plasmoids};
 use commonui_installer::self_update::{
-    DEFAULT_ASSET_NAME, UpdateOutcome, current_version_banner, perform_self_update,
-    resolve_self_binary_path,
+    DEFAULT_ASSET_NAME, UpdateOutcome, current_version_banner, install_self,
+    perform_self_update, resolve_self_binary_path,
 };
 use commonui_installer::systemd::reconcile_user_services;
 use commonui_installer::{BUILD_VERSION, default_apps_root, expanduser, is_valid_repo};
@@ -37,6 +37,7 @@ fn print_help() {
 commonui-installer — headless Rust daemon and CLI for CommonUI app releases
 
 Usage:
+  commonui-installer install-self [--no-systemd] [--force]
   commonui-installer daemon [OPTIONS]
   commonui-installer sync <all|outdated|reinstall-all|<app>>
   commonui-installer update [--check-only] [--standalone] [--force]
@@ -47,7 +48,6 @@ Usage:
   commonui-installer completion [bash]
   commonui-installer logs [--hours N | --all]
   commonui-installer check-updates
-  commonui-installer install-updates
   commonui-installer reinstall-all
   commonui-installer save-paths [--private P] [--sync P] [--zettelkasten P]
   commonui-installer set-login-check <on|off>
@@ -147,9 +147,6 @@ fn main() {
     let mut manifest_opt: Option<PathBuf> = None;
     let mut release_script_opt: Option<PathBuf> = None;
     let mut skip_release_check = false;
-    let mut legacy_check_login = false;
-    let mut legacy_install_updates = false;
-    let mut legacy_app: Option<String> = None;
     let mut positional = Vec::new();
     let mut command_flags = Vec::new();
 
@@ -174,8 +171,6 @@ fn main() {
             manifest_opt = Some(expanduser(val));
         } else if let Some(val) = arg.strip_prefix("--release-script=") {
             release_script_opt = Some(expanduser(val));
-        } else if let Some(val) = arg.strip_prefix("--app=") {
-            legacy_app = Some(val.to_owned());
         } else {
             match arg.as_str() {
                 "--repo" => repo = require_opt_value(&raw_args, &mut i, "--repo"),
@@ -184,11 +179,7 @@ fn main() {
                 "--apps-root" => apps_root_opt = Some(expanduser(&require_opt_value(&raw_args, &mut i, "--apps-root"))),
                 "--manifest" => manifest_opt = Some(expanduser(&require_opt_value(&raw_args, &mut i, "--manifest"))),
                 "--release-script" => release_script_opt = Some(expanduser(&require_opt_value(&raw_args, &mut i, "--release-script"))),
-                "--app" => legacy_app = Some(require_opt_value(&raw_args, &mut i, "--app")),
                 "--skip-release-check" => skip_release_check = true,
-                "--check-updates-after-login" => legacy_check_login = true,
-                "--install-updates" => legacy_install_updates = true,
-                "--start-hidden" | "--daemon" => {}
                 other if other.starts_with("--") => {
                     if matches!(other, "--hours" | "--private" | "--sync" | "--zettelkasten") {
                         let val = require_opt_value(&raw_args, &mut i, other);
@@ -225,17 +216,10 @@ fn main() {
         std::process::exit(2);
     }
 
-    let cmd = if legacy_check_login {
-        "check-updates"
-    } else if let Some(first) = positional.first() {
-        first.as_str()
-    } else if legacy_install_updates {
-        "sync-all-alias"
-    } else if legacy_app.is_some() {
-        "install"
-    } else {
-        "daemon"
-    };
+    let cmd = positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or("daemon");
 
     let code = match cmd {
         "completion" => {
@@ -270,6 +254,34 @@ fn main() {
                     eprintln!("commonui-installer: {e}");
                     1
                 }
+            }
+        }
+        "install-self" | "bootstrap" => {
+            reject_unknown_flags(&command_flags, &["--no-systemd", "--force"], cmd);
+            if !is_valid_repo(&repo) {
+                eprintln!("commonui-installer: repository must use owner/name form");
+                std::process::exit(2);
+            }
+            let no_systemd = command_flags.iter().any(|f| f == "--no-systemd");
+            let force = command_flags.iter().any(|f| f == "--force");
+            let cfg_home = if isolated_data_home {
+                data_home.join("isolated-config-home")
+            } else {
+                xdg_config_home().unwrap_or_else(|_| data_home.join("config"))
+            };
+            let client = GitHubClient::new(Duration::from_secs(30), Some(&data_home), true);
+            match install_self(
+                &client,
+                &repo,
+                &data_home,
+                &cfg_home,
+                &install_dir,
+                isolated_data_home,
+                !no_systemd,
+                force,
+            ) {
+                Ok(msg) => { println!("{msg}"); 0 }
+                Err(err) => { eprintln!("commonui-installer: {err}"); 1 }
             }
         }
         "daemon" => {
@@ -310,10 +322,6 @@ fn main() {
             }
         }
         }
-        "sync-all-alias" | "install-updates" => {
-            reject_unknown_flags(&command_flags, &[], cmd);
-            send_daemon_command(&data_home, &repo, isolated_data_home, "sync-all", None)
-        }
         "check-updates" => {
             reject_unknown_flags(&command_flags, &[], cmd);
             if !is_valid_repo(&repo) {
@@ -324,7 +332,7 @@ fn main() {
         }
         "install" => {
             reject_unknown_flags(&command_flags, &[], cmd);
-            match positional.get(1).cloned().or(legacy_app) {
+            match positional.get(1).cloned() {
                 Some(app) => send_daemon_command(&data_home, &repo, isolated_data_home, "sync-app", Some(&app)),
                 None => {
                     eprintln!("Usage: commonui-installer sync <app>");

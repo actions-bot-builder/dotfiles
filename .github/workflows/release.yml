@@ -41,7 +41,6 @@ on:
       - "scripts/gen-release-automation.py"
       - "scripts/gen-repo-map.py"
       - "scripts/manifest-version.py"
-      - "installer/**"
       - "plasmoids/**"
       - "tests/python/test_app_release_*.py"
       - "tests/python/test_gen_cmake_sources.py"
@@ -136,7 +135,6 @@ on:
       - "scripts/gen-release-automation.py"
       - "scripts/gen-repo-map.py"
       - "scripts/manifest-version.py"
-      - "installer/**"
       - "plasmoids/**"
       - "tests/python/test_app_release_*.py"
       - "tests/python/test_gen_cmake_sources.py"
@@ -219,12 +217,12 @@ jobs:
         with:
           go-version-file: watchlistd/go.mod
           cache: false
-      - name: Install installer test dependencies
+      - name: Install Python test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes libegl1
-          python3 -m venv "$RUNNER_TEMP/installer-tests"
-          "$RUNNER_TEMP/installer-tests/bin/python" -m pip install --disable-pip-version-check \
+          python3 -m venv "$RUNNER_TEMP/test-python"
+          "$RUNNER_TEMP/test-python/bin/python" -m pip install --disable-pip-version-check \
             PySide6 pytest pyyaml
       - name: Install Event Calendar regression dependencies
         run: |
@@ -233,12 +231,12 @@ jobs:
             -r plasmoids/org.kde.plasma.eventcalendarfork/requirements-test.txt
       - name: Test installer and release contracts
         run: |
-          installer_python="$RUNNER_TEMP/installer-tests/bin/python"
-          "$installer_python" libs/common-qt/scripts/check_version.py
+          test_python="$RUNNER_TEMP/test-python/bin/python"
+          "$test_python" libs/common-qt/scripts/check_version.py
           python3 scripts/app_build.py check-version-files
           make check-generated
           bash -n commonui-sdk/PKGBUILD
-          make PYTHON="$installer_python" test-python-contracts
+          make PYTHON="$test_python" test-python-contracts
       - name: Test design-token generator and Event Calendar
         run: |
           make -C libs/design-tokens test

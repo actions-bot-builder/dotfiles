@@ -65,7 +65,7 @@ help:
 		'$(APP_MAKE) release-build [BASE=<git-ref>] [APP=<component>[,...]] CPU=<matrix-target>' \
 		'$(APP_MAKE) release-test [BASE=<git-ref>] [APP=<component>[,...]] CPU=<matrix-target>' \
 		'$(APP_MAKE) install-release APP=<component> CPU=<matrix-target> [RELEASE_REPO=owner/repo]' \
-		'$(APP_MAKE) run-commonui-installer [ARGS="daemon|status|install-updates"]' \
+		'$(APP_MAKE) run-commonui-installer [ARGS="daemon|status|sync all|refresh"]' \
 		'$(APP_MAKE) install-commonui-installer' \
 		'$(APP_MAKE) install-commonui-sdk' \
 		'$(APP_MAKE) install-plasmoids' \

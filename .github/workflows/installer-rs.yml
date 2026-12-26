@@ -5,23 +5,51 @@ on:
     branches: [main]
     paths:
       - "installer-rs/**"
+      - "release-components.json"
       - "commonui-sdk/VERSION"
       - "scripts/app_release.py"
       - "scripts/app_build.py"
       - "scripts/setup_symlinks.py"
       - "scripts/check_commonui_sdk.py"
       - "scripts/dotfiles_sync_gate.py"
+      - "scripts/plasma_crash_guard.py"
+      - "scripts/ram-build-reaper.sh"
+      - "plasmoids/**"
+      - "*/*.desktop"
+      - "*/*.svg"
+      - "*/*.png"
+      - "watchlistd/watchlistd.service"
+      - "watchers/watchers.service"
+      - "rclone-go/mytoolbox/mytoolbox.service"
+      - "everything-search/everything-search-hdd-indexer.service"
+      - "everything-search/everything-search-hdd-indexer.timer"
+      - "systemd/user/plasma-plasmashell.service.d/**"
+      - "audio-editor/audioeditor-mue.xml"
       - ".github/workflows/installer-rs.yml"
   pull_request:
     branches: [main]
     paths:
       - "installer-rs/**"
+      - "release-components.json"
       - "commonui-sdk/VERSION"
       - "scripts/app_release.py"
       - "scripts/app_build.py"
       - "scripts/setup_symlinks.py"
       - "scripts/check_commonui_sdk.py"
       - "scripts/dotfiles_sync_gate.py"
+      - "scripts/plasma_crash_guard.py"
+      - "scripts/ram-build-reaper.sh"
+      - "plasmoids/**"
+      - "*/*.desktop"
+      - "*/*.svg"
+      - "*/*.png"
+      - "watchlistd/watchlistd.service"
+      - "watchers/watchers.service"
+      - "rclone-go/mytoolbox/mytoolbox.service"
+      - "everything-search/everything-search-hdd-indexer.service"
+      - "everything-search/everything-search-hdd-indexer.timer"
+      - "systemd/user/plasma-plasmashell.service.d/**"
+      - "audio-editor/audioeditor-mue.xml"
       - ".github/workflows/installer-rs.yml"
   workflow_dispatch:
 
@@ -97,12 +125,27 @@ jobs:
               "installer-rs/assets",
               "installer-rs/systemd",
               "installer-rs/PKGBUILD",
+              "installer-rs/install_payload.py",
+              "release-components.json",
               "commonui-sdk/VERSION",
               "scripts/app_release.py",
               "scripts/app_build.py",
               "scripts/setup_symlinks.py",
               "scripts/check_commonui_sdk.py",
               "scripts/dotfiles_sync_gate.py",
+              "scripts/plasma_crash_guard.py",
+              "scripts/ram-build-reaper.sh",
+              "plasmoids",
+              ":(glob)*/*.desktop",
+              ":(glob)*/*.svg",
+              ":(glob)*/*.png",
+              "watchlistd/watchlistd.service",
+              "watchers/watchers.service",
+              "rclone-go/mytoolbox/mytoolbox.service",
+              "everything-search/everything-search-hdd-indexer.service",
+              "everything-search/everything-search-hdd-indexer.timer",
+              "systemd/user/plasma-plasmashell.service.d",
+              "audio-editor/audioeditor-mue.xml",
           ]
 
           pages = json.loads(Path(pages_path).read_text(encoding="utf-8"))
@@ -235,7 +278,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm --needed rust git ca-certificates
+          pacman -Syu --noconfirm --needed rust git python ca-certificates
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
@@ -273,8 +316,16 @@ jobs:
           grep -Fq "$COMMONUI_INSTALLER_VERSION" <<<"$reported"
           grep -Fq "$COMMONUI_INSTALLER_REVISION" <<<"$reported"
           "$out/$asset" completion bash > "$out/commonui-installer.bash"
-          (cd "$out" && sha256sum "$asset" > "$asset.sha256")
           install -m 644 systemd/commonui-installer.service "$out/commonui-installer.service"
+
+          payload="$RUNNER_TEMP/installer-rs-payload"
+          rm -rf "$payload"
+          mkdir -p "$payload/completions"
+          printf '%s\n' "$COMMONUI_INSTALLER_REVISION" > "$payload/BUILD_REVISION"
+          python3 install_payload.py .. "$payload"
+          install -m 644 "$out/commonui-installer.bash" "$payload/completions/commonui-installer.bash"
+          tar -C "$payload" -czf "$out/commonui-installer-payload.tar.gz" .
+          (cd "$out" && sha256sum "$asset" > "$asset.sha256" && sha256sum commonui-installer-payload.tar.gz > commonui-installer-payload.tar.gz.sha256)
       - uses: actions/upload-artifact@v7
         with:
           name: commonui-installer-rs
@@ -312,12 +363,16 @@ jobs:
         run: |
           set -euo pipefail
           asset="commonui-installer-x86_64-unknown-linux-gnu"
+          payload_asset="commonui-installer-payload.tar.gz"
           test -s "dist/$asset"
           test -s "dist/$asset.sha256"
+          test -s "dist/$payload_asset"
+          test -s "dist/$payload_asset.sha256"
           test -s "dist/commonui-installer.service"
           test -s "dist/commonui-installer.bash"
-          (cd dist && sha256sum -c "$asset.sha256")
+          (cd dist && sha256sum -c "$asset.sha256" && sha256sum -c "$payload_asset.sha256")
           expected_sha256="$(awk '{print $1}' "dist/$asset.sha256")"
+          expected_payload_sha256="$(awk '{print $1}' "dist/$payload_asset.sha256")"
 
           assert_current_main() {
             current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
@@ -361,13 +416,14 @@ jobs:
             for delay in 1 2 4 8 0; do
               release_json=$(gh_retry_not_found gh release view "$TAG" --json assets)
               if jq -e --arg name "$asset" --arg digest "sha256:$expected_sha256" \
-                '.assets | any(.[]; .name == $name and .digest == $digest)' \
+                --arg pname "$payload_asset" --arg pdigest "sha256:$expected_payload_sha256" \
+                '(.assets | any(.[]; .name == $name and .digest == $digest)) and (.assets | any(.[]; .name == $pname and .digest == $pdigest))' \
                 <<< "$release_json" >/dev/null; then
                 return 0
               fi
               [[ "$delay" == 0 ]] || sleep "$delay"
             done
-            echo "Uploaded asset digest did not match sha256:$expected_sha256" >&2
+            echo "Uploaded asset digests did not match expected SHA-256 digests" >&2
             return 1
           }
 
@@ -428,8 +484,43 @@ jobs:
           fi
 
           gh_retry_not_found gh release upload "$TAG" \
-            "dist/$asset" "dist/$asset.sha256" "dist/commonui-installer.service" "dist/commonui-installer.bash" --clobber
+            "dist/$asset" "dist/$asset.sha256" "dist/$payload_asset" "dist/$payload_asset.sha256" \
+            "dist/commonui-installer.service" "dist/commonui-installer.bash" --clobber
           verify_binary_digest
           assert_current_main
           gh_retry_not_found gh release edit "$TAG" --draft=false
           echo "Published $TAG (sha256:$expected_sha256)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Update rolling bootstrap release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="commonui-installer-x86_64-unknown-linux-gnu"
+          payload_asset="commonui-installer-payload.tar.gz"
+          test -s "dist/$asset"
+          test -s "dist/$asset.sha256"
+          test -s "dist/$payload_asset"
+          test -s "dist/$payload_asset.sha256"
+          test -s "dist/commonui-installer.service"
+          test -s "dist/commonui-installer.bash"
+          current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
+          if [[ -z "$current_main" || "$current_main" != "$GITHUB_SHA" ]]; then
+            echo "Refusing to update bootstrap release from stale build for $GITHUB_SHA; main is at ${current_main:-unavailable}" >&2
+            exit 1
+          fi
+          latest_tag="commonui-installer-latest"
+          if ! gh release view "$latest_tag" >/dev/null 2>&1; then
+            gh release create "$latest_tag" --latest=false --target "$GITHUB_SHA" \
+              --title "CommonUI Installer (latest)" \
+              --notes "Rolling bootstrap release for the newest commonui-installer-vX.Y.Z build. See $TAG." || {
+                gh release view "$latest_tag" >/dev/null 2>&1 || exit 1
+              }
+          fi
+          gh release upload "$latest_tag" \
+            "dist/$asset" "dist/$asset.sha256" "dist/$payload_asset" "dist/$payload_asset.sha256" \
+            "dist/commonui-installer.service" "dist/commonui-installer.bash" --clobber
+          gh release edit "$latest_tag" --draft=false --latest=false
+          echo "Updated rolling bootstrap release $latest_tag -> $TAG" >> "$GITHUB_STEP_SUMMARY"

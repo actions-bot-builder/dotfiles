@@ -47,7 +47,7 @@ pub fn bash_completion() -> &'static str {
   done
 
   if [[ -z "$cmd" ]]; then
-    local commands="daemon sync install check-updates install-updates reinstall-all update self-update status refresh stop list-apps logs save-paths set-login-check add-missing-env setup-plasmoids sync-desktop sudo-password completion launch-app version help"
+    local commands="install-self daemon sync install check-updates reinstall-all update self-update status refresh stop list-apps logs save-paths set-login-check add-missing-env setup-plasmoids sync-desktop sudo-password completion launch-app version help"
     if [[ "$cur" == -* ]]; then
       COMPREPLY=( $(compgen -W "${global_flags[*]}" -- "$cur") )
     else
@@ -66,6 +66,9 @@ pub fn bash_completion() -> &'static str {
       local apps
       apps="$(commonui-installer "${pass_opts[@]}" list-apps 2>/dev/null | tr '\n' ' ')"
       COMPREPLY=( $(compgen -W "${apps}" -- "$cur") )
+      ;;
+    install-self)
+      COMPREPLY=( $(compgen -W "--no-systemd --force" -- "$cur") )
       ;;
     update|self-update)
       COMPREPLY=( $(compgen -W "--check-only --force --standalone" -- "$cur") )

@@ -1,31 +1,42 @@
 use crate::config::{
     CONFIG_DIRECTORY, DEFAULT_REPO, PRIVATE_REPO_VARIABLE, SYNC_REPO_VARIABLE, config_path,
-    installed_state_path, load_config, xdg_config_home,
+    installed_state_path, load_config, load_config_login_update_check, xdg_config_home,
 };
 use crate::desktop::sync_desktop_entries;
 use crate::github::GitHubClient;
+use crate::health::{inspect_installed_app, inspect_installed_apps, prepare_app_repair};
 use crate::installer::{ReleaseBackend, format_queue_summary, run_install_queue};
 use crate::ipc::{IpcEndpoints, SingleInstance};
 use crate::logging::InstallerLog;
 use crate::manifest::{
-    DevBuildInfo, InstalledEntry, app_status, component_has_plasmoid_bundle, component_index,
-    decode_active_release_run_ids, decode_github_manifest_response,
+    DevBuildInfo, InstalledEntry, ReleaseAssetDigestSet, app_status,
+    component_has_plasmoid_bundle, component_index, decode_active_release_run_ids,
+    decode_github_manifest_response, decode_github_release_asset_digests,
     decode_github_release_versions, decode_latest_release_run, detect_cpu_target,
     github_head_commit_url, github_manifest_url, github_next_page_url,
     github_release_workflow_runs_url, github_releases_url, installable_components, load_manifest,
     pending_release_message, read_development_builds, read_installed_state,
     release_component_for_cpu, release_run_failure_message, write_manifest_cache,
 };
-use crate::plasmoids::{inspect_plasmoids, setup_plasmoids};
+use crate::notify::{
+    autostart_is_managed, default_login_update_check_command, login_update_autostart_contents,
+    login_update_autostart_path, remove_login_update_autostart, write_login_update_autostart,
+};
+use crate::plasmoids::{
+    inspect_plasmoids, plasmoid_source_roots, quarantine_plasmoid_conflicts, setup_plasmoids,
+};
 use crate::self_update::{
-    DEFAULT_ASSET_NAME, UpdateOutcome, check_for_self_update, decode_revision_response,
-    is_cargo_target_binary, perform_self_update, reexec_self, repair_sdk_package,
-    resolve_self_binary_path, sdk_health_issue, sdk_health_issue_is_repairable,
+    DEFAULT_ASSET_NAME, DEFAULT_GITHUB_API_ROOT, SdkRelease, UpdateOutcome,
+    apply_systemd_reconcile, check_for_self_update, decode_latest_sdk_release,
+    decode_revision_response, install_sdk_release, installed_payload_issue, installed_sdk_version,
+    is_cargo_target_binary, perform_self_update, reconcile_payload_assets, reexec_self,
+    required_sdk_version_for_roots, resolve_sdk_release, resolve_self_binary_path,
+    sdk_health_issue_for_requirement, sdk_health_issue_is_repairable, sdk_version_is_older,
 };
 use crate::systemd::{reconcile_user_services, restart_services_for_installs};
-use crate::{BUILD_REVISION, BUILD_VERSION, parse_v00_sequence};
+use crate::{BUILD_REVISION, BUILD_VERSION, parse_semver, parse_v00_sequence};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -35,6 +46,7 @@ use std::time::{Duration, Instant};
 
 pub const POLL_INTERVAL_SECS: u64 = 60;
 pub const SELF_UPDATE_INTERVAL_SECS: u64 = 300;
+pub const LOCAL_HEAL_INTERVAL_SECS: u64 = 60;
 pub const FAILED_RETRY_COOLDOWN_SECS: u64 = 1800;
 
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -104,7 +116,9 @@ struct DaemonState {
     last_status: String,
     last_error: String,
     failed_backoff: BTreeMap<(String, String), Instant>,
-    sdk_verified_revision: String,
+    self_heal_backoff: BTreeMap<String, Instant>,
+    asset_digests: BTreeMap<String, ReleaseAssetDigestSet>,
+    latest_sdk_release: Option<SdkRelease>,
     sdk_repair_retry_at: Option<Instant>,
     last_not_writable_version: String,
 }
@@ -128,6 +142,23 @@ fn has_pending_release(state: &DaemonState) -> bool {
             .map(String::as_str);
         pending_release_message(comp, pub_ver, &state.selected_cpu, false).is_some()
     })
+}
+
+fn sdk_release_pending(state: &DaemonState) -> bool {
+    let components = component_index(&state.manifest);
+    let declared = components
+        .get("commonui-sdk")
+        .and_then(|component| component.get("version"))
+        .and_then(Value::as_str)
+        .and_then(|version| version.strip_prefix('v'))
+        .and_then(parse_semver);
+    let Some(declared) = declared else {
+        return false;
+    };
+    state
+        .latest_sdk_release
+        .as_ref()
+        .is_none_or(|release| release.version < declared)
 }
 
 fn sync_status(
@@ -294,16 +325,26 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
         .ok()
         .and_then(|m| m.get(PRIVATE_REPO_VARIABLE).cloned())
         .unwrap_or_default();
-    let replace_roots = crate::config::private_checkout_roots(&private_repo);
-    if !force && opts.isolated_data_home {
-        return "Plasma widgets unchanged (isolated data home).".to_owned();
-    }
-    if !force {
-        match inspect_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, &replace_roots, Some(manifest)) {
-            Ok(status) if status.auto_fixable => {
-                log.write("INFO", &format!("Self-healing Plasma widgets: {}", status.summary));
+    let mut replace_roots = crate::config::private_checkout_roots(&private_repo);
+    if force {
+        if let Ok(status) = inspect_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, &replace_roots, Some(manifest)) {
+            for root in status.foreign_package_roots {
+                if !replace_roots.contains(&root) {
+                    replace_roots.push(root);
+                }
             }
-            Ok(_) => return "Plasma widgets are up to date.".to_owned(),
+        }
+    } else {
+        match inspect_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, &replace_roots, Some(manifest)) {
+            Ok(status) if status.healthy => return "Plasma widgets are up to date.".to_owned(),
+            Ok(status) => {
+                log.write("INFO", &format!("Self-healing Plasma widgets: {}", status.summary));
+                for root in status.foreign_package_roots {
+                    if !replace_roots.contains(&root) {
+                        replace_roots.push(root);
+                    }
+                }
+            }
             Err(err) => {
                 log.write("WARNING", &format!("Could not inspect Plasma widgets: {err}"));
                 return format!("Plasma widgets failed: {err}");
@@ -358,7 +399,17 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
         !plasmashell_running_for_user()
     }
 
-    match setup_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, false, &replace_roots, Some(manifest)) {
+    let setup_once = |roots: &[PathBuf]| {
+        setup_plasmoids(
+            &opts.apps_root,
+            &opts.data_home,
+            &cfg_home,
+            false,
+            roots,
+            Some(manifest),
+        )
+    };
+    match setup_once(&replace_roots) {
         Ok(mut res) => {
             let mut should_restart = res.updated;
             if res.migration_needs_plasmashell_stop
@@ -366,15 +417,31 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
                 && stop_plasmashell_for_migration(log)
             {
                 should_restart = true;
-                if let Ok(migrated) = setup_plasmoids(
-                    &opts.apps_root,
-                    &opts.data_home,
-                    &cfg_home,
-                    false,
-                    &replace_roots,
-                    Some(manifest),
-                ) {
+                if let Ok(migrated) = setup_once(&replace_roots) {
                     res = migrated;
+                }
+            }
+            match inspect_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, &replace_roots, Some(manifest)) {
+                Ok(post) if !post.conflicts.is_empty() => {
+                    let moved = quarantine_plasmoid_conflicts(&opts.data_home, &post.conflicts);
+                    if !moved.is_empty() {
+                        for note in &moved {
+                            log.write("WARNING", &format!("Plasma widget self-heal: {note}"));
+                        }
+                        match setup_once(&replace_roots) {
+                            Ok(again) => {
+                                res = again;
+                                should_restart = true;
+                            }
+                            Err(err) => {
+                                log.write("WARNING", &format!("Plasma widget setup retry failed: {err}"));
+                            }
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    log.write("WARNING", &format!("Could not verify Plasma widgets after setup: {err}"));
                 }
             }
             log.write("INFO", &res.message);
@@ -397,6 +464,228 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
             log.write("ERROR", &format!("Plasma widget setup failed: {err}"));
             format!("Plasma widgets failed: {err}")
         }
+    }
+}
+
+fn heal_login_update_autostart(opts: &DaemonOptions, log: &InstallerLog) -> Option<String> {
+    let cfg_file = config_path(&opts.data_home);
+    if !cfg_file.is_file() {
+        return None;
+    }
+    let enabled = match load_config_login_update_check(&cfg_file) {
+        Ok(value) => value,
+        Err(err) => {
+            log.write("WARNING", &format!("Could not read login update setting: {err}"));
+            return None;
+        }
+    };
+    let autostart = login_update_autostart_path(&config_home_for(opts));
+    if !enabled {
+        if autostart_is_managed(&autostart) && remove_login_update_autostart(&autostart) {
+            return Some("Removed disabled login update autostart entry.".to_owned());
+        }
+        return None;
+    }
+    let missing = std::fs::symlink_metadata(&autostart).is_err();
+    if !missing && !autostart_is_managed(&autostart) {
+        return None;
+    }
+    let mut command = default_login_update_check_command();
+    if opts.repo != DEFAULT_REPO {
+        command.push("--repo".to_owned());
+        command.push(opts.repo.clone());
+    }
+    if opts.isolated_data_home {
+        command.push("--data-home".to_owned());
+        command.push(opts.data_home.to_string_lossy().into_owned());
+    }
+    let desired = match login_update_autostart_contents(&command) {
+        Ok(contents) => contents,
+        Err(err) => {
+            log.write("WARNING", &format!("Could not build login update autostart entry: {err}"));
+            return None;
+        }
+    };
+    if std::fs::read_to_string(&autostart).is_ok_and(|current| current == desired) {
+        return None;
+    }
+    match write_login_update_autostart(&autostart, &command) {
+        Ok(_) => Some("Repaired login update autostart entry.".to_owned()),
+        Err(err) => {
+            log.write("WARNING", &format!("Could not repair login update autostart entry: {err}"));
+            None
+        }
+    }
+}
+
+fn local_self_heal(
+    opts: &DaemonOptions,
+    state: &mut DaemonState,
+    launcher_exe: &Path,
+    log: &InstallerLog,
+) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(message) = heal_login_update_autostart(opts, log) {
+        parts.push(message);
+    }
+    if !opts.apps_root.join(".git").exists() {
+        let cfg_home = config_home_for(opts);
+        match reconcile_payload_assets(
+            &opts.apps_root,
+            &opts.data_home,
+            &cfg_home,
+            &opts.install_dir,
+            opts.isolated_data_home,
+            false,
+        ) {
+            Ok(report) => {
+                if !opts.isolated_data_home
+                    && (report.systemd_changed || !report.changed_units.is_empty())
+                    && let Err(err) = apply_systemd_reconcile(&report, false, false)
+                {
+                    log.write("WARNING", &format!("Could not reconcile systemd units during self-heal: {err}"));
+                }
+            }
+            Err(err) => {
+                log.write("WARNING", &format!("Could not reconcile payload assets during self-heal: {err}"));
+            }
+        }
+    }
+    refresh_desktop(opts, state, launcher_exe, log);
+
+    let state_path = installed_state_path(&opts.data_home);
+    match read_installed_state(&state_path) {
+        Ok(installed) => state.installed = installed,
+        Err(err) => {
+            log.write("WARNING", &format!("Could not read installed app state for self-heal: {err}"));
+        }
+    }
+    let dev_builds: BTreeSet<String> = read_development_builds(&opts.install_dir).keys().cloned().collect();
+    let components = component_index(&state.manifest);
+    let issues = inspect_installed_apps(
+        &state.manifest,
+        &state.installed,
+        &dev_builds,
+        &state.selected_cpu,
+        &opts.repo,
+        &opts.install_dir,
+        &opts.data_home,
+        &state.asset_digests,
+    );
+    let now = Instant::now();
+    let mut damaged = Vec::new();
+    for issue in issues {
+        if state.self_heal_backoff.get(&issue.app_id).is_some_and(|retry_at| now < *retry_at) {
+            continue;
+        }
+        log.write(
+            "WARNING",
+            &format!("Self-heal detected damaged app {}: {}", issue.app_id, issue.problems.join("; ")),
+        );
+        let Some(component) = components.get(&issue.app_id) else {
+            continue;
+        };
+        let Some(installed) = state.installed.get(&issue.app_id) else {
+            continue;
+        };
+        match prepare_app_repair(
+            component,
+            &state.selected_cpu,
+            &installed.version,
+            &opts.install_dir,
+            &opts.data_home,
+        ) {
+            Ok(moved) => {
+                for backup in moved {
+                    log.write(
+                        "WARNING",
+                        &format!(
+                            "Quarantined conflicting install path for {} to {}",
+                            issue.app_id,
+                            backup.display()
+                        ),
+                    );
+                }
+            }
+            Err(err) => {
+                log.write("WARNING", &format!("Could not prepare self-heal for {}: {err}", issue.app_id));
+                state.self_heal_backoff.insert(
+                    issue.app_id.clone(),
+                    now + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS),
+                );
+                continue;
+            }
+        }
+        damaged.push(issue.app_id);
+    }
+    if !damaged.is_empty() {
+        log.write("INFO", &format!("Self-healing damaged apps: {}", damaged.join(", ")));
+        let queue_text = run_queue_and_post_steps(opts, state, &damaged, true, launcher_exe, log);
+        let retry_at = Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS);
+        let mut remaining = Vec::new();
+        for app_id in &damaged {
+            let Some(component) = components.get(app_id) else {
+                remaining.push(app_id.clone());
+                continue;
+            };
+            let Some(entry) = state.installed.get(app_id) else {
+                log.write("WARNING", &format!("Self-heal did not restore install state for {app_id}"));
+                state.self_heal_backoff.insert(app_id.clone(), retry_at);
+                remaining.push(app_id.clone());
+                continue;
+            };
+            let digest_set = state
+                .asset_digests
+                .get(app_id)
+                .filter(|set| set.version == entry.version && entry.cpu == state.selected_cpu)
+                .map(|set| &set.digests);
+            match inspect_installed_app(
+                component,
+                &state.selected_cpu,
+                entry,
+                &opts.install_dir,
+                &opts.data_home,
+                digest_set,
+            ) {
+                Ok(health) if health.is_healthy() => {
+                    state.self_heal_backoff.remove(app_id);
+                }
+                Ok(health) => {
+                    log.write(
+                        "WARNING",
+                        &format!("Self-heal could not fully repair {app_id}: {}", health.problems.join("; ")),
+                    );
+                    state.self_heal_backoff.insert(app_id.clone(), retry_at);
+                    remaining.push(app_id.clone());
+                }
+                Err(err) => {
+                    log.write("WARNING", &format!("Could not verify repaired app {app_id}: {err}"));
+                    state.self_heal_backoff.insert(app_id.clone(), retry_at);
+                    remaining.push(app_id.clone());
+                }
+            }
+        }
+        if remaining.is_empty() {
+            parts.push(format!("Self-healed damaged apps: {}. {queue_text}", damaged.join(", ")));
+        } else {
+            parts.push(format!(
+                "Self-heal attempted {}; still damaged: {}. {queue_text}",
+                damaged.join(", "),
+                remaining.join(", ")
+            ));
+        }
+    } else {
+        let widget_msg = heal_plasmoids(opts, &state.manifest, log, false);
+        if !widget_msg.contains("up to date") {
+            parts.push(widget_msg);
+        }
+    }
+    if parts.is_empty() {
+        "Self-heal complete: no issues found.".to_owned()
+    } else {
+        let summary = parts.join(" ");
+        log.write("INFO", &summary);
+        summary
     }
 }
 
@@ -457,6 +746,9 @@ fn run_queue_and_post_steps(
             .is_some_and(component_has_plasmoid_bundle)
     });
     if setup_widgets || has_bundle {
+        if has_bundle {
+            state.sdk_repair_retry_at = None;
+        }
         parts.push(heal_plasmoids(opts, &state.manifest, log, has_bundle));
     }
     let text = parts.join(" ");
@@ -499,6 +791,7 @@ fn poll_releases(
         || !has_any_available_version(&state.available_versions)
         || !state.last_error.is_empty()
         || has_pending_release(state)
+        || sdk_release_pending(state)
         || !state.active_release_run_ids.is_empty();
     state.last_head_sha = head_sha.clone();
     if should_fetch_full {
@@ -540,8 +833,32 @@ fn poll_releases(
                 return head_changed;
             }
         };
+        if opts.repo == DEFAULT_REPO {
+            match decode_latest_sdk_release(&pages_bytes, DEFAULT_REPO) {
+                Ok(Some(release)) => state.latest_sdk_release = Some(release),
+                Ok(None) => {}
+                Err(err) => {
+                    log.write(
+                        "WARNING",
+                        &format!("Could not decode published CommonUI SDK releases: {err}"),
+                    );
+                }
+            }
+        }
         match decode_github_release_versions(&pages_bytes, &state.manifest) {
             Ok(versions) => {
+                match decode_github_release_asset_digests(
+                    &pages_bytes,
+                    &state.manifest,
+                    &state.selected_cpu,
+                    &versions,
+                ) {
+                    Ok(digests) => state.asset_digests = digests,
+                    Err(err) => {
+                        log.write("WARNING", &format!("Could not cache release asset digests: {err}"));
+                        state.asset_digests.clear();
+                    }
+                }
                 state.available_versions = versions;
                 state.last_error.clear();
                 let count = state
@@ -582,24 +899,60 @@ fn poll_releases(
 
     if !opts.isolated_data_home
         && !BUILD_REVISION.is_empty()
-        && state.sdk_verified_revision != BUILD_REVISION
         && state.sdk_repair_retry_at.is_none_or(|t| Instant::now() >= t)
     {
-        if let Some(issue) = sdk_health_issue(&opts.apps_root, None) {
+        let source_roots =
+            plasmoid_source_roots(&opts.apps_root, &opts.data_home, Some(&state.manifest));
+        let required = required_sdk_version_for_roots(&opts.apps_root, &source_roots);
+        let mut issue =
+            sdk_health_issue_for_requirement(&opts.apps_root, None, required.as_deref());
+        if issue.is_none()
+            && let Some(latest) = state.latest_sdk_release.as_ref()
+            && let Some(installed) = installed_sdk_version()
+            && sdk_version_is_older(&installed, &latest.version_str)
+        {
+            issue = Some(format!(
+                "commonui-sdk {installed} is older than latest available {}",
+                latest.version_str
+            ));
+        }
+        if let Some(issue) = issue {
             log.write("WARNING", &format!("CommonUI SDK health issue: {issue}"));
-            if sdk_health_issue_is_repairable(&issue)
-                && let Some(req_ver) = crate::self_update::required_sdk_version(&opts.apps_root)
-            {
-                match repair_sdk_package(client, &req_ver, &opts.data_home) {
-                    Ok(()) => {
-                        log.write("INFO", &format!("Repaired CommonUI SDK {req_ver}"));
-                        state.sdk_verified_revision = BUILD_REVISION.to_owned();
+            if sdk_health_issue_is_repairable(&issue) {
+                let required_for_repair = required.as_deref().unwrap_or("0.0.0");
+                let result = resolve_sdk_release(
+                    client,
+                    DEFAULT_REPO,
+                    DEFAULT_GITHUB_API_ROOT,
+                    required_for_repair,
+                    state.latest_sdk_release.as_ref(),
+                    false,
+                )
+                .and_then(|release| {
+                    log.write(
+                        "INFO",
+                        &format!(
+                            "Installing CommonUI SDK {} (required >= {required_for_repair})",
+                            release.version_str
+                        ),
+                    );
+                    install_sdk_release(client, &release, &opts.data_home).map(|()| release)
+                });
+                match result {
+                    Ok(release) => {
+                        log.write(
+                            "INFO",
+                            &format!("Installed CommonUI SDK {}", release.version_str),
+                        );
+                        state.latest_sdk_release = Some(release);
                         state.sdk_repair_retry_at = None;
+                        heal_plasmoids(opts, &state.manifest, log, false);
                     }
                     Err(err) => {
                         log.write("WARNING", &format!("CommonUI SDK repair failed: {err}"));
-                        state.sdk_repair_retry_at =
-                            Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
+                        state.sdk_repair_retry_at = Some(
+                            Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS),
+                        );
                     }
                 }
             } else {
@@ -607,7 +960,6 @@ fn poll_releases(
                     Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
             }
         } else {
-            state.sdk_verified_revision = BUILD_REVISION.to_owned();
             state.sdk_repair_retry_at = None;
         }
     }
@@ -722,14 +1074,34 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         last_status: "starting".to_owned(),
         last_error: String::new(),
         failed_backoff: BTreeMap::new(),
-        sdk_verified_revision: String::new(),
+        self_heal_backoff: BTreeMap::new(),
+        asset_digests: BTreeMap::new(),
+        latest_sdk_release: None,
         sdk_repair_retry_at: None,
         last_not_writable_version: String::new(),
     };
-    refresh_desktop(&opts, &state, &launcher_exe, &log);
-    if !opts.isolated_data_home {
-        heal_plasmoids(&opts, &state.manifest, &log, false);
+    if !opts.apps_root.join(".git").exists() {
+        let cfg_home = config_home_for(&opts);
+        match reconcile_payload_assets(
+            &opts.apps_root,
+            &opts.data_home,
+            &cfg_home,
+            &opts.install_dir,
+            opts.isolated_data_home,
+            false,
+        ) {
+            Ok(report) => {
+                if !opts.isolated_data_home && let Err(err) = apply_systemd_reconcile(&report, false, false) {
+                    log.write("WARNING", &format!("Could not reconcile systemd units from payload: {err}"));
+                }
+            }
+            Err(err) => {
+                log.write("WARNING", &format!("Could not reconcile payload assets: {err}"));
+            }
+        }
     }
+    refresh_desktop(&opts, &state, &launcher_exe, &log);
+    heal_plasmoids(&opts, &state.manifest, &log, false);
 
     let shared_status = Arc::new(Mutex::new(DaemonStatus {
         cpu: state.selected_cpu.clone(),
@@ -761,18 +1133,41 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
     let worker = std::thread::spawn(move || {
         let client = GitHubClient::new(Duration::from_secs(20), Some(&opts_worker.data_home), true);
         let mut last_poll: Option<Instant> = None;
+        let mut last_local_heal: Option<Instant> = None;
         let mut last_self_update: Option<Instant> = None;
         let mut force_self_update = false;
         let mut force_self_update_arg = false;
         let mut force_poll = false;
+        let mut force_local_heal = false;
 
         while !STOP_REQUESTED.load(Ordering::SeqCst) {
+            if force_local_heal
+                || last_local_heal
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(LOCAL_HEAL_INTERVAL_SECS))
+            {
+                force_local_heal = false;
+                last_local_heal = Some(Instant::now());
+                sync_status(&state, &status_worker, true, "self-heal");
+                let summary = local_self_heal(
+                    &opts_worker,
+                    &mut state,
+                    &launcher_exe_worker,
+                    &log_worker,
+                );
+                state.last_status = summary;
+                sync_status(&state, &status_worker, false, "");
+            }
+
             if can_self_update
                 && (force_self_update
                     || last_self_update
                         .is_none_or(|t| t.elapsed() >= Duration::from_secs(SELF_UPDATE_INTERVAL_SECS)))
             {
-                let force = force_self_update_arg;
+                let payload_issue = installed_payload_issue(&opts_worker.apps_root);
+                if let Some(issue) = &payload_issue {
+                    log_worker.write("WARNING", &format!("Installer payload needs repair: {issue}"));
+                }
+                let force = force_self_update_arg || payload_issue.is_some();
                 force_self_update = false;
                 force_self_update_arg = false;
                 last_self_update = Some(Instant::now());
@@ -849,9 +1244,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Ok(WorkerCommand::Refresh) => {
                     state.failed_backoff.clear();
+                    state.self_heal_backoff.clear();
                     state.sdk_repair_retry_at = None;
                     force_poll = true;
                     force_self_update = true;
+                    force_local_heal = true;
                 }
                 Ok(WorkerCommand::SelfUpdate { force }) => {
                     force_self_update = true;
@@ -889,7 +1286,12 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             &opts_worker.repo,
                         );
                         if ids.is_empty() {
-                            let msg = heal_plasmoids(&opts_worker, &state.manifest, &log_worker, false);
+                            let msg = local_self_heal(
+                                &opts_worker,
+                                &mut state,
+                                &launcher_exe_worker,
+                                &log_worker,
+                            );
                             state.last_status = format!("All apps up to date. {msg}");
                             log_worker.write("INFO", &state.last_status);
                         } else {
@@ -1031,7 +1433,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
     while !STOP_REQUESTED.load(Ordering::SeqCst) {
         if let Some((req, arg, mut stream)) = single.poll_request() {
             let reply = match req.as_str() {
-                "sync-all" | "install-updates" => {
+                "sync-all" => {
                     let _ = tx.send(WorkerCommand::SyncAll);
                     Some(json!({"ok": true, "message": "queued sync all"}))
                 }

@@ -5,8 +5,13 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static PLASMOID_BACKUP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub const PLASMOID_FINGERPRINTS_FILENAME: &str = "plasmoid-fingerprints.json";
 
@@ -378,10 +383,12 @@ pub fn inspect_plasmoids(
         "relinked",
         "migrated",
         "installed",
+        "removed",
         "would-link",
         "would-relink",
         "would-migrate",
         "would-install",
+        "would-remove",
     ];
     let mut other_updates = false;
     let mut outcome_warnings = Vec::new();
@@ -434,7 +441,7 @@ pub fn inspect_plasmoids(
     if !outdated.is_empty() {
         parts.push(format!("out of date: {}", outdated.join(", ")));
     } else if other_updates {
-        parts.push("shared QML links need updating".to_owned());
+        parts.push("stale or shared QML links need updating".to_owned());
     }
     if !conflicts.is_empty() {
         parts.push(format!("conflicts: {}", conflicts.join(", ")));
@@ -511,6 +518,81 @@ fn unlink_broken_plasmoid_links(source_roots: &[PathBuf], data_home: &Path) -> V
     healed.into_iter().collect()
 }
 
+/// Move conflicting widget destination entries into a recovery directory so the
+/// next setup pass can install clean links. Returns human-readable move notes.
+pub fn quarantine_plasmoid_conflicts(data_home: &Path, conflicts: &[String]) -> Vec<String> {
+    if conflicts.is_empty() {
+        return Vec::new();
+    }
+    let launcher_dir = data_home.join(CONFIG_DIRECTORY);
+    let backup_root = launcher_dir.join("backups/plasmoids");
+    let safe_real_dir = |path: &Path| {
+        !fs::symlink_metadata(path)
+            .is_ok_and(|meta| meta.file_type().is_symlink() || !meta.is_dir())
+    };
+    if !safe_real_dir(&launcher_dir)
+        && fs::symlink_metadata(&launcher_dir).is_ok()
+    {
+        return Vec::new();
+    }
+    for part in ["backups", "plasmoids"] {
+        let candidate = launcher_dir.join(part);
+        if fs::symlink_metadata(&candidate).is_ok() && !safe_real_dir(&candidate) {
+            return Vec::new();
+        }
+    }
+    if fs::create_dir_all(&backup_root).is_err() {
+        return Vec::new();
+    }
+    let _ = fs::set_permissions(&backup_root, fs::Permissions::from_mode(0o700));
+    let plasmoids_dir = data_home.join("plasma/plasmoids");
+    let mut moved = Vec::new();
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    for name in conflicts {
+        if name.is_empty()
+            || name == "."
+            || name == ".."
+            || name.contains('/')
+            || name.contains('\\')
+            || name.contains('\0')
+        {
+            continue;
+        }
+        let dest = plasmoids_dir.join(name);
+        if fs::symlink_metadata(&dest).is_err() {
+            continue;
+        }
+        let mut backup = None;
+        for _ in 0..64 {
+            let seq = PLASMOID_BACKUP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let candidate = backup_root.join(format!("{name}-{pid}-{nanos}-{seq}"));
+            if fs::symlink_metadata(&candidate).is_ok() {
+                continue;
+            }
+            match fs::rename(&dest, &candidate) {
+                Ok(()) => {
+                    backup = Some(candidate);
+                    break;
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => break,
+            }
+        }
+        if let Some(backup) = backup {
+            moved.push(format!(
+                "backed up conflicting {} to {}",
+                name,
+                backup.display()
+            ));
+        }
+    }
+    moved
+}
+
 pub fn setup_plasmoids(
     apps_root: &Path,
     data_home: &Path,
@@ -560,7 +642,8 @@ pub fn setup_plasmoids(
     let mut needs_stop = false;
     let changed_statuses = [
         "linked", "relinked", "migrated", "installed",
-        "would-link", "would-relink", "would-migrate", "would-install",
+        "removed", "would-link", "would-relink", "would-migrate", "would-install",
+        "would-remove",
     ];
     if let Some(outcomes) = res.get("outcomes").and_then(Value::as_array) {
         for o in outcomes {

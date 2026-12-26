@@ -1,22 +1,106 @@
 #!/usr/bin/env python3
-"""Copy plasmoid sources, desktop templates, and matching icons into the installer payload."""
+"""Populate the self-contained CommonUI installer payload tree."""
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
 
 
+IGNORED_PLASMOID_ENTRIES = {"common-ui", "tests", "__pycache__", ".git"}
+
+PAYLOAD_ROOT_FILES = (
+    ("release-components.json", "release-components.json", 0o644),
+    ("commonui-sdk/VERSION", "commonui-sdk.required", 0o644),
+    ("audio-editor/audioeditor-mue.xml", "mime/audioeditor-mue.xml", 0o644),
+)
+PAYLOAD_SCRIPTS = (
+    ("scripts/app_release.py", 0o755),
+    ("scripts/app_build.py", 0o644),
+    ("scripts/dotfiles_sync_gate.py", 0o755),
+    ("scripts/setup_symlinks.py", 0o755),
+    ("scripts/check_commonui_sdk.py", 0o644),
+    ("scripts/plasma_crash_guard.py", 0o755),
+    ("scripts/ram-build-reaper.sh", 0o755),
+)
+PAYLOAD_UNITS = (
+    ("watchlistd/watchlistd.service", "systemd/watchlistd.service"),
+    ("watchers/watchers.service", "systemd/watchers.service"),
+    ("rclone-go/mytoolbox/mytoolbox.service", "systemd/mytoolbox.service"),
+    (
+        "everything-search/everything-search-hdd-indexer.service",
+        "systemd/everything-search-hdd-indexer.service",
+    ),
+    (
+        "everything-search/everything-search-hdd-indexer.timer",
+        "systemd/everything-search-hdd-indexer.timer",
+    ),
+    (
+        "systemd/user/plasma-plasmashell.service.d/10-commonui-resilience.conf",
+        "systemd/plasma-plasmashell.service.d/10-commonui-resilience.conf",
+    ),
+)
+
+
+def _copy_regular_file(src: Path, target: Path, mode: int) -> None:
+    if src.is_symlink() or not src.is_file():
+        raise FileNotFoundError(
+            f"required installer payload file is missing or a symlink: {src}"
+        )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, target)
+    os.chmod(target, mode)
+
+
+def _installer_service_source(root: Path) -> Path:
+    candidates = (
+        root / "installer-rs/systemd/commonui-installer.service",
+        root.parent / "installer-rs/systemd/commonui-installer.service",
+    )
+    for candidate in candidates:
+        if candidate.is_file() and not candidate.is_symlink():
+            return candidate
+    raise FileNotFoundError(
+        "required installer payload file is missing or a symlink: "
+        "installer-rs/systemd/commonui-installer.service"
+    )
+
+
+def _copy_regular_tree(src: Path, dst: Path) -> None:
+    for path in sorted(src.rglob("*")):
+        rel = path.relative_to(src)
+        if any(part in IGNORED_PLASMOID_ENTRIES for part in rel.parts):
+            continue
+        if path.suffix.lower() in {".pyc", ".pyo"} or path.is_symlink():
+            continue
+        target = dst / rel
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif path.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+
+
 def install_payload(root: Path, dest: Path) -> None:
     manifest = json.loads((root / "release-components.json").read_text(encoding="utf-8"))
+    for source_rel, dest_rel, mode in PAYLOAD_ROOT_FILES:
+        _copy_regular_file(root / source_rel, dest / dest_rel, mode)
+    for source_rel, mode in PAYLOAD_SCRIPTS:
+        _copy_regular_file(root / source_rel, dest / source_rel, mode)
+    for source_rel, dest_rel in PAYLOAD_UNITS:
+        _copy_regular_file(root / source_rel, dest / dest_rel, 0o644)
+    _copy_regular_file(
+        _installer_service_source(root),
+        dest / "systemd/commonui-installer.service",
+        0o644,
+    )
     for pr in sorted({*root.glob("*/plasmoids"), root / "plasmoids"}):
         if pr.is_symlink() or not pr.is_dir():
             continue
-        target = dest / pr.relative_to(root)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(pr, target, symlinks=True, dirs_exist_ok=True)
+        _copy_regular_tree(pr, dest / pr.relative_to(root))
     for comp in manifest["components"]:
         if not comp.get("release") or comp.get("install") != "binary":
             continue

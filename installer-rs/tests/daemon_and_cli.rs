@@ -257,7 +257,7 @@ fn bash_completion_parses_and_completes_commands_and_apps() {
     assert!(probe.status.success());
     let out = String::from_utf8_lossy(&probe.stdout);
     assert!(out.contains("all") && out.contains("outdated") && out.contains("musicplayer") && out.contains("mymedia"), "{out}");
-    assert!(script.contains("set-login-check") && script.contains("check-updates") && script.contains("install-updates") && script.contains("reinstall-all"));
+    assert!(script.contains("set-login-check") && script.contains("check-updates") && script.contains("refresh") && script.contains("reinstall-all"));
 }
 
 #[test]

@@ -285,4 +285,12 @@ fn plasmoids_inspect_and_setup_detect_missing_broken_stale_and_foreign_links() {
     let repaired = setup_plasmoids(&apps, &data, &cfg, false, &conflict.foreign_package_roots, None).unwrap();
     assert!(repaired.updated);
     assert_eq!(fs::canonicalize(&link).unwrap(), fs::canonicalize(&pkg).unwrap());
+
+    fs::remove_dir_all(&pkg).unwrap();
+    let removed = inspect_plasmoids(&apps, &data, &cfg, &[], None).unwrap();
+    assert!(!removed.healthy && removed.auto_fixable);
+    let cleanup = setup_plasmoids(&apps, &data, &cfg, false, &[], None).unwrap();
+    assert!(cleanup.updated);
+    assert!(fs::symlink_metadata(&link).is_err());
+    assert!(inspect_plasmoids(&apps, &data, &cfg, &[], None).unwrap().healthy);
 }

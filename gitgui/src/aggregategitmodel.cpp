@@ -126,7 +126,8 @@ void AggregateGitModel::setResults(const QStringList &repositoryRoots,
     const QString name = names.value(root);
     const GitSearchResult result = results.value(root);
     auto *repository = makeHeading(ItemKind::Repository, name, root,
-                                   QStringLiteral("repository:") + root);
+                                   QStringLiteral("repository:") + root, -1,
+                                   presentation == Presentation::Changes);
     repository->setData(root, RepositoryRootRole);
     appendRow(repository);
 
@@ -185,7 +186,7 @@ QModelIndex AggregateGitModel::indexForIdentity(const QString &identity) const {
 
 QStandardItem *AggregateGitModel::makeHeading(ItemKind kind, const QString &title,
                                                const QString &subtitle, const QString &identity,
-                                               int count) const {
+                                               int count, bool selectable) const {
   auto *item = new QStandardItem(title);
   item->setData(static_cast<int>(kind), KindRole);
   item->setData(title, Qt::DisplayRole);
@@ -196,7 +197,7 @@ QStandardItem *AggregateGitModel::makeHeading(ItemKind kind, const QString &titl
   if (count >= 0) {
     item->setData(QString::number(count), CommonUi::TrailingTextRole);
   }
-  item->setFlags(Qt::ItemIsEnabled);
+  item->setFlags(selectable ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::ItemIsEnabled);
   return item;
 }
 
@@ -323,7 +324,7 @@ void AggregateGitModel::appendChanges(QStandardItem *parent, const QString &repo
 
   auto *staged = makeHeading(ItemKind::Section, QStringLiteral("Staged"), QString(),
                              QStringLiteral("section:staged:") + canonicalRepositoryPath(repositoryRoot),
-                             stagedItems.size());
+                             stagedItems.size(), true);
   parent->appendRow(staged);
   if (stagedItems.isEmpty()) {
     staged->appendRow(makeEmpty(QStringLiteral("Nothing staged")));
@@ -335,7 +336,7 @@ void AggregateGitModel::appendChanges(QStandardItem *parent, const QString &repo
 
   auto *changes = makeHeading(ItemKind::Section, QStringLiteral("Changes"), QString(),
                               QStringLiteral("section:changes:") + canonicalRepositoryPath(repositoryRoot),
-                              unstagedItems.size());
+                              unstagedItems.size(), true);
   parent->appendRow(changes);
   if (unstagedItems.isEmpty()) {
     changes->appendRow(makeEmpty(QStringLiteral("Working tree clean")));

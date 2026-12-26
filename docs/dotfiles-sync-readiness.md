@@ -116,7 +116,7 @@ are not delayed by this gate.
 
 | Launch path | Coverage |
 |---|---|
-| CommonUI installer generated wrappers and desktop entries | `launch_app.py --require-sync` runs the shared gate before exec'ing the app; allowed sync components get `--require-sync`, others do not. |
+| CommonUI installer generated wrappers and desktop entries | `commonui-installer launch-app --require-sync` runs the shared gate before exec'ing the app; allowed sync components get `--require-sync`, others do not. |
 | Tracked `mymedia/*.desktop` templates (`make install`, dev symlinks) | `Exec=dotfiles-sync-gate --app mymedia -- mymedia ...`; release installer generation unwraps the prefix and gates through its wrapper. |
 | Systemd user units `watchlistd.service`, `watchers.service`, `mytoolbox.service` | `ExecStartPre=%h/.local/bin/dotfiles-sync-gate --app <id>`; installer drop-ins set `DOTFILES_SYNC_REPO` for services. |
 | `make -C mymedia run`, `make -C rclone-go/mytoolbox run`, `make -C rclone-go/mytoolbox dev` | Invoke the gate before the built binary. |
@@ -151,9 +151,9 @@ and dirty/ahead local edits, auth/network/timeout failure blocking,
 stale/mismatched/future/invalid markers, repository lock contention,
 merge/rebase conflict preservation, interruption/lock release/retry, missing
 repo policy, and desktop/service/dev wiring using only temporary synthetic Git
-repositories. `installer/tests/test_sync_gate_integration.py` covers wrapper
-gating, desktop template unwrapping, fail-closed missing helper behavior, and
-gate helper copying. `tests/python/test_app_release_plan.py` covers root run
+repositories. `installer-rs/tests/desktop_and_sync_gate.rs` covers wrapper
+gating, desktop template unwrapping, fail-closed missing helper behavior, gate
+helper copying, and sync-gate path resolution. `tests/python/test_app_release_plan.py` covers root run
 gating, and the Go dotfiles watcher tests cover `SyncRequired` plus the
 same-boot gate-readiness skip that prevents MyToolbox's startup from running a
 second mandatory network sync after `ExecStartPre` passed.

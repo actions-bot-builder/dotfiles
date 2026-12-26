@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import QtTest
 
 import "../../../plasmoids/common" as Shared
@@ -78,9 +79,36 @@ TestCase {
         Shared.MusicPlayerPanel { }
     }
 
-    function makePanel() {
-        return createTemporaryObject(panelComponent, testCase,
-                                     { player: mock, width: 780, height: 820 })
+    Component {
+        id: windowComponent
+
+        Window {
+            width: 900
+            height: 900
+            visible: true
+        }
+    }
+
+    property var host
+
+    function init() {
+        host = windowComponent.createObject(testCase)
+        verify(host !== null)
+        tryVerify(() => host.active)
+    }
+
+    function cleanup() {
+        if (host) {
+            host.destroy()
+            host = null
+        }
+    }
+
+    function makePanel(width, height) {
+        return createTemporaryObject(panelComponent, host.contentItem,
+                                     { player: mock,
+                                       width: width || 780,
+                                       height: height || 820 })
     }
 
     function test_transportControlsDriveTheBridge() {
@@ -224,38 +252,109 @@ TestCase {
         mock.searchQuery = ""
         const panel = makePanel()
         const tracks = findChild(panel, "trackList")
-        tracks.contentY = Math.min(200, tracks.contentHeight - tracks.height)
-        panel.trackListScrollPosition = tracks.contentY
-        verify(tracks.contentY > 0)
+        verify(tracks)
+        tryVerify(function() { return tracks.count === 30 && tracks.height > 0 })
+        tryVerify(function() { return !panel._syncingTrackRows })
+        // Scroll to row 15 with real wheel input; the test must not seed the
+        // panel's saved scroll position itself, or it would hide the reset.
+        mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
+        mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
+        tryVerify(function() { return tracks.contentY > 0 }, 2000)
         tryVerify(function() { return tracks.itemAtIndex(15) !== null })
+        tryVerify(function() { return !tracks.moving && !tracks.flicking }, 3000)
         const row = tracks.itemAtIndex(15)
-        const clickArea = findChild(row, "trackRowMouseArea_15")
-        verify(clickArea)
+        verify(row)
         mock.lastCall = ""
 
-        clickArea.clicked(null)
+        mouseClick(row, row.width / 2, row.height / 2)
         compare(mock.lastCall, "")
         compare(panel.selectedTrackPath, "/tmp/song.mp3")
 
         mock.lastCall = ""
-        clickArea.doubleClicked(null)
+        mouseDoubleClickSequence(row, row.width / 2, row.height / 2)
         compare(mock.lastCall, "playTrackByPath:/tmp/song.mp3")
 
         // Playback can publish an updated row array (for example when artwork
-        // arrives). Selection follows the clicked track, not row zero, and
-        // never drives ListView's currentIndex/automatic scroll position.
+        // arrives). Selection follows the clicked track, not row zero, and the
+        // list keeps its scroll position across the model replacement.
         const previousContentY = tracks.contentY
+        verify(previousContentY > 0)
         compare(panel.trackListScrollPosition, previousContentY)
         mock.tracks = mock.tracks.map((track, index) =>
             Object.assign({}, track, { "t": track.t + " updated" }))
         compare(panel.selectedTrackPath, "/tmp/song.mp3")
-        tryCompare(tracks, "contentY", previousContentY)
+        tryCompare(tracks, "contentY", previousContentY, 2000)
         tryVerify(function() { return tracks.itemAtIndex(15) !== null })
         compare(tracks.itemAtIndex(15).selected, true)
         compare(tracks.itemAtIndex(0).selected, false)
 
         mock.tracks = previousTracks
         mock.searchQuery = previousSearch
+    }
+
+    function test_trackListScrollSurvivesRowUpdates() {
+        const previousTracks = mock.tracks
+        const previousSearch = mock.searchQuery
+        const rows = Array.from({ length: 100 }, (_, index) => ({
+            "t": "Track " + index,
+            "a": "Artist",
+            "d": "1:00",
+            "p": "/tmp/scroll-" + index + ".mp3",
+            "r": index
+        }))
+        mock.searchQuery = ""
+        mock.tracks = rows
+        try {
+            const panel = makePanel()
+            const tracks = findChild(panel, "trackList")
+            verify(tracks)
+            tryVerify(function() { return tracks.count === 100 && tracks.height > 0 })
+            tryVerify(function() { return !panel._syncingTrackRows })
+
+            // Wheel/trackpad scrolling updates contentY continuously. A row
+            // payload update arriving mid-scroll (artwork responses do that)
+            // must not snap the list back to the top.
+            mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
+            mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
+            tryVerify(function() { return tracks.contentY > 0 }, 2000)
+            const beforeUpdate = tracks.contentY
+            mock.tracks = rows.map((track, index) =>
+                Object.assign({}, track, { "b": "Album " + index }))
+            wait(50)
+            verify(tracks.contentY >= beforeUpdate - 1,
+                   "track list jumped to " + tracks.contentY + " from " + beforeUpdate)
+
+            // A scrollbar drag or programmatic scroll moves contentY without
+            // ending a flick; the next row update must retain that offset.
+            tracks.contentY = 420
+            wait(50)
+            compare(tracks.contentY, 420)
+            const updatedRows = mock.tracks
+            mock.tracks = updatedRows.map((track, index) =>
+                Object.assign({}, track, { "b": "Second Album " + index }))
+            tryCompare(tracks, "contentY", 420, 2000)
+
+            // Rapid artwork arrivals while the user keeps scrolling must not
+            // reset the view between updates.
+            tracks.contentY = 0
+            wait(50)
+            tryVerify(function() { return !panel._syncingTrackRows })
+            mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
+            tryVerify(function() { return tracks.contentY > 0 }, 2000)
+            let latest = mock.tracks
+            for (let index = 0; index < 12; ++index) {
+                latest = latest.map((track, rowIndex) =>
+                    Object.assign({}, track, { "b": "Album " + index }))
+                mock.tracks = latest
+                wait(5)
+            }
+            wait(100)
+            verify(tracks.contentY > 0,
+                   "repeated row updates reset the track list scroll to the top")
+        } finally {
+            mock.tracks = previousTracks
+            mock.searchQuery = previousSearch
+        }
     }
 
     function test_playingAndSelectedRowsUseSeparateHighlights() {
@@ -307,10 +406,11 @@ TestCase {
     }
 
     function test_playlistClickSelectsTheClickedPlaylist() {
+        mock.lastCall = ""
         const panel = makePanel()
         const row = findChild(panel, "playlistRow_0")
         verify(row)
-        row.clicked()
+        mouseClick(row, row.width / 2, row.height / 2)
         compare(mock.lastCall, "selectPlaylist:Mix")
     }
 
@@ -355,6 +455,13 @@ TestCase {
         const panel = makePanel()
         const tracks = findChild(panel, "trackList")
         tryVerify(function() { return tracks.itemAtIndex(0) !== null })
+        const row = tracks.itemAtIndex(0)
+        verify(row)
+        // The same window and coordinate path must actually click the row, so
+        // the artist click below is not a vacuous no-op.
+        mouseClick(row, row.width / 2, row.height / 2)
+        compare(panel.selectedTrackPath, "/music/sample/track.flac")
+
         const artist = findChild(panel, "artistName_0_0")
         verify(artist)
 

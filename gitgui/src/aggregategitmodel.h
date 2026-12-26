@@ -50,7 +50,8 @@ public:
 
 private:
   QStandardItem *makeHeading(ItemKind kind, const QString &title, const QString &subtitle,
-                             const QString &identity, int count = -1) const;
+                             const QString &identity, int count = -1,
+                             bool selectable = false) const;
   QStandardItem *makeFile(const QString &repositoryRoot, const QString &repositoryName,
                           const GitItem &item, bool staged) const;
   QStandardItem *makeCommit(const RepositoryCommitGroup &group,
