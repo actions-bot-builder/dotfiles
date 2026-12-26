@@ -431,7 +431,15 @@ pub fn check_for_self_update(
 }
 
 pub fn verify_candidate_binary(path: &Path, expected_version: &str) -> Result<(), String> {
-    let out = run_command_with_timeout(&path.to_string_lossy(), &["--version"], Duration::from_secs(10));
+    let mut out = run_command_with_timeout(&path.to_string_lossy(), &["--version"], Duration::from_secs(10));
+    for _ in 0..20 {
+        if out.code == 127 && out.stderr.contains("Text file busy") {
+            std::thread::sleep(Duration::from_millis(50));
+            out = run_command_with_timeout(&path.to_string_lossy(), &["--version"], Duration::from_secs(10));
+        } else {
+            break;
+        }
+    }
     if out.code != 0 {
         return Err(format!("candidate binary failed --version check (exit {}): {}", out.code, out.stderr.trim()));
     }

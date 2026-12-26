@@ -120,15 +120,24 @@ pub fn run_command_with_timeout_env(
     for (key, value) in envs {
         cmd.env(key, value);
     }
-    let mut child = match cmd.spawn()
-    {
-        Ok(c) => c,
-        Err(err) => {
-            return CmdOutput {
-                code: 127,
-                stdout: String::new(),
-                stderr: err.to_string(),
-            };
+    let mut child = {
+        let mut attempts = 0;
+        loop {
+            match cmd.spawn() {
+                Ok(c) => break c,
+                Err(err) if err.raw_os_error() == Some(libc::ETXTBSY) && attempts < 20 => {
+                    attempts += 1;
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                Err(err) => {
+                    return CmdOutput {
+                        code: 127,
+                        stdout: String::new(),
+                        stderr: err.to_string(),
+                    };
+                }
+            }
         }
     };
     let stdout_pipe = child.stdout.take();

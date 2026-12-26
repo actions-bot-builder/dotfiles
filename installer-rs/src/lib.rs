@@ -14,6 +14,8 @@ pub mod plasmoids;
 pub mod self_update;
 pub mod systemd;
 
+#[allow(unused_imports)]
+use serde as _;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -361,7 +363,7 @@ pub fn create_temp_file_in(dir: &Path, prefix: &str, mode: u32) -> io::Result<(P
     for _ in 0..64 {
         let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let candidate = dir.join(format!(".{prefix}.{pid}.{nanos}.{seq}"));
-        match OpenOptions::new().write(true).read(true).create_new(true).mode(mode).custom_flags(libc::O_NOFOLLOW).open(&candidate) {
+        match OpenOptions::new().write(true).read(true).create_new(true).mode(mode).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&candidate) {
             Ok(file) => return Ok((candidate, file)),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(err) => return Err(err),
@@ -434,7 +436,7 @@ impl FileLock {
         if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(format!("{label} must not be a symlink"));
         }
-        let file = OpenOptions::new().create(true).read(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path).map_err(|e| format!("could not open {label}: {e}"))?;
+        let file = OpenOptions::new().create(true).read(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path).map_err(|e| format!("could not open {label}: {e}"))?;
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
             return Err(format!("could not lock {label}: {}", io::Error::last_os_error()));
         }
@@ -448,7 +450,7 @@ impl FileLock {
         if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(format!("{label} must not be a symlink"));
         }
-        let file = OpenOptions::new().create(true).read(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path).map_err(|e| format!("could not open {label}: {e}"))?;
+        let file = OpenOptions::new().create(true).read(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path).map_err(|e| format!("could not open {label}: {e}"))?;
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             let err = io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::EWOULDBLOCK) {
