@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -248,8 +249,13 @@ class InstallerSingleInstance:
         self.lock.unlock()
         self.is_primary = False
 
-    def notify_existing(self, app_id: str | None = None) -> bool:
-        payload = json.dumps({"app_id": app_id}).encode("utf-8") + b"\n"
+    def notify_existing(self, request: str | None = None) -> bool:
+        # Keep both keys so an older primary still understands an app request
+        # while a newer primary can also receive notification commands.
+        payload = (
+            json.dumps({"request": request, "app_id": request}).encode("utf-8")
+            + b"\n"
+        )
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline:
             socket = QLocalSocket()
@@ -306,17 +312,23 @@ class InstallerSingleInstance:
         line, _, _remainder = buffer.partition(b"\n")
         self._buffers.pop(key, None)
         try:
-            request = json.loads(line.decode("utf-8"))
+            document = json.loads(line.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
-            request = {}
-        app_id = request.get("app_id") if isinstance(request, dict) else None
-        if not isinstance(app_id, str):
-            app_id = None
+            document = {}
+        request_value = None
+        if isinstance(document, dict):
+            # "request" is the newer key; "app_id" keeps mixed-version
+            # machines working when an older secondary asks for an app.
+            for key in ("request", "app_id"):
+                value = document.get(key)
+                if isinstance(value, str) and value:
+                    request_value = value
+                    break
         if self.activation_handler is not None:
-            self.activation_handler(app_id)
+            self.activation_handler(request_value)
         else:
             self._activation_pending = True
-            self._pending_app_id = app_id
+            self._pending_app_id = request_value
         socket.disconnectFromServer()
 
 
@@ -331,6 +343,7 @@ class InstallerWindow(QMainWindow):
         manifest_path: Path | None = None,
         release_script: Path | None = None,
         check_remote: bool = True,
+        install_updates: bool = False,
         initial_app_id: str | None = None,
         restart_args: list[str] | None = None,
         single_instance: InstallerSingleInstance | None = None,
@@ -369,6 +382,9 @@ class InstallerWindow(QMainWindow):
         self.applications = model.installable_components(self.manifest)
         self.initial_app_id = initial_app_id
         self.check_remote = check_remote
+        # Set by --install-updates or a forwarded notification request: run
+        # the bulk app and widget update once releases are verified.
+        self.install_updates = bool(install_updates)
         self.restart_args = list(sys.argv[1:] if restart_args is None else restart_args)
         self.single_instance = single_instance
         if initial_app_id and initial_app_id not in {
@@ -431,6 +447,9 @@ class InstallerWindow(QMainWindow):
         self.installer_update_status = ""
         self.installer_update_build_stage = "installer package"
         self.pending_installer_revision: str | None = None
+        self.installer_update_ready_revision: str | None = None
+        self.installer_update_notification_process: QProcess | None = None
+        self.installer_update_notified_revision: str = ""
         self._allow_close_for_restart = False
         self.service_process: QProcess | None = None
         self.service_command_timer: QTimer | None = None
@@ -506,6 +525,14 @@ class InstallerWindow(QMainWindow):
         )
         self.login_update_check.toggled.connect(self.set_login_update_check)
         controls.addWidget(self.login_update_check)
+        self.sudo_button = QPushButton("Remember sudo password…")
+        self.sudo_button.setObjectName("sudoPasswordButton")
+        self.sudo_button.setToolTip(
+            "Store the sudo password in the desktop wallet so installer updates install "
+            "without a password prompt. Click again to replace or forget it."
+        )
+        self.sudo_button.clicked.connect(self.edit_stored_sudo_password)
+        controls.addWidget(self.sudo_button)
         controls.addStretch(1)
         outer.addLayout(controls)
 
@@ -603,6 +630,20 @@ class InstallerWindow(QMainWindow):
             self.cancel_installer_update
         )
         self.statusBar().addPermanentWidget(self.cancel_installer_update_button)
+
+        # Installer updates never start on their own: when one is verified and
+        # ready, the window offers it here and through a critical desktop
+        # notification whose Update action goes down the same path.
+        self.install_installer_update_button = QPushButton("Update installer", self)
+        self.install_installer_update_button.setObjectName("installInstallerUpdateButton")
+        self.install_installer_update_button.setToolTip(
+            "Install the ready installer update, then update apps and Plasma widgets after the restart."
+        )
+        self.install_installer_update_button.setVisible(False)
+        self.install_installer_update_button.clicked.connect(
+            self.request_installer_update_now
+        )
+        self.statusBar().addPermanentWidget(self.install_installer_update_button)
 
         bulk_actions = QHBoxLayout()
         self.install_update_button = QPushButton("Install/update apps and plasmoids")
@@ -721,6 +762,7 @@ class InstallerWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._allow_close_for_restart:
+            self._stop_installer_update_notification()
             self.ci_poll_timer.stop()
             event.accept()
             return
@@ -738,6 +780,7 @@ class InstallerWindow(QMainWindow):
             self.statusBar().showMessage("Finish the current operation before closing.")
             event.ignore()
             return
+        self._stop_installer_update_notification()
         self.ci_poll_timer.stop()
         event.accept()
 
@@ -1190,6 +1233,70 @@ class InstallerWindow(QMainWindow):
         self._log("INFO", message)
         self.statusBar().showMessage(message, 10000)
 
+    def edit_stored_sudo_password(self, *_args: Any) -> None:
+        """Store, replace, or forget the wallet sudo password on request."""
+        try:
+            remembered = model.stored_sudo_password()
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Could not read the desktop wallet", str(error))
+            return
+        if remembered is not None:
+            forget = QMessageBox.question(
+                self,
+                "Remembered sudo password",
+                "A sudo password is already remembered in the desktop wallet. Forget it now?",
+            )
+            if forget != QMessageBox.StandardButton.Yes:
+                return
+            try:
+                model.clear_stored_sudo_password()
+            except (OSError, ValueError) as error:
+                QMessageBox.warning(
+                    self, "Could not forget the sudo password", str(error)
+                )
+                return
+            self._log("INFO", "Forgot the remembered sudo password")
+            self.statusBar().showMessage(
+                "Forgot the sudo password; installer updates will ask again.", 10000
+            )
+            return
+        password, confirmed = QInputDialog.getText(
+            self,
+            "Remember sudo password",
+            "Sudo password (stored encrypted in your desktop wallet; used only for "
+            "installer package installs):",
+            QLineEdit.EchoMode.Password,
+        )
+        if not confirmed or not password:
+            return
+        accepted, detail = model.validate_sudo_password(password)
+        if not accepted:
+            QMessageBox.warning(
+                self,
+                "Sudo password rejected",
+                detail or "sudo did not accept the password; it was not stored.",
+            )
+            return
+        try:
+            stored = model.store_sudo_password(password)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(
+                self, "Could not remember the sudo password", str(error)
+            )
+            return
+        if not stored:
+            QMessageBox.warning(
+                self,
+                "Could not remember the sudo password",
+                "The desktop wallet is unavailable. Install libsecret (secret-tool) "
+                "and unlock the wallet, then try again.",
+            )
+            return
+        self._log("INFO", "Remembered the sudo password in the desktop wallet")
+        self.statusBar().showMessage(
+            "Sudo password remembered; installer updates will not prompt.", 10000
+        )
+
     def _load_installed_state(self) -> None:
         try:
             self.installed = model.read_installed_state(
@@ -1512,6 +1619,7 @@ class InstallerWindow(QMainWindow):
             and not self.installer_update_in_progress
         )
         self._refresh_bulk_action_buttons()
+        self._maybe_auto_install_updates()
 
     def _table_priority(self, component: dict[str, Any]) -> int:
         """Keep new installs and actionable updates above already-current apps."""
@@ -1638,6 +1746,8 @@ class InstallerWindow(QMainWindow):
             and self.release_assets_verified
             and not self.release_checking
             and not self.installer_update_in_progress
+            and self.pending_installer_revision is None
+            and not self.installer_ci_pending
         )
 
     def _bulk_action_app_ids(self, operation: str) -> list[str]:
@@ -1679,18 +1789,30 @@ class InstallerWindow(QMainWindow):
     def _refresh_bulk_action_buttons(self) -> None:
         install_ids = self._bulk_action_app_ids("install")
         update_ids = self._bulk_action_app_ids("update")
+        # While the installer update readiness check is in flight, keep app
+        # actions paused so the window visibly shows that something is going
+        # on instead of leaving every button enabled.
+        waiting = (
+            self.installer_ci_pending
+            or self.pending_installer_revision is not None
+        )
         busy = (
             self.install_process is not None
             or bool(self.install_queue)
             or self.service_process is not None
             or self.release_checking
             or self.installer_update_in_progress
+            or waiting
         )
         self.install_update_button.setEnabled(not busy)
         self.reinstall_everything_button.setEnabled(
             not busy and self._release_actions_ready()
         )
-        if install_ids or update_ids:
+        if waiting:
+            self.install_update_button.setToolTip(
+                "Waiting for the installer update readiness check before app changes."
+            )
+        elif install_ids or update_ids:
             self.install_update_button.setToolTip(
                 f"Install {len(install_ids)} new apps and update {len(update_ids)} installed apps "
                 f"for {self.cpu_combo.currentText()}, then set up all Plasma widgets."
@@ -1739,6 +1861,8 @@ class InstallerWindow(QMainWindow):
             )
         elif message.startswith("CommonUI SDK is installed and healthy"):
             palette.setColor(QPalette.ColorRole.WindowText, QColor(self.success_color))
+        elif "is ready" in message:
+            palette.setColor(QPalette.ColorRole.WindowText, QColor(self.warning_color))
         else:
             palette.setColor(QPalette.ColorRole.WindowText, QColor(self.error_color))
         self.installer_update_status_label.setPalette(palette)
@@ -1858,6 +1982,7 @@ class InstallerWindow(QMainWindow):
         previous = self.last_remote_revision
         self.last_remote_revision = revision
         if previous and revision != previous:
+            self._discard_stale_installer_update_offer(revision)
             if (
                 self.installer_ci_failed
                 and not self.installer_update_in_progress
@@ -1956,7 +2081,7 @@ class InstallerWindow(QMainWindow):
                     self.installer_ci_pending = False
                     self.installer_ci_failed = False
                     self.installer_sdk_repair_revision = None
-                    self._start_installer_update(revision)
+                    self._offer_installer_update(revision)
                 else:
                     compare_reply = self._github_get(
                         self_update.revision_compare_api_url(
@@ -1974,6 +2099,7 @@ class InstallerWindow(QMainWindow):
             else:
                 self.installer_ci_pending = False
                 self.installer_ci_failed = False
+                self._discard_stale_installer_update_offer()
                 if (
                     not check_sdk_health
                     and self.sdk_health_verified_revision == revision
@@ -1992,10 +2118,10 @@ class InstallerWindow(QMainWindow):
                     self.sdk_health_verified_revision = ""
                     self._log(
                         "WARNING",
-                        f"CommonUI SDK health check failed: {issue}; repairing",
+                        f"CommonUI SDK health check failed: {issue}; an installer "
+                        "update can repair it",
                     )
-                    self.installer_sdk_repair_revision = revision
-                    self._start_installer_update(revision)
+                    self._offer_installer_update(revision, repair=True)
                 else:
                     self.sdk_health_verified_revision = ""
                     message = (
@@ -2072,11 +2198,146 @@ class InstallerWindow(QMainWindow):
             self.installer_ci_pending = False
             self.installer_ci_failed = False
             self.installer_sdk_repair_revision = None
-            self._start_installer_update(revision)
+            self._offer_installer_update(revision)
         finally:
             reply.deleteLater()
             self._sync_ci_poll_timer()
             self.refresh_rows()
+
+    def _offer_installer_update(self, revision: str, *, repair: bool = False) -> None:
+        """Stage a verified installer update and wait for explicit consent."""
+        if (
+            self.installer_update_process is not None
+            or self.installer_update_in_progress
+        ):
+            return
+        if repair:
+            self.installer_sdk_repair_revision = revision
+        if self.installer_update_ready_revision == revision:
+            return
+        self.installer_update_ready_revision = revision
+        self.install_installer_update_button.setVisible(True)
+        message = (
+            "Installer update with a CommonUI SDK repair is ready — start it from "
+            "the Update installer button or the desktop notification."
+            if repair
+            else "Installer update is ready — start it from the Update installer "
+            "button or the desktop notification."
+        )
+        self._set_installer_update_status(message)
+        self._send_installer_update_notification(revision, message)
+        self.refresh_rows()
+
+    def _discard_stale_installer_update_offer(self, keep: str | None = None) -> None:
+        revision = self.installer_update_ready_revision
+        if revision is None or revision == keep:
+            return
+        self.installer_update_ready_revision = None
+        self.install_installer_update_button.setVisible(False)
+        self._stop_installer_update_notification()
+
+    def request_installer_update_now(self, *_args: Any) -> None:
+        """User consent: install the staged update, then update apps after restart."""
+        revision = self.installer_update_ready_revision
+        if revision is None:
+            return
+        self.installer_update_ready_revision = None
+        self.install_installer_update_button.setVisible(False)
+        self._stop_installer_update_notification()
+        if "--install-updates" not in self.restart_args:
+            self.restart_args = [*self.restart_args, "--install-updates"]
+        self._log(
+            "INFO", f"Installer update to {revision[:12]} approved; starting it now"
+        )
+        self._start_installer_update(revision)
+
+    def _send_installer_update_notification(self, revision: str, message: str) -> None:
+        if self.installer_update_notified_revision == revision:
+            return
+        notify_send = shutil.which("notify-send")
+        if not notify_send:
+            return
+        self._stop_installer_update_notification()
+        arguments = [
+            "-u",
+            "critical",
+            "-a",
+            "commonui-installer",
+            "-i",
+            "commonui-installer",
+            "CommonUI installer update ready",
+            message + " Update now to also refresh apps and Plasma widgets.",
+            "-A",
+            "Update=Update",
+            "--wait",
+        ]
+        process = QProcess(self)
+        self.installer_update_notification_process = process
+        self.installer_update_notified_revision = revision
+        process.finished.connect(
+            lambda exit_code, exit_status, current=process: (
+                self._installer_update_notification_finished(
+                    current, exit_code, exit_status
+                )
+            )
+        )
+        process.errorOccurred.connect(
+            lambda error, current=process: (
+                self._installer_update_notification_error(current, error)
+            )
+        )
+        process.setProgram(notify_send)
+        process.setArguments(arguments)
+        self._log(
+            "INFO",
+            "Notifying that an installer update is ready: "
+            + shlex.join([notify_send, *arguments]),
+        )
+        process.start()
+
+    def _stop_installer_update_notification(self) -> None:
+        process = self.installer_update_notification_process
+        self.installer_update_notification_process = None
+        if process is None:
+            return
+        if process.state() != QProcess.ProcessState.NotRunning:
+            process.terminate()
+        process.deleteLater()
+
+    def _installer_update_notification_error(
+        self, process: QProcess, error: QProcess.ProcessError
+    ) -> None:
+        if process is not self.installer_update_notification_process:
+            return
+        if error == QProcess.ProcessError.FailedToStart:
+            self._log("WARNING", "Could not show the installer update notification")
+            self._stop_installer_update_notification()
+
+    def _installer_update_notification_finished(
+        self,
+        process: QProcess,
+        exit_code: int,
+        _exit_status: QProcess.ExitStatus,
+    ) -> None:
+        if process is not self.installer_update_notification_process:
+            return
+        self.installer_update_notification_process = None
+        action = bytes(process.readAllStandardOutput()).decode(
+            "utf-8", errors="replace"
+        ).strip()
+        process.deleteLater()
+        if exit_code != 0 or action != "Update":
+            return
+        self._log("INFO", "Installer update approved from the desktop notification")
+        self.request_installer_update_now()
+
+    def _maybe_auto_install_updates(self) -> None:
+        """Run the requested one-shot bulk update once releases are verified."""
+        if not self.install_updates or not self._release_actions_ready():
+            return
+        self.install_updates = False
+        self._log("INFO", "Running the requested app and Plasma widget updates")
+        self.install_update_apps_and_plasmoids()
 
     def _start_installer_update(self, revision: str) -> None:
         if self.installer_update_process is not None:
@@ -2115,7 +2376,13 @@ class InstallerWindow(QMainWindow):
             lambda error, current=process: self._installer_update_error(current, error)
         )
         process.setProgram(sys.executable)
-        arguments = ["-m", "commonui_installer.self_update", "--revision", revision]
+        arguments = [
+            "-m",
+            "commonui_installer.self_update",
+            "--revision",
+            revision,
+            "--use-stored-sudo",
+        ]
         if revision == self_update.installed_revision(self.apps_root):
             repair = self.installer_sdk_repair_revision == revision
             if not repair:
@@ -2286,6 +2553,7 @@ class InstallerWindow(QMainWindow):
         if (
             not self.installer_update_in_progress
             and self.pending_installer_revision is None
+            and self.installer_update_ready_revision is None
             and not self.installer_ci_pending
             and not self.installer_ci_failed
         ):
@@ -3041,10 +3309,12 @@ class InstallerWindow(QMainWindow):
                 ):
                     revision = self_update.installed_revision(self.apps_root)
                     if revision:
-                        self._log("INFO", "Starting automatic CommonUI SDK repair")
-                        self.installer_sdk_repair_revision = revision
-                        self._start_installer_update(revision)
-                        summary += " SDK repair started."
+                        self._log(
+                            "INFO",
+                            "Offering the CommonUI SDK repair installer update",
+                        )
+                        self._offer_installer_update(revision, repair=True)
+                        summary += " SDK repair is ready to install."
                     else:
                         summary += " SDK needs repair; reopen the installer."
                 else:
@@ -3499,7 +3769,14 @@ class InstallerWindow(QMainWindow):
         self._start_pending_installer_update()
 
     def activate_existing_instance(self, app_id: str | None = None) -> None:
-        if app_id:
+        if app_id == "install-updates":
+            self.install_updates = True
+            self._log(
+                "INFO",
+                "App and Plasma widget updates requested from a desktop notification",
+            )
+            self.refresh_rows()
+        elif app_id:
             for row in range(self.table.rowCount()):
                 item = self.table.item(row, 0)
                 if item and item.data(Qt.ItemDataRole.UserRole) == app_id:
@@ -3551,6 +3828,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Check published releases once, notify about updates, and exit",
     )
+    parser.add_argument(
+        "--install-updates",
+        action="store_true",
+        help="Install app updates and set up Plasma widgets once releases are verified",
+    )
     return parser.parse_args(argv)
 
 
@@ -3578,7 +3860,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         application.aboutToQuit.connect(single_instance.release)
         if not single_instance.is_primary:
-            return 0 if single_instance.notify_existing(args.app) else 1
+            request = "install-updates" if args.install_updates else args.app
+            return 0 if single_instance.notify_existing(request) else 1
 
         apps_root = (
             args.apps_root.expanduser() if args.apps_root else default_apps_root()
@@ -3598,6 +3881,7 @@ def main(argv: list[str] | None = None) -> int:
             manifest_path=manifest_path,
             release_script=release_script,
             check_remote=not args.skip_release_check,
+            install_updates=args.install_updates,
             initial_app_id=args.app,
             single_instance=single_instance,
             isolated_data_home=bool(args.data_home),

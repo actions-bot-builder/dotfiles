@@ -49,6 +49,11 @@ LOGIN_UPDATE_STATE_FILENAME = "login-update-check.json"
 AUTOSTART_FILENAME = "commonui-installer-update-check.desktop"
 AUTOSTART_MARKER_KEY = "X-CommonUI-Installer-Autostart"
 LOGIN_UPDATE_CHECK_TIMEOUT_SECONDS = 60.0
+# Secret Service (KDE Wallet) attributes for the remembered sudo password.
+# A hash cannot authorize sudo later, so the password is stored in the
+# desktop wallet instead, which keeps it encrypted and salted at rest.
+SUDO_SECRET_SCHEMA = ("x-commonui-installer", "sudo")
+SUDO_SECRET_LABEL = "CommonUI installer sudo password"
 DEVELOPMENT_BUILD_INFO_APPS = ("mytoolbox", "watchlistd")
 CONFIG_DATA_REVISION = 2
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
@@ -381,6 +386,46 @@ def default_login_update_check_command() -> list[str]:
     ]
 
 
+def default_installer_gui_command() -> list[str]:
+    """Return the command that opens the installed or development installer GUI."""
+    installed = shutil.which("commonui-installer")
+    if installed:
+        executable = Path(installed).resolve(strict=False)
+        return [str(executable)]
+    packaged = Path("/usr/bin/commonui-installer")
+    if packaged.is_file() and os.access(packaged, os.X_OK):
+        return [str(packaged)]
+    package_root = Path(__file__).resolve().parents[1]
+    return [
+        "/usr/bin/env",
+        f"PYTHONPATH={package_root}",
+        sys.executable,
+        "-m",
+        "commonui_installer.main",
+    ]
+
+
+def installer_update_action_command(
+    *,
+    repo: str | None = None,
+    data_home: str | Path | None = None,
+) -> list[str]:
+    """Command that opens the installer and runs the app and widget update."""
+    command = [*default_installer_gui_command(), "--install-updates"]
+    if repo and repo != DEFAULT_REPO:
+        command += ["--repo", repo]
+    if data_home:
+        resolved = Path(data_home).expanduser()
+        if resolved.is_absolute():
+            try:
+                default_home = Path(xdg_data_home()).expanduser()
+            except (OSError, RuntimeError):
+                default_home = None
+            if default_home is None or resolved != default_home:
+                command += ["--data-home", str(resolved)]
+    return command
+
+
 def _autostart_desktop_argument(value: str) -> str:
     escaped = (
         value.replace("%", "%%")
@@ -638,28 +683,180 @@ def _read_login_update_state(path: Path) -> tuple[dict[str, str] | None, bool]:
     return known, True
 
 
-def send_login_update_notification(body: str) -> bool:
+def secret_tool_executable(
+    which: Callable[[str], str | None] | None = None,
+) -> str | None:
+    """Return the secret-tool path, or None without a Secret Service helper."""
+    finder = shutil.which if which is None else which
+    return finder("secret-tool")
+
+
+def store_sudo_password(
+    password: str,
+    *,
+    runner: Callable[..., Any] | None = None,
+    which: Callable[[str], str | None] | None = None,
+) -> bool:
+    """Store the sudo password in the desktop wallet; never write it to disk."""
+    if not password:
+        return False
+    secret_tool = secret_tool_executable(which)
+    if not secret_tool:
+        return False
+    run = subprocess.run if runner is None else runner
+    try:
+        completed = run(
+            [
+                secret_tool,
+                "store",
+                f"--label={SUDO_SECRET_LABEL}",
+                *SUDO_SECRET_SCHEMA,
+            ],
+            input=password,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return completed.returncode == 0
+
+
+def stored_sudo_password(
+    *,
+    runner: Callable[..., Any] | None = None,
+    which: Callable[[str], str | None] | None = None,
+) -> str | None:
+    """Return the remembered sudo password, or None when the wallet has none."""
+    secret_tool = secret_tool_executable(which)
+    if not secret_tool:
+        return None
+    run = subprocess.run if runner is None else runner
+    try:
+        completed = run(
+            [secret_tool, "lookup", *SUDO_SECRET_SCHEMA],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    value = completed.stdout or ""
+    if value.endswith("\n"):
+        value = value[:-1]
+    return value or None
+
+
+def clear_stored_sudo_password(
+    *,
+    runner: Callable[..., Any] | None = None,
+    which: Callable[[str], str | None] | None = None,
+) -> bool:
+    """Remove the remembered sudo password from the desktop wallet."""
+    secret_tool = secret_tool_executable(which)
+    if not secret_tool:
+        return False
+    run = subprocess.run if runner is None else runner
+    try:
+        completed = run(
+            [secret_tool, "clear", *SUDO_SECRET_SCHEMA],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return completed.returncode == 0
+
+
+def validate_sudo_password(
+    password: str,
+    *,
+    runner: Callable[..., Any] | None = None,
+    which: Callable[[str], str | None] | None = None,
+) -> tuple[bool, str]:
+    """Check the password with sudo over stdin without storing or logging it."""
+    if not password:
+        return False, "empty password"
+    finder = shutil.which if which is None else which
+    sudo = finder("sudo")
+    if not sudo:
+        return False, "sudo is not installed"
+    run = subprocess.run if runner is None else runner
+    try:
+        completed = run(
+            [sudo, "-S", "-k", "-p", "", "--", "/bin/true"],
+            input=password + "\n",
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return False, f"sudo check failed: {error}"
+    if completed.returncode == 0:
+        return True, ""
+    lines = [line for line in (completed.stderr or "").splitlines() if line.strip()]
+    return False, lines[-1] if lines else "sudo rejected the password"
+
+
+def _launch_installer_command(command: Iterable[str]) -> None:
+    """Start the installer detached after a desktop notification Update click."""
+    try:
+        subprocess.Popen(
+            [str(item) for item in command],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as error:
+        print(
+            f"commonui-installer: could not start the installer: {error}",
+            file=sys.stderr,
+        )
+
+
+def send_login_update_notification(
+    body: str, *, launch_command: list[str] | None = None
+) -> bool:
     if not body.strip():
         return False
     notify_send = shutil.which("notify-send")
     if notify_send:
+        arguments = [
+            notify_send,
+            "-u",
+            "critical",
+            "-a",
+            "commonui-installer",
+            "-i",
+            "commonui-installer",
+            "CommonUI Apps",
+            body,
+        ]
         try:
-            completed = subprocess.run(
-                [
-                    notify_send,
-                    "-u",
-                    "critical",
-                    "-a",
-                    "commonui-installer",
-                    "-i",
-                    "commonui-installer",
-                    "CommonUI Apps",
-                    body,
-                ],
-                check=False,
-                timeout=10,
-            )
+            if launch_command:
+                # The Update action blocks until the user reacts, then the
+                # installer opens and runs the pending app and widget updates.
+                completed = subprocess.run(
+                    [*arguments, "-A", "Update=Update", "--wait"],
+                    capture_output=True,
+                    text=True,
+                )
+            else:
+                completed = subprocess.run(arguments, check=False, timeout=10)
             if completed.returncode == 0:
+                if (
+                    launch_command
+                    and (completed.stdout or "").strip() == "Update"
+                ):
+                    _launch_installer_command(launch_command)
                 return True
         except (OSError, subprocess.SubprocessError):
             pass
@@ -713,14 +910,21 @@ def run_login_update_check(
     result["known_was_missing"] = known_apps is None
     result["state_writable"] = state_writable
     result["notified"] = False
+    if state_writable:
+        # Persist the seen-apps state before a notification that can wait for
+        # the user to click its Update action.
+        _write_versioned_registry(state_path, "known_apps", result["available"])
     if body:
         if notifier is None:
-            result["notified"] = send_login_update_notification(body)
+            result["notified"] = send_login_update_notification(
+                body,
+                launch_command=installer_update_action_command(
+                    repo=repo, data_home=data_home
+                ),
+            )
         else:
             notifier(body)
             result["notified"] = True
-    if state_writable:
-        _write_versioned_registry(state_path, "known_apps", result["available"])
     return result
 
 

@@ -22,6 +22,9 @@ The repository can be changed with `--repo` or `COMMONUI_APPS_REPO`, which is
 useful when testing a fork. `--data-home` can point at a temporary XDG data
 directory for isolated development. `--skip-release-check` opens the UI without
 contacting GitHub; versions remain unverified and install/update stays disabled.
+`--install-updates` runs the app update and Plasma widget setup once releases
+verify; a second launch forwards the request to the already running window
+instead of opening another one.
 
 Choose the private repo, sync repo, and Zettelkasten directory in the UI.
 `dotfiles` holds credentials in `.env`, while `dotfiles-sync` holds
@@ -39,10 +42,14 @@ the installer manages
 (`OnlyShowIn=KDE;`) so Plasma runs `commonui-installer
 --check-updates-after-login` once after login. The headless check downloads the
 latest release manifest and published release list, compares them with
-`installed.json`, and sends one desktop notification when an installed app has
-a newer published release or a new installable application has appeared since
-the previous check. First-run check seeds the seen-app list without reporting
-every existing app as new. Seen apps are stored in the versioned, atomically
+`installed.json`, and sends one critical desktop notification when an installed
+app has a newer published release or a new installable application has appeared
+since the previous check. The notification carries an **Update** action: clicking
+it opens the installer (or activates the already running window) and runs the
+app and Plasma widget update automatically. The seen-apps state is written
+before the notification is shown, so waiting for the click cannot lose it.
+First-run check seeds the seen-app list without reporting every existing app as
+new. Seen apps are stored in the versioned, atomically
 written `login-update-check.json`; disabling the checkbox removes only the
 installer-managed autostart entry.
 
@@ -173,11 +180,37 @@ the latest component versions and verifies that each selected CPU release has
 its required assets before enabling Install or Update.
 
 When this packaged GUI starts, it checks the canonical public `main` revision.
-If the package is behind, it builds the checked installer commit in the user's
-cache. If the CommonUI SDK is absent or its QML files need repair, it downloads
+If the package is behind, it **never installs itself automatically**: a Polkit
+password prompt interrupting whatever you are doing is unacceptable. Instead it
+waits for explicit consent. When CI checks have passed on the newer revision (and
+the required prebuilt CommonUI SDK release is published, or the installed SDK
+needs a repair), the window shows an **Update installer** button in the status
+bar and sends one critical desktop notification with an **Update** action. Both
+paths start the same self-update, and the restarted installer continues with
+`--install-updates`, which runs the app update and Plasma widget setup
+automatically once releases verify. While the readiness check is waiting on CI,
+app install/update actions are disabled and the status label explains why, so
+the buttons themselves show that something is in flight. When the update is
+approved, it builds the checked installer commit in the user's cache, downloads
 the matching prebuilt SDK package from the SDK GitHub release and checks its
-SHA-256 digest before installation. It uses Polkit to authorize pacman, then
-restarts the GUI. The existing window stays open if the check or update fails.
+SHA-256 digest before installation, authorizes pacman, and restarts the GUI.
+The existing window stays open if the check or update fails.
+
+### Unattended authorization
+
+Installer updates are the only step that needs root, and the **Remember sudo
+password…** button removes even that prompt. A hash cannot be used here —
+hashing is one-way, so nothing could ever turn the stored hash back into the
+password sudo needs — so the password is stored in the desktop's Secret Service
+wallet (KDE Wallet through `secret-tool`), which keeps it encrypted and salted
+at rest. The installer validates the password with `sudo -S` before storing it,
+never writes it to installer files or logs, and uses it only for package
+installs: the self-update passes `--use-stored-sudo` and runs `sudo -A` with an
+askpass helper that reads the wallet at call time. A rejected or missing password
+falls back to the normal Polkit prompt. Remember that any process running as
+your user can read the wallet, so this trades a per-update password prompt for
+the same trust you already place in your desktop session; click the button again
+to forget the stored password. `libsecret` provides `secret-tool`.
 The SDK is an optional package dependency so an older installer can update
 itself even when the SDK package is absent or below the required version. If an
 older updater cannot complete that update, run `make install-commonui-installer`
