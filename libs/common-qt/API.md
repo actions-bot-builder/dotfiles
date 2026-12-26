@@ -23,7 +23,7 @@
 | [`auto_save_buffer.h`](api/auto_save_buffer.md) | core | 119 | Debounced writer for in-place text edits (notes, titles, tags). Call flushNow() on selection change, window close, SIGTERM. Keyed so commit targets correct … |
 | [`badge_button.h`](api/badge_button.md) | ui | 26 | A compressed (SmallButton) button that can be marked changed: its text and icon re-ink accent red and a small accent-red disc is drawn in the bottom-right … |
 | [`browser_launcher.h`](api/browser_launcher.md) | ui | 20 | True when external programs must not start: unit-test mode, CI, or an offscreen Qt platform session. |
-| [`button_group.h`](api/button_group.md) | ui | 68 | Row of connected buttons sharing one border. |
+| [`button_group.h`](api/button_group.md) | ui | 69 | Row of connected buttons sharing one border. Variant fills and shading follow each button's segment shape, so decorated buttons keep square shared corners. |
 | [`card_action.h`](api/card_action.md) | ui | 20 | One clickable/hoverable region inside a delegate-painted item. Shared by the card delegate and the standard list item delegate so the latter does not have to … |
 | [`card_delegate.h`](api/card_delegate.md) | ui | 59 | Draws a compact rounded text badge inside a card. |
 | [`chromium_bookmarks.h`](api/chromium_bookmarks.md) | core | 51 | Reader for the JSON bookmark files Chrome, Chromium, Brave, Edge and Vivaldi write. The schema is the same across them: `roots` holds bookmark_bar/other/synced … |

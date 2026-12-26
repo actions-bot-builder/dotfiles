@@ -13,7 +13,8 @@ namespace CommonUi {
 /// Button height. `M` = theme's regular button, `S` = compact SmallButton for dense rows.
 enum class ButtonSize { M, S };
 
-/// Row of connected buttons sharing one border.
+/// Row of connected buttons sharing one border. Variant fills and shading follow
+/// each button's segment shape, so decorated buttons keep square shared corners.
 class ButtonGroup : public QWidget {
   Q_OBJECT
 public:
