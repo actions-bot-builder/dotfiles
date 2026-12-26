@@ -105,7 +105,10 @@ PlasmoidItem {
             return UI.Theme.accent
         if (st.is_paused)
             return UI.Theme.dimText
-        if (st.is_warning || st.has_lock_error || st.needs_resync
+        const failureTone = Utils.remoteStatusTone(remote)
+        if (failureTone === "danger")
+            return UI.Theme.danger
+        if (failureTone === "warning" || st.is_warning || st.has_lock_error || st.needs_resync
                 || st.is_storage_alert || st.is_overdue || st.has_hash_warning)
             return UI.Theme.warning
         if (st.last_sync)
@@ -1103,7 +1106,7 @@ PlasmoidItem {
 
                                         UI.MeterBar {
                                             Layout.fillWidth: true
-                                            implicitHeight: UI.Theme.space4
+                                            barHeight: UI.Theme.space4
                                             value: Utils.storageFraction(remoteRow.st)
                                             fillColor: root.storageColor(remoteRow.st)
                                         }

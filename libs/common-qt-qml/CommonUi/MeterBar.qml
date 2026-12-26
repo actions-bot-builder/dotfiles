@@ -5,6 +5,9 @@ Item {
 
     property real value: 0
     property color fillColor: Theme.controlMeterFillDefault
+    /// Track thickness. The shared contract keeps the default 8 px; a dense
+    /// row can ask for a thinner bar without changing its fill geometry.
+    property real barHeight: Theme.contractMeterHeightPx
     property bool indeterminate: false
     property string caption: ""
     property string captionPosition: "above" // above | aside
@@ -19,10 +22,10 @@ Item {
     implicitWidth: captionPosition === "aside"
                    ? Theme.contractMeterPreferredWidthPx + Theme.space48 + Theme.contractMeterCaptionGapPx
                    : Theme.contractMeterPreferredWidthPx
-    implicitHeight: displayCaption.length === 0 ? Theme.contractMeterHeightPx
+    implicitHeight: displayCaption.length === 0 ? control.barHeight
                     : captionPosition === "above"
-                      ? Theme.contractMeterHeightPx + Theme.contractMeterCaptionGapPx + captionLabel.implicitHeight
-                      : Math.max(Theme.contractMeterHeightPx, captionLabel.implicitHeight)
+                      ? control.barHeight + Theme.contractMeterCaptionGapPx + captionLabel.implicitHeight
+                      : Math.max(control.barHeight, captionLabel.implicitHeight)
 
     function formatValue(number) {
         const safeValue = Number.isFinite(number) ? number : 0
@@ -63,13 +66,14 @@ Item {
 
     Rectangle {
         id: track
+        objectName: "meterBarTrack"
         x: control.captionPosition === "aside" && captionLabel.visible
            ? captionLabel.width + Theme.contractMeterCaptionGapPx : 0
         y: control.captionPosition === "above" && captionLabel.visible
            ? captionLabel.height + Theme.contractMeterCaptionGapPx
            : Math.max(0, (control.height - height) / 2)
         width: Math.max(0, control.width - x)
-        height: Theme.contractMeterHeightPx
+        height: control.barHeight
         radius: height / 2
         color: Theme.controlMeterTrack
         clip: true

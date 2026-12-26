@@ -1,0 +1,65 @@
+import QtQuick
+import QtQuick.Window
+import QtTest
+import CommonUi 1.0 as UI
+import "../contents/ui" as Bottleneck
+
+TestCase {
+    id: testCase
+    name: "BatteryCards"
+    when: windowShown
+
+    Window {
+        id: hostWindow
+        width: 360
+        height: 240
+        visible: true
+    }
+
+    Component {
+        id: cardComponent
+        Bottleneck.BatteryCard {
+            width: 300
+            battery: ({
+                model: "Mouse",
+                type: "mouse",
+                percentage: 55,
+                is_low: false
+            })
+        }
+    }
+
+    function test_iconFillsRowHeightAndMeterIsThin() {
+        const card = createTemporaryObject(cardComponent, hostWindow.contentItem)
+        verify(card)
+
+        const model = findChild(card, "batteryModel")
+        const icon = findChild(card, "batteryIcon")
+        const meter = findChild(card, "batteryMeter")
+        verify(model && icon && meter)
+        compare(model.text, "Mouse")
+
+        tryCompare(icon, "status", Image.Ready)
+        tryCompare(icon, "height", UI.Theme.space32)
+        compare(icon.width, icon.height)
+        compare(icon.paintedWidth, icon.height)
+        compare(icon.paintedHeight, icon.height)
+
+        compare(meter.barHeight, UI.Theme.space4)
+        compare(meter.implicitHeight, UI.Theme.space4)
+        const track = findChild(meter, "meterBarTrack")
+        verify(track)
+        compare(track.height, UI.Theme.space4)
+    }
+
+    function test_lowBatteryKeepsDangerTone() {
+        const card = createTemporaryObject(cardComponent, hostWindow.contentItem, {
+            battery: ({ model: "Mouse", type: "mouse", percentage: 10, is_low: true })
+        })
+        verify(card)
+        compare(card.barFill.toString(), UI.Theme.danger.toString())
+        const model = findChild(card, "batteryModel")
+        verify(model)
+        compare(model.color.toString(), UI.Theme.danger.toString())
+    }
+}
