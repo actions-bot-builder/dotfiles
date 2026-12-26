@@ -65,11 +65,18 @@ UI.Card {
             }
 
             UI.MeterBar {
+                id: batteryMeter
                 objectName: "batteryMeter"
                 Layout.fillWidth: true
-                barHeight: UI.Theme.space4
                 value: root.hasPct ? root.pct / 100 : 0
                 fillColor: root.barFill
+            }
+
+            Binding {
+                target: batteryMeter
+                property: "barHeight"
+                value: UI.Theme.space4
+                when: "barHeight" in batteryMeter
             }
         }
     }

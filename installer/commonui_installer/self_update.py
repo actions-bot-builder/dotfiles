@@ -23,6 +23,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+from . import model
+
 
 INSTALLER_REPO = "actions-bot-builder/dotfiles"
 INSTALLED_ROOT = Path("/usr/lib/commonui-installer")
@@ -1071,6 +1073,85 @@ def _missing_packaging_tools(which: Callable[[str], str | None]) -> list[str]:
     return [] if which("fakeroot") else ["fakeroot"]
 
 
+class _PackageAuth:
+    """How privileged pacman invocations authorize: wallet sudo or pkexec."""
+
+    def __init__(
+        self, *, pkexec: str | None, sudo_auth: tuple[str, Path] | None
+    ) -> None:
+        self.pkexec = pkexec or ""
+        self.sudo_auth = sudo_auth
+
+    @property
+    def uses_sudo(self) -> bool:
+        return self.sudo_auth is not None
+
+    def command(self, pacman: str) -> list[str]:
+        """Return the prefix that runs pacman with the resolved authorization."""
+        if self.sudo_auth is not None:
+            return [self.sudo_auth[0], "-A", "-k", "--", pacman]
+        return [self.pkexec, pacman]
+
+    def environment(self, base: dict[str, str] | None = None) -> dict[str, str]:
+        environment = dict(base or {})
+        if self.sudo_auth is not None:
+            environment["SUDO_ASKPASS"] = str(self.sudo_auth[1])
+        return environment
+
+    def makepkg_auth(self) -> str:
+        """PACMAN_AUTH value makepkg uses to install build dependencies."""
+        if self.sudo_auth is not None:
+            return "sudo -A -k"
+        return shlex.quote(self.pkexec)
+
+
+def _sudo_askpass_helper(update_dir: Path, *, secret_tool: str) -> Path:
+    """Write a helper that prints the remembered sudo password for sudo -A."""
+    helper = update_dir / "sudo-askpass.sh"
+    schema = " ".join(shlex.quote(item) for item in model.SUDO_SECRET_SCHEMA)
+    contents = (
+        "#!/bin/sh\n"
+        f"exec {shlex.quote(secret_tool)} lookup {schema}\n"
+    ).encode("utf-8")
+    _atomic_write(helper, contents, 0o700)
+    return helper
+
+
+def _resolve_sudo_auth(
+    update_dir: Path,
+    *,
+    runner: Callable[..., Any],
+    which: Callable[[str], str | None],
+    log: Any,
+) -> tuple[str, Path] | None:
+    """Return (sudo, askpass helper) when a remembered wallet secret works."""
+    sudo = which("sudo")
+    secret_tool = which("secret-tool")
+    if not sudo or not secret_tool:
+        return None
+    if not model.stored_sudo_password(runner=runner, which=which):
+        return None
+    helper = _sudo_askpass_helper(update_dir, secret_tool=secret_tool)
+    environment = os.environ.copy()
+    environment["SUDO_ASKPASS"] = str(helper)
+    try:
+        probe = runner(
+            [sudo, "-A", "-k", "--", "/bin/true"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=METADATA_TIMEOUT_SECONDS,
+            env=environment,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if probe.returncode != 0:
+        _progress(log, "Remembered sudo password was rejected; using Polkit instead")
+        return None
+    _progress(log, "Using the remembered sudo password from the desktop wallet")
+    return sudo, helper
+
+
 def _ensure_build_tools(
     *,
     makepkg: str | None,
@@ -1082,8 +1163,11 @@ def _ensure_build_tools(
     which: Callable[[str], str | None],
     log: Any | None = None,
     environment: dict[str, str] | None = None,
+    auth: _PackageAuth | None = None,
 ) -> tuple[str, str | None]:
-    """Install the package creation prerequisites through Polkit when needed."""
+    """Install the package creation prerequisites when needed."""
+    if auth is None:
+        auth = _PackageAuth(pkexec=pkexec, sudo_auth=None)
     packages: list[str] = []
     if not makepkg:
         packages.append("base-devel")
@@ -1096,24 +1180,34 @@ def _ensure_build_tools(
         if not makepkg:
             raise RuntimeError("makepkg is unavailable")
         return makepkg, git
-    if not pacman or not pkexec:
+    if not pacman:
+        missing = ", ".join(packages)
+        raise RuntimeError(
+            f"cannot self-heal missing package prerequisites ({missing}): "
+            "pacman is unavailable"
+        )
+    if not auth.uses_sudo and not pkexec:
         missing = ", ".join(packages)
         raise RuntimeError(
             f"cannot self-heal missing package prerequisites ({missing}): "
             "pacman and pkexec are both required"
         )
 
-    command = [pkexec, pacman, "-S", "--needed", "--noconfirm", *packages]
+    command = [*auth.command(pacman), "-S", "--needed", "--noconfirm", *packages]
     label = "Installing installer packaging tools: " + ", ".join(packages)
     detail = ""
     if log is None:
         print("STATUS: " + label, flush=True)
+        run_kwargs: dict[str, Any] = {}
+        if auth.uses_sudo:
+            run_kwargs["env"] = auth.environment()
         result = runner(
             command,
             capture_output=True,
             text=True,
             check=False,
             timeout=NETWORK_TIMEOUT_SECONDS * 10,
+            **run_kwargs,
         )
         outputs: list[str] = []
         for output in (result.stdout, result.stderr):
@@ -1128,7 +1222,7 @@ def _ensure_build_tools(
         result = _run_logged(
             command,
             cwd=Path.cwd(),
-            env=environment or _git_environment(),
+            env=auth.environment(environment or _git_environment()),
             log=log,
             runner=runner,
             progress="Installing installer packaging tools",
@@ -1191,9 +1285,14 @@ def build_and_install_update(
     which: Callable[[str], str | None] | None = None,
     effective_uid: int | None = None,
     force_sdk_repair: bool = False,
+    use_stored_sudo: bool = False,
     sdk_package_downloader: Callable[[str, Path], Path] = _download_sdk_package,
 ) -> Path:
-    """Build the exact checked revision as a package and install it via Polkit."""
+    """Build the exact checked revision as a package and install it via Polkit.
+
+    With use_stored_sudo, a sudo password remembered in the desktop wallet
+    authorizes pacman through sudo -A instead of a Polkit prompt.
+    """
     if not REVISION_PATTERN.fullmatch(revision):
         raise ValueError("installer revision must be a full Git commit hash")
     root = _cache_home() if cache_home is None else Path(cache_home)
@@ -1217,6 +1316,7 @@ def build_and_install_update(
             which=which,
             effective_uid=effective_uid,
             force_sdk_repair=force_sdk_repair,
+            use_stored_sudo=use_stored_sudo,
             sdk_package_downloader=sdk_package_downloader,
         )
     finally:
@@ -1232,6 +1332,7 @@ def _build_and_install_update_locked(
     which: Callable[[str], str | None] | None = None,
     effective_uid: int | None = None,
     force_sdk_repair: bool = False,
+    use_stored_sudo: bool = False,
     sdk_package_downloader: Callable[[str, Path], Path] = _download_sdk_package,
 ) -> Path:
     """Build and install one update while holding the self-update cache lock."""
@@ -1243,7 +1344,7 @@ def _build_and_install_update_locked(
     git = find_executable("git")
     if not pacman:
         raise RuntimeError("self-update cannot install packages because pacman is unavailable")
-    if not pkexec:
+    if not pkexec and not use_stored_sudo:
         raise RuntimeError(
             "self-update needs pkexec and an authorized Polkit session to install packages"
         )
@@ -1275,6 +1376,22 @@ def _build_and_install_update_locked(
         raise ValueError(f"installer build log must not be a symlink: {log_path}")
 
     with log_path.open("w", encoding="utf-8") as log:
+        auth = _PackageAuth(
+            pkexec=pkexec,
+            sudo_auth=(
+                _resolve_sudo_auth(
+                    update_dir, runner=run, which=find_executable, log=log
+                )
+                if use_stored_sudo
+                else None
+            ),
+        )
+        if not auth.uses_sudo and not pkexec:
+            raise RuntimeError(
+                "self-update needs pkexec and an authorized Polkit session, "
+                "or a remembered sudo password, to install packages"
+            )
+        environment = auth.environment(environment)
         try:
             makepkg, git = _ensure_build_tools(
                 makepkg=makepkg,
@@ -1286,6 +1403,7 @@ def _build_and_install_update_locked(
                 which=find_executable,
                 log=log,
                 environment=environment,
+                auth=auth,
             )
         except RuntimeError as error:
             log.flush()
@@ -1350,7 +1468,7 @@ def _build_and_install_update_locked(
                     'for config_file in /etc/makepkg.conf.d/*.conf; do\n'
                     '  if [[ -r "$config_file" ]]; then source "$config_file"; fi\n'
                     'done\n'
-                    f'PACMAN_AUTH=({shlex.quote(pkexec)})\n'
+                    f'PACMAN_AUTH=({auth.makepkg_auth()})\n'
                     f'PKGDEST={shlex.quote(str(package_dir))}\n'
                 ).encode("utf-8"),
                 0o600,
@@ -1407,7 +1525,7 @@ def _build_and_install_update_locked(
                 install_progress = "Installing the CommonUI SDK and installer packages"
             _progress(log, install_label)
             install = _run_logged(
-                [pkexec, pacman, "-U", "--noconfirm", *(str(item) for item in packages_to_install)],
+                [*auth.command(pacman), "-U", "--noconfirm", *(str(item) for item in packages_to_install)],
                 cwd=update_dir,
                 env=environment,
                 log=log,
@@ -1464,6 +1582,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="download and reinstall the target CommonUI SDK even when its version already matches",
     )
+    parser.add_argument(
+        "--use-stored-sudo",
+        action="store_true",
+        help="authorize package installs with the sudo password remembered in the desktop wallet",
+    )
     parser.add_argument("--restart-start-time")
     parser.add_argument("--restart-arg", action="append", default=[])
     args = parser.parse_args(argv)
@@ -1492,7 +1615,11 @@ def main(argv: list[str] | None = None) -> int:
         revision = args.revision
         if args.latest:
             revision = fetch_latest_revision()
-        build_and_install_update(revision, force_sdk_repair=args.repair_sdk)
+        build_and_install_update(
+            revision,
+            force_sdk_repair=args.repair_sdk,
+            use_stored_sudo=args.use_stored_sudo,
+        )
     except KeyboardInterrupt:
         print("commonui-installer update cancelled", file=sys.stderr)
         return 130

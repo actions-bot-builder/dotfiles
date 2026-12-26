@@ -3240,6 +3240,157 @@ class ReliabilityTests(unittest.TestCase):
             )
             self.assertTrue(registry.is_file())
 
+    def test_login_update_notification_update_action_opens_installer(self) -> None:
+        completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="Update\n")
+        with patch.object(
+            model.shutil, "which", return_value="/usr/bin/notify-send"
+        ), patch.object(
+            model.subprocess, "run", return_value=completed
+        ) as run, patch.object(
+            model.subprocess, "Popen"
+        ) as popen:
+            self.assertTrue(
+                model.send_login_update_notification(
+                    "mymedia v0.0.5 is available",
+                    launch_command=["/usr/bin/commonui-installer", "--install-updates"],
+                )
+            )
+        run.assert_called_once_with(
+            [
+                "/usr/bin/notify-send",
+                "-u",
+                "critical",
+                "-a",
+                "commonui-installer",
+                "-i",
+                "commonui-installer",
+                "CommonUI Apps",
+                "mymedia v0.0.5 is available",
+                "-A",
+                "Update=Update",
+                "--wait",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        popen.assert_called_once()
+        self.assertEqual(
+            popen.call_args.args[0],
+            ["/usr/bin/commonui-installer", "--install-updates"],
+        )
+
+    def test_login_update_notification_without_a_launcher_keeps_the_old_argv(self) -> None:
+        completed = subprocess.CompletedProcess(args=[], returncode=0)
+        with patch.object(
+            model.shutil, "which", return_value="/usr/bin/notify-send"
+        ), patch.object(
+            model.subprocess, "run", return_value=completed
+        ) as run:
+            self.assertTrue(model.send_login_update_notification("mymedia v0.0.5 is available"))
+        run.assert_called_once()
+        self.assertNotIn("-A", run.call_args.args[0])
+
+    def test_installer_update_action_command_carries_repo_and_data_home(self) -> None:
+        with patch.object(
+            model.shutil, "which", return_value="/usr/bin/commonui-installer"
+        ):
+            self.assertEqual(
+                model.installer_update_action_command(),
+                ["/usr/bin/commonui-installer", "--install-updates"],
+            )
+            self.assertEqual(
+                model.installer_update_action_command(repo="fork/dotfiles"),
+                [
+                    "/usr/bin/commonui-installer",
+                    "--install-updates",
+                    "--repo",
+                    "fork/dotfiles",
+                ],
+            )
+            with tempfile.TemporaryDirectory() as temporary:
+                isolated = Path(temporary) / "data"
+                command = model.installer_update_action_command(data_home=isolated)
+                self.assertIn("--data-home", command)
+                self.assertEqual(command[-1], str(isolated))
+            # The default data home is not forwarded, so the GUI keeps its
+            # normal (non-isolated) behaviour.
+            command = model.installer_update_action_command(
+                data_home=model.xdg_data_home()
+            )
+            self.assertNotIn("--data-home", command)
+
+    def test_remembered_sudo_password_round_trips_through_secret_tool(self) -> None:
+        commands: list[tuple[list[str], dict[str, object]]] = []
+
+        def runner(command, **kwargs):
+            commands.append((command, kwargs))
+            program = Path(command[0]).name
+            if program == "secret-tool" and "store" in command:
+                return subprocess.CompletedProcess(command, 0)
+            if program == "secret-tool" and "lookup" in command:
+                return subprocess.CompletedProcess(command, 0, stdout="hunter2\n")
+            if program == "secret-tool":
+                return subprocess.CompletedProcess(command, 0)
+            if program == "sudo":
+                return subprocess.CompletedProcess(command, 0)
+            raise AssertionError(f"unexpected command: {command}")
+
+        def which(name):
+            return f"/usr/bin/{name}" if name in {"secret-tool", "sudo"} else None
+
+        self.assertFalse(model.store_sudo_password("", runner=runner, which=which))
+        self.assertTrue(model.store_sudo_password("hunter2", runner=runner, which=which))
+        store_command, store_kwargs = commands[-1]
+        self.assertEqual(
+            store_command,
+            [
+                "/usr/bin/secret-tool",
+                "store",
+                f"--label={model.SUDO_SECRET_LABEL}",
+                *model.SUDO_SECRET_SCHEMA,
+            ],
+        )
+        self.assertEqual(store_kwargs["input"], "hunter2")
+
+        self.assertEqual(
+            model.stored_sudo_password(runner=runner, which=which), "hunter2"
+        )
+        self.assertTrue(model.clear_stored_sudo_password(runner=runner, which=which))
+        self.assertTrue("clear" in commands[-1][0])
+
+        accepted, detail = model.validate_sudo_password(
+            "hunter2", runner=runner, which=which
+        )
+        self.assertTrue(accepted)
+        self.assertEqual(detail, "")
+        validate_command, validate_kwargs = commands[-1]
+        self.assertEqual(
+            validate_command,
+            ["/usr/bin/sudo", "-S", "-k", "-p", "", "--", "/bin/true"],
+        )
+        self.assertEqual(validate_kwargs["input"], "hunter2\n")
+
+        def reject(command, **_kwargs):
+            return subprocess.CompletedProcess(
+                command, 1, stderr="sudo: 1 incorrect password attempt\n"
+            )
+
+        rejected, reason = model.validate_sudo_password(
+            "wrong", runner=reject, which=which
+        )
+        self.assertFalse(rejected)
+        self.assertIn("password", reason)
+
+        def without_secret_tool(command, **_kwargs):
+            return subprocess.CompletedProcess(command, 1)
+
+        self.assertIsNone(
+            model.stored_sudo_password(runner=without_secret_tool, which=which)
+        )
+        self.assertFalse(
+            model.store_sudo_password("hunter2", runner=without_secret_tool, which=which)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ import fcntl
 import io
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -338,10 +339,17 @@ class SelfUpdateTests(unittest.TestCase):
         ) as fetch, patch.object(
             self_update.subprocess, "run"
         ) as git, patch.object(self_update, "build_and_install_update") as install:
+            self.assertEqual(self_update.main(["--latest", "--use-stored-sudo"]), 0)
+            install.assert_called_once_with(
+                REVISION, force_sdk_repair=False, use_stored_sudo=True
+            )
+            install.reset_mock()
             self.assertEqual(self_update.main(["--latest"]), 0)
-        fetch.assert_called_once_with()
+        self.assertEqual(fetch.call_count, 2)
         git.assert_not_called()
-        install.assert_called_once_with(REVISION, force_sdk_repair=False)
+        install.assert_called_once_with(
+            REVISION, force_sdk_repair=False, use_stored_sudo=False
+        )
 
     def test_latest_revision_is_fetched_over_https_without_git(self) -> None:
         class Response:
@@ -679,6 +687,143 @@ class SelfUpdateTests(unittest.TestCase):
                             "restart Plasma",
                         ],
                     )
+
+    def test_build_and_install_uses_remembered_sudo_password(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pkgbuild = root / "PKGBUILD"
+            pkgbuild.write_text("pkgname=commonui-installer\n", encoding="utf-8")
+            commands: list[tuple[list[str], dict[str, Any]]] = []
+
+            def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                commands.append((command, kwargs))
+                program = Path(command[0]).name
+                if program == "secret-tool":
+                    return subprocess.CompletedProcess(command, 0, stdout="hunter2\n")
+                if program == "sudo":
+                    return subprocess.CompletedProcess(command, 0)
+                if command[1:] == ["--packagelist"]:
+                    package = Path(kwargs["env"]["PKGDEST"]) / (
+                        "commonui-installer-0.1.0-1-any.pkg.tar.zst"
+                    )
+                    package.write_bytes(b"package")
+                    return subprocess.CompletedProcess(command, 0, stdout=f"{package}\n")
+                return subprocess.CompletedProcess(command, 0)
+
+            package = self_update.build_and_install_update(
+                REVISION,
+                cache_home=root / "cache",
+                pkgbuild_path=pkgbuild,
+                runner=runner,
+                which=lambda name: f"/usr/bin/{name}",
+                effective_uid=1000,
+                use_stored_sudo=True,
+            )
+
+            self.assertEqual(package.read_bytes(), b"package")
+            self.assertEqual(
+                commands[0][0],
+                ["/usr/bin/secret-tool", "lookup", *self_update.model.SUDO_SECRET_SCHEMA],
+            )
+            probe_command, probe_kwargs = commands[1]
+            self.assertEqual(probe_command, ["/usr/bin/sudo", "-A", "-k", "--", "/bin/true"])
+            askpass = probe_kwargs["env"]["SUDO_ASKPASS"]
+            self.assertTrue(askpass.endswith("sudo-askpass.sh"))
+            helper = Path(askpass)
+            self.assertIn("secret-tool lookup", helper.read_text(encoding="utf-8"))
+            self.assertEqual(stat.S_IMODE(helper.stat().st_mode), 0o700)
+            install_command, install_kwargs = commands[-1]
+            self.assertEqual(
+                install_command,
+                [
+                    "/usr/bin/sudo",
+                    "-A",
+                    "-k",
+                    "--",
+                    "/usr/bin/pacman",
+                    "-U",
+                    "--noconfirm",
+                    str(package),
+                ],
+            )
+            self.assertTrue(install_kwargs["env"]["SUDO_ASKPASS"])
+
+    def test_remembered_sudo_password_falls_back_to_polkit_when_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pkgbuild = root / "PKGBUILD"
+            pkgbuild.write_text("pkgname=commonui-installer\n", encoding="utf-8")
+            commands: list[list[str]] = []
+
+            def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                commands.append(command)
+                program = Path(command[0]).name
+                if program == "secret-tool":
+                    return subprocess.CompletedProcess(command, 0, stdout="stale\n")
+                if program == "sudo":
+                    return subprocess.CompletedProcess(command, 1, stderr="sorry, try again\n")
+                if command[1:] == ["--packagelist"]:
+                    package = Path(kwargs["env"]["PKGDEST"]) / (
+                        "commonui-installer-0.1.0-1-any.pkg.tar.zst"
+                    )
+                    package.write_bytes(b"package")
+                    return subprocess.CompletedProcess(command, 0, stdout=f"{package}\n")
+                return subprocess.CompletedProcess(command, 0)
+
+            package = self_update.build_and_install_update(
+                REVISION,
+                cache_home=root / "cache",
+                pkgbuild_path=pkgbuild,
+                runner=runner,
+                which=lambda name: f"/usr/bin/{name}",
+                effective_uid=1000,
+                use_stored_sudo=True,
+            )
+            self.assertTrue(package.is_file())
+            self.assertEqual(
+                commands[-1],
+                ["/usr/bin/pkexec", "/usr/bin/pacman", "-U", "--noconfirm", str(package)],
+            )
+
+    def test_build_tools_install_with_sudo_when_remembered(self) -> None:
+        commands: list[list[str]] = []
+
+        def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            commands.append((command, sorted(kwargs)))
+            return subprocess.CompletedProcess(command, 0, stdout="installed\n")
+
+        makepkg, git = self_update._ensure_build_tools(
+            makepkg=None,
+            git=None,
+            require_git=True,
+            pacman="/usr/bin/pacman",
+            pkexec=None,
+            runner=runner,
+            which=lambda name: f"/usr/bin/{name}",
+            auth=self_update._PackageAuth(
+                pkexec="",
+                sudo_auth=("/usr/bin/sudo", Path("/tmp/sudo-askpass.sh")),
+            ),
+        )
+        self.assertEqual(makepkg, "/usr/bin/makepkg")
+        self.assertEqual(git, "/usr/bin/git")
+        command, kwargs = commands[0]
+        self.assertEqual(
+            command,
+            [
+                "/usr/bin/sudo",
+                "-A",
+                "-k",
+                "--",
+                "/usr/bin/pacman",
+                "-S",
+                "--needed",
+                "--noconfirm",
+                "base-devel",
+                "git",
+            ],
+        )
+        self.assertIn("env", kwargs)
 
     def test_run_logged_emits_heartbeats_and_enforces_timeout(self) -> None:
         log = io.StringIO()

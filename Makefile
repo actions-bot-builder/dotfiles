@@ -147,7 +147,7 @@ install-commonui-sdk:
 	python3 "$$repo_root/scripts/check_commonui_sdk.py" "$$sdk_version"
 
 install-commonui-installer:
-	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.self_update --latest
+	@PYTHONPATH=installer $(PYTHON) -m commonui_installer.self_update --latest --use-stored-sudo
 
 list:
 	@$(PYTHON) $(APP_TOOL) list
