@@ -13,6 +13,8 @@ use std::time::{Duration, Instant, SystemTime};
 const MAIN_FILE: &str = "mytoolbox-status.json";
 const SERVICES_FILE: &str = "mytoolbox-services-status.json";
 const UPSTREAM_STALE_AFTER: Duration = Duration::from_secs(60);
+// Directory inotify does not report mtime-only changes to child files.
+const UPSTREAM_CHECK_INTERVAL: Duration = Duration::from_secs(15);
 
 pub fn run(publisher: Publisher) -> ! {
     loop {
@@ -52,18 +54,22 @@ fn run_once(publisher: &Publisher) -> Result<(), String> {
     let mut upstream_stale = false;
     let mut buffer = [0_u8; 8192];
     loop {
+        if refresh_last_upstream_event(&directory, &mut last_upstream_event) {
+            upstream_stale = false;
+            record_refresh(publisher, &directory, &mut last_error);
+        }
         if !upstream_stale && last_upstream_event.elapsed() >= UPSTREAM_STALE_AFTER {
             upstream_stale = true;
             publish_stale_error(publisher, &mut last_error);
         }
         let timeout = if upstream_stale {
-            -1
+            UPSTREAM_CHECK_INTERVAL
         } else {
-            let remaining = UPSTREAM_STALE_AFTER
+            UPSTREAM_STALE_AFTER
                 .saturating_sub(last_upstream_event.elapsed())
-                .as_millis();
-            remaining.min(i32::MAX as u128) as i32
+                .min(UPSTREAM_CHECK_INTERVAL)
         };
+        let timeout = timeout.as_millis().clamp(1, i32::MAX as u128) as i32;
         let mut descriptor = libc::pollfd {
             fd: inotify.as_raw_fd(),
             events: libc::POLLIN,
@@ -78,8 +84,6 @@ fn run_once(publisher: &Publisher) -> Result<(), String> {
             return Err(format!("could not wait for MyToolbox file events: {error}"));
         }
         if ready == 0 {
-            upstream_stale = true;
-            publish_stale_error(publisher, &mut last_error);
             continue;
         }
         if descriptor.revents & (libc::POLLERR | libc::POLLNVAL) != 0 {
@@ -118,9 +122,31 @@ fn run_once(publisher: &Publisher) -> Result<(), String> {
                 last_upstream_event = Instant::now();
                 upstream_stale = false;
             }
-            record_refresh(publisher, &directory, &mut last_error);
+            refresh_after_file_change(publisher, &directory, &mut last_error, upstream_stale);
         }
     }
+}
+
+fn refresh_after_file_change(
+    publisher: &Publisher,
+    directory: &Path,
+    last_error: &mut String,
+    upstream_stale: bool,
+) {
+    if upstream_stale {
+        publish_stale_error(publisher, last_error);
+    } else {
+        record_refresh(publisher, directory, last_error);
+    }
+}
+
+fn refresh_last_upstream_event(directory: &Path, last_event: &mut Instant) -> bool {
+    let observed = last_upstream_event(directory, MAIN_FILE);
+    if observed <= *last_event {
+        return false;
+    }
+    *last_event = observed;
+    true
 }
 
 fn last_upstream_event(directory: &Path, file_name: &str) -> Instant {
@@ -316,8 +342,86 @@ fn take_string(fields: &mut Map<String, Value>, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize, read_combined, MAIN_FILE};
+    use super::{
+        last_upstream_event, normalize, read_combined, refresh_after_file_change,
+        refresh_last_upstream_event, MAIN_FILE, SERVICES_FILE, UPSTREAM_STALE_AFTER,
+    };
+    use crate::plasmoids::export::{Publisher, Status};
     use serde_json::json;
+    use std::fs::{self, File};
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let id = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "watchers-mytoolbox-inotify-{}-{id}",
+                std::process::id()
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn observes_mtime_only_status_refreshes() {
+        let directory = TempDir::new();
+        let status_path = directory.0.join(MAIN_FILE);
+        fs::write(&status_path, "{}").unwrap();
+        File::open(&status_path)
+            .unwrap()
+            .set_modified(SystemTime::now() - UPSTREAM_STALE_AFTER - Duration::from_secs(1))
+            .unwrap();
+        let mut last_event = last_upstream_event(&directory.0, MAIN_FILE);
+        assert!(last_event.elapsed() >= UPSTREAM_STALE_AFTER);
+
+        File::open(&status_path)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(2))
+            .unwrap();
+        assert!(refresh_last_upstream_event(&directory.0, &mut last_event));
+        assert!(last_event.elapsed() < UPSTREAM_STALE_AFTER);
+    }
+
+    #[test]
+    fn services_update_does_not_clear_stale_main_export() {
+        let directory = TempDir::new();
+        fs::write(directory.0.join(MAIN_FILE), r#"{"remote_errors":[]}"#).unwrap();
+        let services_path = directory.0.join(SERVICES_FILE);
+        fs::write(&services_path, r#"{"failed_services":[]}"#).unwrap();
+        let publisher = Publisher::at(directory.0.join("exports")).unwrap();
+        let mut last_error = String::new();
+
+        refresh_after_file_change(&publisher, &directory.0, &mut last_error, true);
+        fs::write(
+            &services_path,
+            r#"{"failed_services":[{"name":"watchers.service"}]}"#,
+        )
+        .unwrap();
+        refresh_after_file_change(&publisher, &directory.0, &mut last_error, true);
+        assert_eq!(
+            publisher.read("mytoolbox").unwrap().unwrap().status,
+            Status::Error
+        );
+
+        refresh_after_file_change(&publisher, &directory.0, &mut last_error, false);
+        assert_eq!(
+            publisher.read("mytoolbox").unwrap().unwrap().status,
+            Status::Ok
+        );
+    }
 
     #[test]
     fn normalizes_shared_status_and_passes_plugin_fields_through() {
