@@ -317,7 +317,6 @@ inline constexpr int ContractTabsCloseButtonSizePx = 22;
 inline constexpr int ContractTabsGapPx = 4;
 inline constexpr int ContractTabsPaddingLeftPx = 12;
 inline constexpr int ContractTabsPaddingRightPx = 16;
-inline constexpr int ContractTabsPaneIndicatorHeightPx = 2;
 inline constexpr int ContractTabsPaneRadiusPx = 4;
 inline constexpr int ContractToastAccentWidthPx = 4;
 inline constexpr int ContractToastMarginPx = 16;

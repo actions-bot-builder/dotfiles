@@ -45,7 +45,7 @@
 | [`date_utils.h`](api/date_utils.md) | other | 21 | Current UTC day. Provider dates are UTC, so a local clock must not shift them. |
 | [`debouncer.h`](api/debouncer.md) | core | 25 | — |
 | [`deletable_item_controller.h`](api/deletable_item_controller.md) | ui | 95 | Controller for deleting and restoring items. |
-| [`design_tokens.h`](api/design_tokens.md) | ui | 469 | Generated compile-time design tokens resolved from DTCG 2025.10 definitions. |
+| [`design_tokens.h`](api/design_tokens.md) | ui | 468 | Generated compile-time design tokens resolved from DTCG 2025.10 definitions. |
 | [`desktop_entry.h`](api/desktop_entry.md) | other | 60 | One installed freedesktop desktop entry parsed from an application file. |
 | [`desktop_launch.h`](api/desktop_launch.md) | other | 30 | Terminals to try in preference order, with $TERMINAL first when set. |
 | [`dialog_helpers.h`](api/dialog_helpers.md) | ui | 52 | Shared message, confirmation, and button-row helpers for Qt dialogs. |
@@ -159,7 +159,7 @@
 | [`status_controller.h`](api/status_controller.md) | ui | 67 | Drives a status label: temporary coloured messages that revert to a default text, with one timer per label so a burst of updates cannot leave a stale revert … |
 | [`style_contract.h`](api/style_contract.md) | ui | 99 | Dynamic properties shared by widgets, the common style, and application code. These names are null-terminated for QObject's property API. |
 | [`syntax_highlighter.h`](api/syntax_highlighter.md) | code | 50 | Wrapper over KSyntaxHighlighting that owns its Repository and picks a definition. |
-| [`tab_widget.h`](api/tab_widget.md) | ui | 109 | Styled tab bar with optional close buttons inset from each tab's edge and a new-tab button beside the last tab. Both features are opt-in. |
+| [`tab_widget.h`](api/tab_widget.md) | ui | 110 | Pane tabs join their page without a selected-tab accent stripe. The bar also supports optional close buttons inset from each tab's edge and a new-tab button … |
 | [`table_action_column.h`](api/table_action_column.md) | ui | 47 | One button in a table's action column. |
 | [`table_widget.h`](api/table_widget.md) | ui | 162 | Translucent highlight band over the row under the mouse. |
 | [`tag_chip_editor.h`](api/tag_chip_editor.md) | ui | 94 | Row of removable tag chips with an optional "add" affordance. Suggestions mode: fixed list, the add button opens TagPopupBox (watchlist/ add-show/bookmark … |

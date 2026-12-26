@@ -136,6 +136,7 @@ public slots:
   void toggleLoopAt(qint64 positionMs);
   void toggleShuffle();
   void cycleRepeatMode();
+  void setRepeatMode(int mode);
   void exportPlasmoidStatus();
   void publishPlasmoidTracks();
 

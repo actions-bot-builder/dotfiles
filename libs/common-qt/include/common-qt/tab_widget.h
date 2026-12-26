@@ -9,8 +9,9 @@ class QToolButton;
 
 namespace CommonUi {
 
-/// Styled tab bar with optional close buttons inset from each tab's edge and a
-/// new-tab button beside the last tab. Both features are opt-in.
+/// Pane tabs join their page without a selected-tab accent stripe. The bar also
+/// supports optional close buttons inset from each tab's edge and a new-tab
+/// button beside the last tab.
 
 class TabBar : public QTabBar {
   Q_OBJECT

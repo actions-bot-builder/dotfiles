@@ -96,7 +96,8 @@ def main() -> None:
         "player.togglePlayPause()",
         "player.nextTrack()",
         "player.prevTrack()",
-        "player.openSettings()",
+        "UI.SegmentedButtonGroup",
+        "root.player.setRepeatMode(index)",
         "player.showLibrary()",
         "player.selectPlaylist(",
         "player.playTrackByPath(",
@@ -113,6 +114,8 @@ def main() -> None:
     ):
         if required not in panel:
             fail(f"common/MusicPlayerPanel.qml is missing {required!r}")
+    if "settingsButton" in panel:
+        fail("common/MusicPlayerPanel.qml must not include a settings button")
     if "UI.SeekBar" in panel:
         fail("the panel must use the waveform, not a second seekbar")
     if "searchArtist(" in panel:
@@ -135,6 +138,7 @@ def main() -> None:
                      "bridgeEnabled",
                      "/org/dotfiles/musicplayer",
                      "function togglePlayPause", "function stopPlayback",
+                     "function setRepeatMode",
                      "bridge.callPlayer(\"startPlayback\", [])",
                      "function startMinimized", "playerStartRequested",
                      "function openSettings",
@@ -171,6 +175,7 @@ def main() -> None:
 
     header = read(ROOT / "src/ui/mainwindow.h")
     for required in ("void togglePlayPause();", "void startPlayback();", "void stopPlayback();",
+                     "void setRepeatMode(int mode);",
                      "void openSettings();",
                      "QString plasmoidStatusJson();",
                      "void setPlasmoidLibrarySort(int column, int order);",

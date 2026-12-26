@@ -304,7 +304,6 @@ QtObject {
     readonly property int tabsPaddingLeft: 12
     readonly property int tabsPaddingRight: 16
     readonly property color tabsPaneBorder: "#283247"
-    readonly property int tabsPaneIndicatorHeight: 2
     readonly property int tabsPaneRadius: 4
     readonly property int windowButtonSize: 16
     readonly property int windowCornerRadius: 5

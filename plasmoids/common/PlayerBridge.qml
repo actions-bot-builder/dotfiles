@@ -435,6 +435,14 @@ Item {
         callPlayer("cycleRepeatMode")
     }
 
+    function setRepeatMode(mode) {
+        const value = Number(mode)
+        if (!Number.isInteger(value) || value < 0 || value > 2)
+            return
+        repeatMode = value
+        callPlayer("setRepeatMode", [value])
+    }
+
     // SignalWatcher matches by interface and invokes a handler named after the
     // signal member; every watcher on this interface receives every signal and
     // warns when that signal has no handler. Keep all player signal handlers on

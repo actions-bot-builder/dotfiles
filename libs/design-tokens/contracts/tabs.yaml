@@ -14,7 +14,6 @@ geometry:
   add-button-icon-size: component.tabs.add-button-icon-size
   add-button-gap: component.tabs.add-button-gap
   pane-radius: component.tabs.pane-radius
-  pane-indicator-height: component.tabs.pane-indicator-height
 
 colors:
   # REGRESSION GUARD: pane-hover-bg MUST stay quieter than pane-selected-bg

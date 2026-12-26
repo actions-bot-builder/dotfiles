@@ -14,7 +14,7 @@ import "PlayerUtils.js" as PlayerUtils
 // two surfaces cannot drift apart.
 //
 // It mirrors the app window: album art on the left, then two rows on the right
-// (transport group, song and timestamps with settings, then the seekable
+// (transport group, song and timestamps, then the seekable
 // waveform), and below them the playlist pane beside the track table.
 UI.Panel {
     id: root
@@ -45,7 +45,6 @@ UI.Panel {
     readonly property bool showAlbumArt: effectiveWidth >= 300 && effectiveHeight >= 180
     readonly property bool showTimeLabel: effectiveWidth >= 420
     readonly property bool showAbRepeatButton: effectiveWidth >= 520
-    readonly property bool showSettingsText: effectiveWidth >= 520
     readonly property bool showArtistColumn: effectiveWidth >= 440
     readonly property bool showLinksColumn: effectiveWidth >= 520
     readonly property bool showDateColumn: effectiveWidth >= 360
@@ -281,6 +280,40 @@ UI.Panel {
                         }
                     }
 
+                    UI.SegmentedButtonGroup {
+                        id: repeatModeGroup
+                        objectName: "repeatModeGroup"
+                        Layout.minimumWidth: 0
+                        checkedIndex: root.player ? root.player.repeatMode : 0
+                        onButtonClicked: function(index) {
+                            checkedIndex = index
+                            if (root.player)
+                                root.player.setRepeatMode(index)
+                        }
+
+                        Connections {
+                            target: root.player
+                            function onRepeatModeChanged() {
+                                repeatModeGroup.checkedIndex = root.player.repeatMode
+                            }
+                        }
+
+                        UI.Button {
+                            text: qsTr("Off")
+                            Accessible.name: qsTr("Repeat Off")
+                        }
+
+                        UI.Button {
+                            text: "1"
+                            Accessible.name: qsTr("Repeat One")
+                        }
+
+                        UI.Button {
+                            text: qsTr("All")
+                            Accessible.name: qsTr("Repeat All")
+                        }
+                    }
+
                     UI.Label {
                         objectName: "nowPlayingLabel"
                         Layout.fillWidth: true
@@ -317,14 +350,6 @@ UI.Panel {
                             ? qsTr("A-B Loop Active") : qsTr("Set A-B Loop")
                     }
 
-                    UI.Button {
-                        objectName: "settingsButton"
-                        compact: true
-                        text: root.showSettingsText ? qsTr("Settings") : ""
-                        icon.name: "configure"
-                        onClicked: if (root.player) root.player.openSettings()
-                        Accessible.name: qsTr("Player Settings")
-                    }
                 }
 
                 UI.WaveformBar {

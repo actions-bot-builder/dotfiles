@@ -887,7 +887,6 @@ const TabsPaneBorderHex = "#283247"
 
 var TabsPaneBorder = color.NRGBA{R: 40, G: 50, B: 71, A: 255}
 
-const TabsPaneIndicatorHeight float64 = 2.0
 const TabsPaneRadius float64 = 4.0
 const WindowButtonSize float64 = 16.0
 const WindowCornerRadius float64 = 5.0

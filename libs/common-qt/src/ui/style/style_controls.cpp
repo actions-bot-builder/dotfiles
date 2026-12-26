@@ -157,8 +157,8 @@ void drawCalendarCell(QPainter *painter, const QStyleOptionViewItem &item,
 }
 
 /// A pane-style tab: the bar that sits on top of a pane, so the selected tab
-/// opens into the page below instead of floating with an underline. Its edge
-/// stays deliberately dark and quiet against the page surface.
+/// opens into the page below instead of floating with an underline or accent
+/// stripe. Its edge stays deliberately dark and quiet against the page surface.
 void drawPaneTabShape(QPainter *painter, const QStyleOptionTab *tab) {
   const bool selected = tab->state & QStyle::State_Selected;
   const bool hovered = tab->state & QStyle::State_MouseOver;
@@ -198,20 +198,6 @@ void drawPaneTabShape(QPainter *painter, const QStyleOptionTab *tab) {
   painter->setPen(QPen(stroke, 1.0));
   painter->setBrush(Qt::NoBrush);
   painter->drawPath(edge);
-
-  // REGRESSION GUARD: Paint a clear accent indicator on the active pane tab so
-  // selected vs hovered tabs remain unambiguous across every tab bar.
-  if (selected) {
-    const qreal indicatorHeight =
-        std::max(1, scalePx(ThemeCore::ContractTabsPaneIndicatorHeightPx));
-    const qreal inset = std::max<qreal>(radius, scalePx(4));
-    const QRectF indicator(rect.left() + inset, rect.top() + 0.5,
-                           std::max<qreal>(0.0, rect.width() - 2.0 * inset),
-                           indicatorHeight);
-    if (indicator.width() > 0.0) {
-      painter->fillRect(indicator, colour(ThemeCore::TabsPaneSelectedInk));
-    }
-  }
 }
 
 /// Rest, hover and focused fill for a text field. At rest the field is a shallow
