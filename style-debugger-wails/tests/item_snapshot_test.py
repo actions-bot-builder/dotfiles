@@ -75,17 +75,17 @@ BUDGET_PERCENT = 1.0
 # paints differently fails them. Re-measure and tighten them when an item
 # improves.
 TEXT_HEAVY_CEILINGS = {
-    "button/default": 11.2,      # measured 10.70%
-    "button/primary": 17.9,      # measured 17.38% - the inset relief gradient
-    "button/accent": 18.2,       # measured 17.64%
-    "button/success": 21.6,      # measured 21.04%
-    "button/danger": 19.1,       # measured 18.50%
-    "button/muted": 18.6,        # measured 18.07%
+    "button/default": 4.1,       # measured 3.50%
+    "button/primary": 8.5,       # measured 7.90%
+    "button/accent": 7.6,        # measured 6.99%
+    "button/success": 11.3,      # measured 10.65%
+    "button/danger": 8.6,        # measured 8.00%
+    "button/muted": 11.6,        # measured 10.94%
     "button/flat": 5.8,          # measured 5.29%
-    "button/checked": 21.8,      # measured 21.27%
-    "button/disabled": 10.0,     # measured 9.54%
-    "button/compact": 21.2,      # measured 20.62% - 7 glyphs in an 80px button
-    "button/changed": 25.7,      # measured 25.16% - red label plus the indicator
+    "button/checked": 11.4,      # measured 10.73%
+    "button/disabled": 10.2,     # measured 9.54%
+    "button/compact": 13.5,      # measured 12.81% - 7 glyphs in an 80px button
+    "button/changed": 18.0,      # measured 17.34% - red label plus the indicator
     "text-field/filled": 20.0,   # measured 19.48% - mostly the entered text
     "text-field/placeholder": 18.0,  # measured 17.42%
     "text-field/error": 15.9,    # measured 15.33%
@@ -93,7 +93,7 @@ TEXT_HEAVY_CEILINGS = {
     "text-field/compact": 15.3,  # measured 14.79%
     "checkbox/unchecked": 16.0,  # measured 15.38% - the 12px label
     "checkbox/checked": 13.9,    # measured 13.32%
-    "checkbox/partial": 15.2,    # measured 14.65%
+    "checkbox/partial": 16.1,    # measured 15.56%
     "checkbox/disabled": 17.3,   # measured 16.71%
     "radio/unchecked": 9.9,      # measured 9.35%
     "radio/checked": 11.3,       # measured 10.81%

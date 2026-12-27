@@ -28,12 +28,13 @@ geometry:
   icon-gap: component.button.icon-gap
   radius: component.button.radius
   radius-compact: component.button.radius-compact
-  relief-depth: component.button.relief-depth
 
 motion:
   hover-duration: primitive.motion.duration.hover
   press-duration: primitive.motion.duration.press
 
+# Buttons are flat fills: no inset shadow, raised light/dark relief bands, or
+# outline.
 rendering:
   font-weight: normal
   border: none

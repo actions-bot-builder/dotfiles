@@ -43,26 +43,26 @@ MINIMUM_BUDGET = 24
 # Text is rasterized by two different engines: the glyph coverage differs even
 # when the font, size and position are identical. Items whose paint is mostly
 # text therefore carry a measured ceiling - the smallest gap this module
-# reaches - instead of the sampler's 1%. QML also uses flat button faces (no
-# raised relief or primary inset shadow) and Font.DemiBold as the default text
-# weight, so affected controls carry ceilings measured against the unchanged
-# C++ references. The entries are measured values plus a few tenths of
-# headroom, not targets; re-measure and tighten them when an item improves.
+# reaches - instead of the sampler's 1%. QML also uses Font.DemiBold as the
+# default text weight while the widget style paints the regular face, so text
+# controls carry ceilings measured against the shared C++ references. The
+# entries are measured values plus a few tenths of headroom, not targets;
+# re-measure and tighten them when an item improves.
 # CI (official Arch Qt) and developer hosts (for example CachyOS-optimized Qt)
 # rasterize the same glyphs differently, so each ceiling has to cover the
 # higher of the two measured values; comments list both when they differ.
 TEXT_HEAVY_CEILINGS = {
-    "button/default": 12.0,      # measured 11.54% local, 3.64% CI (flat face + DemiBold)
-    "button/primary": 55.0,      # measured 54.37% local, 53.18% CI (flat face, no inset shadow/relief + DemiBold)
-    "button/accent": 12.5,       # measured 11.98% local, 7.10% CI (flat face + DemiBold)
-    "button/success": 14.2,      # measured 13.61% local, 10.61% CI (flat face + DemiBold)
-    "button/danger": 14.6,       # measured 13.73% local, 14.04% CI (flat face + DemiBold)
-    "button/muted": 14.5,        # measured 13.90% local, 10.66% CI (flat face + DemiBold)
-    "button/flat": 6.5,          # measured 4.23% local, 4.38% CI
-    "button/checked": 17.5,      # measured 16.92% local, 13.77% CI (flat face + DemiBold)
-    "button/disabled": 13.0,     # measured 7.38% local, 7.19% CI
-    "button/changed": 23.5,      # measured 22.24% local, 22.92% CI (flat face + DemiBold)
-    "button/compact": 22.4,      # measured 21.82% local, 21.88% CI (flat face + DemiBold)
+    "button/default": 8.5,       # measured 7.90% local, 0.00% CI (DemiBold label)
+    "button/primary": 7.8,       # measured 7.10% local, 5.94% CI (DemiBold label)
+    "button/accent": 5.5,        # measured 4.88% local, 0.00% CI
+    "button/success": 7.0,       # measured 6.36% local, 3.37% CI
+    "button/danger": 7.5,        # measured 6.50% local, 6.81% CI
+    "button/muted": 10.9,        # measured 10.30% local, 7.05% CI
+    "button/flat": 5.0,          # measured 4.23% local, 4.38% CI
+    "button/checked": 10.5,      # measured 9.85% local, 6.69% CI
+    "button/disabled": 8.1,      # measured 7.38% local, 7.19% CI
+    "button/changed": 19.6,      # measured 18.28% local, 18.96% CI (DemiBold label + marker)
+    "button/compact": 18.6,      # measured 17.86% local, 17.92% CI (7 glyphs in an 80px button)
     "text-field/filled": 13.0,   # measured 11.69% local, 12.17% CI
     "text-field/placeholder": 10.8,  # measured 9.10% local, 10.21% CI
     "text-field/error": 8.3,     # measured 6.88% local, 7.71% CI with the matching ErrorText role
@@ -72,8 +72,8 @@ TEXT_HEAVY_CEILINGS = {
     "search-field/filled": 20.0,  # measured 17.77% local, 19.38% CI; text and highlight rasterization
     "search-field/compact": 15.6,  # measured 14.14% local, 15.05% CI; DemiBold text rasterization
     "search-filter-header/basic": 12.8,  # measured 11.00% local, 11.09% CI; combined widget-label rasterization
-    "confirm-button/rest": 17.5,  # measured 10.97% local, 11.56% CI
-    "confirm-button/confirming": 23.9,  # measured 23.11% local, 23.31% CI (flat face + DemiBold)
+    "confirm-button/rest": 8.2,  # measured 6.92% local, 7.50% CI
+    "confirm-button/confirming": 16.0,  # measured 15.14% local, 15.33% CI (DemiBold label)
     "checkbox/unchecked": 17.1,  # measured 16.22% local, 16.54% CI (DemiBold label)
     "checkbox/checked": 15.2,    # measured 13.99% local, 14.62% CI (DemiBold label)
     "checkbox/partial": 12.4,    # measured 11.85% local, 11.89% CI (DemiBold label)
@@ -86,7 +86,7 @@ TEXT_HEAVY_CEILINGS = {
     "spin-box/decimal": 12.0,    # measured 6.89% local, 6.96% CI
     "time-edit/rest": 10.0,  # measured 9.04% local, 9.17% CI; time text and spinner arrows
     "lcd-number/rest": 1.0,  # measured 0.00% both; flat segment geometry matches QLCDNumber
-    "command-link/rest": 17.8,  # measured 16.91% local, 17.21% CI (flat face + DemiBold)
+    "command-link/rest": 16.3,  # measured 15.38% local, 15.67% CI (DemiBold label)
     "key-sequence-edit/rest": 10.0,  # measured 8.25% local, 9.13% CI; shortcut text rasterization
     "scrollbar/vertical": 11.5,  # measured 11.04% both - the template positions the handle on fractional pixels
     "badge/tag": 12.0,  # measured 11.38% both - the tag label

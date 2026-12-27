@@ -176,41 +176,6 @@ void roundedRectCorners(QPainter *painter, const QRectF &rect, const QColor &fil
   painter->restore();
 }
 
-void drawRaisedRelief(QPainter *painter, const QRectF &rect, qreal topLeft, qreal topRight,
-                      qreal bottomRight, qreal bottomLeft, qreal hover, qreal press,
-                      bool enabled) {
-  if (!painter || rect.isEmpty()) {
-    return;
-  }
-  const qreal depth = std::min<qreal>(scalePx(DesignTokens::Button::ReliefDepth), rect.height() / 2.0);
-  if (depth <= 0) {
-    return;
-  }
-  painter->save();
-  painter->setRenderHint(QPainter::Antialiasing, true);
-  painter->setClipPath(surfacePath(rect, topLeft, topRight, bottomRight, bottomLeft),
-                       Qt::IntersectClip);
-  QColor light(Qt::white);
-  light.setAlphaF((enabled ? 0.16 + 0.04 * hover : 0.06) * (1.0 - press));
-  QColor dark(Qt::black);
-  dark.setAlphaF(enabled ? 0.20 : 0.07);
-  QColor clearLight = light;
-  QColor clearDark = dark;
-  clearLight.setAlpha(0);
-  clearDark.setAlpha(0);
-  QLinearGradient top(0, rect.top(), 0, rect.top() + depth);
-  top.setColorAt(0, press > 0.5 ? dark : light);
-  top.setColorAt(1, press > 0.5 ? clearDark : clearLight);
-  painter->fillRect(QRectF(rect.left(), rect.top(), rect.width(), depth), top);
-  if (press < 0.5) {
-    QLinearGradient bottom(0, rect.bottom() - depth, 0, rect.bottom());
-    bottom.setColorAt(0, clearDark);
-    bottom.setColorAt(1, dark);
-    painter->fillRect(QRectF(rect.left(), rect.bottom() - depth, rect.width(), depth), bottom);
-  }
-  painter->restore();
-}
-
 void drawInsetShadow(QPainter *painter, const QRectF &rect, qreal radius, bool shadeLeft,
                      bool shadeRight, bool shadeTop, qreal strength,
                      const PanelCorners *clipCorners) {

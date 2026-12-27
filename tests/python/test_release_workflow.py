@@ -37,6 +37,7 @@ WATCHERS_TEST_ASSETS = {
         "watchers",
         "runtime-watchers-userscripts.zip",
         "runtime-watchers-water-bottle.svg",
+        "runtime-bash-completion-completions-watchers",
     )
 }
 

@@ -44,8 +44,8 @@ not comparable.
 
 A tab compares layouts as much as painters, so a 1% budget is only meaningful
 for one control on one canvas. `style-debugger-component-items-snapshot-test`
-renders 33 controls (buttons and their relief, text fields, checkbox and radio,
-combo, slider, meter, score badge, spin box, scroll bar, tag badge, toast, footer
+renders 33 controls (buttons, text fields, checkbox and radio, combo, slider,
+meter, score badge, spin box, scroll bar, tag badge, toast, footer
 strip, tab bar, group box) one at a time at a fixed size, writes them to `tests/snapshots/style-debugger/items/`, and gates
 them at 1% of pixels. It also writes `items.txt`, the id/width/height manifest
 that the QML and Slint ports render to so all three are compared at the same

@@ -666,7 +666,6 @@ const ButtonPaddingHorizontalCompact float64 = 8.0
 const ButtonPaddingHorizontalToolIcon float64 = 4.0
 const ButtonRadius float64 = 5.0
 const ButtonRadiusCompact float64 = 4.0
-const ButtonReliefDepth float64 = 2.0
 const CalendarBorderColorHex = "#404e69"
 
 var CalendarBorderColor = color.NRGBA{R: 64, G: 78, B: 105, A: 255}

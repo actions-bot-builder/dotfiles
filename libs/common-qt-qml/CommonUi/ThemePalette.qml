@@ -191,7 +191,6 @@ QtObject {
     readonly property int contractButtonPaddingHorizontalToolIconPx: 4
     readonly property int contractButtonRadiusPx: 5
     readonly property int contractButtonRadiusCompactPx: 4
-    readonly property int contractButtonReliefDepthPx: 2
     readonly property int contractButtonHoverDurationMs: 120
     readonly property int contractButtonPressDurationMs: 83
     readonly property int buttonPressedShadePercent: 115

@@ -70,8 +70,8 @@ snapshot: app
 	$(PYTHON) "$(APP_DIR)/tests/snapshot_test.py"
 
 # One control per canvas against the C++ style's own render of that control, so
-# each painter (buttons and their relief, fields, checkbox and radio marks, the
-# tab shape, the group frame) is held to its own budget instead of the tab's.
+# each painter (buttons, fields, checkbox and radio marks, the tab shape, the
+# group frame) is held to its own budget instead of the tab's.
 snapshot-items: app
 	$(PYTHON) "$(APP_DIR)/tests/component_items_test.py"
 

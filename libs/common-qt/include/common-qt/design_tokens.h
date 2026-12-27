@@ -260,7 +260,6 @@ inline constexpr int PaddingHorizontalCompact = 8;
 inline constexpr int PaddingHorizontalToolIcon = 4;
 inline constexpr int Radius = 5;
 inline constexpr int RadiusCompact = 4;
-inline constexpr int ReliefDepth = 2;
 } // namespace Button
 
 namespace Calendar {

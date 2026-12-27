@@ -83,17 +83,17 @@ MINIMUM_BUDGET = 24
 # a change that paints differently fails them. Re-measure and tighten them when
 # an item improves. Every entry records the run it came from.
 TEXT_HEAVY_CEILINGS = {
-    "button/default": 11.0,      # measured 10.38% - "Default" glyph coverage
-    "button/primary": 11.0,      # measured 10.14%
-    "button/accent": 9.0,        # measured 8.32%
-    "button/success": 12.0,      # measured 11.21%
-    "button/danger": 11.5,       # measured 10.88%
-    "button/muted": 11.0,        # measured 10.58%
+    "button/default": 11.0,      # measured 10.24% - "Default" glyph coverage
+    "button/primary": 11.0,      # measured 10.52%
+    "button/accent": 9.0,        # measured 8.17%
+    "button/success": 12.0,      # measured 11.35%
+    "button/danger": 11.5,       # measured 10.96%
+    "button/muted": 11.0,        # measured 10.42%
     "button/flat": 7.0,          # measured 6.59%
-    "button/checked": 10.5,      # measured 10.00%
+    "button/checked": 10.5,      # measured 9.96%
     "button/disabled": 13.0,     # measured 12.23%
-    "button/compact": 18.0,      # measured 17.03% - 7 glyphs in an 80px button
-    "button/changed": 18.0,      # measured 17.76% - text plus the pending marker
+    "button/compact": 18.0,      # measured 16.93% - 7 glyphs in an 80px button
+    "button/changed": 18.0,      # measured 17.66% - text plus the pending marker
     "text-field/filled": 20.0,   # measured 19.15% - mostly the entered text
     "text-field/placeholder": 17.5,  # measured 16.87%
     "text-field/error": 15.5,    # measured 14.87%

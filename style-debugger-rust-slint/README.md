@@ -13,7 +13,7 @@
 > The measurements below are still accurate for the pinned versions, and the
 > "Framework limits" section is the evidence behind the decision: Slint has no
 > colour arithmetic, no grid-fitted text, and no way to express the C++
-> `QProxyStyle` relief without an overlay, so per-control parity needs a
+> `QProxyStyle` shading without an overlay, so per-control parity needs a
 > hand-written painter per widget and still lands above the 1% budget on every
 text item.
 
@@ -92,15 +92,15 @@ uses the same version-specific terms.
   `kit_theme_carries_design_tokens` pins the canvas, accent and ink to the
   tokens and asserts the shipped canvas was actually replaced.
 
-`Button` is the first migrated control. It keeps the QProxyStyle fill, relief
-and text, and adds a transparent `KitButton` over them: kit owns pointer and
+`Button` is the first migrated control. It keeps the QProxyStyle flat fill and
+text, and adds a transparent `KitButton` over them: kit owns pointer and
 keyboard activation, focus, disabled handling and the accessible name, while
 the recipe makes every fill transparent and the label empty. Two things forced
 that composition rather than a plain `KitButton`:
 
-- A kit button paints its own Tailwind relief, which is not the C++ inset
-  relief the item references measure; a straight swap took `button/primary`
-  from 10.1% to 57.4% and `button/accent` to 98.3%.
+- A kit button paints its own Tailwind surface treatment, which is not the
+  flat C++ face the item references measure; a straight swap took
+  `button/primary` from 10.1% to 57.4% and `button/accent` to 98.3%.
 - A kit button used as the layout item resists the gallery's stretch-based
   layouts: in the dialogs grid its columns collapsed to the intrinsic width,
   and in the views toolbar it filled the row. Keeping the port's own `Text` as
@@ -116,7 +116,7 @@ that the overlay adds.
 `ui/components.slint` ports the CommonUi QML controls, which document the C++
 `QProxyStyle` painters:
 
-- `Button`: borderless rounded fill, 2px relief bands, `default`/`primary`/
+- `Button`: flat borderless rounded fill, `default`/`primary`/
   `success`/`warning`/`danger`/`muted`/`accent`/`flat` variants, compact and
   segmented positions. Behavior, focus and the accessible name come from a
   transparent `KitButton` overlay (see Slint Kit).
@@ -196,8 +196,8 @@ both the PNGs and `tests/snapshots/style-debugger/items/items.txt`.
 make -C style-debugger-rust-slint snapshot-items
 ```
 
-The items cover the button family and its relief, text fields, checkbox and
-radio marks, combo, slider, meter, score badge, tab bar, group box, spin box,
+The items cover the button family, text fields, checkbox and radio marks,
+combo, slider, meter, score badge, tab bar, group box, spin box,
 vertical scroll bar, tag badge, error toast and the footer strip.
 
 Shape-only items are held to the sampler's 1%: `scrollbar/vertical` lands at

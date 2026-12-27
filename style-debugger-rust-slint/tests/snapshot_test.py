@@ -38,15 +38,15 @@ CANVAS = (1200, 1000)
 # gates rather than claims of pixel identity. Tighten a ceiling whenever its tab
 # improves.
 CEILINGS = {
-    "standard-widgets": 16.5,   # measured 16.3% - functional date, slider and dial controls
-    # Measured 12.8%: the folder pane is a real tree now (hover, selection,
+    "standard-widgets": 16.0,   # measured 15.5% - functional date, slider and dial controls
+    # Measured 12.5%: the folder pane is a real tree now (hover, selection,
     # expandable branches), where it used to be four static text lines that
     # happened to line up with the reference's rows.
-    "views-delegates": 13.1,
+    "views-delegates": 13.0,
     "ratings-meters": 8.6,      # measured 8.5% - sliders, meters and dials
-    "theme-contrast": 8.2,      # measured 8.1% - live tag preview replaces the dead SAMPLE button
-    "editor-syntax": 3.5,       # measured 2.9% - editor text rasterization
-    "dialogs-toasts": 3.2,      # measured 2.7% - dialogs, pickers and the toast stack
+    "theme-contrast": 8.2,      # measured 7.9% - live tag preview replaces the dead SAMPLE button
+    "editor-syntax": 3.3,       # measured 2.8% - editor text rasterization
+    "dialogs-toasts": 2.3,      # measured 1.8% - dialogs, pickers and the toast stack
 }
 
 # Pages with no C++ counterpart: the application window and its chrome are

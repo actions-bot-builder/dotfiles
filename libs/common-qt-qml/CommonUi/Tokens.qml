@@ -161,7 +161,6 @@ QtObject {
     readonly property int buttonPaddingHorizontalToolIcon: 4
     readonly property int buttonRadius: 5
     readonly property int buttonRadiusCompact: 4
-    readonly property int buttonReliefDepth: 2
     readonly property color calendarBorderColor: "#404e69"
     readonly property int calendarCellHeight: 24
     readonly property color calendarGridColor: "#283142"

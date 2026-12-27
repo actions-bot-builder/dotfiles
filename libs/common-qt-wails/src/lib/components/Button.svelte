@@ -197,7 +197,6 @@
       dashed,
       transparent,
       pill,
-      relief: !instanceBorder && !transparent && variant !== "panelButton" && !dashed,
     };
   });
 
@@ -219,7 +218,6 @@
   data-segment={segment}
   data-compact={isCompact ? "true" : "false"}
   data-checked={checked ? "true" : "false"}
-  data-relief={surface.relief ? "true" : "false"}
   data-dashed={surface.dashed ? "true" : "false"}
   data-align={textAlign}
   aria-pressed={checkable ? checked : undefined}
@@ -301,34 +299,8 @@
     border-style: dashed;
   }
 
-  .cui-button[data-relief="true"]::before,
-  .cui-button[data-relief="true"]::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    height: var(--component-button-relief-depth);
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0));
-    pointer-events: none;
-  }
-
-  .cui-button[data-relief="true"]::before {
-    top: 0;
-    border-radius: var(--cui-button-radius) var(--cui-button-radius) 0 0;
-  }
-
-  .cui-button[data-relief="true"]::after {
-    bottom: 0;
-    background: linear-gradient(180deg, rgb(0 0 0 / 0), rgb(0 0 0 / 0.2));
-    border-radius: 0 0 var(--cui-button-radius) var(--cui-button-radius);
-  }
-
   .cui-button:hover:not(:disabled) {
     background: var(--cui-button-hover);
-  }
-
-  .cui-button[data-relief="true"]:hover:not(:disabled)::before {
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0));
   }
 
   .cui-button:active:not(:disabled) {
@@ -336,31 +308,9 @@
     color: var(--cui-button-pressed-ink);
   }
 
-  .cui-button[data-relief="true"]:active:not(:disabled)::before {
-    background: linear-gradient(180deg, rgb(0 0 0 / 0.2), rgb(0 0 0 / 0));
-  }
-
-  .cui-button[data-relief="true"]:active:not(:disabled)::after {
-    display: none;
-  }
-
-  .cui-button[data-variant="primary"] {
-    box-shadow:
-      inset 0 5px 5px -3px rgb(0 0 0 / 0.2),
-      inset 0 -10px 10px -8px rgb(0 0 0 / 0.25);
-  }
-
   .cui-button:disabled {
     background: var(--semantic-color-surface-window);
     color: var(--semantic-color-text-dim);
-  }
-
-  .cui-button[data-relief="true"]:disabled::before {
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0));
-  }
-
-  .cui-button[data-relief="true"]:disabled::after {
-    background: linear-gradient(180deg, rgb(0 0 0 / 0), rgb(0 0 0 / 0.07));
   }
 
   .cui-button:focus-visible {

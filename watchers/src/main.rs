@@ -12,6 +12,7 @@
 
 mod app;
 mod chrome_cache;
+mod completions;
 mod daemon;
 mod data_revision;
 mod dbus;
@@ -62,7 +63,7 @@ Commands:
   diskio [command]       SSD write-churn watcher: per-app cgroup IO totals to ~/.cache/disk-churn.json
                          subcommands: daemon, once
   mail [-d] [command]    Gmail IMAP IDLE notifier and Slint mail viewer
-                         subcommands: daemon, view [account] (alias: gmail)
+                         subcommands: daemon, view [account], accounts (alias: gmail)
                          viewer folders: Primary, Promotions, Social, Updates, Forums, Spam
   media [command]        browser media hub: Native Messaging bridge, daemon, CLI & pie menu
                          subcommands: daemon, bridge, menu, list, cmd, install-host
@@ -75,6 +76,7 @@ Commands:
                          (daemon auto-installs its hidraw udev rule; subcommands: daemon, once, rgb)
   plasmoids             run the shared plasmoid data and action service
   userscripts            serve userscript bundles and Spotify music API on 127.0.0.1:8788
+  completion [bash]      print the bash completion script
   toggle | vol+ | vol-   mute or change the volume of the focused window's streams
   -V, --version          print version information and exit"
     );
@@ -122,6 +124,16 @@ fn main() {
         Some("logitech") => logitech::run(&args[1..]),
         Some("plasmoids") if args.len() == 1 => plasmoids::run_daemon(),
         Some("userscripts") if args.len() == 1 => userscripts::run(),
+        Some("completion") => match args.get(1).map(String::as_str).unwrap_or("bash") {
+            "bash" => {
+                print!("{}", completions::bash_completion());
+                0
+            }
+            other => {
+                eprintln!("watchers: unsupported shell '{other}' (supported: bash)");
+                2
+            }
+        },
         Some("media-menu" | "--media") => media::open_menu(),
         Some("toggle" | "vol+" | "vol-up" | "vol-" | "vol-down") => app::run(&args),
         None => {

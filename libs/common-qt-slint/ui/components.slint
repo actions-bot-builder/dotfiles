@@ -2,7 +2,7 @@
 //
 // Minimal subset ported from `style-debugger-rust-slint/ui/components.slint`
 // and the CommonUi QML controls. Every colour, radius, spacing and type step
-// comes from DesignTokens; the only literals are the translucent relief bands.
+// comes from DesignTokens.
 
 import { DesignTokens } from "DesignTokens.slint";
 
@@ -170,7 +170,7 @@ export component EmptyState inherits Rectangle {
     }
 }
 
-// Button: borderless rounded fill with the 2px raised relief bands.
+// Button: flat borderless rounded fill with token-based variants and states.
 export component Button inherits Rectangle {
     in property <string> text: "Button";
     in property <bool> enabled: true;
@@ -229,31 +229,6 @@ export component Button inherits Rectangle {
     border-radius: radius;
     accessible-role: button;
     accessible-label: root.text;
-
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: DesignTokens.buttonReliefDepth;
-        visible: root.enabled && root.variant != "flat";
-        background: @linear-gradient(180deg,
-            rgba(255, 255, 255, root.hovered ? 0.20 : 0.16) 0%,
-            rgba(255, 255, 255, 0.0) 100%);
-        border-top-left-radius: root.radius;
-        border-top-right-radius: root.radius;
-    }
-    Rectangle {
-        x: 0px;
-        y: parent.height - DesignTokens.buttonReliefDepth;
-        width: parent.width;
-        height: DesignTokens.buttonReliefDepth;
-        visible: root.enabled && root.variant != "flat";
-        background: @linear-gradient(180deg,
-            rgba(0, 0, 0, 0.0) 0%,
-            rgba(0, 0, 0, 0.20) 100%);
-        border-bottom-left-radius: root.radius;
-        border-bottom-right-radius: root.radius;
-    }
 
     Text {
         width: parent.width;

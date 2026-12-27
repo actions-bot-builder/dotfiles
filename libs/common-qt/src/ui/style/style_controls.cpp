@@ -368,16 +368,9 @@ void drawButtonPanel(QPainter *painter, const QRectF &rect, const QStyleOption *
     roundedRectCorners(painter, rect, fill, Qt::transparent, topLeft, topRight, bottomRight,
                        bottomLeft);
   }
-  if (variant == StyleVariant::Primary) {
-    const PanelCorners corners{topLeft, topRight, bottomRight, bottomLeft};
-    drawInsetShadow(painter, rect, radius, true, true, true, 1.0, &corners);
-  }
-  // Inset-panel actions use a quiet fill at rest and rely on the hover fill,
-  // without a raised edge or outline, to show their interactive state.
-  if (!instanceStroke && !variants.transparent && variant != StyleVariant::PanelButton) {
-    drawRaisedRelief(painter, rect, topLeft, topRight, bottomRight, bottomLeft, hover, press,
-                     enabled);
-  }
+  // Buttons are flat fills: no inset shadow, raised light/dark relief bands or
+  // outline. Instance borders (colour swatches, pinned segments) and dashed
+  // affordances still draw above the fill.
   if (variants.dashed && enabled) {
     drawDash(painter, rect, variants.border);
   }

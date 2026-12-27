@@ -31,6 +31,6 @@ and type steps:
 - `Card` — rounded bordered surface with token-driven padding and accent stripe.
 - `PaneHeader` — elevated list/pane header with title and trailing detail.
 - `EmptyState` — centered empty-pane title and optional description.
-- `Button` — borderless rounded control with token-based variants and relief.
+- `Button` — flat borderless rounded control with token-based variants.
 - `ListRow` — selectable list delegate with title, subtitle, optional preview
   line, accent stripe and hairline.

@@ -47,13 +47,13 @@ BUDGET_PERCENT = 15.0
 # offsets. The gate still catches a tab that drifts further, and the item suite
 # covers the painters at 1%.
 TAB_CEILINGS = {
-    "standard-widgets": 15.9,    # measured 15.26%
-    "views-delegates": 10.4,     # measured 9.83% - the page's own layout
-    "common-components": 9.4,    # measured 8.84%
-    "ratings-meters": 6.5,       # measured 5.82%
-    "dialogs-toasts": 13.2,      # measured 12.55%
-    "theme-contrast": 12.5,      # measured 11.89%
-    "editor-syntax": 8.3,        # measured 7.76% - pinned DejaVu Sans Mono
+    "standard-widgets": 15.5,    # measured 14.94%
+    "views-delegates": 10.4,     # measured 9.97% - the page's own layout
+    "common-components": 9.4,    # measured 8.80%
+    "ratings-meters": 6.5,       # measured 5.88%
+    "dialogs-toasts": 13.2,      # measured 12.63%
+    "theme-contrast": 12.5,      # measured 11.94%
+    "editor-syntax": 8.3,        # measured 7.75% - pinned DejaVu Sans Mono
 }
 
 

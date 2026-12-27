@@ -37,11 +37,12 @@ export COMMONUI_BUILD_INFO_CHANNEL := $(APP_BUILD_CHANNEL)
 RELEASE_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)$(if $(CARGO_BUILD_TARGET),/$(CARGO_BUILD_TARGET))/release
 NODE ?= node
 APP_DATA_DIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)
+COMPLETION_DIR ?= $(APP_DATA_DIR)/bash-completion/completions
 USERSCRIPTS_BUILD_DIR := $(RELEASE_DIR)/userscripts
 USERSCRIPTS_ARCHIVE := $(RELEASE_DIR)/watchers-userscripts.zip
 RUST_FEATURES := $(if $(filter 1 true yes on,$(DEV)),--features dev-build,)
 
-.PHONY: all test test-extension build build-userscripts install link-spotify install-spotify spotify-libs spotify-setup spotify-apply spotify-doctor spotify-uninstall clean install-io-accounting
+.PHONY: all test test-extension build build-userscripts install install-completion link-spotify install-spotify spotify-libs spotify-setup spotify-apply spotify-doctor spotify-uninstall clean install-io-accounting
 
 all: test build
 
@@ -64,6 +65,11 @@ build: build-userscripts
 		strip --strip-all "$(RELEASE_DIR)/$(BIN)" 2>/dev/null || true; \
 		touch "$$stamp"; \
 	fi
+	@set -eu; tmp="$$(mktemp "$(RELEASE_DIR)/.$(BIN).bash.XXXXXX")"; \
+	trap 'rm -f "$$tmp"' EXIT; \
+	"$(RELEASE_DIR)/$(BIN)" completion bash > "$$tmp"; \
+	if [ -f "$(RELEASE_DIR)/$(BIN).bash" ] && cmp -s "$$tmp" "$(RELEASE_DIR)/$(BIN).bash"; then :; \
+	else chmod 644 "$$tmp"; mv -fT "$$tmp" "$(RELEASE_DIR)/$(BIN).bash"; fi
 	@echo "Optimized binary ready at: $(RELEASE_DIR)/$(BIN)"
 	@ls -lh $(RELEASE_DIR)/$(BIN)
 
@@ -73,7 +79,7 @@ build-userscripts:
 
 # Installing the daemon runs the suite first: a binary that fails its tests
 # must not replace the one systemd is running.
-install: test build
+install: test build install-completion
 	$(call install_sync_gate)
 	$(call install_binary,$(RELEASE_DIR)/$(BIN),$(INSTALL_DIR)/$(BIN),,$(call mark_user_unit_changed,$(BIN).service))
 	$(call install_symlink,$(BIN).service,$(SERVICE_DIR)/$(BIN).service)
@@ -85,6 +91,20 @@ install: test build
 	$(call reconcile_user_unit,$(BIN).service)
 	$(call refresh_desktop_database)
 	@echo "Installed $(BIN) to $(INSTALL_DIR)/$(BIN)"
+
+# Install the bash completion script generated from the built binary.
+install-completion: build
+	@set -eu; \
+	mkdir -p "$(COMPLETION_DIR)"; \
+	tmp="$$(mktemp "$(COMPLETION_DIR)/.$(BIN).XXXXXX")"; \
+	trap 'rm -f "$$tmp"' EXIT; \
+	install -m 644 "$(RELEASE_DIR)/$(BIN).bash" "$$tmp"; \
+	if [ -f "$(COMPLETION_DIR)/$(BIN)" ] && cmp -s "$$tmp" "$(COMPLETION_DIR)/$(BIN)"; then \
+		echo "  $(BIN) completion: unchanged"; \
+	else \
+		mv -fT "$$tmp" "$(COMPLETION_DIR)/$(BIN)"; \
+		echo "  $(BIN) completion: installed"; \
+	fi
 
 # Vendor the shared userscripts library into the custom app and the extension.
 # watchers/tests/spotify_libs_test.cjs fails when the copies drift.

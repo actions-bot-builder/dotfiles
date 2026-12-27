@@ -94,3 +94,27 @@ exposed through its theme manifest; website content is not restyled.
 
 Pass `--chrome-out=` when invoking the Go generator directly to disable this
 output.
+
+## VS Code theme
+
+`--vscode-out-dir` (default `generated/vscode`) emits a declarative,
+zero-JavaScript local VS Code color theme package generated from the resolved
+CommonUI Kanagawa Wave semantic colors:
+
+- `package.json`: minimal extension manifest (`categories: ["Themes"]`, no
+  activation events or runtime code).
+- `themes/commonui-kanagawa-wave-color-theme.json`: the color theme and
+  TextMate token rules (`semanticHighlighting: false`).
+
+To install it locally without pasting color overrides into `settings.json`:
+
+1. Run `./scripts/gen-design-tokens.sh` from the repository root.
+2. Symlink `libs/design-tokens/generated/vscode` into
+   `~/.vscode-insiders/extensions/commonui-kanagawa-wave-theme` (or
+   `~/.vscode/extensions/commonui-kanagawa-wave-theme`).
+3. Set `"workbench.colorTheme": "CommonUI Kanagawa Wave"` in `settings.json`
+   and remove any `workbench.colorCustomizations` /
+   `editor.tokenColorCustomizations` overrides.
+
+Pass `--vscode-out-dir=` when invoking the Go generator directly to disable
+this output.

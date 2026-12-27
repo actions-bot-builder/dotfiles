@@ -95,9 +95,6 @@ void roundedRectCorners(QPainter *painter, const QRectF &rect, const QColor &fil
 void drawInsetShadow(QPainter *painter, const QRectF &rect, qreal radius,
                      bool shadeLeft = true, bool shadeRight = true, bool shadeTop = true,
                      qreal strength = 1.0, const PanelCorners *clipCorners = nullptr);
-void drawRaisedRelief(QPainter *painter, const QRectF &rect, qreal topLeft, qreal topRight,
-                      qreal bottomRight, qreal bottomLeft, qreal hover, qreal press,
-                      bool enabled);
 void drawEditorUnderline(QPainter *painter, const QRectF &rect, const QColor &colour,
                          qreal radius, qreal thickness = 2.0);
 void drawFocusRing(QPainter *painter, const QRectF &rect, const QColor &colour, qreal radius);

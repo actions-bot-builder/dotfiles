@@ -45,7 +45,7 @@
 | [`date_utils.h`](api/date_utils.md) | other | 21 | Current UTC day. Provider dates are UTC, so a local clock must not shift them. |
 | [`debouncer.h`](api/debouncer.md) | core | 25 | — |
 | [`deletable_item_controller.h`](api/deletable_item_controller.md) | ui | 95 | Controller for deleting and restoring items. |
-| [`design_tokens.h`](api/design_tokens.md) | ui | 468 | Generated compile-time design tokens resolved from DTCG 2025.10 definitions. |
+| [`design_tokens.h`](api/design_tokens.md) | ui | 467 | Generated compile-time design tokens resolved from DTCG 2025.10 definitions. |
 | [`desktop_entry.h`](api/desktop_entry.md) | other | 60 | One installed freedesktop desktop entry parsed from an application file. |
 | [`desktop_launch.h`](api/desktop_launch.md) | other | 30 | Terminals to try in preference order, with $TERMINAL first when set. |
 | [`dialog_helpers.h`](api/dialog_helpers.md) | ui | 52 | Shared message, confirmation, and button-row helpers for Qt dialogs. |

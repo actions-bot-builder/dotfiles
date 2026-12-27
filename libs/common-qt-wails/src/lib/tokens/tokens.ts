@@ -31,7 +31,6 @@ export const tokens = {
   "component.button.padding-horizontal-tool-icon": 4,
   "component.button.radius": 5,
   "component.button.radius-compact": 4,
-  "component.button.relief-depth": 2,
   "component.calendar.border-color": "#404e69",
   "component.calendar.cell-height": 24,
   "component.calendar.grid-color": "#283142",

@@ -2,8 +2,8 @@
 //
 // The shapes, paddings, radii, state fills and inks follow the QML controls,
 // which in turn document the C++ QProxyStyle painters. Every value below is a
-// generated DesignTokens property; the only literals are translucent relief
-// bands, which the QML controls also express as rgba overlays.
+// generated DesignTokens property; the only literals are translucent inset-
+// shadow bands, which the QML controls also express as rgba overlays.
 
 import { DesignTokens } from "../../libs/common-qt-slint/ui/DesignTokens.slint";
 import { ButtonIntent, ControlSize, ElevationLevel, FocusRingStyle, KitButton } from "@kit";
@@ -34,8 +34,8 @@ export component Caption inherits Text {
 // C++ painter clips it to the surface path, so the ports clip it to the same
 // radius instead of approximating it with one vertical gradient.
 //
-// `strength` is the painter's own multiplier: 1.0 for a button, 0.45 for the
-// panels and badges that use the quieter panel shading.
+// `strength` is the painter's own multiplier: 0.45 for the panels and badges
+// that use the quieter panel shading.
 export component InsetShadow inherits Rectangle {
     in property <float> strength: 1.0;
     in property <length> corner-radius: 0px;
@@ -89,7 +89,7 @@ export component InsetShadow inherits Rectangle {
     }
 }
 
-// QML Button / drawButtonPanel + drawRaisedRelief.
+// QML Button / drawButtonPanel.
 export component Button inherits Rectangle {
     in property <string> text: "Button";
     in property <bool> enabled: true;
@@ -157,44 +157,6 @@ export component Button inherits Rectangle {
     border-bottom-left-radius: segment-position == 2 || segment-position == 3 ? 0px : radius;
     border-bottom-right-radius: segment-position == 1 || segment-position == 2 ? 0px : radius;
 
-    // drawRaisedRelief(): a 2px light band along the top and a 2px dark one
-    // along the bottom, both *gradients* - a flat band reads as a printed
-    // stripe instead of a rounded edge. 16% white (20% hovered) and 20% black.
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: DesignTokens.buttonReliefDepth;
-        visible: root.enabled && root.variant != "flat";
-        background: @linear-gradient(180deg,
-            rgba(255, 255, 255, root.hovered ? 0.20 : 0.16) 0%,
-            rgba(255, 255, 255, 0.0) 100%);
-        border-top-left-radius: root.border-top-left-radius;
-        border-top-right-radius: root.border-top-right-radius;
-    }
-    Rectangle {
-        x: 0px;
-        y: parent.height - DesignTokens.buttonReliefDepth;
-        width: parent.width;
-        height: DesignTokens.buttonReliefDepth;
-        visible: root.enabled && root.variant != "flat";
-        background: @linear-gradient(180deg,
-            rgba(0, 0, 0, 0.0) 0%,
-            rgba(0, 0, 0, 0.20) 100%);
-        border-bottom-left-radius: root.border-bottom-left-radius;
-        border-bottom-right-radius: root.border-bottom-right-radius;
-    }
-
-    // A primary action is the panel's one raised surface: the style shades it
-    // inside the fill instead of lightening it.
-    if root.variant == "primary" && root.enabled : InsetShadow {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        corner-radius: root.border-top-left-radius;
-    }
-
     Text {
         width: parent.width;
         height: parent.height;
@@ -222,8 +184,8 @@ export component Button inherits Rectangle {
 
     // Kit owns the button's behavior: pointer and keyboard activation, focus
     // ring, disabled handling and the accessible name. Its recipe is fully
-    // transparent and its label empty, so the QProxyStyle fill, relief and text
-    // above stay the paint and the layout keeps this component's own width.
+    // transparent and its label empty, so the QProxyStyle fill and text above
+    // stay the paint and the layout keeps this component's own width.
     kit := KitButton {
         x: 0px;
         y: 0px;

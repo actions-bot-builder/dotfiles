@@ -148,7 +148,7 @@ class ProxyStyleTest : public QObject {
 private slots:
   void initTestCase();
   void installsTheSharedPalette();
-  void surfaceShadingFollowsTheLightDirection();
+  void buttonFacesStayFlatWhileInsetSurfacesShade();
   void pluginRegistersTheStyleKey();
   void lineEditIsBorderlessUntilFocused();
   void focusUnderlineIsTwoPixelsTall();
@@ -165,7 +165,7 @@ private slots:
   void watchlistButtonLabelsFit_data();
   void watchlistButtonLabelsFit();
   void defaultButtonsUseButtonSurface();
-  void primaryButtonsHaveInsetShading();
+  void primaryButtonsHaveFlatFaces();
   void pressedButtonKeepsItsLabelReadable();
   void buttonVariantsKeepTheirFillWithoutOutlines();
   void smallButtonUsesPrimaryInk();
@@ -241,7 +241,7 @@ void ProxyStyleTest::installsTheSharedPalette() {
   QCOMPARE(qApp->font().pixelSize(), CommonUi::themeFontPixelSize());
 }
 
-void ProxyStyleTest::surfaceShadingFollowsTheLightDirection() {
+void ProxyStyleTest::buttonFacesStayFlatWhileInsetSurfacesShade() {
   CommonUi::installProxyStyle(qApp);
   QImage image(160, 104, QImage::Format_ARGB32_Premultiplied);
   image.fill(CommonUi::themeColor(CommonUi::ColorRole::WindowBackground));
@@ -250,15 +250,22 @@ void ProxyStyleTest::surfaceShadingFollowsTheLightDirection() {
   button.state = QStyle::State_Enabled;
   button.rect = QRect(8, 8, 64, 28);
   qApp->style()->drawControl(QStyle::CE_PushButtonBevel, &button, &painter);
+  const QColor restFill = CommonUi::themeColor(CommonUi::ColorRole::ButtonSurface);
+  QCOMPARE(pixelAt(image, 40, 20), restFill);
+  QCOMPARE(pixelAt(image, 40, 9), restFill);
+  QCOMPARE(pixelAt(image, 40, 34), restFill);
+  QCOMPARE(pixelAt(image, 9, 22), restFill);
   button.state |= QStyle::State_Sunken;
   button.rect.moveLeft(88);
   qApp->style()->drawControl(QStyle::CE_PushButtonBevel, &button, &painter);
+  const QColor pressedFill = pixelAt(image, 120, 20);
+  QVERIFY(luminance(pressedFill) < luminance(restFill));
+  QCOMPARE(pixelAt(image, 120, 9), pressedFill);
+  QCOMPARE(pixelAt(image, 120, 34), pressedFill);
+  QCOMPARE(pixelAt(image, 89, 22), pressedFill);
   CommonUi::paintInsetSurface(&painter, QRectF(8, 48, 144, 48),
                               CommonUi::themeColor(CommonUi::ColorRole::Surface), 5);
   painter.end();
-  QVERIFY(qGray(image.pixel(40, 8)) > qGray(image.pixel(40, 20)));
-  QVERIFY(qGray(image.pixel(40, 34)) < qGray(image.pixel(40, 20)));
-  QVERIFY(qGray(image.pixel(120, 8)) < qGray(image.pixel(120, 20)));
   QVERIFY(qGray(image.pixel(80, 48)) < qGray(image.pixel(80, 58)));
   QVERIFY(qGray(image.pixel(80, 95)) < qGray(image.pixel(80, 58)));
 }
@@ -826,18 +833,23 @@ void ProxyStyleTest::buttonVariantsKeepTheirFillWithoutOutlines() {
   QCOMPARE(inkPixels(borderedShot, border, 0), 0);
   QCOMPARE(inkPixels(borderlessShot, border, 0), 0);
   const int x = borderlessShot.width() / 2;
-  QVERIFY(qGray(borderlessShot.pixel(x, 0)) > qGray(borderlessShot.pixel(x, 3)));
-  QVERIFY(qGray(borderlessShot.pixel(x, borderlessShot.height() - 1))
-          < qGray(borderlessShot.pixel(x, 3)));
+  QCOMPARE(pixelAt(borderedShot, x, 0), regularFill);
+  QCOMPARE(pixelAt(borderedShot, x, borderedShot.height() - 1), regularFill);
+  QCOMPARE(pixelAt(borderlessShot, x, 0), borderlessFill);
+  QCOMPARE(pixelAt(borderlessShot, x, 3), borderlessFill);
+  QCOMPARE(pixelAt(borderlessShot, x, borderlessShot.height() - 1), borderlessFill);
 }
 
-void ProxyStyleTest::primaryButtonsHaveInsetShading() {
+void ProxyStyleTest::primaryButtonsHaveFlatFaces() {
   QPushButton button(QStringLiteral("Filter tags"));
   CommonUi::setStyleVariant(&button, CommonUi::StyleVariant::Primary);
   const QImage shot = showAndGrab(&button, QSize(160, 36));
-  const QColor edge = pixelAt(shot, CommonUi::scalePx(2), shot.height() / 2);
-  const QColor interior = pixelAt(shot, CommonUi::scalePx(10), shot.height() / 2);
-  QVERIFY2(edge != interior, "primary buttons should have a visible inset shade at the edge");
+  const QColor accent = CommonUi::themeColor(CommonUi::ColorRole::Accent);
+  const int x = CommonUi::scalePx(10);
+  QCOMPARE(pixelAt(shot, x, shot.height() / 2), accent);
+  QCOMPARE(pixelAt(shot, x, 1), accent);
+  QCOMPARE(pixelAt(shot, x, shot.height() - 2), accent);
+  QCOMPARE(pixelAt(shot, CommonUi::scalePx(2), shot.height() / 2), accent);
 }
 
 void ProxyStyleTest::smallButtonUsesPrimaryInk() {

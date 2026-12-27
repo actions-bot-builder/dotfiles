@@ -224,7 +224,6 @@ inline constexpr int ContractButtonPaddingHorizontalCompactPx = 8;
 inline constexpr int ContractButtonPaddingHorizontalToolIconPx = 4;
 inline constexpr int ContractButtonRadiusPx = 5;
 inline constexpr int ContractButtonRadiusCompactPx = 4;
-inline constexpr int ContractButtonReliefDepthPx = 2;
 inline constexpr int ContractButtonHoverDurationMs = 120;
 inline constexpr int ContractButtonPressDurationMs = 83;
 inline constexpr int ButtonPressedShadePercent = 115;

@@ -42,12 +42,12 @@ trip people up when reading the QML:
   leaving dark wedges outside the arcs. The combo field sits
   on `@combo-popup-surface` instead. An invalid field is tinted with `@danger`
   at 18%; a disabled one sits on `@elevated` with no underline.
-- **Buttons have no outline either.** A button is its variant fill, a 2px light
-  band along the top and a 2px dark band along the bottom (`drawRaisedRelief`),
-  the 5px theme radius (4 when compact) and 12px side padding (8 when compact).
-  A checked button takes `@selection`, hovering it `@selection-toggled-hover`,
-  and hover on an unchecked one mixes toward `@selection-hover` (or
-  `@focused` when compact).
+- **Buttons are clean, flat fills.** A button is its variant fill with no
+  outline, inset shadow or raised light/dark edge bands, the 5px theme radius
+  (4 when compact) and 12px side padding (8 when compact). A checked button
+  takes `@selection`, hovering it `@selection-toggled-hover`, and hover on an
+  unchecked one mixes toward `@selection-hover` (or `@focused` when compact).
+  Pressing darkens the fill; keyboard focus adds the 2px accent ring.
 
 `TextField.validation` mirrors the two text styles the galleries use: `valid`
 is the success ink (`setTextStyle(edit, SuccessText)`), `error` is

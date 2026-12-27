@@ -538,14 +538,17 @@
     right: 0;
     display: flex;
     align-items: center;
-    border-bottom: var(--semantic-geometry-border-width) solid
+    /* Paint the hairline inside the fixed row height so cell content keeps
+       the full row box instead of losing one pixel to a top-level border. */
+    box-shadow: inset 0 calc(-1 * var(--semantic-geometry-border-width)) 0
       var(--semantic-color-border-subtle);
     outline: none;
   }
 
   .cui-table__row[data-divider="true"] {
-    border-bottom: 2px solid var(--semantic-color-surface-elevated);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.16);
+    box-shadow:
+      inset 0 -2px 0 var(--semantic-color-surface-elevated),
+      0 2px 4px rgba(0, 0, 0, 0.16);
   }
 
   .cui-table__row[data-hoverable="true"]:hover:not([data-selected="true"]) {

@@ -36,6 +36,7 @@ pub(super) fn debug_log(enabled: bool, args: fmt::Arguments<'_>) {
 enum Command {
     Daemon { debug: bool },
     View { account: Option<String>, debug: bool },
+    Accounts,
     Help,
 }
 
@@ -62,6 +63,7 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
             account: Some((*account).to_string()),
             debug,
         }),
+        ["accounts"] => Ok(Command::Accounts),
         ["-h"] | ["--help"] | ["help"] => Ok(Command::Help),
         ["daemon", extra, ..] => Err(format!("unexpected argument '{extra}' for daemon")),
         ["view", _, extra, ..] => Err(format!("unexpected argument '{extra}' for view")),
@@ -73,6 +75,13 @@ pub fn run(args: &[String]) -> i32 {
     match parse_command(args) {
         Ok(Command::Daemon { debug }) => run_daemon(debug),
         Ok(Command::View { account, debug }) => match view_command(account.as_deref(), debug) {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("watchers mail: {error}");
+                1
+            }
+        },
+        Ok(Command::Accounts) => match accounts_command() {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("watchers mail: {error}");
@@ -105,6 +114,7 @@ Commands:
                      folders: Primary, Promotions, Social, Updates, Forums, Spam
                      (account name is the email local part, e.g. pushkaflow;
                      defaults to the single account or the one with newest mail)
+  accounts           print configured Gmail account names (one per line)
 
 Config: $XDG_CONFIG_HOME/watchers/gmail-watcher.json (or WATCHERS_GMAIL_CONFIG)
         \"accounts\": [ {{ \"email\": \"you@gmail.com\", \"app_password\": \"...\", \"toast_notification\": true }} ]
@@ -152,6 +162,14 @@ fn find_account<'a>(
         })
         .ok_or_else(|| "no Gmail accounts are configured".to_string())?;
     Ok(selected)
+}
+
+fn accounts_command() -> Result<(), String> {
+    let configs = config::load_configs().map_err(|error| error.to_string())?;
+    for config in configs {
+        println!("{}", config.account);
+    }
+    Ok(())
 }
 
 fn view_command(requested_account: Option<&str>, debug: bool) -> Result<(), String> {
@@ -596,6 +614,10 @@ mod tests {
                 account: Some("PushkaFlow".to_string()),
                 debug: false
             })
+        );
+        assert_eq!(
+            parse_command(&["accounts".to_string()]),
+            Ok(Command::Accounts)
         );
         assert_eq!(
             parse_command(&["help".to_string()]),

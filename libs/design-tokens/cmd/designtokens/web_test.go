@@ -33,7 +33,6 @@ func TestWebCSSResolvesAliasesAndPreservesAlpha(t *testing.T) {
 		"--semantic-color-surface-window: #1c212b;",
 		"--semantic-color-surface-row-hover: rgba(37, 74, 94, 0.549);",
 		"--component-button-height-compact: 24px;",
-		"--component-button-relief-depth: 2px;",
 		"--primitive-motion-duration-hover: 120ms;",
 		"--primitive-motion-easing-out-cubic: cubic-bezier(0.33, 1, 0.68, 1);",
 		`--primitive-font-family-sans: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", "Noto Sans", "Sans Serif";`,
@@ -46,6 +45,9 @@ func TestWebCSSResolvesAliasesAndPreservesAlpha(t *testing.T) {
 		}
 	}
 
+	if strings.Contains(css, "--component-button-relief-depth") {
+		t.Error("button relief depth must not be generated: buttons are flat fills")
+	}
 	if strings.Contains(css, "var(--") {
 		t.Error("stylesheet must carry resolved values, not var() chains")
 	}

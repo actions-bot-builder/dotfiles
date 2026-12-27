@@ -41,6 +41,7 @@ func main() {
 		zedOut             = flag.String("zed-out", filepath.Join("generated", "zed", "commonui-kanagawa-wave.json"), "Output Zed theme JSON path")
 		kdeOutDir          = flag.String("kde-out-dir", filepath.Join("generated", "kde"), "Output directory for the KDE color scheme, Plasma desktop theme, and Konsole scheme")
 		chromeOut          = flag.String("chrome-out", filepath.Join("generated", "chrome", "manifest.json"), "Output Chrome theme manifest path")
+		vscodeOutDir       = flag.String("vscode-out-dir", filepath.Join("generated", "vscode"), "Output directory for the VS Code color theme extension package")
 		themeAliases       = flag.String("theme-aliases", "theme-aliases.json", "Theme alias map shared by CommonQt and CommonUi")
 		themeAliasesCppOut = flag.String("theme-aliases-cpp-out", filepath.Join("..", "common-qt", "src", "ui", "style", "generated_theme_aliases.h"), "Output generated CommonQt theme aliases")
 		themeAliasesQmlOut = flag.String("theme-aliases-qml-out", filepath.Join("..", "common-qt-qml", "CommonUi", "ThemeAliases.js"), "Output generated CommonUi theme aliases")
@@ -85,6 +86,7 @@ func main() {
 		ZedOut:             *zedOut,
 		KdeOutDir:          *kdeOutDir,
 		ChromeOut:          *chromeOut,
+		VSCodeOutDir:       *vscodeOutDir,
 		ThemeAliasesPath:   *themeAliases,
 		ThemeAliasesCppOut: *themeAliasesCppOut,
 		ThemeAliasesQmlOut: *themeAliasesQmlOut,
@@ -116,6 +118,7 @@ type Config struct {
 	ZedOut             string
 	KdeOutDir          string
 	ChromeOut          string
+	VSCodeOutDir       string
 	ThemeAliasesPath   string
 	ThemeAliasesCppOut string
 	ThemeAliasesQmlOut string
@@ -251,6 +254,13 @@ func run(cfg Config) error {
 
 	if cfg.ChromeOut != "" {
 		outputs = append(outputs, OutputTarget{Path: cfg.ChromeOut, Content: chromeTheme})
+	}
+	if cfg.VSCodeOutDir != "" {
+		vscodeTargets, err := RenderVSCodeTargets(resolved, cfg.VSCodeOutDir)
+		if err != nil {
+			return err
+		}
+		outputs = append(outputs, vscodeTargets...)
 	}
 
 	if cfg.CheckOnly {

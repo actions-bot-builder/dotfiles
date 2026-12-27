@@ -28,7 +28,6 @@ export type CssTokenName =
   | "--component-button-padding-horizontal-tool-icon"
   | "--component-button-radius"
   | "--component-button-radius-compact"
-  | "--component-button-relief-depth"
   | "--component-calendar-border-color"
   | "--component-calendar-cell-height"
   | "--component-calendar-grid-color"

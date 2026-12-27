@@ -50,10 +50,6 @@
         "$type": "dimension",
         "$value": { "value": 28, "unit": "px" }
       },
-      "relief-depth": {
-        "$type": "dimension",
-        "$value": "{primitive.spacing.2}"
-      },
       "change-indicator-inset": {
         "$type": "dimension",
         "$value": "{primitive.spacing.2}"
