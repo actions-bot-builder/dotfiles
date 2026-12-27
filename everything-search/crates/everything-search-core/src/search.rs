@@ -399,11 +399,7 @@ const SHARED_DATA_REVISION: u64 = 1;
 /// Absent means a file predating the marker. A value this build cannot read has
 /// to look newer than everything, never older than what it writes.
 fn shared_data_revision(value: &serde_json::Value) -> u64 {
-    match value.get("data_revision") {
-        None => 0,
-        Some(serde_json::Value::Number(number)) => number.as_u64().unwrap_or(u64::MAX),
-        Some(_) => u64::MAX,
-    }
+    rust_common::data_revision::shared_data_revision(value)
 }
 
 /// Overlays the keys this build knows onto the file that is already there: the

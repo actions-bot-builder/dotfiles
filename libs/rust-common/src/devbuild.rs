@@ -100,22 +100,23 @@ fn write_dev_notify_id(path: &Path, id: u32) {
     if id == 0 {
         return;
     }
-    if let Some(parent) = path.parent() {
-        if fs::create_dir_all(parent).is_err() {
-            return;
-        }
-    }
-    let temporary = path.with_extension(format!("id.tmp-{}", std::process::id()));
-    if fs::write(&temporary, format!("{id}\n")).is_err() {
-        return;
-    }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600));
+        let _ = crate::fs_util::atomic_write(path, format!("{id}\n").as_bytes(), 0o600);
     }
-    if fs::rename(&temporary, path).is_err() {
-        let _ = fs::remove_file(&temporary);
+    #[cfg(not(unix))]
+    {
+        if let Some(parent) = path.parent() {
+            if fs::create_dir_all(parent).is_err() {
+                return;
+            }
+        }
+        let temporary = path.with_extension(format!("id.tmp-{}", std::process::id()));
+        if fs::write(&temporary, format!("{id}\n")).is_ok() {
+            if fs::rename(&temporary, path).is_err() {
+                let _ = fs::remove_file(&temporary);
+            }
+        }
     }
 }
 

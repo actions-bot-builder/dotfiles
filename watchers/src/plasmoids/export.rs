@@ -3,16 +3,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const SCHEMA_VERSION: u32 = 1;
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -199,63 +196,12 @@ impl Publisher {
     }
 
     fn atomic_write(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
-        match fs::symlink_metadata(path) {
-            Ok(metadata) => {
-                validate_file(path, &metadata, unsafe { libc::getuid() })?;
-                let existing = fs::read(path)
-                    .map_err(|err| format!("could not read {}: {err}", path.display()))?;
-                if existing == bytes {
-                    return Ok(());
-                }
-            }
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(err) => return Err(format!("could not inspect {}: {err}", path.display())),
+        if let Ok(metadata) = fs::symlink_metadata(path) {
+            validate_file(path, &metadata, unsafe { libc::getuid() })?;
         }
-
-        let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let temporary = self.directory.join(format!(
-            ".{}.{}.{}.tmp",
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("export"),
-            std::process::id(),
-            id
-        ));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)
-            .map_err(|err| format!("could not create {}: {err}", temporary.display()))?;
-        let write_result = file
-            .write_all(bytes)
-            .and_then(|()| file.set_permissions(fs::Permissions::from_mode(0o600)));
-        drop(file);
-        if let Err(err) = write_result {
-            let _ = fs::remove_file(&temporary);
-            return Err(format!("could not write {}: {err}", temporary.display()));
-        }
-
-        // Check the destination again immediately before rename. Rename replaces a symlink
-        // itself, but refusing it makes an unsafe pre-existing path visible to the operator.
-        match fs::symlink_metadata(path) {
-            Ok(metadata) => {
-                if let Err(error) = validate_file(path, &metadata, unsafe { libc::getuid() }) {
-                    let _ = fs::remove_file(&temporary);
-                    return Err(error);
-                }
-            }
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(err) => {
-                let _ = fs::remove_file(&temporary);
-                return Err(format!("could not inspect {}: {err}", path.display()));
-            }
-        }
-        if let Err(err) = fs::rename(&temporary, path) {
-            let _ = fs::remove_file(&temporary);
-            return Err(format!("could not publish {}: {err}", path.display()));
-        }
-        Ok(())
+        rust_common::fs_util::atomic_write_if_changed(path, bytes, 0o600)
+            .map(|_| ())
+            .map_err(|err| format!("could not publish {}: {err}", path.display()))
     }
 }
 
@@ -329,13 +275,7 @@ fn initial_envelope() -> Envelope {
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .min(u64::MAX as u128) as u64
-}
+use rust_common::time::now_epoch_ms as now_ms;
 
 #[cfg(test)]
 mod tests {

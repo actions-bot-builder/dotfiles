@@ -7,19 +7,16 @@
 //! JSON, corrupt revision markers and future revisions are never overwritten.
 
 use crate::data_revision::shared_data_revision;
+use rust_common::fs_util::{atomic_write, FileLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::io::AsRawFd;
+use std::fs;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const DATA_REVISION: u64 = 1;
-
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -76,7 +73,7 @@ impl MailStore {
     pub fn save_sync_state(&self, state: &SyncState) -> Result<bool, String> {
         ensure_dir(&self.dir)?;
         let path = self.state_path();
-        let _guard = FileLock::acquire(&lock_path(&path))?;
+        let _guard = FileLock::acquire_exclusive(&lock_path(&path), "gmail cache lock")?;
         let file = read_state_file(&path);
         if !file.writable {
             return Ok(false);
@@ -98,7 +95,7 @@ impl MailStore {
     pub fn add_mail(&self, mail: &Mail, keep: usize) -> Result<bool, String> {
         ensure_dir(&self.dir)?;
         let path = self.mails_path();
-        let _guard = FileLock::acquire(&lock_path(&path))?;
+        let _guard = FileLock::acquire_exclusive(&lock_path(&path), "gmail cache lock")?;
         let file = read_mails_file(&path);
         if !file.writable {
             return Ok(false);
@@ -264,84 +261,11 @@ fn lock_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.lock"))
 }
 
-struct FileLock {
-    file: File,
-}
-
-impl FileLock {
-    fn acquire(path: &Path) -> Result<Self, String> {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|error| format!("could not open lock {}: {error}", path.display()))?;
-        loop {
-            let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-            if result == 0 {
-                return Ok(Self { file });
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(format!("could not lock {}: {error}", path.display()));
-        }
-    }
-}
-
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        unsafe {
-            libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
-        }
-    }
-}
-
 fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
-    if let Ok(metadata) = fs::symlink_metadata(path) {
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err(format!("refusing unsafe Gmail state path {}", path.display()));
-        }
-    }
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
     let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
     bytes.push(b'\n');
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "gmail.json".to_string());
-    let temporary = parent.join(format!(
-        ".{name}.{}.{}.tmp",
-        std::process::id(),
-        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-    ));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)
-        .map_err(|error| format!("could not create {}: {error}", temporary.display()))?;
-    if let Err(error) = file
-        .write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .and_then(|_| file.set_permissions(fs::Permissions::from_mode(0o600)))
-    {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("could not write {}: {error}", temporary.display()));
-    }
-    drop(file);
-    if let Err(error) = fs::rename(&temporary, path) {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("could not publish {}: {error}", path.display()));
-    }
-    if let Ok(directory) = File::open(parent) {
-        let _ = directory.sync_all();
-    }
-    Ok(())
+    atomic_write(path, &bytes, 0o600)
+        .map_err(|error| format!("could not publish {}: {error}", path.display()))
 }
 
 #[cfg(test)]

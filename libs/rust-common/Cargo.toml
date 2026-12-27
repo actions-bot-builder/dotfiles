@@ -10,4 +10,5 @@ description = "Shared runtime helpers for the desktop Rust applications"
 dev-build = []
 
 [dependencies]
+libc = "0.2"
 serde_json = "1.0"

@@ -278,6 +278,7 @@ dependencies = [
  "rayon",
  "regex",
  "rusqlite",
+ "rust-common",
  "rustix 0.38.44",
  "serde",
  "serde_json",
@@ -866,6 +867,14 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
+]
+
+[[package]]
+name = "rust-common"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
 ]
 
 [[package]]

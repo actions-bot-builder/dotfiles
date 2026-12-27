@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 fn settings_path() -> Result<PathBuf, String> {
     if let Some(sync_root) = env::var_os("DOTFILES_SYNC_REPO")
@@ -88,38 +87,9 @@ pub fn set(hostname: &str, volume: Option<u8>) -> Result<Option<u8>, String> {
 }
 
 fn write_settings(path: &Path, settings: &BTreeMap<String, u8>) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| "site volume settings path has no parent directory".to_string())?;
-    fs::create_dir_all(parent)
-        .map_err(|err| format!("could not create {}: {err}", parent.display()))?;
-
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("site-volumes.json");
-    let temporary_path = parent.join(format!("{name}.{}.{}.tmp", std::process::id(), nonce));
     let mut contents = serde_json::to_vec_pretty(settings)
         .map_err(|err| format!("could not encode site volume settings: {err}"))?;
     contents.push(b'\n');
-
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary_path)?;
-        file.write_all(&contents)?;
-        file.sync_all()?;
-        fs::rename(&temporary_path, path)
-    })();
-
-    if let Err(err) = result {
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!("could not write {}: {err}", path.display()));
-    }
-    Ok(())
+    rust_common::fs_util::atomic_write(path, &contents, 0o644)
+        .map_err(|err| format!("could not write {}: {err}", path.display()))
 }

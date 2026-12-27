@@ -5,12 +5,6 @@
 //! process resident set high long after the buffers are gone. `malloc_trim`
 //! gives those pages back. It never fails and is a no-op where unsupported.
 
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub fn release_memory() {
-    unsafe {
-        libc::malloc_trim(0);
-    }
+    rust_common::fs_util::trim_process_heap();
 }
-
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-pub fn release_memory() {}

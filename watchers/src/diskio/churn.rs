@@ -10,19 +10,16 @@
 //! shared native `WatcherData` consumer. The churn list itself is `data.entries`.
 
 use serde::{Deserialize, Serialize};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::fs;
+use std::io;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SCHEMA_VERSION: u32 = 1;
 /// The plasmoid scrolls three rows; a longer tail only costs memory and sync time.
 pub const MAX_ENTRIES: usize = 20;
 /// Freshness is published per detection, not per sample, so the export is not a heartbeat.
 const STATUS_OK: &str = "ok";
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 /// One detection: which app churned, how fast, and over which window.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -133,63 +130,24 @@ fn read(path: &Path) -> Result<Envelope, String> {
 }
 
 fn write(path: &Path, envelope: &Envelope) -> Result<(), String> {
-    let directory = path
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
-    fs::create_dir_all(directory)
-        .map_err(|err| format!("could not create {}: {err}", directory.display()))?;
     let bytes = serde_json::to_vec_pretty(envelope)
         .map_err(|err| format!("could not serialize the churn export: {err}"))?;
-
-    let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let temporary = directory.join(format!(".disk-churn.{}.{}.tmp", std::process::id(), id));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)
-        .map_err(|err| format!("could not create {}: {err}", temporary.display()))?;
-    let write_result = file
-        .write_all(&bytes)
-        .and_then(|()| file.set_permissions(fs::Permissions::from_mode(0o600)));
-    drop(file);
-    if let Err(err) = write_result {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("could not write {}: {err}", temporary.display()));
-    }
-
-    // Check the destination again immediately before the rename: a symlink there would
-    // otherwise redirect the write somewhere the watcher must not touch.
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-            let _ = fs::remove_file(&temporary);
             return Err(format!("{} is not a regular file", path.display()));
         }
         Ok(metadata) if metadata.uid() != unsafe { libc::getuid() } => {
-            let _ = fs::remove_file(&temporary);
             return Err(format!("{} is owned by another user", path.display()));
         }
         Ok(_) => {}
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => {
-            let _ = fs::remove_file(&temporary);
-            return Err(format!("could not inspect {}: {err}", path.display()));
-        }
+        Err(err) => return Err(format!("could not inspect {}: {err}", path.display())),
     }
-
-    fs::rename(&temporary, path).map_err(|err| {
-        let _ = fs::remove_file(&temporary);
-        format!("could not publish {}: {err}", path.display())
-    })
+    rust_common::fs_util::atomic_write(path, &bytes, 0o600)
+        .map_err(|err| format!("could not publish {}: {err}", path.display()))
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .min(u64::MAX as u128) as u64
-}
+use rust_common::time::now_epoch_ms as now_ms;
 
 #[cfg(test)]
 mod tests {

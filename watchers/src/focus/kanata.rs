@@ -11,7 +11,7 @@ const TIMEOUT: Duration = Duration::from_millis(250);
 /// A fresh short-lived connection is used per change (mirroring the old
 /// `/dev/tcp` writer): Kanata applies a command once the sender closes.
 pub fn send_layer(addr: &str, layer: &str) -> io::Result<()> {
-    let payload = format!("{{\"ChangeLayer\":{{\"new\":\"{layer}\"}}}}");
+    let payload = serde_json::json!({ "ChangeLayer": { "new": layer } }).to_string();
     send_raw(addr, &payload)
 }
 

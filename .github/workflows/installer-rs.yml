@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "installer-rs/**"
+      - "libs/rust-common/**"
       - "release-components.json"
       - "commonui-sdk/VERSION"
       - "scripts/app_release.py"
@@ -30,6 +31,7 @@ on:
     branches: [main]
     paths:
       - "installer-rs/**"
+      - "libs/rust-common/**"
       - "release-components.json"
       - "commonui-sdk/VERSION"
       - "scripts/app_release.py"
@@ -126,6 +128,7 @@ jobs:
               "installer-rs/systemd",
               "installer-rs/PKGBUILD",
               "installer-rs/install_payload.py",
+              "libs/rust-common",
               "release-components.json",
               "commonui-sdk/VERSION",
               "scripts/app_release.py",

@@ -4,18 +4,15 @@ use crate::plasmoids::config::{MonitorConfig, ServiceConfig, ServiceScope};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use zbus::blocking::Connection;
 
 const SYSTEMD_DEST: &str = "org.freedesktop.systemd1";
 const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
 const SYSTEMD_MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const SYSTEMD_UNIT: &str = "org.freedesktop.systemd1.Unit";
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 pub struct ServiceMonitor {
     dead_since: HashMap<String, u64>,
@@ -303,50 +300,14 @@ fn atomic_write_json(path: &Path, value: &Value) -> Result<(), String> {
         {
             return Err(format!("refusing unsafe status path {}", path.display()));
         }
-        if fs::read(path).ok().as_deref() == Some(bytes.as_slice()) {
-            if metadata.permissions().mode() & 0o777 != 0o600 {
-                fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-                    .map_err(|err| format!("could not secure {}: {err}", path.display()))?;
-            }
-            return Ok(());
-        }
     }
-    let suffix = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let temporary = path.with_extension(format!("{}.{}.tmp", std::process::id(), suffix));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)
-        .map_err(|err| format!("could not create {}: {err}", temporary.display()))?;
-    if let Err(err) = file.write_all(&bytes) {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("could not write {}: {err}", temporary.display()));
-    }
-    let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
-    drop(file);
-    if let Err(err) = fs::rename(&temporary, path) {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("could not publish {}: {err}", path.display()));
-    }
-    Ok(())
+    rust_common::fs_util::atomic_write_if_changed(path, &bytes, 0o600)
+        .map(|_| ())
+        .map_err(|err| format!("could not publish {}: {err}", path.display()))
 }
 
 fn iso_timestamp(seconds: u64) -> String {
-    // The plasmoid only needs a valid UTC timestamp for status age reporting. Format through
-    // libc's UTC conversion to avoid adding a date/time dependency to the daemon.
-    let time = seconds as libc::time_t;
-    let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
-    unsafe { libc::gmtime_r(&time, &mut tm) };
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
+    rust_common::time::format_utc_iso(seconds as i64)
 }
 
 #[cfg(test)]

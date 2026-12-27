@@ -232,25 +232,11 @@ fn local_day_from_millis(milliseconds: i64) -> Option<i64> {
     if unsafe { libc::localtime_r(&seconds, &mut local) }.is_null() {
         return None;
     }
-    Some(days_from_civil(
+    Some(rust_common::time::days_from_civil(
         i64::from(local.tm_year) + 1_900,
         i64::from(local.tm_mon) + 1,
         i64::from(local.tm_mday),
     ))
-}
-
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let adjusted_year = year - i64::from(month <= 2);
-    let era = if adjusted_year >= 0 {
-        adjusted_year
-    } else {
-        adjusted_year - 399
-    } / 400;
-    let year_of_era = adjusted_year - era * 400;
-    let adjusted_month = month + if month > 2 { -3 } else { 9 };
-    let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
 }
 
 fn normalize_track_id(raw: &str) -> String {

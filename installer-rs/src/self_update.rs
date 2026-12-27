@@ -1094,7 +1094,7 @@ fn write_asset_if_not_live_symlink(
     {
         return Ok(false);
     }
-    atomic_write(destination, contents, mode)
+    rust_common::fs_util::atomic_write_replace(destination, contents, mode)
         .map_err(|e| format!("could not install {}: {e}", destination.display()))?;
     Ok(true)
 }

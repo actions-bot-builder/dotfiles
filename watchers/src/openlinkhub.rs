@@ -15,12 +15,11 @@
 //! sleeps in the kernel.
 
 use std::env;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use inotify::{EventMask, Inotify, WatchMask};
@@ -33,8 +32,6 @@ const DEFAULT_API: &str = "127.0.0.1:27003";
 const EVENT_DEBOUNCE: Duration = Duration::from_millis(250);
 const RETRY_DELAY: Duration = Duration::from_secs(5);
 const API_TIMEOUT: Duration = Duration::from_secs(2);
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub fn run(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
@@ -502,63 +499,9 @@ fn strict_json() -> ParseOptions {
 
 fn write_atomically(path: &Path, contents: &str) -> Result<(), String> {
     let metadata = fs::metadata(path).map_err(|err| format!("could not stat profile: {err}"))?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
-
-    let mut temporary = None;
-    for _ in 0..10 {
-        let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let candidate = parent.join(format!(
-            ".watchers-openlinkhub-{}-{counter}.tmp",
-            std::process::id()
-        ));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(metadata.permissions().mode())
-            .open(&candidate)
-        {
-            Ok(file) => {
-                temporary = Some((candidate, file));
-                break;
-            }
-            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(err) => {
-                return Err(format!(
-                    "could not create a temporary profile in {}: {err}",
-                    parent.display()
-                ))
-            }
-        }
-    }
-
-    let (temporary_path, mut file) = temporary.ok_or_else(|| {
-        format!(
-            "could not create a unique temporary profile in {}",
-            parent.display()
-        )
-    })?;
-
-    if let Err(err) = file
-        .write_all(contents.as_bytes())
-        .and_then(|_| file.sync_all())
-    {
-        drop(file);
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!("could not write temporary profile: {err}"));
-    }
-    drop(file);
-
-    if let Err(err) = fs::set_permissions(&temporary_path, metadata.permissions()) {
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!("could not preserve profile permissions: {err}"));
-    }
-    if let Err(err) = fs::rename(&temporary_path, path) {
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!("could not replace profile: {err}"));
-    }
-    Ok(())
+    let mode = metadata.permissions().mode() & 0o777;
+    rust_common::fs_util::atomic_write(path, contents.as_bytes(), mode)
+        .map_err(|err| format!("could not replace profile: {err}"))
 }
 
 #[derive(Debug, PartialEq, Eq)]

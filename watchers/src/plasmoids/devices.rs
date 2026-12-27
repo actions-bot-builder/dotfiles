@@ -11,7 +11,7 @@ use std::fs::{self, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use zbus::blocking::Connection;
 
 const UPOWER_DEST: &str = "org.freedesktop.UPower";
@@ -881,42 +881,19 @@ fn btrfs_uuid_for_mount(path: &Path) -> Option<String> {
         })
 }
 
-fn unescape_mount(value: &str) -> String {
-    value
-        .replace("\\040", " ")
-        .replace("\\011", "\t")
-        .replace("\\012", "\n")
-        .replace("\\134", "\\")
-}
+use rust_common::fs_util::unescape_octal as unescape_mount;
+use rust_common::time::format_utc_iso_ms as ms_to_iso;
 
 const fn ioctl_request(direction: u32, kind: u32, number: u32, size: u32) -> u64 {
     ((direction as u64) << 30) | ((size as u64) << 16) | ((kind as u64) << 8) | number as u64
 }
 
 fn now_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
-fn ms_to_iso(milliseconds: u64) -> String {
-    let seconds = (milliseconds / 1000) as libc::time_t;
-    let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
-    unsafe { libc::gmtime_r(&seconds, &mut tm) };
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
+    rust_common::time::now_epoch_secs().max(0) as u64
 }
 
 fn iso_timestamp(seconds: u64) -> String {
-    ms_to_iso(seconds.saturating_mul(1000))
+    rust_common::time::format_utc_iso(seconds as i64)
 }
 
 #[cfg(test)]

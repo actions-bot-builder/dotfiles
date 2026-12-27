@@ -1,8 +1,7 @@
 //! Persistent state and flock advisory locking.
 
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
-use std::os::unix::io::AsRawFd;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -80,16 +79,9 @@ pub fn read_state(path: &Path) -> State {
 }
 
 pub fn write_state(path: &Path, state: &State) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
     if let Ok(content) = serde_json::to_string_pretty(state) {
-        if fs::write(&tmp, content).is_ok() {
-            let _ = fs::rename(&tmp, path);
-        }
+        let _ = rust_common::fs_util::atomic_write(path, content.as_bytes(), 0o644);
     }
-    let _ = fs::remove_file(&tmp);
 }
 
 pub fn from_managers(managers: &[TaskManager], selected: &str) -> State {
@@ -112,34 +104,10 @@ pub fn from_managers(managers: &[TaskManager], selected: &str) -> State {
     }
 }
 
-pub struct FileLock {
-    file: File,
-}
+pub struct FileLock(rust_common::fs_util::FileLock);
 
 impl FileLock {
-    pub fn acquire(path: &Path) -> std::io::Result<Self> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
-
-        let ret = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-        if ret != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(Self { file })
-    }
-}
-
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        unsafe {
-            libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
-        }
+    pub fn acquire(path: &Path) -> Result<Self, String> {
+        rust_common::fs_util::FileLock::acquire_exclusive(path, "taskbar state lock").map(Self)
     }
 }

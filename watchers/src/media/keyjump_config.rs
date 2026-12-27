@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -207,21 +207,9 @@ fn set_at(sync_root: &Path, key: &str, value: &Value) -> Result<KeyjumpSettings,
         .map_err(|err| format!("could not encode Key Jump setting: {err}"))?;
     contents.push(b'\n');
 
-    let temporary_path = directory.join(format!(".{event_id}.tmp"));
     let final_path = directory.join(format!("{event_id}.json"));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary_path)?;
-        file.write_all(&contents)?;
-        file.sync_all()?;
-        fs::rename(&temporary_path, &final_path)
-    })();
-    if let Err(err) = result {
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!("could not write {}: {err}", final_path.display()));
-    }
+    rust_common::fs_util::atomic_write(&final_path, &contents, 0o644)
+        .map_err(|err| format!("could not write {}: {err}", final_path.display()))?;
 
     Ok(updated)
 }

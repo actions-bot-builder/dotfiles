@@ -668,7 +668,7 @@ pub fn sync_desktop_entries_report(
                     &desktop_env,
                     component_requires_sync_repo(component) || template_uses_gate,
                 )?;
-                let desktop_changed = atomic_write_if_changed(&desktop_output, rendered.as_bytes(), 0o755)
+                let desktop_changed = rust_common::fs_util::atomic_write_replace_if_changed(&desktop_output, rendered.as_bytes(), 0o755)
                     .map_err(|e| e.to_string())?;
                 expected_wrappers.insert(wrapper);
                 Ok(Some((desktop_output, icon_changed || wrapper_changed || desktop_changed)))

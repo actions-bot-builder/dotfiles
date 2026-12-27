@@ -4,12 +4,7 @@ use serde_json::Value;
 
 pub const CONFIG_DATA_REVISION: u64 = 1;
 
-pub fn shared_data_revision(value: &Value) -> u64 {
-    let Some(revision) = value.get("data_revision") else {
-        return 0;
-    };
-    revision.as_u64().unwrap_or(u64::MAX)
-}
+pub use rust_common::data_revision::shared_data_revision;
 
 pub fn parse_jsonc(text: &str) -> Result<Value, String> {
     let value: Value = jsonc_parser::parse_to_serde_value(text, &Default::default())

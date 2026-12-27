@@ -111,16 +111,9 @@ const SQLITE_MMAP_SIZE: i64 = 16 * 1024 * 1024;
 /// handing them back, so the process keeps looking as large as its load peak.
 /// Trimming after the load is what turns the arena's smaller footprint into a
 /// smaller resident size. Other allocators do not need it and are skipped.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn release_freed_heap() {
-    // SAFETY: `malloc_trim` only walks allocator metadata; 0 means "all arenas".
-    unsafe {
-        libc::malloc_trim(0);
-    }
+    crate::memory::release_memory();
 }
-
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-fn release_freed_heap() {}
 
 /// Image formats OCR can read. Kept in sync with `is_image_path`.
 const OCR_IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"];

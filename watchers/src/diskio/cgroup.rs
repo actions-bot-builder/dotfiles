@@ -160,17 +160,7 @@ fn mount_sources(mountinfo: &str, mounts: &[String]) -> (Vec<(String, String)>, 
     (found, missing)
 }
 
-/// mountinfo escapes space/tab/newline/backslash as octal. Replacing `\134` last keeps a
-/// literal `\040` in a name (encoded `\134040`) intact.
-fn unescape(text: &str) -> String {
-    if !text.contains('\\') {
-        return text.to_string();
-    }
-    text.replace("\\040", " ")
-        .replace("\\011", "\t")
-        .replace("\\012", "\n")
-        .replace("\\134", "\\")
-}
+use rust_common::fs_util::unescape_octal as unescape;
 
 /// One bounded pass over the systemd cgroup tree. Directory types come from the dirent
 /// itself (kernfs fills d_type), so no stat syscall per entry.

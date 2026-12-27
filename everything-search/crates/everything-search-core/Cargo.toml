@@ -21,6 +21,7 @@ once_cell.workspace = true
 rayon.workspace = true
 regex.workspace = true
 rusqlite = {workspace = true, features = ["functions"]}
+rust-common = { path = "../../../libs/rust-common" }
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

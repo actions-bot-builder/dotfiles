@@ -31,10 +31,7 @@ mod taskbar;
 mod userscripts;
 
 pub(crate) fn trim_process_heap() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    unsafe {
-        libc::malloc_trim(0);
-    }
+    rust_common::fs_util::trim_process_heap();
 }
 
 fn version_string() -> &'static str {

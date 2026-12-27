@@ -164,15 +164,7 @@ pub fn private_checkout_roots(value: &str) -> Vec<PathBuf> {
 }
 
 pub fn data_revision(document: &Map<String, Value>, key: &str) -> i64 {
-    let Some(value) = document.get(key) else {
-        return 0;
-    };
-    if let Some(n) = value.as_i64()
-        && n >= 0
-    {
-        return n;
-    }
-    i64::MAX
+    rust_common::data_revision::revision_for_key(document, key).min(i64::MAX as u64) as i64
 }
 
 fn read_config_object(path: &Path) -> Result<Map<String, Value>, String> {
