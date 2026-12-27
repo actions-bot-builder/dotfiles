@@ -8,7 +8,7 @@ use rust_common::devbuild;
 use rust_common::versioncheck::{self, Build};
 use std::thread::JoinHandle;
 
-pub fn run_all() -> ! {
+pub fn run_all(debug: bool) -> ! {
     // A malformed rules file must be loud instead of silently falling back, because it decides
     // which applications get muted. The focus rules are loaded the same way by the focus thread.
     if let Err(err) = crate::app::config::init() {
@@ -31,7 +31,7 @@ pub fn run_all() -> ! {
         spawn("taskbar", || crate::taskbar::run_daemon()),
         spawn("hydration", || crate::hydration::run_daemon()),
         spawn("diskio", || crate::diskio::run_daemon()),
-        spawn("gmail", || crate::gmail::run_daemon()),
+        spawn("gmail", move || crate::gmail::run_daemon(debug)),
         spawn("media", || crate::media::run_daemon()),
         spawn("chrome-cache", || crate::chrome_cache::run_daemon()),
         spawn("openlinkhub", || crate::openlinkhub::run_daemon()),

@@ -127,6 +127,13 @@ impl<T: Transport> ImapClient<T> {
         Ok(search_result_uids(&lines))
     }
 
+    /// Run a Gmail search query with `X-GM-RAW` against the selected mailbox.
+    pub fn search_raw(&mut self, query: &str) -> Result<Vec<u64>, String> {
+        let query = imap_quote(query).map_err(|error| format!("IMAP search query {error}"))?;
+        let lines = self.send_command(&format!("UID SEARCH X-GM-RAW {query}"))?;
+        Ok(search_result_uids(&lines))
+    }
+
     /// Fetch the complete raw message. Responses are limited to `retain_limit`
     /// bytes; larger literals are still drained so the connection stays usable.
     pub fn fetch_message(&mut self, uid: u64, retain_limit: usize) -> Result<Vec<u8>, String> {
@@ -622,6 +629,24 @@ mod tests {
         assert!(commands.contains("A0003 UID SEARCH UID 101:*\r\n"));
         assert!(commands.contains("A0004 UID SEARCH UID 103:*\r\n"));
         assert!(commands.contains("A0005 UID SEARCH ALL\r\n"));
+    }
+
+    #[test]
+    fn raw_gmail_search_quotes_the_query_and_parses_uids() {
+        let transport = MockTransport::from_text(
+            "* SEARCH 12 4 9\r\nA0001 OK SEARCH completed\r\n",
+        );
+        let written = transport.written_handle();
+        let mut client = ImapClient::new(transport);
+        assert_eq!(
+            client.search_raw("category:promotions").unwrap(),
+            vec![4, 9, 12]
+        );
+        assert!(written
+            .lock()
+            .unwrap()
+            .contains("A0001 UID SEARCH X-GM-RAW \"category:promotions\"\r\n"));
+        assert!(client.search_raw("bad\r\nLOGOUT").is_err());
     }
 
     #[test]

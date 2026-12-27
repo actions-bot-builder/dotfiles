@@ -42,7 +42,10 @@ fn version_string() -> &'static str {
 
 fn print_usage() {
     eprintln!(
-        "Usage: watchers [command]
+        "Usage: watchers [-d|--debug] [command]
+
+Global options:
+  -d, --debug            print debug lines to stderr where supported
 
 Commands:
   daemon                 run the desktop watchers and userscript server (systemd unit)
@@ -58,8 +61,9 @@ Commands:
                          subcommands: daemon, status, trigger
   diskio [command]       SSD write-churn watcher: per-app cgroup IO totals to ~/.cache/disk-churn.json
                          subcommands: daemon, once
-  mail [command]         Gmail IMAP IDLE notifier and Slint cached-mail viewer
+  mail [-d] [command]    Gmail IMAP IDLE notifier and Slint mail viewer
                          subcommands: daemon, view [account] (alias: gmail)
+                         viewer folders: Primary, Promotions, Social, Updates, Forums, Spam
   media [command]        browser media hub: Native Messaging bridge, daemon, CLI & pie menu
                          subcommands: daemon, bridge, menu, list, cmd, install-host
   music import-v1 <file> one-time import of a legacy Apps Script history into music-db batches
@@ -77,7 +81,12 @@ Commands:
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut debug = false;
+    while matches!(args.first().map(String::as_str), Some("-d" | "--debug")) {
+        debug = true;
+        args.remove(0);
+    }
 
     // Chrome Native Messaging spawns the host directly without extra CLI flags,
     // passing `chrome-extension://<extension-id>/` as argv[1].
@@ -93,13 +102,19 @@ fn main() {
     }
 
     let code = match args.first().map(String::as_str) {
-        Some("daemon") => daemon::run_all(),
+        Some("daemon") => daemon::run_all(debug),
         Some("focus") => focus::run(&args[1..]),
         Some("app") => app::run(&args[1..]),
         Some("taskbar") => taskbar::run(&args[1..]),
         Some("hydration") => hydration::run(&args[1..]),
         Some("diskio") => diskio::run(&args[1..]),
-        Some("mail" | "gmail") => gmail::run(&args[1..]),
+        Some("mail" | "gmail") => {
+            let mut mail_args = args[1..].to_vec();
+            if debug {
+                mail_args.insert(0, "-d".to_string());
+            }
+            gmail::run(&mail_args)
+        }
         Some("media") => media::run(&args[1..]),
         Some("music") => music::run(&args[1..]),
         Some("chrome-cache") => chrome_cache::run(&args[1..]),

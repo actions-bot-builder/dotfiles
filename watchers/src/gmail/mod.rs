@@ -19,32 +19,60 @@ mod viewer;
 use config::GmailConfig;
 use imap::{IdleEvent, ImapClient, MailboxInfo, Transport, COMMAND_TIMEOUT};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use store::{Mail, MailStore, SyncState};
 
 const MAX_FETCH_BYTES: usize = 8 * 1024 * 1024;
 
+pub(super) fn debug_log(enabled: bool, args: fmt::Arguments<'_>) {
+    if enabled {
+        eprintln!("[DEBUG] watchers mail: {args}");
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Command {
-    Daemon,
-    View(Option<String>),
+    Daemon { debug: bool },
+    View { account: Option<String>, debug: bool },
     Help,
 }
 
 fn parse_command(args: &[String]) -> Result<Command, String> {
-    match args.first().map(String::as_str) {
-        None | Some("daemon") => Ok(Command::Daemon),
-        Some("view") => Ok(Command::View(args.get(1).cloned())),
-        Some("-h" | "--help" | "help") => Ok(Command::Help),
-        Some(other) => Err(format!("unknown command '{other}'")),
+    let mut debug = false;
+    let mut positional: Vec<&str> = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "-d" | "--debug" => debug = true,
+            "-h" | "--help" => positional.push(arg.as_str()),
+            value if value.starts_with('-') && value != "-" => {
+                return Err(format!("unknown option '{value}'"));
+            }
+            value => positional.push(value),
+        }
+    }
+    match positional.as_slice() {
+        [] | ["daemon"] => Ok(Command::Daemon { debug }),
+        ["view"] => Ok(Command::View {
+            account: None,
+            debug,
+        }),
+        ["view", account] => Ok(Command::View {
+            account: Some((*account).to_string()),
+            debug,
+        }),
+        ["-h"] | ["--help"] | ["help"] => Ok(Command::Help),
+        ["daemon", extra, ..] => Err(format!("unexpected argument '{extra}' for daemon")),
+        ["view", _, extra, ..] => Err(format!("unexpected argument '{extra}' for view")),
+        [other, ..] => Err(format!("unknown command '{other}'")),
     }
 }
 
 pub fn run(args: &[String]) -> i32 {
     match parse_command(args) {
-        Ok(Command::Daemon) => run_daemon(),
-        Ok(Command::View(account)) => match view_command(account.as_deref()) {
+        Ok(Command::Daemon { debug }) => run_daemon(debug),
+        Ok(Command::View { account, debug }) => match view_command(account.as_deref(), debug) {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("watchers mail: {error}");
@@ -64,13 +92,17 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn usage_text() -> String {
-    "Usage: watchers mail [command]
+    "Usage: watchers mail [-d|--debug] [command]
        (also available as `watchers gmail`)
+
+Options:
+  -d, --debug        print debug lines to stderr (accepted before or after command)
 
 Commands:
   daemon             watch every configured Gmail account over IMAP IDLE
                      and notify on new mail (default)
-  view [account]     open the Slint cached-mail viewer for <account>
+  view [account]     open the Slint mail viewer for <account> with Gmail-style
+                     folders: Primary, Promotions, Social, Updates, Forums, Spam
                      (account name is the email local part, e.g. pushkaflow;
                      defaults to the single account or the one with newest mail)
 
@@ -122,17 +154,32 @@ fn find_account<'a>(
     Ok(selected)
 }
 
-fn view_command(requested_account: Option<&str>) -> Result<(), String> {
+fn view_command(requested_account: Option<&str>, debug: bool) -> Result<(), String> {
+    debug_log(debug, format_args!("loading Gmail configuration"));
     let configs = config::load_configs().map_err(|error| error.to_string())?;
+    debug_log(
+        debug,
+        format_args!("loaded {} configured Gmail account(s)", configs.len()),
+    );
     let cache_root = config::cache_dir();
     let config = find_account(&configs, requested_account, &cache_root)?;
     let store = MailStore::for_account(&cache_root, &config.account);
     let mails = store.load_mails();
-    viewer::run(&config.account, &config.email, &mails)
+    debug_log(
+        debug,
+        format_args!(
+            "mail[{}]: opening viewer for {} ({} cached message(s))",
+            config.account,
+            config.email,
+            mails.len()
+        ),
+    );
+    viewer::run(&config.account, &config.email, &mails, config, debug)
 }
 
-pub fn run_daemon() -> ! {
+pub fn run_daemon(debug: bool) -> ! {
     loop {
+        debug_log(debug, format_args!("daemon: loading Gmail configuration"));
         let configs = match config::load_configs() {
             Ok(configs) => configs,
             Err(error) => {
@@ -141,13 +188,17 @@ pub fn run_daemon() -> ! {
                 continue;
             }
         };
+        debug_log(
+            debug,
+            format_args!("daemon: loaded {} account(s)", configs.len()),
+        );
         let handles: Vec<_> = configs
             .into_iter()
             .map(|config| {
                 let account = config.account.clone();
                 thread::Builder::new()
                     .name(format!("gmail-{account}"))
-                    .spawn(move || run_account(config))
+                    .spawn(move || run_account(config, debug))
             })
             .collect();
         let mut handles = handles.into_iter().filter_map(|result| match result {
@@ -168,14 +219,18 @@ pub fn run_daemon() -> ! {
     }
 }
 
-fn run_account(config: GmailConfig) -> ! {
+fn run_account(config: GmailConfig, debug: bool) -> ! {
     let account = config.account.clone();
     let store = MailStore::for_account(&config::cache_dir(), &account);
     let mut last_log = String::new();
     loop {
-        match watch_connection(&config, &store, |mail| {
-            dispatch_notification(&config, mail)
-        }) {
+        debug_log(debug, format_args!("mail[{account}]: starting connection loop"));
+        match watch_connection(
+            &config,
+            &store,
+            |mail| dispatch_notification(&config, mail),
+            debug,
+        ) {
             Ok(()) => {
                 last_log.clear();
                 eprintln!("watchers mail[{account}]: connection ended; reconnecting");
@@ -188,7 +243,9 @@ fn run_account(config: GmailConfig) -> ! {
                 }
             }
         }
-        thread::sleep(Duration::from_secs(config.reconnect_delay_secs.max(1)));
+        let delay = config.reconnect_delay_secs.max(1);
+        debug_log(debug, format_args!("mail[{account}]: reconnecting in {delay}s"));
+        thread::sleep(Duration::from_secs(delay));
     }
 }
 
@@ -207,23 +264,83 @@ where
     }
 }
 
-fn watch_connection<F>(config: &GmailConfig, store: &MailStore, mut notify: F) -> Result<(), String>
+fn watch_connection<F>(
+    config: &GmailConfig,
+    store: &MailStore,
+    mut notify: F,
+    debug: bool,
+) -> Result<(), String>
 where
     F: FnMut(Mail),
 {
+    debug_log(
+        debug,
+        format_args!(
+            "mail[{}]: connecting to {}:{}",
+            config.account, config.host, config.port
+        ),
+    );
     let mut client = imap::connect_tls(&config.host, config.port, COMMAND_TIMEOUT)?;
+    debug_log(
+        debug,
+        format_args!("mail[{}]: TLS connected; sending LOGIN", config.account),
+    );
     authenticate_connection(&mut client, config)?;
+    debug_log(debug, format_args!("mail[{}]: login succeeded", config.account));
     let mut state = store.load_sync_state();
+    debug_log(
+        debug,
+        format_args!(
+            "mail[{}]: loaded sync state initialized={} uidvalidity={} last_uid={}",
+            config.account, state.initialized, state.uidvalidity, state.last_uid
+        ),
+    );
+    debug_log(
+        debug,
+        format_args!("mail[{}]: selecting mailbox {}", config.account, config.mailbox),
+    );
     let mut info = client.select(&config.mailbox)?;
-    reconcile_mailbox(&mut client, config, store, &mut state, &info, &mut notify)?;
+    debug_log(
+        debug,
+        format_args!(
+            "mail[{}]: selected {} exists={} uidvalidity={} uidnext={}",
+            config.account, config.mailbox, info.exists, info.uidvalidity, info.uidnext
+        ),
+    );
+    reconcile_mailbox(
+        &mut client,
+        config,
+        store,
+        &mut state,
+        &info,
+        &mut notify,
+        debug,
+    )?;
+    debug_log(debug, format_args!("mail[{}]: entering IDLE loop", config.account));
     loop {
         match client.idle_wait(Duration::from_secs(config.idle_timeout_secs))? {
             IdleEvent::NewMail => {
-                sync_new_mail(&mut client, config, store, &mut state, &mut notify)?;
+                debug_log(
+                    debug,
+                    format_args!("mail[{}]: IDLE reported new mail", config.account),
+                );
+                sync_new_mail(&mut client, config, store, &mut state, &mut notify, debug)?;
             }
             IdleEvent::Timeout => {
+                debug_log(
+                    debug,
+                    format_args!("mail[{}]: IDLE timeout; reconciling mailbox", config.account),
+                );
                 info = client.select(&config.mailbox)?;
-                reconcile_mailbox(&mut client, config, store, &mut state, &info, &mut notify)?;
+                reconcile_mailbox(
+                    &mut client,
+                    config,
+                    store,
+                    &mut state,
+                    &info,
+                    &mut notify,
+                    debug,
+                )?;
             }
         }
     }
@@ -243,6 +360,7 @@ fn reconcile_mailbox<T: Transport, F: FnMut(Mail)>(
     state: &mut SyncState,
     info: &MailboxInfo,
     notify: &mut F,
+    debug: bool,
 ) -> Result<(), String> {
     let uidvalidity_changed = state.initialized
         && state.uidvalidity != 0
@@ -255,6 +373,13 @@ fn reconcile_mailbox<T: Transport, F: FnMut(Mail)>(
         );
     }
     if !state.initialized || uidvalidity_changed {
+        debug_log(
+            debug,
+            format_args!(
+                "mail[{}]: setting baseline for {} (uidvalidity {}, uidnext {})",
+                config.account, config.mailbox, info.uidvalidity, info.uidnext
+            ),
+        );
         let baseline = baseline_uid(client, info)?;
         *state = SyncState {
             uidvalidity: info.uidvalidity,
@@ -262,6 +387,13 @@ fn reconcile_mailbox<T: Transport, F: FnMut(Mail)>(
             initialized: true,
         };
         save_state(store, state)?;
+        debug_log(
+            debug,
+            format_args!(
+                "mail[{}]: baseline saved at last_uid={}",
+                config.account, baseline
+            ),
+        );
         return Ok(());
     }
     if state.uidvalidity == 0 && info.uidvalidity != 0 {
@@ -269,7 +401,7 @@ fn reconcile_mailbox<T: Transport, F: FnMut(Mail)>(
         state.initialized = true;
         save_state(store, state)?;
     }
-    sync_new_mail(client, config, store, state, notify)
+    sync_new_mail(client, config, store, state, notify, debug)
 }
 
 fn baseline_uid<T: Transport>(
@@ -291,9 +423,20 @@ fn sync_new_mail<T: Transport, F: FnMut(Mail)>(
     store: &MailStore,
     state: &mut SyncState,
     notify: &mut F,
+    debug: bool,
 ) -> Result<(), String> {
     let uids = client.search_uids_since(state.last_uid)?;
+    debug_log(
+        debug,
+        format_args!(
+            "mail[{}]: search after UID {} returned {} new message(s)",
+            config.account,
+            state.last_uid,
+            uids.len()
+        ),
+    );
     for uid in uids {
+        debug_log(debug, format_args!("mail[{}]: fetching UID {}", config.account, uid));
         let raw = client.fetch_message(uid, MAX_FETCH_BYTES)?;
         let parsed = mime::parse_mail(&raw, config.max_body_bytes);
         let mail = Mail {
@@ -435,18 +578,24 @@ mod tests {
 
     #[test]
     fn cli_parses_view_and_rejects_unknown_commands() {
-        assert_eq!(parse_command(&[]), Ok(Command::Daemon));
+        assert_eq!(parse_command(&[]), Ok(Command::Daemon { debug: false }));
         assert_eq!(
             parse_command(&["daemon".to_string()]),
-            Ok(Command::Daemon)
+            Ok(Command::Daemon { debug: false })
         );
         assert_eq!(
             parse_command(&["view".to_string()]),
-            Ok(Command::View(None))
+            Ok(Command::View {
+                account: None,
+                debug: false
+            })
         );
         assert_eq!(
             parse_command(&["view".to_string(), "PushkaFlow".to_string()]),
-            Ok(Command::View(Some("PushkaFlow".to_string())))
+            Ok(Command::View {
+                account: Some("PushkaFlow".to_string()),
+                debug: false
+            })
         );
         assert_eq!(
             parse_command(&["help".to_string()]),
@@ -462,9 +611,39 @@ mod tests {
     }
 
     #[test]
-    fn usage_documents_multi_account_app_passwords() {
+    fn cli_accepts_debug_flag_before_or_after_command() {
+        assert_eq!(
+            parse_command(&["-d".to_string(), "daemon".to_string()]),
+            Ok(Command::Daemon { debug: true })
+        );
+        assert_eq!(
+            parse_command(&[
+                "view".to_string(),
+                "email".to_string(),
+                "--debug".to_string()
+            ]),
+            Ok(Command::View {
+                account: Some("email".to_string()),
+                debug: true
+            })
+        );
+        assert_eq!(
+            parse_command(&["view".to_string(), "-d".to_string()]),
+            Ok(Command::View {
+                account: None,
+                debug: true
+            })
+        );
+        let error = parse_command(&["--wat".to_string()]).expect_err("unknown option");
+        assert!(error.contains("unknown option '--wat'"));
+    }
+
+    #[test]
+    fn usage_documents_multi_account_app_passwords_and_debug_flag() {
         let usage = usage_text();
         assert!(usage.contains("view [account]"));
+        assert!(usage.contains("-d, --debug"));
+        assert!(usage.contains("Primary, Promotions, Social, Updates, Forums, Spam"));
         assert!(usage.contains("accounts"));
         assert!(usage.contains("app_password"));
         assert!(usage.contains("toast_notification"));
@@ -518,11 +697,18 @@ mod tests {
             initialized: true,
         };
         let mut notified = Vec::new();
-        sync_new_mail(&mut client, &config, &store, &mut state, &mut |mail| {
-            dispatch_notification_with(&config, mail, &mut |account, mail| {
-                notified.push((account, mail));
-            });
-        })
+        sync_new_mail(
+            &mut client,
+            &config,
+            &store,
+            &mut state,
+            &mut |mail| {
+                dispatch_notification_with(&config, mail, &mut |account, mail| {
+                    notified.push((account, mail));
+                });
+            },
+            false,
+        )
         .unwrap();
         let cached = store.load_mails();
         assert_eq!(cached.len(), 1);
@@ -623,6 +809,7 @@ mod tests {
                 uidnext: 105,
             },
             &mut |mail| notified.push(mail),
+            false,
         )
         .unwrap();
         assert!(notified.is_empty());
@@ -670,9 +857,14 @@ mod tests {
             initialized: true,
         };
         let mut notified = Vec::new();
-        sync_new_mail(&mut client, &config, &store, &mut state, &mut |mail| {
-            notified.push(mail)
-        })
+        sync_new_mail(
+            &mut client,
+            &config,
+            &store,
+            &mut state,
+            &mut |mail| notified.push(mail),
+            false,
+        )
         .unwrap();
         assert_eq!(state.last_uid, 106);
         assert_eq!(
@@ -722,6 +914,7 @@ mod tests {
                 uidnext: 106,
             },
             &mut |mail| notified.push(mail),
+            false,
         )
         .unwrap();
         assert!(notified.is_empty());
@@ -751,6 +944,7 @@ mod tests {
                 uidnext: 0,
             },
             &mut |_| panic!("fresh baseline must not notify"),
+            false,
         )
         .unwrap();
         assert_eq!(state.last_uid, 9);
@@ -783,9 +977,14 @@ mod tests {
             initialized: true,
         };
         let mut notified = Vec::new();
-        sync_new_mail(&mut client, &config, &store, &mut state, &mut |mail| {
-            notified.push(mail)
-        })
+        sync_new_mail(
+            &mut client,
+            &config,
+            &store,
+            &mut state,
+            &mut |mail| notified.push(mail),
+            false,
+        )
         .unwrap();
         assert_eq!(notified.len(), 1);
         assert_eq!(notified[0].subject, "IDLE mail");

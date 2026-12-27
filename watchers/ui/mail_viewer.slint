@@ -1,6 +1,7 @@
-// Lightweight cached-mail viewer launched by `watchers mail view <account>`.
-// Reads the daemon's local cache; closing the window exits this viewer process
-// while the watcher daemon keeps idling all accounts.
+// Lightweight Gmail viewer launched by `watchers mail view <account>`.
+// Reads the daemon's local cache as a fallback and loads Gmail-style folders
+// and category tabs live over IMAP. Closing the window exits this viewer
+// process while the watcher daemon keeps idling all accounts.
 
 import { DesignTokens } from "@common-qt-slint/DesignTokens.slint";
 import {
@@ -23,10 +24,19 @@ export struct MailEntry {
     body: string,
 }
 
+export struct FolderEntry {
+    label: string,
+}
+
 export component MailViewerWindow inherits Window {
     in property <string> account: "";
     in property <string> email: "";
     in property <[MailEntry]> mails: [];
+    in property <[FolderEntry]> folders: [];
+    in-out property <int> selected-folder-index: 0;
+    in property <string> current-folder: "Primary";
+    in property <bool> loading: false;
+    in property <string> load-error: "";
     in-out property <int> selected-index: -1;
     in property <int> total-count: 0;
     in property <bool> has-more: false;
@@ -36,6 +46,7 @@ export component MailViewerWindow inherits Window {
     in property <string> selected-body: "";
     callback load-more();
     callback select-mail(int);
+    callback select-folder(int);
 
     title: "Watchers Mail — " + root.account;
     width: 960px;
@@ -46,12 +57,22 @@ export component MailViewerWindow inherits Window {
 
     property <bool> has-selection: root.selected-index >= 0
         && root.selected-index < root.mails.length;
+    property <string> empty-title:
+        root.mails.length > 0 ? "Select a message"
+        : root.loading ? "Loading " + root.current-folder + "..."
+        : root.load-error != "" ? "Could not load mail"
+        : "No mail in " + root.current-folder;
+    property <string> empty-description:
+        root.mails.length > 0 ? ""
+        : root.load-error != "" ? root.load-error
+        : root.loading ? "Fetching latest messages from Gmail."
+        : "Select another folder.";
 
     VerticalLayout {
         padding: 0px;
         spacing: 0px;
 
-        // Header: account, address, cache status and cache badge.
+        // Header: account, address, cache/loading status and badge.
         Rectangle {
             height: DesignTokens.space16 * 2 + DesignTokens.space24 + DesignTokens.space2;
             background: DesignTokens.colorSurfaceWindow;
@@ -81,11 +102,11 @@ export component MailViewerWindow inherits Window {
                 }
 
                 Badge {
-                    text: root.mails.length == 0
-                        ? "EMPTY"
+                    text: root.loading ? "LOADING"
+                        : root.mails.length == 0 ? "EMPTY"
                         : (root.has-more ? "MORE" : "ALL");
-                    variant: root.mails.length == 0
-                        ? "neutral"
+                    variant: root.loading ? "warning"
+                        : root.mails.length == 0 ? "neutral"
                         : (root.has-more ? "warning" : "success");
                 }
             }
@@ -98,7 +119,7 @@ export component MailViewerWindow inherits Window {
             }
         }
 
-        // Split view: cached-mail list on the left, reading pane on the right.
+        // Three-pane view: Gmail folders, message list, reading pane.
         Rectangle {
             vertical-stretch: 1;
             background: DesignTokens.colorSurfaceWindow;
@@ -107,8 +128,9 @@ export component MailViewerWindow inherits Window {
                 padding: 0px;
                 spacing: 0px;
 
+                // Gmail-style folder/category sidebar.
                 Rectangle {
-                    width: 350px;
+                    width: 152px;
                     background: DesignTokens.colorSurfaceDefault;
 
                     VerticalLayout {
@@ -116,7 +138,51 @@ export component MailViewerWindow inherits Window {
                         spacing: 0px;
 
                         PaneHeader {
-                            title: "Cached mail";
+                            title: "Gmail";
+                            detail: "";
+                        }
+
+                        VerticalLayout {
+                            padding: DesignTokens.space8;
+                            spacing: DesignTokens.space4;
+                            alignment: start;
+
+                            for folder[index] in root.folders : Button {
+                                width: 100%;
+                                height: DesignTokens.buttonHeightCompact + DesignTokens.space6;
+                                text: folder.label;
+                                compact: true;
+                                variant: index == root.selected-folder-index
+                                    ? "primary" : "muted";
+                                clicked => { root.select-folder(index); }
+                            }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+                        }
+                    }
+
+                    Divider {
+                        x: parent.width - DesignTokens.geometryBorderWidth;
+                        y: 0px;
+                        width: DesignTokens.geometryBorderWidth;
+                        height: parent.height;
+                    }
+                }
+
+                // Message list for the selected folder.
+                Rectangle {
+                    width: 320px;
+                    background: DesignTokens.colorSurfaceDefault;
+
+                    VerticalLayout {
+                        padding: 0px;
+                        spacing: 0px;
+
+                        PaneHeader {
+                            title: root.current-folder;
                             detail: root.status-text;
                         }
 
@@ -129,8 +195,8 @@ export component MailViewerWindow inherits Window {
                                 y: 0px;
                                 width: 100%;
                                 height: 100%;
-                                title: "No cached mail yet";
-                                description: "New mail cached for this account will appear here.";
+                                title: root.empty-title;
+                                description: root.empty-description;
                             }
 
                             if root.mails.length > 0 : ScrollView {
@@ -173,7 +239,7 @@ export component MailViewerWindow inherits Window {
                                 Button {
                                     horizontal-stretch: 1;
                                     height: DesignTokens.geometryControlHeightPx + DesignTokens.space10;
-                                    text: root.has-more ? "Load more" : "No more cached mail";
+                                    text: root.has-more ? "Load more" : "No more mail";
                                     enabled: root.has-more;
                                     clicked => { root.load-more(); }
                                 }
@@ -189,6 +255,7 @@ export component MailViewerWindow inherits Window {
                     }
                 }
 
+                // Reading pane.
                 Rectangle {
                     horizontal-stretch: 1;
                     background: DesignTokens.colorSurfaceWindow;
@@ -249,12 +316,8 @@ export component MailViewerWindow inherits Window {
                         y: 0px;
                         width: 100%;
                         height: 100%;
-                        title: root.mails.length == 0
-                            ? "No cached mail yet"
-                            : "Select a message";
-                        description: root.mails.length == 0
-                            ? "New mail cached for this account will appear here."
-                            : "";
+                        title: root.empty-title;
+                        description: root.empty-description;
                     }
                 }
             }
