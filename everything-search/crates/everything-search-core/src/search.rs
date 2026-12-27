@@ -107,12 +107,9 @@ impl Default for Config {
             extra_roots: vec![],
             exclude_patterns: vec![
                 ".cache".to_string(),
-                "*cache*".to_string(),
-                "*Cache*".to_string(),
+                "Cache".to_string(),
                 "build".to_string(),
-                "*build*".to_string(),
                 "target".to_string(),
-                "*target*".to_string(),
                 "**/drive_c/windows".to_string(),
                 "**/dosdevices".to_string(),
             ],
@@ -224,10 +221,49 @@ impl HostConfig {
     }
 }
 
-fn read_config_file(path: &Path) -> Option<Config> {
+fn migrate_legacy_exclude_patterns(patterns: &mut Vec<String>) -> bool {
+    const REPLACEMENTS: [(&str, &str); 4] = [
+        ("*cache*", ".cache"),
+        ("*Cache*", "Cache"),
+        ("*build*", "build"),
+        ("*target*", "target"),
+    ];
+
+    let mut migrated = Vec::with_capacity(patterns.len());
+    let mut changed = false;
+    for pattern in patterns.iter() {
+        if let Some((_, exact)) = REPLACEMENTS.iter().find(|(legacy, _)| pattern == legacy) {
+            changed = true;
+            let already_present =
+                patterns.iter().any(|p| p == exact) || migrated.iter().any(|p| p == exact);
+            if !already_present {
+                migrated.push((*exact).to_string());
+            }
+        } else {
+            migrated.push(pattern.clone());
+        }
+    }
+    if changed {
+        *patterns = migrated;
+    }
+    changed
+}
+
+fn read_shared_config_str(content: &str) -> Result<(Config, bool), serde_json::Error> {
+    let mut config = load_config_from_str(content)?;
+    let mut migrated = false;
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(content) {
+        if shared_data_revision(&value) < SHARED_DATA_REVISION {
+            migrated = migrate_legacy_exclude_patterns(&mut config.exclude_patterns);
+        }
+    }
+    Ok((config, migrated))
+}
+
+fn read_config_file(path: &Path) -> Option<(Config, bool)> {
     let content = std::fs::read_to_string(path).ok()?;
-    match load_config_from_str(&content) {
-        Ok(config) => Some(config),
+    match read_shared_config_str(&content) {
+        Ok(parsed) => Some(parsed),
         Err(error) => {
             warn!("Failed to parse config at {}: {}", path.display(), error);
             None
@@ -327,7 +363,10 @@ fn write_query_history_file(path: &Path, history: &[String]) -> Result<(), Strin
 
 fn load_initial_config() -> Config {
     let path = config_file_path();
-    let mut config = read_config_file(&path).unwrap_or_default();
+    let (mut config, migrated_excludes) = read_config_file(&path).unwrap_or_default();
+    if migrated_excludes {
+        EXCLUDE_PATTERNS_CONFIG_CLEANUP.store(true, Ordering::Relaxed);
+    }
 
     let host_path = host_config_file_path();
     if host_path.exists() {
@@ -397,7 +436,7 @@ fn shared_config_json(config: &Config) -> Result<String, String> {
 }
 
 /// Bump when the stored keys change: older builds then leave config.json alone.
-const SHARED_DATA_REVISION: u64 = 1;
+const SHARED_DATA_REVISION: u64 = 2;
 
 /// Absent means a file predating the marker. A value this build cannot read has
 /// to look newer than everything, never older than what it writes.
@@ -659,6 +698,19 @@ static CONFIG: Lazy<RwLock<Config>> = Lazy::new(|| RwLock::new(load_initial_conf
 /// A pre-cache query history was found in the config files and has to be
 /// dropped from them.
 static QUERY_HISTORY_CONFIG_CLEANUP: AtomicBool = AtomicBool::new(false);
+/// Legacy overly-broad exclude wildcards (`*build*`, `*target*`, `*cache*`,
+/// `*Cache*`) were migrated in memory and should be persisted once.
+static EXCLUDE_PATTERNS_CONFIG_CLEANUP: AtomicBool = AtomicBool::new(false);
+
+pub fn persist_migrated_config_if_needed() {
+    if EXCLUDE_PATTERNS_CONFIG_CLEANUP.swap(false, Ordering::Relaxed) {
+        let config = get_config();
+        if let Err(error) = save_config(&config) {
+            warn!("Failed to persist migrated exclude_patterns in config: {error}");
+            EXCLUDE_PATTERNS_CONFIG_CLEANUP.store(true, Ordering::Relaxed);
+        }
+    }
+}
 
 static LIVE_OVERLAY: once_cell::sync::OnceCell<crate::live_watch::LiveOverlay> =
     once_cell::sync::OnceCell::new();
@@ -3314,7 +3366,7 @@ mod tests {
 
         assert_eq!(merged["extra_roots"], serde_json::json!(["/current"]));
         assert_eq!(merged["a_setting_from_a_newer_build"], serde_json::json!(7));
-        assert_eq!(merged["data_revision"], serde_json::json!(1));
+        assert_eq!(merged["data_revision"], serde_json::json!(2));
     }
 
     #[test]
@@ -3331,7 +3383,7 @@ mod tests {
     #[test]
     fn shared_config_save_refuses_a_newer_revision() {
         for newer in [
-            r#"{ "data_revision": 2 }"#,
+            r#"{ "data_revision": 3 }"#,
             r#"{ "data_revision": "one" }"#,
             r#"{ "data_revision": null }"#,
         ] {
@@ -3385,21 +3437,172 @@ mod tests {
     #[test]
     fn default_exclusions_skip_cache_build_and_target_trees() {
         let patterns = Config::default().exclude_patterns;
-        for path in [
-            "/home/user/.cache/tool/index.db",
-            "/home/user/Repos/project/build/debug",
-            "/home/user/Repos/project/target/debug",
-            "/home/user/Repos/project/Cache/tool/index.db",
-        ] {
-            assert!(
+        let handle = CompiledExcludeHandle::from_patterns(&patterns, &[]);
+        let cases: &[(&str, bool, &str)] = &[
+            (
+                "/home/user/.cache/tool/index.db",
+                true,
+                "exact .cache dir is excluded",
+            ),
+            (
+                "/home/user/Repos/project/Cache/tool/index.db",
+                true,
+                "exact Cache dir is excluded",
+            ),
+            (
+                "/home/user/Repos/project/build/debug",
+                true,
+                "exact build dir is excluded",
+            ),
+            (
+                "/home/user/Repos/project/target/debug",
+                true,
+                "exact target dir is excluded",
+            ),
+            (
+                "/home/user/Games/pfx/drive_c/windows/system32/ntdll.dll",
+                true,
+                "Windows dir inside Wine prefix is excluded",
+            ),
+            (
+                "/home/user/Games/pfx/dosdevices/c:",
+                true,
+                "Wine dosdevices dir is excluded",
+            ),
+            (
+                "/home/user/Repos/github.com/actions-bot-builder/dotfiles/libs/design-tokens",
+                false,
+                "parent dir containing build as substring must not be excluded",
+            ),
+            (
+                "/home/user/Repos/github.com/actions-bot-builder/dotfiles/libs/design-tokens/tokens.json",
+                false,
+                "file under actions-bot-builder must not be excluded",
+            ),
+            (
+                "/home/user/Repos/project/scripts/app_build.py",
+                false,
+                "file with build substring must not be excluded",
+            ),
+            (
+                "/home/user/Repos/project/builder/main.rs",
+                false,
+                "dir with build substring must not be excluded",
+            ),
+            (
+                "/home/user/Repos/project/cmake-build-debug/CMakeCache.txt",
+                false,
+                "hyphenated build dir and Cache filename must not be excluded",
+            ),
+            (
+                "/home/user/Repos/project/src/lru_cache.h",
+                false,
+                "file with cache substring must not be excluded",
+            ),
+            (
+                "/home/user/Repos/project/src/CacheManager.cpp",
+                false,
+                "file with Cache substring must not be excluded",
+            ),
+            (
+                "/home/user/Repos/project/src/symlink_target.rs",
+                false,
+                "file with target substring must not be excluded",
+            ),
+            (
+                "/home/user/Repos/project/retarget/notes.md",
+                false,
+                "dir with target substring must not be excluded",
+            ),
+            (
+                "/home/user/Repos/project/src/main.rs",
+                false,
+                "ordinary source file must not be excluded",
+            ),
+        ];
+
+        for &(path, expected_excluded, reason) in cases {
+            assert_eq!(
                 path_matches_excludes(path, &patterns),
-                "{path} should be excluded"
+                expected_excluded,
+                "{reason}: {path}"
+            );
+            assert_eq!(
+                handle.is_excluded(path),
+                expected_excluded,
+                "CompiledExcludeHandle ({reason}): {path}"
             );
         }
-        assert!(!path_matches_excludes(
-            "/home/user/Repos/project/src/main.rs",
-            &patterns
-        ));
+    }
+
+    #[test]
+    fn legacy_shared_config_migration_table() {
+        let cases: &[(&str, serde_json::Value, &[&str], bool, &[&str])] = &[
+            (
+                "revision 1 with both exact and legacy patterns deduplicates",
+                serde_json::json!(1),
+                &[
+                    "**/proc/",
+                    ".cache",
+                    "build",
+                    "*build*",
+                    "target",
+                    "*target*",
+                    "*cache*",
+                    "*Cache*",
+                ],
+                true,
+                &["**/proc/", ".cache", "build", "target", "Cache"],
+            ),
+            (
+                "missing revision upgrades standalone legacy wildcards in place",
+                serde_json::Value::Null,
+                &["*cache*", "*Cache*", "*build*", "*target*", "node_modules"],
+                true,
+                &[".cache", "Cache", "build", "target", "node_modules"],
+            ),
+            (
+                "legacy wildcard before exact pattern avoids duplicate",
+                serde_json::json!(1),
+                &["*build*", "build", "*Cache*", "*Cache*"],
+                true,
+                &["build", "Cache"],
+            ),
+            (
+                "current revision preserves explicit user wildcards",
+                serde_json::json!(SHARED_DATA_REVISION),
+                &["*build*", "*target*"],
+                false,
+                &["*build*", "*target*"],
+            ),
+            (
+                "future revision preserves explicit user wildcards",
+                serde_json::json!(SHARED_DATA_REVISION + 1),
+                &["*build*", "*cache*"],
+                false,
+                &["*build*", "*cache*"],
+            ),
+            (
+                "non-numeric revision is treated as newer and untouched",
+                serde_json::json!("future"),
+                &["*build*"],
+                false,
+                &["*build*"],
+            ),
+        ];
+
+        for &(name, ref revision, input, expected_migrated, expected) in cases {
+            let mut obj = serde_json::json!({
+                "extra_roots": [],
+                "exclude_patterns": input,
+            });
+            if !revision.is_null() {
+                obj["data_revision"] = revision.clone();
+            }
+            let (config, migrated) = read_shared_config_str(&obj.to_string()).unwrap();
+            assert_eq!(migrated, expected_migrated, "{name}");
+            assert_eq!(config.exclude_patterns, expected, "{name}");
+        }
     }
 
     #[test]

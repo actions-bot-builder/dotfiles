@@ -649,6 +649,177 @@ fn pdf_text_layer_is_searchable_from_the_warm_index() {
     );
 }
 
+/// Default exclusions must match exact directory names (`build`, `target`,
+/// `.cache`, `Cache`), not substrings like `actions-bot-builder` that hide an
+/// entire repository tree from the warm index.
+#[test]
+fn default_exclusions_keep_paths_with_build_or_cache_substrings_in_warm_index() {
+    let _guard = global_lock();
+    let sandbox = Sandbox::new("default-excludes-substring");
+    let design_tokens =
+        sandbox.mkdir("Repos/github.com/actions-bot-builder/dotfiles/libs/design-tokens");
+    let token_file = sandbox.write(
+        "Repos/github.com/actions-bot-builder/dotfiles/libs/design-tokens/tokens.json",
+        "{}",
+    );
+    let excluded_build = sandbox.write("Repos/project/build/artifact.o", "obj");
+    let excluded_cache = sandbox.write("Repos/project/.cache/index.bin", "cache");
+
+    sandbox.config_mut(|config| {
+        config.exclude_patterns = everything_search_core::search::Config::default().exclude_patterns;
+    });
+    sandbox.index();
+    assert!(everything_search_core::hdd_index::is_in_memory_index_loaded());
+
+    let warm_single = everything_search_core::hdd_index::query_hdd_in_memory(
+        &["design-tokens".to_string()],
+        &[],
+        &[],
+        everything_search_core::hdd_index::HddTypeFilter::All,
+        false,
+        false,
+        50,
+        None,
+    )
+    .expect("warm index answers");
+    let encoded_design_tokens =
+        everything_search_core::path_identity::encode_os_path(&design_tokens);
+    assert!(
+        warm_single
+            .iter()
+            .any(|row| row.full_path == encoded_design_tokens),
+        "warm arena missed {encoded_design_tokens}: {:?}",
+        warm_single
+            .iter()
+            .map(|row| row.full_path.as_str())
+            .collect::<Vec<_>>()
+    );
+
+    for query in ["design-tokens", "design tokens"] {
+        let outcome = sandbox.search(query, &Options::default());
+        assert!(
+            outcome.contains(&design_tokens),
+            "{query:?}: {}",
+            outcome.missing(&design_tokens)
+        );
+        assert!(
+            outcome.contains(&token_file),
+            "{query:?}: {}",
+            outcome.missing(&token_file)
+        );
+        assert!(
+            !outcome.contains(&excluded_build),
+            "exact build dir should still be excluded"
+        );
+        assert!(
+            !outcome.contains(&excluded_cache),
+            "exact .cache dir should still be excluded"
+        );
+    }
+}
+
+/// Default exclusions must match exact artifact directory names (`build`,
+/// `target`, `.cache`, `Cache`), not substrings like `actions-bot-builder`
+/// that exclude an entire repository tree from the warm index.
+#[test]
+fn default_exclusions_preserve_substring_paths_in_warm_index_and_search() {
+    let _guard = global_lock();
+    let sandbox = Sandbox::new("default-excludes-substring");
+
+    let design_tokens =
+        sandbox.mkdir("Repos/github.com/actions-bot-builder/dotfiles/libs/design-tokens");
+    let token_file = sandbox.write(
+        "Repos/github.com/actions-bot-builder/dotfiles/libs/design-tokens/tokens.json",
+        "{}",
+    );
+    let app_build = sandbox.write("Repos/code/builder/app_build.py", "print(1)");
+    let symlink_target = sandbox.write("Repos/code/retarget/symlink_target.rs", "fn f() {}");
+    let lru_cache = sandbox.write("Repos/code/cache-notes/lru_cache.h", "#pragma once");
+    let cache_mgr = sandbox.write("Repos/code/CacheHelpers/CacheManager.cpp", "class C {};");
+
+    let excluded_paths = [
+        sandbox.write("Repos/code/build/design-tokens-artifact.o", "obj"),
+        sandbox.write("Repos/code/target/design-tokens-bin", "bin"),
+        sandbox.write("Repos/code/.cache/design-tokens-cache", "cache"),
+        sandbox.write("Repos/code/Cache/design-tokens-Cache", "Cache"),
+    ];
+
+    sandbox.config_mut(|config| {
+        config.exclude_patterns = everything_search_core::search::Config::default().exclude_patterns;
+    });
+    sandbox.index();
+    assert!(everything_search_core::hdd_index::is_in_memory_index_loaded());
+
+    let query_table: &[(&str, &[&str], &[&Path])] = &[
+        (
+            "design-tokens",
+            &["design-tokens"],
+            &[&design_tokens, &token_file],
+        ),
+        (
+            "design tokens",
+            &["design", "tokens"],
+            &[&design_tokens, &token_file],
+        ),
+        (
+            "actions-bot-builder",
+            &["actions-bot-builder"],
+            &[&design_tokens, &token_file],
+        ),
+        ("app_build", &["app_build"], &[&app_build]),
+        ("symlink_target", &["symlink_target"], &[&symlink_target]),
+        ("lru_cache", &["lru_cache"], &[&lru_cache]),
+        ("CacheManager", &["CacheManager"], &[&cache_mgr]),
+    ];
+
+    for &(query, warm_tokens, expected_paths) in query_table {
+        let warm_tokens: Vec<String> = warm_tokens.iter().map(|t| (*t).to_string()).collect();
+        let warm_hits = everything_search_core::hdd_index::query_hdd_in_memory(
+            &warm_tokens,
+            &[],
+            &[],
+            everything_search_core::hdd_index::HddTypeFilter::All,
+            false,
+            false,
+            200,
+            None,
+        )
+        .expect("warm index answers");
+        let warm_paths: Vec<&str> = warm_hits.iter().map(|row| row.full_path.as_str()).collect();
+
+        for expected in expected_paths {
+            let encoded = everything_search_core::path_identity::encode_os_path(expected);
+            assert!(
+                warm_paths.contains(&encoded.as_str()),
+                "warm arena missed {encoded} for {query:?}: {warm_paths:?}"
+            );
+        }
+        for excluded in &excluded_paths {
+            let encoded = everything_search_core::path_identity::encode_os_path(excluded);
+            assert!(
+                !warm_paths.contains(&encoded.as_str()),
+                "warm arena leaked excluded path {encoded} for {query:?}"
+            );
+        }
+
+        let outcome = sandbox.search(query, &Options::default());
+        for expected in expected_paths {
+            assert!(
+                outcome.contains(expected),
+                "{query:?}: {}",
+                outcome.missing(expected)
+            );
+        }
+        for excluded in &excluded_paths {
+            assert!(
+                !outcome.contains(excluded),
+                "pipeline leaked excluded path {} for {query:?}",
+                excluded.display()
+            );
+        }
+    }
+}
+
 /// Sanity check on the timestamps the copied-tree fixture relies on.
 #[test]
 fn preserved_mtime_is_older_than_any_freshness_window() {
