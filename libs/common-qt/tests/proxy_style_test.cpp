@@ -451,7 +451,7 @@ void ProxyStyleTest::pushButtonAnimatesHover() {
 }
 
 // A toggled button keeps its selection fill, but the pointer lifts it one step
-// (#2c3d5e -> #415987) so it still reads as a button that can be pressed again.
+// (#33466c -> #456091) so it still reads as a button that can be pressed again.
 void ProxyStyleTest::toggledButtonBrightensOnHover() {
   CommonUi::installProxyStyle(qApp);
   QWidget host;
@@ -465,8 +465,8 @@ void ProxyStyleTest::toggledButtonBrightensOnHover() {
 
   const QColor toggled = CommonUi::themeColor(CommonUi::ColorRole::Selection);
   const QColor hovered = CommonUi::themeColor(CommonUi::ColorRole::ToggledButtonHover);
-  QCOMPARE(toggled, QColor(QStringLiteral("#2c3d5e")));
-  QCOMPARE(hovered, QColor(QStringLiteral("#415987")));
+  QCOMPARE(toggled, QColor(QStringLiteral("#33466c")));
+  QCOMPARE(hovered, QColor(QStringLiteral("#456091")));
 
   const auto fill = [button]() {
     const QImage shot = button->grab().toImage();

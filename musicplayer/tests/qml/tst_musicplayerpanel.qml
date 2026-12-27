@@ -171,6 +171,22 @@ TestCase {
         mock.artUrl = previousArtUrl
     }
 
+    function test_emptyArtFallsBackToTheSharedDisc() {
+        const previousArtUrl = mock.artUrl
+        const previousActive = mock.isPlayerActive
+        const fallback = Qt.resolvedUrl("../../../plasmoids/common/nocover.svg")
+        mock.artUrl = ""
+        mock.isPlayerActive = false
+        const panel = makePanel()
+        panel.noCoverSource = fallback
+        const image = findChild(panel, "musicPlayerPanelAlbumArt")
+        verify(image)
+        compare(String(image.source), String(fallback))
+        tryCompare(image, "status", Image.Ready, 3000)
+        mock.artUrl = previousArtUrl
+        mock.isPlayerActive = previousActive
+    }
+
     function test_listsAndLibraryButtonUseTheBridge() {
         const panel = makePanel()
         const tracks = findChild(panel, "trackList")

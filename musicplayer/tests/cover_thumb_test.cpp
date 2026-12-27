@@ -96,6 +96,7 @@ private slots:
   void aScrollDropsTheRowsThatLeftTheView();
   void thumbnailIsASquareOfTheCellSize();
   void coverArtFillsTheFrameAtBothPixelRatios();
+  void noCoverPlaceholderDrawsVisibleStrokes();
   void artistAvatarsAreDecodedAtTheCacheSize();
   void artistAvatarFitsTheWholeImageInsideTheCircle();
   void thePreloadMarginGoesOnceTheViewStopsScrolling();
@@ -131,6 +132,24 @@ void CoverThumbTest::coverArtFillsTheFrameAtBothPixelRatios() {
     blank.fill(Qt::transparent);
     QVERIFY(noArt != blank);
   }
+}
+
+void CoverThumbTest::noCoverPlaceholderDrawsVisibleStrokes() {
+  // The placeholder SVG is tinted through its alpha channel, so a stroke
+  // colour the Qt SVG renderer rejects would make the whole disc invisible.
+  const QPixmap disc = CoverArt::nocoverPixmap(48, 1.0, QColor(Qt::white));
+  QVERIFY(!disc.isNull());
+  const QImage image = disc.toImage().convertToFormat(QImage::Format_ARGB32);
+  int painted = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      if (image.pixelColor(x, y).alpha() > 0) {
+        ++painted;
+      }
+    }
+  }
+  QVERIFY2(painted > 200,
+           qPrintable(QStringLiteral("nocover.svg painted %1 pixels").arg(painted)));
 }
 
 void CoverThumbTest::initTestCase() {

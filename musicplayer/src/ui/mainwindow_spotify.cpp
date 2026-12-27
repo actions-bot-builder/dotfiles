@@ -373,7 +373,7 @@ void MainWindow::updateTrackDuration(const QString &filePath, qint64 durationMs,
 }
 
 void MainWindow::updateCoverArt(const QString &filePath) {
-  const QImage art = TagReader::extractAlbumArt(filePath);
+  const QImage art = filePath.isEmpty() ? QImage() : TagReader::extractAlbumArt(filePath);
   m_hasCoverArt = !art.isNull();
   m_coverArtLabel->setPixmap(CoverArt::render(art, m_coverArtLabel->width(), devicePixelRatioF()));
   m_coverArtLabel->setCursor(m_hasCoverArt ? Qt::ArrowCursor : Qt::PointingHandCursor);

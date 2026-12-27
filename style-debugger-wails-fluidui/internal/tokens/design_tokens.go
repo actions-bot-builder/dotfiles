@@ -130,21 +130,21 @@ const PaletteBgScrollbarHex = "#11141a"
 
 var PaletteBgScrollbar = color.NRGBA{R: 17, G: 20, B: 26, A: 255}
 
-const PaletteBgSelectedHex = "#2c3d5e"
+const PaletteBgSelectedHex = "#33466c"
 
-var PaletteBgSelected = color.NRGBA{R: 44, G: 61, B: 94, A: 255}
+var PaletteBgSelected = color.NRGBA{R: 51, G: 70, B: 108, A: 255}
 
-const PaletteBgSelectedHoverHex = "#374b73"
+const PaletteBgSelectedHoverHex = "#3e5481"
 
-var PaletteBgSelectedHover = color.NRGBA{R: 55, G: 75, B: 115, A: 255}
+var PaletteBgSelectedHover = color.NRGBA{R: 62, G: 84, B: 129, A: 255}
 
-const PaletteBgSelectedInactiveHex = "#29354d"
+const PaletteBgSelectedInactiveHex = "#2f3d59"
 
-var PaletteBgSelectedInactive = color.NRGBA{R: 41, G: 53, B: 77, A: 255}
+var PaletteBgSelectedInactive = color.NRGBA{R: 47, G: 61, B: 89, A: 255}
 
-const PaletteBgSelectedToggleHoverHex = "#415987"
+const PaletteBgSelectedToggleHoverHex = "#456091"
 
-var PaletteBgSelectedToggleHover = color.NRGBA{R: 65, G: 89, B: 135, A: 255}
+var PaletteBgSelectedToggleHover = color.NRGBA{R: 69, G: 96, B: 145, A: 255}
 
 const PaletteBgWindowHex = "#1c212b"
 
@@ -503,21 +503,21 @@ const ColorSurfaceScrollbarTrackHex = "#11141a"
 
 var ColorSurfaceScrollbarTrack = color.NRGBA{R: 17, G: 20, B: 26, A: 255}
 
-const ColorSurfaceSelectionHex = "#2c3d5e"
+const ColorSurfaceSelectionHex = "#33466c"
 
-var ColorSurfaceSelection = color.NRGBA{R: 44, G: 61, B: 94, A: 255}
+var ColorSurfaceSelection = color.NRGBA{R: 51, G: 70, B: 108, A: 255}
 
-const ColorSurfaceSelectionHoverHex = "#374b73"
+const ColorSurfaceSelectionHoverHex = "#3e5481"
 
-var ColorSurfaceSelectionHover = color.NRGBA{R: 55, G: 75, B: 115, A: 255}
+var ColorSurfaceSelectionHover = color.NRGBA{R: 62, G: 84, B: 129, A: 255}
 
-const ColorSurfaceSelectionInactiveHex = "#29354d"
+const ColorSurfaceSelectionInactiveHex = "#2f3d59"
 
-var ColorSurfaceSelectionInactive = color.NRGBA{R: 41, G: 53, B: 77, A: 255}
+var ColorSurfaceSelectionInactive = color.NRGBA{R: 47, G: 61, B: 89, A: 255}
 
-const ColorSurfaceSelectionToggledHoverHex = "#415987"
+const ColorSurfaceSelectionToggledHoverHex = "#456091"
 
-var ColorSurfaceSelectionToggledHover = color.NRGBA{R: 65, G: 89, B: 135, A: 255}
+var ColorSurfaceSelectionToggledHover = color.NRGBA{R: 69, G: 96, B: 145, A: 255}
 
 const ColorSurfaceSuccessHex = "#303b3a"
 
@@ -811,9 +811,9 @@ const PopoverToastRadius float64 = 8.0
 const PopoverToastStackSpacing float64 = 8.0
 const ProgressChunkGap float64 = 2.0
 const ProgressChunkWidth float64 = 7.0
-const ProgressFillColorHex = "#2c3d5e"
+const ProgressFillColorHex = "#33466c"
 
-var ProgressFillColor = color.NRGBA{R: 44, G: 61, B: 94, A: 255}
+var ProgressFillColor = color.NRGBA{R: 51, G: 70, B: 108, A: 255}
 
 const ProgressFrameColorHex = "#e4dfc8"
 

@@ -51,7 +51,7 @@ func TestZedThemeResolvesTokensAndMatchesSchema(t *testing.T) {
 	if style["editor.background"] != "#161a22" {
 		t.Fatalf("unexpected editor.background: %v", style["editor.background"])
 	}
-	if style["tab.active_background"] != "#2c3d5e" {
+	if style["tab.active_background"] != "#33466c" {
 		t.Fatalf("unexpected tab.active_background: %v", style["tab.active_background"])
 	}
 	if style["tab.inactive_background"] != "#161a22" {

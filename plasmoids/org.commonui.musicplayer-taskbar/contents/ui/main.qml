@@ -20,7 +20,7 @@ PlasmoidItem {
     // when Plasma considers the applet expanded; clicking still opens the popup.
     preferredRepresentation: compactRepresentation
 
-    readonly property string noCoverSource: Qt.resolvedUrl("../../../../resources/nocover.svg")
+    readonly property string noCoverSource: Qt.resolvedUrl("../../../common/nocover.svg")
 
     Shared.PlayerBridge {
         id: bridge

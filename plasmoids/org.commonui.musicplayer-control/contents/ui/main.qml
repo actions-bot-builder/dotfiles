@@ -18,7 +18,7 @@ PlasmoidItem {
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: fullRepresentation
 
-    readonly property string noCoverSource: Qt.resolvedUrl("../../../../resources/nocover.svg")
+    readonly property string noCoverSource: Qt.resolvedUrl("../../../common/nocover.svg")
 
     Shared.PlayerBridge {
         id: bridge

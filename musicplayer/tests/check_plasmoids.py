@@ -84,6 +84,15 @@ def main() -> None:
     if "UI.WaveformBar" in control:
         fail("control main.qml must not carry its own panel layout")
 
+    no_cover = PLASMOIDS / "common" / "nocover.svg"
+    if not no_cover.is_file():
+        fail("common/nocover.svg is missing")
+    if read(no_cover) != read(ROOT / "resources" / "nocover.svg"):
+        fail("common/nocover.svg drifted from the musicplayer placeholder")
+    for label, source in (("taskbar", taskbar), ("control", control)):
+        if 'Qt.resolvedUrl("../../../common/nocover.svg")' not in source:
+            fail(f"{label} main.qml does not point noCoverSource at the shared disc")
+
     panel = read(PANEL)
     for required in (
         "UI.WaveformBar",

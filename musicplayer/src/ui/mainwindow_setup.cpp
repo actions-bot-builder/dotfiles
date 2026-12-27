@@ -577,6 +577,8 @@ void MainWindow::setupTopBar(QVBoxLayout *rootLayout) {
   CommonUi::makeFlat(m_coverArtLabel);
   m_coverArtLabel->installEventFilter(this);
   topBar->addWidget(m_coverArtLabel, 0, Qt::AlignTop);
+  // Show the no-art CD placeholder even before a track has been restored.
+  updateCoverArt(QString());
 
   m_playbackControlsWidget = new QWidget(this);
   auto *playbackControls = new QVBoxLayout(m_playbackControlsWidget);
