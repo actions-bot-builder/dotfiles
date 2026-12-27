@@ -1,3 +1,4 @@
+use commonui_installer::FileLock;
 use commonui_installer::ipc::{IpcEndpoints, SingleInstance};
 use commonui_installer::logging::{InstallerLog, MAX_LOG_BYTES};
 use commonui_installer::parse_iso_timestamp;
@@ -5,10 +6,14 @@ use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::io::AsRawFd;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 struct TempDir(PathBuf);
@@ -89,6 +94,81 @@ fn single_instance_ipc_round_trip_and_reacquire() {
     let mut restarted = SingleInstance::acquire(&endpoints).unwrap();
     assert!(restarted.is_primary);
     restarted.release();
+}
+
+#[test]
+fn instance_probe_uses_non_creating_shared_lock_and_rejects_symlinks() {
+    let tmp = TempDir::new("probe");
+    let missing_dir = tmp.0.join("absent");
+    let endpoints = IpcEndpoints {
+        socket_path: missing_dir.join("inst.sock"),
+        lock_path: missing_dir.join("inst.lock"),
+    };
+    let start = Instant::now();
+    assert!(SingleInstance::send_request_endpoints(&endpoints, "status", None).is_none());
+    assert!(start.elapsed() < Duration::from_millis(500));
+    assert!(!missing_dir.exists(), "probing an absent daemon must not create lock dirs or files");
+
+    let lock_path = tmp.0.join("inst.lock");
+    assert!(!FileLock::is_locked(&lock_path, "test lock").unwrap());
+    let held = FileLock::try_acquire_exclusive(&lock_path, "test lock").unwrap().unwrap();
+    assert!(FileLock::is_locked(&lock_path, "test lock").unwrap());
+    drop(held);
+    assert!(!FileLock::is_locked(&lock_path, "test lock").unwrap());
+
+    let sym = tmp.0.join("sym.lock");
+    symlink(&lock_path, &sym).unwrap();
+    assert!(FileLock::is_locked(&sym, "test lock").is_err());
+}
+
+#[test]
+fn single_instance_acquire_retries_past_transient_shared_probe_lock() {
+    let tmp = TempDir::new("probe-race");
+    let endpoints = IpcEndpoints {
+        socket_path: tmp.0.join("inst.sock"),
+        lock_path: tmp.0.join("inst.lock"),
+    };
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&endpoints.lock_path)
+        .unwrap();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let holder = thread::spawn(move || {
+        assert_eq!(unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) }, 0);
+        ready_tx.send(()).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        drop(file);
+    });
+    ready_rx.recv().unwrap();
+
+    let mut acquired = SingleInstance::acquire(&endpoints).unwrap();
+    assert!(acquired.is_primary, "acquire must not fail when a transient LOCK_SH probe overlaps startup");
+    holder.join().unwrap();
+    acquired.release();
+}
+
+#[test]
+fn send_request_endpoints_waits_for_daemon_holding_lock_before_socket_bind() {
+    let tmp = TempDir::new("wait-bind");
+    let endpoints = IpcEndpoints {
+        socket_path: tmp.0.join("inst.sock"),
+        lock_path: tmp.0.join("inst.lock"),
+    };
+    let _held = FileLock::try_acquire_exclusive(&endpoints.lock_path, "test lock").unwrap().unwrap();
+    let sock = endpoints.socket_path.clone();
+    let server = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(80));
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = writeln!(stream, r#"{{"ok":true,"ready":true}}"#);
+    });
+
+    let reply = SingleInstance::send_request_endpoints(&endpoints, "status", None);
+    server.join().unwrap();
+    assert!(reply.as_deref().is_some_and(|r| r.contains("\"ready\":true")), "got {reply:?}");
 }
 
 #[test]

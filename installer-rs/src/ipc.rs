@@ -61,15 +61,27 @@ pub struct SingleInstance {
     pub is_primary: bool,
 }
 
+const INSTANCE_LOCK_RETRY_WINDOW: Duration = Duration::from_millis(250);
+const INSTANCE_LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(10);
+
 impl SingleInstance {
     pub fn acquire(endpoints: &IpcEndpoints) -> Result<Self, String> {
-        let Some(lock) = FileLock::try_acquire_exclusive(&endpoints.lock_path, "instance lock")? else {
-            return Ok(Self {
-                listener: None,
-                lock: None,
-                socket_path: endpoints.socket_path.clone(),
-                is_primary: false,
-            });
+        // Retry briefly so a transient shared probe from a concurrent CLI call
+        // cannot make a starting daemon falsely conclude another daemon is running.
+        let deadline = Instant::now() + INSTANCE_LOCK_RETRY_WINDOW;
+        let lock = loop {
+            if let Some(lock) = FileLock::try_acquire_exclusive(&endpoints.lock_path, "instance lock")? {
+                break lock;
+            }
+            if Instant::now() >= deadline {
+                return Ok(Self {
+                    listener: None,
+                    lock: None,
+                    socket_path: endpoints.socket_path.clone(),
+                    is_primary: false,
+                });
+            }
+            std::thread::sleep(INSTANCE_LOCK_RETRY_INTERVAL);
         };
         if let Some(parent) = endpoints.socket_path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("could not create socket dir: {e}"))?;
@@ -155,9 +167,9 @@ impl SingleInstance {
                     }
                 }
             } else if let Some(lock) = lock_path
-                && matches!(FileLock::try_acquire_exclusive(lock, "instance probe"), Ok(Some(_)))
+                && matches!(FileLock::is_locked(lock, "instance probe"), Ok(false))
             {
-                // Lock is unheld: no daemon is running or starting up.
+                // Lock is absent or unheld: no daemon is running or starting up.
                 return None;
             }
             std::thread::sleep(Duration::from_millis(50));

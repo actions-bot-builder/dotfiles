@@ -460,6 +460,33 @@ impl FileLock {
         }
         Ok(Some(Self { file }))
     }
+
+    /// Probes whether an existing lock file is exclusively locked without creating it
+    /// or taking an exclusive lock that would block a starting owner.
+    pub fn is_locked(path: &Path, label: &str) -> Result<bool, String> {
+        let meta = match fs::symlink_metadata(path) {
+            Ok(m) => m,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(err) => return Err(format!("could not stat {label}: {err}")),
+        };
+        if meta.file_type().is_symlink() {
+            return Err(format!("{label} must not be a symlink"));
+        }
+        let file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path) {
+            Ok(f) => f,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(err) => return Err(format!("could not open {label}: {err}")),
+        };
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0 {
+            let err = io::Error::last_os_error();
+            if err.raw_os_error() == Some(libc::EWOULDBLOCK) {
+                return Ok(true);
+            }
+            return Err(format!("could not probe {label}: {err}"));
+        }
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+        Ok(false)
+    }
 }
 
 impl Drop for FileLock {
