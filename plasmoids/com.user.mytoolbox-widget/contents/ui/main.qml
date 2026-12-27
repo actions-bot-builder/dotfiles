@@ -117,6 +117,8 @@ PlasmoidItem {
     }
 
     function storageColor(st) {
+        if (Utils.storageFraction(st) >= 0.95)
+            return UI.Theme.danger
         const free = Utils.storageFreeBytes(st)
         if (free < 100 * 1000 * 1000)
             return UI.Theme.danger

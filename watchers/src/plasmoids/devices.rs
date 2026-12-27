@@ -11,7 +11,7 @@ use std::fs::{self, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use zbus::blocking::Connection;
 
 const UPOWER_DEST: &str = "org.freedesktop.UPower";
@@ -22,6 +22,7 @@ const BTRFS_IOCTL_MAGIC: u32 = 0x94;
 const BTRFS_SPACE_INFO_NR: u32 = 20;
 const BTRFS_GET_DEV_STATS_NR: u32 = 52;
 const BTRFS_METADATA_FLAG: u64 = 1 << 1;
+const MOUSE_CHARGE_STARTUP_GRACE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Debug)]
 struct UPowerDeviceMeta {
@@ -30,13 +31,27 @@ struct UPowerDeviceMeta {
     device_type: u32,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct DeviceState {
     cpu_sample: Option<CpuSample>,
     last_mouse_notifications: HashMap<String, Value>,
     cpu_hwmon_path: Option<PathBuf>,
     btrfs_uuids: HashMap<String, Option<String>>,
     upower_meta: HashMap<String, UPowerDeviceMeta>,
+    started_at: Instant,
+}
+
+impl Default for DeviceState {
+    fn default() -> Self {
+        Self {
+            cpu_sample: None,
+            last_mouse_notifications: HashMap::new(),
+            cpu_hwmon_path: None,
+            btrfs_uuids: HashMap::new(),
+            upower_meta: HashMap::new(),
+            started_at: Instant::now(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -206,11 +221,26 @@ impl DeviceState {
     }
 
     fn notify_mouse_charge(&mut self, batteries: &[Battery], threshold: f64) {
+        let suppress = self.started_at.elapsed() < MOUSE_CHARGE_STARTUP_GRACE;
+        for percentage in self.mouse_charge_events(batteries, threshold, suppress) {
+            self.notify_mouse_charged(percentage);
+        }
+    }
+
+    fn mouse_charge_events(
+        &mut self,
+        batteries: &[Battery],
+        threshold: f64,
+        suppress: bool,
+    ) -> Vec<u32> {
+        let mut notifications = Vec::new();
         for battery in batteries {
             let key = battery.model.to_ascii_lowercase();
             if battery.battery_type == "mouse" && (battery.percentage as f64) >= threshold {
                 if !self.last_mouse_notifications.contains_key(&key) {
-                    self.notify_mouse_charged(battery.percentage);
+                    if !suppress {
+                        notifications.push(battery.percentage);
+                    }
                     self.last_mouse_notifications.insert(
                         key,
                         json!({
@@ -225,6 +255,7 @@ impl DeviceState {
                 self.last_mouse_notifications.remove(&key);
             }
         }
+        notifications
     }
 }
 
@@ -890,7 +921,9 @@ fn iso_timestamp(seconds: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{memory_usage, normalize_batteries, parse_cpu_sample, percent, Battery};
+    use super::{
+        memory_usage, normalize_batteries, parse_cpu_sample, percent, Battery, DeviceState,
+    };
     use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -941,5 +974,59 @@ mod tests {
 
         let low = normalize_batteries(vec![battery(15)], 20.0);
         assert!(low[0].is_low);
+    }
+
+    #[test]
+    fn suppresses_boot_mouse_charge_alert_and_seeds_notification_state() {
+        let battery = |percentage| Battery {
+            model: "G502 X PLUS".to_string(),
+            percentage,
+            is_low: false,
+            battery_type: "mouse".to_string(),
+        };
+        let mut state = DeviceState::default();
+        let threshold = 82.0;
+
+        let mut fresh = DeviceState::default();
+        fresh.notify_mouse_charge(&[battery(95)], threshold);
+        assert!(fresh.last_mouse_notifications.contains_key("g502 x plus"));
+
+        assert!(state
+            .mouse_charge_events(&[battery(90)], threshold, true)
+            .is_empty());
+        assert!(state.last_mouse_notifications.contains_key("g502 x plus"));
+
+        // The seeded state keeps the mouse quiet after the grace period too.
+        assert!(state
+            .mouse_charge_events(&[battery(90)], threshold, false)
+            .is_empty());
+    }
+
+    #[test]
+    fn alerts_when_mouse_charge_crosses_threshold_after_grace() {
+        let battery = |percentage| Battery {
+            model: "G502 X PLUS".to_string(),
+            percentage,
+            is_low: false,
+            battery_type: "mouse".to_string(),
+        };
+        let mut state = DeviceState::default();
+        let threshold = 82.0;
+
+        assert_eq!(
+            state.mouse_charge_events(&[battery(90)], threshold, false),
+            vec![90]
+        );
+        assert!(state
+            .mouse_charge_events(&[battery(90)], threshold, false)
+            .is_empty());
+        assert!(state
+            .mouse_charge_events(&[battery(78)], threshold, false)
+            .is_empty());
+        assert!(!state.last_mouse_notifications.contains_key("g502 x plus"));
+        assert_eq!(
+            state.mouse_charge_events(&[battery(85)], threshold, false),
+            vec![85]
+        );
     }
 }

@@ -176,7 +176,7 @@ PlasmoidItem {
             return UI.Theme.danger
         if (percent >= 80)
             return UI.Theme.warning
-        return UI.Theme.meter
+        return UI.Theme.accent
     }
 
     fullRepresentation: UI.Panel {

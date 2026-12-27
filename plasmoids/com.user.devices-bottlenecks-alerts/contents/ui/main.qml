@@ -97,12 +97,11 @@ PlasmoidItem {
                 if (nextBatteries.some(d => !d || typeof d !== "object" || (d.model && typeof d.model !== "string")))
                     throw new Error("Invalid Devices, Bottlenecks & Alerts response: malformed battery entry");
 
-                let hasLowBattery = nextBatteries.some(d => !!d.is_low);
                 if (JSON.stringify(root.alerts) !== JSON.stringify(nextAlerts))
                     root.alerts = nextAlerts;
                 if (JSON.stringify(root.batteries) !== JSON.stringify(nextBatteries))
                     root.batteries = nextBatteries;
-                root.hasAlerts = (nextAlerts.length > 0 || hasLowBattery);
+                root.hasAlerts = nextAlerts.length > 0;
                 root.loadError = "";
             } catch (e) {
                 root.loadError = String(e);

@@ -52,14 +52,19 @@ TestCase {
         compare(track.height, UI.Theme.space4)
     }
 
-    function test_lowBatteryKeepsDangerTone() {
+    function test_lowBatteryOnlyColorsMeterAndIcon() {
         const card = createTemporaryObject(cardComponent, hostWindow.contentItem, {
             battery: ({ model: "Mouse", type: "mouse", percentage: 10, is_low: true })
         })
         verify(card)
         compare(card.barFill.toString(), UI.Theme.danger.toString())
+        compare(card.color.toString(), UI.Theme.surface.toString())
+        compare(card.border.color.toString(), UI.Theme.border.toString())
         const model = findChild(card, "batteryModel")
-        verify(model)
-        compare(model.color.toString(), UI.Theme.danger.toString())
+        const icon = findChild(card, "batteryIcon")
+        verify(model && icon)
+        compare(model.color.toString(), UI.Theme.text.toString())
+        const source = decodeURIComponent(String(icon.source).replace(/^data:image\/svg\+xml;utf8,/, ""))
+        verify(source.indexOf('fill="' + UI.Theme.danger.toString() + '"') !== -1)
     }
 }

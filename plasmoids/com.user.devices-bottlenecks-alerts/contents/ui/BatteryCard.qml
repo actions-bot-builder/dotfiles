@@ -22,8 +22,8 @@ UI.Card {
         : UI.Theme.accent.toString()
 
     radius: UI.Theme.radius
-    color: isLow ? UI.Theme.dangerSurface : UI.Theme.surface
-    border.color: isLow ? UI.Theme.danger : UI.Theme.border
+    color: UI.Theme.surface
+    border.color: UI.Theme.border
     implicitHeight: batteryLayout.implicitHeight + 2 * UI.Theme.space8
 
     RowLayout {
@@ -58,7 +58,7 @@ UI.Card {
                 text: root.modelName
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: root.isLow ? UI.Theme.danger : UI.Theme.text
+                color: UI.Theme.text
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.smFontSize
                 font.weight: Font.DemiBold
