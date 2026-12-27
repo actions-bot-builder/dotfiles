@@ -96,7 +96,7 @@ function deviceIconSource(iconType, fillColor) {
     } else if (iconType === "mouse") {
         path = "M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93z M4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4z M11 1.07C7.05 1.56 4 4.92 4 9h7V1.07z"
     } else {
-        path = "M7 2h10v2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V2z"
+        path = "M9 2h6v2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V2z"
     }
     const svg = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="' + path + '" fill="' + fillColor + '"/></svg>'
     return "data:image/svg+xml;utf8," + encodeURIComponent(svg)

@@ -43,7 +43,7 @@ TestCase {
         verify(svg.indexOf("fill=\"#123456\"") !== -1)
         verify(svg.indexOf("M13 1.07V9h7") !== -1)
         verify(BottleneckUtils.deviceIconSource("battery", "#123456")
-                   .indexOf(encodeURIComponent("M7 2h10v2")) !== -1)
+                   .indexOf(encodeURIComponent("M9 2h6v2")) !== -1)
     }
 
 }
