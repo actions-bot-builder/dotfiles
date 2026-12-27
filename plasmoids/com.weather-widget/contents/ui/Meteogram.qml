@@ -47,8 +47,14 @@ Item {
     property int widgetWidth: trayMode ? main.widgetWidthInTray : main.widgetWidth
     property int widgetHeight: trayMode ? main.widgetHeightInTray : main.widgetHeight
     property int hourSpanOm: main.hourSpanOm
+    readonly property int graphOffsetY: trayMode ? 24 : 21
+    readonly property real temperatureLineWidth: 2
+    readonly property real weatherIconCurvePadding: trayMode ? 6 : 8
+    property var temperatureCurvePoints: []
+    property int temperatureCurveRevision: 0
+
     property int imageWidth: Math.max(1, width - (labelWidth * 2))
-    property int imageHeight: Math.max(1, height - (labelHeight * 1.75) - (trayMode ? 24 : windarea))
+    property int imageHeight: Math.max(1, height - (labelHeight * 1.75) - 24)
     property int labelWidth: textMetrics.width
     property int labelHeight: textMetrics.height
     property int graphAreaWidth: graphArea.width
@@ -60,8 +66,6 @@ Item {
     property int mgTrailingZeroesFontSize: main.mgTrailingZeroesFontSize
     property bool trailingZeroesVisible: false
     property bool weeklyForecastVisible: plasmoid.configuration.weeklyForecastVisible
-
-    property int windarea: 45
 
     property bool meteogramModelChanged: main.meteogramModelChanged
 
@@ -168,12 +172,18 @@ Item {
         text: "999999"
     }
 
+    FontMetrics {
+        id: weatherIconFontMetrics
+        font.family: 'weathericons'
+        font.pixelSize: trayMode ? 12 : 14
+    }
+
     Rectangle {
         id: graphArea
         width: imageWidth
         height: imageHeight
         anchors.top: meteogram.top
-        anchors.topMargin: labelHeight + (trayMode ? 24 : 21)
+        anchors.topMargin: labelHeight + graphOffsetY
         anchors.left: meteogram.left
         anchors.leftMargin: labelWidth
 
@@ -351,17 +361,6 @@ Item {
                 color: UI.Theme.muted
                 visible: textVisible && trailingZeroesVisible
             }
-            function windFrom(rotation) {
-                rotation = (Math.round( rotation / 22.5 ) * 22.5)
-                rotation = (rotation >= 180) ? rotation - 180 : rotation + 180
-                return rotation
-            }
-            function windStrength(windspeed,themecolor) {
-                var img = "../images/"
-                img += (themecolor) ? "light" : "dark"
-                img += Math.min(5,Math.trunc(windspeed / 5) + 1)
-                return img
-            }
             function precipitationFormat(precFloat) {
                 if (precFloat >= 0.1) {
                     var result = Math.round(precFloat * 10) / 10
@@ -373,7 +372,7 @@ Item {
             Item {
                 id: humidityAnchor
                 width: parent.width
-                height: trayMode ? 20 : 45
+                height: 20
                 anchors.top: hourText.bottom
                 anchors.left: hourText.left
 
@@ -399,25 +398,10 @@ Item {
                     }
                 }
 
-                Image {
-                    id: wind
-                    source: windStrength(windSpeedMps,textColorLight)
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    rotation: windFrom(windDirection)
-                    anchors.top: humidityAnchor.top
-                    width: 16
-                    height: 16
-                    fillMode: Image.PreserveAspectFit
-                    visible: !trayMode && (index % 2 == 1) && (index < hourGridModel.count-1)
-                    anchors.leftMargin: -9
-                    anchors.topMargin: 3
-                    anchors.left: parent.left
-                }
-
                 Text {
                     id: humidityText
                     text: humidity + "%"
-                    anchors.top: trayMode ? humidityAnchor.top : wind.bottom
+                    anchors.top: humidityAnchor.top
                     anchors.topMargin: 2
                     anchors.horizontalCenter: parent.horizontalCenter
                     font.family: UI.Theme.fontFamily
@@ -480,19 +464,38 @@ Item {
             }
 
             Text {
-                font.pixelSize: trayMode ? 12 : 14
+                id: weatherTypeIcon
+                font.pixelSize: weatherIconFontMetrics.font.pixelSize
                 width: parent.width
+                readonly property string iconGlyph: (differenceHours === 1 && textVisible) || index === hourGridModel.count - 1 || index === 0 || iconName === ''
+                    ? ''
+                    : IconTools.getIconCode(iconName, currentPlace.providerId, timePeriod)
+                readonly property real iconLeftOffset: currentPlace.providerId === 'om' ? -4 : -8
+                readonly property real fallbackCurveY: (temperatureYGridCount - (temperature + temperatureIncrementDegrees)) * temperatureIncrementPixels
+                readonly property real curveTopY: {
+                    void(meteogram.temperatureCurveRevision)
+                    if (iconGlyph.length === 0 || hourGridModel.count <= 1)
+                        return fallbackCurveY - meteogram.temperatureLineWidth / 2
+                    var xStart = (trayMode ? 1 : 0) + index * hourGrid.hourItemWidth + iconLeftOffset
+                    var xEnd = xStart + IconTools.getIconWidthEm(iconGlyph) * font.pixelSize
+                    var sampled = IconTools.curveTopYForSpan(meteogram.temperatureCurvePoints, xStart, xEnd, meteogram.temperatureLineWidth / 2)
+                    return sampled === null ? fallbackCurveY - meteogram.temperatureLineWidth / 2 : sampled
+                }
                 anchors.top: parent.top
-                anchors.topMargin: (temperatureYGridCount - (temperature + temperatureIncrementDegrees)) * temperatureIncrementPixels - font.pixelSize * 2.5 + 32
+                anchors.topMargin: meteogram.graphOffsetY + IconTools.iconTopYAboveCurve(
+                    curveTopY,
+                    font.pixelSize,
+                    weatherIconFontMetrics.ascent,
+                    iconGlyph,
+                    meteogram.weatherIconCurvePadding
+                )
                 anchors.left: verticalLine.left
-                anchors.leftMargin: currentPlace.providerId === 'om' ? -4 : -8
+                anchors.leftMargin: iconLeftOffset
                 z: 999
                 font.family: 'weathericons'
                 color: UI.Theme.text
-                text: (differenceHours === 1 && textVisible) || index === hourGridModel.count-1 || index === 0 || iconName === '' ? '' : IconTools.getIconCode(iconName, currentPlace.providerId, timePeriod)
-                visible: iconName != "\uf07b" && (!trayMode || (y > 10 && y < graphArea.height))
-                Component.onCompleted: {
-                }
+                text: iconGlyph
+                visible: iconGlyph.length > 0 && iconGlyph !== "\uf07b" && (!trayMode || (y > 10 && y < graphArea.height))
             }
         }
 
@@ -595,7 +598,7 @@ Item {
                     ctx.clearRect(0, 0, width, height)
 
                     ctx.strokeStyle = temperatureWarmColor
-                    ctx.lineWidth = 2
+                    ctx.lineWidth = meteogram.temperatureLineWidth
                     ctx.path = temperaturePathWarm
                     ctx.stroke()
                 }
@@ -627,7 +630,7 @@ Item {
                         ctx.clearRect(0, 0, width, height)
 
                         ctx.strokeStyle = temperatureColdColor
-                        ctx.lineWidth = 2
+                        ctx.lineWidth = meteogram.temperatureLineWidth
                         ctx.path = temperaturePathCold
                         ctx.stroke()
                     }
@@ -697,7 +700,6 @@ Item {
             dateFrom.setMilliseconds(0)
             var differenceHours = Math.floor((dateTo.getTime() - dateFrom.getTime()) / oneHourMs)
             var differenceHoursMid = Math.ceil(differenceHours / 2) - 1
-            var wd = obj.windDirection
             var ws = obj.windSpeedMps
             var ap = obj.pressureHpa
             var airtmp = parseFloat(obj.temperature)
@@ -717,7 +719,6 @@ Item {
                                          precipitationPresent: true,
                                          canShowDay: true,
                                          canShowPrec: true,
-                                         windDirection: parseFloat(wd),
                                          windSpeedMps: parseFloat(ws),
                                          pressureHpa: parseFloat(ap),
                                          differenceHours: differenceHours
@@ -762,10 +763,14 @@ Item {
         dailyExtremaModel.clear()
 
         if (meteogramModel.count === 0) {
+            temperatureCurvePoints = []
+            temperatureCurveRevision++
             discardPathElements()
             repaintCanvas()
             return
         }
+
+        var curvePoints = []
 
         discardPathElements()
 
@@ -803,12 +808,16 @@ Item {
                 temperaturePathCold.startY = temperatureY
                 windPath.startY = windY
             }
-            newPathElements.push(Qt.createQmlObject('import QtQuick 2.0; PathCurve { x: ' + (i * sampleWidth) + '; y: ' + temperatureY + ' }', graphArea, "dynamicTemperature" + i))
-            newWindElements.push(Qt.createQmlObject('import QtQuick 2.0; PathCurve { x: ' + (i * sampleWidth) + '; y: ' + windY + ' }', graphArea, "dynamicWind" + i))
+            var xPos = meteogramModel.count > 1 ? i * sampleWidth : 0
+            curvePoints.push({ x: xPos, y: temperatureY })
+            newPathElements.push(Qt.createQmlObject('import QtQuick 2.0; PathCurve { x: ' + xPos + '; y: ' + temperatureY + ' }', graphArea, "dynamicTemperature" + i))
+            newWindElements.push(Qt.createQmlObject('import QtQuick 2.0; PathCurve { x: ' + xPos + '; y: ' + windY + ' }', graphArea, "dynamicWind" + i))
         }
         temperaturePathWarm.pathElements = newPathElements
         temperaturePathCold.pathElements = newPathElements
         windPath.pathElements = newWindElements
+        temperatureCurvePoints = curvePoints
+        temperatureCurveRevision++
         repaintCanvas()
 
         // Second pass: populate daily extrema overlay labels

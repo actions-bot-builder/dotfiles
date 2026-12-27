@@ -1,14 +1,58 @@
-function getWindDirectionIconCode(angle) {
-    const iconCodes = ['\uf060', '\uf05e', '\uf061', '\uf05b', '\uf05c', '\uf05a', '\uf059', '\uf05d']
-    let n = Math.round((angle + 22.5) / 45) - 1
-    var iconCode = iconCodes[n]
-    if (!iconCode) {
-        iconCode = '\uf073'
-    }
-    return iconCode
-}
-
 var WeatherFont = {
+
+    // Exact glyph bounds in em units from contents/fonts/weathericons-regular-webfont-2.0.11.ttf.
+    // yMin is the bottom ink edge relative to baseline (+ above, - below); xMax is the right ink edge.
+    metricsByCode: {
+        '\uf00d': { yMin: -0.1772, xMax: 1.107 }, // wi-day-sunny
+        '\uf02e': { yMin:  0.0142, xMax: 0.737 }, // wi-night-clear
+        '\uf00c': { yMin: -0.0698, xMax: 1.241 }, // wi-day-sunny-overcast
+        '\uf081': { yMin:  0.0000, xMax: 0.859 }, // wi-night-partly-cloudy
+        '\uf002': { yMin: -0.0005, xMax: 1.400 }, // wi-day-cloudy
+        '\uf086': { yMin:  0.0000, xMax: 1.131 }, // wi-night-cloudy
+        '\uf013': { yMin: -0.0005, xMax: 1.157 }, // wi-cloudy
+        '\uf009': { yMin: -0.3008, xMax: 1.401 }, // wi-day-showers
+        '\uf029': { yMin: -0.3032, xMax: 1.138 }, // wi-night-showers
+        '\uf00e': { yMin: -0.3081, xMax: 1.408 }, // wi-day-storm-showers
+        '\uf02c': { yMin: -0.3062, xMax: 1.137 }, // wi-night-storm-showers
+        '\uf006': { yMin: -0.3179, xMax: 1.402 }, // wi-day-rain-mix
+        '\uf026': { yMin: -0.3179, xMax: 1.139 }, // wi-night-rain-mix
+        '\uf00a': { yMin: -0.2881, xMax: 1.398 }, // wi-day-snow
+        '\uf02a': { yMin: -0.2920, xMax: 1.138 }, // wi-night-snow
+        '\uf01a': { yMin: -0.3037, xMax: 1.083 }, // wi-showers
+        '\uf019': { yMin: -0.2939, xMax: 1.080 }, // wi-rain
+        '\uf018': { yMin: -0.3247, xMax: 1.081 }, // wi-rain-windy
+        '\uf01e': { yMin: -0.3135, xMax: 1.081 }, // wi-thunderstorm
+        '\uf017': { yMin: -0.3179, xMax: 1.079 }, // wi-rain-mix
+        '\uf01b': { yMin: -0.2905, xMax: 1.080 }, // wi-snow
+        '\uf06b': { yMin: -0.3081, xMax: 1.408 }, // wi-day-snow-thunderstorm
+        '\uf06d': { yMin: -0.3062, xMax: 1.137 }, // wi-night-snow-thunderstorm
+        '\uf064': { yMin: -0.2905, xMax: 1.080 }, // wi-snow-heavy
+        '\uf063': { yMin:  0.0747, xMax: 0.799 }, // wi-dust
+        '\uf068': { yMin: -0.3179, xMax: 1.408 }, // wi-day-sleet-storm
+        '\uf06a': { yMin: -0.3179, xMax: 1.137 }, // wi-night-sleet-storm
+        '\uf01d': { yMin: -0.2998, xMax: 1.081 }, // wi-storm-showers
+        '\uf00b': { yMin: -0.1147, xMax: 1.398 }, // wi-day-sprinkle
+        '\uf02b': { yMin: -0.1167, xMax: 1.134 }, // wi-night-sprinkle
+        '\uf010': { yMin: -0.2939, xMax: 1.404 }, // wi-day-thunderstorm
+        '\uf02d': { yMin: -0.2939, xMax: 1.138 }, // wi-night-thunderstorm
+        '\uf01c': { yMin: -0.1172, xMax: 1.079 }, // wi-sprinkle
+        '\uf008': { yMin: -0.3037, xMax: 1.405 }, // wi-day-rain
+        '\uf028': { yMin: -0.3003, xMax: 1.138 }, // wi-night-rain
+        '\uf016': { yMin: -0.1382, xMax: 0.736 }, // wi-lightning
+        '\uf0b5': { yMin: -0.3213, xMax: 1.085 }, // wi-sleet
+        '\uf021': { yMin:  0.1416, xMax: 1.079 }, // wi-fog
+        '\uf062': { yMin: -0.0767, xMax: 0.887 }, // wi-smoke
+        '\uf0c8': { yMin: -0.0659, xMax: 0.809 }, // wi-volcano
+        '\uf082': { yMin: -0.0054, xMax: 1.240 }, // wi-strong-wind
+        '\uf056': { yMin:  0.0039, xMax: 0.725 }, // wi-tornado
+        '\uf050': { yMin:  0.0088, xMax: 1.240 }, // wi-windy
+        '\uf073': { yMin: -0.0234, xMax: 0.409 }, // wi-hurricane
+        '\uf076': { yMin: -0.0049, xMax: 0.786 }, // wi-snowflake-cold
+        '\uf072': { yMin: -0.1221, xMax: 1.132 }, // wi-hot
+        '\uf015': { yMin: -0.3037, xMax: 1.079 }, // wi-hail
+        '\uf052': { yMin: -0.1553, xMax: 1.262 }, // wi-sunset
+        '\uf07b': { yMin:  0.1807, xMax: 0.849 }  // wi-na
+    },
 
     // https://erikflowers.github.io/weather-icons/
     codeByName: {
@@ -242,6 +286,95 @@ function getIconCode(iconName, providerId, partOfDay) {
         return '\uf07b'
     }
     return WeatherFont.codeByName[iconCodeParts[partOfDay]]
+}
+
+function getIconBottomOffsetEm(iconChar) {
+    var metrics = WeatherFont.metricsByCode[iconChar]
+    return metrics ? metrics.yMin : 0
+}
+
+function getIconWidthEm(iconChar) {
+    var metrics = WeatherFont.metricsByCode[iconChar]
+    return metrics ? metrics.xMax : 1.0
+}
+
+function catmullRomValue(p0, p1, p2, p3, t) {
+    var t2 = t * t
+    var t3 = t2 * t
+    return 0.5 * (
+        (2 * p1) +
+        (-p0 + p2) * t +
+        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+        (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+    )
+}
+
+function catmullRomDerivative(p0, p1, p2, p3, t) {
+    var t2 = t * t
+    return 0.5 * (
+        (-p0 + p2) +
+        2 * (2 * p0 - 5 * p1 + 4 * p2 - p3) * t +
+        3 * (-p0 + 3 * p1 - 3 * p2 + p3) * t2
+    )
+}
+
+// Returns the highest (smallest Y) top edge of a stroked Catmull-Rom curve
+// within [xStart, xEnd], matching Qt Quick PathCurve geometry.
+function curveTopYForSpan(points, xStart, xEnd, strokeHalfWidth) {
+    if (!points || points.length === 0)
+        return null
+    var halfStroke = strokeHalfWidth || 0
+    if (points.length === 1)
+        return points[0].y - halfStroke
+
+    var firstX = points[0].x
+    var lastX = points[points.length - 1].x
+    var spanStart = Math.max(firstX, Math.min(lastX, Math.min(xStart, xEnd)))
+    var spanEnd = Math.max(firstX, Math.min(lastX, Math.max(xStart, xEnd)))
+    var minTopY = Infinity
+
+    for (var i = 0; i < points.length - 1; i++) {
+        var p1 = points[i]
+        var p2 = points[i + 1]
+        if (p2.x < spanStart || p1.x > spanEnd)
+            continue
+
+        var p0 = i > 0 ? points[i - 1] : p1
+        var p3 = i + 2 < points.length ? points[i + 2] : p2
+        var dx = p2.x - p1.x
+
+        if (dx <= 0) {
+            var flatTop = Math.min(p1.y, p2.y) - halfStroke
+            if (flatTop < minTopY)
+                minTopY = flatTop
+            continue
+        }
+
+        var tStart = Math.max(0, Math.min(1, (spanStart - p1.x) / dx))
+        var tEnd = Math.max(0, Math.min(1, (spanEnd - p1.x) / dx))
+        var segPx = (tEnd - tStart) * dx
+        var steps = Math.max(4, Math.ceil(segPx / 2))
+
+        for (var s = 0; s <= steps; s++) {
+            var t = tStart + (tEnd - tStart) * (s / steps)
+            var y = catmullRomValue(p0.y, p1.y, p2.y, p3.y, t)
+            var dxdt = catmullRomDerivative(p0.x, p1.x, p2.x, p3.x, t)
+            var dydt = catmullRomDerivative(p0.y, p1.y, p2.y, p3.y, t)
+            var slope = Math.abs(dxdt) > 1e-6 ? dydt / dxdt : 0
+            var topY = y - halfStroke * Math.sqrt(1 + slope * slope)
+            if (topY < minTopY)
+                minTopY = topY
+        }
+    }
+
+    return isFinite(minTopY) ? minTopY : null
+}
+
+// Positions a weathericons Text item so its bottom-most glyph ink sits exactly
+// `padding` pixels above `curveTopY`.
+function iconTopYAboveCurve(curveTopY, pixelSize, fontAscent, iconChar, padding) {
+    var inkBottomFromTop = fontAscent - getIconBottomOffsetEm(iconChar) * pixelSize
+    return curveTopY - padding - inkBottomFromTop
 }
 
 function getSunriseIcon() {

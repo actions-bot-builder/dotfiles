@@ -386,8 +386,7 @@ PlasmoidItem {
         if (currentWeatherModel === undefined || currentWeatherModel.nearFutureWeather.iconName === null) return
         var nearFutureWeather = currentWeatherModel.nearFutureWeather
         var futureWeatherIcon = IconTools.getIconCode(nearFutureWeather.iconName, currentPlace.providerId, (currentWeatherModel.isDay ? 1 : 0))
-        var wind1 = Math.round(currentWeatherModel.windDirection)
-        var subText = "<br /><br /><font style=\"font-family: weathericons;\">" + IconTools.getWindDirectionIconCode(wind1) + "</font> " + wind1 + "\u00B0 @ " + UnitUtils.getWindSpeedText(currentWeatherModel.windSpeedMps, windSpeedType)
+        var subText = "<br /><br />Wind: " + UnitUtils.getWindSpeedText(currentWeatherModel.windSpeedMps, windSpeedType)
         subText += "<br />" + UnitUtils.getPressureText(currentWeatherModel.pressureHpa, pressureType)
         subText += "<br />Hum: " + currentWeatherModel.humidity + "% | Cloud: " + currentWeatherModel.cloudiness + "%"
         toolTipMainText = currentPlace.alias
