@@ -41,6 +41,7 @@ T.GroupBox {
 
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
+    font.weight: Theme.fontWeight
 
     // QGroupBox disables its children when it is unchecked, instead of hiding
     // them, so their layout is stable while the group is off.

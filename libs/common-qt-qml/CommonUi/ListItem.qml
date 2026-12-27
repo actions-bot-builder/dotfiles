@@ -35,6 +35,7 @@ Rectangle {
         color: root.error ? Theme.danger : Theme.text
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSize
+        font.weight: Theme.fontWeight
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }

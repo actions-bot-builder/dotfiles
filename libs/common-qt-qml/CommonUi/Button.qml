@@ -3,11 +3,10 @@ import QtQuick.Templates as T
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-// The QProxyStyle button: a borderless rounded fill, a 2px light/dark relief at
-// the top and bottom edges, 12px side padding (8 when compact) and the
-// selection fill while checked. The values come from
-// `libs/common-qt/src/ui/style/style_controls.cpp` (drawButtonPanel) and
-// `style_paint.cpp` (resolveVariant, drawRaisedRelief).
+// The QProxyStyle button: a flat borderless rounded fill, 12px side padding
+// (8 when compact) and the selection fill while checked. Colors and metrics
+// come from `libs/common-qt/src/ui/style/style_controls.cpp` (drawButtonPanel)
+// and `style_paint.cpp` (resolveVariant).
 T.Button {
     id: control
 
@@ -35,12 +34,13 @@ T.Button {
 
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
-    font.weight: Theme.buttonBold ? Font.Bold : Font.Normal
+    font.weight: Theme.buttonBold ? Font.Bold : Theme.fontWeight
 
     TextMetrics {
         id: labelMetrics
         font.family: control.font.family
         font.pixelSize: Theme.fontSize
+        font.weight: control.font.weight
         text: "Ag"
     }
 
@@ -83,37 +83,6 @@ T.Button {
         bottomLeftRadius: control.cornerBottomLeft
         bottomRightRadius: control.cornerBottomRight
         color: control.fillColor
-
-        // drawRaisedRelief(): a 16% white band along the top and 20% black along
-        // the bottom, both 2px tall and following the fill's corner radii.
-        Rectangle {
-            anchors.fill: parent
-            topLeftRadius: panel.topLeftRadius
-            topRightRadius: panel.topRightRadius
-            bottomLeftRadius: panel.bottomLeftRadius
-            bottomRightRadius: panel.bottomRightRadius
-            visible: control.enabled && control.variant !== "flat"
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, control.hovered ? 0.20 : 0.16) }
-                GradientStop {
-                    position: control.height > 0 ? Math.min(0.45, Theme.contractButtonReliefDepthPx / control.height) : 0.1
-                    color: "transparent"
-                }
-                GradientStop {
-                    position: control.height > 0 ? Math.max(0.55, 1 - Theme.contractButtonReliefDepthPx / control.height) : 0.9
-                    color: "transparent"
-                }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.20) }
-            }
-        }
-
-        InsetShadow {
-            anchors.fill: parent
-            topOpacity: 0.20
-            bottomOpacity: 0.25
-            sideOpacity: 0.09
-            visible: control.enabled && control.variant === "primary"
-        }
 
         // drawFocusRing(): a 2px accent ring, inset 1.5px, for keyboard focus.
         Rectangle {

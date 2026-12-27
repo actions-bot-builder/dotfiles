@@ -201,6 +201,7 @@ Item {
                         color: dayButton.inDisplayedMonth ? Theme.text : Theme.dimText
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSize
+                        font.weight: Theme.fontWeight
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }

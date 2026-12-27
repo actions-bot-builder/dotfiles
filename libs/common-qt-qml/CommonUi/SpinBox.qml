@@ -64,6 +64,7 @@ T.Control {
     focusPolicy: Qt.StrongFocus
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
+    font.weight: Theme.fontWeight
 
     TextMetrics {
         id: labelMetrics

@@ -276,6 +276,7 @@ Item {
                         color: Theme.text
                         font.family: Theme.monoFontFamily
                         font.pixelSize: Theme.fontSize
+                        font.weight: Theme.fontWeight
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                     }

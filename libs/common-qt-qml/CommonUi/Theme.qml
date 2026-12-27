@@ -197,6 +197,7 @@ ThemePalette {
 
     // Type scale
     readonly property int fontSize: configuredMetric("base_font_px", Tokens.geometryBaseFontPx)
+    readonly property int fontWeight: Font.DemiBold
     readonly property int xxsFontSize: ThemeTypeScale.fontSize(fontSize, ThemeTypeScale.Xxs)
     readonly property int xsFontSize: ThemeTypeScale.fontSize(fontSize, ThemeTypeScale.Xs)
     readonly property int smallFontSize: xsFontSize

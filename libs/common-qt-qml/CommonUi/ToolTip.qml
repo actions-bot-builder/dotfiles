@@ -36,6 +36,7 @@ T.ToolTip {
         textFormat: Text.PlainText
         font.family: Theme.fontFamily
         font.pixelSize: Theme.smallFontSize
+        font.weight: Theme.fontWeight
         color: Theme.text
         wrapMode: Text.WordWrap
     }

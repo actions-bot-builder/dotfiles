@@ -22,6 +22,7 @@ Text {
     color: hovered ? hoverColor : restColor
     renderType: Text.NativeRendering
     font.family: Theme.fontFamily
+    font.weight: Theme.fontWeight
 
     signal clicked()
 

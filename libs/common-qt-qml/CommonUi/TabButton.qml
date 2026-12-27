@@ -49,9 +49,7 @@ QQC.TabButton {
     focusPolicy: Qt.NoFocus
     font.family: Theme.fontFamily
     font.pixelSize: compact ? Theme.smallFontSize : Theme.smFontSize
-    // Tab labels are demi-bold: the whole bar in the pane skin, only the
-    // selected chip in the document one.
-    font.weight: pane || checked ? Font.DemiBold : Font.Normal
+    font.weight: Theme.fontWeight
 
     leftPadding: Tokens.tabsPaddingLeft
     // TabBar::tabSizeHint: the close button reserves its slot on the right.

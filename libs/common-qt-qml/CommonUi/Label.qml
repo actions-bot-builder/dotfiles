@@ -39,8 +39,7 @@ T.Label {
         }
     }
 
-    font.weight: (textStyle === "section" || textStyle === "sectionWide"
-                  || textStyle === "title") ? Font.DemiBold : Font.Normal
+    font.weight: Theme.fontWeight
     font.family: textStyle === "mono" ? Theme.monoFontFamily : Theme.fontFamily
     textFormat: Text.PlainText
     // Match the widgets' grid-fitted glyphs instead of Qt Quick's distance-field

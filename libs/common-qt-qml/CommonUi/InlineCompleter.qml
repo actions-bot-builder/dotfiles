@@ -128,7 +128,7 @@ Item {
         text: control.ghostText
         font.family: control.target ? control.target.font.family : Theme.fontFamily
         font.pixelSize: control.target ? control.target.font.pixelSize : Theme.fontSize
-        font.weight: control.target ? control.target.font.weight : Font.Normal
+        font.weight: control.target ? control.target.font.weight : Theme.fontWeight
         color: Theme.dimText
         opacity: 0.72
         verticalAlignment: Text.AlignVCenter

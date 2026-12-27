@@ -12,6 +12,7 @@ T.CheckBox {
     font.family: Theme.fontFamily
     // CE_CheckBoxLabel paints the label one type step below the UI text.
     font.pixelSize: Theme.smFontSize
+    font.weight: Theme.fontWeight
 
     implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
     implicitHeight: Math.max(contentItem.implicitHeight, Theme.contractChoiceCheckboxSizePx) + topPadding + bottomPadding

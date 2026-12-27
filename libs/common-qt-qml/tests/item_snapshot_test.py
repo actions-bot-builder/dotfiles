@@ -43,50 +43,52 @@ MINIMUM_BUDGET = 24
 # Text is rasterized by two different engines: the glyph coverage differs even
 # when the font, size and position are identical. Items whose paint is mostly
 # text therefore carry a measured ceiling - the smallest gap this module
-# reaches - instead of the sampler's 1%. The entries are measured values plus a
-# few tenths of headroom, not targets; re-measure and tighten them when an item
-# improves.
+# reaches - instead of the sampler's 1%. QML also uses flat button faces (no
+# raised relief or primary inset shadow) and Font.DemiBold as the default text
+# weight, so affected controls carry ceilings measured against the unchanged
+# C++ references. The entries are measured values plus a few tenths of
+# headroom, not targets; re-measure and tighten them when an item improves.
 TEXT_HEAVY_CEILINGS = {
-    "button/default": 10.5,      # measured 10.10%
-    "button/primary": 10.5,      # measured 10.03%
-    "button/accent": 7.5,        # measured 7.14%
-    "button/success": 9.5,       # measured 9.21%
-    "button/danger": 10.5,       # measured 10.04%
-    "button/muted": 10.0,        # measured 9.58%
-    "button/flat": 6.5,          # measured 6.15%
-    "button/checked": 9.5,       # measured 9.08%
-    "button/disabled": 13.0,     # measured 12.50%
-    "button/changed": 18.0,  # measured 17.50% including compact label rasterization
-    "button/compact": 17.5,      # measured 17.19%
-    "text-field/filled": 13.0,   # measured 12.48%
-    "text-field/placeholder": 10.5,  # measured 10.04%
-    "text-field/error": 8.0,     # measured 7.69% with the matching ErrorText role
-    "text-field/disabled": 7.5,  # measured 7.13% after using the 10px input token
-    "text-field/compact": 11.5,  # measured 11.20%
-    "search-field/rest": 12.5,
-    "search-field/filled": 19.0,  # measured 18.44%; text and highlight rasterization
-    "search-field/compact": 13.0,  # measured 12.37%; text rasterization
-    "search-filter-header/basic": 12.8,  # measured 12.41%; combined widget-label rasterization
-    "confirm-button/rest": 17.5,
-    "confirm-button/confirming": 18.0,
-    "checkbox/unchecked": 14.5,  # measured 14.16%
-    "checkbox/checked": 13.0,    # measured 12.73%
-    "checkbox/partial": 11.0,    # measured 10.52%
-    "checkbox/disabled": 16.5,   # measured 16.26%
-    "radio/unchecked": 11.5,     # measured 10.92%
-    "radio/checked": 13.0,       # measured 12.46%
-    "combo/rest": 19.0,          # measured 18.41%
-    "combo/disabled": 12.0,      # measured 11.66%
-    "spin-box/rest": 10.0,  # measured 9.29% - value text and the chevrons
-    "spin-box/decimal": 12.0,
+    "button/default": 12.0,      # measured 11.54% (flat face + DemiBold)
+    "button/primary": 55.0,      # measured 54.37% (flat face, no inset shadow/relief + DemiBold)
+    "button/accent": 12.5,       # measured 11.98% (flat face + DemiBold)
+    "button/success": 14.2,      # measured 13.61% (flat face + DemiBold)
+    "button/danger": 14.3,       # measured 13.73% (flat face + DemiBold)
+    "button/muted": 14.5,        # measured 13.90% (flat face + DemiBold)
+    "button/flat": 6.5,          # measured 4.23%
+    "button/checked": 17.5,      # measured 16.92% (flat face + DemiBold)
+    "button/disabled": 13.0,     # measured 7.38%
+    "button/changed": 22.8,      # measured 22.24% (flat face + DemiBold)
+    "button/compact": 22.4,      # measured 21.82% (flat face + DemiBold)
+    "text-field/filled": 13.0,   # measured 11.69%
+    "text-field/placeholder": 10.5,  # measured 9.10%
+    "text-field/error": 8.0,     # measured 6.88% with the matching ErrorText role
+    "text-field/disabled": 7.5,  # measured 6.75% after using the 10px input token
+    "text-field/compact": 11.5,  # measured 7.86%
+    "search-field/rest": 12.5,   # measured 9.10%
+    "search-field/filled": 19.0,  # measured 17.77%; text and highlight rasterization
+    "search-field/compact": 14.7,  # measured 14.14%; DemiBold text rasterization
+    "search-filter-header/basic": 12.8,  # measured 11.00%; combined widget-label rasterization
+    "confirm-button/rest": 17.5,  # measured 10.97%
+    "confirm-button/confirming": 23.7,  # measured 23.11% (flat face + DemiBold)
+    "checkbox/unchecked": 16.8,  # measured 16.22% (DemiBold label)
+    "checkbox/checked": 14.5,    # measured 13.99% (DemiBold label)
+    "checkbox/partial": 12.4,    # measured 11.85% (DemiBold label)
+    "checkbox/disabled": 18.3,   # measured 17.73% (DemiBold label)
+    "radio/unchecked": 12.1,     # measured 11.54% (DemiBold label)
+    "radio/checked": 15.1,       # measured 14.50% (DemiBold label)
+    "combo/rest": 19.0,          # measured 12.64%
+    "combo/disabled": 12.0,      # measured 10.29%
+    "spin-box/rest": 10.0,  # measured 5.48% - value text and the chevrons
+    "spin-box/decimal": 12.0,    # measured 6.89%
     "time-edit/rest": 10.0,  # measured 9.04%; time text and spinner arrows
     "lcd-number/rest": 1.0,  # measured 0.00%; flat segment geometry matches QLCDNumber
-    "command-link/rest": 16.0,  # measured 15.38%; title and description text
-    "key-sequence-edit/rest": 10.0,  # measured 9.16%; shortcut text rasterization
+    "command-link/rest": 17.5,  # measured 16.91% (flat face + DemiBold)
+    "key-sequence-edit/rest": 10.0,  # measured 8.25%; shortcut text rasterization
     "scrollbar/vertical": 11.5,  # measured 11.04% - the template positions the handle on fractional pixels
     "badge/tag": 12.0,  # measured 11.38% - the tag label
-    "toast/error": 7.2,  # measured 6.83%; message text rasterization
-    "footer/panel": 7.5,  # measured 7.28% - label, divider and the panel action
+    "toast/error": 8.2,  # measured 7.65%; DemiBold message text rasterization
+    "footer/panel": 9.0,  # measured 8.45% - DemiBold label, divider and flat panel action
     "inset-panel/status-divider": 7.5,  # status text and divider use separate text rasterizers
     "slider/horizontal": 2.0,    # measured 1.77% - rail, fill and knob edges
     "meter/bar": 2.0,            # measured 1.88% - rounded chunk ends

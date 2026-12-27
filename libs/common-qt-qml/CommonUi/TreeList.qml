@@ -225,6 +225,7 @@ Item {
                     color: index === list.currentIndex ? Theme.text : Theme.muted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSize
+                    font.weight: Theme.fontWeight
                     elide: Text.ElideRight
                 }
 

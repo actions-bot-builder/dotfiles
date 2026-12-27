@@ -557,6 +557,7 @@ Item {
                         color: Theme.text
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSize
+                        font.weight: Theme.fontWeight
                         elide: Text.ElideRight
                         maximumLineCount: control.gridMode ? 2 : 1
                         wrapMode: control.gridMode ? Text.Wrap : Text.NoWrap

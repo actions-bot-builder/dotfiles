@@ -132,6 +132,7 @@ Item {
                 textFormat: Text.PlainText
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSize
+                font.weight: Theme.fontWeight
                 color: Theme.text
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter

@@ -120,6 +120,7 @@ Item {
             color: Theme.muted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
+            font.weight: Theme.fontWeight
             wrapMode: Text.Wrap
         }
     }

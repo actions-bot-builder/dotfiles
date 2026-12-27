@@ -16,7 +16,7 @@ Button {
     text: showValue ? control.colorValue.toString().toUpperCase() : ""
     font.family: Theme.monoFontFamily
     font.pixelSize: Theme.xsFontSize
-    font.weight: Font.DemiBold
+    font.weight: Theme.fontWeight
     Accessible.name: showValue ? qsTr("Choose color %1").arg(text) : qsTr("Choose color")
     onClicked: colorRequested()
 
@@ -39,23 +39,5 @@ Button {
              : control.colorValue
         border.width: 1
         border.color: Theme.border
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            height: 2
-            radius: parent.radius
-            color: Qt.rgba(1, 1, 1, 0.16)
-        }
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: 2
-            radius: parent.radius
-            color: Qt.rgba(0, 0, 0, 0.20)
-        }
     }
 }

@@ -11,6 +11,7 @@ T.TextArea {
 
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
+    font.weight: Theme.fontWeight
     renderType: Text.NativeRendering
     wrapMode: TextEdit.Wrap
 

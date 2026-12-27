@@ -36,6 +36,7 @@ T.TextField {
 
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
+    font.weight: Theme.fontWeight
     // QWidget text is grid-fitted by the platform engine; Qt Quick's default
     // distance-field renderer is not, which made gallery fields look softer
     // than their C++ counterparts.
