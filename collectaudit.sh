@@ -95,7 +95,6 @@ EXPLICIT_FILES=(
 	"scripts/app-update.sh"
 	"scripts/setup_symlinks.py"
 	"scripts/collect_snapshot_artifacts.py"
-	"scripts/package-commonui-source.sh"
 	"scripts/contract-revision.sh"
 	"scripts/git-tree-id.sh"
 	"scripts/build-memory-budget.sh"

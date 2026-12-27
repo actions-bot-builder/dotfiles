@@ -48,58 +48,61 @@ MINIMUM_BUDGET = 24
 # weight, so affected controls carry ceilings measured against the unchanged
 # C++ references. The entries are measured values plus a few tenths of
 # headroom, not targets; re-measure and tighten them when an item improves.
+# CI (official Arch Qt) and developer hosts (for example CachyOS-optimized Qt)
+# rasterize the same glyphs differently, so each ceiling has to cover the
+# higher of the two measured values; comments list both when they differ.
 TEXT_HEAVY_CEILINGS = {
-    "button/default": 12.0,      # measured 11.54% (flat face + DemiBold)
-    "button/primary": 55.0,      # measured 54.37% (flat face, no inset shadow/relief + DemiBold)
-    "button/accent": 12.5,       # measured 11.98% (flat face + DemiBold)
-    "button/success": 14.2,      # measured 13.61% (flat face + DemiBold)
-    "button/danger": 14.3,       # measured 13.73% (flat face + DemiBold)
-    "button/muted": 14.5,        # measured 13.90% (flat face + DemiBold)
-    "button/flat": 6.5,          # measured 4.23%
-    "button/checked": 17.5,      # measured 16.92% (flat face + DemiBold)
-    "button/disabled": 13.0,     # measured 7.38%
-    "button/changed": 22.8,      # measured 22.24% (flat face + DemiBold)
-    "button/compact": 22.4,      # measured 21.82% (flat face + DemiBold)
-    "text-field/filled": 13.0,   # measured 11.69%
-    "text-field/placeholder": 10.5,  # measured 9.10%
-    "text-field/error": 8.0,     # measured 6.88% with the matching ErrorText role
-    "text-field/disabled": 7.5,  # measured 6.75% after using the 10px input token
-    "text-field/compact": 11.5,  # measured 7.86%
-    "search-field/rest": 12.5,   # measured 9.10%
-    "search-field/filled": 19.0,  # measured 17.77%; text and highlight rasterization
-    "search-field/compact": 14.7,  # measured 14.14%; DemiBold text rasterization
-    "search-filter-header/basic": 12.8,  # measured 11.00%; combined widget-label rasterization
-    "confirm-button/rest": 17.5,  # measured 10.97%
-    "confirm-button/confirming": 23.7,  # measured 23.11% (flat face + DemiBold)
-    "checkbox/unchecked": 16.8,  # measured 16.22% (DemiBold label)
-    "checkbox/checked": 14.5,    # measured 13.99% (DemiBold label)
-    "checkbox/partial": 12.4,    # measured 11.85% (DemiBold label)
-    "checkbox/disabled": 18.3,   # measured 17.73% (DemiBold label)
-    "radio/unchecked": 12.1,     # measured 11.54% (DemiBold label)
-    "radio/checked": 15.1,       # measured 14.50% (DemiBold label)
-    "combo/rest": 19.0,          # measured 12.64%
-    "combo/disabled": 12.0,      # measured 10.29%
-    "spin-box/rest": 10.0,  # measured 5.48% - value text and the chevrons
-    "spin-box/decimal": 12.0,    # measured 6.89%
-    "time-edit/rest": 10.0,  # measured 9.04%; time text and spinner arrows
-    "lcd-number/rest": 1.0,  # measured 0.00%; flat segment geometry matches QLCDNumber
-    "command-link/rest": 17.5,  # measured 16.91% (flat face + DemiBold)
-    "key-sequence-edit/rest": 10.0,  # measured 8.25%; shortcut text rasterization
-    "scrollbar/vertical": 11.5,  # measured 11.04% - the template positions the handle on fractional pixels
-    "badge/tag": 12.0,  # measured 11.38% - the tag label
-    "toast/error": 8.2,  # measured 7.65%; DemiBold message text rasterization
-    "footer/panel": 9.0,  # measured 8.45% - DemiBold label, divider and flat panel action
-    "inset-panel/status-divider": 7.5,  # status text and divider use separate text rasterizers
-    "slider/horizontal": 2.0,    # measured 1.77% - rail, fill and knob edges
-    "meter/bar": 2.0,            # measured 1.88% - rounded chunk ends
+    "button/default": 12.0,      # measured 11.54% local, 3.64% CI (flat face + DemiBold)
+    "button/primary": 55.0,      # measured 54.37% local, 53.18% CI (flat face, no inset shadow/relief + DemiBold)
+    "button/accent": 12.5,       # measured 11.98% local, 7.10% CI (flat face + DemiBold)
+    "button/success": 14.2,      # measured 13.61% local, 10.61% CI (flat face + DemiBold)
+    "button/danger": 14.6,       # measured 13.73% local, 14.04% CI (flat face + DemiBold)
+    "button/muted": 14.5,        # measured 13.90% local, 10.66% CI (flat face + DemiBold)
+    "button/flat": 6.5,          # measured 4.23% local, 4.38% CI
+    "button/checked": 17.5,      # measured 16.92% local, 13.77% CI (flat face + DemiBold)
+    "button/disabled": 13.0,     # measured 7.38% local, 7.19% CI
+    "button/changed": 23.5,      # measured 22.24% local, 22.92% CI (flat face + DemiBold)
+    "button/compact": 22.4,      # measured 21.82% local, 21.88% CI (flat face + DemiBold)
+    "text-field/filled": 13.0,   # measured 11.69% local, 12.17% CI
+    "text-field/placeholder": 10.8,  # measured 9.10% local, 10.21% CI
+    "text-field/error": 8.3,     # measured 6.88% local, 7.71% CI with the matching ErrorText role
+    "text-field/disabled": 7.5,  # measured 6.75% local, 6.90% CI after using the 10px input token
+    "text-field/compact": 11.5,  # measured 7.86% local, 7.94% CI
+    "search-field/rest": 12.5,   # measured 9.10% local, 10.21% CI
+    "search-field/filled": 20.0,  # measured 17.77% local, 19.38% CI; text and highlight rasterization
+    "search-field/compact": 15.6,  # measured 14.14% local, 15.05% CI; DemiBold text rasterization
+    "search-filter-header/basic": 12.8,  # measured 11.00% local, 11.09% CI; combined widget-label rasterization
+    "confirm-button/rest": 17.5,  # measured 10.97% local, 11.56% CI
+    "confirm-button/confirming": 23.9,  # measured 23.11% local, 23.31% CI (flat face + DemiBold)
+    "checkbox/unchecked": 17.1,  # measured 16.22% local, 16.54% CI (DemiBold label)
+    "checkbox/checked": 15.2,    # measured 13.99% local, 14.62% CI (DemiBold label)
+    "checkbox/partial": 12.4,    # measured 11.85% local, 11.89% CI (DemiBold label)
+    "checkbox/disabled": 18.3,   # measured 17.73% local, 17.69% CI (DemiBold label)
+    "radio/unchecked": 12.9,     # measured 11.54% local, 12.38% CI (DemiBold label)
+    "radio/checked": 15.8,       # measured 14.50% local, 15.27% CI (DemiBold label)
+    "combo/rest": 19.0,          # measured 12.64% local, 12.88% CI
+    "combo/disabled": 12.0,      # measured 10.29% local, 9.69% CI
+    "spin-box/rest": 10.0,  # measured 5.48% local, 5.42% CI - value text and the chevrons
+    "spin-box/decimal": 12.0,    # measured 6.89% local, 6.96% CI
+    "time-edit/rest": 10.0,  # measured 9.04% local, 9.17% CI; time text and spinner arrows
+    "lcd-number/rest": 1.0,  # measured 0.00% both; flat segment geometry matches QLCDNumber
+    "command-link/rest": 17.8,  # measured 16.91% local, 17.21% CI (flat face + DemiBold)
+    "key-sequence-edit/rest": 10.0,  # measured 8.25% local, 9.13% CI; shortcut text rasterization
+    "scrollbar/vertical": 11.5,  # measured 11.04% both - the template positions the handle on fractional pixels
+    "badge/tag": 12.0,  # measured 11.38% both - the tag label
+    "toast/error": 8.2,  # measured 7.65% local, 7.87% CI; DemiBold message text rasterization
+    "footer/panel": 9.0,  # measured 8.45% local, 8.67% CI - DemiBold label, divider and flat panel action
+    "inset-panel/status-divider": 7.5,  # measured 4.15% local, 4.32% CI; separate text rasterizers
+    "slider/horizontal": 2.0,    # measured 1.77% both - rail, fill and knob edges
+    "meter/bar": 2.0,            # measured 1.88% both - rounded chunk ends
     "splitter/horizontal-handle": 3.0,
     "splitter/vertical-handle": 3.0,
     "tag-chip/comfort": 12.0,
-    "tag-chip/active": 20.5,  # measured 20.10%; two labels and inline-input text
-    "waveform/bar-slice": 3.0,  # measured 2.71%; fractional rounded bar edges
-    "score-badge/high": 7.0,     # measured 6.90%
-    "tab-bar/pane": 12.5,        # measured 12.19% with the selected-tab indicator
-    "group-box/frame": 8.0,      # measured 7.74% in CI; title glyph rasterization
+    "tag-chip/active": 20.8,  # measured 20.27% local, 13.37% CI; two labels and inline-input text
+    "waveform/bar-slice": 3.0,  # measured 2.71% both; fractional rounded bar edges
+    "score-badge/high": 7.0,     # measured 0.34% both
+    "tab-bar/pane": 12.5,        # measured 12.05% local, 11.88% CI with the selected-tab indicator
+    "group-box/frame": 8.4,      # measured 6.91% local, 7.79% CI; title glyph rasterization
 }
 
 

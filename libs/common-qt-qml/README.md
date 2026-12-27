@@ -252,7 +252,11 @@ The full target runs the visual and native suites. `test-theme` runs live
 theme override checks at scale factors 1.0, 1.25, and 1.5 with isolated config
 directories. The visual suite starts with `tests/snapshot_test.py`: it renders the component,
 tab, and circular-avatar fixtures offscreen and compares each with its
-committed baseline (0.5% pixel budget, 12/255 channel tolerance). The circular
+committed baseline (0.5% pixel budget, 12/255 channel tolerance; text-heavy
+fixtures carry measured budgets that also cover CI vs developer-host font
+rasterization). Baselines are produced with the CI toolchain (official Arch Qt,
+see `.github/docker/common-qt/Dockerfile.ci`); when updating one, also verify
+`snapshot` and `snapshot-items` under both the CI image and a local Qt build. The circular
 avatar fixture uses a deterministic SVG at the Twitch avatar's 25px size. It
 also diffs `tests/snapshots/TabsFixture.qml` against the C++
 `libs/common-qt/tests/snapshots/style/tabs.png` (12% budget: the scene is

@@ -52,9 +52,11 @@ class Fixture:
     # Cross-language renders cannot be pixel-exact (text rasterization), so the
     # reference diff is held to a budget instead of zero.
     reference_budget_percent: float = 0.0
-    # A host and the CI container can rasterize the same bundled glyphs a few
-    # pixels differently. These measured exceptions stay specific to fixtures
-    # where the CI diff is confined to text; all other fixtures keep the default.
+    # The committed baselines are rendered in the CI image (official Arch Qt).
+    # A developer host can rasterize the same bundled glyphs a few pixels
+    # differently (for example CachyOS-optimized Qt packages); these measured
+    # exceptions cover text-heavy fixtures on both toolchains while all other
+    # fixtures keep the default.
     baseline_budget_percent: float | None = None
     # Palette roles this fixture has to paint; no reference image needed.
     probe: bool = False
@@ -63,24 +65,36 @@ class Fixture:
 
 
 FIXTURES = (
-    Fixture("components", "ComponentsFixture.qml", 560, 1120, probe=True),
+    Fixture(
+        "components",
+        "ComponentsFixture.qml",
+        560,
+        1120,
+        probe=True,
+        # Measured 1.81% (11370 pixels) between official Arch Qt and
+        # CachyOS-optimized Qt hosts; text antialiasing only.
+        baseline_budget_percent=2.2,
+    ),
     Fixture(
         "search-highlight",
         "SearchHighlightFixture.qml",
         560,
         240,
-        baseline_budget_percent=1.5,
+        # Measured 3.05% (4101 pixels) across the same two Qt toolchains.
+        baseline_budget_percent=3.4,
     ),
     Fixture(
         "tabs",
         "TabsFixture.qml",
         480,
         146,
-        # Measured 12.2%: cross-language tab widths, text rasterization and
-        # the pane tab indicator, with the fixture's approximate layout.
+        # Measured 12.4% in CI and 12.1% locally: cross-language tab widths,
+        # text rasterization and the pane tab indicator, with the fixture's
+        # approximate layout.
         reference=CPP_SNAPSHOTS / "tabs.png",
-        reference_budget_percent=12.5,
-        baseline_budget_percent=3.1,
+        reference_budget_percent=13.0,
+        # Measured 3.29% (2303 pixels) between the two Qt toolchains.
+        baseline_budget_percent=3.6,
     ),
     Fixture(
         "circular-avatar",
