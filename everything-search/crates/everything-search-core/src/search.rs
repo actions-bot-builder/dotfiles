@@ -221,49 +221,10 @@ impl HostConfig {
     }
 }
 
-fn migrate_legacy_exclude_patterns(patterns: &mut Vec<String>) -> bool {
-    const REPLACEMENTS: [(&str, &str); 4] = [
-        ("*cache*", ".cache"),
-        ("*Cache*", "Cache"),
-        ("*build*", "build"),
-        ("*target*", "target"),
-    ];
-
-    let mut migrated = Vec::with_capacity(patterns.len());
-    let mut changed = false;
-    for pattern in patterns.iter() {
-        if let Some((_, exact)) = REPLACEMENTS.iter().find(|(legacy, _)| pattern == legacy) {
-            changed = true;
-            let already_present =
-                patterns.iter().any(|p| p == exact) || migrated.iter().any(|p| p == exact);
-            if !already_present {
-                migrated.push((*exact).to_string());
-            }
-        } else {
-            migrated.push(pattern.clone());
-        }
-    }
-    if changed {
-        *patterns = migrated;
-    }
-    changed
-}
-
-fn read_shared_config_str(content: &str) -> Result<(Config, bool), serde_json::Error> {
-    let mut config = load_config_from_str(content)?;
-    let mut migrated = false;
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(content) {
-        if shared_data_revision(&value) < SHARED_DATA_REVISION {
-            migrated = migrate_legacy_exclude_patterns(&mut config.exclude_patterns);
-        }
-    }
-    Ok((config, migrated))
-}
-
-fn read_config_file(path: &Path) -> Option<(Config, bool)> {
+fn read_config_file(path: &Path) -> Option<Config> {
     let content = std::fs::read_to_string(path).ok()?;
-    match read_shared_config_str(&content) {
-        Ok(parsed) => Some(parsed),
+    match load_config_from_str(&content) {
+        Ok(config) => Some(config),
         Err(error) => {
             warn!("Failed to parse config at {}: {}", path.display(), error);
             None
@@ -363,10 +324,7 @@ fn write_query_history_file(path: &Path, history: &[String]) -> Result<(), Strin
 
 fn load_initial_config() -> Config {
     let path = config_file_path();
-    let (mut config, migrated_excludes) = read_config_file(&path).unwrap_or_default();
-    if migrated_excludes {
-        EXCLUDE_PATTERNS_CONFIG_CLEANUP.store(true, Ordering::Relaxed);
-    }
+    let mut config = read_config_file(&path).unwrap_or_default();
 
     let host_path = host_config_file_path();
     if host_path.exists() {
@@ -436,7 +394,7 @@ fn shared_config_json(config: &Config) -> Result<String, String> {
 }
 
 /// Bump when the stored keys change: older builds then leave config.json alone.
-const SHARED_DATA_REVISION: u64 = 2;
+const SHARED_DATA_REVISION: u64 = 1;
 
 /// Absent means a file predating the marker. A value this build cannot read has
 /// to look newer than everything, never older than what it writes.
@@ -698,19 +656,6 @@ static CONFIG: Lazy<RwLock<Config>> = Lazy::new(|| RwLock::new(load_initial_conf
 /// A pre-cache query history was found in the config files and has to be
 /// dropped from them.
 static QUERY_HISTORY_CONFIG_CLEANUP: AtomicBool = AtomicBool::new(false);
-/// Legacy overly-broad exclude wildcards (`*build*`, `*target*`, `*cache*`,
-/// `*Cache*`) were migrated in memory and should be persisted once.
-static EXCLUDE_PATTERNS_CONFIG_CLEANUP: AtomicBool = AtomicBool::new(false);
-
-pub fn persist_migrated_config_if_needed() {
-    if EXCLUDE_PATTERNS_CONFIG_CLEANUP.swap(false, Ordering::Relaxed) {
-        let config = get_config();
-        if let Err(error) = save_config(&config) {
-            warn!("Failed to persist migrated exclude_patterns in config: {error}");
-            EXCLUDE_PATTERNS_CONFIG_CLEANUP.store(true, Ordering::Relaxed);
-        }
-    }
-}
 
 static LIVE_OVERLAY: once_cell::sync::OnceCell<crate::live_watch::LiveOverlay> =
     once_cell::sync::OnceCell::new();
@@ -3366,7 +3311,7 @@ mod tests {
 
         assert_eq!(merged["extra_roots"], serde_json::json!(["/current"]));
         assert_eq!(merged["a_setting_from_a_newer_build"], serde_json::json!(7));
-        assert_eq!(merged["data_revision"], serde_json::json!(2));
+        assert_eq!(merged["data_revision"], serde_json::json!(1));
     }
 
     #[test]
@@ -3383,7 +3328,7 @@ mod tests {
     #[test]
     fn shared_config_save_refuses_a_newer_revision() {
         for newer in [
-            r#"{ "data_revision": 3 }"#,
+            r#"{ "data_revision": 2 }"#,
             r#"{ "data_revision": "one" }"#,
             r#"{ "data_revision": null }"#,
         ] {
@@ -3532,76 +3477,6 @@ mod tests {
                 expected_excluded,
                 "CompiledExcludeHandle ({reason}): {path}"
             );
-        }
-    }
-
-    #[test]
-    fn legacy_shared_config_migration_table() {
-        let cases: &[(&str, serde_json::Value, &[&str], bool, &[&str])] = &[
-            (
-                "revision 1 with both exact and legacy patterns deduplicates",
-                serde_json::json!(1),
-                &[
-                    "**/proc/",
-                    ".cache",
-                    "build",
-                    "*build*",
-                    "target",
-                    "*target*",
-                    "*cache*",
-                    "*Cache*",
-                ],
-                true,
-                &["**/proc/", ".cache", "build", "target", "Cache"],
-            ),
-            (
-                "missing revision upgrades standalone legacy wildcards in place",
-                serde_json::Value::Null,
-                &["*cache*", "*Cache*", "*build*", "*target*", "node_modules"],
-                true,
-                &[".cache", "Cache", "build", "target", "node_modules"],
-            ),
-            (
-                "legacy wildcard before exact pattern avoids duplicate",
-                serde_json::json!(1),
-                &["*build*", "build", "*Cache*", "*Cache*"],
-                true,
-                &["build", "Cache"],
-            ),
-            (
-                "current revision preserves explicit user wildcards",
-                serde_json::json!(SHARED_DATA_REVISION),
-                &["*build*", "*target*"],
-                false,
-                &["*build*", "*target*"],
-            ),
-            (
-                "future revision preserves explicit user wildcards",
-                serde_json::json!(SHARED_DATA_REVISION + 1),
-                &["*build*", "*cache*"],
-                false,
-                &["*build*", "*cache*"],
-            ),
-            (
-                "non-numeric revision is treated as newer and untouched",
-                serde_json::json!("future"),
-                &["*build*"],
-                false,
-                &["*build*"],
-            ),
-        ];
-
-        for &(name, ref revision, input, expected_migrated, expected) in cases {
-            let mut obj = serde_json::json!({
-                "extra_roots": [],
-                "exclude_patterns": input,
-            });
-            if !revision.is_null() {
-                obj["data_revision"] = revision.clone();
-            }
-            let (config, migrated) = read_shared_config_str(&obj.to_string()).unwrap();
-            assert_eq!(migrated, expected_migrated, "{name}");
-            assert_eq!(config.exclude_patterns, expected, "{name}");
         }
     }
 

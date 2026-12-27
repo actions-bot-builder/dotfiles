@@ -118,7 +118,6 @@ fn with_callback_gate(callback_open: &Mutex<bool>, callback: impl FnOnce()) -> b
 #[no_mangle]
 pub extern "C" fn es_core_init() {
     let _ = &*TOKIO_RT;
-    search::persist_migrated_config_if_needed();
     if let Some(db_path) = hdd_index::configured_db_path() {
         let load_path = db_path.clone();
         INITIAL_INDEX_LOAD_PENDING.store(true, Ordering::Release);
