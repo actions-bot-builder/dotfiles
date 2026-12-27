@@ -28,13 +28,19 @@ export struct FolderEntry {
     label: string,
 }
 
+export struct AccountEntry {
+    label: string,
+}
+
 export component MailViewerWindow inherits Window {
     in property <string> account: "";
     in property <string> email: "";
+    in property <[AccountEntry]> accounts: [];
+    in-out property <int> selected-account-index: 0;
     in property <[MailEntry]> mails: [];
     in property <[FolderEntry]> folders: [];
     in-out property <int> selected-folder-index: 0;
-    in property <string> current-folder: "Primary";
+    in property <string> current-folder: "Inbox";
     in property <bool> loading: false;
     in property <string> load-error: "";
     in-out property <int> selected-index: -1;
@@ -47,6 +53,7 @@ export component MailViewerWindow inherits Window {
     callback load-more();
     callback select-mail(int);
     callback select-folder(int);
+    callback select-account(int);
 
     title: "Watchers Mail — " + root.account;
     width: 960px;
@@ -108,6 +115,37 @@ export component MailViewerWindow inherits Window {
                     variant: root.loading ? "warning"
                         : root.mails.length == 0 ? "neutral"
                         : (root.has-more ? "warning" : "success");
+                }
+            }
+
+            Divider {
+                x: 0px;
+                y: parent.height - DesignTokens.geometryBorderWidth;
+                width: parent.width;
+                height: DesignTokens.geometryBorderWidth;
+            }
+        }
+
+        // Account tabs generated from gmail-watcher.json.
+        if root.accounts.length > 0 : Rectangle {
+            height: DesignTokens.space8 * 2 + DesignTokens.buttonHeightCompact + DesignTokens.space6;
+            background: DesignTokens.colorSurfaceDefault;
+
+            HorizontalLayout {
+                padding-left: DesignTokens.space16;
+                padding-right: DesignTokens.space16;
+                padding-top: DesignTokens.space8;
+                padding-bottom: DesignTokens.space8;
+                spacing: DesignTokens.space6;
+                alignment: start;
+
+                for acc[index] in root.accounts : Button {
+                    height: DesignTokens.buttonHeightCompact + DesignTokens.space6;
+                    text: acc.label;
+                    compact: true;
+                    variant: index == root.selected-account-index
+                        ? "primary" : "muted";
+                    clicked => { root.select-account(index); }
                 }
             }
 

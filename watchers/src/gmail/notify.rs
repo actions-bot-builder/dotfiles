@@ -98,24 +98,34 @@ pub fn handle_notification_with(
 }
 
 pub fn notify_mail_async(account: String, mail: Mail) {
+    // Format the notification and drop the full mail body immediately so the
+    // daemon does not retain message content while waiting on a click/dismiss.
+    let (args, mail_id) = {
+        let args = notification_args(&mail, DESKTOP_ENTRY);
+        (args, mail.id)
+    };
     let spawned = thread::Builder::new()
         .name("gmail-notify".to_string())
         .spawn(move || {
-            let result = handle_notification_with(
-                Path::new("notify-send"),
-                &mail,
-                DESKTOP_ENTRY,
-                &mut |_mail| {
-                    if let Err(error) = spawn_viewer(&account) {
+            let result = send_notification_with(Path::new("notify-send"), &args);
+            match result {
+                Ok(action) if action == VIEW_ACTION => {
+                    let target = (!mail_id.is_empty()).then_some(mail_id.as_str());
+                    if let Err(error) = spawn_viewer(&account, target) {
                         eprintln!(
                             "watchers mail: could not open mail viewer for {account}: {error}"
                         );
                     }
-                },
-            );
-            if let Err(error) = result {
-                eprintln!("watchers mail: {error}");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    eprintln!("watchers mail: {error}");
+                }
             }
+            drop(args);
+            drop(mail_id);
+            drop(account);
+            crate::trim_process_heap();
         });
     if let Err(error) = spawned {
         eprintln!("watchers mail: could not start notification thread: {error}");
@@ -123,21 +133,26 @@ pub fn notify_mail_async(account: String, mail: Mail) {
 }
 
 /// Arguments for the viewer subprocess launched by the notification action.
-pub fn viewer_args(account: &str) -> Vec<String> {
-    vec!["mail".to_string(), "view".to_string(), account.to_string()]
+pub fn viewer_args(account: &str, mail_id: Option<&str>) -> Vec<String> {
+    let mut args = vec!["mail".to_string(), "view".to_string(), account.to_string()];
+    if let Some(id) = mail_id.filter(|id| !id.is_empty()) {
+        args.push("--mail-id".to_string());
+        args.push(id.to_string());
+    }
+    args
 }
 
 /// Launch this binary's viewer as a separate process and reap it when the
 /// window closes. The watcher daemon does not wait on or terminate with it.
-pub fn spawn_viewer(account: &str) -> Result<(), String> {
+pub fn spawn_viewer(account: &str, mail_id: Option<&str>) -> Result<(), String> {
     let program = std::env::current_exe()
         .map_err(|error| format!("could not locate watchers binary: {error}"))?;
-    spawn_viewer_with(&program, account)
+    spawn_viewer_with(&program, account, mail_id)
 }
 
-fn spawn_viewer_with(program: &Path, account: &str) -> Result<(), String> {
+fn spawn_viewer_with(program: &Path, account: &str, mail_id: Option<&str>) -> Result<(), String> {
     let mut child = Command::new(program)
-        .args(viewer_args(account))
+        .args(viewer_args(account, mail_id))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -289,11 +304,21 @@ mod tests {
     #[test]
     fn viewer_launch_uses_account_cli_and_runs_as_separate_process() {
         assert_eq!(
-            viewer_args("pushkaflow"),
+            viewer_args("pushkaflow", None),
             vec![
                 "mail".to_string(),
                 "view".to_string(),
                 "pushkaflow".to_string()
+            ]
+        );
+        assert_eq!(
+            viewer_args("pushkaflow", Some("42-107")),
+            vec![
+                "mail".to_string(),
+                "view".to_string(),
+                "pushkaflow".to_string(),
+                "--mail-id".to_string(),
+                "42-107".to_string(),
             ]
         );
         let directory = TempDir::new();
@@ -312,7 +337,7 @@ mod tests {
         // briefly keeping a write descriptor open and causing ETXTBSY.
         let mut spawn_error = None;
         for _ in 0..50 {
-            match spawn_viewer_with(&viewer, "pushkaflow") {
+            match spawn_viewer_with(&viewer, "pushkaflow", Some("42-107")) {
                 Ok(()) => {
                     spawn_error = None;
                     break;
@@ -334,6 +359,6 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(captured, "mail\nview\npushkaflow\n");
+        assert_eq!(captured, "mail\nview\npushkaflow\n--mail-id\n42-107\n");
     }
 }

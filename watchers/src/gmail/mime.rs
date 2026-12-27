@@ -167,6 +167,27 @@ fn collect_text(
         return;
     }
 
+    // Skip binary/non-text parts and already populated bodies to keep CPU and RAM minimal.
+    if mime != "text/plain" && mime != "text/html" {
+        return;
+    }
+    if mime == "text/plain"
+        && collected
+            .plain
+            .as_ref()
+            .is_some_and(|existing| !existing.trim().is_empty())
+    {
+        return;
+    }
+    if mime == "text/html"
+        && collected
+            .html
+            .as_ref()
+            .is_some_and(|existing| !existing.trim().is_empty())
+    {
+        return;
+    }
+
     let encoding = header_value(headers, "content-transfer-encoding")
         .unwrap_or("7bit")
         .trim()
@@ -477,7 +498,10 @@ fn html_to_text(html: &str) -> String {
             }
         } else if bytes[index] == b'&' {
             let search_end = bytes.len().min(index + 16);
-            if let Some(semicolon_offset) = html[index..search_end].find(';') {
+            if let Some(semicolon_offset) = bytes[index..search_end]
+                .iter()
+                .position(|&byte| byte == b';')
+            {
                 let entity = &html[index + 1..index + semicolon_offset];
                 if let Some(decoded) = decode_entity(entity) {
                     out.push(decoded);
@@ -677,5 +701,29 @@ mod tests {
         assert!(truncated.body.ends_with("\n…"));
         assert!(truncated.body.len() <= 50 + "\n…".len());
         assert!(truncated.body.starts_with('é'));
+    }
+
+    #[test]
+    fn html_entity_scan_handles_utf8_boundary_and_skips_non_text_parts() {
+        let raw = concat!(
+            "Subject: Social UTF-8\r\n",
+            "From: social@example.com\r\n",
+            "Content-Type: multipart/mixed; boundary=b\r\n",
+            "\r\n",
+            "--b\r\n",
+            "Content-Type: image/png\r\n",
+            "Content-Transfer-Encoding: base64\r\n",
+            "\r\n",
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB\r\n",
+            "--b\r\n",
+            "Content-Type: text/html; charset=utf-8\r\n",
+            "\r\n",
+            "<p>a & b 12345678 🎉&nbsp;ok</p>\r\n",
+            "--b--\r\n"
+        );
+        let mail = parse_mail(raw.as_bytes(), 4096);
+        assert!(mail.body.contains("a & b"));
+        assert!(mail.body.contains("🎉 ok"));
+        assert!(!mail.body.contains("iVBOR"));
     }
 }

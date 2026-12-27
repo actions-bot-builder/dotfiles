@@ -164,6 +164,74 @@ impl<T: Transport> ImapClient<T> {
         message.ok_or_else(|| format!("IMAP FETCH {uid} returned no message literal"))
     }
 
+    /// Fetch multiple messages in one round trip. Responses are limited to
+    /// `retain_limit` bytes per message; larger literals are still drained so
+    /// the connection stays synchronized.
+    pub fn fetch_messages(
+        &mut self,
+        uids: &[u64],
+        retain_limit: usize,
+    ) -> Result<Vec<(u64, Vec<u8>)>, String> {
+        if uids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let uid_set = uids
+            .iter()
+            .map(|uid| uid.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let tag = self.next_tag();
+        self.send_line(&format!("{tag} UID FETCH {uid_set} (UID BODY.PEEK[])"))
+            .map_err(|error| format!("IMAP FETCH {uid_set}: {error}"))?;
+
+        let mut results: Vec<(u64, Vec<u8>)> = Vec::with_capacity(uids.len());
+        let mut current: Option<(Option<u64>, Vec<u8>)> = None;
+        loop {
+            let line = self
+                .read_line()
+                .map_err(|error| format!("IMAP FETCH {uid_set}: {error}"))?;
+            if let Some(status) = tagged_status(&line, &tag) {
+                if let Some((uid, data)) = current.take() {
+                    if let Some(uid) = uid.or_else(|| (uids.len() == 1).then_some(uids[0])) {
+                        results.push((uid, data));
+                    }
+                }
+                status?;
+                break;
+            }
+            if is_bye(&line) {
+                return Err(format!("IMAP server closed connection during FETCH: {line}"));
+            }
+            if let Some(size) = literal_size(&line) {
+                let data = self
+                    .read_literal(size, retain_limit)
+                    .map_err(|error| format!("IMAP FETCH literal: {error}"))?;
+                if line.to_ascii_uppercase().contains("FETCH") {
+                    if let Some((uid, prev)) = current.take() {
+                        if let Some(uid) = uid.or_else(|| (uids.len() == 1).then_some(uids[0])) {
+                            results.push((uid, prev));
+                        }
+                    }
+                    current = Some((parse_fetch_uid(&line), data));
+                }
+            } else if let Some((ref mut uid_slot, _)) = current {
+                if uid_slot.is_none() {
+                    *uid_slot = parse_fetch_uid(&line);
+                }
+            }
+        }
+        Ok(results)
+    }
+
+    /// Release excess capacity from the internal read buffer after a fetch.
+    pub fn shrink_buffer(&mut self) {
+        if self.buffer.is_empty() {
+            self.buffer.shrink_to(0);
+        } else {
+            self.buffer.shrink_to_fit();
+        }
+    }
+
     /// Enter IDLE, wait for EXISTS/RECENT or the re-IDLE timeout, then finish
     /// IDLE with DONE before returning.
     pub fn idle_wait(&mut self, timeout: Duration) -> Result<IdleEvent, String> {
@@ -468,6 +536,22 @@ fn bracket_u64(upper_line: &str, key: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
+fn parse_fetch_uid(line: &str) -> Option<u64> {
+    let mut iter = line
+        .split(|c: char| c.is_ascii_whitespace() || c == '(' || c == ')')
+        .filter(|part| !part.is_empty());
+    while let Some(token) = iter.next() {
+        if token.eq_ignore_ascii_case("UID") {
+            if let Some(value) = iter.next() {
+                if let Ok(uid) = value.parse::<u64>() {
+                    return Some(uid);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn search_result_uids(lines: &[String]) -> Vec<u64> {
     let mut uids = Vec::new();
     for line in lines {
@@ -723,5 +807,28 @@ mod tests {
 
         let mut client = ImapClient::new(MockTransport::from_text("A0001 OK done\r\n"));
         assert!(client.fetch_message(9, 100).is_err());
+    }
+
+    #[test]
+    fn fetch_messages_batches_uids_and_handles_uid_before_or_after_literal() {
+        let script = concat!(
+            "* 1 FETCH (UID 12 BODY[] {5}\r\nfirst)\r\n",
+            "* 2 FETCH (BODY[] {6}\r\nsecond\r\n UID 9)\r\n",
+            "A0001 OK FETCH completed\r\n",
+        );
+        let transport = MockTransport::from_text(script);
+        let written = transport.written_handle();
+        let mut client = ImapClient::new(transport);
+        let messages = client.fetch_messages(&[12, 9], 1024).unwrap();
+        assert_eq!(
+            messages,
+            vec![(12, b"first".to_vec()), (9, b"second".to_vec())]
+        );
+        assert!(written
+            .lock()
+            .unwrap()
+            .contains("A0001 UID FETCH 12,9 (UID BODY.PEEK[])\r\n"));
+        client.shrink_buffer();
+        assert!(client.fetch_messages(&[], 1024).unwrap().is_empty());
     }
 }

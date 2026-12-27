@@ -35,17 +35,40 @@ pub(super) fn debug_log(enabled: bool, args: fmt::Arguments<'_>) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Command {
     Daemon { debug: bool },
-    View { account: Option<String>, debug: bool },
+    View {
+        account: Option<String>,
+        mail_id: Option<String>,
+        debug: bool,
+    },
     Accounts,
     Help,
 }
 
 fn parse_command(args: &[String]) -> Result<Command, String> {
     let mut debug = false;
+    let mut mail_id: Option<String> = None;
     let mut positional: Vec<&str> = Vec::new();
-    for arg in args {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
         match arg.as_str() {
             "-d" | "--debug" => debug = true,
+            "--mail-id" => {
+                let value = iter
+                    .next()
+                    .ok_or_else(|| "missing value for '--mail-id'".to_string())?;
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    return Err("empty value for '--mail-id'".to_string());
+                }
+                mail_id = Some(trimmed.to_string());
+            }
+            value if value.starts_with("--mail-id=") => {
+                let trimmed = value.trim_start_matches("--mail-id=").trim();
+                if trimmed.is_empty() {
+                    return Err("empty value for '--mail-id'".to_string());
+                }
+                mail_id = Some(trimmed.to_string());
+            }
             "-h" | "--help" => positional.push(arg.as_str()),
             value if value.starts_with('-') && value != "-" => {
                 return Err(format!("unknown option '{value}'"));
@@ -54,17 +77,37 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
         }
     }
     match positional.as_slice() {
-        [] | ["daemon"] => Ok(Command::Daemon { debug }),
+        [] | ["daemon"] => {
+            if mail_id.is_some() {
+                Err("'--mail-id' is only valid with 'view'".to_string())
+            } else {
+                Ok(Command::Daemon { debug })
+            }
+        }
         ["view"] => Ok(Command::View {
             account: None,
+            mail_id,
             debug,
         }),
         ["view", account] => Ok(Command::View {
             account: Some((*account).to_string()),
+            mail_id,
             debug,
         }),
-        ["accounts"] => Ok(Command::Accounts),
-        ["-h"] | ["--help"] | ["help"] => Ok(Command::Help),
+        ["accounts"] => {
+            if mail_id.is_some() {
+                Err("'--mail-id' is only valid with 'view'".to_string())
+            } else {
+                Ok(Command::Accounts)
+            }
+        }
+        ["-h"] | ["--help"] | ["help"] => {
+            if mail_id.is_some() {
+                Err("'--mail-id' is only valid with 'view'".to_string())
+            } else {
+                Ok(Command::Help)
+            }
+        }
         ["daemon", extra, ..] => Err(format!("unexpected argument '{extra}' for daemon")),
         ["view", _, extra, ..] => Err(format!("unexpected argument '{extra}' for view")),
         [other, ..] => Err(format!("unknown command '{other}'")),
@@ -74,7 +117,11 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
 pub fn run(args: &[String]) -> i32 {
     match parse_command(args) {
         Ok(Command::Daemon { debug }) => run_daemon(debug),
-        Ok(Command::View { account, debug }) => match view_command(account.as_deref(), debug) {
+        Ok(Command::View {
+            account,
+            mail_id,
+            debug,
+        }) => match view_command(account.as_deref(), mail_id.as_deref(), debug) {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("watchers mail: {error}");
@@ -110,8 +157,9 @@ Options:
 Commands:
   daemon             watch every configured Gmail account over IMAP IDLE
                      and notify on new mail (default)
-  view [account]     open the Slint mail viewer for <account> with Gmail-style
-                     folders: Primary, Promotions, Social, Updates, Forums, Spam
+  view [account] [--mail-id <id>]
+                     open the Slint mail viewer for <account> with tabs for all
+                     configured accounts and folders: Inbox, Spam
                      (account name is the email local part, e.g. pushkaflow;
                      defaults to the single account or the one with newest mail)
   accounts           print configured Gmail account names (one per line)
@@ -172,7 +220,11 @@ fn accounts_command() -> Result<(), String> {
     Ok(())
 }
 
-fn view_command(requested_account: Option<&str>, debug: bool) -> Result<(), String> {
+fn view_command(
+    requested_account: Option<&str>,
+    mail_id: Option<&str>,
+    debug: bool,
+) -> Result<(), String> {
     debug_log(debug, format_args!("loading Gmail configuration"));
     let configs = config::load_configs().map_err(|error| error.to_string())?;
     debug_log(
@@ -180,19 +232,20 @@ fn view_command(requested_account: Option<&str>, debug: bool) -> Result<(), Stri
         format_args!("loaded {} configured Gmail account(s)", configs.len()),
     );
     let cache_root = config::cache_dir();
-    let config = find_account(&configs, requested_account, &cache_root)?;
-    let store = MailStore::for_account(&cache_root, &config.account);
-    let mails = store.load_mails();
+    let selected = find_account(&configs, requested_account, &cache_root)?;
+    let selected_index = configs
+        .iter()
+        .position(|config| config.account == selected.account)
+        .unwrap_or(0);
     debug_log(
         debug,
         format_args!(
-            "mail[{}]: opening viewer for {} ({} cached message(s))",
-            config.account,
-            config.email,
-            mails.len()
+            "mail[{}]: opening viewer for {} (mail_id={mail_id:?})",
+            selected.account,
+            selected.email
         ),
     );
-    viewer::run(&config.account, &config.email, &mails, config, debug)
+    viewer::run(&configs, selected_index, mail_id, &cache_root, debug)
 }
 
 pub fn run_daemon(debug: bool) -> ! {
@@ -273,11 +326,15 @@ fn dispatch_notification(config: &GmailConfig, mail: Mail) {
     });
 }
 
+fn is_inbox_mailbox(mailbox: &str) -> bool {
+    mailbox.trim().eq_ignore_ascii_case("INBOX")
+}
+
 fn dispatch_notification_with<F>(config: &GmailConfig, mail: Mail, notify: &mut F)
 where
     F: FnMut(String, Mail),
 {
-    if config.toast_notification {
+    if config.toast_notification && is_inbox_mailbox(&config.mailbox) {
         notify(config.account.clone(), mail);
     }
 }
@@ -334,6 +391,8 @@ where
         &mut notify,
         debug,
     )?;
+    client.shrink_buffer();
+    crate::trim_process_heap();
     debug_log(debug, format_args!("mail[{}]: entering IDLE loop", config.account));
     loop {
         match client.idle_wait(Duration::from_secs(config.idle_timeout_secs))? {
@@ -453,10 +512,12 @@ fn sync_new_mail<T: Transport, F: FnMut(Mail)>(
             uids.len()
         ),
     );
+    let fetched_any = !uids.is_empty();
     for uid in uids {
         debug_log(debug, format_args!("mail[{}]: fetching UID {}", config.account, uid));
         let raw = client.fetch_message(uid, MAX_FETCH_BYTES)?;
         let parsed = mime::parse_mail(&raw, config.max_body_bytes);
+        drop(raw);
         let mail = Mail {
             id: format!("{}-{}", state.uidvalidity, uid),
             uid,
@@ -477,6 +538,10 @@ fn sync_new_mail<T: Transport, F: FnMut(Mail)>(
         state.initialized = true;
         save_state(store, state)?;
         notify(mail);
+    }
+    if fetched_any {
+        client.shrink_buffer();
+        crate::trim_process_heap();
     }
     Ok(())
 }
@@ -605,6 +670,7 @@ mod tests {
             parse_command(&["view".to_string()]),
             Ok(Command::View {
                 account: None,
+                mail_id: None,
                 debug: false
             })
         );
@@ -612,9 +678,35 @@ mod tests {
             parse_command(&["view".to_string(), "PushkaFlow".to_string()]),
             Ok(Command::View {
                 account: Some("PushkaFlow".to_string()),
+                mail_id: None,
                 debug: false
             })
         );
+        assert_eq!(
+            parse_command(&[
+                "view".to_string(),
+                "PushkaFlow".to_string(),
+                "--mail-id".to_string(),
+                "42-107".to_string(),
+            ]),
+            Ok(Command::View {
+                account: Some("PushkaFlow".to_string()),
+                mail_id: Some("42-107".to_string()),
+                debug: false
+            })
+        );
+        assert_eq!(
+            parse_command(&[
+                "view".to_string(),
+                "--mail-id=42-108".to_string(),
+            ]),
+            Ok(Command::View {
+                account: None,
+                mail_id: Some("42-108".to_string()),
+                debug: false
+            })
+        );
+        assert!(parse_command(&["daemon".to_string(), "--mail-id".to_string(), "42-1".to_string()]).is_err());
         assert_eq!(
             parse_command(&["accounts".to_string()]),
             Ok(Command::Accounts)
@@ -646,6 +738,7 @@ mod tests {
             ]),
             Ok(Command::View {
                 account: Some("email".to_string()),
+                mail_id: None,
                 debug: true
             })
         );
@@ -653,6 +746,7 @@ mod tests {
             parse_command(&["view".to_string(), "-d".to_string()]),
             Ok(Command::View {
                 account: None,
+                mail_id: None,
                 debug: true
             })
         );
@@ -665,7 +759,8 @@ mod tests {
         let usage = usage_text();
         assert!(usage.contains("view [account]"));
         assert!(usage.contains("-d, --debug"));
-        assert!(usage.contains("Primary, Promotions, Social, Updates, Forums, Spam"));
+        assert!(usage.contains("Inbox, Spam"));
+        assert!(usage.contains("--mail-id"));
         assert!(usage.contains("accounts"));
         assert!(usage.contains("app_password"));
         assert!(usage.contains("toast_notification"));
@@ -757,6 +852,16 @@ mod tests {
             notified.push(account);
         });
         assert!(notified.is_empty());
+
+        config.toast_notification = true;
+        for mailbox in ["[Gmail]/Spam", "[GoogleMail]/Spam", "Spam", "[Gmail]/All Mail"] {
+            config.mailbox = mailbox.to_string();
+            let mut notified = Vec::new();
+            dispatch_notification_with(&config, Mail::default(), &mut |account, _| {
+                notified.push(account);
+            });
+            assert!(notified.is_empty(), "must not notify for {mailbox}");
+        }
     }
 
     #[test]
