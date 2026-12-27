@@ -1,6 +1,7 @@
 //! Minimal TLS IMAP client: LOGIN, SELECT, UID SEARCH, literal message FETCH,
 //! and IDLE notification handling for Gmail.
 
+use base64::Engine as _;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::io::{self, Read, Write};
@@ -87,6 +88,61 @@ impl<T: Transport> ImapClient<T> {
         let password = imap_quote(password).map_err(|error| format!("IMAP password {error}"))?;
         self.send_command(&format!("LOGIN {email} {password}"))?;
         Ok(())
+    }
+
+    /// Authenticate with Gmail's SASL XOAUTH2 mechanism using an OAuth2 access
+    /// token. Gmail sends a base64 error challenge on failure; SASL requires
+    /// an empty client response to cancel it before the tagged NO arrives.
+    pub fn login_xoauth2(&mut self, email: &str, access_token: &str) -> Result<(), String> {
+        if email.is_empty()
+            || email.bytes().any(|byte| matches!(byte, 0 | b'\r' | b'\n'))
+            || access_token.is_empty()
+            || access_token
+                .bytes()
+                .any(|byte| matches!(byte, 0 | b'\r' | b'\n'))
+        {
+            return Err("IMAP XOAUTH2 credentials are invalid".to_string());
+        }
+        let payload = format!("user={email}\x01auth=Bearer {access_token}\x01\x01");
+        let encoded = base64::engine::general_purpose::STANDARD.encode(payload.as_bytes());
+        let tag = self.next_tag();
+        self.send_line(&format!("{tag} AUTHENTICATE XOAUTH2 {encoded}"))
+            .map_err(|error| format!("IMAP XOAUTH2: {error}"))?;
+        let mut sasl_detail: Option<String> = None;
+        loop {
+            let line = self
+                .read_line()
+                .map_err(|error| format!("IMAP XOAUTH2: {error}"))?;
+            if let Some(status) = tagged_status(&line, &tag) {
+                return match status {
+                    Ok(()) => Ok(()),
+                    Err(error) => match sasl_detail {
+                        Some(detail) if !detail.is_empty() => Err(format!("{error} ({detail})")),
+                        _ => Err(error),
+                    },
+                };
+            }
+            if is_bye(&line) {
+                return Err(format!(
+                    "IMAP server closed connection during XOAUTH2: {line}"
+                ));
+            }
+            if let Some(challenge) = line.strip_prefix('+') {
+                let challenge = challenge.trim();
+                if !challenge.is_empty() {
+                    if let Ok(bytes) =
+                        base64::engine::general_purpose::STANDARD.decode(challenge)
+                    {
+                        sasl_detail = Some(String::from_utf8_lossy(&bytes).trim().to_string());
+                    }
+                }
+                self.send_line("")?;
+                continue;
+            }
+            if literal_size(&line).is_some() {
+                return Err("unexpected literal during IMAP XOAUTH2".to_string());
+            }
+        }
     }
 
     pub fn select(&mut self, mailbox: &str) -> Result<MailboxInfo, String> {
@@ -363,32 +419,40 @@ impl<T: Transport> ImapClient<T> {
     }
 }
 
-pub fn connect_tls(
+pub(crate) fn tls_transport(
     host: &str,
     port: u16,
     timeout: Duration,
-) -> Result<ImapClient<TlsTransport>, String> {
+) -> Result<TlsTransport, String> {
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|error| format!("could not configure IMAP TLS: {error}"))?
+        .map_err(|error| format!("could not configure TLS for {host}: {error}"))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     let server_name = ServerName::try_from(host.to_string())
-        .map_err(|error| format!("invalid IMAP host {host:?}: {error}"))?;
+        .map_err(|error| format!("invalid TLS host {host:?}: {error}"))?;
     let tcp = TcpStream::connect((host, port))
         .map_err(|error| format!("could not connect to {host}:{port}: {error}"))?;
     tcp.set_read_timeout(Some(timeout))
         .and_then(|_| tcp.set_write_timeout(Some(COMMAND_TIMEOUT)))
-        .map_err(|error| format!("could not configure IMAP timeouts: {error}"))?;
+        .map_err(|error| format!("could not configure timeouts for {host}: {error}"))?;
     let connection = ClientConnection::new(Arc::new(config), server_name)
         .map_err(|error| format!("could not start TLS for {host}: {error}"))?;
-    let transport = TlsTransport {
+    Ok(TlsTransport {
         stream: StreamOwned::new(connection, tcp),
-    };
+    })
+}
+
+pub fn connect_tls(
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> Result<ImapClient<TlsTransport>, String> {
+    let transport = tls_transport(host, port, timeout)?;
     let mut client = ImapClient::new(transport);
     client.read_greeting()?;
     Ok(client)
@@ -569,6 +633,7 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::{Chunk, MockTransport};
     use super::{IdleEvent, ImapClient, MailboxInfo};
+    use base64::Engine as _;
     use std::time::Duration;
 
     #[test]
@@ -674,6 +739,51 @@ mod tests {
         assert_eq!(event, IdleEvent::Timeout);
         let commands = written.lock().unwrap().clone();
         assert!(commands.contains("DONE\r\n"));
+    }
+
+    #[test]
+    fn xoauth2_authenticates_with_sasl_initial_response() {
+        let transport = MockTransport::from_text("A0001 OK Success\r\n");
+        let written = transport.written_handle();
+        let mut client = ImapClient::new(transport);
+        client
+            .login_xoauth2("user@gmail.com", "ya29.access-token")
+            .unwrap();
+        let commands = written.lock().unwrap().clone();
+        let line = commands
+            .lines()
+            .find(|line| line.starts_with("A0001 AUTHENTICATE XOAUTH2 "))
+            .expect("AUTHENTICATE command");
+        let encoded = line
+            .strip_prefix("A0001 AUTHENTICATE XOAUTH2 ")
+            .unwrap();
+        let decoded = String::from_utf8(
+            base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            decoded,
+            "user=user@gmail.com\x01auth=Bearer ya29.access-token\x01\x01"
+        );
+    }
+
+    #[test]
+    fn xoauth2_cancels_error_challenge_with_empty_response() {
+        let challenge = base64::engine::general_purpose::STANDARD
+            .encode(br#"{"status":"401","schemes":"bearer"}"#);
+        let script = format!("+ {challenge}\r\nA0001 NO SASL authentication failed\r\n");
+        let transport = MockTransport::from_text(&script);
+        let written = transport.written_handle();
+        let mut client = ImapClient::new(transport);
+        let error = client
+            .login_xoauth2("user@gmail.com", "stale-token")
+            .expect_err("should fail");
+        assert!(error.contains("SASL authentication failed"));
+        assert!(error.contains("401"));
+        let commands = written.lock().unwrap().clone();
+        assert!(commands.contains("\r\n\r\n"), "empty SASL response was not sent");
     }
 
     #[test]

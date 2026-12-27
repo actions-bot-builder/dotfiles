@@ -20,6 +20,21 @@ pub const DATA_REVISION: u64 = 1;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+pub fn oauth_token_path(dir: &Path) -> PathBuf {
+    dir.join("oauth.json")
+}
+
+pub fn read_refresh_token(path: &Path) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    value
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mail {
@@ -58,6 +73,34 @@ impl MailStore {
 
     pub fn mails_path(&self) -> PathBuf {
         self.dir.join("mails.json")
+    }
+
+    pub fn oauth_path(&self) -> PathBuf {
+        oauth_token_path(&self.dir)
+    }
+
+    pub fn load_refresh_token(&self) -> Option<String> {
+        read_refresh_token(&self.oauth_path())
+    }
+
+    pub fn save_refresh_token(
+        &self,
+        email: &str,
+        refresh_token: &str,
+    ) -> Result<bool, String> {
+        ensure_dir(&self.dir)?;
+        let path = self.oauth_path();
+        let _guard = FileLock::acquire(&lock_path(&path))?;
+        let file = read_state_file(&path);
+        if !file.writable {
+            return Ok(false);
+        }
+        let mut object = file.object;
+        object.insert("data_revision".to_string(), json!(DATA_REVISION));
+        object.insert("email".to_string(), json!(email));
+        object.insert("refresh_token".to_string(), json!(refresh_token));
+        write_json_atomic(&path, &Value::Object(object))?;
+        Ok(true)
     }
 
     pub fn load_sync_state(&self) -> SyncState {
@@ -433,6 +476,41 @@ mod tests {
             assert!(!store.add_mail(&sample_mail("new"), 5).expect("refuse without error"));
             assert_eq!(fs::read(store.state_path()).unwrap(), bytes);
             assert_eq!(fs::read(store.mails_path()).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn oauth_token_round_trips_preserves_unknown_keys_and_refuses_bad_files() {
+        let root = TempDir::new();
+        let store = MailStore::new(root.0.clone());
+        fs::write(
+            store.oauth_path(),
+            r#"{ "refresh_token": "old", "future_top": { "keep": true } }"#,
+        )
+        .unwrap();
+        assert!(store.save_refresh_token("user@gmail.com", "new-token").unwrap());
+        let saved: Value =
+            serde_json::from_str(&fs::read_to_string(store.oauth_path()).unwrap()).unwrap();
+        assert_eq!(saved["data_revision"], json!(DATA_REVISION));
+        assert_eq!(saved["email"], json!("user@gmail.com"));
+        assert_eq!(saved["refresh_token"], json!("new-token"));
+        assert_eq!(saved["future_top"]["keep"], json!(true));
+        assert_eq!(store.load_refresh_token().as_deref(), Some("new-token"));
+        let mode = fs::metadata(store.oauth_path())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+
+        for contents in [
+            r#"{ "data_revision": 2, "refresh_token": "future" }"#.to_string(),
+            r#"{ "data_revision": true, "refresh_token": "corrupt" }"#.to_string(),
+            "{ broken".to_string(),
+        ] {
+            fs::write(store.oauth_path(), &contents).unwrap();
+            assert!(!store.save_refresh_token("user@gmail.com", "new").unwrap());
+            assert_eq!(fs::read_to_string(store.oauth_path()).unwrap(), contents);
         }
     }
 

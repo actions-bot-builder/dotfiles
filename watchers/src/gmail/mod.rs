@@ -8,6 +8,7 @@ mod config;
 mod imap;
 mod mime;
 mod notify;
+mod oauth;
 mod store;
 
 use config::GmailConfig;
@@ -23,6 +24,13 @@ pub fn run(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         None | Some("daemon") => run_daemon(),
         Some("view") => match view_command(args.get(1).map(String::as_str)) {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("watchers gmail: {error}");
+                1
+            }
+        },
+        Some("auth") => match auth_command() {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("watchers gmail: {error}");
@@ -48,11 +56,41 @@ fn print_usage() {
 Commands:
   daemon             watch Gmail over IMAP IDLE and notify on new mail (default)
   view [id]          open a cached message (latest if id is omitted) in the viewer
+  auth               sign in with Google OAuth2 (Personal mode desktop client)
+                     and save the refresh token for app-password-free login
 
-Config: $XDG_CONFIG_HOME/watchers/gmail-watcher.json or
-        WATCHERS_GMAIL_EMAIL and WATCHERS_GMAIL_APP_PASSWORD (Gmail app password)
-Cache:  $XDG_CACHE_HOME/watchers/gmail/{{state.json,mails.json}}"
+Config: $XDG_CONFIG_HOME/watchers/gmail-watcher.json (or WATCHERS_GMAIL_CONFIG)
+        App password: email + app_password (or WATCHERS_GMAIL_EMAIL + WATCHERS_GMAIL_APP_PASSWORD)
+        OAuth2: \"auth\": \"oauth2\", email, client_id, client_secret;
+                create a Personal mode Desktop app at
+                https://console.cloud.google.com/auth/overview/personal
+                then run `watchers gmail auth` (token saved in cache, mode 0600)
+Cache:  $XDG_CACHE_HOME/watchers/gmail/{{state.json,mails.json,oauth.json}}"
     );
+}
+
+fn auth_command() -> Result<(), String> {
+    let client = config::load_oauth_client().map_err(|error| error.to_string())?;
+    let refresh_token = oauth::authorize_interactive(&client)?;
+    let store = MailStore::new(config::cache_dir());
+    let saved = store
+        .save_refresh_token(&client.email, &refresh_token)
+        .map_err(|error| format!("could not save OAuth refresh token: {error}"))?;
+    if !saved {
+        return Err(format!(
+            "could not save OAuth refresh token: {} is unreadable or from a newer revision",
+            store.oauth_path().display()
+        ));
+    }
+    eprintln!(
+        "watchers gmail: authorized {}; refresh token saved to {}",
+        client.email,
+        store.oauth_path().display()
+    );
+    eprintln!(
+        "watchers gmail: keep \"auth\": \"oauth2\" in your config and restart watchers.service (or run `watchers gmail daemon`)."
+    );
+    Ok(())
 }
 
 fn view_command(id: Option<&str>) -> Result<(), String> {
@@ -66,6 +104,7 @@ fn view_command(id: Option<&str>) -> Result<(), String> {
 
 pub fn run_daemon() -> ! {
     let mut last_log = String::new();
+    let mut token_cache: Option<oauth::CachedAccessToken> = None;
     loop {
         let config = match config::load_config() {
             Ok(config) => config,
@@ -80,7 +119,9 @@ pub fn run_daemon() -> ! {
             }
         };
         let store = MailStore::new(config::cache_dir());
-        match watch_connection(&config, &store, |mail| notify::notify_mail_async(mail)) {
+        match watch_connection(&config, &store, &mut token_cache, |mail| {
+            notify::notify_mail_async(mail)
+        }) {
             Ok(()) => {
                 last_log.clear();
                 eprintln!("watchers gmail: connection ended; reconnecting");
@@ -97,12 +138,17 @@ pub fn run_daemon() -> ! {
     }
 }
 
-fn watch_connection<F>(config: &GmailConfig, store: &MailStore, mut notify: F) -> Result<(), String>
+fn watch_connection<F>(
+    config: &GmailConfig,
+    store: &MailStore,
+    token_cache: &mut Option<oauth::CachedAccessToken>,
+    mut notify: F,
+) -> Result<(), String>
 where
     F: FnMut(Mail),
 {
     let mut client = imap::connect_tls(&config.host, config.port, COMMAND_TIMEOUT)?;
-    client.login(&config.email, &config.app_password)?;
+    authenticate_connection(&mut client, config, token_cache)?;
     let mut state = store.load_sync_state();
     let mut info = client.select(&config.mailbox)?;
     reconcile_mailbox(
@@ -131,6 +177,25 @@ where
             }
         }
     }
+}
+
+fn authenticate_connection<T: Transport>(
+    client: &mut ImapClient<T>,
+    config: &GmailConfig,
+    token_cache: &mut Option<oauth::CachedAccessToken>,
+) -> Result<(), String> {
+    if config.uses_oauth() {
+        let oauth_client = config.oauth_client();
+        let access_token =
+            oauth::ensure_access_token(&oauth_client, &config.refresh_token, token_cache)?;
+        if let Err(error) = client.login_xoauth2(&config.email, &access_token) {
+            *token_cache = None;
+            return Err(error);
+        }
+    } else {
+        client.login(&config.email, &config.app_password)?;
+    }
+    Ok(())
 }
 
 fn reconcile_mailbox<T: Transport, F: FnMut(Mail)>(
@@ -240,9 +305,11 @@ fn now_ms() -> u64 {
 mod tests {
     use super::imap::testing::MockTransport;
     use super::imap::{ImapClient, MailboxInfo};
+    use super::oauth;
     use super::store::{MailStore, SyncState};
-    use super::{reconcile_mailbox, sync_new_mail};
+    use super::{authenticate_connection, reconcile_mailbox, sync_new_mail};
     use crate::gmail::config::GmailConfig;
+    use base64::Engine as _;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -283,6 +350,62 @@ mod tests {
             raw.len(),
             raw
         )
+    }
+
+    #[test]
+    fn oauth_connection_authenticates_with_xoauth2_and_cached_access_token() {
+        let mut config = test_config();
+        config.auth = "oauth2".to_string();
+        config.app_password.clear();
+        config.client_id = "client-id".to_string();
+        config.client_secret = "client-secret".to_string();
+        config.refresh_token = "refresh-token".to_string();
+        let mut cache = Some(oauth::cached_for_tests(
+            &config.oauth_client(),
+            "ya29.cached-token",
+            u64::MAX,
+        ));
+        let transport = MockTransport::from_text("A0001 OK Success\r\n");
+        let written = transport.written_handle();
+        let mut client = ImapClient::new(transport);
+        authenticate_connection(&mut client, &config, &mut cache).unwrap();
+        assert!(cache.is_some());
+        let commands = written.lock().unwrap().clone();
+        assert!(commands.contains("A0001 AUTHENTICATE XOAUTH2 "));
+        assert!(!commands.contains("LOGIN"));
+        let encoded = commands
+            .lines()
+            .find_map(|line| line.strip_prefix("A0001 AUTHENTICATE XOAUTH2 "))
+            .expect("XOAUTH2 command");
+        let decoded = String::from_utf8(
+            base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            decoded,
+            "user=user@gmail.com\x01auth=Bearer ya29.cached-token\x01\x01"
+        );
+    }
+
+    #[test]
+    fn failed_xoauth2_login_clears_cached_access_token() {
+        let mut config = test_config();
+        config.auth = "oauth2".to_string();
+        config.app_password.clear();
+        config.client_id = "client-id".to_string();
+        config.refresh_token = "refresh-token".to_string();
+        let mut cache = Some(oauth::cached_for_tests(
+            &config.oauth_client(),
+            "ya29.stale",
+            u64::MAX,
+        ));
+        let script = "+ eyJzdGF0dXMiOiI0MDEifQ==\r\nA0001 NO SASL authentication failed\r\n";
+        let mut client = ImapClient::new(MockTransport::from_text(script));
+        let error = authenticate_connection(&mut client, &config, &mut cache).unwrap_err();
+        assert!(error.contains("SASL authentication failed"));
+        assert!(cache.is_none());
     }
 
     #[test]

@@ -37,12 +37,12 @@ use crate::self_update::{
 use crate::systemd::{reconcile_user_services, restart_services_for_installs};
 use crate::{BUILD_REVISION, BUILD_VERSION, parse_semver, parse_v00_sequence, trim_process_heap};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const POLL_INTERVAL_SECS: u64 = 3600;
@@ -81,6 +81,7 @@ pub struct DaemonOptions {
     pub restart_args: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum WorkerCommand {
     SyncAll,
     SyncOutdated,
@@ -89,6 +90,69 @@ enum WorkerCommand {
     Refresh,
     SelfUpdate { force: bool },
     Shutdown,
+}
+
+impl WorkerCommand {
+    fn same_kind(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::SyncAll, Self::SyncAll)
+            | (Self::SyncOutdated, Self::SyncOutdated)
+            | (Self::ReinstallAll, Self::ReinstallAll)
+            | (Self::Refresh, Self::Refresh)
+            | (Self::SelfUpdate { .. }, Self::SelfUpdate { .. })
+            | (Self::Shutdown, Self::Shutdown) => true,
+            (Self::SyncApp(left), Self::SyncApp(right)) => left == right,
+            _ => false,
+        }
+    }
+
+    fn absorb(&mut self, newer: Self) {
+        if let (Self::SelfUpdate { force }, Self::SelfUpdate { force: newer_force }) = (self, newer) {
+            *force |= newer_force;
+        }
+    }
+}
+
+/// Queue for daemon worker commands. Only one pending command of each kind is
+/// kept; once a command is dequeued it is considered running and no longer
+/// blocks a later command of the same kind.
+struct WorkerCommandQueue {
+    pending: Mutex<VecDeque<WorkerCommand>>,
+    ready: Condvar,
+}
+
+impl WorkerCommandQueue {
+    fn new() -> Self {
+        Self {
+            pending: Mutex::new(VecDeque::new()),
+            ready: Condvar::new(),
+        }
+    }
+
+    /// Returns true when the command was enqueued, false when it was merged
+    /// into an existing pending command of the same kind.
+    fn enqueue(&self, command: WorkerCommand) -> bool {
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = pending.iter_mut().find(|queued| queued.same_kind(&command)) {
+            existing.absorb(command);
+            return false;
+        }
+        pending.push_back(command);
+        self.ready.notify_one();
+        true
+    }
+
+    fn recv_timeout(&self, timeout: Duration) -> Option<WorkerCommand> {
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(command) = pending.pop_front() {
+            return Some(command);
+        }
+        let (mut pending, _) = self
+            .ready
+            .wait_timeout(pending, timeout)
+            .unwrap_or_else(|e| e.into_inner());
+        pending.pop_front()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1283,7 +1347,8 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         && opts.repo == DEFAULT_REPO
         && !is_cargo_target_binary(&launcher_exe);
 
-    let (tx, rx) = mpsc::channel::<WorkerCommand>();
+    let command_queue = Arc::new(WorkerCommandQueue::new());
+    let worker_queue = Arc::clone(&command_queue);
     let opts_worker = opts.clone();
     let launcher_exe_worker = launcher_exe.clone();
     let log_worker = log.clone();
@@ -1407,10 +1472,10 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 sync_status(&state, &status_worker, false, "");
             }
 
-            match rx.recv_timeout(Duration::from_millis(250)) {
-                Ok(WorkerCommand::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Ok(WorkerCommand::Refresh) => {
+            match worker_queue.recv_timeout(Duration::from_millis(250)) {
+                None => continue,
+                Some(WorkerCommand::Shutdown) => break,
+                Some(WorkerCommand::Refresh) => {
                     state.failed_backoff.clear();
                     state.self_heal_backoff.clear();
                     state.file_digest_cache.clear();
@@ -1420,11 +1485,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     force_self_update = true;
                     force_local_heal = true;
                 }
-                Ok(WorkerCommand::SelfUpdate { force }) => {
+                Some(WorkerCommand::SelfUpdate { force }) => {
                     force_self_update = true;
                     force_self_update_arg = force;
                 }
-                Ok(WorkerCommand::SyncAll) => {
+                Some(WorkerCommand::SyncAll) => {
                     state.failed_backoff.clear();
                     sync_status(&state, &status_worker, true, "sync all");
                     if !opts_worker.skip_release_check
@@ -1477,7 +1542,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     }
                     sync_status(&state, &status_worker, false, "");
                 }
-                Ok(WorkerCommand::SyncOutdated) => {
+                Some(WorkerCommand::SyncOutdated) => {
                     state.failed_backoff.clear();
                     sync_status(&state, &status_worker, true, "sync outdated");
                     if !opts_worker.skip_release_check
@@ -1526,7 +1591,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     }
                     sync_status(&state, &status_worker, false, "");
                 }
-                Ok(WorkerCommand::SyncApp(app_id)) => {
+                Some(WorkerCommand::SyncApp(app_id)) => {
                     state.failed_backoff.retain(|(id, _), _| id != &app_id);
                     sync_status(&state, &status_worker, true, &format!("sync {app_id}"));
                     if !opts_worker.skip_release_check
@@ -1556,7 +1621,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     }
                     sync_status(&state, &status_worker, false, "");
                 }
-                Ok(WorkerCommand::ReinstallAll) => {
+                Some(WorkerCommand::ReinstallAll) => {
                     state.failed_backoff.clear();
                     sync_status(&state, &status_worker, true, "reinstall-all");
                     if !opts_worker.skip_release_check
@@ -1604,12 +1669,18 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         if let Some((req, arg, mut stream)) = single.poll_request() {
             let reply = match req.as_str() {
                 "sync-all" => {
-                    let _ = tx.send(WorkerCommand::SyncAll);
-                    Some(json!({"ok": true, "message": "queued sync all"}))
+                    let queued = command_queue.enqueue(WorkerCommand::SyncAll);
+                    Some(json!({
+                        "ok": true,
+                        "message": if queued { "queued sync all" } else { "sync all already queued" }
+                    }))
                 }
                 "sync-outdated" => {
-                    let _ = tx.send(WorkerCommand::SyncOutdated);
-                    Some(json!({"ok": true, "message": "queued sync outdated"}))
+                    let queued = command_queue.enqueue(WorkerCommand::SyncOutdated);
+                    Some(json!({
+                        "ok": true,
+                        "message": if queued { "queued sync outdated" } else { "sync outdated already queued" }
+                    }))
                 }
                 "sync-app" | "install" => match arg {
                     Some(app) => {
@@ -1619,8 +1690,15 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             .installable_ids
                             .contains(&app);
                         if valid {
-                            let _ = tx.send(WorkerCommand::SyncApp(app.clone()));
-                            Some(json!({"ok": true, "message": format!("queued sync {app}")}))
+                            let queued = command_queue.enqueue(WorkerCommand::SyncApp(app.clone()));
+                            Some(json!({
+                                "ok": true,
+                                "message": if queued {
+                                    format!("queued sync {app}")
+                                } else {
+                                    format!("sync {app} already queued")
+                                }
+                            }))
                         } else {
                             Some(json!({"ok": false, "error": format!("unknown installable app: {app}")}))
                         }
@@ -1628,12 +1706,18 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     None => Some(json!({"ok": false, "error": "missing app id"})),
                 },
                 "reinstall-all" => {
-                    let _ = tx.send(WorkerCommand::ReinstallAll);
-                    Some(json!({"ok": true, "message": "queued reinstall-all"}))
+                    let queued = command_queue.enqueue(WorkerCommand::ReinstallAll);
+                    Some(json!({
+                        "ok": true,
+                        "message": if queued { "queued reinstall-all" } else { "reinstall-all already queued" }
+                    }))
                 }
                 "refresh" => {
-                    let _ = tx.send(WorkerCommand::Refresh);
-                    Some(json!({"ok": true, "message": "queued refresh"}))
+                    let queued = command_queue.enqueue(WorkerCommand::Refresh);
+                    Some(json!({
+                        "ok": true,
+                        "message": if queued { "queued refresh" } else { "refresh already queued" }
+                    }))
                 }
                 "update" | "self-update" => {
                     if opts.skip_release_check {
@@ -1671,8 +1755,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                         continue;
                     } else {
                         let force = arg.as_deref() == Some("force");
-                        let _ = tx.send(WorkerCommand::SelfUpdate { force });
-                        Some(json!({"ok": true, "message": "queued self-update"}))
+                        let queued = command_queue.enqueue(WorkerCommand::SelfUpdate { force });
+                        Some(json!({
+                            "ok": true,
+                            "message": if queued { "queued self-update" } else { "self-update already queued" }
+                        }))
                     }
                 }
                 "updates" | "available-updates" => {
@@ -1755,7 +1842,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         std::thread::sleep(Duration::from_millis(50));
     }
 
-    let _ = tx.send(WorkerCommand::Shutdown);
+    command_queue.enqueue(WorkerCommand::Shutdown);
     let _ = worker.join();
     single.release();
     if reexec_requested.load(Ordering::SeqCst) && !USER_STOP_REQUESTED.load(Ordering::SeqCst) {
@@ -1765,4 +1852,69 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
     }
     log.write("INFO", "Daemon stopping cleanly");
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_queue_deduplicates_queued_commands_of_the_same_kind() {
+        let queue = WorkerCommandQueue::new();
+        assert!(queue.enqueue(WorkerCommand::Refresh));
+        assert!(!queue.enqueue(WorkerCommand::Refresh));
+        assert!(!queue.enqueue(WorkerCommand::Refresh));
+        assert!(queue.enqueue(WorkerCommand::SyncOutdated));
+        assert!(!queue.enqueue(WorkerCommand::SyncOutdated));
+        assert!(queue.enqueue(WorkerCommand::SyncAll));
+        assert!(queue.enqueue(WorkerCommand::SyncApp("mymedia".to_owned())));
+        assert!(queue.enqueue(WorkerCommand::SyncApp("musicplayer".to_owned())));
+        assert!(!queue.enqueue(WorkerCommand::SyncApp("mymedia".to_owned())));
+        assert!(queue.enqueue(WorkerCommand::ReinstallAll));
+
+        assert_eq!(queue.recv_timeout(Duration::from_millis(10)), Some(WorkerCommand::Refresh));
+        assert_eq!(queue.recv_timeout(Duration::from_millis(10)), Some(WorkerCommand::SyncOutdated));
+        assert_eq!(queue.recv_timeout(Duration::from_millis(10)), Some(WorkerCommand::SyncAll));
+        assert_eq!(
+            queue.recv_timeout(Duration::from_millis(10)),
+            Some(WorkerCommand::SyncApp("mymedia".to_owned()))
+        );
+        assert_eq!(
+            queue.recv_timeout(Duration::from_millis(10)),
+            Some(WorkerCommand::SyncApp("musicplayer".to_owned()))
+        );
+        assert_eq!(queue.recv_timeout(Duration::from_millis(10)), Some(WorkerCommand::ReinstallAll));
+        assert_eq!(queue.recv_timeout(Duration::from_millis(0)), None);
+    }
+
+    #[test]
+    fn command_queue_allows_same_kind_while_previous_command_is_running() {
+        let queue = WorkerCommandQueue::new();
+        assert!(queue.enqueue(WorkerCommand::Refresh));
+        // Dequeueing means the refresh is now running; it must not block a
+        // fresh refresh request while that work is in progress.
+        assert_eq!(
+            queue.recv_timeout(Duration::from_millis(10)),
+            Some(WorkerCommand::Refresh)
+        );
+        assert!(queue.enqueue(WorkerCommand::Refresh));
+        assert!(!queue.enqueue(WorkerCommand::Refresh));
+        assert_eq!(
+            queue.recv_timeout(Duration::from_millis(10)),
+            Some(WorkerCommand::Refresh)
+        );
+        assert_eq!(queue.recv_timeout(Duration::from_millis(0)), None);
+    }
+
+    #[test]
+    fn command_queue_merges_force_into_queued_self_update() {
+        let queue = WorkerCommandQueue::new();
+        assert!(queue.enqueue(WorkerCommand::SelfUpdate { force: false }));
+        assert!(!queue.enqueue(WorkerCommand::SelfUpdate { force: true }));
+        assert_eq!(
+            queue.recv_timeout(Duration::from_millis(10)),
+            Some(WorkerCommand::SelfUpdate { force: true })
+        );
+        assert_eq!(queue.recv_timeout(Duration::from_millis(0)), None);
+    }
 }
