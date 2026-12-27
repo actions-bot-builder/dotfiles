@@ -1,133 +1,187 @@
-//! Lightweight Gmail IMAP IDLE notifier.
+//! Lightweight multi-account Gmail IMAP IDLE notifier.
 //!
-//! On new mail it caches a trimmed copy, shows a `notify-send` toast with a
-//! `View` action (kept in KDE notification history via the `watchers.desktop`
-//! app identity) and opens a small title/sender/content viewer when clicked.
+//! Each configured account authenticates with a Gmail app password and gets its
+//! own IMAP IDLE connection and revisioned cache
+//! (`accounts/<account>/mails.json`, `state.json`). New mail is cached, and
+//! accounts with `toast_notification: true` also show a `notify-send` toast with
+//! a `View` action (kept in KDE notification history via the `watchers.desktop`
+//! app identity). View spawns `watchers mail view <account>`, a separate Slint
+//! process showing cached mail in pages of ten with a Load more button; closing
+//! it leaves the daemon idling every account.
 
 mod config;
 mod imap;
 mod mime;
 mod notify;
-mod oauth;
 mod store;
+mod viewer;
 
 use config::GmailConfig;
 use imap::{IdleEvent, ImapClient, MailboxInfo, Transport, COMMAND_TIMEOUT};
-use store::{Mail, MailStore, SyncState};
 use std::collections::BTreeMap;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use store::{Mail, MailStore, SyncState};
 
 const MAX_FETCH_BYTES: usize = 8 * 1024 * 1024;
 
-pub fn run(args: &[String]) -> i32 {
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Command {
+    Daemon,
+    View(Option<String>),
+    Help,
+}
+
+fn parse_command(args: &[String]) -> Result<Command, String> {
     match args.first().map(String::as_str) {
-        None | Some("daemon") => run_daemon(),
-        Some("view") => match view_command(args.get(1).map(String::as_str)) {
+        None | Some("daemon") => Ok(Command::Daemon),
+        Some("view") => Ok(Command::View(args.get(1).cloned())),
+        Some("-h" | "--help" | "help") => Ok(Command::Help),
+        Some(other) => Err(format!("unknown command '{other}'")),
+    }
+}
+
+pub fn run(args: &[String]) -> i32 {
+    match parse_command(args) {
+        Ok(Command::Daemon) => run_daemon(),
+        Ok(Command::View(account)) => match view_command(account.as_deref()) {
             Ok(()) => 0,
             Err(error) => {
-                eprintln!("watchers gmail: {error}");
+                eprintln!("watchers mail: {error}");
                 1
             }
         },
-        Some("auth") => match auth_command() {
-            Ok(()) => 0,
-            Err(error) => {
-                eprintln!("watchers gmail: {error}");
-                1
-            }
-        },
-        Some("-h" | "--help" | "help") => {
+        Ok(Command::Help) => {
             print_usage();
             0
         }
-        Some(other) => {
-            eprintln!("watchers gmail: unknown command '{other}'");
+        Err(message) => {
+            eprintln!("watchers mail: {message}");
             print_usage();
             2
         }
     }
 }
 
-fn print_usage() {
-    eprintln!(
-        "Usage: watchers gmail [command]
+fn usage_text() -> String {
+    "Usage: watchers mail [command]
+       (also available as `watchers gmail`)
 
 Commands:
-  daemon             watch Gmail over IMAP IDLE and notify on new mail (default)
-  view [id]          open a cached message (latest if id is omitted) in the viewer
-  auth               sign in with Google OAuth2 (Personal mode desktop client)
-                     and save the refresh token for app-password-free login
+  daemon             watch every configured Gmail account over IMAP IDLE
+                     and notify on new mail (default)
+  view [account]     open the Slint cached-mail viewer for <account>
+                     (account name is the email local part, e.g. pushkaflow;
+                     defaults to the single account or the one with newest mail)
 
 Config: $XDG_CONFIG_HOME/watchers/gmail-watcher.json (or WATCHERS_GMAIL_CONFIG)
-        App password: email + app_password (or WATCHERS_GMAIL_EMAIL + WATCHERS_GMAIL_APP_PASSWORD)
-        OAuth2: \"auth\": \"oauth2\", email, client_id, client_secret;
-                create a Personal mode Desktop app at
-                https://console.cloud.google.com/auth/overview/personal
-                then run `watchers gmail auth` (token saved in cache, mode 0600)
-Cache:  $XDG_CACHE_HOME/watchers/gmail/{{state.json,mails.json,oauth.json}}"
-    );
+        \"accounts\": [ {{ \"email\": \"you@gmail.com\", \"app_password\": \"...\", \"toast_notification\": true }} ]
+        App passwords require 2-Step Verification and IMAP enabled on each account.
+        Legacy single-account top-level fields are also supported; single-account
+        WATCHERS_GMAIL_EMAIL / WATCHERS_GMAIL_APP_PASSWORD override file values.
+        toast_notification defaults to true; false keeps caching without toasts.
+Cache:  $XDG_CACHE_HOME/watchers/gmail/accounts/<account>/{{state.json,mails.json}}"
+        .to_string()
 }
 
-fn auth_command() -> Result<(), String> {
-    let client = config::load_oauth_client().map_err(|error| error.to_string())?;
-    let refresh_token = oauth::authorize_interactive(&client)?;
-    let store = MailStore::new(config::cache_dir());
-    let saved = store
-        .save_refresh_token(&client.email, &refresh_token)
-        .map_err(|error| format!("could not save OAuth refresh token: {error}"))?;
-    if !saved {
-        return Err(format!(
-            "could not save OAuth refresh token: {} is unreadable or from a newer revision",
-            store.oauth_path().display()
-        ));
+fn print_usage() {
+    eprintln!("{}", usage_text());
+}
+
+fn find_account<'a>(
+    configs: &'a [GmailConfig],
+    requested: Option<&str>,
+    cache_root: &std::path::Path,
+) -> Result<&'a GmailConfig, String> {
+    if let Some(name) = requested.map(str::trim).filter(|name| !name.is_empty()) {
+        return configs
+            .iter()
+            .find(|config| config.account.eq_ignore_ascii_case(name))
+            .ok_or_else(|| {
+                let names = configs
+                    .iter()
+                    .map(|config| config.account.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("unknown Gmail account '{name}'; configured accounts: {names}")
+            });
     }
-    eprintln!(
-        "watchers gmail: authorized {}; refresh token saved to {}",
-        client.email,
-        store.oauth_path().display()
-    );
-    eprintln!(
-        "watchers gmail: keep \"auth\": \"oauth2\" in your config and restart watchers.service (or run `watchers gmail daemon`)."
-    );
-    Ok(())
+    if configs.len() == 1 {
+        return Ok(&configs[0]);
+    }
+    let selected = configs
+        .iter()
+        .max_by_key(|config| {
+            MailStore::for_account(cache_root, &config.account)
+                .load_mails()
+                .first()
+                .map(|mail| mail.received_at)
+                .unwrap_or(0)
+        })
+        .ok_or_else(|| "no Gmail accounts are configured".to_string())?;
+    Ok(selected)
 }
 
-fn view_command(id: Option<&str>) -> Result<(), String> {
-    let store = MailStore::new(config::cache_dir());
-    let mail = store.find_mail(id).ok_or_else(|| match id {
-        Some(id) => format!("no cached mail with id {id}"),
-        None => "no cached mail yet".to_string(),
-    })?;
-    notify::show_mail(&mail)
+fn view_command(requested_account: Option<&str>) -> Result<(), String> {
+    let configs = config::load_configs().map_err(|error| error.to_string())?;
+    let cache_root = config::cache_dir();
+    let config = find_account(&configs, requested_account, &cache_root)?;
+    let store = MailStore::for_account(&cache_root, &config.account);
+    let mails = store.load_mails();
+    viewer::run(&config.account, &config.email, &mails)
 }
 
 pub fn run_daemon() -> ! {
-    let mut last_log = String::new();
-    let mut token_cache: Option<oauth::CachedAccessToken> = None;
     loop {
-        let config = match config::load_config() {
-            Ok(config) => config,
+        let configs = match config::load_configs() {
+            Ok(configs) => configs,
             Err(error) => {
-                let message = error.to_string();
-                if last_log != message {
-                    eprintln!("watchers gmail: {message}");
-                    last_log = message;
-                }
+                eprintln!("watchers mail: {error}");
                 thread::sleep(Duration::from_secs(10));
                 continue;
             }
         };
-        let store = MailStore::new(config::cache_dir());
-        match watch_connection(&config, &store, &mut token_cache, |mail| {
-            notify::notify_mail_async(mail)
+        let handles: Vec<_> = configs
+            .into_iter()
+            .map(|config| {
+                let account = config.account.clone();
+                thread::Builder::new()
+                    .name(format!("gmail-{account}"))
+                    .spawn(move || run_account(config))
+            })
+            .collect();
+        let mut handles = handles.into_iter().filter_map(|result| match result {
+            Ok(handle) => Some(handle),
+            Err(error) => {
+                eprintln!("watchers mail: could not start account thread: {error}");
+                None
+            }
+        });
+        if let Some(handle) = handles.next() {
+            for handle in handles {
+                let _ = handle.join();
+            }
+            let _ = handle.join();
+            eprintln!("watchers mail: every account connection loop exited; restarting");
+        }
+        thread::sleep(Duration::from_secs(10));
+    }
+}
+
+fn run_account(config: GmailConfig) -> ! {
+    let account = config.account.clone();
+    let store = MailStore::for_account(&config::cache_dir(), &account);
+    let mut last_log = String::new();
+    loop {
+        match watch_connection(&config, &store, |mail| {
+            dispatch_notification(&config, mail)
         }) {
             Ok(()) => {
                 last_log.clear();
-                eprintln!("watchers gmail: connection ended; reconnecting");
+                eprintln!("watchers mail[{account}]: connection ended; reconnecting");
             }
             Err(error) => {
-                let message = format!("watchers gmail: {error}");
+                let message = format!("watchers mail[{account}]: {error}");
                 if last_log != message {
                     eprintln!("{message}");
                     last_log = message;
@@ -138,27 +192,30 @@ pub fn run_daemon() -> ! {
     }
 }
 
-fn watch_connection<F>(
-    config: &GmailConfig,
-    store: &MailStore,
-    token_cache: &mut Option<oauth::CachedAccessToken>,
-    mut notify: F,
-) -> Result<(), String>
+fn dispatch_notification(config: &GmailConfig, mail: Mail) {
+    dispatch_notification_with(config, mail, &mut |account, mail| {
+        notify::notify_mail_async(account, mail);
+    });
+}
+
+fn dispatch_notification_with<F>(config: &GmailConfig, mail: Mail, notify: &mut F)
+where
+    F: FnMut(String, Mail),
+{
+    if config.toast_notification {
+        notify(config.account.clone(), mail);
+    }
+}
+
+fn watch_connection<F>(config: &GmailConfig, store: &MailStore, mut notify: F) -> Result<(), String>
 where
     F: FnMut(Mail),
 {
     let mut client = imap::connect_tls(&config.host, config.port, COMMAND_TIMEOUT)?;
-    authenticate_connection(&mut client, config, token_cache)?;
+    authenticate_connection(&mut client, config)?;
     let mut state = store.load_sync_state();
     let mut info = client.select(&config.mailbox)?;
-    reconcile_mailbox(
-        &mut client,
-        config,
-        store,
-        &mut state,
-        &info,
-        &mut notify,
-    )?;
+    reconcile_mailbox(&mut client, config, store, &mut state, &info, &mut notify)?;
     loop {
         match client.idle_wait(Duration::from_secs(config.idle_timeout_secs))? {
             IdleEvent::NewMail => {
@@ -166,14 +223,7 @@ where
             }
             IdleEvent::Timeout => {
                 info = client.select(&config.mailbox)?;
-                reconcile_mailbox(
-                    &mut client,
-                    config,
-                    store,
-                    &mut state,
-                    &info,
-                    &mut notify,
-                )?;
+                reconcile_mailbox(&mut client, config, store, &mut state, &info, &mut notify)?;
             }
         }
     }
@@ -182,20 +232,8 @@ where
 fn authenticate_connection<T: Transport>(
     client: &mut ImapClient<T>,
     config: &GmailConfig,
-    token_cache: &mut Option<oauth::CachedAccessToken>,
 ) -> Result<(), String> {
-    if config.uses_oauth() {
-        let oauth_client = config.oauth_client();
-        let access_token =
-            oauth::ensure_access_token(&oauth_client, &config.refresh_token, token_cache)?;
-        if let Err(error) = client.login_xoauth2(&config.email, &access_token) {
-            *token_cache = None;
-            return Err(error);
-        }
-    } else {
-        client.login(&config.email, &config.app_password)?;
-    }
-    Ok(())
+    client.login(&config.email, &config.app_password)
 }
 
 fn reconcile_mailbox<T: Transport, F: FnMut(Mail)>(
@@ -212,8 +250,8 @@ fn reconcile_mailbox<T: Transport, F: FnMut(Mail)>(
         && state.uidvalidity != info.uidvalidity;
     if uidvalidity_changed {
         eprintln!(
-            "watchers gmail: mailbox UIDVALIDITY changed ({} -> {}); resetting baseline",
-            state.uidvalidity, info.uidvalidity
+            "watchers mail[{}]: mailbox UIDVALIDITY changed ({} -> {}); resetting baseline",
+            config.account, state.uidvalidity, info.uidvalidity
         );
     }
     if !state.initialized || uidvalidity_changed {
@@ -270,8 +308,8 @@ fn sync_new_mail<T: Transport, F: FnMut(Mail)>(
         };
         if let Err(error) = store.add_mail(&mail, config.keep_mails) {
             eprintln!(
-                "watchers gmail: could not cache mail {}: {error}",
-                mail.id
+                "watchers mail[{}]: could not cache mail {}: {error}",
+                config.account, mail.id
             );
         }
         state.last_uid = uid;
@@ -287,7 +325,7 @@ fn save_state(store: &MailStore, state: &SyncState) -> Result<(), String> {
         true => Ok(()),
         false => {
             eprintln!(
-                "watchers gmail: state file is unreadable or from a newer revision; leaving it untouched"
+                "watchers mail: state file is unreadable or from a newer revision; leaving it untouched"
             );
             Ok(())
         }
@@ -305,11 +343,12 @@ fn now_ms() -> u64 {
 mod tests {
     use super::imap::testing::MockTransport;
     use super::imap::{ImapClient, MailboxInfo};
-    use super::oauth;
-    use super::store::{MailStore, SyncState};
-    use super::{authenticate_connection, reconcile_mailbox, sync_new_mail};
+    use super::store::{Mail, MailStore, SyncState};
+    use super::{
+        authenticate_connection, dispatch_notification_with, find_account, parse_command,
+        reconcile_mailbox, sync_new_mail, usage_text, Command,
+    };
     use crate::gmail::config::GmailConfig;
-    use base64::Engine as _;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -338,6 +377,7 @@ mod tests {
         GmailConfig {
             email: "user@gmail.com".to_string(),
             app_password: "app-password".to_string(),
+            account: "user".to_string(),
             max_body_bytes: 4096,
             keep_mails: 10,
             ..GmailConfig::default()
@@ -353,59 +393,215 @@ mod tests {
     }
 
     #[test]
-    fn oauth_connection_authenticates_with_xoauth2_and_cached_access_token() {
-        let mut config = test_config();
-        config.auth = "oauth2".to_string();
-        config.app_password.clear();
-        config.client_id = "client-id".to_string();
-        config.client_secret = "client-secret".to_string();
-        config.refresh_token = "refresh-token".to_string();
-        let mut cache = Some(oauth::cached_for_tests(
-            &config.oauth_client(),
-            "ya29.cached-token",
-            u64::MAX,
-        ));
+    fn accounts_get_isolated_cache_directories() {
+        let root = TempDir::new();
+        let alice = MailStore::for_account(&root.0, "alice");
+        let bob = MailStore::for_account(&root.0, "bob");
+        let alice_mail = Mail {
+            subject: "For Alice".to_string(),
+            ..Mail::default()
+        };
+        let bob_mail = Mail {
+            subject: "For Bob".to_string(),
+            ..Mail::default()
+        };
+        let alice_state = SyncState {
+            uidvalidity: 1,
+            last_uid: 10,
+            initialized: true,
+        };
+        let bob_state = SyncState {
+            uidvalidity: 2,
+            last_uid: 20,
+            initialized: true,
+        };
+        assert!(alice.add_mail(&alice_mail, 10).unwrap());
+        assert!(bob.add_mail(&bob_mail, 10).unwrap());
+        assert!(alice.save_sync_state(&alice_state).unwrap());
+        assert!(bob.save_sync_state(&bob_state).unwrap());
+        assert_eq!(alice.load_mails().len(), 1);
+        assert_eq!(alice.load_mails()[0].subject, "For Alice");
+        assert_eq!(bob.load_mails().len(), 1);
+        assert_eq!(bob.load_mails()[0].subject, "For Bob");
+        assert_eq!(alice.load_sync_state(), alice_state);
+        assert_eq!(bob.load_sync_state(), bob_state);
+        assert_ne!(alice.state_path(), bob.state_path());
+        assert_ne!(alice.mails_path(), bob.mails_path());
+        assert!(alice.state_path().ends_with("accounts/alice/state.json"));
+        assert!(alice.mails_path().ends_with("accounts/alice/mails.json"));
+        assert!(bob.state_path().ends_with("accounts/bob/state.json"));
+        assert!(!alice.state_path().exists() || alice.state_path().is_file());
+    }
+
+    #[test]
+    fn cli_parses_view_and_rejects_unknown_commands() {
+        assert_eq!(parse_command(&[]), Ok(Command::Daemon));
+        assert_eq!(
+            parse_command(&["daemon".to_string()]),
+            Ok(Command::Daemon)
+        );
+        assert_eq!(
+            parse_command(&["view".to_string()]),
+            Ok(Command::View(None))
+        );
+        assert_eq!(
+            parse_command(&["view".to_string(), "PushkaFlow".to_string()]),
+            Ok(Command::View(Some("PushkaFlow".to_string())))
+        );
+        assert_eq!(
+            parse_command(&["help".to_string()]),
+            Ok(Command::Help)
+        );
+        assert_eq!(
+            parse_command(&["--help".to_string()]),
+            Ok(Command::Help)
+        );
+        let error = parse_command(&["bogus".to_string()])
+            .expect_err("unknown command is rejected");
+        assert!(error.contains("unknown command 'bogus'"));
+    }
+
+    #[test]
+    fn usage_documents_multi_account_app_passwords() {
+        let usage = usage_text();
+        assert!(usage.contains("view [account]"));
+        assert!(usage.contains("accounts"));
+        assert!(usage.contains("app_password"));
+        assert!(usage.contains("toast_notification"));
+        assert!(usage.contains("state.json,mails.json"));
+        assert!(!usage.contains("mail auth"));
+    }
+
+    #[test]
+    fn authenticate_connection_uses_app_password_login() {
+        let config = test_config();
         let transport = MockTransport::from_text("A0001 OK Success\r\n");
         let written = transport.written_handle();
         let mut client = ImapClient::new(transport);
-        authenticate_connection(&mut client, &config, &mut cache).unwrap();
-        assert!(cache.is_some());
+        authenticate_connection(&mut client, &config).unwrap();
         let commands = written.lock().unwrap().clone();
-        assert!(commands.contains("A0001 AUTHENTICATE XOAUTH2 "));
-        assert!(!commands.contains("LOGIN"));
-        let encoded = commands
-            .lines()
-            .find_map(|line| line.strip_prefix("A0001 AUTHENTICATE XOAUTH2 "))
-            .expect("XOAUTH2 command");
-        let decoded = String::from_utf8(
-            base64::engine::general_purpose::STANDARD
-                .decode(encoded)
-                .unwrap(),
-        )
-        .unwrap();
         assert_eq!(
-            decoded,
-            "user=user@gmail.com\x01auth=Bearer ya29.cached-token\x01\x01"
+            commands,
+            "A0001 LOGIN \"user@gmail.com\" \"app-password\"\r\n"
+        );
+        assert!(!commands.contains("AUTHENTICATE"));
+    }
+
+    #[test]
+    fn authenticate_connection_surfaces_login_failure() {
+        let config = test_config();
+        let mut client = ImapClient::new(MockTransport::from_text(
+            "A0001 NO [AUTHENTICATIONFAILED] Invalid credentials\r\n",
+        ));
+        let error = authenticate_connection(&mut client, &config).unwrap_err();
+        assert!(error.contains("NO"));
+        assert!(error.contains("Invalid credentials"));
+    }
+
+    #[test]
+    fn silent_account_caches_mail_without_notifying() {
+        let root = TempDir::new();
+        let store = MailStore::for_account(&root.0, "quiet");
+        let mut config = test_config();
+        config.account = "quiet".to_string();
+        config.email = "quiet@gmail.com".to_string();
+        config.toast_notification = false;
+        let raw = "From: Carol <carol@example.com>\r\nSubject: Silent mail\r\n\r\nPing";
+        let script = format!(
+            "* SEARCH 107\r\nA0001 OK SEARCH completed\r\n{}",
+            fetch_response("A0002", raw)
+        );
+        let mut client = ImapClient::new(MockTransport::from_text(&script));
+        let mut state = SyncState {
+            uidvalidity: 42,
+            last_uid: 106,
+            initialized: true,
+        };
+        let mut notified = Vec::new();
+        sync_new_mail(&mut client, &config, &store, &mut state, &mut |mail| {
+            dispatch_notification_with(&config, mail, &mut |account, mail| {
+                notified.push((account, mail));
+            });
+        })
+        .unwrap();
+        let cached = store.load_mails();
+        assert_eq!(cached.len(), 1);
+        assert_eq!(cached[0].subject, "Silent mail");
+        assert!(
+            notified.is_empty(),
+            "toast_notification=false must not notify"
         );
     }
 
     #[test]
-    fn failed_xoauth2_login_clears_cached_access_token() {
+    fn toast_notification_flag_defaults_true_and_false_suppresses() {
         let mut config = test_config();
-        config.auth = "oauth2".to_string();
-        config.app_password.clear();
-        config.client_id = "client-id".to_string();
-        config.refresh_token = "refresh-token".to_string();
-        let mut cache = Some(oauth::cached_for_tests(
-            &config.oauth_client(),
-            "ya29.stale",
-            u64::MAX,
-        ));
-        let script = "+ eyJzdGF0dXMiOiI0MDEifQ==\r\nA0001 NO SASL authentication failed\r\n";
-        let mut client = ImapClient::new(MockTransport::from_text(script));
-        let error = authenticate_connection(&mut client, &config, &mut cache).unwrap_err();
-        assert!(error.contains("SASL authentication failed"));
-        assert!(cache.is_none());
+        assert!(config.toast_notification);
+        let mut notified = Vec::new();
+        dispatch_notification_with(&config, Mail::default(), &mut |account, _| {
+            notified.push(account);
+        });
+        assert_eq!(notified, vec!["user".to_string()]);
+
+        config.toast_notification = false;
+        let mut notified = Vec::new();
+        dispatch_notification_with(&config, Mail::default(), &mut |account, _| {
+            notified.push(account);
+        });
+        assert!(notified.is_empty());
+    }
+
+    #[test]
+    fn find_account_selects_by_name_or_latest_cached_mail() {
+        let mut pushka = test_config();
+        pushka.account = "pushkaflow".to_string();
+        pushka.email = "pushkaflow@gmail.com".to_string();
+        let mut quiet = test_config();
+        quiet.account = "quiet".to_string();
+        quiet.email = "quiet@gmail.com".to_string();
+        let configs = vec![pushka.clone(), quiet.clone()];
+        let root = TempDir::new();
+        assert_eq!(
+            find_account(&configs, Some("PUSHKAFLOW"), &root.0)
+                .unwrap()
+                .account,
+            "pushkaflow"
+        );
+        assert_eq!(
+            find_account(&configs, Some("quiet"), &root.0)
+                .unwrap()
+                .account,
+            "quiet"
+        );
+        let error = find_account(&configs, Some("missing"), &root.0).unwrap_err();
+        assert!(error.contains("unknown Gmail account"));
+        assert!(error.contains("pushkaflow, quiet"));
+
+        assert_eq!(
+            find_account(&[pushka.clone()], None, &root.0)
+                .unwrap()
+                .account,
+            "pushkaflow"
+        );
+
+        let older = Mail {
+            received_at: 100,
+            ..Mail::default()
+        };
+        let newer = Mail {
+            received_at: 200,
+            ..Mail::default()
+        };
+        MailStore::for_account(&root.0, "pushkaflow")
+            .add_mail(&older, 10)
+            .unwrap();
+        MailStore::for_account(&root.0, "quiet")
+            .add_mail(&newer, 10)
+            .unwrap();
+        assert_eq!(
+            find_account(&configs, None, &root.0).unwrap().account,
+            "quiet"
+        );
     }
 
     #[test]
@@ -474,13 +670,9 @@ mod tests {
             initialized: true,
         };
         let mut notified = Vec::new();
-        sync_new_mail(
-            &mut client,
-            &config,
-            &store,
-            &mut state,
-            &mut |mail| notified.push(mail),
-        )
+        sync_new_mail(&mut client, &config, &store, &mut state, &mut |mail| {
+            notified.push(mail)
+        })
         .unwrap();
         assert_eq!(state.last_uid, 106);
         assert_eq!(
@@ -545,8 +737,7 @@ mod tests {
         let store = MailStore::new(root.0.clone());
         let config = test_config();
         let mut state = store.load_sync_state();
-        let transport =
-            MockTransport::from_text("* SEARCH 7 9 3\r\nA0001 OK SEARCH completed\r\n");
+        let transport = MockTransport::from_text("* SEARCH 7 9 3\r\nA0001 OK SEARCH completed\r\n");
         let written = transport.written_handle();
         let mut client = ImapClient::new(transport);
         reconcile_mailbox(
@@ -581,7 +772,9 @@ mod tests {
         let transport = MockTransport::from_text(&script);
         let mut client = ImapClient::new(transport);
         assert_eq!(
-            client.idle_wait(std::time::Duration::from_millis(10)).unwrap(),
+            client
+                .idle_wait(std::time::Duration::from_millis(10))
+                .unwrap(),
             super::IdleEvent::NewMail
         );
         let mut state = SyncState {
@@ -590,13 +783,9 @@ mod tests {
             initialized: true,
         };
         let mut notified = Vec::new();
-        sync_new_mail(
-            &mut client,
-            &config,
-            &store,
-            &mut state,
-            &mut |mail| notified.push(mail),
-        )
+        sync_new_mail(&mut client, &config, &store, &mut state, &mut |mail| {
+            notified.push(mail)
+        })
         .unwrap();
         assert_eq!(notified.len(), 1);
         assert_eq!(notified[0].subject, "IDLE mail");

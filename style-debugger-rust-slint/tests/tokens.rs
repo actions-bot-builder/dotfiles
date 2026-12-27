@@ -4,7 +4,7 @@
 
 #[test]
 fn generated_global_covers_the_roles_the_gallery_uses() {
-    let tokens = include_str!("../ui/DesignTokens.slint");
+    let tokens = include_str!("../../libs/common-qt-slint/ui/DesignTokens.slint");
 
     for needle in [
         "export global DesignTokens",
@@ -27,4 +27,30 @@ fn generated_global_covers_the_roles_the_gallery_uses() {
     ] {
         assert!(tokens.contains(needle), "missing {needle}");
     }
+}
+
+#[test]
+fn shared_components_stay_on_generated_tokens() {
+    let components = include_str!("../../libs/common-qt-slint/ui/components.slint");
+    assert!(components.contains("import { DesignTokens } from \"DesignTokens.slint\";"));
+    for component in [
+        "SectionTitle",
+        "Caption",
+        "Divider",
+        "Badge",
+        "Card",
+        "PaneHeader",
+        "EmptyState",
+        "Button",
+        "ListRow",
+    ] {
+        assert!(
+            components.contains(&format!("export component {component} ")),
+            "missing shared component {component}"
+        );
+    }
+    assert!(
+        !components.contains('#'),
+        "shared components must use generated design tokens, not raw hex colours"
+    );
 }

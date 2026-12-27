@@ -1,18 +1,21 @@
-//! Gmail IMAP IDLE watcher configuration loading and validation.
+//! Multi-account Gmail IMAP IDLE watcher configuration loading and validation.
 //!
 //! The user-editable JSONC file lives at
 //! `$XDG_CONFIG_HOME/watchers/gmail-watcher.json` (or
-//! `~/.config/watchers/gmail-watcher.json`). Credentials can use a Gmail app
-//! password (`app_password`) or OAuth2 Personal mode
-//! (`"auth": "oauth2"`, `client_id`, `client_secret`, plus a refresh token from
-//! `watchers gmail auth`). `WATCHERS_GMAIL_CONFIG` selects another config
-//! path; `WATCHERS_GMAIL_EMAIL`, `WATCHERS_GMAIL_APP_PASSWORD`,
-//! `WATCHERS_GMAIL_CLIENT_ID`, `WATCHERS_GMAIL_CLIENT_SECRET`, and
-//! `WATCHERS_GMAIL_REFRESH_TOKEN` override file values. Unknown keys and
-//! future `data_revision` values stay readable.
+//! `~/.config/watchers/gmail-watcher.json`). It lists accounts under
+//! `"accounts"` or uses the legacy single-account top-level fields. Every
+//! account authenticates with a Gmail app password (`app_password`) and may set
+//! `toast_notification: false` to keep caching mail without showing a toast.
+//!
+//! The account name is the email local part (everything before `@`, lowercased)
+//! for `watchers mail view <account>`. `WATCHERS_GMAIL_CONFIG` selects another
+//! config path; single-account `WATCHERS_GMAIL_EMAIL` and
+//! `WATCHERS_GMAIL_APP_PASSWORD` override file values. Unknown keys and future
+//! `data_revision` values stay readable.
 
 use crate::data_revision::parse_jsonc;
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::env;
 use std::fmt;
 use std::fs;
@@ -27,7 +30,9 @@ const DEFAULT_MAX_BODY_BYTES: usize = 64 * 1024;
 const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 1740;
 const DEFAULT_RECONNECT_DELAY_SECS: u64 = 10;
 
-pub const PERSONAL_MODE_URL: &str = "https://console.cloud.google.com/auth/overview/personal";
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -36,16 +41,16 @@ pub struct GmailConfig {
     pub port: u16,
     pub email: String,
     pub app_password: String,
-    /// `"app_password"`, `"oauth2"`, or empty to infer from which fields are set.
-    pub auth: String,
-    pub client_id: String,
-    pub client_secret: String,
-    pub refresh_token: String,
     pub mailbox: String,
     pub keep_mails: usize,
     pub max_body_bytes: usize,
     pub idle_timeout_secs: u64,
     pub reconnect_delay_secs: u64,
+    #[serde(default = "default_true")]
+    pub toast_notification: bool,
+    /// Derived from the email local part; never read from the config file.
+    #[serde(skip)]
+    pub account: String,
 }
 
 impl Default for GmailConfig {
@@ -55,56 +60,21 @@ impl Default for GmailConfig {
             port: DEFAULT_PORT,
             email: String::new(),
             app_password: String::new(),
-            auth: String::new(),
-            client_id: String::new(),
-            client_secret: String::new(),
-            refresh_token: String::new(),
             mailbox: DEFAULT_MAILBOX.to_string(),
             keep_mails: DEFAULT_KEEP_MAILS,
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             idle_timeout_secs: DEFAULT_IDLE_TIMEOUT_SECS,
             reconnect_delay_secs: DEFAULT_RECONNECT_DELAY_SECS,
+            toast_notification: true,
+            account: String::new(),
         }
     }
-}
-
-impl GmailConfig {
-    pub fn uses_oauth(&self) -> bool {
-        match self.auth.trim().to_ascii_lowercase().as_str() {
-            "oauth2" | "oauth" => true,
-            "app_password" | "app-password" | "password" | "basic" => false,
-            _ => {
-                self.app_password.is_empty()
-                    && (!self.client_id.is_empty()
-                        || !self.client_secret.is_empty()
-                        || !self.refresh_token.is_empty())
-            }
-        }
-    }
-
-    pub fn oauth_client(&self) -> OAuthClientConfig {
-        OAuthClientConfig {
-            email: self.email.clone(),
-            client_id: self.client_id.clone(),
-            client_secret: self.client_secret.clone(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OAuthClientConfig {
-    pub email: String,
-    pub client_id: String,
-    pub client_secret: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConfigOverrides {
     pub email: Option<String>,
     pub app_password: Option<String>,
-    pub client_id: Option<String>,
-    pub client_secret: Option<String>,
-    pub refresh_token: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,6 +93,14 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct GmailConfigFile {
+    accounts: Option<Vec<GmailConfig>>,
+    #[serde(flatten)]
+    defaults: GmailConfig,
+}
+
 pub fn config_path() -> PathBuf {
     if let Some(path) = env::var_os("WATCHERS_GMAIL_CONFIG") {
         if !path.is_empty() {
@@ -132,6 +110,8 @@ pub fn config_path() -> PathBuf {
     config_home().join("watchers").join("gmail-watcher.json")
 }
 
+/// Root cache directory for the Gmail watcher; each account gets a subdirectory
+/// under `accounts/<account>/`.
 pub fn cache_dir() -> PathBuf {
     if let Some(home) = env::var_os("XDG_CACHE_HOME") {
         if !home.is_empty() {
@@ -139,10 +119,6 @@ pub fn cache_dir() -> PathBuf {
         }
     }
     home_dir().join(".cache").join("watchers").join("gmail")
-}
-
-pub fn oauth_token_path() -> PathBuf {
-    super::store::oauth_token_path(&cache_dir())
 }
 
 fn config_home() -> PathBuf {
@@ -161,84 +137,134 @@ fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Derive the CLI/cache account name from an email address: the lowercased
+/// local part before `@` (for `pushkaflow@gmail.com`, `pushkaflow`). Only a
+/// conservative path-safe alphabet is accepted.
+pub fn derive_account_name(email: &str) -> Option<String> {
+    let trimmed = email.trim();
+    let (local, domain) = trimmed.rsplit_once('@')?;
+    if domain.trim().is_empty() {
+        return None;
+    }
+    let account = local.trim().to_ascii_lowercase();
+    if account.is_empty()
+        || account.len() > 64
+        || account.starts_with('.')
+        || account.ends_with('.')
+        || account.contains("..")
+    {
+        return None;
+    }
+    if !account.bytes().all(|byte| {
+        byte.is_ascii_lowercase()
+            || byte.is_ascii_digit()
+            || matches!(byte, b'.' | b'_' | b'-' | b'+')
+    }) {
+        return None;
+    }
+    Some(account)
+}
+
 fn env_overrides() -> ConfigOverrides {
     ConfigOverrides {
         email: env::var("WATCHERS_GMAIL_EMAIL").ok(),
         app_password: env::var("WATCHERS_GMAIL_APP_PASSWORD").ok(),
-        client_id: env::var("WATCHERS_GMAIL_CLIENT_ID").ok(),
-        client_secret: env::var("WATCHERS_GMAIL_CLIENT_SECRET").ok(),
-        refresh_token: env::var("WATCHERS_GMAIL_REFRESH_TOKEN").ok(),
     }
 }
 
-pub fn load_config() -> Result<GmailConfig, ConfigError> {
-    let cached_refresh = super::store::read_refresh_token(&oauth_token_path());
-    load_config_at(&config_path(), env_overrides(), cached_refresh)
+pub fn load_configs() -> Result<Vec<GmailConfig>, ConfigError> {
+    resolve_configs_at(&config_path(), env_overrides())
 }
 
-pub fn load_config_at(
+fn resolve_configs_at(
     path: &Path,
     overrides: ConfigOverrides,
-    cached_refresh_token: Option<String>,
-) -> Result<GmailConfig, ConfigError> {
-    let mut config = read_config_file(path)?;
-    let refresh_from_env = clean_override(overrides.refresh_token.clone());
-    apply_override(&mut config.email, overrides.email);
-    apply_override(&mut config.app_password, overrides.app_password);
-    apply_override(&mut config.client_id, overrides.client_id);
-    apply_override(&mut config.client_secret, overrides.client_secret);
-    apply_override(&mut config.refresh_token, overrides.refresh_token);
-    if refresh_from_env.is_none() {
-        if let Some(cached) = clean_override(cached_refresh_token) {
-            config.refresh_token = cached;
+) -> Result<Vec<GmailConfig>, ConfigError> {
+    let file = read_config_file(path)?;
+    let GmailConfigFile {
+        accounts,
+        mut defaults,
+    } = file;
+    match accounts {
+        Some(accounts) => {
+            if accounts.is_empty() {
+                return Err(ConfigError::Invalid(format!(
+                    "{}: Gmail \"accounts\" must contain at least one account",
+                    path.display()
+                )));
+            }
+            let single_account = accounts.len() == 1;
+            let mut resolved = Vec::with_capacity(accounts.len());
+            for (index, mut account) in accounts.into_iter().enumerate() {
+                if single_account {
+                    apply_override(&mut account.email, overrides.email.clone());
+                    apply_override(&mut account.app_password, overrides.app_password.clone());
+                }
+                resolved.push(validate_account(path, Some(index), account)?);
+            }
+            let mut seen = HashSet::new();
+            for config in &resolved {
+                if !seen.insert(config.account.clone()) {
+                    return Err(ConfigError::Invalid(format!(
+                        "{}: duplicate Gmail account name '{}'; each account email must have a distinct local part",
+                        path.display(),
+                        config.account
+                    )));
+                }
+            }
+            Ok(resolved)
+        }
+        None => {
+            apply_override(&mut defaults.email, overrides.email);
+            apply_override(&mut defaults.app_password, overrides.app_password);
+            Ok(vec![validate_account(path, None, defaults)?])
         }
     }
+}
+
+fn validate_account(
+    path: &Path,
+    index: Option<usize>,
+    mut config: GmailConfig,
+) -> Result<GmailConfig, ConfigError> {
     config.email = config.email.trim().to_string();
     config.app_password = config.app_password.trim().to_string();
-    config.client_id = config.client_id.trim().to_string();
-    config.client_secret = config.client_secret.trim().to_string();
-    config.refresh_token = config.refresh_token.trim().to_string();
     config.host = config.host.trim().to_string();
     config.mailbox = config.mailbox.trim().to_string();
 
-    let auth = config.auth.trim().to_ascii_lowercase();
-    match auth.as_str() {
-        "" | "oauth2" | "oauth" | "app_password" | "app-password" | "password" | "basic" => {}
-        _ => {
-            return Err(ConfigError::Invalid(
-                "Gmail auth must be \"oauth2\" or \"app_password\"".to_string(),
-            ));
-        }
-    }
-    let oauth = config.uses_oauth();
-
     if config.email.is_empty() {
-        return Err(ConfigError::NotConfigured(not_configured_message(path)));
+        return Err(match index {
+            Some(index) => ConfigError::NotConfigured(format!(
+                "{}: account {} needs an email address",
+                path.display(),
+                index + 1
+            )),
+            None => ConfigError::NotConfigured(not_configured_message(path)),
+        });
     }
     reject_unsafe("email", &config.email)?;
-    if oauth {
-        if config.client_id.is_empty() {
-            return Err(ConfigError::NotConfigured(format!(
-                "Gmail OAuth needs a Personal mode Desktop app client_id; create one at {PERSONAL_MODE_URL} and add client_id/client_secret to {}",
-                path.display()
-            )));
-        }
-        reject_unsafe("client_id", &config.client_id)?;
-        if !config.client_secret.is_empty() {
-            reject_unsafe("client_secret", &config.client_secret)?;
-        }
-        if config.refresh_token.is_empty() {
-            return Err(ConfigError::NotConfigured(format!(
-                "Gmail OAuth is not authorized yet; add client_id and client_secret, then run `watchers gmail auth` (Personal mode setup: {PERSONAL_MODE_URL})"
-            )));
-        }
-        reject_unsafe("refresh_token", &config.refresh_token)?;
-    } else {
-        if config.app_password.is_empty() {
-            return Err(ConfigError::NotConfigured(not_configured_message(path)));
-        }
-        reject_unsafe("app_password", &config.app_password)?;
+    let account = derive_account_name(&config.email).ok_or_else(|| {
+        ConfigError::Invalid(format!(
+            "{}: Gmail email {:?} must have a local part usable as the account name (letters, digits, . _ - +)",
+            path.display(),
+            config.email
+        ))
+    })?;
+    config.account = account.clone();
+    let label = match index {
+        Some(index) => format!("Gmail account {} ({account})", index + 1),
+        None => format!("Gmail account {account}"),
+    };
+
+    if config.app_password.is_empty() {
+        return Err(match index {
+            Some(_) => ConfigError::NotConfigured(format!(
+                "{label}: app_password is required (enable 2-Step Verification and create a Gmail app password)"
+            )),
+            None => ConfigError::NotConfigured(not_configured_message(path)),
+        });
     }
+    reject_unsafe("app_password", &config.app_password)?;
 
     reject_unsafe("host", &config.host)?;
     if config
@@ -271,46 +297,7 @@ pub fn load_config_at(
     Ok(config)
 }
 
-pub fn load_oauth_client() -> Result<OAuthClientConfig, ConfigError> {
-    load_oauth_client_at(&config_path(), env_overrides())
-}
-
-pub fn load_oauth_client_at(
-    path: &Path,
-    overrides: ConfigOverrides,
-) -> Result<OAuthClientConfig, ConfigError> {
-    let mut config = read_config_file(path)?;
-    apply_override(&mut config.email, overrides.email);
-    apply_override(&mut config.client_id, overrides.client_id);
-    apply_override(&mut config.client_secret, overrides.client_secret);
-    let email = config.email.trim().to_string();
-    let client_id = config.client_id.trim().to_string();
-    let client_secret = config.client_secret.trim().to_string();
-    if email.is_empty() {
-        return Err(ConfigError::NotConfigured(format!(
-            "Gmail OAuth needs an email address in {} or WATCHERS_GMAIL_EMAIL",
-            path.display()
-        )));
-    }
-    reject_unsafe("email", &email)?;
-    if client_id.is_empty() {
-        return Err(ConfigError::NotConfigured(format!(
-            "Gmail OAuth needs client_id and client_secret from a Personal mode Desktop app ({PERSONAL_MODE_URL}); add them to {} or set WATCHERS_GMAIL_CLIENT_ID / WATCHERS_GMAIL_CLIENT_SECRET",
-            path.display()
-        )));
-    }
-    reject_unsafe("client_id", &client_id)?;
-    if !client_secret.is_empty() {
-        reject_unsafe("client_secret", &client_secret)?;
-    }
-    Ok(OAuthClientConfig {
-        email,
-        client_id,
-        client_secret,
-    })
-}
-
-fn read_config_file(path: &Path) -> Result<GmailConfig, ConfigError> {
+fn read_config_file(path: &Path) -> Result<GmailConfigFile, ConfigError> {
     match fs::read_to_string(path) {
         Ok(text) => {
             let value = parse_jsonc(&text)
@@ -318,7 +305,7 @@ fn read_config_file(path: &Path) -> Result<GmailConfig, ConfigError> {
             serde_json::from_value(value)
                 .map_err(|error| ConfigError::Invalid(format!("{}: {error}", path.display())))
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(GmailConfig::default()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(GmailConfigFile::default()),
         Err(error) => Err(ConfigError::Invalid(format!(
             "could not read {}: {error}",
             path.display()
@@ -340,7 +327,7 @@ fn clean_override(value: Option<String>) -> Option<String> {
 
 fn not_configured_message(path: &Path) -> String {
     format!(
-        "Gmail watcher is not configured in {}.\nApp password: set email and app_password (requires 2-Step Verification), or WATCHERS_GMAIL_EMAIL / WATCHERS_GMAIL_APP_PASSWORD.\nOAuth2 (no app password): set \"auth\": \"oauth2\", email, client_id, and client_secret from a Personal mode Desktop app ({PERSONAL_MODE_URL}), then run `watchers gmail auth`.",
+        "Gmail watcher is not configured in {}.\nAdd one or more accounts under \"accounts\": [ {{ \"email\": \"you@gmail.com\", \"app_password\": \"...\" }} ], or use a single legacy top-level account.\nApp passwords require 2-Step Verification and IMAP enabled on each Gmail account; set email and app_password, or WATCHERS_GMAIL_EMAIL / WATCHERS_GMAIL_APP_PASSWORD.",
         path.display()
     )
 }
@@ -362,8 +349,7 @@ fn reject_unsafe(name: &str, value: &str) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        load_config_at, load_oauth_client_at, ConfigError, ConfigOverrides, GmailConfig,
-        PERSONAL_MODE_URL,
+        derive_account_name, resolve_configs_at, ConfigError, ConfigOverrides, GmailConfig,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -385,35 +371,172 @@ mod tests {
         ConfigOverrides {
             email: email.map(str::to_string),
             app_password: password.map(str::to_string),
-            ..ConfigOverrides::default()
         }
+    }
+
+    #[test]
+    fn account_name_is_lowercased_local_part_before_at() {
+        assert_eq!(
+            derive_account_name("PushkaFlow@Gmail.com").as_deref(),
+            Some("pushkaflow")
+        );
+        assert_eq!(
+            derive_account_name("first.last+tag@gmail.com").as_deref(),
+            Some("first.last+tag")
+        );
+        assert_eq!(
+            derive_account_name("  dotted-name_1@gmail.com  ").as_deref(),
+            Some("dotted-name_1")
+        );
+        assert!(derive_account_name("no-at-sign").is_none());
+        assert!(derive_account_name("@gmail.com").is_none());
+        assert!(derive_account_name(".hidden@gmail.com").is_none());
+        assert!(derive_account_name("trailing.@gmail.com").is_none());
+        assert!(derive_account_name("double..dot@gmail.com").is_none());
+        assert!(derive_account_name("../escape@gmail.com").is_none());
+        assert!(derive_account_name("a/b@gmail.com").is_none());
+        assert!(derive_account_name("a b@gmail.com").is_none());
     }
 
     #[test]
     fn missing_file_uses_env_overrides_and_app_password_defaults() {
         let path = temp_path();
         let error =
-            load_config_at(&path, ConfigOverrides::default(), None).expect_err("not configured");
+            resolve_configs_at(&path, ConfigOverrides::default()).expect_err("not configured");
         assert!(matches!(error, ConfigError::NotConfigured(_)));
-        assert!(error.to_string().contains("WATCHERS_GMAIL_EMAIL"));
-        assert!(error.to_string().contains("watchers gmail auth"));
+        let message = error.to_string();
+        assert!(message.contains("WATCHERS_GMAIL_EMAIL"));
+        assert!(message.contains("app_password"));
+        assert!(message.contains("2-Step Verification"));
 
-        let config = load_config_at(
+        let configs = resolve_configs_at(
             &path,
-            overrides(Some(" user@gmail.com "), Some(" app-password ")),
-            None,
+            overrides(Some(" User@Gmail.com "), Some(" app-password ")),
         )
         .expect("env credentials configure watcher");
-        assert_eq!(config, GmailConfig {
-            email: "user@gmail.com".to_string(),
-            app_password: "app-password".to_string(),
-            ..GmailConfig::default()
-        });
+        assert_eq!(
+            configs,
+            vec![GmailConfig {
+                email: "User@Gmail.com".to_string(),
+                app_password: "app-password".to_string(),
+                account: "user".to_string(),
+                ..GmailConfig::default()
+            }]
+        );
+        assert!(configs[0].toast_notification);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
-    fn jsonc_file_reads_known_fields_ignores_unknown_and_allows_env_override() {
+    fn multi_account_config_reads_flags_and_unknown_keys() {
+        let path = temp_path();
+        fs::write(
+            &path,
+            r#"{
+                // comments are supported
+                "data_revision": 99,
+                "future_setting": { "nested": true },
+                "accounts": [
+                    {
+                        "email": "PushkaFlow@gmail.com",
+                        "app_password": "pushka-password",
+                        "toast_notification": true,
+                        "future_account_key": "keep",
+                    },
+                    {
+                        "email": "quiet@gmail.com",
+                        "app_password": "quiet-password",
+                        "toast_notification": false,
+                    },
+                    {
+                        "email": "work@gmail.com",
+                        "app_password": "work-password",
+                    },
+                ],
+            }"#,
+        )
+        .expect("write config");
+        let configs = resolve_configs_at(
+            &path,
+            ConfigOverrides {
+                email: Some("env@gmail.com".to_string()),
+                app_password: Some("env-password".to_string()),
+            },
+        )
+        .expect("load accounts");
+        assert_eq!(configs.len(), 3);
+        assert_eq!(configs[0].account, "pushkaflow");
+        assert_eq!(configs[0].email, "PushkaFlow@gmail.com");
+        assert_eq!(configs[0].app_password, "pushka-password");
+        assert!(configs[0].toast_notification);
+        assert_eq!(configs[1].account, "quiet");
+        assert_eq!(configs[1].email, "quiet@gmail.com");
+        assert_eq!(configs[1].app_password, "quiet-password");
+        assert!(!configs[1].toast_notification);
+        assert_eq!(configs[2].account, "work");
+        assert_eq!(configs[2].app_password, "work-password");
+        assert!(configs[2].toast_notification);
+        // Multi-account overrides are ignored so one env pair cannot replace
+        // every configured account.
+        assert!(
+            configs
+                .iter()
+                .all(|config| config.email != "env@gmail.com"
+                    && config.app_password != "env-password")
+        );
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn single_account_in_accounts_array_accepts_env_overrides() {
+        let path = temp_path();
+        fs::write(
+            &path,
+            r#"{ "accounts": [
+                { "email": "file@gmail.com", "app_password": "file-password", "toast_notification": false }
+            ] }"#,
+        )
+        .expect("write config");
+        let configs = resolve_configs_at(
+            &path,
+            overrides(Some("env@gmail.com"), Some("env-password")),
+        )
+        .expect("load single account");
+        assert_eq!(configs.len(), 1);
+        assert_eq!(configs[0].account, "env");
+        assert_eq!(configs[0].email, "env@gmail.com");
+        assert_eq!(configs[0].app_password, "env-password");
+        assert!(!configs[0].toast_notification);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn multi_account_rejects_duplicates_and_empty_account_list() {
+        let path = temp_path();
+        fs::write(
+            &path,
+            r#"{ "accounts": [
+                { "email": "same@gmail.com", "app_password": "one" },
+                { "email": "Same@googlemail.com", "app_password": "two" }
+            ] }"#,
+        )
+        .expect("write duplicates");
+        let error = resolve_configs_at(&path, ConfigOverrides::default())
+            .expect_err("duplicate account names");
+        assert!(matches!(error, ConfigError::Invalid(_)));
+        assert!(error.to_string().contains("duplicate"));
+        assert!(error.to_string().contains("same"));
+
+        fs::write(&path, r#"{ "accounts": [] }"#).expect("write empty");
+        let error =
+            resolve_configs_at(&path, ConfigOverrides::default()).expect_err("empty accounts");
+        assert!(matches!(error, ConfigError::Invalid(_)));
+        assert!(error.to_string().contains("at least one account"));
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn jsonc_legacy_single_account_reads_known_fields_ignores_unknown_and_allows_env_override() {
         let path = temp_path();
         fs::write(
             &path,
@@ -429,17 +552,20 @@ mod tests {
             }"#,
         )
         .expect("write config");
-        let config = load_config_at(
+        let configs = resolve_configs_at(
             &path,
             ConfigOverrides {
                 app_password: Some("env-password".to_string()),
                 ..ConfigOverrides::default()
             },
-            None,
         )
         .expect("load future rev config");
+        assert_eq!(configs.len(), 1);
+        let config = &configs[0];
         assert_eq!(config.email, "file@gmail.com");
+        assert_eq!(config.account, "file");
         assert_eq!(config.app_password, "env-password");
+        assert!(config.toast_notification);
         assert_eq!(config.keep_mails, 500);
         assert_eq!(config.max_body_bytes, 1024);
         assert_eq!(config.idle_timeout_secs, 30);
@@ -453,11 +579,7 @@ mod tests {
         let path = temp_path();
         fs::write(&path, "{ not json").expect("write invalid config");
         assert!(matches!(
-            load_config_at(
-                &path,
-                overrides(Some("a@gmail.com"), Some("pw")),
-                None
-            ),
+            resolve_configs_at(&path, overrides(Some("a@gmail.com"), Some("pw"))),
             Err(ConfigError::Invalid(_))
         ));
 
@@ -466,124 +588,100 @@ mod tests {
             r#"{ "email": "a@gmail.com\r\nA0001 LOGOUT", "app_password": "pw" }"#,
         )
         .expect("write injection config");
-        let error = load_config_at(&path, ConfigOverrides::default(), None)
-            .expect_err("reject controls");
+        let error = resolve_configs_at(&path, ConfigOverrides::default())
+            .expect_err("reject controls in email");
+        assert!(matches!(error, ConfigError::Invalid(_)));
+        assert!(error.to_string().contains("control characters"));
+
+        fs::write(
+            &path,
+            r#"{ "email": "a@gmail.com", "app_password": "pw\r\nA0001 LOGOUT" }"#,
+        )
+        .expect("write password injection config");
+        let error = resolve_configs_at(&path, ConfigOverrides::default())
+            .expect_err("reject controls in app_password");
+        assert!(matches!(error, ConfigError::Invalid(_)));
+        assert!(error.to_string().contains("app_password"));
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn account_without_app_password_is_rejected_even_with_unknown_fields() {
+        let path = temp_path();
+        fs::write(
+            &path,
+            r#"{
+                "accounts": [
+                    {
+                        "email": "a@gmail.com",
+                        "future_auth_mode": "ignored",
+                        "future_credential": "ignored",
+                    },
+                    { "email": "b@gmail.com" }
+                ]
+            }"#,
+        )
+        .expect("write missing password config");
+        let error = resolve_configs_at(&path, ConfigOverrides::default())
+            .expect_err("app_password is required");
+        assert!(matches!(error, ConfigError::NotConfigured(_)));
+        let message = error.to_string();
+        assert!(message.contains("account 1 (a)"));
+        assert!(message.contains("app_password"));
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn toast_notification_must_be_boolean_when_present() {
+        let path = temp_path();
+        fs::write(
+            &path,
+            r#"{ "accounts": [{ "email": "a@gmail.com", "app_password": "pw", "toast_notification": "no" }] }"#,
+        )
+        .expect("write config");
+        let error = resolve_configs_at(&path, ConfigOverrides::default())
+            .expect_err("string toast flag rejected");
         assert!(matches!(error, ConfigError::Invalid(_)));
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
-    fn oauth_mode_uses_cached_refresh_token_and_env_overrides() {
+    fn empty_account_fields_and_invalid_limits_are_rejected() {
         let path = temp_path();
-        fs::write(
-            &path,
-            r#"{
-                "auth": "oauth2",
-                "email": "file@gmail.com",
-                "client_id": "client-id.apps.googleusercontent.com",
-                "client_secret": "GOCSPX-secret",
-                "future_setting": true,
-            }"#,
-        )
-        .expect("write oauth config");
-        let config = load_config_at(
-            &path,
-            ConfigOverrides::default(),
-            Some("cached-refresh-token".to_string()),
-        )
-        .expect("load oauth config with cached token");
-        assert!(config.uses_oauth());
-        assert_eq!(config.refresh_token, "cached-refresh-token");
-        assert_eq!(
-            config.oauth_client().client_id,
-            "client-id.apps.googleusercontent.com"
-        );
-
-        let config = load_config_at(
-            &path,
-            ConfigOverrides {
-                email: Some("env@gmail.com".to_string()),
-                refresh_token: Some("env-refresh-token".to_string()),
-                ..ConfigOverrides::default()
-            },
-            Some("cached-refresh-token".to_string()),
-        )
-        .expect("env overrides win");
-        assert_eq!(config.email, "env@gmail.com");
-        assert_eq!(config.refresh_token, "env-refresh-token");
-        let _ = fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn oauth_requires_client_id_and_authorization() {
-        let path = temp_path();
-        fs::write(
-            &path,
-            r#"{ "auth": "oauth2", "email": "a@gmail.com" }"#,
-        )
-        .expect("write config");
-        let error = load_config_at(&path, ConfigOverrides::default(), None)
-            .expect_err("missing client id");
+        fs::write(&path, r#"{ "accounts": [{ "app_password": "pw" }] }"#)
+            .expect("write missing email");
+        let error =
+            resolve_configs_at(&path, ConfigOverrides::default()).expect_err("missing email");
         assert!(matches!(error, ConfigError::NotConfigured(_)));
-        assert!(error.to_string().contains(PERSONAL_MODE_URL));
+        assert!(error
+            .to_string()
+            .contains("account 1 needs an email address"));
 
         fs::write(
             &path,
-            r#"{ "auth": "oauth2", "email": "a@gmail.com", "client_id": "cid" }"#,
+            r#"{ "email": "a@gmail.com", "app_password": "pw", "port": 0 }"#,
         )
-        .expect("write config");
-        let error = load_config_at(&path, ConfigOverrides::default(), None)
-            .expect_err("missing refresh token");
-        assert!(matches!(error, ConfigError::NotConfigured(_)));
-        assert!(error.to_string().contains("watchers gmail auth"));
-        let _ = fs::remove_dir_all(path.parent().unwrap());
-    }
+        .expect("write zero port");
+        let error = resolve_configs_at(&path, ConfigOverrides::default()).expect_err("zero port");
+        assert!(matches!(error, ConfigError::Invalid(_)));
 
-    #[test]
-    fn oauth_is_inferred_when_only_oauth_fields_are_present() {
-        let path = temp_path();
         fs::write(
             &path,
-            r#"{
-                "email": "a@gmail.com",
-                "client_id": "cid",
-                "client_secret": "secret",
-                "refresh_token": "manual-token",
-            }"#,
+            r#"{ "email": "a@gmail.com", "app_password": "pw", "mailbox": " " }"#,
         )
-        .expect("write config");
-        let config = load_config_at(&path, ConfigOverrides::default(), None)
-            .expect("infer oauth from fields");
-        assert!(config.uses_oauth());
-        assert_eq!(config.refresh_token, "manual-token");
-        let _ = fs::remove_dir_all(path.parent().unwrap());
-    }
+        .expect("write empty mailbox");
+        let error =
+            resolve_configs_at(&path, ConfigOverrides::default()).expect_err("empty mailbox");
+        assert!(matches!(error, ConfigError::Invalid(_)));
 
-    #[test]
-    fn oauth_client_setup_reads_config_and_env_without_refresh_token() {
-        let path = temp_path();
         fs::write(
             &path,
-            r#"{ "email": "file@gmail.com", "client_id": "file-client", "client_secret": "file-secret" }"#,
+            r#"{ "email": "not-an-email", "app_password": "pw" }"#,
         )
-        .expect("write config");
-        let client = load_oauth_client_at(
-            &path,
-            ConfigOverrides {
-                client_id: Some("env-client".to_string()),
-                ..ConfigOverrides::default()
-            },
-        )
-        .expect("load oauth client");
-        assert_eq!(client.email, "file@gmail.com");
-        assert_eq!(client.client_id, "env-client");
-        assert_eq!(client.client_secret, "file-secret");
-
-        let missing = path.with_file_name("missing.json");
-        let error = load_oauth_client_at(&missing, overrides(Some("a@gmail.com"), None))
-            .expect_err("missing client id is rejected");
-        assert!(matches!(error, ConfigError::NotConfigured(_)));
-        assert!(error.to_string().contains(PERSONAL_MODE_URL));
+        .expect("write invalid email");
+        let error = resolve_configs_at(&path, ConfigOverrides::default())
+            .expect_err("invalid account name");
+        assert!(matches!(error, ConfigError::Invalid(_)));
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 }

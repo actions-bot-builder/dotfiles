@@ -1,0 +1,359 @@
+// Shared Slint controls painted from the generated DTCG design tokens.
+//
+// Minimal subset ported from `style-debugger-rust-slint/ui/components.slint`
+// and the CommonUi QML controls. Every colour, radius, spacing and type step
+// comes from DesignTokens; the only literals are the translucent relief bands.
+
+import { DesignTokens } from "DesignTokens.slint";
+
+// SectionTitle: semibold title in the primary ink.
+export component SectionTitle inherits Text {
+    color: DesignTokens.colorTextPrimary;
+    font-size: DesignTokens.fontSizeTitle;
+    font-weight: DesignTokens.fontWeightSemibold;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Caption: small secondary text for metadata and status lines.
+export component Caption inherits Text {
+    color: DesignTokens.colorTextSecondary;
+    font-size: DesignTokens.fontSizeSm;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Divider: hairline rule using the subtle border token. Callers choose the
+// horizontal or vertical extent; the default is a one-token-square rule.
+export component Divider inherits Rectangle {
+    in property <color> line-color: DesignTokens.colorBorderSubtle;
+
+    width: DesignTokens.geometryBorderWidth;
+    height: DesignTokens.geometryBorderWidth;
+    background: root.line-color;
+}
+
+// Badge: compact status pill; the caller owns the text and variant.
+export component Badge inherits Rectangle {
+    in property <string> text: "";
+    // neutral | success | warning | danger
+    in property <string> variant: "neutral";
+
+    min-width: DesignTokens.buttonMinWidthCompact;
+    preferred-width: DesignTokens.buttonMinWidthDefault * 2;
+    min-height: DesignTokens.fontSize2xs + DesignTokens.space6;
+    preferred-height: DesignTokens.fontSize2xs + DesignTokens.space6;
+    border-radius: DesignTokens.badgeTagRadius;
+    background: variant == "success" ? DesignTokens.colorAccentSuccess
+        : variant == "warning" ? DesignTokens.colorAccentWarning
+        : variant == "danger" ? DesignTokens.colorAccentDanger
+        : DesignTokens.colorSurfaceRaised;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.variant == "neutral"
+            ? DesignTokens.colorTextPrimary : DesignTokens.colorTextOnAccent;
+        font-size: DesignTokens.fontSize2xs;
+        font-weight: DesignTokens.fontWeightSemibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Card: rounded bordered surface with token-driven padding and optional accent.
+export component Card inherits Rectangle {
+    in property <color> surface: DesignTokens.colorSurfaceDefault;
+    in property <length> card-padding: DesignTokens.space12;
+    in property <length> card-spacing: DesignTokens.space6;
+    in property <bool> bordered: true;
+    in property <color> accent-color: transparent;
+
+    background: root.surface;
+    border-radius: DesignTokens.cardRadius;
+    border-width: root.bordered ? DesignTokens.geometryBorderWidth : 0px;
+    border-color: DesignTokens.cardBorderColor;
+    clip: true;
+
+    if root.accent-color != transparent : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: DesignTokens.cardAccentStripeWidth;
+        height: parent.height;
+        background: root.accent-color;
+    }
+
+    VerticalLayout {
+        padding: root.card-padding;
+        spacing: root.card-spacing;
+        @children
+    }
+}
+
+// PaneHeader: elevated section bar with a title and optional trailing detail.
+export component PaneHeader inherits Rectangle {
+    in property <string> title: "";
+    in property <string> detail: "";
+
+    height: DesignTokens.listRowHeightMedium;
+    background: DesignTokens.colorSurfaceElevated;
+
+    HorizontalLayout {
+        padding-left: DesignTokens.space12;
+        padding-right: DesignTokens.space12;
+        padding-top: DesignTokens.space4;
+        padding-bottom: DesignTokens.space4;
+        spacing: DesignTokens.space8;
+        alignment: start;
+
+        Text {
+            text: root.title;
+            color: DesignTokens.colorTextSecondary;
+            font-size: DesignTokens.fontSizeXs;
+            font-weight: DesignTokens.fontWeightSemibold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.detail;
+            color: DesignTokens.colorTextDim;
+            font-size: DesignTokens.fontSizeXs;
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - DesignTokens.geometryBorderWidth;
+        width: parent.width;
+        height: DesignTokens.geometryBorderWidth;
+        background: DesignTokens.colorBorderSubtle;
+    }
+}
+
+// EmptyState: centered title and optional description for an empty pane/list.
+export component EmptyState inherits Rectangle {
+    in property <string> title: "";
+    in property <string> description: "";
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: DesignTokens.space16;
+        alignment: center;
+        spacing: DesignTokens.space6;
+
+        Text {
+            width: 100%;
+            text: root.title;
+            color: DesignTokens.colorTextSecondary;
+            font-size: DesignTokens.fontSizeMd;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        Text {
+            width: 100%;
+            visible: root.description != "";
+            text: root.description;
+            color: DesignTokens.colorTextDim;
+            font-size: DesignTokens.fontSizeSm;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Button: borderless rounded fill with the 2px raised relief bands.
+export component Button inherits Rectangle {
+    in property <string> text: "Button";
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    // default | primary | success | warning | danger | muted | accent | flat
+    in property <string> variant: "default";
+    callback clicked();
+
+    property <length> radius: compact
+        ? DesignTokens.buttonRadiusCompact : DesignTokens.buttonRadius;
+    property <bool> hovered: touch.has-hover;
+    property <bool> pressed: touch.pressed;
+
+    property <color> rest-fill:
+        variant == "primary" ? DesignTokens.colorAccentPrimary :
+        variant == "success" ? DesignTokens.colorAccentSuccess :
+        variant == "warning" ? DesignTokens.colorAccentWarning :
+        variant == "danger" ? DesignTokens.colorAccentDanger :
+        variant == "muted" ? DesignTokens.colorSurfaceRaised :
+        variant == "accent" ? DesignTokens.colorSurfaceFocused :
+        variant == "flat" ? transparent :
+        DesignTokens.colorSurfaceButton;
+
+    property <color> hover-fill:
+        variant == "primary" ? DesignTokens.colorAccentHover :
+        variant == "success" ? DesignTokens.colorAccentSuccessHover :
+        variant == "warning" ? DesignTokens.colorAccentWarningHover :
+        variant == "danger" ? DesignTokens.colorAccentDangerHover :
+        variant == "muted" ? DesignTokens.colorSurfaceSelectionInactive :
+        variant == "accent" ? DesignTokens.colorSurfaceSelection :
+        variant == "flat" ? transparent :
+        compact ? DesignTokens.colorSurfaceFocused : DesignTokens.colorSurfaceSelectionHover;
+
+    property <color> ink:
+        !enabled ? DesignTokens.colorTextDim :
+        variant == "primary" || variant == "success" || variant == "warning" || variant == "danger"
+            ? DesignTokens.colorTextOnAccent :
+        variant == "muted" ? DesignTokens.colorTextSecondary :
+        DesignTokens.colorTextPrimary;
+
+    property <color> fill:
+        !enabled ? DesignTokens.colorSurfaceWindow :
+        pressed ? (variant == "default" || variant == "muted" || variant == "flat"
+            ? DesignTokens.colorSurfacePressed : hover-fill) :
+        hovered ? hover-fill : rest-fill;
+
+    min-width: compact ? DesignTokens.buttonMinWidthCompact : DesignTokens.buttonMinWidthDefault;
+    preferred-width: compact
+        ? DesignTokens.buttonMinWidthCompact * 3
+        : DesignTokens.buttonMinWidthDefault * 4;
+    min-height: compact ? DesignTokens.buttonHeightCompact
+        : DesignTokens.geometryControlHeightPx + DesignTokens.space2;
+    preferred-height: compact ? DesignTokens.buttonHeightCompact
+        : DesignTokens.geometryControlHeightPx + DesignTokens.space2;
+    background: fill;
+    border-radius: radius;
+    accessible-role: button;
+    accessible-label: root.text;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: DesignTokens.buttonReliefDepth;
+        visible: root.enabled && root.variant != "flat";
+        background: @linear-gradient(180deg,
+            rgba(255, 255, 255, root.hovered ? 0.20 : 0.16) 0%,
+            rgba(255, 255, 255, 0.0) 100%);
+        border-top-left-radius: root.radius;
+        border-top-right-radius: root.radius;
+    }
+    Rectangle {
+        x: 0px;
+        y: parent.height - DesignTokens.buttonReliefDepth;
+        width: parent.width;
+        height: DesignTokens.buttonReliefDepth;
+        visible: root.enabled && root.variant != "flat";
+        background: @linear-gradient(180deg,
+            rgba(0, 0, 0, 0.0) 0%,
+            rgba(0, 0, 0, 0.20) 100%);
+        border-bottom-left-radius: root.radius;
+        border-bottom-right-radius: root.radius;
+    }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.ink;
+        font-size: DesignTokens.fontSizeBase;
+        font-weight: DesignTokens.fontWeightNormal;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// ListRow: delegate row with title, subtitle, optional preview line, selection
+// accent stripe, hover state and hairline.
+export component ListRow inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in property <string> preview: "";
+    in property <bool> selected: false;
+    in property <bool> alternate: false;
+    in property <length> row-height: DesignTokens.listRowHeightDefault;
+    in property <color> accent: DesignTokens.colorAccentPrimary;
+    callback clicked();
+
+    height: root.row-height;
+    clip: true;
+    background: selected
+        ? DesignTokens.colorSurfaceSelection
+        : touch.has-hover ? DesignTokens.colorSurfaceRowHover
+        : alternate ? DesignTokens.tableRowAlternateBg : DesignTokens.colorSurfaceDefault;
+    accessible-role: button;
+    accessible-label: root.title;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.selected ? DesignTokens.listSelectedStripeWidth : 0px;
+        height: parent.height;
+        background: root.accent;
+    }
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding-left: DesignTokens.listPaddingHorizontal;
+        padding-right: DesignTokens.listPaddingHorizontal;
+        padding-top: DesignTokens.space6;
+        padding-bottom: DesignTokens.space4;
+        spacing: DesignTokens.space2;
+        alignment: start;
+
+        Text {
+            width: 100%;
+            text: root.title;
+            color: DesignTokens.colorTextPrimary;
+            font-size: DesignTokens.fontSizeBase;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            width: 100%;
+            text: root.subtitle;
+            color: root.selected ? DesignTokens.colorTextPrimary : DesignTokens.colorTextSecondary;
+            font-size: DesignTokens.fontSizeXs;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.preview != "" : Text {
+            width: 100%;
+            text: root.preview;
+            color: root.selected ? DesignTokens.colorTextSecondary : DesignTokens.colorTextDim;
+            font-size: DesignTokens.fontSizeXs;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - DesignTokens.geometryBorderWidth;
+        width: parent.width;
+        height: DesignTokens.geometryBorderWidth;
+        background: DesignTokens.colorBorderSubtle;
+        visible: !root.selected;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

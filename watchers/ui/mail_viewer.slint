@@ -1,0 +1,263 @@
+// Lightweight cached-mail viewer launched by `watchers mail view <account>`.
+// Reads the daemon's local cache; closing the window exits this viewer process
+// while the watcher daemon keeps idling all accounts.
+
+import { DesignTokens } from "@common-qt-slint/DesignTokens.slint";
+import {
+    Badge,
+    Button,
+    Caption,
+    Card,
+    Divider,
+    EmptyState,
+    ListRow,
+    PaneHeader,
+    SectionTitle,
+} from "@common-qt-slint/components.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct MailEntry {
+    subject: string,
+    sender: string,
+    preview: string,
+    body: string,
+}
+
+export component MailViewerWindow inherits Window {
+    in property <string> account: "";
+    in property <string> email: "";
+    in property <[MailEntry]> mails: [];
+    in-out property <int> selected-index: -1;
+    in property <int> total-count: 0;
+    in property <bool> has-more: false;
+    in property <string> status-text: "";
+    in property <string> selected-subject: "";
+    in property <string> selected-sender: "";
+    in property <string> selected-body: "";
+    callback load-more();
+    callback select-mail(int);
+
+    title: "Watchers Mail — " + root.account;
+    width: 960px;
+    height: 640px;
+    background: DesignTokens.colorSurfaceWindow;
+    default-font-family: DesignTokens.fontFamilySans;
+    default-font-size: DesignTokens.fontSizeBase;
+
+    property <bool> has-selection: root.selected-index >= 0
+        && root.selected-index < root.mails.length;
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+
+        // Header: account, address, cache status and cache badge.
+        Rectangle {
+            height: DesignTokens.space16 * 2 + DesignTokens.space24 + DesignTokens.space2;
+            background: DesignTokens.colorSurfaceWindow;
+
+            HorizontalLayout {
+                padding-left: DesignTokens.space16;
+                padding-right: DesignTokens.space16;
+                padding-top: DesignTokens.space8;
+                padding-bottom: DesignTokens.space8;
+                spacing: DesignTokens.space12;
+                alignment: start;
+
+                VerticalLayout {
+                    spacing: DesignTokens.space2;
+                    alignment: center;
+                    horizontal-stretch: 1;
+
+                    SectionTitle {
+                        text: "Mail — " + root.account;
+                        overflow: elide;
+                    }
+                    Caption {
+                        text: root.email + "  ·  " + root.status-text;
+                        font-size: DesignTokens.fontSizeXs;
+                        overflow: elide;
+                    }
+                }
+
+                Badge {
+                    text: root.mails.length == 0
+                        ? "EMPTY"
+                        : (root.has-more ? "MORE" : "ALL");
+                    variant: root.mails.length == 0
+                        ? "neutral"
+                        : (root.has-more ? "warning" : "success");
+                }
+            }
+
+            Divider {
+                x: 0px;
+                y: parent.height - DesignTokens.geometryBorderWidth;
+                width: parent.width;
+                height: DesignTokens.geometryBorderWidth;
+            }
+        }
+
+        // Split view: cached-mail list on the left, reading pane on the right.
+        Rectangle {
+            vertical-stretch: 1;
+            background: DesignTokens.colorSurfaceWindow;
+
+            HorizontalLayout {
+                padding: 0px;
+                spacing: 0px;
+
+                Rectangle {
+                    width: 350px;
+                    background: DesignTokens.colorSurfaceDefault;
+
+                    VerticalLayout {
+                        padding: 0px;
+                        spacing: 0px;
+
+                        PaneHeader {
+                            title: "Cached mail";
+                            detail: root.status-text;
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: DesignTokens.colorSurfaceDefault;
+
+                            if root.mails.length == 0 : EmptyState {
+                                x: 0px;
+                                y: 0px;
+                                width: 100%;
+                                height: 100%;
+                                title: "No cached mail yet";
+                                description: "New mail cached for this account will appear here.";
+                            }
+
+                            if root.mails.length > 0 : ScrollView {
+                                width: 100%;
+                                height: 100%;
+
+                                VerticalLayout {
+                                    width: 100%;
+                                    padding: 0px;
+                                    spacing: 0px;
+                                    alignment: start;
+
+                                    for mail[index] in root.mails : ListRow {
+                                        width: 100%;
+                                        title: mail.sender;
+                                        subtitle: mail.subject;
+                                        preview: mail.preview;
+                                        row-height: DesignTokens.listRowHeightThumbnail;
+                                        selected: index == root.selected-index;
+                                        clicked => { root.select-mail(index); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: DesignTokens.space48 + DesignTokens.space6;
+                            background: DesignTokens.colorSurfaceDefault;
+
+                            Divider {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: DesignTokens.geometryBorderWidth;
+                            }
+
+                            HorizontalLayout {
+                                padding: DesignTokens.space8;
+
+                                Button {
+                                    horizontal-stretch: 1;
+                                    height: DesignTokens.geometryControlHeightPx + DesignTokens.space10;
+                                    text: root.has-more ? "Load more" : "No more cached mail";
+                                    enabled: root.has-more;
+                                    clicked => { root.load-more(); }
+                                }
+                            }
+                        }
+                    }
+
+                    Divider {
+                        x: parent.width - DesignTokens.geometryBorderWidth;
+                        y: 0px;
+                        width: DesignTokens.geometryBorderWidth;
+                        height: parent.height;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: DesignTokens.colorSurfaceWindow;
+
+                    if root.has-selection : Card {
+                        x: DesignTokens.space12;
+                        y: DesignTokens.space12;
+                        width: parent.width - 2 * DesignTokens.space12;
+                        height: parent.height - 2 * DesignTokens.space12;
+                        card-padding: DesignTokens.space24;
+                        card-spacing: DesignTokens.space8;
+
+                        Text {
+                            width: 100%;
+                            text: root.selected-subject;
+                            color: DesignTokens.colorTextPrimary;
+                            font-size: DesignTokens.fontSizeLg;
+                            font-weight: DesignTokens.fontWeightSemibold;
+                            wrap: word-wrap;
+                        }
+
+                        Caption {
+                            width: 100%;
+                            text: "From: " + root.selected-sender;
+                            font-size: DesignTokens.fontSizeSm;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+
+                        Divider {
+                            width: 100%;
+                            height: DesignTokens.geometryBorderWidth;
+                        }
+
+                        ScrollView {
+                            width: 100%;
+                            height: 100%;
+                            vertical-stretch: 1;
+
+                            VerticalLayout {
+                                width: 100%;
+                                padding-bottom: DesignTokens.space16;
+                                alignment: start;
+
+                                Text {
+                                    width: 100%;
+                                    text: root.selected-body;
+                                    color: DesignTokens.colorTextPrimary;
+                                    font-size: DesignTokens.fontSizeBase;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    if !root.has-selection : EmptyState {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        title: root.mails.length == 0
+                            ? "No cached mail yet"
+                            : "Select a message";
+                        description: root.mails.length == 0
+                            ? "New mail cached for this account will appear here."
+                            : "";
+                    }
+                }
+            }
+        }
+    }
+}

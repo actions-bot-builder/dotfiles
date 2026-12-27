@@ -51,9 +51,17 @@ QQC.TabButton {
     font.pixelSize: compact ? Theme.smallFontSize : Theme.smFontSize
     font.weight: Theme.fontWeight
 
+    readonly property int rightGap: pane ? tabGap : 0
+    readonly property int closeButtonSlot: closeButtonVisible
+                                           ? Tokens.tabsCloseButtonSize + Tokens.tabsCloseButtonMargin
+                                           : 0
+
     leftPadding: Tokens.tabsPaddingLeft
-    // TabBar::tabSizeHint: the close button reserves its slot on the right.
-    rightPadding: Tokens.tabsPaddingRight + (closeButtonVisible ? 8 : 0)
+    // Reserve the right gap and close-button slot so the label stays clear
+    // of both the tab separator gap and the × hit target (TabBar::tabSizeHint).
+    // When non-closable, match leftPadding inside the tab box so the label
+    // stays centered like CE_TabBarTabLabel.
+    rightPadding: rightGap + (closeButtonVisible ? closeButtonSlot : Tokens.tabsPaddingLeft)
     topPadding: 0
     bottomPadding: 1
 
@@ -67,8 +75,9 @@ QQC.TabButton {
     // kLabelSlack in the C++ bar: a few pixels of breathing room so the label
     // is not elided by a rounding error in its own metrics. The bar keeps tabs
     // at this width instead of stretching them across the window.
-    implicitWidth: Math.max(52, Math.ceil(labelMetrics.width) + leftPadding + rightPadding
-                            + (pane ? tabGap : 0) + Theme.space8)
+    implicitWidth: Math.max(52, Math.ceil(labelMetrics.width)
+                            + Tokens.tabsPaddingLeft + Tokens.tabsPaddingRight
+                            + closeButtonSlot + rightGap + Theme.space8)
 
     contentItem: Text {
         text: control.text
@@ -80,23 +89,30 @@ QQC.TabButton {
         elide: Text.ElideRight
     }
 
-    // The bar's own close button: a bare × at the tab's right edge, in the
-    // label's ink. TabBar::attachCloseButton() uses the same 22px slot.
-    Text {
-        renderType: Text.NativeRendering
+    // The bar's own close button: centered inside the 22px slot inset from
+    // the tab's right border (left of tabGap), matching TabBar::attachCloseButton().
+    Item {
+        id: closeButton
+
         anchors.right: parent.right
-        anchors.rightMargin: control.closeButtonVisible ? Tokens.tabsCloseButtonMargin : 0
+        anchors.rightMargin: control.rightGap + Tokens.tabsCloseButtonMargin
         anchors.verticalCenter: parent.verticalCenter
+        width: Tokens.tabsCloseButtonSize
+        height: Tokens.tabsCloseButtonSize
         visible: control.closeButtonVisible
-        text: "\u00d7"
-        font.family: Theme.fontFamily
-        font.pixelSize: 14
-        color: closeArea.containsMouse || closeArea.pressed ? Theme.text : Theme.dimText
+
+        Text {
+            renderType: Text.NativeRendering
+            anchors.centerIn: parent
+            text: "\u00d7"
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
+            color: closeArea.containsMouse || closeArea.pressed ? Theme.text : Theme.dimText
+        }
 
         MouseArea {
             id: closeArea
             anchors.fill: parent
-            anchors.margins: -4
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: control.closeRequested()
@@ -179,21 +195,9 @@ QQC.TabButton {
             ctx.lineTo(w - r - 0.5, 0.5)
             ctx.quadraticCurveTo(w - 0.5, 0.5, w - 0.5, r)
             ctx.lineTo(w - 0.5, h)
-            ctx.strokeStyle = Tokens.tabsPaneBorder
+            ctx.strokeStyle = Theme.controlTabsPaneBorder
             ctx.lineWidth = 1
             ctx.stroke()
-
-            // REGRESSION GUARD: the selected tab's accent indicator, matching
-            // drawPaneTabShape() so the active tab stays unambiguous.
-            if (control.checked) {
-                const indicatorHeight = Tokens.tabsPaneIndicatorHeight
-                const inset = Math.max(r, 4)
-                const indicatorWidth = Math.max(0, w - 2 * inset)
-                if (indicatorWidth > 0) {
-                    ctx.fillStyle = Theme.controlTabsPaneSelectedInk
-                    ctx.fillRect(inset, 1, indicatorWidth, indicatorHeight)
-                }
-            }
         }
     }
 }

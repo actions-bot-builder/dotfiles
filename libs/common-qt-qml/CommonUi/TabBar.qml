@@ -131,7 +131,7 @@ Item {
             ctx.fillStyle = Theme.window
             ctx.fillRect(left, top, right - left, rows)
             // ...between its own side borders, which carry down to the pane.
-            ctx.fillStyle = Tokens.tabsPaneBorder
+            ctx.fillStyle = Theme.controlTabsPaneBorder
             ctx.fillRect(left, top, 1, rows)
             ctx.fillRect(right, top, 1, rows)
         }

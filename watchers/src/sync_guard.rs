@@ -185,7 +185,16 @@ mod tests {
         };
         assert_eq!(contention, -1);
         drop(guard);
-        let released = unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        // A forked test child can hold an inherited CLOEXEC descriptor for a
+        // moment after the guard is dropped; wait for it to exec/exit.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let released = loop {
+            let result = unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if result == 0 || std::time::Instant::now() >= deadline {
+                break result;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
         assert_eq!(released, 0);
         unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_UN) };
     }

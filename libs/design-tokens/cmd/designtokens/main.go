@@ -31,7 +31,7 @@ func main() {
 		qmlOut       = flag.String("qml-out", filepath.Join("..", "common-qt-qml", "CommonUi", "Tokens.qml"), "Output QML singleton path")
 		pythonOut    = flag.String("python-out", filepath.Join("..", "common-qt", "bindings", "commonui_tokens.py"), "Output Python module path")
 		rustOut      = flag.String("rust-out", filepath.Join("generated", "rust", "tokens.rs"), "Output Rust module path")
-		slintOut     = flag.String("slint-out", filepath.Join("..", "..", "style-debugger-rust-slint", "ui", "DesignTokens.slint"), "Output Slint token global path")
+		slintOut     = flag.String("slint-out", filepath.Join("..", "common-qt-slint", "ui", "DesignTokens.slint"), "Output Slint token global path")
 		webCSSOut    = flag.String("web-css-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.css"), "Output CSS custom-property stylesheet path")
 		webTSOut     = flag.String("web-ts-out", filepath.Join("..", "common-qt-wails", "src", "lib", "tokens", "tokens.ts"), "Output TypeScript token module path")
 		// The declaration sits beside the stylesheet it types, so `import type { CssTokenName } from "./tokens.css"` resolves to it. A tokens.d.ts next to tokens.ts would be shadowed by the implementation file.

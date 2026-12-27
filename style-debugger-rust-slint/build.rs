@@ -3,7 +3,7 @@ fn main() {
     // regenerates it before cargo runs, and this makes an out-of-band token
     // change rebuild the UI instead of reusing the previous compiled globals.
     println!("cargo:rerun-if-changed=ui");
-    println!("cargo:rerun-if-changed=ui/DesignTokens.slint");
+    println!("cargo:rerun-if-changed=../libs/common-qt-slint/ui/DesignTokens.slint");
     // The kit's helper registers the `@kit` import alias and compiles Slint's
     // module graph. It compiles one root per call, so `ui/roots.slint`
     // re-exports the application window, the snapshot host and the per-item

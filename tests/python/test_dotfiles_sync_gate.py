@@ -737,7 +737,7 @@ def test_launch_path_configuration_covers_desktop_services_and_dev_targets():
         line for line in watchers_desktop.splitlines() if line.startswith("Exec=")
     )
     assert watchers_exec.startswith(
-        "Exec=dotfiles-sync-gate --app watchers -- watchers gmail view"
+        "Exec=dotfiles-sync-gate --app watchers -- watchers mail view"
     )
 
     for relative, app in (

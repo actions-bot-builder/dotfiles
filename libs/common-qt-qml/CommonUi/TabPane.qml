@@ -112,7 +112,7 @@ Column {
                     ctx.quadraticCurveTo(0.5, h - 0.5, 0.5, h - r)
                     ctx.lineTo(0.5, 0)
                 }
-                ctx.strokeStyle = Tokens.tabsPaneBorder
+                ctx.strokeStyle = Theme.controlTabsPaneBorder
                 ctx.lineWidth = 1
                 ctx.stroke()
 

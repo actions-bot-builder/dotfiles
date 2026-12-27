@@ -24,14 +24,15 @@ and toasts — built from the repository's DTCG design tokens.
 
 ## Tokens
 
-`ui/DesignTokens.slint` is generated, not edited:
+`../libs/common-qt-slint/ui/DesignTokens.slint` is generated, not edited:
 
 ```sh
 make generate-tokens
 ```
 
-`libs/design-tokens` resolves `tokens/**/*.tokens.json` and writes a Slint
-global beside the C++ header, QML singleton, Python module and Rust constants.
+`libs/design-tokens` resolves `tokens/**/*.tokens.json` and writes the shared
+Slint global in `libs/common-qt-slint/ui/` beside the C++ header, QML singleton,
+Python module and Rust constants.
 The property names mirror the QML singleton (`DesignTokens.colorSurfaceWindow`
 is `Tokens.colorSurfaceWindow` in QML), and colours are emitted as CSS-shaped
 `#rrggbbaa` because that is Slint's literal order.
