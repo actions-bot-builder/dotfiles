@@ -5,6 +5,24 @@ import "../contents/ui/MytoolboxUtils.js" as Utils
 TestCase {
     name: "MyToolboxPlasmoidUtils"
 
+    function test_startupGraceKeepsTheFirstUnavailableTimestamp() {
+        compare(Utils.updateUnavailableSince(false, 5000, 9000), 0)
+        compare(Utils.updateUnavailableSince(true, 0, 9000), 9000)
+        compare(Utils.updateUnavailableSince(true, 5000, 9000), 5000)
+        compare(Utils.updateUnavailableSince(true, undefined, 9000), 9000)
+        compare(Utils.isWaitingForDaemon(0, 9000), false)
+        compare(Utils.isWaitingForDaemon(9000, 9000), true)
+        compare(Utils.remainingStartupGraceMs(9000, 28999), 1)
+        compare(Utils.isWaitingForDaemon(9000, 28999), true)
+        // Exactly twenty seconds of unavailability ends the grace period.
+        compare(Utils.remainingStartupGraceMs(9000, 29000), 0)
+        compare(Utils.isWaitingForDaemon(9000, 29000), false)
+        compare(Utils.isWaitingForDaemon(9000, 35000), false)
+        // Clock skew must not extend the grace window indefinitely.
+        compare(Utils.isWaitingForDaemon(9000, 8000), true)
+        compare(Utils.isWaitingForDaemon(undefined, 9000), false)
+    }
+
     function test_relativeTimestampBuckets() {
         const now = 1_800_000_000_000
         compare(Utils.relativeTimestamp(0, now), "")

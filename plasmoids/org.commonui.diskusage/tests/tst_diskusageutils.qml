@@ -6,6 +6,16 @@ import "../contents/ui/DiskUsageUtils.js" as DiskUsageUtils
 TestCase {
     name: "DiskUsageUtils"
 
+    function test_usageToneChangesOnlyAtTheLimitThresholds() {
+        compare(DiskUsageUtils.usageTone(0), "text")
+        compare(DiskUsageUtils.usageTone(79), "text")
+        compare(DiskUsageUtils.usageTone(80), "warning")
+        compare(DiskUsageUtils.usageTone(89), "warning")
+        compare(DiskUsageUtils.usageTone(90), "danger")
+        compare(DiskUsageUtils.usageTone(100), "danger")
+        compare(DiskUsageUtils.usageTone(undefined), "text")
+    }
+
     function test_firstMountPathSkipsEmptyAndRelativeEntries() {
         compare(DiskUsageUtils.firstMountPath({
             mounts: ["", "relative/path", "/mnt/My Disk", "/mnt/second"]

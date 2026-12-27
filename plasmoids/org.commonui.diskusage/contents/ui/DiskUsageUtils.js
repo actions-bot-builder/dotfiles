@@ -1,5 +1,17 @@
 .pragma library
 
+// Percentage thresholds shared by the usage meter/text colouring.
+function usageTone(percent) {
+    const value = Number(percent);
+    if (!isFinite(value))
+        return "text";
+    if (value >= 90)
+        return "danger";
+    if (value >= 80)
+        return "warning";
+    return "text";
+}
+
 function firstMountPath(disk) {
     if (!disk)
         return ""

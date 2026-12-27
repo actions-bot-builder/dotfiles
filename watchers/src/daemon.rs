@@ -31,6 +31,7 @@ pub fn run_all() -> ! {
         spawn("taskbar", || crate::taskbar::run_daemon()),
         spawn("hydration", || crate::hydration::run_daemon()),
         spawn("diskio", || crate::diskio::run_daemon()),
+        spawn("gmail", || crate::gmail::run_daemon()),
         spawn("media", || crate::media::run_daemon()),
         spawn("chrome-cache", || crate::chrome_cache::run_daemon()),
         spawn("openlinkhub", || crate::openlinkhub::run_daemon()),

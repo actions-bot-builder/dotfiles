@@ -6,6 +6,36 @@
 // Only populated servers are listed; quieter ones would bury the active games.
 const L4D2_MIN_PLAYERS = 10;
 
+// Boot-time and service-restart gaps can leave the MyToolbox status files
+// unavailable for a few seconds. Show the waiting callout during this grace
+// period before surfacing the existing offline/error callouts.
+const STARTUP_GRACE_MS = 20000;
+
+// Track when unavailability began. A new unavailable streak keeps its first
+// timestamp; becoming available again clears it.
+function updateUnavailableSince(unavailable, previousSinceMs, nowMs) {
+    if (!unavailable)
+        return 0;
+    const previous = Number(previousSinceMs);
+    if (isFinite(previous) && previous > 0)
+        return previous;
+    const now = Number(nowMs);
+    return isFinite(now) && now > 0 ? now : 0;
+}
+
+function remainingStartupGraceMs(unavailableSinceMs, nowMs) {
+    const since = Number(unavailableSinceMs);
+    const now = Number(nowMs);
+    if (!isFinite(since) || since <= 0 || !isFinite(now))
+        return 0;
+    const elapsed = Math.max(0, now - since);
+    return Math.max(0, STARTUP_GRACE_MS - elapsed);
+}
+
+function isWaitingForDaemon(unavailableSinceMs, nowMs) {
+    return remainingStartupGraceMs(unavailableSinceMs, nowMs) > 0;
+}
+
 function relativeTimestamp(timestampMs, nowMs) {
     if (!timestampMs || !isFinite(Number(timestampMs)))
         return "";

@@ -17,6 +17,7 @@ mod data_revision;
 mod dbus;
 mod diskio;
 mod focus;
+mod gmail;
 mod hydration;
 mod logitech;
 mod media;
@@ -57,6 +58,8 @@ Commands:
                          subcommands: daemon, status, trigger
   diskio [command]       SSD write-churn watcher: per-app cgroup IO totals to ~/.cache/disk-churn.json
                          subcommands: daemon, once
+  gmail [command]        Gmail IMAP IDLE notifier with a View notification action
+                         subcommands: daemon, view [id]
   media [command]        browser media hub: Native Messaging bridge, daemon, CLI & pie menu
                          subcommands: daemon, bridge, menu, list, cmd, install-host
   music import-v1 <file> one-time import of a legacy Apps Script history into music-db batches
@@ -96,6 +99,7 @@ fn main() {
         Some("taskbar") => taskbar::run(&args[1..]),
         Some("hydration") => hydration::run(&args[1..]),
         Some("diskio") => diskio::run(&args[1..]),
+        Some("gmail") => gmail::run(&args[1..]),
         Some("media") => media::run(&args[1..]),
         Some("music") => music::run(&args[1..]),
         Some("chrome-cache") => chrome_cache::run(&args[1..]),

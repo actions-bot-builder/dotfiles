@@ -77,11 +77,13 @@ install: test build
 	$(call install_sync_gate)
 	$(call install_binary,$(RELEASE_DIR)/$(BIN),$(INSTALL_DIR)/$(BIN),,$(call mark_user_unit_changed,$(BIN).service))
 	$(call install_symlink,$(BIN).service,$(SERVICE_DIR)/$(BIN).service)
+	$(call install_symlink,$(BIN).desktop,$(HOME)/.local/share/applications/$(BIN).desktop)
 	$(call install_symlink,water-bottle.svg,$(APP_DATA_DIR)/watchers/water-bottle.svg)
 	@for bundle in "$(USERSCRIPTS_BUILD_DIR)"/*.user.js; do \
 		install -Dm644 "$$bundle" "$(APP_DATA_DIR)/watchers/userscripts/$$(basename "$$bundle")"; \
 	done
 	$(call reconcile_user_unit,$(BIN).service)
+	$(call refresh_desktop_database)
 	@echo "Installed $(BIN) to $(INSTALL_DIR)/$(BIN)"
 
 # Vendor the shared userscripts library into the custom app and the extension.

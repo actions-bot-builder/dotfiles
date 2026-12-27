@@ -172,11 +172,17 @@ PlasmoidItem {
     }
 
     function usageColor(percent) {
-        if (percent >= 90)
+        const tone = DiskUsageUtils.usageTone(percent)
+        if (tone === "danger")
             return UI.Theme.danger
-        if (percent >= 80)
+        if (tone === "warning")
             return UI.Theme.warning
         return UI.Theme.accent
+    }
+
+    function usageTextColor(percent) {
+        return DiskUsageUtils.usageTone(percent) === "text"
+            ? UI.Theme.text : root.usageColor(percent)
     }
 
     fullRepresentation: UI.Panel {
@@ -304,7 +310,7 @@ PlasmoidItem {
                                 horizontalAlignment: Text.AlignRight
                                 text: diskDelegate.disk.failed ? "Error" : (diskDelegate.disk.percent + "%")
                                 color: diskDelegate.disk.failed ? UI.Theme.danger
-                                    : root.usageColor(diskDelegate.disk.percent)
+                                    : root.usageTextColor(diskDelegate.disk.percent)
                                 font.family: UI.Theme.fontFamily
                                 font.pixelSize: UI.Theme.fontSize
                                 font.weight: Font.DemiBold

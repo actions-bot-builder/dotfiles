@@ -118,6 +118,7 @@ are not delayed by this gate.
 |---|---|
 | CommonUI installer generated wrappers and desktop entries | `commonui-installer launch-app --require-sync` runs the shared gate before exec'ing the app; allowed sync components get `--require-sync`, others do not. |
 | Tracked `mymedia/*.desktop` templates (`make install`, dev symlinks) | `Exec=dotfiles-sync-gate --app mymedia -- mymedia ...`; release installer generation unwraps the prefix and gates through its wrapper. |
+| Tracked `watchers/watchers.desktop` template (`make install`, dev symlinks) | `Exec=dotfiles-sync-gate --app watchers -- watchers gmail view` for the cached-mail viewer and notification app identity; release installer generation wraps and gates it. |
 | Systemd user units `watchlistd.service`, `watchers.service`, `mytoolbox.service` | `ExecStartPre=%h/.local/bin/dotfiles-sync-gate --app <id>`; installer drop-ins set `DOTFILES_SYNC_REPO` for services. |
 | `make -C mymedia run`, `make -C rclone-go/mytoolbox run`, `make -C rclone-go/mytoolbox dev` | Invoke the gate before the built binary. |
 | Root `make run APP=...` (`scripts/app_build.py run_component`) | Gates components detected from the manifest before launching the staged binary. |

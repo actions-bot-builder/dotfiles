@@ -730,6 +730,16 @@ def test_launch_path_configuration_covers_desktop_services_and_dev_targets():
         )
         assert exec_line.startswith("Exec=dotfiles-sync-gate --app mymedia -- mymedia")
 
+    watchers_desktop = (REPO_ROOT / "watchers" / "watchers.desktop").read_text(
+        encoding="utf-8"
+    )
+    watchers_exec = next(
+        line for line in watchers_desktop.splitlines() if line.startswith("Exec=")
+    )
+    assert watchers_exec.startswith(
+        "Exec=dotfiles-sync-gate --app watchers -- watchers gmail view"
+    )
+
     for relative, app in (
         ("watchlistd/watchlistd.service", "watchlistd"),
         ("watchers/watchers.service", "watchers"),
@@ -751,6 +761,11 @@ def test_launch_path_configuration_covers_desktop_services_and_dev_targets():
         makefile = (REPO_ROOT / relative).read_text(encoding="utf-8")
         install_rule = makefile[makefile.index("install:") :]
         assert "install_sync_gate" in install_rule
+    watchers_makefile = (REPO_ROOT / "watchers/Makefile").read_text(encoding="utf-8")
+    watchers_install = watchers_makefile[watchers_makefile.index("install:") :]
+    assert "install_symlink,$(BIN).desktop" in watchers_install
+    assert "refresh_desktop_database" in watchers_install
+    assert (REPO_ROOT / "watchers/watchers.desktop").is_file()
     mymedia_makefile = (REPO_ROOT / "mymedia/Makefile").read_text(encoding="utf-8")
     assert "dotfiles_sync_gate.py --app mymedia -- $(APP)" in mymedia_makefile
     mytoolbox_makefile = (REPO_ROOT / "rclone-go/mytoolbox/Makefile").read_text(

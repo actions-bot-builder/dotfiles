@@ -101,6 +101,18 @@ TestCase {
         source.destroy()
     }
 
+    function test_alertCardToneUsesWarningTokens() {
+        const danger = create("import CommonUi\nAlertCard { title: 'Error' }")
+        const warning = create("import CommonUi\nAlertCard { tone: 'warning'; title: 'Waiting' }")
+        compare(danger.color.toString(), Theme.dangerSurface.toString())
+        compare(danger.border.color.toString(), Theme.danger.toString())
+        compare(warning.color.toString(), Theme.warningSurface.toString())
+        compare(warning.border.color.toString(), Theme.warningBorder.toString())
+        compare(warning.accentColor.toString(), Theme.warning.toString())
+        danger.destroy()
+        warning.destroy()
+    }
+
     function test_errorCalloutTextSupportsSelectionWithoutEditing() {
         const text = create("import QtQuick\nTextEdit { text: 'SMART response failed'; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap }")
         compare(text.readOnly, true)

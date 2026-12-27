@@ -35,6 +35,12 @@ PlasmoidItem {
     // user asks for the table, which keeps the panel short by default.
     property bool linksExpanded: false
     property double nowMs: Date.now()
+    property double unavailableSinceMs: 0
+    property double graceNowMs: Date.now()
+    readonly property bool waitingForDaemon: Utils.isWaitingForDaemon(
+        root.unavailableSinceMs, root.graceNowMs)
+    readonly property bool showOfflineError: root.toolboxOffline && !root.waitingForDaemon
+    readonly property bool showParseError: root.parseError.length > 0 && !root.waitingForDaemon
     property bool l4d2Enabled: false
     property double l4d2LastCheckMs: 0
     readonly property string l4d2LastCheck: l4d2LastCheckMs > 0 ? new Date(l4d2LastCheckMs).toLocaleString() : ""
@@ -70,6 +76,24 @@ PlasmoidItem {
             root.nowMs = now
             root.l4d2Now = now
         }
+    }
+
+    // Re-evaluate the startup grace window promptly so the waiting callout
+    // turns into the normal offline/error callouts after 20 seconds. Once the
+    // grace period expires the timer stops until a new unavailability streak.
+    Timer {
+        interval: 500
+        running: root.waitingForDaemon
+        repeat: true
+        onTriggered: root.graceNowMs = Date.now()
+    }
+
+    function setUnavailable(unavailable) {
+        const now = Date.now()
+        root.graceNowMs = now
+        const next = Utils.updateUnavailableSince(unavailable, root.unavailableSinceMs, now)
+        if (root.unavailableSinceMs !== next)
+            root.unavailableSinceMs = next
     }
 
     function linkExpiryColor(link) {
@@ -127,16 +151,18 @@ PlasmoidItem {
         return UI.Theme.accent
     }
 
-    readonly property bool hasCriticalAlerts: failedServices.length > 0
+    readonly property bool warningStatus: root.waitingForDaemon
+        || root.toolboxOffline || !root.loadedMain
+    readonly property bool hasCriticalAlerts: !root.waitingForDaemon && (failedServices.length > 0
         || remoteErrors.length > 0
         || dotfilesError.length > 0
         || blockedRemotes.length > 0
-        || toolboxOffline
-        || parseError.length > 0
+        || showOfflineError
+        || showParseError
         || remotes.some(function(r) {
             const st = r && r.status;
             return st && (st.is_critical_error || st.is_marker_error || st.max_delete_reached);
-        })
+        }))
 
     function refreshNow() {
         statusSource.refresh()
@@ -158,6 +184,7 @@ PlasmoidItem {
         onDataChanged: root.applyStatus(data)
         onErrorChanged: root.applyStatus(data)
         onStaleChanged: root.applyStatus(data)
+        onLoadedChanged: root.applyStatus(data)
     }
 
     // Apply the snapshot that was already loaded while this representation was
@@ -185,6 +212,7 @@ PlasmoidItem {
         if (!statusSource.loaded) {
             root.parseError = statusSource.error
             root.toolboxOffline = statusSource.stale || statusSource.error.length > 0
+            root.setUnavailable(true)
             return
         }
         try {
@@ -199,6 +227,7 @@ PlasmoidItem {
             root.loadedMain = true
             root.parseError = statusSource.error
             root.toolboxOffline = statusSource.stale || statusSource.error.length > 0
+            root.setUnavailable(root.toolboxOffline)
             root.offlineDetail = ""
 
             const nextRemoteErrors = parsed.remote_errors.map(String)
@@ -237,6 +266,7 @@ PlasmoidItem {
                 root.l4d2Servers = nextServers
         } catch (e) {
             root.parseError = "Data processing error: " + e.message
+            root.setUnavailable(statusSource.stale || statusSource.error.length > 0)
         }
     }
 
@@ -301,7 +331,7 @@ PlasmoidItem {
         Layout.preferredWidth: 420
         Layout.preferredHeight: 900
         border.color: root.hasCriticalAlerts ? UI.Theme.danger
-            : (root.toolboxOffline ? UI.Theme.warning : UI.Theme.border)
+            : (root.warningStatus ? UI.Theme.warning : UI.Theme.border)
 
         // A tap on the panel background refreshes; it is not a link, so the
         // panel keeps the arrow cursor.
@@ -350,10 +380,10 @@ PlasmoidItem {
                     Rectangle {
                         radius: UI.Theme.xsRadius
                         color: root.hasCriticalAlerts ? UI.Theme.dangerSurface
-                            : (root.toolboxOffline || !root.loadedMain ? UI.Theme.warningSurface : UI.Theme.successSurface)
+                            : (root.warningStatus ? UI.Theme.warningSurface : UI.Theme.successSurface)
                         border.width: UI.Theme.borderWidth
                         border.color: root.hasCriticalAlerts ? UI.Theme.danger
-                            : (root.toolboxOffline || !root.loadedMain ? UI.Theme.warning : UI.Theme.success)
+                            : (root.warningStatus ? UI.Theme.warning : UI.Theme.success)
                         implicitWidth: statusBadgeRow.implicitWidth + UI.Theme.space12
                         implicitHeight: UI.Theme.space16 + UI.Theme.space4
 
@@ -367,16 +397,17 @@ PlasmoidItem {
                                 implicitHeight: UI.Theme.space6
                                 radius: UI.Theme.space4
                                 color: root.hasCriticalAlerts ? UI.Theme.danger
-                                    : (root.toolboxOffline || !root.loadedMain ? UI.Theme.warning : UI.Theme.success)
+                                    : (root.warningStatus ? UI.Theme.warning : UI.Theme.success)
                             }
 
                             Text {
-                                text: !root.loadedMain ? "Loading"
+                                text: root.waitingForDaemon ? "Waiting"
+                                    : (!root.loadedMain ? "Loading"
                                     : (root.hasCriticalAlerts ? "Attention"
-                                    : (root.toolboxOffline ? "Offline" : "Online"))
+                                    : (root.toolboxOffline ? "Offline" : "Online")))
                                 textFormat: Text.PlainText
                                 color: root.hasCriticalAlerts ? UI.Theme.danger
-                                    : (root.toolboxOffline || !root.loadedMain ? UI.Theme.warning : UI.Theme.success)
+                                    : (root.warningStatus ? UI.Theme.warning : UI.Theme.success)
                                 font.family: UI.Theme.fontFamily
                                 font.pixelSize: UI.Theme.xxsFontSize
                                 font.weight: Font.DemiBold
@@ -393,7 +424,14 @@ PlasmoidItem {
                 // the status cards.
                 UI.AlertCard {
                     Layout.fillWidth: true
-                    visible: root.failedServices.length > 0
+                    visible: root.waitingForDaemon
+                    tone: "warning"
+                    title: "Waiting for daemon to start up"
+                }
+
+                UI.AlertCard {
+                    Layout.fillWidth: true
+                    visible: !root.waitingForDaemon && root.failedServices.length > 0
                     title: "Failed Services"
                     bulleted: true
                     messages: root.failedServices.map(service => service + " failed")
@@ -401,20 +439,20 @@ PlasmoidItem {
 
                 UI.AlertCard {
                     Layout.fillWidth: true
-                    visible: root.toolboxOffline
+                    visible: root.showOfflineError
                     title: "MyToolbox is not running..."
                     messages: root.offlineDetail.length > 0 ? [root.offlineDetail] : []
                 }
 
                 UI.AlertCard {
                     Layout.fillWidth: true
-                    visible: root.parseError.length > 0
+                    visible: root.showParseError
                     messages: [root.parseError]
                 }
 
                 UI.AlertCard {
                     Layout.fillWidth: true
-                    visible: root.remoteErrors.length > 0
+                    visible: !root.waitingForDaemon && root.remoteErrors.length > 0
                     title: "Remote Errors"
                     bulleted: true
                     messages: root.remoteErrors
@@ -422,14 +460,14 @@ PlasmoidItem {
 
                 UI.AlertCard {
                     Layout.fillWidth: true
-                    visible: root.dotfilesError.length > 0
+                    visible: !root.waitingForDaemon && root.dotfilesError.length > 0
                     title: "Dotfiles Sync Error"
                     messages: [root.dotfilesError]
                 }
 
                 UI.AlertCard {
                     Layout.fillWidth: true
-                    visible: root.blockedRemotes.length > 0
+                    visible: !root.waitingForDaemon && root.blockedRemotes.length > 0
                     title: "Blocked Remotes (>30m)"
                     bulleted: true
                     messages: root.blockedRemotes

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Watchers
+Comment=Desktop watcher daemons and Gmail notification viewer
+Exec=dotfiles-sync-gate --app watchers -- watchers gmail view
+Icon=mail-unread
+Terminal=false
+NoDisplay=true
+Categories=Utility;
+StartupNotify=false

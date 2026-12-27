@@ -14,10 +14,14 @@ Card {
     property var messages: []
     /// Prefix each message with a bullet, for a list of discrete problems.
     property bool bulleted: false
+    /// Visual severity: "danger" for errors (default) or "warning" for the
+    /// light yellow accent used by transient/startup callouts.
+    property string tone: "danger"
+    readonly property bool warningTone: tone === "warning"
 
-    color: Theme.dangerSurface
-    border.color: Theme.danger
-    accentColor: Theme.danger
+    color: warningTone ? Theme.warningSurface : Theme.dangerSurface
+    border.color: warningTone ? Theme.warningBorder : Theme.danger
+    accentColor: warningTone ? Theme.warning : Theme.danger
     radius: Theme.radius
     implicitHeight: body.implicitHeight + 2 * Theme.space8
 
@@ -34,7 +38,7 @@ Card {
             visible: root.title.length > 0
             text: root.title
             textFormat: Text.PlainText
-            color: Theme.danger
+            color: root.warningTone ? Theme.warning : Theme.danger
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallFontSize
             font.weight: Font.DemiBold
@@ -53,7 +57,7 @@ Card {
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap
-                color: Theme.danger
+                color: root.warningTone ? Theme.warning : Theme.danger
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.smallFontSize
             }
