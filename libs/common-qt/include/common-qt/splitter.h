@@ -6,7 +6,7 @@ class QPainter;
 
 namespace CommonUi {
 
-/// Shared grip look: surface fill, centered divider line, three accent dots.
+/// Shared grip look: transparent background, centered divider line, three accent dots.
 /// `orientation` is the splitter's: Horizontal = vertical line between side-by-side panes.
 /// Same paint used by standalone resize grips (ResizableTextEdit).
 void paintSplitterGrip(QPainter &painter, const QRect &rect, Qt::Orientation orientation);

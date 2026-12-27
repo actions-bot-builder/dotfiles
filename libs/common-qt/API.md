@@ -153,7 +153,7 @@
 | [`single_instance.h`](api/single_instance.md) | ui | 57 | Enforces one running instance per application through a local socket; later launches activate the existing window. `stopListening()` releases the socket and … |
 | [`small_button.h`](api/small_button.md) | ui | 18 | — |
 | [`snapshot_undo_command.h`](api/snapshot_undo_command.md) | ui | 57 | Undoable change stored as complete before/after snapshots. By default, the caller applies the change before pushing; the first `redo()` is skipped … |
-| [`splitter.h`](api/splitter.md) | ui | 35 | Shared grip look: surface fill, centered divider line, three accent dots. `orientation` is the splitter's: Horizontal = vertical line between side-by-side … |
+| [`splitter.h`](api/splitter.md) | ui | 35 | Shared grip look: transparent background, centered divider line, three accent dots. `orientation` is the splitter's: Horizontal = vertical line between … |
 | [`standard_list_item_delegate.h`](api/standard_list_item_delegate.md) | ui | 155 | Presentation roles understood by StandardListItemDelegate; apps may keep domain-specific roles alongside. |
 | [`state_history.h`](api/state_history.md) | ui | 90 | Bounded undo/redo history for value snapshots. Callers store the state *before* a mutation with push(), then apply the returned value from undo()/redo(). The … |
 | [`status_controller.h`](api/status_controller.md) | ui | 67 | Drives a status label: temporary coloured messages that revert to a default text, with one timer per label so a burst of updates cannot leave a stale revert … |

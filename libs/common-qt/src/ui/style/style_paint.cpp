@@ -18,8 +18,6 @@
 namespace CommonUi {
 
 void paintSplitterGrip(QPainter &painter, const QRect &rect, Qt::Orientation orientation) {
-  painter.fillRect(rect, themeColor(ColorRole::Surface));
-
   const bool verticalDivider = orientation == Qt::Horizontal;
   const QPoint center = rect.center();
   const qreal centerX = center.x() + 0.5;
