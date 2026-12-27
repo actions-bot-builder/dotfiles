@@ -241,6 +241,7 @@ Item {
 
                     PathInputRow {
                         id: rowEditor
+                        objectName: "pathListRowEditor"
 
                         width: Math.max(0, parent.width - dragHandle.width - removeButton.width - 2 * parent.spacing)
                         height: implicitHeight
@@ -254,9 +255,10 @@ Item {
 
                     Button {
                         id: removeButton
+                        objectName: "pathListRemoveButton"
 
                         width: Tokens.listActionButtonSize
-                        height: rowEditor.height
+                        height: rowEditor.textField.height
                         compact: true
                         variant: "flat"
                         icon.name: "list-remove"
@@ -293,6 +295,7 @@ Item {
 
             PathInputRow {
                 id: newPath
+                objectName: "pathListNewPath"
 
                 width: Math.max(0, parent.width - addButton.width - parent.spacing)
                 pickerMode: "directory"
@@ -307,8 +310,9 @@ Item {
 
             Button {
                 id: addButton
+                objectName: "pathListAddButton"
 
-                height: newPath.height
+                height: newPath.textField.height
                 compact: true
                 variant: "accent"
                 icon.name: "list-add"

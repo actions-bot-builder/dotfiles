@@ -3,6 +3,7 @@
 
 #include <common-qt/widgets.h>
 #include <QAction>
+#include <QScopeGuard>
 #include <QStyle>
 #include <QtTest>
 
@@ -50,6 +51,7 @@ private slots:
   void removeActionSitsInsideTheRowEditor();
   void removeActionTurnsThePointerIntoAHand();
   void editorsAndTheirIconsAreDense();
+  void addRowButtonsTrackScaledControlHeight();
   void listModeRemoveDeletesSelection();
   void undoRedoRestoresAddedRows();
   void undoRedoRestoresRemovedRows();
@@ -348,6 +350,52 @@ void PathListEditorTest::editorsAndTheirIconsAreDense() {
       QCOMPARE(button->size(), QSize(CommonUi::smallControlHeight(), CommonUi::smallControlHeight()));
     }
   }
+}
+
+void PathListEditorTest::addRowButtonsTrackScaledControlHeight() {
+  const qreal previousScale = CommonUi::uiScaleFactor();
+  const auto restoreScale = qScopeGuard([previousScale]() {
+    CommonUi::setUiScaleFactor(previousScale);
+    CommonUi::applyTheme(qApp);
+  });
+  Q_UNUSED(restoreScale);
+  CommonUi::setUiScaleFactor(1.25);
+  CommonUi::applyTheme(qApp);
+
+  CommonUi::PathListEditor editor;
+  editor.setPaths({QStringLiteral("/tmp")});
+  editor.resize(480, 320);
+  editor.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&editor));
+  QApplication::processEvents();
+
+  const int expectedHeight = CommonUi::smallControlHeight();
+  QVERIFY2(expectedHeight > 24, "the test needs a scale that changes the dense height");
+  QLineEdit *input = editor.input();
+  QVERIFY(input);
+  QCOMPARE(input->height(), expectedHeight);
+
+  int iconButtons = 0;
+  for (auto *button : editor.findChildren<QPushButton *>()) {
+    if (button->toolTip() == QStringLiteral("Browse filesystem for folder…")
+        || button->toolTip() == QStringLiteral("Add folder to the list")) {
+      QCOMPARE(button->height(), input->height());
+      QCOMPARE(button->width(), button->height());
+      ++iconButtons;
+    }
+  }
+  QCOMPARE(iconButtons, 2);
+
+  editor.setDisplayMode(CommonUi::PathListEditor::DisplayMode::List);
+  QPushButton *removeBtn = nullptr;
+  for (auto *button : editor.findChildren<QPushButton *>()) {
+    if (button->text() == QStringLiteral("- Remove")) {
+      removeBtn = button;
+      break;
+    }
+  }
+  QVERIFY(removeBtn);
+  QTRY_COMPARE(removeBtn->height(), input->height());
 }
 
 void PathListEditorTest::listModeRemoveDeletesSelection() {

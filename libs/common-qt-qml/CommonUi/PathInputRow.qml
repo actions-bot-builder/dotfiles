@@ -76,6 +76,7 @@ Item {
 
         TextField {
             id: field
+            objectName: "pathInputField"
 
             width: Math.max(0, row.width - browseButton.implicitWidth - status.width - 2 * row.spacing)
             height: parent.height
@@ -109,6 +110,7 @@ Item {
 
         Button {
             id: browseButton
+            objectName: "pathInputBrowseButton"
 
             height: field.height
             compact: control.compact

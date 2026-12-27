@@ -52,6 +52,22 @@ TestCase {
         }
     }
 
+    function namedChildren(item, name, found) {
+        if (!item || item.children === undefined)
+            return found
+        for (let i = 0; i < item.children.length; ++i) {
+            const child = item.children[i]
+            if (child.objectName === name)
+                found.push(child)
+            namedChildren(child, name, found)
+        }
+        return found
+    }
+
+    function namedChild(item, name) {
+        return namedChildren(item, name, [])[0] || null
+    }
+
     function test_completerAcceptsSuggestionsAndWrapsNavigation() {
         const field = fieldComponent.createObject(host)
         const completer = completerComponent.createObject(host, { target: field })
@@ -109,6 +125,47 @@ TestCase {
         })
         compare(fileRow.validationKind, "file")
         compare(fileRow.valid, true)
+    }
+
+    function test_listEditorActionButtonsMatchTheirFields() {
+        const editor = listEditorComponent.createObject(host, {
+            width: 440,
+            height: 240,
+            paths: ["/tmp"],
+            editable: true
+        })
+        verify(editor !== null)
+
+        let rowEditor = null
+        let rowField = null
+        let rowBrowse = null
+        let removeButton = null
+        let newPath = null
+        let newField = null
+        let newBrowse = null
+        let addButton = null
+        tryVerify(() => {
+            rowEditor = namedChild(editor, "pathListRowEditor")
+            rowField = namedChild(rowEditor, "pathInputField")
+            rowBrowse = namedChild(rowEditor, "pathInputBrowseButton")
+            removeButton = namedChild(editor, "pathListRemoveButton")
+            newPath = namedChild(editor, "pathListNewPath")
+            newField = namedChild(newPath, "pathInputField")
+            newBrowse = namedChild(newPath, "pathInputBrowseButton")
+            addButton = namedChild(editor, "pathListAddButton")
+            return rowField !== null && rowField.height > 0
+                    && newField !== null && newField.height > 0
+                    && rowBrowse !== null && removeButton !== null
+                    && newBrowse !== null && addButton !== null
+        })
+
+        compare(rowEditor.height, rowField.height)
+        compare(rowBrowse.height, rowField.height)
+        compare(removeButton.height, rowField.height)
+        compare(newPath.height, newField.height)
+        compare(newBrowse.height, newField.height)
+        compare(addButton.height, newField.height)
+        compare(rowField.height, newField.height)
     }
 
     function test_listEditorMutatesAndUndoesWithoutDuplicates() {

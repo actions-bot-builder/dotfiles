@@ -152,30 +152,39 @@ void PathListEditor::initUi(const QString &title, const QString &hint) {
   addLayout->setContentsMargins(0, 1, 0, 0);
   addLayout->setSpacing(scalePx(DesignTokens::Spacing::Space4));
 
-  // Dense field: it lines up with the 24px Browse and Add buttons beside it.
+  // Dense field: it lines up with the compact Browse and Add buttons beside
+  // it. Those buttons follow the themed control height and UI scale instead of
+  // keeping a hardcoded pixel size that drifts away from the input.
   m_input = new CompactLineEdit(addRow);
   m_input->setPlaceholderText(QStringLiteral("Enter folder path (e.g. ~/Videos)…"));
   auto *completer = new PathCompleter(this);
   completer->attachTo(m_input);
   connect(m_input, &QLineEdit::returnPressed, this, &PathListEditor::onAddClicked);
 
+  const int actionSize = smallControlHeight();
+  const QSize actionIconSize(scalePx(14), scalePx(14));
+
   auto *browseBtn = new QPushButton(addRow);
+  setCompact(browseBtn);
   browseBtn->setIcon(Icons::openFolder());
-  browseBtn->setIconSize(QSize(14, 14));
-  browseBtn->setFixedSize(24, 24);
+  browseBtn->setIconSize(actionIconSize);
+  browseBtn->setFixedSize(actionSize, actionSize);
   browseBtn->setToolTip(QStringLiteral("Browse filesystem for folder…"));
   browseBtn->setCursor(Qt::PointingHandCursor);
   connect(browseBtn, &QPushButton::clicked, this, &PathListEditor::onBrowseClicked);
 
   auto *addBtn = new QPushButton(addRow);
+  setCompact(addBtn);
   addBtn->setIcon(Icons::plus());
-  addBtn->setIconSize(QSize(14, 14));
-  addBtn->setFixedSize(24, 24);
+  addBtn->setIconSize(actionIconSize);
+  addBtn->setFixedSize(actionSize, actionSize);
   addBtn->setToolTip(QStringLiteral("Add folder to the list"));
   addBtn->setCursor(Qt::PointingHandCursor);
   connect(addBtn, &QPushButton::clicked, this, &PathListEditor::onAddClicked);
 
   m_removeBtn = new QPushButton(QStringLiteral("- Remove"), addRow);
+  setCompact(m_removeBtn);
+  m_removeBtn->setFixedHeight(actionSize);
   m_removeBtn->setToolTip(QStringLiteral("Remove the selected folder"));
   m_removeBtn->setCursor(Qt::PointingHandCursor);
   connect(m_removeBtn, &QPushButton::clicked, this, &PathListEditor::removeCurrentItem);
