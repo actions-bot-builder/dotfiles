@@ -30,7 +30,7 @@ QString cliphistSearchHelpHtml() {
   td:first-child { padding-right: %5px; white-space: nowrap; }
   code { font-family: "%6"; }
   .hint { color: %7; }
-</style>)")
+</style>)HTML")
         .arg(CommonUi::scalePx(CommonUi::DesignTokens::FontSize::StepSm))
         .arg(CommonUi::scalePx(CommonUi::DesignTokens::Spacing::Space6))
         .arg(CommonUi::scalePx(CommonUi::DesignTokens::FontSize::StepBase))
@@ -39,7 +39,6 @@ QString cliphistSearchHelpHtml() {
         .arg(CommonUi::codeFontFamily())
         .arg(CommonUi::themeColor(CommonUi::ColorRole::SecondaryText).name())
         + QStringLiteral(R"HTML(
-<h3>Search filters</h3>
 <h3>Search filters</h3>
 <table>
   <tr><td><code>foo bar</code></td><td>entries containing both words</td></tr>

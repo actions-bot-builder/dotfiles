@@ -113,7 +113,7 @@ void AllRepositoriesView::setupUi(const QString &initialPattern) {
     m_searchBar->setText(initialPattern);
   }
   header->addWidget(m_searchBar, 1);
-  m_revertBackupsButton = new CommonUi::SmallButton(QStringLiteral("Revert…"), this);
+  m_revertBackupsButton = new QPushButton(QStringLiteral("Revert…"), this);
   m_revertBackupsButton->setObjectName(QStringLiteral("revertBackupsBtn"));
   m_revertBackupsButton->setToolTip(
       QStringLiteral("Restore changes from the stored git patch backups"));
