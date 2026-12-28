@@ -101,3 +101,22 @@ function deviceIconSource(iconType, fillColor) {
     const svg = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="' + path + '" fill="' + fillColor + '"/></svg>'
     return "data:image/svg+xml;utf8," + encodeURIComponent(svg)
 }
+
+function installerAlertActive(data) {
+    return !!(data && data.alert === true)
+}
+
+function installerAlertMessagesFrom(data) {
+    if (!installerAlertActive(data))
+        return []
+    let raw = Array.isArray(data.messages) ? data.messages : []
+    let cleaned = []
+    for (let i = 0; i < raw.length; ++i) {
+        let text = String(raw[i] === undefined || raw[i] === null ? "" : raw[i]).trim()
+        if (text.length > 0)
+            cleaned.push(text)
+    }
+    if (cleaned.length === 0)
+        cleaned.push("CommonUI installer reported an error.")
+    return cleaned
+}

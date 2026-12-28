@@ -44,6 +44,12 @@ PlasmoidItem {
         typeof backupHealth.data.message === "string" && backupHealth.data.message.length > 0
             ? backupHealth.data.message
             : "The current host's home backup is at least 2 days old."
+    property string installerRuntimeDirectory: ""
+    readonly property int installerCheckIntervalMs: 15 * 60 * 1000
+    readonly property bool installerAlert:
+        installerHealth.loaded && ChurnUtils.installerAlertActive(installerHealth.data)
+    readonly property var installerMessages:
+        installerHealth.loaded ? ChurnUtils.installerAlertMessagesFrom(installerHealth.data) : []
 
     function shellQuote(value) {
         return "'" + String(value).replace(/'/g, "'\\''") + "'"
@@ -66,10 +72,36 @@ PlasmoidItem {
             console.warn("Could not start the home backup health check")
     }
 
-    Component.onCompleted: root.refreshBackupHealth()
+    function refreshInstallerHealth() {
+        const requestStartedAt = Date.now()
+        const scriptUrl = String(Qt.resolvedUrl("../scripts/check-installer-health.py"))
+        if (!scriptUrl.startsWith("file://")) {
+            console.warn("Could not resolve the CommonUI installer health checker")
+            return
+        }
+        const scriptPath = decodeURIComponent(scriptUrl.replace(/^file:\/\//, ""))
+        const command = "if [ -f " + root.shellQuote(scriptPath) + " ]; then exec python3 " +
+            root.shellQuote(scriptPath) + " " + String(requestStartedAt) + "; fi"
+        if (!Native.NativeShell.runDetachedShellCommand(command))
+            console.warn("Could not start the CommonUI installer health check")
+    }
+
+    Component.onCompleted: {
+        root.refreshBackupHealth()
+        root.refreshInstallerHealth()
+    }
+
+    Timer {
+        id: installerCheckTimer
+        interval: root.installerCheckIntervalMs
+        repeat: true
+        running: true
+        onTriggered: root.refreshInstallerHealth()
+    }
 
     function refreshNow() {
         monitor.request("RefreshDevices", [])
+        root.refreshInstallerHealth()
     }
 
     // The churn log is a normal watcher export read from the cache directory, so the
@@ -114,6 +146,12 @@ PlasmoidItem {
     UI.WatcherDataSource {
         id: backupHealth
         source: "backup-health"
+    }
+
+    UI.WatcherDataSource {
+        id: installerHealth
+        source: "installer-health"
+        runtimeDirectory: root.installerRuntimeDirectory
     }
 
     fullRepresentation: UI.Panel {
@@ -183,6 +221,16 @@ PlasmoidItem {
                         visible: root.backupHealthAlert
                         title: "Home Backup Overdue"
                         messages: [root.backupHealthMessage]
+                    }
+
+                    UI.AlertCard {
+                        objectName: "installerAlertCard"
+                        Layout.fillWidth: true
+                        visible: root.installerAlert
+                        tone: "warning"
+                        title: "CommonUI Installer"
+                        bulleted: root.installerMessages.length > 1
+                        messages: root.installerMessages
                     }
 
                     UI.AlertCard {
