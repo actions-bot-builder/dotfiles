@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,7 +27,13 @@ import (
 
 type NotifierStatus string
 
-const twitchClientIDHeader = "Client-ID"
+const (
+	twitchClientIDHeader        = "Client-ID"
+	defaultTwitchAPIBase        = "https://api.twitch.tv/helix"
+	notifiedStateFilename       = "notified-streams.json"
+	maxNotifiedStreamsPerChannel = 100
+	maxMissedVideoResults       = 20
+)
 
 const (
 	notifierStatusAuthError    NotifierStatus = "Auth Error"
@@ -48,6 +56,7 @@ func (e *HTTPError) Error() string {
 
 // Stream is one live channel as the tray and the widget consume it.
 type Stream struct {
+	ID        string
 	UserLogin string
 	UserName  string
 	Title     string
@@ -57,15 +66,22 @@ type Stream struct {
 
 type TwitchCallback func(title, body, iconPath, channel, avatarURL string)
 
+// PastStreamCallback delivers notifications for streams missed while the
+// service was not running, opening vodURL when clicked.
+type PastStreamCallback func(title, body, iconPath, channel, vodURL, avatarURL string)
+
 type Notifier struct {
-	markerFile      string
-	avatarCacheDir  string
-	persistenceFile string
-	client          *http.Client
-	oauthConfig     *clientcredentials.Config
-	oauthClient     *http.Client
-	cfg             *config.AppConfig
-	channels        []config.TwitchChannel
+	markerFile        string
+	avatarCacheDir    string
+	persistenceFile   string
+	notifiedStateFile string
+	apiBaseURL        string
+	client            *http.Client
+	oauthConfig       *clientcredentials.Config
+	oauthClient       *http.Client
+	cfg               *config.AppConfig
+	channels          []config.TwitchChannel
+	now               func() time.Time
 
 	mu      sync.RWMutex
 	state   notifierState
@@ -74,9 +90,10 @@ type Notifier struct {
 	isChecking atomic.Bool
 	poller     *omnitray.Poller[map[string]Stream]
 
-	StatusCh        chan struct{}
-	OnNotification  TwitchCallback
-	_telegramSender *TelegramSender
+	StatusCh           chan struct{}
+	OnNotification     TwitchCallback
+	OnPastNotification PastStreamCallback
+	_telegramSender    *TelegramSender
 
 	testMode       bool
 	retryBaseDelay time.Duration
@@ -95,11 +112,19 @@ type notifierState struct {
 	// avatarURLs caches Helix profile images so repeated polls and the widget
 	// refresh do not spend an API request per channel.
 	avatarURLs map[string]string
+	// userIDs caches Helix user IDs resolved from channel logins.
+	userIDs map[string]string
+	// notifyHistory records notified stream IDs strictly for notify: true channels.
+	notifyHistory map[string]channelNotifyHistory
+	// missedChecked tracks which notify: true channels have been checked for
+	// missed past VODs during this run/enable cycle.
+	missedChecked map[string]bool
 }
 
 func NewNotifier(cfg *config.AppConfig) *Notifier {
 	avatarDir := config.AppCachePath(filepath.Join("twitch", "avatars"))
 	persistenceFile := config.AppCachePath(filepath.Join("twitch", "live-state.json"))
+	notifiedStateFile := filepath.Join(config.AppDataDir(), "twitch", notifiedStateFilename)
 
 	client := &http.Client{
 		Timeout: 30 * time.Second,
@@ -126,12 +151,22 @@ func NewNotifier(cfg *config.AppConfig) *Notifier {
 		}
 	}
 
+	notifySet := notifyEnabledSet(cfg.TwitchNotifier.Channels)
+	notifyHistory, pruned := loadNotifiedHistory(notifiedStateFile, notifySet)
+	if pruned {
+		if err := saveNotifiedHistoryFile(notifiedStateFile, notifyHistory); err != nil {
+			slog.Warn("Twitch Notifier: failed to prune notified stream state", "path", notifiedStateFile, "error", err)
+		}
+	}
+
 	now := time.Now().UTC()
 	n := &Notifier{
-		markerFile:      config.AppConfigPath("twitch_notifier"),
-		avatarCacheDir:  avatarDir,
-		persistenceFile: persistenceFile,
-		client:          client,
+		markerFile:        config.AppConfigPath("twitch_notifier"),
+		avatarCacheDir:    avatarDir,
+		persistenceFile:   persistenceFile,
+		notifiedStateFile: notifiedStateFile,
+		apiBaseURL:        defaultTwitchAPIBase,
+		client:            client,
 		oauthConfig: &clientcredentials.Config{
 			ClientID:     cfg.TwitchNotifier.ClientID,
 			ClientSecret: cfg.TwitchNotifier.ClientSecret,
@@ -139,12 +174,16 @@ func NewNotifier(cfg *config.AppConfig) *Notifier {
 		},
 		cfg:             cfg,
 		channels:        cfg.TwitchNotifier.Channels,
+		now:             time.Now,
 		_telegramSender: newTelegramSender(cfg.Telegram.BotToken, cfg.Telegram.ChatID, client),
 		state: notifierState{
 			lastOKTime:    &now,
 			channelStatus: channelStatus,
 			liveStreams:   make(map[string]Stream),
 			avatarURLs:    make(map[string]string),
+			userIDs:       make(map[string]string),
+			notifyHistory: notifyHistory,
+			missedChecked: make(map[string]bool),
 		},
 		retryBaseDelay: time.Second,
 	}
@@ -163,15 +202,20 @@ func NewTestNotifier(channels []config.TwitchChannel) *Notifier {
 		markerFile:      filepath.Join(os.TempDir(), "test-twitch-notifier"),
 		avatarCacheDir:  os.TempDir(),
 		persistenceFile: filepath.Join(os.TempDir(), "test-twitch-live.json"),
+		apiBaseURL:      defaultTwitchAPIBase,
 		client:          client,
 		oauthClient:     client,
 		channels:        channels,
+		now:             time.Now,
 		state: notifierState{
 			lastOKTime:       &now,
 			channelStatus:    channelStatus,
 			liveStreams:      make(map[string]Stream),
 			startupCheckDone: true,
 			avatarURLs:       make(map[string]string),
+			userIDs:          make(map[string]string),
+			notifyHistory:    make(map[string]channelNotifyHistory),
+			missedChecked:    make(map[string]bool),
 		},
 		testMode:       true,
 		retryBaseDelay: time.Millisecond,
@@ -217,6 +261,7 @@ func (n *Notifier) ensurePoller() *omnitray.Poller[map[string]Stream] {
 			n.state.liveStreams = make(map[string]Stream)
 			n.state.channelStatus = make(map[string]bool)
 			n.state.startupCheckDone = false
+			n.state.missedChecked = make(map[string]bool)
 			n.mu.Unlock()
 		},
 		SelfHealInterval: 60 * time.Second,
@@ -274,9 +319,9 @@ func (n *Notifier) LiveStreams() map[string]Stream {
 // per channel per process run.
 func (n *Notifier) avatarURL(ctx context.Context, userLogin string) string {
 	n.mu.RLock()
-	cached := n.state.avatarURLs[userLogin]
+	cached, ok := n.state.avatarURLs[userLogin]
 	n.mu.RUnlock()
-	if cached != "" {
+	if ok {
 		return cached
 	}
 
@@ -329,7 +374,7 @@ func (n *Notifier) CheckStreams(ctx context.Context) {
 		params := lo.Map(n.channels, func(ch config.TwitchChannel, _ int) string {
 			return "user_login=" + url.QueryEscape(ch.Name)
 		})
-		apiURL := "https://api.twitch.tv/helix/streams?" + strings.Join(params, "&")
+		apiURL := n.apiBase() + "/streams?" + strings.Join(params, "&")
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, http.NoBody)
 		if err != nil {
@@ -337,7 +382,7 @@ func (n *Notifier) CheckStreams(ctx context.Context) {
 			n.emitStatus(notifierStatusRequestError, lastCheck)
 			return
 		}
-		req.Header.Set(twitchClientIDHeader, n.cfg.TwitchNotifier.ClientID)
+		req.Header.Set(twitchClientIDHeader, n.clientID())
 
 		var body streamResponse
 		status, decodeErr := httputil.DoJSON(apiClient, req, &body)
@@ -352,6 +397,7 @@ func (n *Notifier) CheckStreams(ctx context.Context) {
 		switch {
 		case status == http.StatusOK && decodeErr == nil:
 			n.processStreamResponse(ctx, body.Data)
+			n.checkMissedStreams(ctx, n.LiveStreams())
 			n.markCheckOK(lastCheck)
 			return
 		case status == http.StatusOK:
@@ -400,7 +446,8 @@ func (n *Notifier) onSelfHealTimeout(ctx context.Context) {
 
 func (n *Notifier) processStreamResponse(ctx context.Context, data []streamData) {
 	currentLive := lo.SliceToMap(data, func(s streamData) (string, Stream) {
-		return s.UserLogin, Stream{
+		return strings.ToLower(s.UserLogin), Stream{
+			ID:        s.ID,
 			UserLogin: s.UserLogin,
 			UserName:  s.UserName,
 			Title:     s.Title,
@@ -421,40 +468,88 @@ func (n *Notifier) processStreamResponse(ctx context.Context, data []streamData)
 		notify  bool
 	}
 	statusChanged := false
+	historyDirty := false
+	now := n.currentTime().UTC()
+	notifySet := notifyEnabledSet(n.channels)
 
 	n.mu.Lock()
 	isFirstCheck := !n.state.startupCheckDone
 	n.state.startupCheckDone = true
 	n.state.liveStreams = currentLive
+	if n.state.notifyHistory == nil {
+		n.state.notifyHistory = make(map[string]channelNotifyHistory)
+	}
+	if n.state.missedChecked == nil {
+		n.state.missedChecked = make(map[string]bool)
+	}
+	for login := range n.state.notifyHistory {
+		if !notifySet[login] {
+			delete(n.state.notifyHistory, login)
+			historyDirty = true
+		}
+	}
 
 	for _, channel := range n.channels {
 		channelLower := strings.ToLower(channel.Name)
-		isLive := false
-		if _, ok := currentLive[channelLower]; ok {
-			isLive = true
-		}
+		stream, isLive := currentLive[channelLower]
 		wasLive := n.state.channelStatus[channelLower]
 		if isLive != wasLive {
 			statusChanged = true
 			if isLive {
 				slog.Info("Twitch: channel went live", "channel", channel.Name)
-				if stream, ok := currentLive[channelLower]; ok {
-					if !isFirstCheck {
-						newlyLive = append(newlyLive, struct {
-							channel string
-							stream  Stream
-							notify  bool
-						}{channel.Name, stream, channel.Notify})
-					}
-				}
 			}
 		}
 		n.state.channelStatus[channelLower] = isLive
+
+		if !channel.Notify {
+			if isLive && !wasLive && !isFirstCheck {
+				newlyLive = append(newlyLive, struct {
+					channel string
+					stream  Stream
+					notify  bool
+				}{channel.Name, stream, false})
+			}
+			continue
+		}
+
+		history, hasBaseline := n.state.notifyHistory[channelLower]
+		if !hasBaseline {
+			history = channelNotifyHistory{BaselineAt: now}
+			if isFirstCheck && isLive && stream.ID != "" {
+				history.recordStream(stream.ID)
+			}
+			n.state.notifyHistory[channelLower] = history
+			// A channel without prior saved state starts tracking from now
+			// instead of replaying historical VODs.
+			n.state.missedChecked[channelLower] = true
+			historyDirty = true
+			if isFirstCheck {
+				continue
+			}
+		}
+
+		if !isLive {
+			continue
+		}
+		shouldNotify := (!isFirstCheck && !wasLive) || (isFirstCheck && stream.ID != "" && !history.hasStream(stream.ID))
+		if !shouldNotify {
+			continue
+		}
+		newlyLive = append(newlyLive, struct {
+			channel string
+			stream  Stream
+			notify  bool
+		}{channel.Name, stream, true})
+		if stream.ID != "" && !history.hasStream(stream.ID) {
+			history.recordStream(stream.ID)
+			n.state.notifyHistory[channelLower] = history
+			historyDirty = true
+		}
 	}
 	n.mu.Unlock()
 
 	if isFirstCheck {
-		slog.Info("Twitch Notifier: startup check seeded live state; notifications suppressed", "live", len(currentLive))
+		slog.Info("Twitch Notifier: startup check seeded live state", "live", len(currentLive))
 	}
 
 	for _, item := range newlyLive {
@@ -462,14 +557,7 @@ func (n *Notifier) processStreamResponse(ctx context.Context, data []streamData)
 			continue
 		}
 		channelLower := strings.ToLower(item.channel)
-		avatarPath := filepath.Join(n.avatarCacheDir, channelLower+".png")
-		avatarURL := n.avatarURL(ctx, channelLower)
-
-		if avatarURL != "" {
-			if _, err := os.Stat(avatarPath); os.IsNotExist(err) {
-				n.downloadAvatar(ctx, avatarURL, avatarPath)
-			}
-		}
+		avatarPath, avatarURL := n.ensureAvatarPath(ctx, channelLower)
 
 		if n.OnNotification != nil {
 			n.OnNotification(
@@ -485,11 +573,414 @@ func (n *Notifier) processStreamResponse(ctx context.Context, data []streamData)
 	if statusChanged {
 		n.savePersistentState()
 	}
+	if historyDirty {
+		n.saveNotifiedHistory()
+	}
+}
+
+func (n *Notifier) ensureAvatarPath(ctx context.Context, channelLower string) (string, string) {
+	avatarPath := filepath.Join(n.avatarCacheDir, channelLower+".png")
+	avatarURL := n.avatarURL(ctx, channelLower)
+	if avatarURL != "" {
+		if _, err := os.Stat(avatarPath); os.IsNotExist(err) {
+			n.downloadAvatar(ctx, avatarURL, avatarPath)
+		}
+	}
+	return avatarPath, avatarURL
+}
+
+func (n *Notifier) checkMissedStreams(ctx context.Context, currentLive map[string]Stream) {
+	var pending []config.TwitchChannel
+	var missingLogins []string
+
+	n.mu.RLock()
+	for _, ch := range n.channels {
+		if !ch.Notify {
+			continue
+		}
+		login := strings.ToLower(ch.Name)
+		if n.state.missedChecked[login] {
+			continue
+		}
+		if _, hasBaseline := n.state.notifyHistory[login]; !hasBaseline {
+			continue
+		}
+		pending = append(pending, ch)
+		if n.state.userIDs[login] == "" {
+			missingLogins = append(missingLogins, login)
+		}
+	}
+	n.mu.RUnlock()
+
+	if len(pending) == 0 {
+		return
+	}
+
+	if len(missingLogins) > 0 {
+		users, err := n.fetchUserInfos(ctx, missingLogins)
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("Twitch Notifier: failed to resolve user IDs for missed stream check", "error", err)
+			}
+			return
+		}
+		n.mu.Lock()
+		if n.state.userIDs == nil {
+			n.state.userIDs = make(map[string]string)
+		}
+		if n.state.avatarURLs == nil {
+			n.state.avatarURLs = make(map[string]string)
+		}
+		for _, u := range users {
+			login := strings.ToLower(u.Login)
+			if login == "" || u.ID == "" {
+				continue
+			}
+			n.state.userIDs[login] = u.ID
+			n.state.avatarURLs[login] = u.ProfileImageURL
+		}
+		n.mu.Unlock()
+	}
+
+	historyDirty := false
+	for _, ch := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		channelLower := strings.ToLower(ch.Name)
+		n.mu.RLock()
+		userID := n.state.userIDs[channelLower]
+		history := n.state.notifyHistory[channelLower]
+		n.mu.RUnlock()
+
+		if userID == "" {
+			n.mu.Lock()
+			if n.state.missedChecked == nil {
+				n.state.missedChecked = make(map[string]bool)
+			}
+			n.state.missedChecked[channelLower] = true
+			n.mu.Unlock()
+			continue
+		}
+
+		videos, err := n.fetchArchiveVideos(ctx, userID)
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("Twitch Notifier: failed to fetch archive videos for missed stream check", "channel", ch.Name, "error", err)
+			}
+			continue
+		}
+
+		type missedVideo struct {
+			video     videoData
+			streamKey string
+			createdAt time.Time
+		}
+		var missed []missedVideo
+		for _, v := range videos {
+			if v.Type != "" && !strings.EqualFold(v.Type, "archive") {
+				continue
+			}
+			vodURL := strings.TrimSpace(v.URL)
+			if vodURL == "" {
+				continue
+			}
+			streamKey := videoStreamKey(v)
+			if streamKey == "" {
+				continue
+			}
+			createdAt, parsedAt := parseVideoCreatedAt(v.CreatedAt)
+			if parsedAt && !history.BaselineAt.IsZero() && createdAt.Before(history.BaselineAt) {
+				continue
+			}
+			if v.StreamID != nil {
+				if sid := strings.TrimSpace(*v.StreamID); sid != "" {
+					if live, ok := currentLive[channelLower]; ok && live.ID == sid {
+						continue
+					}
+				}
+			}
+			if history.hasStream(streamKey) || (v.ID != "" && history.hasStream("vod:"+strings.TrimSpace(v.ID))) {
+				continue
+			}
+			missed = append(missed, missedVideo{
+				video:     v,
+				streamKey: streamKey,
+				createdAt: createdAt,
+			})
+		}
+
+		slices.SortStableFunc(missed, func(a, b missedVideo) int {
+			if a.createdAt.Equal(b.createdAt) {
+				return 0
+			}
+			if a.createdAt.Before(b.createdAt) {
+				return -1
+			}
+			return 1
+		})
+
+		var avatarPath, avatarURL string
+		if len(missed) > 0 {
+			avatarPath, avatarURL = n.ensureAvatarPath(ctx, channelLower)
+		}
+
+		for _, item := range missed {
+			body := strings.TrimSpace(item.video.Title)
+			if body == "" {
+				body = "Past stream"
+			}
+			title := fmt.Sprintf("%s streamed earlier", ch.Name)
+			if n.OnPastNotification != nil {
+				n.OnPastNotification(title, body, avatarPath, ch.Name, item.video.URL, avatarURL)
+			} else if n.OnNotification != nil {
+				n.OnNotification(title, body, avatarPath, ch.Name, avatarURL)
+			}
+
+			n.mu.Lock()
+			if n.state.notifyHistory == nil {
+				n.state.notifyHistory = make(map[string]channelNotifyHistory)
+			}
+			updated := n.state.notifyHistory[channelLower]
+			updated.recordStream(item.streamKey)
+			n.state.notifyHistory[channelLower] = updated
+			n.mu.Unlock()
+			historyDirty = true
+		}
+
+		n.mu.Lock()
+		if n.state.missedChecked == nil {
+			n.state.missedChecked = make(map[string]bool)
+		}
+		n.state.missedChecked[channelLower] = true
+		n.mu.Unlock()
+	}
+
+	if historyDirty {
+		n.saveNotifiedHistory()
+	}
+}
+
+func (n *Notifier) fetchUserInfos(ctx context.Context, logins []string) ([]userData, error) {
+	apiClient, err := n.ensureOAuthClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	const maxLoginsPerQuery = 100
+	var users []userData
+	for start := 0; start < len(logins); start += maxLoginsPerQuery {
+		end := min(start+maxLoginsPerQuery, len(logins))
+		params := make([]string, 0, end-start)
+		for _, login := range logins[start:end] {
+			params = append(params, "login="+url.QueryEscape(login))
+		}
+		apiURL := n.apiBase() + "/users?" + strings.Join(params, "&")
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, http.NoBody)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set(twitchClientIDHeader, n.clientID())
+		var resp usersResponse
+		status, err := httputil.DoJSON(apiClient, req, &resp)
+		if err != nil {
+			if status == http.StatusUnauthorized || status == http.StatusForbidden {
+				n.resetOAuthClient()
+			}
+			if status != 0 {
+				return nil, &HTTPError{Operation: "users API", StatusCode: status}
+			}
+			return nil, err
+		}
+		users = append(users, resp.Data...)
+	}
+	return users, nil
+}
+
+func (n *Notifier) fetchArchiveVideos(ctx context.Context, userID string) ([]videoData, error) {
+	apiClient, err := n.ensureOAuthClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{
+		"user_id": {userID},
+		"type":    {"archive"},
+		"sort":    {"time"},
+		"first":   {strconv.Itoa(maxMissedVideoResults)},
+	}
+	apiURL := n.apiBase() + "/videos?" + query.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, http.NoBody)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(twitchClientIDHeader, n.clientID())
+	var resp videosResponse
+	status, err := httputil.DoJSON(apiClient, req, &resp)
+	if err != nil {
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			n.resetOAuthClient()
+		}
+		if status != 0 {
+			return nil, &HTTPError{Operation: "videos API", StatusCode: status}
+		}
+		return nil, err
+	}
+	return resp.Data, nil
+}
+
+func (n *Notifier) apiBase() string {
+	if n.apiBaseURL != "" {
+		return strings.TrimRight(n.apiBaseURL, "/")
+	}
+	return defaultTwitchAPIBase
+}
+
+func (n *Notifier) clientID() string {
+	if n.cfg != nil {
+		return n.cfg.TwitchNotifier.ClientID
+	}
+	return ""
+}
+
+func (n *Notifier) currentTime() time.Time {
+	if n.now != nil {
+		return n.now()
+	}
+	return time.Now()
+}
+
+func (n *Notifier) saveNotifiedHistory() {
+	if n.notifiedStateFile == "" {
+		return
+	}
+	notifySet := notifyEnabledSet(n.channels)
+	n.mu.RLock()
+	filtered := make(map[string]channelNotifyHistory, len(notifySet))
+	for login, history := range n.state.notifyHistory {
+		if !notifySet[login] {
+			continue
+		}
+		filtered[login] = channelNotifyHistory{
+			BaselineAt:      history.BaselineAt,
+			NotifiedStreams: slices.Clone(history.NotifiedStreams),
+		}
+	}
+	path := n.notifiedStateFile
+	n.mu.RUnlock()
+
+	if err := saveNotifiedHistoryFile(path, filtered); err != nil {
+		slog.Warn("Twitch Notifier: failed to save notified stream state", "path", path, "error", err)
+	}
+}
+
+func notifyEnabledSet(channels []config.TwitchChannel) map[string]bool {
+	set := make(map[string]bool)
+	for _, ch := range channels {
+		if ch.Notify {
+			set[strings.ToLower(strings.TrimSpace(ch.Name))] = true
+		}
+	}
+	return set
+}
+
+func loadNotifiedHistory(path string, notifySet map[string]bool) (map[string]channelNotifyHistory, bool) {
+	history := make(map[string]channelNotifyHistory)
+	if path == "" {
+		return history, false
+	}
+	var persisted persistedNotifyHistory
+	if err := omnitray.ReadJSONFile(path, &persisted); err != nil {
+		if !os.IsNotExist(err) {
+			slog.Warn("Twitch Notifier: failed to parse notified stream state", "path", path, "error", err)
+		}
+		return history, false
+	}
+	needsRewrite := false
+	for rawLogin, entry := range persisted.Channels {
+		login := strings.ToLower(strings.TrimSpace(rawLogin))
+		if login == "" || !notifySet[login] {
+			needsRewrite = true
+			continue
+		}
+		if login != rawLogin {
+			needsRewrite = true
+		}
+		cleaned := channelNotifyHistory{BaselineAt: entry.BaselineAt.UTC()}
+		for _, streamID := range entry.NotifiedStreams {
+			cleaned.recordStream(streamID)
+		}
+		if len(cleaned.NotifiedStreams) != len(entry.NotifiedStreams) {
+			needsRewrite = true
+		}
+		history[login] = cleaned
+	}
+	return history, needsRewrite
+}
+
+func saveNotifiedHistoryFile(path string, channels map[string]channelNotifyHistory) error {
+	if path == "" {
+		return nil
+	}
+	if len(channels) == 0 {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return omnitray.WriteJSONFile(path, persistedNotifyHistory{Channels: channels}, 0o600)
+}
+
+func videoStreamKey(v videoData) string {
+	if v.StreamID != nil {
+		if id := strings.TrimSpace(*v.StreamID); id != "" {
+			return id
+		}
+	}
+	if id := strings.TrimSpace(v.ID); id != "" {
+		return "vod:" + id
+	}
+	return ""
+}
+
+func parseVideoCreatedAt(raw string) (time.Time, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Time{}, false
+	}
+	parsed, err := time.Parse(time.RFC3339, trimmed)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return parsed.UTC(), true
+}
+
+type channelNotifyHistory struct {
+	BaselineAt      time.Time `json:"baseline_at"`
+	NotifiedStreams []string  `json:"notified_streams,omitempty"`
+}
+
+func (h channelNotifyHistory) hasStream(streamID string) bool {
+	return streamID != "" && slices.Contains(h.NotifiedStreams, streamID)
+}
+
+func (h *channelNotifyHistory) recordStream(streamID string) {
+	id := strings.TrimSpace(streamID)
+	if id == "" || h.hasStream(id) {
+		return
+	}
+	h.NotifiedStreams = append(h.NotifiedStreams, id)
+	if len(h.NotifiedStreams) > maxNotifiedStreamsPerChannel {
+		h.NotifiedStreams = slices.Clone(h.NotifiedStreams[len(h.NotifiedStreams)-maxNotifiedStreamsPerChannel:])
+	}
+}
+
+type persistedNotifyHistory struct {
+	Channels map[string]channelNotifyHistory `json:"channels"`
 }
 
 func (n *Notifier) SimulateStreamUpdate(streams map[string]Stream) {
 	n.processStreamResponse(context.Background(), lo.Map(lo.Values(streams), func(s Stream, _ int) streamData {
 		return streamData{
+			ID:        s.ID,
 			UserLogin: strings.ToLower(s.UserName),
 			UserName:  s.UserName,
 			Title:     s.Title,
@@ -503,6 +994,7 @@ type streamResponse struct {
 }
 
 type streamData struct {
+	ID        string `json:"id"`
 	UserLogin string `json:"user_login"`
 	UserName  string `json:"user_name"`
 	Title     string `json:"title"`
@@ -514,5 +1006,23 @@ type usersResponse struct {
 }
 
 type userData struct {
+	ID              string `json:"id"`
+	Login           string `json:"login"`
 	ProfileImageURL string `json:"profile_image_url"`
+}
+
+type videosResponse struct {
+	Data []videoData `json:"data"`
+}
+
+type videoData struct {
+	ID        string  `json:"id"`
+	StreamID  *string `json:"stream_id"`
+	UserID    string  `json:"user_id"`
+	UserLogin string  `json:"user_login"`
+	UserName  string  `json:"user_name"`
+	Title     string  `json:"title"`
+	URL       string  `json:"url"`
+	CreatedAt string  `json:"created_at"`
+	Type      string  `json:"type"`
 }

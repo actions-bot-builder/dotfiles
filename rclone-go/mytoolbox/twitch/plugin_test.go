@@ -167,3 +167,59 @@ func TestWidgetDataHiddenWhenTwitchDisabled(t *testing.T) {
 		t.Fatalf("expected nil widget data when Twitch is disabled, got %v", data)
 	}
 }
+
+func TestTwitchPluginRunWiresLiveAndPastStreamNotificationURLs(t *testing.T) {
+	notifier := NewTestNotifier(nil)
+	notifier.cfg = enabledCfg()
+	os.Remove(notifier.markerFile)
+
+	p := NewTwitchPlugin(enabledCfg())
+	p.notifier = notifier
+
+	type captured struct {
+		title string
+		body  string
+		url   string
+	}
+	var got []captured
+	p.notifyFunc = func(title, body, _ string, url *string) {
+		u := ""
+		if url != nil {
+			u = *url
+		}
+		got = append(got, captured{title: title, body: body, url: u})
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.Run(ctx, func() {})
+	}()
+
+	deadline := time.Now().Add(time.Second)
+	for p.notifier.OnPastNotification == nil {
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatal("timed out waiting for Run to wire notification callbacks")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	p.notifier.OnNotification("streamer1 is now live!", "Live title", "", "streamer1", "")
+	p.notifier.OnPastNotification("streamer1 streamed earlier", "VOD title", "", "streamer1", "https://www.twitch.tv/videos/999", "")
+
+	cancel()
+	<-done
+
+	if len(got) != 2 {
+		t.Fatalf("got %d notifications, want 2: %+v", len(got), got)
+	}
+	if got[0].url != "https://www.twitch.tv/streamer1" || got[0].body != "Live title" {
+		t.Errorf("live notification = %+v", got[0])
+	}
+	if got[1].url != "https://www.twitch.tv/videos/999" || got[1].body != "VOD title" {
+		t.Errorf("past notification = %+v", got[1])
+	}
+}

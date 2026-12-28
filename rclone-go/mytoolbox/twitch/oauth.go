@@ -78,9 +78,9 @@ func (n *Notifier) getUserAvatarURL(ctx context.Context, userLogin string) strin
 		return ""
 	}
 
-	apiURL := fmt.Sprintf("https://api.twitch.tv/helix/users?login=%s", url.QueryEscape(userLogin))
+	apiURL := fmt.Sprintf("%s/users?login=%s", n.apiBase(), url.QueryEscape(userLogin))
 	var result usersResponse
-	status, err := httputil.GetJSON(ctx, apiClient, apiURL, &result, httputil.Header(twitchClientIDHeader, n.cfg.TwitchNotifier.ClientID))
+	status, err := httputil.GetJSON(ctx, apiClient, apiURL, &result, httputil.Header(twitchClientIDHeader, n.clientID()))
 	if err != nil {
 		if status == http.StatusUnauthorized || status == http.StatusForbidden {
 			n.resetOAuthClient()
@@ -91,7 +91,25 @@ func (n *Notifier) getUserAvatarURL(ctx context.Context, userLogin string) strin
 		return ""
 	}
 	if len(result.Data) > 0 {
-		return result.Data[0].ProfileImageURL
+		matched := result.Data[0]
+		n.mu.Lock()
+		if n.state.userIDs == nil {
+			n.state.userIDs = make(map[string]string)
+		}
+		for _, u := range result.Data {
+			login := strings.ToLower(strings.TrimSpace(u.Login))
+			if login != "" && u.ID != "" {
+				n.state.userIDs[login] = u.ID
+			}
+			if strings.EqualFold(u.Login, userLogin) {
+				matched = u
+			}
+		}
+		if matched.Login == "" && matched.ID != "" {
+			n.state.userIDs[strings.ToLower(userLogin)] = matched.ID
+		}
+		n.mu.Unlock()
+		return matched.ProfileImageURL
 	}
 	return ""
 }

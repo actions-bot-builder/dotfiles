@@ -19,10 +19,11 @@ import (
 // TwitchPlugin is the Twitch stream monitoring tray plugin.
 type TwitchPlugin struct {
 	pluginapi.BasePlugin
-	notifier *Notifier
-	cfg      *config.AppConfig
-	mu       sync.RWMutex
-	state    twitchPluginState
+	notifier   *Notifier
+	cfg        *config.AppConfig
+	mu         sync.RWMutex
+	state      twitchPluginState
+	notifyFunc func(title, body, iconPath string, url *string)
 }
 
 type twitchPluginState struct {
@@ -44,8 +45,9 @@ const (
 func NewTwitchPlugin(cfg *config.AppConfig) *TwitchPlugin {
 	notifier := NewNotifier(cfg)
 	return &TwitchPlugin{
-		notifier: notifier,
-		cfg:      cfg,
+		notifier:   notifier,
+		cfg:        cfg,
+		notifyFunc: omnitray.SendNotificationWithIcon,
 		state: twitchPluginState{
 			status:  notifierStatusInitializing,
 			streams: make(map[string]Stream),
@@ -150,8 +152,10 @@ func (p *TwitchPlugin) Run(ctx context.Context, update func()) {
 	defer p.ClearUpdateFunc()
 
 	p.notifier.OnNotification = func(title, body, iconPath, channel, _ string) {
-		url := fmt.Sprintf("https://www.twitch.tv/%s", channel)
-		omnitray.SendNotificationWithIcon(title, body, iconPath, &url)
+		p.notifyWithIcon(title, body, iconPath, fmt.Sprintf("https://www.twitch.tv/%s", channel))
+	}
+	p.notifier.OnPastNotification = func(title, body, iconPath, _, vodURL, _ string) {
+		p.notifyWithIcon(title, body, iconPath, vodURL)
 	}
 
 	go p.notifier.Run(ctx)
@@ -172,6 +176,18 @@ func (p *TwitchPlugin) Run(ctx context.Context, update func()) {
 			p.NotifyUpdate()
 		}
 	}
+}
+
+func (p *TwitchPlugin) notifyWithIcon(title, body, iconPath, url string) {
+	var target *string
+	if url != "" {
+		target = &url
+	}
+	if p.notifyFunc != nil {
+		p.notifyFunc(title, body, iconPath, target)
+		return
+	}
+	omnitray.SendNotificationWithIcon(title, body, iconPath, target)
 }
 
 func (p *TwitchPlugin) ShutdownTimeout() time.Duration {

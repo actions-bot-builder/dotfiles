@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -520,5 +523,439 @@ func TestStreamDataDecodesGameNameAsCategory(t *testing.T) {
 	}
 	if body.Data[0].Category != "Just Chatting" {
 		t.Errorf("expected game_name to decode into Category, got %q", body.Data[0].Category)
+	}
+}
+
+func TestCheckMissedStreamsNotifiesOnlyNotifyEnabledChannelsAndOpensVODURL(t *testing.T) {
+	now := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	stateDir := t.TempDir()
+	stateFile := filepath.Join(stateDir, "notified-streams.json")
+
+	seed := persistedNotifyHistory{
+		Channels: map[string]channelNotifyHistory{
+			"loud": {
+				BaselineAt:      now.Add(-2 * time.Hour),
+				NotifiedStreams: []string{"stream-old"},
+			},
+		},
+	}
+	if err := saveNotifiedHistoryFile(stateFile, seed.Channels); err != nil {
+		t.Fatal(err)
+	}
+
+	var userQueries []string
+	var videoQueries []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/streams":
+			_ = json.NewEncoder(w).Encode(streamResponse{})
+		case "/users":
+			mu.Lock()
+			userQueries = append(userQueries, r.URL.RawQuery)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(usersResponse{
+				Data: []userData{{
+					ID:              "1001",
+					Login:           "loud",
+					ProfileImageURL: "",
+				}},
+			})
+		case "/videos":
+			mu.Lock()
+			videoQueries = append(videoQueries, r.URL.RawQuery)
+			mu.Unlock()
+			s1 := "stream-missed-2"
+			s2 := "stream-missed-1"
+			sOld := "stream-old"
+			sPre := "stream-pre-baseline"
+			_ = json.NewEncoder(w).Encode(videosResponse{
+				Data: []videoData{
+					{
+						ID:        "202",
+						StreamID:  &s1,
+						UserLogin: "loud",
+						Title:     "Second missed stream",
+						URL:       "https://www.twitch.tv/videos/202",
+						CreatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339),
+						Type:      "archive",
+					},
+					{
+						ID:        "201",
+						StreamID:  &s2,
+						UserLogin: "loud",
+						Title:     "First missed stream",
+						URL:       "https://www.twitch.tv/videos/201",
+						CreatedAt: now.Add(-90 * time.Minute).Format(time.RFC3339),
+						Type:      "archive",
+					},
+					{
+						ID:        "200",
+						StreamID:  &sOld,
+						UserLogin: "loud",
+						Title:     "Already notified stream",
+						URL:       "https://www.twitch.tv/videos/200",
+						CreatedAt: now.Add(-100 * time.Minute).Format(time.RFC3339),
+						Type:      "archive",
+					},
+					{
+						ID:        "199",
+						StreamID:  &sPre,
+						UserLogin: "loud",
+						Title:     "Pre-baseline stream",
+						URL:       "https://www.twitch.tv/videos/199",
+						CreatedAt: now.Add(-3 * time.Hour).Format(time.RFC3339),
+						Type:      "archive",
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := &config.AppConfig{
+		TwitchNotifier: config.TwitchNotifierConfig{
+			ClientID: "cid",
+			Channels: []config.TwitchChannel{
+				{Name: "loud", Notify: true},
+				{Name: "quiet", Notify: false},
+			},
+		},
+	}
+	n := NewTestNotifier(cfg.TwitchNotifier.Channels)
+	n.cfg = cfg
+	n.testMode = false
+	n.apiBaseURL = srv.URL
+	n.client = srv.Client()
+	n.oauthClient = srv.Client()
+	n.notifiedStateFile = stateFile
+	n.avatarCacheDir = stateDir
+	n.now = func() time.Time { return now }
+	n.state.startupCheckDone = false
+	n.state.notifyHistory, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
+
+	type pastNotice struct {
+		body   string
+		vodURL string
+	}
+	var notices []pastNotice
+	n.OnPastNotification = func(_, body, _, _, vodURL, _ string) {
+		notices = append(notices, pastNotice{body: body, vodURL: vodURL})
+	}
+
+	n.CheckStreams(context.Background())
+
+	if len(notices) != 2 {
+		t.Fatalf("got %d missed stream notices, want 2: %+v", len(notices), notices)
+	}
+	if notices[0].body != "First missed stream" || notices[0].vodURL != "https://www.twitch.tv/videos/201" {
+		t.Errorf("first notice = %+v, want chronological oldest missed VOD", notices[0])
+	}
+	if notices[1].body != "Second missed stream" || notices[1].vodURL != "https://www.twitch.tv/videos/202" {
+		t.Errorf("second notice = %+v, want newest missed VOD", notices[1])
+	}
+
+	mu.Lock()
+	if len(userQueries) != 1 || strings.Contains(userQueries[0], "quiet") {
+		t.Errorf("unexpected /users queries (must exclude notify:false): %v", userQueries)
+	}
+	if len(videoQueries) != 1 {
+		t.Errorf("expected 1 /videos query, got %v", videoQueries)
+	}
+	mu.Unlock()
+
+	// Subsequent polls in the same process must not re-query /videos.
+	n.CheckStreams(context.Background())
+	mu.Lock()
+	if len(videoQueries) != 1 {
+		t.Errorf("second poll re-queried /videos: %v", videoQueries)
+	}
+	mu.Unlock()
+
+	// Persisted state must store only notify:true channels and include newly notified IDs.
+	loaded, _ := loadNotifiedHistory(stateFile, map[string]bool{"loud": true, "quiet": true})
+	if _, hasQuiet := loaded["quiet"]; hasQuiet {
+		t.Fatal("notified-streams state must not store entries for notify:false channels")
+	}
+	if !slices.Equal(loaded["loud"].NotifiedStreams, []string{"stream-old", "stream-missed-1", "stream-missed-2"}) {
+		t.Fatalf("persisted streams = %v", loaded["loud"].NotifiedStreams)
+	}
+
+	// A restarted process loading the same state file must not re-notify.
+	restarted := NewTestNotifier(cfg.TwitchNotifier.Channels)
+	restarted.cfg = cfg
+	restarted.testMode = false
+	restarted.apiBaseURL = srv.URL
+	restarted.client = srv.Client()
+	restarted.oauthClient = srv.Client()
+	restarted.notifiedStateFile = stateFile
+	restarted.avatarCacheDir = stateDir
+	restarted.now = func() time.Time { return now.Add(time.Minute) }
+	restarted.state.startupCheckDone = false
+	restarted.state.notifyHistory, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
+	var replayed int
+	restarted.OnPastNotification = func(_, _, _, _, _, _ string) { replayed++ }
+	restarted.CheckStreams(context.Background())
+	if replayed != 0 {
+		t.Fatalf("restarted notifier replayed %d missed notifications", replayed)
+	}
+}
+
+func TestCheckMissedStreamsSeedsBaselineWithoutSpammingOldVODsOnFirstRun(t *testing.T) {
+	now := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	stateFile := filepath.Join(t.TempDir(), "notified-streams.json")
+
+	var videoCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/streams":
+			_ = json.NewEncoder(w).Encode(streamResponse{})
+		case "/videos":
+			videoCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(videosResponse{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := &config.AppConfig{
+		TwitchNotifier: config.TwitchNotifierConfig{
+			ClientID: "cid",
+			Channels: []config.TwitchChannel{
+				{Name: "loud", Notify: true},
+				{Name: "quiet", Notify: false},
+			},
+		},
+	}
+	n := NewTestNotifier(cfg.TwitchNotifier.Channels)
+	n.cfg = cfg
+	n.testMode = false
+	n.apiBaseURL = srv.URL
+	n.client = srv.Client()
+	n.oauthClient = srv.Client()
+	n.notifiedStateFile = stateFile
+	n.now = func() time.Time { return now }
+	n.state.startupCheckDone = false
+
+	var notified int
+	n.OnPastNotification = func(_, _, _, _, _, _ string) { notified++ }
+	n.CheckStreams(context.Background())
+
+	if notified != 0 || videoCalls.Load() != 0 {
+		t.Fatalf("first run without baseline notified=%d videoCalls=%d, want 0/0", notified, videoCalls.Load())
+	}
+	loaded, _ := loadNotifiedHistory(stateFile, map[string]bool{"loud": true, "quiet": true})
+	if _, hasQuiet := loaded["quiet"]; hasQuiet {
+		t.Fatal("first run stored state for notify:false channel")
+	}
+	if !loaded["loud"].BaselineAt.Equal(now) {
+		t.Fatalf("baseline = %v, want %v", loaded["loud"].BaselineAt, now)
+	}
+}
+
+func TestCheckStreamsStartupDoesNotReplayNotifiedLiveStreamAndNotifiesUnnotifiedLiveStream(t *testing.T) {
+	now := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	stateFile := filepath.Join(t.TempDir(), "notified-streams.json")
+	seed := map[string]channelNotifyHistory{
+		"already": {BaselineAt: now.Add(-2 * time.Hour), NotifiedStreams: []string{"stream-already"}},
+		"missed":  {BaselineAt: now.Add(-2 * time.Hour)},
+	}
+	if err := saveNotifiedHistoryFile(stateFile, seed); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/streams":
+			_ = json.NewEncoder(w).Encode(streamResponse{
+				Data: []streamData{
+					{ID: "stream-already", UserLogin: "already", UserName: "Already", Title: "Old live"},
+					{ID: "stream-missed", UserLogin: "missed", UserName: "Missed", Title: "Started while off"},
+				},
+			})
+		case "/users":
+			allUsers := map[string]userData{
+				"already": {ID: "1", Login: "already"},
+				"missed":  {ID: "2", Login: "missed"},
+			}
+			var resp usersResponse
+			for _, login := range r.URL.Query()["login"] {
+				if u, ok := allUsers[strings.ToLower(login)]; ok {
+					resp.Data = append(resp.Data, u)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+		case "/videos":
+			switch r.URL.Query().Get("user_id") {
+			case "1":
+				sAlready := "stream-already"
+				_ = json.NewEncoder(w).Encode(videosResponse{
+					Data: []videoData{{
+						ID:        "300",
+						StreamID:  &sAlready,
+						Title:     "Old live",
+						URL:       "https://www.twitch.tv/videos/300",
+						CreatedAt: now.Add(-45 * time.Minute).Format(time.RFC3339),
+						Type:      "archive",
+					}},
+				})
+			case "2":
+				// Twitch also lists the archive VOD while the stream is live.
+				sMissed := "stream-missed"
+				_ = json.NewEncoder(w).Encode(videosResponse{
+					Data: []videoData{{
+						ID:        "301",
+						StreamID:  &sMissed,
+						Title:     "Started while off",
+						URL:       "https://www.twitch.tv/videos/301",
+						CreatedAt: now.Add(-15 * time.Minute).Format(time.RFC3339),
+						Type:      "archive",
+					}},
+				})
+			default:
+				_ = json.NewEncoder(w).Encode(videosResponse{})
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := &config.AppConfig{
+		TwitchNotifier: config.TwitchNotifierConfig{
+			ClientID: "cid",
+			Channels: []config.TwitchChannel{
+				{Name: "already", Notify: true},
+				{Name: "missed", Notify: true},
+			},
+		},
+	}
+	n := NewTestNotifier(cfg.TwitchNotifier.Channels)
+	n.cfg = cfg
+	n.testMode = false
+	n.apiBaseURL = srv.URL
+	n.client = srv.Client()
+	n.oauthClient = srv.Client()
+	n.notifiedStateFile = stateFile
+	n.avatarCacheDir = t.TempDir()
+	n.now = func() time.Time { return now }
+	n.state.startupCheckDone = false
+	n.state.notifyHistory, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
+
+	var liveNotified []string
+	var pastNotified []string
+	n.OnNotification = func(_, _, _, channel, _ string) {
+		liveNotified = append(liveNotified, channel)
+	}
+	n.OnPastNotification = func(_, _, _, channel, _, _ string) {
+		pastNotified = append(pastNotified, channel)
+	}
+
+	n.CheckStreams(context.Background())
+
+	if !slices.Equal(liveNotified, []string{"missed"}) {
+		t.Fatalf("liveNotified = %v, want [missed] (must not replay already)", liveNotified)
+	}
+	if len(pastNotified) != 0 {
+		t.Fatalf("pastNotified = %v, want none while stream is live", pastNotified)
+	}
+}
+
+func TestCheckMissedStreamsPrunesDisabledChannelsFromPersistedState(t *testing.T) {
+	stateFile := filepath.Join(t.TempDir(), "notified-streams.json")
+	err := saveNotifiedHistoryFile(stateFile, map[string]channelNotifyHistory{
+		"quiet": {BaselineAt: time.Now().UTC(), NotifiedStreams: []string{"old"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	notifySet := notifyEnabledSet([]config.TwitchChannel{{Name: "quiet", Notify: false}})
+	loaded, pruned := loadNotifiedHistory(stateFile, notifySet)
+	if !pruned || len(loaded) != 0 {
+		t.Fatalf("loadNotifiedHistory = (%v, %v), want empty + pruned", loaded, pruned)
+	}
+	if err := saveNotifiedHistoryFile(stateFile, loaded); err != nil {
+		t.Fatal(err)
+	}
+	if _, statErr := os.Stat(stateFile); !os.IsNotExist(statErr) {
+		t.Fatalf("expected state file to be removed when no notify:true channels remain, stat err = %v", statErr)
+	}
+}
+
+func TestCheckMissedStreamsRetriesAfterTransientVideoError(t *testing.T) {
+	now := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	stateFile := filepath.Join(t.TempDir(), "notified-streams.json")
+	if err := saveNotifiedHistoryFile(stateFile, map[string]channelNotifyHistory{
+		"loud": {BaselineAt: now.Add(-2 * time.Hour)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var videoAttempt atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/streams":
+			_ = json.NewEncoder(w).Encode(streamResponse{})
+		case "/users":
+			_ = json.NewEncoder(w).Encode(usersResponse{
+				Data: []userData{{ID: "1001", Login: "loud"}},
+			})
+		case "/videos":
+			if videoAttempt.Add(1) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			s1 := "stream-retry"
+			_ = json.NewEncoder(w).Encode(videosResponse{
+				Data: []videoData{{
+					ID:        "401",
+					StreamID:  &s1,
+					Title:     "Recovered VOD",
+					URL:       "https://www.twitch.tv/videos/401",
+					CreatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339),
+					Type:      "archive",
+				}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := &config.AppConfig{
+		TwitchNotifier: config.TwitchNotifierConfig{
+			ClientID: "cid",
+			Channels: []config.TwitchChannel{{Name: "loud", Notify: true}},
+		},
+	}
+	n := NewTestNotifier(cfg.TwitchNotifier.Channels)
+	n.cfg = cfg
+	n.testMode = false
+	n.apiBaseURL = srv.URL
+	n.client = srv.Client()
+	n.oauthClient = srv.Client()
+	n.notifiedStateFile = stateFile
+	n.avatarCacheDir = t.TempDir()
+	n.now = func() time.Time { return now }
+	n.state.startupCheckDone = false
+	n.state.notifyHistory, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
+
+	var gotURLs []string
+	n.OnPastNotification = func(_, _, _, _, vodURL, _ string) {
+		gotURLs = append(gotURLs, vodURL)
+	}
+
+	n.CheckStreams(context.Background())
+	if len(gotURLs) != 0 {
+		t.Fatalf("expected no notification on 503 failure, got %v", gotURLs)
+	}
+
+	n.CheckStreams(context.Background())
+	if !slices.Equal(gotURLs, []string{"https://www.twitch.tv/videos/401"}) {
+		t.Fatalf("gotURLs = %v, want retry to deliver VOD URL", gotURLs)
 	}
 }
