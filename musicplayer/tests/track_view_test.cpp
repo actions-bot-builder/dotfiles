@@ -472,6 +472,21 @@ void TrackViewTest::draggingRowsShowsPhantomIndicator() {
   QVERIFY(moveEvent.isAccepted());
   QCOMPARE(moveEvent.dropAction(), Qt::CopyAction);
   QVERIFY(fx.table.isDropPhantomVisible());
+  const QRect topLine = fx.table.dropPhantomRect();
+  QVERIFY(topLine.isValid());
+  QVERIFY2(topLine.height() >= 2 && topLine.height() <= 6 && topLine.height() < targetRow.height(),
+           qPrintable(QStringLiteral("expected thick insertion line, got height %1")
+                          .arg(topLine.height())));
+  QVERIFY(topLine.width() >= fx.table.viewport()->width() - 2);
+
+  QDragMoveEvent lowerHalfEvent(QPointF(targetRow.center().x(), targetRow.bottom() - 1),
+                                Qt::CopyAction, dragged, Qt::MouseButtons(Qt::LeftButton),
+                                Qt::KeyboardModifiers(Qt::NoModifier));
+  fx.table.dragMove(&lowerHalfEvent);
+  const QRect betweenLine = fx.table.dropPhantomRect();
+  QCOMPARE(betweenLine.height(), topLine.height());
+  const int boundaryY = fx.table.rowViewportPosition(1);
+  QVERIFY(betweenLine.top() <= boundaryY && betweenLine.bottom() >= boundaryY);
 
   delete dragged;
 }

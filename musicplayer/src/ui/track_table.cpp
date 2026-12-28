@@ -1,4 +1,5 @@
 #include "track_table.h"
+#include <QDrag>
 #include <common-qt/ui.h>
 #include "track_table_internal.h"
 #include "track_table_popovers.h"
@@ -29,7 +30,7 @@ TrackTable::TrackTable(QWidget *parent) : QTableView(parent) {
   // its own MIME payload, so the table does not need InternalMove's drop rules.
   setDragDropMode(QAbstractItemView::DragDrop);
   setDefaultDropAction(Qt::CopyAction);
-  setDropIndicatorShown(true);
+  setDropIndicatorShown(false);
   setMouseTracking(true);
   viewport()->setMouseTracking(true);
   setShowGrid(false);
@@ -267,7 +268,7 @@ void TrackTable::dragEnterEvent(QDragEnterEvent *event) {
   const QStringList paths = TrackModel::reorderPaths(event->mimeData());
   if (!paths.isEmpty()) {
     event->acceptProposedAction();
-    updateDropIndicator(event->position().toPoint(), paths);
+    updateDropIndicator(event->position().toPoint());
     return;
   }
   if (!CommonUi::localFilePathsFromMime(event->mimeData()).isEmpty()) {
@@ -289,7 +290,7 @@ void TrackTable::dragMoveEvent(QDragMoveEvent *event) {
   const QStringList paths = TrackModel::reorderPaths(event->mimeData());
   if (!paths.isEmpty()) {
     event->acceptProposedAction();
-    updateDropIndicator(event->position().toPoint(), paths);
+    updateDropIndicator(event->position().toPoint());
     return;
   }
   clearDropIndicator();
@@ -315,16 +316,27 @@ void TrackTable::startDrag(Qt::DropActions supportedActions) {
     m_coverPreview->cancelHover();
   }
   const QAbstractItemModel *trackModel = model();
-  if (trackModel) {
-    QMimeData *probe = trackModel->mimeData(selectedIndexes());
-    const bool reorders = probe && !TrackModel::reorderPaths(probe).isEmpty();
-    delete probe;
-    if (reorders) {
-      emit reorderDragStarted();
+  if (!trackModel) {
+    return;
+  }
+  QMimeData *mime = trackModel->mimeData(selectedIndexes());
+  if (!mime) {
+    return;
+  }
+  if (!TrackModel::reorderPaths(mime).isEmpty()) {
+    delete mime;
+    emit reorderDragStarted();
+    mime = trackModel->mimeData(selectedIndexes());
+    if (!mime) {
+      return;
     }
   }
 
-  QTableView::startDrag(supportedActions | Qt::CopyAction);
+  auto *drag = new QDrag(this);
+  drag->setMimeData(mime);
+  // Omit QTableView's full-row drag pixmap so the destination playlist name
+  // stays visible when dragging songs over the sidebar.
+  drag->exec(supportedActions | Qt::CopyAction, defaultDropAction());
   clearDropIndicator();
 }
 
@@ -520,7 +532,8 @@ void TrackTable::paintEvent(QPaintEvent *event) {
   emitVisibleRows();
 
   if (m_showDropPhantom) {
-    CommonUi::paintDropPhantom(viewport(), m_dropPhantomRect, m_dropPhantomText);
+    QPainter painter(viewport());
+    painter.fillRect(m_dropPhantomRect, CommonUi::themeColor(CommonUi::ColorRole::Accent));
   } else if (m_hoveredRow >= 0 && model() && selectionModel() &&
              !selectionModel()->isSelected(model()->index(m_hoveredRow, 0))) {
     CommonUi::paintRowHoverOverlay(this, m_hoveredRow);
@@ -551,32 +564,22 @@ void TrackTable::paintEvent(QPaintEvent *event) {
   }
 }
 
-void TrackTable::updateDropIndicator(const QPoint &position, const QStringList &paths) {
+void TrackTable::updateDropIndicator(const QPoint &position) {
   const int rows = model() ? model()->rowCount() : 0;
   const int gap = CommonUi::tableDropGapAt(this, position);
-  const QRect newRect = CommonUi::tableDropPhantomRect(this, gap);
+  int targetY = 0;
+  if (gap < rows) {
+    targetY = rowViewportPosition(gap);
+  } else if (rows > 0) {
+    targetY = rowViewportPosition(rows - 1) + rowHeight(rows - 1);
+  }
+  const int lineThickness = std::max(2, CommonUi::scalePx(3));
+  const int maxY = std::max(0, viewport()->height() - lineThickness);
+  const int lineY = std::clamp(targetY - lineThickness / 2, 0, maxY);
+  const QRect newRect(1, lineY, std::max(0, viewport()->width() - 2), lineThickness);
   if (!m_showDropPhantom || m_dropPhantomRect != newRect) {
     m_showDropPhantom = true;
     m_dropPhantomRect = newRect;
-
-    if (!paths.isEmpty()) {
-      QString firstTitle;
-      for (int r = 0; r < rows; ++r) {
-        if (trackPathAt(r) == paths.first()) {
-          firstTitle = model()->index(r, TrackModel::ColTitle).data(Qt::DisplayRole).toString();
-          break;
-        }
-      }
-      if (firstTitle.isEmpty()) {
-        firstTitle = QFileInfo(paths.first()).completeBaseName();
-      }
-      if (paths.size() == 1) {
-        m_dropPhantomText = firstTitle;
-      } else {
-        m_dropPhantomText = QStringLiteral("%1 (+%2 more)").arg(firstTitle).arg(paths.size() - 1);
-      }
-    }
-
     viewport()->update();
   }
 }
@@ -585,7 +588,6 @@ void TrackTable::clearDropIndicator() {
   if (m_showDropPhantom) {
     m_showDropPhantom = false;
     m_dropPhantomRect = QRect();
-    m_dropPhantomText.clear();
     viewport()->update();
   }
 }

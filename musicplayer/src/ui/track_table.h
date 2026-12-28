@@ -191,7 +191,7 @@ private:
   void startArtistHover(const ArtistCircleTarget &target, const QPoint &globalPos);
   void cancelArtistHover();
   void showArtistHint(const QPoint &globalPos);
-  void updateDropIndicator(const QPoint &position, const QStringList &paths);
+  void updateDropIndicator(const QPoint &position);
   void clearDropIndicator();
 
   CoverThumbs::Store *m_coverThumbs = nullptr;
@@ -203,7 +203,6 @@ private:
   int m_hoveredRow = -1;
   bool m_showDropPhantom = false;
   QRect m_dropPhantomRect;
-  QString m_dropPhantomText;
 
   CoverPreviewHelper *m_coverPreview = nullptr;
   bool m_ownsCoverPreview = false;
