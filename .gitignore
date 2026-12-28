@@ -1,4 +1,5 @@
 input.txt
+.pii-check.json
 # Build outputs are kept beside the app tree so a standalone clone needs no
 # private root ignore file.
 .build/

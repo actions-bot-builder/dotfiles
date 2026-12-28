@@ -43,7 +43,7 @@ include make/native-cpp-apps.mk
 	test-ctest-selection test-clean-ram \
 	test-contract-revision test-git-tree-id test-desktop-contracts test-version-stamp-prefix \
 	test-install-binary test-install-idempotency test-desktop-database test-app-update \
-	test-build-api test-python-contracts test-app-integration test-api-sanity
+	test-build-api test-pii-pre-push test-python-contracts test-app-integration test-api-sanity
 
 help:
 	@printf '%s\n' \
@@ -425,6 +425,9 @@ test-app-update:
 test-build-api:
 	@bash tests/shell/test-build-api.sh
 
+test-pii-pre-push:
+	@bash tests/shell/test-pii-pre-push.sh
+
 test-version-stamp-prefix:
 	@cmake -P tests/cmake/test_version_stamp_prefix.cmake
 
@@ -440,4 +443,4 @@ test-app-integration: test-ram-build-dirs test-ram-build-budget test-ram-build-r
 	test-ram-build-units test-ctest-selection test-clean-ram test-contract-revision \
 	test-git-tree-id test-desktop-contracts \
 	test-install-binary test-install-idempotency test-desktop-database test-app-update \
-	test-build-api test-version-stamp-prefix test-python-contracts check-generated test-plasmoids test-eventcalendar test-eventcalendar-qml
+	test-build-api test-pii-pre-push test-version-stamp-prefix test-python-contracts check-generated test-plasmoids test-eventcalendar test-eventcalendar-qml
