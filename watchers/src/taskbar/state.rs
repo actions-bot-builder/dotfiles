@@ -104,7 +104,7 @@ pub fn from_managers(managers: &[TaskManager], selected: &str) -> State {
     }
 }
 
-pub struct FileLock(rust_common::fs_util::FileLock);
+pub struct FileLock(#[allow(dead_code)] rust_common::fs_util::FileLock);
 
 impl FileLock {
     pub fn acquire(path: &Path) -> Result<Self, String> {

@@ -127,10 +127,48 @@ impl<T: Transport> ImapClient<T> {
         Ok(search_result_uids(&lines))
     }
 
+    /// Find the first mailbox advertising an RFC 6154 SPECIAL-USE attribute
+    /// such as `\All` via `LIST "" "*"`.
+    pub fn find_special_mailbox(&mut self, attribute: &str) -> Result<Option<String>, String> {
+        let tag = self.next_tag();
+        self.send_line(&format!("{tag} LIST \"\" \"*\""))?;
+        let mut found = None;
+        loop {
+            let line = self
+                .read_line()
+                .map_err(|error| format!("IMAP LIST: {error}"))?;
+            if let Some(status) = tagged_status(&line, &tag) {
+                status?;
+                return Ok(found);
+            }
+            if is_bye(&line) {
+                return Err(format!("IMAP server closed connection during LIST: {line}"));
+            }
+            let literal = match literal_size(&line) {
+                Some(size) => {
+                    let data = self
+                        .read_literal(size, 4096)
+                        .map_err(|error| format!("IMAP LIST literal: {error}"))?;
+                    (size <= 4096).then_some(data)
+                }
+                None => None,
+            };
+            if found.is_none() {
+                found = parse_list_mailbox_with_attr(&line, literal.as_deref(), attribute);
+            }
+        }
+    }
+
     /// Run a Gmail search query with `X-GM-RAW` against the selected mailbox.
     pub fn search_raw(&mut self, query: &str) -> Result<Vec<u64>, String> {
-        let query = imap_quote(query).map_err(|error| format!("IMAP search query {error}"))?;
-        let lines = self.send_command(&format!("UID SEARCH X-GM-RAW {query}"))?;
+        let is_ascii = query.is_ascii();
+        let quoted = imap_quote(query).map_err(|error| format!("IMAP search query {error}"))?;
+        let command = if is_ascii {
+            format!("UID SEARCH X-GM-RAW {quoted}")
+        } else {
+            format!("UID SEARCH CHARSET UTF-8 X-GM-RAW {quoted}")
+        };
+        let lines = self.send_command(&command)?;
         Ok(search_result_uids(&lines))
     }
 
@@ -552,6 +590,84 @@ fn parse_fetch_uid(line: &str) -> Option<u64> {
     None
 }
 
+fn skip_imap_astring(input: &str) -> Option<&str> {
+    let input = input.trim_start();
+    if let Some(rest) = input.strip_prefix('"') {
+        let mut escaped = false;
+        for (idx, ch) in rest.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match ch {
+                '\\' => escaped = true,
+                '"' => return Some(&rest[idx + 1..]),
+                _ => {}
+            }
+        }
+        return None;
+    }
+    let end = input
+        .find(|ch: char| ch.is_ascii_whitespace())
+        .unwrap_or(input.len());
+    (end > 0).then_some(&input[end..])
+}
+
+fn parse_imap_quoted(input: &str) -> Option<String> {
+    let rest = input.strip_prefix('"')?;
+    let mut out = String::with_capacity(rest.len());
+    let mut escaped = false;
+    for ch in rest.chars() {
+        if escaped {
+            out.push(ch);
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '"' => return Some(out),
+            _ => out.push(ch),
+        }
+    }
+    None
+}
+
+fn parse_list_mailbox_with_attr(
+    line: &str,
+    literal: Option<&[u8]>,
+    attribute: &str,
+) -> Option<String> {
+    let prefix = line.get(..7)?;
+    if !prefix.eq_ignore_ascii_case("* LIST ") {
+        return None;
+    }
+    let rest = line[7..].trim_start().strip_prefix('(')?;
+    let (flags, after_flags) = rest.split_once(')')?;
+    if !flags
+        .split_whitespace()
+        .any(|flag| flag.eq_ignore_ascii_case(attribute))
+    {
+        return None;
+    }
+    let name_part = skip_imap_astring(after_flags)?.trim();
+    if let Some(bytes) = literal {
+        let decoded = String::from_utf8_lossy(bytes).into_owned();
+        if decoded.is_empty() || decoded.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
+            return None;
+        }
+        return Some(decoded);
+    }
+    let mailbox = if name_part.starts_with('"') {
+        parse_imap_quoted(name_part)?
+    } else {
+        name_part.to_string()
+    };
+    if mailbox.is_empty() || mailbox.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
+        return None;
+    }
+    Some(mailbox)
+}
+
 fn search_result_uids(lines: &[String]) -> Vec<u64> {
     let mut uids = Vec::new();
     for line in lines {
@@ -731,6 +847,49 @@ mod tests {
             .unwrap()
             .contains("A0001 UID SEARCH X-GM-RAW \"category:promotions\"\r\n"));
         assert!(client.search_raw("bad\r\nLOGOUT").is_err());
+
+        let transport = MockTransport::from_text(
+            "* SEARCH 3\r\nA0001 OK SEARCH completed\r\n",
+        );
+        let written = transport.written_handle();
+        let mut client = ImapClient::new(transport);
+        assert_eq!(client.search_raw("renovación").unwrap(), vec![3]);
+        assert!(written
+            .lock()
+            .unwrap()
+            .contains("A0001 UID SEARCH CHARSET UTF-8 X-GM-RAW \"renovación\"\r\n"));
+    }
+
+    #[test]
+    fn find_special_mailbox_handles_localized_names_and_literals() {
+        let script = concat!(
+            "* LIST (\\HasNoChildren \\AllMail) \"/\" \"Other\"\r\n",
+            "* LIST (\\HasNoChildren \\All) \"/\" \"[Gmail]/Todos\"\r\n",
+            "A0001 OK LIST completed\r\n",
+        );
+        let mut client = ImapClient::new(MockTransport::from_text(script));
+        assert_eq!(
+            client.find_special_mailbox("\\All").unwrap().as_deref(),
+            Some("[Gmail]/Todos")
+        );
+
+        let literal_script = concat!(
+            "* LIST (\\HasNoChildren \\All) \"/\" {16}\r\n",
+            "[Gmail]/All Mail\r\n",
+            "A0001 OK LIST completed\r\n",
+        );
+        let mut client = ImapClient::new(MockTransport::from_text(literal_script));
+        assert_eq!(
+            client.find_special_mailbox("\\All").unwrap().as_deref(),
+            Some("[Gmail]/All Mail")
+        );
+
+        let none_script = concat!(
+            "* LIST (\\HasNoChildren \\Junk) \"/\" \"[Gmail]/Spam\"\r\n",
+            "A0001 OK LIST completed\r\n",
+        );
+        let mut client = ImapClient::new(MockTransport::from_text(none_script));
+        assert_eq!(client.find_special_mailbox("\\All").unwrap(), None);
     }
 
     #[test]

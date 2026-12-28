@@ -16,11 +16,31 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 slint::include_modules!();
 
 pub const PAGE_SIZE: usize = 10;
+const DOUBLE_ESCAPE_WINDOW: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+struct EscapeTracker {
+    last_pressed: Option<Instant>,
+}
+
+impl EscapeTracker {
+    fn register_press(&mut self, now: Instant) -> bool {
+        let triggered = self.last_pressed.is_some_and(|previous| {
+            now.saturating_duration_since(previous) <= DOUBLE_ESCAPE_WINDOW
+        });
+        if triggered {
+            self.last_pressed = None;
+        } else {
+            self.last_pressed = Some(now);
+        }
+        triggered
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Folder {
@@ -271,6 +291,14 @@ pub fn status_text(loaded: usize, total: usize) -> String {
     }
 }
 
+fn search_status_text(loaded: usize, total: usize, query: &str) -> String {
+    if total == 0 {
+        format!("No matches for \"{query}\"")
+    } else {
+        format!("Showing {loaded} of {total} matches for \"{query}\"")
+    }
+}
+
 /// Build the next page of visible rows and return the new loaded count.
 fn next_page_entries(mails: &[ViewerMail], loaded: usize) -> (Vec<MailEntry>, usize) {
     let (start, end) = page_bounds(mails.len(), loaded);
@@ -353,22 +381,49 @@ fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) 
     }
 }
 
-fn select_folder<T: Transport>(
+fn select_folder_with_name<T: Transport>(
     client: &mut ImapClient<T>,
     folder: Folder,
-) -> Result<MailboxInfo, String> {
+) -> Result<(String, MailboxInfo), String> {
     if folder == Folder::Inbox {
-        return client.select("INBOX");
+        return Ok(("INBOX".to_string(), client.select("INBOX")?));
     }
     let mut attempts = Vec::new();
     for mailbox in ["[Gmail]/Spam", "[GoogleMail]/Spam"] {
         match client.select(mailbox) {
-            Ok(info) => return Ok(info),
+            Ok(info) => return Ok((mailbox.to_string(), info)),
             Err(error) => attempts.push(format!("{mailbox}: {error}")),
         }
     }
     Err(format!(
         "could not open Gmail Spam folder ({})",
+        attempts.join("; ")
+    ))
+}
+
+fn select_all_mail_with_name<T: Transport>(
+    client: &mut ImapClient<T>,
+) -> Result<(String, MailboxInfo), String> {
+    if let Ok(Some(mailbox)) = client.find_special_mailbox("\\All") {
+        if let Ok(info) = client.select(&mailbox) {
+            return Ok((mailbox, info));
+        }
+    }
+    let mut attempts = Vec::new();
+    for mailbox in [
+        "[Gmail]/All Mail",
+        "[GoogleMail]/All Mail",
+        "[Gmail]/Todos",
+        "[GoogleMail]/Todos",
+        "INBOX",
+    ] {
+        match client.select(mailbox) {
+            Ok(info) => return Ok((mailbox.to_string(), info)),
+            Err(error) => attempts.push(format!("{mailbox}: {error}")),
+        }
+    }
+    Err(format!(
+        "could not open Gmail All Mail folder ({})",
         attempts.join("; ")
     ))
 }
@@ -418,6 +473,7 @@ fn fetch_uids_with<T: Transport>(
 
 /// Fetch the newest page (expanding if `target_mail_id` is older) and return
 /// `(mails, uidvalidity, remaining_uids)` so Load more fetches lazily.
+#[cfg(test)]
 pub fn fetch_folder_page_with<T: Transport>(
     client: &mut ImapClient<T>,
     config: &GmailConfig,
@@ -425,7 +481,19 @@ pub fn fetch_folder_page_with<T: Transport>(
     page_size: usize,
     target_mail_id: Option<&str>,
 ) -> Result<(Vec<Mail>, u64, Vec<u64>), String> {
-    let info = select_folder(client, folder)?;
+    let (_, mails, uidvalidity, remaining) =
+        fetch_folder_page_with_mailbox(client, config, folder, page_size, target_mail_id)?;
+    Ok((mails, uidvalidity, remaining))
+}
+
+fn fetch_folder_page_with_mailbox<T: Transport>(
+    client: &mut ImapClient<T>,
+    config: &GmailConfig,
+    folder: Folder,
+    page_size: usize,
+    target_mail_id: Option<&str>,
+) -> Result<(String, Vec<Mail>, u64, Vec<u64>), String> {
+    let (mailbox, info) = select_folder_with_name(client, folder)?;
     let mut uids = search_folder_uids(client, folder)?;
     let keep = config.keep_mails.max(1);
     if uids.len() > keep {
@@ -447,7 +515,23 @@ pub fn fetch_folder_page_with<T: Transport>(
     }
     let remaining = uids.split_off(initial_count);
     let mails = fetch_uids_with(client, config, info.uidvalidity, &uids)?;
-    Ok((mails, info.uidvalidity, remaining))
+    Ok((mailbox, mails, info.uidvalidity, remaining))
+}
+
+/// Search across Gmail's All Mail folder with `X-GM-RAW` and fetch the newest page.
+pub fn fetch_search_page_with<T: Transport>(
+    client: &mut ImapClient<T>,
+    config: &GmailConfig,
+    query: &str,
+    page_size: usize,
+) -> Result<(String, Vec<Mail>, u64, Vec<u64>), String> {
+    let (mailbox, info) = select_all_mail_with_name(client)?;
+    let mut uids = client.search_raw(query)?;
+    uids.reverse();
+    let initial_count = page_size.max(1).min(uids.len());
+    let remaining = uids.split_off(initial_count);
+    let mails = fetch_uids_with(client, config, info.uidvalidity, &uids)?;
+    Ok((mailbox, mails, info.uidvalidity, remaining))
 }
 
 /// Fetch the newest `keep_mails` messages for a Gmail folder.
@@ -463,17 +547,14 @@ pub fn fetch_folder_with<T: Transport>(
 
 fn connect_and_login(
     config: &GmailConfig,
-    folder: Folder,
+    label: &str,
     debug: bool,
 ) -> Result<ImapClient<imap::TlsTransport>, String> {
     debug_log(
         debug,
         format_args!(
-            "mail[{}]: connecting to {}:{} for folder {}",
-            config.account,
-            config.host,
-            config.port,
-            folder.label()
+            "mail[{}]: connecting to {}:{} for {label}",
+            config.account, config.host, config.port
         ),
     );
     let mut client = match imap::connect_tls(&config.host, config.port, COMMAND_TIMEOUT) {
@@ -482,9 +563,8 @@ fn connect_and_login(
             debug_log(
                 debug,
                 format_args!(
-                    "mail[{}]: connection failed for folder {}: {error}",
-                    config.account,
-                    folder.label()
+                    "mail[{}]: connection failed for {label}: {error}",
+                    config.account
                 ),
             );
             return Err(error);
@@ -493,21 +573,13 @@ fn connect_and_login(
     if let Err(error) = super::authenticate_connection(&mut client, config) {
         debug_log(
             debug,
-            format_args!(
-                "mail[{}]: login failed for folder {}: {error}",
-                config.account,
-                folder.label()
-            ),
+            format_args!("mail[{}]: login failed for {label}: {error}", config.account),
         );
         return Err(error);
     }
     debug_log(
         debug,
-        format_args!(
-            "mail[{}]: login succeeded; loading folder {}",
-            config.account,
-            folder.label()
-        ),
+        format_args!("mail[{}]: login succeeded; loading {label}", config.account),
     );
     Ok(client)
 }
@@ -517,12 +589,13 @@ fn fetch_folder_for_viewer(
     folder: Folder,
     target_mail_id: Option<&str>,
     debug: bool,
-) -> Result<(Vec<Mail>, u64, Vec<u64>), String> {
-    let mut client = connect_and_login(config, folder, debug)?;
-    let result = fetch_folder_page_with(&mut client, config, folder, PAGE_SIZE, target_mail_id);
+) -> Result<(String, Vec<Mail>, u64, Vec<u64>), String> {
+    let mut client = connect_and_login(config, folder.label(), debug)?;
+    let result =
+        fetch_folder_page_with_mailbox(&mut client, config, folder, PAGE_SIZE, target_mail_id);
     crate::trim_process_heap();
     match &result {
-        Ok((mails, _, remaining)) => debug_log(
+        Ok((_, mails, _, remaining)) => debug_log(
             debug,
             format_args!(
                 "mail[{}]: loaded {} message(s) ({} remaining) for folder {}",
@@ -544,21 +617,52 @@ fn fetch_folder_for_viewer(
     result
 }
 
+fn fetch_search_for_viewer(
+    config: &GmailConfig,
+    query: &str,
+    debug: bool,
+) -> Result<(String, Vec<Mail>, u64, Vec<u64>), String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok((String::new(), Vec::new(), 0, Vec::new()));
+    }
+    let mut client = connect_and_login(config, "search", debug)?;
+    let result = fetch_search_page_with(&mut client, config, query, PAGE_SIZE);
+    crate::trim_process_heap();
+    match &result {
+        Ok((mailbox, mails, _, remaining)) => debug_log(
+            debug,
+            format_args!(
+                "mail[{}]: search matched {} message(s) ({} remaining) in {mailbox}",
+                config.account,
+                mails.len(),
+                remaining.len()
+            ),
+        ),
+        Err(error) => debug_log(
+            debug,
+            format_args!("mail[{}]: search failed: {error}", config.account),
+        ),
+    }
+    result
+}
+
 fn fetch_more_for_viewer(
     config: &GmailConfig,
-    folder: Folder,
+    mailbox: &str,
     uidvalidity: u64,
     uids: &[u64],
     debug: bool,
 ) -> Result<Vec<Mail>, String> {
-    let mut client = connect_and_login(config, folder, debug)?;
-    let _ = select_folder(&mut client, folder)?;
+    let mut client = connect_and_login(config, mailbox, debug)?;
+    let _ = client.select(mailbox)?;
     let result = fetch_uids_with(&mut client, config, uidvalidity, uids);
     crate::trim_process_heap();
     result
 }
 
 struct FetchedFolder {
+    mailbox: String,
     mails: Vec<Mail>,
     uidvalidity: u64,
     remaining_uids: Vec<u64>,
@@ -569,12 +673,20 @@ enum FetchOutcome {
         generation: u64,
         account_index: usize,
         folder: Folder,
-        result: Result<(Vec<Mail>, u64, Vec<u64>), String>,
+        result: Result<(String, Vec<Mail>, u64, Vec<u64>), String>,
+    },
+    Search {
+        generation: u64,
+        account_index: usize,
+        query: String,
+        result: Result<(String, Vec<Mail>, u64, Vec<u64>), String>,
     },
     More {
         generation: u64,
         account_index: usize,
         folder: Folder,
+        is_search: bool,
+        query: String,
         fetched_count: usize,
         result: Result<Vec<Mail>, String>,
     },
@@ -585,6 +697,8 @@ struct ViewerState {
     current_account_index: usize,
     current_folder: Folder,
     all_inboxes: bool,
+    search_query: String,
+    search_results: HashMap<usize, FetchedFolder>,
     generation: u64,
     fetched: HashMap<(usize, Folder), FetchedFolder>,
     cache_primary: HashMap<usize, Vec<Mail>>,
@@ -611,6 +725,8 @@ impl ViewerState {
             current_account_index: initial_account_index,
             current_folder: Folder::Inbox,
             all_inboxes: false,
+            search_query: String::new(),
+            search_results: HashMap::new(),
             generation: 0,
             fetched: HashMap::new(),
             cache_primary: HashMap::new(),
@@ -640,7 +756,31 @@ impl ViewerState {
         mails
     }
 
+    fn has_fetched_current_folder(&self) -> bool {
+        if self.all_inboxes {
+            !self.accounts.is_empty()
+                && (0..self.accounts.len())
+                    .all(|index| self.fetched.contains_key(&(index, self.current_folder)))
+        } else {
+            self.fetched
+                .contains_key(&(self.current_account_index, self.current_folder))
+        }
+    }
+
     fn remaining_count(&self) -> usize {
+        if !self.search_query.is_empty() {
+            if self.all_inboxes {
+                return (0..self.accounts.len())
+                    .filter_map(|index| self.search_results.get(&index))
+                    .map(|entry| entry.remaining_uids.len())
+                    .sum();
+            }
+            return self
+                .search_results
+                .get(&self.current_account_index)
+                .map(|entry| entry.remaining_uids.len())
+                .unwrap_or(0);
+        }
         if self.all_inboxes {
             (0..self.accounts.len())
                 .filter_map(|index| self.fetched.get(&(index, self.current_folder)))
@@ -655,6 +795,51 @@ impl ViewerState {
     }
 
     fn merged_mails(&mut self, cache_root: &Path) -> (Vec<ViewerMail>, bool) {
+        if !self.search_query.is_empty() {
+            if !self.all_inboxes {
+                let account_index = self.current_account_index;
+                let (account, email) = self
+                    .accounts
+                    .get(account_index)
+                    .map(|config| (config.account.clone(), config.email.clone()))
+                    .unwrap_or_default();
+                if let Some(entry) = self.search_results.get(&account_index) {
+                    let mails = entry
+                        .mails
+                        .iter()
+                        .cloned()
+                        .map(|mail| ViewerMail {
+                            account_index,
+                            account: account.clone(),
+                            email: email.clone(),
+                            mail,
+                        })
+                        .collect();
+                    return (mails, true);
+                }
+                return (Vec::new(), false);
+            }
+
+            let mut merged = Vec::new();
+            let mut any_fetched = false;
+            let account_count = self.accounts.len();
+            for account_index in 0..account_count {
+                let account = self.accounts[account_index].account.clone();
+                let email = self.accounts[account_index].email.clone();
+                if let Some(entry) = self.search_results.get(&account_index) {
+                    any_fetched = true;
+                    merged.extend(entry.mails.iter().cloned().map(|mail| ViewerMail {
+                        account_index,
+                        account: account.clone(),
+                        email: email.clone(),
+                        mail,
+                    }));
+                }
+            }
+            sort_merged_mails(&mut merged);
+            return (merged, any_fetched);
+        }
+
         let folder = self.current_folder;
         if !self.all_inboxes {
             let account_index = self.current_account_index;
@@ -766,6 +951,7 @@ fn refresh_view(
         account,
         email,
         folder,
+        search_query,
         mails,
         end,
         total,
@@ -778,6 +964,7 @@ fn refresh_view(
         let all_inboxes = borrowed.all_inboxes;
         let account_index = borrowed.current_account_index;
         let folder = borrowed.current_folder;
+        let search_query = borrowed.search_query.clone();
         let (account, email) = if all_inboxes {
             let count = borrowed.accounts.len();
             (
@@ -815,6 +1002,7 @@ fn refresh_view(
             account,
             email,
             folder,
+            search_query,
             mails,
             end,
             total,
@@ -824,6 +1012,7 @@ fn refresh_view(
             borrowed.error.clone(),
         )
     };
+    let is_search = !search_query.is_empty();
     let entries: Vec<MailEntry> = mails[..end]
         .iter()
         .map(|item| mail_entry(&item.mail))
@@ -837,26 +1026,46 @@ fn refresh_view(
     } else {
         account_index as i32
     });
-    window.set_selected_folder_index(folder.index() as i32);
+    window.set_selected_folder_index(if is_search {
+        -1
+    } else {
+        folder.index() as i32
+    });
     window.set_current_folder(folder.label().into());
+    window.set_search_active(is_search);
+    window.set_active_search_query(search_query.as_str().into());
     window.set_total_count(total as i32);
     window.set_has_more(end < total);
     window.set_loading(loading || loading_more);
     window.set_load_error(error.clone().unwrap_or_default().into());
     let status = if let Some(ref error) = error {
-        if mails.is_empty() {
+        if is_search {
+            if mails.is_empty() {
+                format!("Search failed: {error}")
+            } else {
+                format!("Showing {end} of {total} matches — {error}")
+            }
+        } else if mails.is_empty() {
             format!("Could not load {}: {error}", folder.label())
         } else {
             format!("Showing cached mail — {error}")
         }
     } else if loading {
-        if all_inboxes {
+        if is_search {
+            if all_inboxes {
+                format!("Searching all accounts for \"{search_query}\"...")
+            } else {
+                format!("Searching for \"{search_query}\"...")
+            }
+        } else if all_inboxes {
             "Loading All inboxes...".to_string()
         } else {
             format!("Loading {}...", folder.label())
         }
     } else if loading_more {
         "Loading more...".to_string()
+    } else if is_search {
+        search_status_text(end, total, &search_query)
     } else {
         status_text(end, total)
     };
@@ -896,6 +1105,8 @@ fn request_view(
             borrowed.current_account_index = account_index;
         }
         borrowed.current_folder = folder;
+        borrowed.search_query.clear();
+        borrowed.search_results.clear();
         borrowed.loading = !targets.is_empty();
         borrowed.loading_more = false;
         borrowed.desired_loaded = None;
@@ -911,6 +1122,7 @@ fn request_view(
         };
         (borrowed.generation, targets, target)
     };
+    window.set_search_text("".into());
     refresh_view(window, state, model, cache_root);
     let mut spawn_failed = false;
     for (idx, config) in targets {
@@ -967,18 +1179,154 @@ fn request_view(
     }
 }
 
+fn clear_search(
+    window: &MailViewerWindow,
+    state: &Rc<RefCell<ViewerState>>,
+    model: &Rc<VecModel<MailEntry>>,
+    sender: &Sender<FetchOutcome>,
+    cache_root: &Path,
+    debug: bool,
+) {
+    let (all_inboxes, account_index, folder, has_folder) = {
+        let mut borrowed = state.borrow_mut();
+        borrowed.generation = borrowed.generation.wrapping_add(1);
+        borrowed.search_query.clear();
+        borrowed.search_results.clear();
+        borrowed.loading = false;
+        borrowed.loading_more = false;
+        borrowed.pending_accounts.clear();
+        borrowed.account_errors.clear();
+        borrowed.error = None;
+        borrowed.desired_loaded = None;
+        borrowed.selected_key = None;
+        borrowed.target_mail_id = None;
+        (
+            borrowed.all_inboxes,
+            borrowed.current_account_index,
+            borrowed.current_folder,
+            borrowed.has_fetched_current_folder(),
+        )
+    };
+    window.set_search_text("".into());
+    if has_folder {
+        refresh_view(window, state, model, cache_root);
+    } else {
+        request_view(
+            window,
+            state,
+            model,
+            sender,
+            all_inboxes,
+            account_index,
+            folder,
+            cache_root,
+            debug,
+        );
+    }
+}
+
+fn request_search(
+    window: &MailViewerWindow,
+    state: &Rc<RefCell<ViewerState>>,
+    model: &Rc<VecModel<MailEntry>>,
+    sender: &Sender<FetchOutcome>,
+    raw_query: &str,
+    cache_root: &Path,
+    debug: bool,
+) {
+    let query = raw_query.trim().to_string();
+    if query.is_empty() {
+        let was_searching = !state.borrow().search_query.is_empty();
+        if was_searching {
+            clear_search(window, state, model, sender, cache_root, debug);
+        }
+        return;
+    }
+    let (generation, all_inboxes, targets) = {
+        let mut borrowed = state.borrow_mut();
+        let all_inboxes = borrowed.all_inboxes;
+        let targets: Vec<(usize, GmailConfig)> = if all_inboxes {
+            borrowed.accounts.iter().cloned().enumerate().collect()
+        } else {
+            let Some(config) = borrowed.accounts.get(borrowed.current_account_index).cloned() else {
+                return;
+            };
+            vec![(borrowed.current_account_index, config)]
+        };
+        borrowed.generation = borrowed.generation.wrapping_add(1);
+        borrowed.search_query = query.clone();
+        borrowed.search_results.clear();
+        borrowed.loading = !targets.is_empty();
+        borrowed.loading_more = false;
+        borrowed.desired_loaded = None;
+        borrowed.selected_key = None;
+        borrowed.target_mail_id = None;
+        borrowed.pending_accounts = targets.iter().map(|(idx, _)| *idx).collect();
+        borrowed.account_errors.clear();
+        borrowed.error = None;
+        (borrowed.generation, all_inboxes, targets)
+    };
+    window.set_search_text(query.as_str().into());
+    refresh_view(window, state, model, cache_root);
+    let mut spawn_failed = false;
+    for (idx, config) in targets {
+        debug_log(
+            debug,
+            format_args!(
+                "mail[{}]: viewer requested search (generation {generation}, all_inboxes={all_inboxes})",
+                config.account
+            ),
+        );
+        let sender = sender.clone();
+        let account = config.account.clone();
+        let query_owned = query.clone();
+        let spawned = thread::Builder::new()
+            .name("mail-viewer-search".to_string())
+            .spawn(move || {
+                let result = fetch_search_for_viewer(&config, &query_owned, debug);
+                let _ = sender.send(FetchOutcome::Search {
+                    generation,
+                    account_index: idx,
+                    query: query_owned,
+                    result,
+                });
+            });
+        if let Err(error) = spawned {
+            spawn_failed = true;
+            debug_log(
+                debug,
+                format_args!("mail[{account}]: could not start search loader: {error}"),
+            );
+            let mut borrowed = state.borrow_mut();
+            if borrowed.generation == generation {
+                borrowed.pending_accounts.remove(&idx);
+                borrowed
+                    .account_errors
+                    .push((account, format!("could not start search loader: {error}")));
+                borrowed.loading = !borrowed.pending_accounts.is_empty();
+                borrowed.error = format_account_errors(&borrowed.account_errors);
+            }
+        }
+    }
+    if spawn_failed {
+        refresh_view(window, state, model, cache_root);
+    }
+}
+
 fn request_more(
     window: &MailViewerWindow,
     state: &Rc<RefCell<ViewerState>>,
     sender: &Sender<FetchOutcome>,
     debug: bool,
 ) {
-    let (generation, folder, batches) = {
+    let (generation, folder, is_search, query, batches) = {
         let mut borrowed = state.borrow_mut();
         if borrowed.loading || borrowed.loading_more {
             return;
         }
         let folder = borrowed.current_folder;
+        let is_search = !borrowed.search_query.is_empty();
+        let query = borrowed.search_query.clone();
         let indices: Vec<usize> = if borrowed.all_inboxes {
             (0..borrowed.accounts.len()).collect()
         } else {
@@ -989,7 +1337,12 @@ fn request_more(
             let Some(config) = borrowed.accounts.get(account_index).cloned() else {
                 continue;
             };
-            let Some(cached) = borrowed.fetched.get(&(account_index, folder)) else {
+            let cached = if is_search {
+                borrowed.search_results.get(&account_index)
+            } else {
+                borrowed.fetched.get(&(account_index, folder))
+            };
+            let Some(cached) = cached else {
                 continue;
             };
             if cached.remaining_uids.is_empty() {
@@ -997,31 +1350,40 @@ fn request_more(
             }
             let count = PAGE_SIZE.min(cached.remaining_uids.len());
             let batch = cached.remaining_uids[..count].to_vec();
-            batches.push((account_index, config, cached.uidvalidity, batch));
+            batches.push((
+                account_index,
+                config,
+                cached.mailbox.clone(),
+                cached.uidvalidity,
+                batch,
+            ));
         }
         if batches.is_empty() {
             return;
         }
         borrowed.loading_more = true;
-        borrowed.pending_accounts = batches.iter().map(|(idx, _, _, _)| *idx).collect();
+        borrowed.pending_accounts = batches.iter().map(|(idx, _, _, _, _)| *idx).collect();
         borrowed.account_errors.clear();
         borrowed.error = None;
-        (borrowed.generation, folder, batches)
+        (borrowed.generation, folder, is_search, query, batches)
     };
     window.set_loading(true);
     window.set_status_text("Loading more...".into());
-    for (account_index, config, uidvalidity, batch) in batches {
+    for (account_index, config, mailbox, uidvalidity, batch) in batches {
         let sender = sender.clone();
         let account = config.account.clone();
+        let query_owned = query.clone();
         let fetched_count = batch.len();
         let spawned = thread::Builder::new()
             .name("mail-viewer-more".to_string())
             .spawn(move || {
-                let result = fetch_more_for_viewer(&config, folder, uidvalidity, &batch, debug);
+                let result = fetch_more_for_viewer(&config, &mailbox, uidvalidity, &batch, debug);
                 let _ = sender.send(FetchOutcome::More {
                     generation,
                     account_index,
                     folder,
+                    is_search,
+                    query: query_owned,
                     fetched_count,
                     result,
                 });
@@ -1064,10 +1426,11 @@ fn apply_fetch_results(
             } => {
                 let mut borrowed = state.borrow_mut();
                 let current = borrowed.generation == generation
+                    && borrowed.search_query.is_empty()
                     && borrowed.current_folder == folder
                     && (borrowed.all_inboxes || borrowed.current_account_index == account_index);
                 match result {
-                    Ok((mails, uidvalidity, remaining_uids)) => {
+                    Ok((mailbox, mails, uidvalidity, remaining_uids)) => {
                         debug_log(
                             debug,
                             format_args!(
@@ -1080,6 +1443,7 @@ fn apply_fetch_results(
                         borrowed.fetched.insert(
                             (account_index, folder),
                             FetchedFolder {
+                                mailbox,
                                 mails,
                                 uidvalidity,
                                 remaining_uids,
@@ -1133,23 +1497,97 @@ fn apply_fetch_results(
                     }
                 }
             }
-            FetchOutcome::More {
+            FetchOutcome::Search {
                 generation,
                 account_index,
-                folder,
-                fetched_count,
+                query,
                 result,
             } => {
                 let mut borrowed = state.borrow_mut();
                 let current = borrowed.generation == generation
-                    && borrowed.current_folder == folder
+                    && borrowed.search_query == query
                     && (borrowed.all_inboxes || borrowed.current_account_index == account_index);
                 if !current {
                     continue;
                 }
                 match result {
+                    Ok((mailbox, mails, uidvalidity, remaining_uids)) => {
+                        debug_log(
+                            debug,
+                            format_args!(
+                                "viewer: search matched {} message(s) ({} remaining) in {mailbox}",
+                                mails.len(),
+                                remaining_uids.len()
+                            ),
+                        );
+                        borrowed.search_results.insert(
+                            account_index,
+                            FetchedFolder {
+                                mailbox,
+                                mails,
+                                uidvalidity,
+                                remaining_uids,
+                            },
+                        );
+                        if let Some(account_name) = borrowed
+                            .accounts
+                            .get(account_index)
+                            .map(|config| config.account.clone())
+                        {
+                            borrowed
+                                .account_errors
+                                .retain(|(name, _)| name != &account_name);
+                        }
+                    }
+                    Err(error) => {
+                        debug_log(debug, format_args!("viewer: search failed: {error}"));
+                        let account_name = borrowed
+                            .accounts
+                            .get(account_index)
+                            .map(|config| config.account.clone())
+                            .unwrap_or_default();
+                        borrowed
+                            .account_errors
+                            .retain(|(name, _)| name != &account_name);
+                        borrowed.account_errors.push((account_name, error));
+                    }
+                }
+                borrowed.pending_accounts.remove(&account_index);
+                borrowed.error = format_account_errors(&borrowed.account_errors);
+                if borrowed.pending_accounts.is_empty() {
+                    borrowed.loading = false;
+                    borrowed.loading_more = false;
+                }
+                refresh = true;
+            }
+            FetchOutcome::More {
+                generation,
+                account_index,
+                folder,
+                is_search,
+                query,
+                fetched_count,
+                result,
+            } => {
+                let mut borrowed = state.borrow_mut();
+                let current = borrowed.generation == generation
+                    && (borrowed.all_inboxes || borrowed.current_account_index == account_index)
+                    && if is_search {
+                        borrowed.search_query == query
+                    } else {
+                        borrowed.search_query.is_empty() && borrowed.current_folder == folder
+                    };
+                if !current {
+                    continue;
+                }
+                match result {
                     Ok(new_mails) => {
-                        if let Some(cached) = borrowed.fetched.get_mut(&(account_index, folder)) {
+                        let target = if is_search {
+                            borrowed.search_results.get_mut(&account_index)
+                        } else {
+                            borrowed.fetched.get_mut(&(account_index, folder))
+                        };
+                        if let Some(cached) = target {
                             cached.mails.extend(new_mails);
                             let drain = fetched_count.min(cached.remaining_uids.len());
                             cached.remaining_uids.drain(..drain);
@@ -1330,6 +1768,54 @@ pub fn run(
     });
 
     let weak = window.as_weak();
+    let state_rc = Rc::clone(&state);
+    let model_rc = Rc::clone(&model);
+    let search_sender = sender.clone();
+    let search_cache_root = cache_root_owned.clone();
+    window.on_search_submitted(move |query| {
+        if let Some(window) = weak.upgrade() {
+            request_search(
+                &window,
+                &state_rc,
+                &model_rc,
+                &search_sender,
+                query.as_str(),
+                &search_cache_root,
+                debug,
+            );
+        }
+    });
+
+    let weak = window.as_weak();
+    let state_rc = Rc::clone(&state);
+    let model_rc = Rc::clone(&model);
+    let clear_sender = sender.clone();
+    let clear_cache_root = cache_root_owned.clone();
+    window.on_clear_search(move || {
+        if let Some(window) = weak.upgrade() {
+            clear_search(
+                &window,
+                &state_rc,
+                &model_rc,
+                &clear_sender,
+                &clear_cache_root,
+                debug,
+            );
+        }
+    });
+
+    let weak = window.as_weak();
+    let escape_tracker = Rc::new(RefCell::new(EscapeTracker::default()));
+    window.on_escape_pressed(move || {
+        if escape_tracker.borrow_mut().register_press(Instant::now()) {
+            if let Some(window) = weak.upgrade() {
+                let _ = window.hide();
+            }
+            let _ = slint::quit_event_loop();
+        }
+    });
+
+    let weak = window.as_weak();
     let copy_timer = Rc::new(slint::Timer::default());
     let timer_rc = Rc::clone(&copy_timer);
     window.on_copy_email(move |email| {
@@ -1433,11 +1919,12 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::{
-        account_entries, fetch_folder_page_with, fetch_folder_with, folder_entries,
-        format_mail_date_utc, format_recipient, initial_selection_and_end, mail_entry,
-        next_page_entries, page_bounds, parse_sender_parts, search_folder_uids, selected_mail,
-        sort_merged_mails, status_text, AccountEntry, FetchedFolder, Folder, MailEntry,
-        MailViewerWindow, SenderPart, ViewerMail, ViewerState, FOLDERS, PAGE_SIZE,
+        account_entries, fetch_folder_page_with, fetch_folder_with, fetch_search_page_with,
+        folder_entries, format_mail_date_utc, format_recipient, initial_selection_and_end,
+        mail_entry, next_page_entries, page_bounds, parse_sender_parts, search_folder_uids,
+        search_status_text, selected_mail, sort_merged_mails, status_text, AccountEntry,
+        EscapeTracker, FetchedFolder, Folder, MailEntry, MailViewerWindow, SenderPart, ViewerMail,
+        ViewerState, DOUBLE_ESCAPE_WINDOW, FOLDERS, PAGE_SIZE,
     };
     use crate::gmail::config::GmailConfig;
     use crate::gmail::imap::testing::MockTransport;
@@ -1783,6 +2270,12 @@ mod tests {
         assert!(viewer.contains("To: "));
         assert!(viewer.contains("Date: "));
         assert!(viewer.contains("copy-email("));
+        assert!(viewer.contains("search-submitted("));
+        assert!(viewer.contains("clear-search()"));
+        assert!(viewer.contains("escape-pressed()"));
+        assert!(viewer.contains("Key.Escape"));
+        assert!(viewer.contains("\"Search all mail...\""));
+        assert!(viewer.contains("\"Search all accounts...\""));
         assert!(!viewer.contains("\"MORE\""));
         assert!(!viewer.contains("Badge {"));
         assert!(viewer.contains("\"Load more\""));
@@ -1952,6 +2445,21 @@ mod tests {
             merged.as_bytes(),
             "all inboxes state must differ from error state"
         );
+
+        window.set_search_active(true);
+        window.set_search_text("invoice".into());
+        window.set_active_search_query("invoice".into());
+        window.set_status_text("No matches for \"invoice\"".into());
+        slint::platform::update_timers_and_animations();
+        let search_empty = window
+            .window()
+            .take_snapshot()
+            .expect("search empty viewer did not render");
+        assert_ne!(
+            merged.as_bytes(),
+            search_empty.as_bytes(),
+            "search state must differ from all inboxes state"
+        );
     }
 
     #[test]
@@ -2036,6 +2544,7 @@ mod tests {
         state.fetched.insert(
             (0, Folder::Inbox),
             FetchedFolder {
+                mailbox: "INBOX".to_string(),
                 mails: vec![alice_old, alice_mid],
                 uidvalidity: 1,
                 remaining_uids: vec![10, 11],
@@ -2044,6 +2553,7 @@ mod tests {
         state.fetched.insert(
             (1, Folder::Inbox),
             FetchedFolder {
+                mailbox: "INBOX".to_string(),
                 mails: vec![bob_new],
                 uidvalidity: 2,
                 remaining_uids: vec![20],
@@ -2077,6 +2587,114 @@ mod tests {
         assert_eq!(
             unsorted.iter().map(|m| m.mail.subject.as_str()).collect::<Vec<_>>(),
             vec!["Bob New", "Alice Mid", "Alice Old"]
+        );
+    }
+
+    #[test]
+    fn escape_tracker_requires_two_presses_within_one_second() {
+        let start = std::time::Instant::now();
+        let mut tracker = EscapeTracker::default();
+        assert!(!tracker.register_press(start));
+        assert!(tracker.register_press(start + std::time::Duration::from_millis(500)));
+        // Triggering resets the tracker so a third press does not immediately re-trigger.
+        assert!(!tracker.register_press(start + std::time::Duration::from_millis(700)));
+        // Waiting longer than the window requires two fresh presses.
+        let later = start + std::time::Duration::from_millis(700) + DOUBLE_ESCAPE_WINDOW + std::time::Duration::from_millis(1);
+        assert!(!tracker.register_press(later));
+        assert!(tracker.register_press(later + DOUBLE_ESCAPE_WINDOW));
+    }
+
+    #[test]
+    fn fetch_search_page_uses_all_mail_special_use_and_paginates() {
+        let config = test_config();
+        let newest = "From: A <a@example.com>\r\nSubject: Invoice 2\r\n\r\nBody";
+        let script = format!(
+            concat!(
+                "* LIST (\\HasNoChildren \\All) \"/\" \"[Gmail]/Todos\"\r\n",
+                "A0001 OK LIST completed\r\n",
+                "* 3 EXISTS\r\n",
+                "* OK [UIDVALIDITY 99] UIDs valid\r\n",
+                "A0002 OK [READ-WRITE] SELECT completed\r\n",
+                "* SEARCH 10 20 30\r\n",
+                "A0003 OK SEARCH completed\r\n",
+                "* 1 FETCH (UID 30 BODY[] {{{}}}\r\n{}\r\n)\r\n",
+                "A0004 OK FETCH completed\r\n"
+            ),
+            newest.len(),
+            newest
+        );
+        let transport = MockTransport::from_text(&script);
+        let written = transport.written_handle();
+        let mut client = ImapClient::new(transport);
+        let (mailbox, mails, uv, remaining) =
+            fetch_search_page_with(&mut client, &config, "invoice", 1).unwrap();
+        assert_eq!(mailbox, "[Gmail]/Todos");
+        assert_eq!(uv, 99);
+        assert_eq!(mails.len(), 1);
+        assert_eq!(mails[0].subject, "Invoice 2");
+        assert_eq!(remaining, vec![20, 10]);
+        let commands = written.lock().unwrap().clone();
+        assert!(commands.contains("A0001 LIST \"\" \"*\"\r\n"));
+        assert!(commands.contains("A0002 SELECT \"[Gmail]/Todos\"\r\n"));
+        assert!(commands.contains("A0003 UID SEARCH X-GM-RAW \"invoice\"\r\n"));
+        assert!(commands.contains("A0004 UID FETCH 30 (UID BODY.PEEK[])\r\n"));
+    }
+
+    #[test]
+    fn search_state_isolates_results_and_status_text() {
+        let mut first_cfg = test_config();
+        first_cfg.account = "alice".to_string();
+        first_cfg.email = "alice@example.com".to_string();
+        let mut second_cfg = test_config();
+        second_cfg.account = "bob".to_string();
+        second_cfg.email = "bob@example.com".to_string();
+
+        let mut alice_hit = mail("Invoice Alice", "billing@example.org", "Due");
+        alice_hit.id = "1-1".to_string();
+        alice_hit.received_at = utc_ms(2026, 12, 20, 12);
+        let mut bob_hit = mail("Invoice Bob", "billing@example.org", "Paid");
+        bob_hit.id = "2-2".to_string();
+        bob_hit.received_at = utc_ms(2026, 12, 28, 12);
+
+        let mut state = ViewerState::new(vec![first_cfg, second_cfg], 0, None);
+        state.search_query = "invoice".to_string();
+        state.search_results.insert(
+            0,
+            FetchedFolder {
+                mailbox: "[Gmail]/All Mail".to_string(),
+                mails: vec![alice_hit],
+                uidvalidity: 1,
+                remaining_uids: vec![5],
+            },
+        );
+        state.search_results.insert(
+            1,
+            FetchedFolder {
+                mailbox: "[Gmail]/All Mail".to_string(),
+                mails: vec![bob_hit],
+                uidvalidity: 2,
+                remaining_uids: vec![6, 7],
+            },
+        );
+
+        let temp = std::env::temp_dir().join(format!("watchers-search-test-{}", std::process::id()));
+        let (single, fetched) = state.merged_mails(&temp);
+        assert!(fetched);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].mail.subject, "Invoice Alice");
+        assert_eq!(state.remaining_count(), 1);
+
+        state.all_inboxes = true;
+        let (merged, fetched) = state.merged_mails(&temp);
+        assert!(fetched);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].mail.subject, "Invoice Bob");
+        assert_eq!(merged[1].mail.subject, "Invoice Alice");
+        assert_eq!(state.remaining_count(), 3);
+        assert_eq!(search_status_text(0, 0, "invoice"), "No matches for \"invoice\"");
+        assert_eq!(
+            search_status_text(2, 5, "invoice"),
+            "Showing 2 of 5 matches for \"invoice\""
         );
     }
 }

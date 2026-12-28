@@ -3,7 +3,6 @@
 use crate::plasmoids::config::{MonitorConfig, ServiceConfig, ServiceScope};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::hash::Hash;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};

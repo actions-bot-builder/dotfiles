@@ -123,6 +123,7 @@ pub fn send_notification_with(program: &Path, args: &[String]) -> Result<String,
     Ok(selected)
 }
 
+#[cfg(test)]
 pub fn handle_notification_with(
     program: &Path,
     mail: &Mail,
