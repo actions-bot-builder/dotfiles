@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cdfmlr/ellipsis"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/config"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray"
 	pluginapi "github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-plugin-api"
+	"github.com/cdfmlr/ellipsis"
 )
 
 // TwitchPlugin is the Twitch stream monitoring tray plugin.

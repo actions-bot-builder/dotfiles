@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -526,20 +527,45 @@ func TestStreamDataDecodesGameNameAsCategory(t *testing.T) {
 	}
 }
 
+func TestRunningPollDoesNotReNotifySameStreamIDAfterOfflineGap(t *testing.T) {
+	n := NewTestNotifier(testChannels("streamer1"))
+	var notified []string
+	n.OnNotification = func(_, _, _, channel, _ string) {
+		notified = append(notified, channel)
+	}
+
+	n.SimulateStreamUpdate(map[string]Stream{
+		"streamer1": {ID: "stream-1", UserName: "streamer1", Title: "First broadcast"},
+	})
+	n.SimulateStreamUpdate(map[string]Stream{})
+	n.SimulateStreamUpdate(map[string]Stream{
+		"streamer1": {ID: "stream-1", UserName: "streamer1", Title: "Same broadcast after transient offline"},
+	})
+	if !slices.Equal(notified, []string{"streamer1"}) {
+		t.Fatalf("notified = %v, want same stream ID notified once", notified)
+	}
+
+	n.SimulateStreamUpdate(map[string]Stream{})
+	n.SimulateStreamUpdate(map[string]Stream{
+		"streamer1": {ID: "stream-2", UserName: "streamer1", Title: "Second broadcast"},
+	})
+	if !slices.Equal(notified, []string{"streamer1", "streamer1"}) {
+		t.Fatalf("notified = %v, want a new stream ID to notify", notified)
+	}
+}
+
 func TestCheckMissedStreamsNotifiesOnlyNotifyEnabledChannelsAndOpensVODURL(t *testing.T) {
 	now := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
 	stateDir := t.TempDir()
 	stateFile := filepath.Join(stateDir, "notified-streams.json")
 
-	seed := persistedNotifyHistory{
-		Channels: map[string]channelNotifyHistory{
-			"loud": {
-				BaselineAt:      now.Add(-2 * time.Hour),
-				NotifiedStreams: []string{"stream-old"},
-			},
+	seed := map[string]channelNotifyHistory{
+		"loud": {
+			BaselineAt:      now.Add(-2 * time.Hour),
+			NotifiedStreams: []string{"stream-old"},
 		},
 	}
-	if err := saveNotifiedHistoryFile(stateFile, seed.Channels); err != nil {
+	if err := saveNotifiedHistoryFile(stateFile, seed); err != nil {
 		t.Fatal(err)
 	}
 
@@ -634,7 +660,7 @@ func TestCheckMissedStreamsNotifiesOnlyNotifyEnabledChannelsAndOpensVODURL(t *te
 	n.avatarCacheDir = stateDir
 	n.now = func() time.Time { return now }
 	n.state.startupCheckDone = false
-	n.state.notifyHistory, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
+	n.state.notifyHistory, _, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
 
 	type pastNotice struct {
 		body   string
@@ -675,7 +701,7 @@ func TestCheckMissedStreamsNotifiesOnlyNotifyEnabledChannelsAndOpensVODURL(t *te
 	mu.Unlock()
 
 	// Persisted state must store only notify:true channels and include newly notified IDs.
-	loaded, _ := loadNotifiedHistory(stateFile, map[string]bool{"loud": true, "quiet": true})
+	loaded, _, _ := loadNotifiedHistory(stateFile, map[string]bool{"loud": true, "quiet": true})
 	if _, hasQuiet := loaded["quiet"]; hasQuiet {
 		t.Fatal("notified-streams state must not store entries for notify:false channels")
 	}
@@ -694,7 +720,7 @@ func TestCheckMissedStreamsNotifiesOnlyNotifyEnabledChannelsAndOpensVODURL(t *te
 	restarted.avatarCacheDir = stateDir
 	restarted.now = func() time.Time { return now.Add(time.Minute) }
 	restarted.state.startupCheckDone = false
-	restarted.state.notifyHistory, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
+	restarted.state.notifyHistory, _, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
 	var replayed int
 	restarted.OnPastNotification = func(_, _, _, _, _, _ string) { replayed++ }
 	restarted.CheckStreams(context.Background())
@@ -747,7 +773,7 @@ func TestCheckMissedStreamsSeedsBaselineWithoutSpammingOldVODsOnFirstRun(t *test
 	if notified != 0 || videoCalls.Load() != 0 {
 		t.Fatalf("first run without baseline notified=%d videoCalls=%d, want 0/0", notified, videoCalls.Load())
 	}
-	loaded, _ := loadNotifiedHistory(stateFile, map[string]bool{"loud": true, "quiet": true})
+	loaded, _, _ := loadNotifiedHistory(stateFile, map[string]bool{"loud": true, "quiet": true})
 	if _, hasQuiet := loaded["quiet"]; hasQuiet {
 		t.Fatal("first run stored state for notify:false channel")
 	}
@@ -843,7 +869,7 @@ func TestCheckStreamsStartupDoesNotReplayNotifiedLiveStreamAndNotifiesUnnotified
 	n.avatarCacheDir = t.TempDir()
 	n.now = func() time.Time { return now }
 	n.state.startupCheckDone = false
-	n.state.notifyHistory, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
+	n.state.notifyHistory, _, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
 
 	var liveNotified []string
 	var pastNotified []string
@@ -874,7 +900,10 @@ func TestCheckMissedStreamsPrunesDisabledChannelsFromPersistedState(t *testing.T
 	}
 
 	notifySet := notifyEnabledSet([]config.TwitchChannel{{Name: "quiet", Notify: false}})
-	loaded, pruned := loadNotifiedHistory(stateFile, notifySet)
+	loaded, pruned, err := loadNotifiedHistory(stateFile, notifySet)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !pruned || len(loaded) != 0 {
 		t.Fatalf("loadNotifiedHistory = (%v, %v), want empty + pruned", loaded, pruned)
 	}
@@ -942,7 +971,7 @@ func TestCheckMissedStreamsRetriesAfterTransientVideoError(t *testing.T) {
 	n.avatarCacheDir = t.TempDir()
 	n.now = func() time.Time { return now }
 	n.state.startupCheckDone = false
-	n.state.notifyHistory, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
+	n.state.notifyHistory, _, _ = loadNotifiedHistory(stateFile, notifyEnabledSet(cfg.TwitchNotifier.Channels))
 
 	var gotURLs []string
 	n.OnPastNotification = func(_, _, _, _, vodURL, _ string) {
@@ -957,5 +986,236 @@ func TestCheckMissedStreamsRetriesAfterTransientVideoError(t *testing.T) {
 	n.CheckStreams(context.Background())
 	if !slices.Equal(gotURLs, []string{"https://www.twitch.tv/videos/401"}) {
 		t.Fatalf("gotURLs = %v, want retry to deliver VOD URL", gotURLs)
+	}
+}
+
+func TestNotifiedHistoryMigratesLegacyRevisionAndIsIdempotent(t *testing.T) {
+	now := time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		extra string
+	}{
+		{name: "missing-revision"},
+		{name: "revision-zero", extra: `"data_revision": 0,` + "\n  "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stateFile := filepath.Join(t.TempDir(), "notified-streams.json")
+			legacy := "{\n  " + tc.extra + `"channels": {
+    "loud": {
+      "baseline_at": "2026-12-20T16:00:00Z",
+      "notified_streams": ["stream-1"]
+    }
+  }
+}`
+			if err := os.WriteFile(stateFile, []byte(legacy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			loaded, pruned, err := loadNotifiedHistory(stateFile, map[string]bool{"loud": true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !pruned {
+				t.Fatal("legacy revision must request a rewrite to stamp the current revision")
+			}
+			if !loaded["loud"].BaselineAt.Equal(now) || !slices.Equal(loaded["loud"].NotifiedStreams, []string{"stream-1"}) {
+				t.Fatalf("loaded = %+v", loaded["loud"])
+			}
+			if err := saveNotifiedHistoryFile(stateFile, loaded); err != nil {
+				t.Fatal(err)
+			}
+
+			var document map[string]json.RawMessage
+			data, err := os.ReadFile(stateFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(data, &document); err != nil {
+				t.Fatal(err)
+			}
+			if string(document["data_revision"]) != "1" {
+				t.Fatalf("data_revision = %s, want 1", document["data_revision"])
+			}
+
+			reloaded, pruned, err := loadNotifiedHistory(stateFile, map[string]bool{"loud": true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pruned {
+				t.Fatal("current revision must not request another rewrite")
+			}
+			if !slices.Equal(reloaded["loud"].NotifiedStreams, []string{"stream-1"}) {
+				t.Fatalf("reloaded = %+v", reloaded["loud"])
+			}
+			if err := saveNotifiedHistoryFile(stateFile, reloaded); err != nil {
+				t.Fatal(err)
+			}
+			afterSecondSave, err := os.ReadFile(stateFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(afterSecondSave) != string(data) {
+				t.Fatalf("save is not idempotent:\nfirst:  %s\nsecond: %s", data, afterSecondSave)
+			}
+		})
+	}
+}
+
+func TestNotifiedHistoryPreservesUnknownKeys(t *testing.T) {
+	stateFile := filepath.Join(t.TempDir(), "notified-streams.json")
+	original := `{
+  "data_revision": 1,
+  "future_top_level": {"keep": true},
+  "channels": {
+    "loud": {
+      "baseline_at": "2026-12-20T16:00:00Z",
+      "notified_streams": ["stream-old"],
+      "future_channel_field": {"nested": [1, 2, 3]}
+    }
+  }
+}`
+	if err := os.WriteFile(stateFile, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, pruned, err := loadNotifiedHistory(stateFile, map[string]bool{"loud": true})
+	if err != nil || pruned {
+		t.Fatalf("loadNotifiedHistory = (%v, %v, %v), want loaded without rewrite", loaded, pruned, err)
+	}
+	loaded["loud"] = channelNotifyHistory{
+		BaselineAt:      loaded["loud"].BaselineAt,
+		NotifiedStreams: []string{"stream-old", "stream-new"},
+	}
+	if err := saveNotifiedHistoryFile(stateFile, loaded); err != nil {
+		t.Fatal(err)
+	}
+
+	var got map[string]any
+	data, err := os.ReadFile(stateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	wantTop := map[string]any{"keep": true}
+	if !reflect.DeepEqual(got["future_top_level"], wantTop) {
+		t.Fatalf("future_top_level = %#v, want %#v", got["future_top_level"], wantTop)
+	}
+	channels, ok := got["channels"].(map[string]any)
+	if !ok {
+		t.Fatalf("channels = %#v", got["channels"])
+	}
+	loud, ok := channels["loud"].(map[string]any)
+	if !ok {
+		t.Fatalf("loud = %#v", channels["loud"])
+	}
+	wantNested := map[string]any{"nested": []any{float64(1), float64(2), float64(3)}}
+	if !reflect.DeepEqual(loud["future_channel_field"], wantNested) {
+		t.Fatalf("future_channel_field = %#v, want %#v", loud["future_channel_field"], wantNested)
+	}
+	if !reflect.DeepEqual(loud["notified_streams"], []any{"stream-old", "stream-new"}) {
+		t.Fatalf("notified_streams = %#v", loud["notified_streams"])
+	}
+
+	if err := saveNotifiedHistoryFile(stateFile, map[string]channelNotifyHistory{}); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(stateFile)
+	if err != nil {
+		t.Fatalf("file with unknown top-level keys must be retained, got %v", err)
+	}
+	got = nil
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got["future_top_level"], wantTop) {
+		t.Fatalf("empty channels lost future_top_level: %#v", got)
+	}
+	if len(got["channels"].(map[string]any)) != 0 {
+		t.Fatalf("channels = %#v, want empty", got["channels"])
+	}
+}
+
+func TestNotifiedHistoryRefusesHigherAndCorruptRevisions(t *testing.T) {
+	const channelJSON = `"channels": {"loud": {"baseline_at": "2026-12-20T16:00:00Z", "notified_streams": ["stream-old"]}}`
+	cases := []struct {
+		name       string
+		revision   string
+		wantLoaded bool
+	}{
+		{name: "newer-revision", revision: `"data_revision": 2,`, wantLoaded: true},
+		{name: "negative", revision: `"data_revision": -1,`, wantLoaded: true},
+		{name: "fractional", revision: `"data_revision": 1.5,`, wantLoaded: true},
+		{name: "boolean", revision: `"data_revision": true,`, wantLoaded: true},
+		{name: "string", revision: `"data_revision": "1",`, wantLoaded: true},
+		{name: "null", revision: `"data_revision": null,`, wantLoaded: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stateFile := filepath.Join(t.TempDir(), "notified-streams.json")
+			original := []byte("{" + tc.revision + "\n  " + channelJSON + "}")
+			if err := os.WriteFile(stateFile, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			loaded, pruned, err := loadNotifiedHistory(stateFile, map[string]bool{"loud": true})
+			if err == nil {
+				t.Fatal("expected read-only error for unsupported revision")
+			}
+			if pruned {
+				t.Fatal("unsupported revision must not request a rewrite")
+			}
+			if tc.wantLoaded && !slices.Equal(loaded["loud"].NotifiedStreams, []string{"stream-old"}) {
+				t.Fatalf("known fields were not loaded safely: %+v", loaded)
+			}
+			if err := saveNotifiedHistoryFile(stateFile, map[string]channelNotifyHistory{
+				"loud": {BaselineAt: time.Now().UTC(), NotifiedStreams: []string{"stream-new"}},
+			}); err == nil {
+				t.Fatal("expected save to refuse overwriting unsupported revision")
+			}
+			after, err := os.ReadFile(stateFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(original) {
+				t.Fatalf("file was modified:\ngot:  %s\nwant: %s", after, original)
+			}
+		})
+	}
+}
+
+func TestNotifiedHistoryPreservesMalformedJSONOnWrite(t *testing.T) {
+	cases := []struct {
+		name     string
+		original string
+	}{
+		{name: "malformed-json", original: `{"data_revision": 1, "channels": {"loud":`},
+		{name: "non-object-root", original: `[]`},
+		{name: "invalid-channel-shape", original: `{"data_revision": 1, "channels": {"loud": "bad"}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stateFile := filepath.Join(t.TempDir(), "notified-streams.json")
+			original := []byte(tc.original)
+			if err := os.WriteFile(stateFile, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := loadNotifiedHistory(stateFile, map[string]bool{"loud": true}); err == nil {
+				t.Fatal("expected load error for malformed state")
+			}
+			if err := saveNotifiedHistoryFile(stateFile, map[string]channelNotifyHistory{
+				"loud": {BaselineAt: time.Now().UTC(), NotifiedStreams: []string{"stream-new"}},
+			}); err == nil {
+				t.Fatal("expected save to refuse overwriting malformed state")
+			}
+			after, err := os.ReadFile(stateFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(original) {
+				t.Fatalf("malformed file was modified:\ngot:  %s\nwant: %s", after, original)
+			}
+		})
 	}
 }

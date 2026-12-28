@@ -2,8 +2,10 @@
 package twitch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -18,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/actions-bot-builder/dotfiles/libs/go-common/filelock"
 	"github.com/actions-bot-builder/dotfiles/libs/go-common/httputil"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/config"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray"
@@ -28,12 +31,15 @@ import (
 type NotifierStatus string
 
 const (
-	twitchClientIDHeader        = "Client-ID"
-	defaultTwitchAPIBase        = "https://api.twitch.tv/helix"
-	notifiedStateFilename       = "notified-streams.json"
+	twitchClientIDHeader         = "Client-ID"
+	defaultTwitchAPIBase         = "https://api.twitch.tv/helix"
+	notifiedStateFilename        = "notified-streams.json"
+	notifiedStateRevision        = 1
 	maxNotifiedStreamsPerChannel = 100
-	maxMissedVideoResults       = 20
+	maxMissedVideoResults        = 20
 )
+
+var errNotifiedStateReadOnly = errors.New("notified stream state is read-only")
 
 const (
 	notifierStatusAuthError    NotifierStatus = "Auth Error"
@@ -105,9 +111,10 @@ type notifierState struct {
 	lastSelfHealAttempt *time.Time
 	channelStatus       map[string]bool
 	liveStreams         map[string]Stream
-	// startupCheckDone marks the first Helix response of this process. It only
-	// seeds live state so restarting the app never replays notifications for
-	// channels that were already live.
+	// startupCheckDone marks the first Helix response of this process. It seeds
+	// live state so restarting the app does not replay notifications for streams
+	// already recorded in notifyHistory; streams that started while the app was
+	// off and are still live are announced once by their stream ID.
 	startupCheckDone bool
 	// avatarURLs caches Helix profile images so repeated polls and the widget
 	// refresh do not spend an API request per channel.
@@ -152,8 +159,10 @@ func NewNotifier(cfg *config.AppConfig) *Notifier {
 	}
 
 	notifySet := notifyEnabledSet(cfg.TwitchNotifier.Channels)
-	notifyHistory, pruned := loadNotifiedHistory(notifiedStateFile, notifySet)
-	if pruned {
+	notifyHistory, pruned, loadErr := loadNotifiedHistory(notifiedStateFile, notifySet)
+	if loadErr != nil {
+		slog.Warn("Twitch Notifier: refusing to overwrite notified stream state", "path", notifiedStateFile, "error", loadErr)
+	} else if pruned {
 		if err := saveNotifiedHistoryFile(notifiedStateFile, notifyHistory); err != nil {
 			slog.Warn("Twitch Notifier: failed to prune notified stream state", "path", notifiedStateFile, "error", err)
 		}
@@ -531,8 +540,13 @@ func (n *Notifier) processStreamResponse(ctx context.Context, data []streamData)
 		if !isLive {
 			continue
 		}
-		shouldNotify := (!isFirstCheck && !wasLive) || (isFirstCheck && stream.ID != "" && !history.hasStream(stream.ID))
-		if !shouldNotify {
+		if !isFirstCheck && wasLive {
+			continue
+		}
+		if stream.ID == "" && isFirstCheck {
+			continue
+		}
+		if stream.ID != "" && history.hasStream(stream.ID) {
 			continue
 		}
 		newlyLive = append(newlyLive, struct {
@@ -540,7 +554,7 @@ func (n *Notifier) processStreamResponse(ctx context.Context, data []streamData)
 			stream  Stream
 			notify  bool
 		}{channel.Name, stream, true})
-		if stream.ID != "" && !history.hasStream(stream.ID) {
+		if stream.ID != "" {
 			history.recordStream(stream.ID)
 			n.state.notifyHistory[channelLower] = history
 			historyDirty = true
@@ -882,51 +896,243 @@ func notifyEnabledSet(channels []config.TwitchChannel) map[string]bool {
 	return set
 }
 
-func loadNotifiedHistory(path string, notifySet map[string]bool) (map[string]channelNotifyHistory, bool) {
+type notifiedStateDocument struct {
+	top      map[string]json.RawMessage
+	channels map[string]json.RawMessage
+	revision uint64
+	readOnly error
+}
+
+func parseNotifiedStateRevision(raw json.RawMessage, present bool) (uint64, bool) {
+	if !present {
+		return 0, true
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return ^uint64(0), false
+	}
+	for _, r := range trimmed {
+		if r < '0' || r > '9' {
+			return ^uint64(0), false
+		}
+	}
+	revision, err := strconv.ParseUint(trimmed, 10, 64)
+	if err != nil {
+		return ^uint64(0), false
+	}
+	return revision, true
+}
+
+func readNotifiedStateDocument(path string) (*notifiedStateDocument, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, fmt.Errorf("decode notified stream state %s: %w", path, err)
+	}
+	if top == nil {
+		return nil, fmt.Errorf("decode notified stream state %s: expected JSON object", path)
+	}
+	rawRevision, hasRevision := top["data_revision"]
+	revision, validRevision := parseNotifiedStateRevision(rawRevision, hasRevision)
+	doc := &notifiedStateDocument{
+		top:      top,
+		channels: make(map[string]json.RawMessage),
+		revision: revision,
+	}
+	switch {
+	case !validRevision:
+		doc.readOnly = fmt.Errorf("%w: invalid data_revision", errNotifiedStateReadOnly)
+	case revision > notifiedStateRevision:
+		doc.readOnly = fmt.Errorf("%w: data_revision %d is newer than supported %d", errNotifiedStateReadOnly, revision, notifiedStateRevision)
+	}
+	if rawChannels, ok := top["channels"]; ok && !bytes.Equal(bytes.TrimSpace(rawChannels), []byte("null")) {
+		if err := json.Unmarshal(rawChannels, &doc.channels); err != nil {
+			return nil, fmt.Errorf("decode channels in %s: %w", path, err)
+		}
+		if doc.channels == nil {
+			doc.channels = make(map[string]json.RawMessage)
+		}
+	}
+	return doc, nil
+}
+
+func decodeNotifiedChannelFields(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, errors.New("expected JSON object")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &fields); err != nil {
+		return nil, err
+	}
+	return fields, nil
+}
+
+func loadNotifiedHistory(path string, notifySet map[string]bool) (map[string]channelNotifyHistory, bool, error) {
 	history := make(map[string]channelNotifyHistory)
 	if path == "" {
-		return history, false
+		return history, false, nil
 	}
-	var persisted persistedNotifyHistory
-	if err := omnitray.ReadJSONFile(path, &persisted); err != nil {
-		if !os.IsNotExist(err) {
-			slog.Warn("Twitch Notifier: failed to parse notified stream state", "path", path, "error", err)
+	doc, err := readNotifiedStateDocument(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return history, false, nil
 		}
-		return history, false
+		return history, false, err
 	}
-	needsRewrite := false
-	for rawLogin, entry := range persisted.Channels {
+	needsRewrite := doc.readOnly == nil && doc.revision < notifiedStateRevision
+	loaded := make(map[string]channelNotifyHistory)
+	for rawLogin, rawEntry := range doc.channels {
+		if _, err := decodeNotifiedChannelFields(rawEntry); err != nil {
+			return make(map[string]channelNotifyHistory), false, fmt.Errorf("decode channel %q in %s: %w", rawLogin, path, err)
+		}
+		var entry channelNotifyHistory
+		if err := json.Unmarshal(rawEntry, &entry); err != nil {
+			return make(map[string]channelNotifyHistory), false, fmt.Errorf("decode channel %q in %s: %w", rawLogin, path, err)
+		}
 		login := strings.ToLower(strings.TrimSpace(rawLogin))
 		if login == "" || !notifySet[login] {
-			needsRewrite = true
+			if doc.readOnly == nil {
+				needsRewrite = true
+			}
 			continue
 		}
-		if login != rawLogin {
+		if login != rawLogin && doc.readOnly == nil {
 			needsRewrite = true
 		}
 		cleaned := channelNotifyHistory{BaselineAt: entry.BaselineAt.UTC()}
+		trimmedIDs := make([]string, 0, len(entry.NotifiedStreams))
 		for _, streamID := range entry.NotifiedStreams {
-			cleaned.recordStream(streamID)
+			trimmed := strings.TrimSpace(streamID)
+			if trimmed == "" {
+				continue
+			}
+			trimmedIDs = append(trimmedIDs, trimmed)
+			cleaned.recordStream(trimmed)
 		}
-		if len(cleaned.NotifiedStreams) != len(entry.NotifiedStreams) {
+		if doc.readOnly == nil && !slices.Equal(cleaned.NotifiedStreams, trimmedIDs) {
 			needsRewrite = true
 		}
-		history[login] = cleaned
+		if _, duplicate := loaded[login]; duplicate && doc.readOnly == nil {
+			needsRewrite = true
+		}
+		loaded[login] = cleaned
 	}
-	return history, needsRewrite
+	if doc.readOnly != nil {
+		return loaded, false, doc.readOnly
+	}
+	return loaded, needsRewrite, nil
 }
 
 func saveNotifiedHistoryFile(path string, channels map[string]channelNotifyHistory) error {
 	if path == "" {
 		return nil
 	}
-	if len(channels) == 0 {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	release, err := filelock.LockPaths(path + ".lock")
+	if err != nil {
+		return fmt.Errorf("lock notified stream state: %w", err)
+	}
+	defer release()
+
+	doc, err := readNotifiedStateDocument(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		return nil
+		doc = &notifiedStateDocument{
+			top:      make(map[string]json.RawMessage),
+			channels: make(map[string]json.RawMessage),
+		}
 	}
-	return omnitray.WriteJSONFile(path, persistedNotifyHistory{Channels: channels}, 0o600)
+	if doc.readOnly != nil {
+		return doc.readOnly
+	}
+
+	existingFields := make(map[string]map[string]json.RawMessage)
+	for _, rawLogin := range slices.Sorted(maps.Keys(doc.channels)) {
+		fields, err := decodeNotifiedChannelFields(doc.channels[rawLogin])
+		if err != nil {
+			return fmt.Errorf("decode channel %q in %s: %w", rawLogin, path, err)
+		}
+		login := strings.ToLower(strings.TrimSpace(rawLogin))
+		if login == "" {
+			continue
+		}
+		existingFields[login] = fields
+	}
+
+	newChannels := make(map[string]json.RawMessage, len(channels))
+	for login, history := range channels {
+		canonical := strings.ToLower(strings.TrimSpace(login))
+		if canonical == "" {
+			continue
+		}
+		fields := maps.Clone(existingFields[canonical])
+		if fields == nil {
+			fields = make(map[string]json.RawMessage)
+		}
+		baseline, err := json.Marshal(history.BaselineAt.UTC())
+		if err != nil {
+			return fmt.Errorf("marshal baseline for %q: %w", canonical, err)
+		}
+		fields["baseline_at"] = baseline
+		cleaned := channelNotifyHistory{}
+		for _, streamID := range history.NotifiedStreams {
+			cleaned.recordStream(streamID)
+		}
+		if len(cleaned.NotifiedStreams) > 0 {
+			streams, err := json.Marshal(cleaned.NotifiedStreams)
+			if err != nil {
+				return fmt.Errorf("marshal notified streams for %q: %w", canonical, err)
+			}
+			fields["notified_streams"] = streams
+		} else {
+			delete(fields, "notified_streams")
+		}
+		entry, err := json.Marshal(fields)
+		if err != nil {
+			return fmt.Errorf("marshal channel %q: %w", canonical, err)
+		}
+		newChannels[canonical] = entry
+	}
+
+	if len(newChannels) == 0 {
+		hasUnknownTopLevel := false
+		for key := range doc.top {
+			if key != "data_revision" && key != "channels" {
+				hasUnknownTopLevel = true
+				break
+			}
+		}
+		if !hasUnknownTopLevel {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err := omnitray.SyncDir(filepath.Dir(path)); err != nil {
+				return err
+			}
+			return nil
+		}
+	}
+
+	top := maps.Clone(doc.top)
+	if top == nil {
+		top = make(map[string]json.RawMessage)
+	}
+	revision, err := json.Marshal(notifiedStateRevision)
+	if err != nil {
+		return err
+	}
+	encodedChannels, err := json.Marshal(newChannels)
+	if err != nil {
+		return fmt.Errorf("marshal channels: %w", err)
+	}
+	top["data_revision"] = revision
+	top["channels"] = encodedChannels
+	return omnitray.WriteJSONFile(path, top, 0o600)
 }
 
 func videoStreamKey(v videoData) string {
@@ -971,10 +1177,6 @@ func (h *channelNotifyHistory) recordStream(streamID string) {
 	if len(h.NotifiedStreams) > maxNotifiedStreamsPerChannel {
 		h.NotifiedStreams = slices.Clone(h.NotifiedStreams[len(h.NotifiedStreams)-maxNotifiedStreamsPerChannel:])
 	}
-}
-
-type persistedNotifyHistory struct {
-	Channels map[string]channelNotifyHistory `json:"channels"`
 }
 
 func (n *Notifier) SimulateStreamUpdate(streams map[string]Stream) {

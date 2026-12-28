@@ -192,19 +192,23 @@ func TestTwitchPluginRunWiresLiveAndPastStreamNotificationURLs(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	updates := make(chan struct{}, 1)
 	go func() {
 		defer close(done)
-		p.Run(ctx, func() {})
+		p.Run(ctx, func() {
+			select {
+			case updates <- struct{}{}:
+			default:
+			}
+		})
 	}()
 
-	deadline := time.Now().Add(time.Second)
-	for p.notifier.OnPastNotification == nil {
-		if time.Now().After(deadline) {
-			cancel()
-			<-done
-			t.Fatal("timed out waiting for Run to wire notification callbacks")
-		}
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case <-updates:
+	case <-time.After(time.Second):
+		cancel()
+		<-done
+		t.Fatal("timed out waiting for Run to wire notification callbacks")
 	}
 
 	p.notifier.OnNotification("streamer1 is now live!", "Live title", "", "streamer1", "")
