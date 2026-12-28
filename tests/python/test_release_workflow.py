@@ -10,8 +10,10 @@ import yaml
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = APP_ROOT / ".github/workflows/release.yml"
+INSTALLER_WORKFLOW = APP_ROOT / ".github/workflows/installer-rs.yml"
 COMMON_QT_WORKFLOW = APP_ROOT / ".github/workflows/common-qt-ci.yml"
 RELEASE_SHA = "a" * 40
+
 
 def publish_script() -> str:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -20,6 +22,61 @@ def publish_script() -> str:
         for step in workflow["jobs"]["publish"]["steps"]
         if step.get("name") == "Publish the component release"
     )
+
+
+def installer_plan_script() -> str:
+    workflow = yaml.safe_load(INSTALLER_WORKFLOW.read_text(encoding="utf-8"))
+    return next(
+        step["run"]
+        for step in workflow["jobs"]["plan"]["steps"]
+        if step.get("id") == "plan"
+    )
+
+
+def run_installer_plan(
+    tmp_path: Path, releases_json: str
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_commands = {
+        "gh": """#!/usr/bin/env python3
+import os
+import sys
+if sys.argv[1:2] == ["api"]:
+    print(os.environ["FAKE_RELEASES_JSON"])
+elif sys.argv[1:3] == ["release", "view"]:
+    print('{"isDraft": false}')
+else:
+    raise SystemExit(f"unexpected gh command: {sys.argv[1:]}")
+""",
+        "git": "#!/bin/sh\nexit 2\n",
+    }
+    for name, contents in fake_commands.items():
+        executable = fake_bin / name
+        executable.write_text(contents, encoding="utf-8")
+        executable.chmod(0o755)
+    github_output = tmp_path / "github-output"
+    github_output.touch()
+    environment = {
+        **os.environ,
+        "EVENT_NAME": "push",
+        "FAKE_RELEASES_JSON": releases_json,
+        "GITHUB_OUTPUT": str(github_output),
+        "GITHUB_REPOSITORY": "actions-bot-builder/dotfiles",
+        "GITHUB_SHA": RELEASE_SHA,
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    result = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", installer_plan_script()],
+        cwd=APP_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result, github_output
+
 
 def record_test_status_script() -> str:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -1200,6 +1257,40 @@ def test_publisher_rejects_a_published_release_without_a_matching_tag(tmp_path):
     assert not any(
         call[1:3] == ["release", "upload"] for call in state["calls"]
     )
+
+
+def test_installer_plan_skips_republishing_a_tagless_published_version(tmp_path):
+    result, github_output = run_installer_plan(tmp_path, "[[]]")
+
+    assert result.returncode == 0, result.stderr
+    assert "no new installer version was requested" in result.stderr
+    assert github_output.read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.0",
+        "tag=commonui-installer-v0.1.0",
+        "publish_required=false",
+    ]
+
+
+def test_installer_plan_does_not_skip_for_a_newer_release(tmp_path):
+    releases = [
+        [
+            {
+                "tag_name": "commonui-installer-v0.1.1",
+                "draft": False,
+                "prerelease": False,
+            }
+        ]
+    ]
+    result, github_output = run_installer_plan(tmp_path, json.dumps(releases))
+
+    assert result.returncode == 0, result.stderr
+    assert "no new installer version was requested" not in result.stderr
+    assert github_output.read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.2",
+        "tag=commonui-installer-v0.1.2",
+        "publish_required=true",
+    ]
+
 
 def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path):
     result, state = run_publish_script(tmp_path)

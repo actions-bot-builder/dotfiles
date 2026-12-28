@@ -99,8 +99,19 @@ MouseArea {
 	}
 
 	property int eventCount: eventsLength(model.events)
+	property int hoveredEventIndex: -1
 	property var eventColors: []
 	property bool useHightlightColor: eventColors.length === 0
+
+	function activateEvent(eventItem) {
+		if (!eventItem) {
+			return
+		}
+		dayStyle.clicked(null)
+		if (Shared.isSafeExternalUrl(eventItem.htmlLink)) {
+			Shared.openExternalUrl(eventItem.htmlLink)
+		}
+	}
 
 	onEventCountChanged: updateEventColors()
 	function updateEventColors() {
@@ -124,7 +135,7 @@ MouseArea {
 		opacity: {
 			if (selected) {
 				return 0.35
-			} else if (dayStyle.containsMouse) {
+			} else if (dayStyle.containsMouse || dayStyle.hoveredEventIndex >= 0) {
 				return 0.15
 			} else {
 				return 0
@@ -225,6 +236,7 @@ MouseArea {
 	readonly property int availableEventsHeight: Math.max(0, dayStyle.height - headerHeight - 2)
 	readonly property int maxTextRows: Math.floor(availableEventsHeight / (eventRowHeight + 1))
 	readonly property bool canShowText: isDayView && maxTextRows >= 1 && dayStyle.width >= 36 && eventCount > 0
+	onCanShowTextChanged: if (!canShowText) hoveredEventIndex = -1
 	readonly property int visibleRowsCount: Math.min(eventCount, maxTextRows)
 
 	// Events Column: small font, single line, ellipsis at end
@@ -249,12 +261,22 @@ MouseArea {
 
 				readonly property var eventItem: eventAt(model.events, index)
 				readonly property color eventColor: (eventItem && eventItem.backgroundColor) ? eventItem.backgroundColor : UI.Theme.accent
+				readonly property string eventSummary: (eventItem && (eventItem.summary || eventItem._summary)) || i18nc("event with no summary", "(No title)")
 
 				width: eventsColumn.width
 				height: eventRowHeight
 				radius: 2
-				color: Qt.rgba(eventColor.r, eventColor.g, eventColor.b, 0.22)
+				color: Qt.rgba(
+					eventColor.r,
+					eventColor.g,
+					eventColor.b,
+					eventMouseArea.pressed ? 0.45 : (eventMouseArea.containsMouse ? 0.35 : 0.22)
+				)
 				clip: true
+
+				Accessible.role: Accessible.Button
+				Accessible.name: eventSummary
+				Accessible.onPressAction: dayStyle.activateEvent(eventRowItem.eventItem)
 
 				RowLayout {
 					anchors.fill: parent
@@ -274,7 +296,7 @@ MouseArea {
 					Text {
 						Layout.fillWidth: true
 						Layout.minimumWidth: 1
-						text: (eventItem && (eventItem.summary || eventItem._summary)) || i18nc("event with no summary", "(No title)")
+						text: eventRowItem.eventSummary
 						font.pixelSize: eventFontSize
 						font.family: UI.Theme.fontFamily
 						color: UI.Theme.text
@@ -283,6 +305,29 @@ MouseArea {
 						wrapMode: Text.NoWrap
 						verticalAlignment: Text.AlignVCenter
 						renderType: Text.NativeRendering
+					}
+				}
+
+				MouseArea {
+					id: eventMouseArea
+					anchors.fill: parent
+					hoverEnabled: true
+					acceptedButtons: Qt.LeftButton
+					cursorShape: Qt.PointingHandCursor
+					onEntered: dayStyle.hoveredEventIndex = eventRowItem.index
+					onExited: {
+						if (dayStyle.hoveredEventIndex === eventRowItem.index) {
+							dayStyle.hoveredEventIndex = -1
+						}
+					}
+					onClicked: function(mouse) {
+						mouse.accepted = true
+						dayStyle.activateEvent(eventRowItem.eventItem)
+					}
+					Component.onDestruction: {
+						if (dayStyle.hoveredEventIndex === eventRowItem.index) {
+							dayStyle.hoveredEventIndex = -1
+						}
 					}
 				}
 			}

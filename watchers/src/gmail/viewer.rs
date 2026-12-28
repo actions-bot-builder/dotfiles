@@ -11,7 +11,7 @@ use super::store::{Mail, MailStore};
 use super::{debug_log, MAX_FETCH_BYTES};
 use slint::VecModel;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -81,6 +81,157 @@ fn truncate_chars(value: &str, max_chars: usize) -> String {
     truncated
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ViewerMail {
+    account_index: usize,
+    account: String,
+    email: String,
+    mail: Mail,
+}
+
+pub fn format_mail_date_utc(epoch_ms: u64) -> String {
+    if epoch_ms == 0 {
+        return String::new();
+    }
+    let days = ((epoch_ms / 1000) / 86_400) as i64;
+    let (year, month, day) = rust_common::time::civil_from_days(days);
+    format!("{day:02}:{month:02}:{year:04}")
+}
+
+pub fn format_mail_date(epoch_ms: u64) -> String {
+    if epoch_ms == 0 {
+        return String::new();
+    }
+    let seconds = (epoch_ms / 1000) as libc::time_t;
+    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: localtime_r writes one `tm` through the pointer and returns null on failure.
+    let filled = unsafe { libc::localtime_r(&seconds, local.as_mut_ptr()) };
+    if filled.is_null() {
+        return format_mail_date_utc(epoch_ms);
+    }
+    // SAFETY: localtime_r succeeded, so `local` is initialized.
+    let local = unsafe { local.assume_init() };
+    format!(
+        "{:02}:{:02}:{:04}",
+        local.tm_mday,
+        local.tm_mon + 1,
+        local.tm_year + 1900
+    )
+}
+
+pub fn format_recipient(account: &str, email: &str) -> String {
+    let account = account.trim();
+    let email = email.trim();
+    match (account.is_empty(), email.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => account.to_string(),
+        (true, false) => email.to_string(),
+        (false, false) => format!("{account} <{email}>"),
+    }
+}
+
+fn is_email_local_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-' | b'%')
+}
+
+fn is_email_domain_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-')
+}
+
+fn is_email_boundary(ch: char) -> bool {
+    ch.is_whitespace()
+        || matches!(
+            ch,
+            '<' | '>' | '(' | ')' | '[' | ']' | ',' | ';' | ':' | '"' | '\''
+        )
+}
+
+fn valid_email_local(local: &str) -> bool {
+    !local.is_empty()
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local.bytes().all(is_email_local_byte)
+}
+
+fn valid_email_domain(domain: &str) -> bool {
+    if !domain.contains('.') || !domain.bytes().all(is_email_domain_byte) {
+        return false;
+    }
+    domain
+        .split('.')
+        .all(|label| !label.is_empty() && !label.starts_with('-') && !label.ends_with('-'))
+}
+
+/// Split a `From` header into plain text and clickable email address parts.
+/// Returns `(text, email)` pairs where `email` is non-empty for copiable links.
+pub fn parse_sender_parts(from: &str) -> Vec<(String, String)> {
+    let mut parts = Vec::new();
+    let mut plain_start = 0usize;
+    let mut idx = 0usize;
+    while let Some(rel_at) = from[idx..].find('@') {
+        let at = idx + rel_at;
+        let mut local_start = at;
+        for (rel_pos, ch) in from[plain_start..at].char_indices().rev() {
+            if is_email_boundary(ch) {
+                break;
+            }
+            local_start = plain_start + rel_pos;
+        }
+        let mut domain_end = at + 1;
+        for (rel_pos, ch) in from[at + 1..].char_indices() {
+            if is_email_boundary(ch) {
+                break;
+            }
+            domain_end = at + 1 + rel_pos + ch.len_utf8();
+        }
+        let local = &from[local_start..at];
+        let domain = &from[at + 1..domain_end];
+        if valid_email_local(local) && valid_email_domain(domain) {
+            if local_start > plain_start {
+                parts.push((from[plain_start..local_start].to_string(), String::new()));
+            }
+            let email = &from[local_start..domain_end];
+            parts.push((email.to_string(), email.to_string()));
+            plain_start = domain_end;
+            idx = domain_end;
+        } else {
+            idx = at + 1;
+        }
+    }
+    if plain_start < from.len() {
+        parts.push((from[plain_start..].to_string(), String::new()));
+    }
+    if parts.is_empty() && !from.is_empty() {
+        parts.push((from.to_string(), String::new()));
+    }
+    parts
+}
+
+fn sort_merged_mails(mails: &mut [ViewerMail]) {
+    mails.sort_by(|a, b| {
+        b.mail
+            .received_at
+            .cmp(&a.mail.received_at)
+            .then_with(|| b.mail.uid.cmp(&a.mail.uid))
+            .then_with(|| a.account.cmp(&b.account))
+            .then_with(|| a.mail.id.cmp(&b.mail.id))
+    });
+}
+
+fn format_account_errors(errors: &[(String, String)]) -> Option<String> {
+    if errors.is_empty() {
+        return None;
+    }
+    Some(
+        errors
+            .iter()
+            .map(|(account, err)| format!("{account}: {err}"))
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
+}
+
 pub fn mail_entry(mail: &Mail) -> MailEntry {
     let sender = fallback(mail.from.trim(), "(unknown sender)").to_string();
     let subject = fallback(mail.subject.trim(), "(no subject)").to_string();
@@ -101,6 +252,7 @@ pub fn mail_entry(mail: &Mail) -> MailEntry {
         sender: sender.into(),
         preview: snippet.into(),
         body: body.into(),
+        date: format_mail_date(mail.received_at).into(),
     }
 }
 
@@ -120,9 +272,12 @@ pub fn status_text(loaded: usize, total: usize) -> String {
 }
 
 /// Build the next page of visible rows and return the new loaded count.
-fn next_page_entries(mails: &[Mail], loaded: usize) -> (Vec<MailEntry>, usize) {
+fn next_page_entries(mails: &[ViewerMail], loaded: usize) -> (Vec<MailEntry>, usize) {
     let (start, end) = page_bounds(mails.len(), loaded);
-    let entries = mails[start..end].iter().map(mail_entry).collect();
+    let entries = mails[start..end]
+        .iter()
+        .map(|item| mail_entry(&item.mail))
+        .collect();
     (entries, end)
 }
 
@@ -130,15 +285,20 @@ fn next_page_entries(mails: &[Mail], loaded: usize) -> (Vec<MailEntry>, usize) {
 struct SelectedMail {
     subject: String,
     sender: String,
+    to: String,
+    date: String,
     body: String,
 }
 
-fn selected_mail(mails: &[Mail], index: i32) -> Option<SelectedMail> {
-    let mail = usize::try_from(index)
+fn selected_mail(mails: &[ViewerMail], index: i32) -> Option<SelectedMail> {
+    let item = usize::try_from(index)
         .ok()
         .and_then(|index| mails.get(index))?;
+    let mail = &item.mail;
     let subject = fallback(mail.subject.trim(), "(no subject)").to_string();
     let sender = fallback(mail.from.trim(), "(unknown sender)").to_string();
+    let to = format_recipient(&item.account, &item.email);
+    let date = format_mail_date(mail.received_at);
     let body = if mail.body.trim().is_empty() {
         "(no text content)".to_string()
     } else {
@@ -147,23 +307,48 @@ fn selected_mail(mails: &[Mail], index: i32) -> Option<SelectedMail> {
     Some(SelectedMail {
         subject,
         sender,
+        to,
+        date,
         body,
     })
 }
 
-fn apply_selection(window: &MailViewerWindow, mails: &[Mail], index: i32) {
+fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) {
     match selected_mail(mails, index) {
         Some(selected) => {
+            let sender_parts = parse_sender_parts(&selected.sender);
+            let primary_email = sender_parts
+                .iter()
+                .find(|(_, email)| !email.is_empty())
+                .map(|(_, email)| email.clone())
+                .unwrap_or_default();
+            let part_entries: Vec<SenderPart> = sender_parts
+                .into_iter()
+                .map(|(text, email)| SenderPart {
+                    text: text.into(),
+                    email: email.into(),
+                })
+                .collect();
             window.set_selected_index(index);
             window.set_selected_subject(selected.subject.into());
             window.set_selected_sender(selected.sender.into());
+            window.set_selected_sender_email(primary_email.into());
+            window.set_selected_sender_parts(Rc::new(VecModel::from(part_entries)).into());
+            window.set_selected_to(selected.to.into());
+            window.set_selected_date(selected.date.into());
             window.set_selected_body(selected.body.into());
+            window.set_copied_email("".into());
         }
         None => {
             window.set_selected_index(-1);
             window.set_selected_subject("".into());
             window.set_selected_sender("".into());
+            window.set_selected_sender_email("".into());
+            window.set_selected_sender_parts(Rc::new(VecModel::<SenderPart>::default()).into());
+            window.set_selected_to("".into());
+            window.set_selected_date("".into());
             window.set_selected_body("".into());
+            window.set_copied_email("".into());
         }
     }
 }
@@ -223,7 +408,7 @@ fn fetch_uids_with<T: Transport>(
             subject: parsed.subject,
             from: parsed.from,
             body: parsed.body,
-            received_at: 0,
+            received_at: parsed.date_ms.unwrap_or(0),
             extra: Default::default(),
         });
     }
@@ -399,15 +584,18 @@ struct ViewerState {
     accounts: Vec<GmailConfig>,
     current_account_index: usize,
     current_folder: Folder,
+    all_inboxes: bool,
     generation: u64,
     fetched: HashMap<(usize, Folder), FetchedFolder>,
     cache_primary: HashMap<usize, Vec<Mail>>,
-    visible: Vec<Mail>,
-    remaining_uids: Vec<u64>,
-    uidvalidity: u64,
+    visible: Vec<ViewerMail>,
     loaded: usize,
+    desired_loaded: Option<usize>,
+    selected_key: Option<(usize, String)>,
     loading: bool,
     loading_more: bool,
+    pending_accounts: HashSet<usize>,
+    account_errors: Vec<(String, String)>,
     error: Option<String>,
     target_mail_id: Option<String>,
 }
@@ -422,15 +610,18 @@ impl ViewerState {
             accounts,
             current_account_index: initial_account_index,
             current_folder: Folder::Inbox,
+            all_inboxes: false,
             generation: 0,
             fetched: HashMap::new(),
             cache_primary: HashMap::new(),
             visible: Vec::new(),
-            remaining_uids: Vec::new(),
-            uidvalidity: 0,
             loaded: 0,
+            desired_loaded: None,
+            selected_key: None,
             loading: false,
             loading_more: false,
+            pending_accounts: HashSet::new(),
+            account_errors: Vec::new(),
             error: None,
             target_mail_id,
         }
@@ -449,30 +640,118 @@ impl ViewerState {
         mails
     }
 
-    fn data_for(&mut self, account_index: usize, folder: Folder, cache_root: &Path) -> (Vec<Mail>, u64, Vec<u64>, bool) {
-        if let Some(entry) = self.fetched.get(&(account_index, folder)) {
-            return (
-                entry.mails.clone(),
-                entry.uidvalidity,
-                entry.remaining_uids.clone(),
-                true,
-            );
+    fn remaining_count(&self) -> usize {
+        if self.all_inboxes {
+            (0..self.accounts.len())
+                .filter_map(|index| self.fetched.get(&(index, self.current_folder)))
+                .map(|entry| entry.remaining_uids.len())
+                .sum()
+        } else {
+            self.fetched
+                .get(&(self.current_account_index, self.current_folder))
+                .map(|entry| entry.remaining_uids.len())
+                .unwrap_or(0)
         }
-        if folder == Folder::Inbox {
-            return (self.cache_for(account_index, cache_root), 0, Vec::new(), false);
+    }
+
+    fn merged_mails(&mut self, cache_root: &Path) -> (Vec<ViewerMail>, bool) {
+        let folder = self.current_folder;
+        if !self.all_inboxes {
+            let account_index = self.current_account_index;
+            let (account, email) = self
+                .accounts
+                .get(account_index)
+                .map(|config| (config.account.clone(), config.email.clone()))
+                .unwrap_or_default();
+            if let Some(entry) = self.fetched.get(&(account_index, folder)) {
+                let mails = entry
+                    .mails
+                    .iter()
+                    .cloned()
+                    .map(|mail| ViewerMail {
+                        account_index,
+                        account: account.clone(),
+                        email: email.clone(),
+                        mail,
+                    })
+                    .collect();
+                return (mails, true);
+            }
+            if folder == Folder::Inbox {
+                let mails = self
+                    .cache_for(account_index, cache_root)
+                    .into_iter()
+                    .map(|mail| ViewerMail {
+                        account_index,
+                        account: account.clone(),
+                        email: email.clone(),
+                        mail,
+                    })
+                    .collect();
+                return (mails, false);
+            }
+            return (Vec::new(), false);
         }
-        (Vec::new(), 0, Vec::new(), false)
+
+        let mut merged = Vec::new();
+        let mut any_fetched = false;
+        let account_count = self.accounts.len();
+        for account_index in 0..account_count {
+            let account = self.accounts[account_index].account.clone();
+            let email = self.accounts[account_index].email.clone();
+            if let Some(entry) = self.fetched.get(&(account_index, folder)) {
+                any_fetched = true;
+                merged.extend(entry.mails.iter().cloned().map(|mail| ViewerMail {
+                    account_index,
+                    account: account.clone(),
+                    email: email.clone(),
+                    mail,
+                }));
+            } else if folder == Folder::Inbox {
+                merged.extend(
+                    self.cache_for(account_index, cache_root)
+                        .into_iter()
+                        .map(|mail| ViewerMail {
+                            account_index,
+                            account: account.clone(),
+                            email: email.clone(),
+                            mail,
+                        }),
+                );
+            }
+        }
+        sort_merged_mails(&mut merged);
+        (merged, any_fetched)
     }
 }
 
-fn initial_selection_and_end(mails: &[Mail], target_mail_id: Option<&str>) -> (i32, usize, bool) {
+fn initial_selection_and_end(
+    mails: &[ViewerMail],
+    target_mail_id: Option<&str>,
+    selected_key: Option<&(usize, String)>,
+    desired_loaded: Option<usize>,
+) -> (i32, usize, bool) {
     let (_, default_end) = page_bounds(mails.len(), 0);
+    let mut end = desired_loaded.unwrap_or(default_end).min(mails.len());
+    if end == 0 && !mails.is_empty() {
+        end = default_end;
+    }
     if let Some(target_id) = target_mail_id {
-        if let Some(pos) = mails.iter().position(|mail| mail.id == target_id) {
-            return (pos as i32, default_end.max(pos + 1).min(mails.len()), true);
+        if let Some(pos) = mails.iter().position(|item| item.mail.id == target_id) {
+            return (pos as i32, end.max(pos + 1).min(mails.len()), true);
         }
     }
-    (if mails.is_empty() { -1 } else { 0 }, default_end, false)
+    if let Some((acc_idx, mail_id)) = selected_key {
+        if let Some(pos) = mails
+            .iter()
+            .position(|item| item.account_index == *acc_idx && item.mail.id == *mail_id)
+        {
+            if pos < end {
+                return (pos as i32, end, false);
+            }
+        }
+    }
+    (if mails.is_empty() { -1 } else { 0 }, end, false)
 }
 
 fn refresh_view(
@@ -481,28 +760,57 @@ fn refresh_view(
     model: &Rc<VecModel<MailEntry>>,
     cache_root: &Path,
 ) {
-    let (account_index, account, email, folder, mails, end, total, selected_idx, loading, loading_more, error) = {
+    let (
+        all_inboxes,
+        account_index,
+        account,
+        email,
+        folder,
+        mails,
+        end,
+        total,
+        selected_idx,
+        loading,
+        loading_more,
+        error,
+    ) = {
         let mut borrowed = state.borrow_mut();
+        let all_inboxes = borrowed.all_inboxes;
         let account_index = borrowed.current_account_index;
         let folder = borrowed.current_folder;
-        let (account, email) = borrowed
-            .accounts
-            .get(account_index)
-            .map(|config| (config.account.clone(), config.email.clone()))
-            .unwrap_or_default();
-        let (mails, uidvalidity, remaining_uids, from_fetched) =
-            borrowed.data_for(account_index, folder, cache_root);
-        let (selected_idx, end, _matched) =
-            initial_selection_and_end(&mails, borrowed.target_mail_id.as_deref());
+        let (account, email) = if all_inboxes {
+            let count = borrowed.accounts.len();
+            (
+                "All inboxes".to_string(),
+                format!("{count} account{}", if count == 1 { "" } else { "s" }),
+            )
+        } else {
+            borrowed
+                .accounts
+                .get(account_index)
+                .map(|config| (config.account.clone(), config.email.clone()))
+                .unwrap_or_default()
+        };
+        let (mails, from_fetched) = borrowed.merged_mails(cache_root);
+        let (selected_idx, end, _matched) = initial_selection_and_end(
+            &mails,
+            borrowed.target_mail_id.as_deref(),
+            borrowed.selected_key.as_ref(),
+            borrowed.desired_loaded,
+        );
         if from_fetched && borrowed.target_mail_id.is_some() {
             borrowed.target_mail_id = None;
         }
-        let total = mails.len() + remaining_uids.len();
+        borrowed.selected_key = usize::try_from(selected_idx)
+            .ok()
+            .and_then(|idx| mails.get(idx))
+            .map(|item| (item.account_index, item.mail.id.clone()));
+        let remaining = borrowed.remaining_count();
+        let total = mails.len() + remaining;
         borrowed.loaded = end;
-        borrowed.uidvalidity = uidvalidity;
-        borrowed.remaining_uids = remaining_uids;
         borrowed.visible = mails.clone();
         (
+            all_inboxes,
             account_index,
             account,
             email,
@@ -516,11 +824,19 @@ fn refresh_view(
             borrowed.error.clone(),
         )
     };
-    let entries: Vec<MailEntry> = mails[..end].iter().map(mail_entry).collect();
+    let entries: Vec<MailEntry> = mails[..end]
+        .iter()
+        .map(|item| mail_entry(&item.mail))
+        .collect();
     model.set_vec(entries);
+    window.set_all_inboxes(all_inboxes);
     window.set_account(account.into());
     window.set_email(email.into());
-    window.set_selected_account_index(account_index as i32);
+    window.set_selected_account_index(if all_inboxes {
+        -1
+    } else {
+        account_index as i32
+    });
     window.set_selected_folder_index(folder.index() as i32);
     window.set_current_folder(folder.label().into());
     window.set_total_count(total as i32);
@@ -534,7 +850,11 @@ fn refresh_view(
             format!("Showing cached mail — {error}")
         }
     } else if loading {
-        format!("Loading {}...", folder.label())
+        if all_inboxes {
+            "Loading All inboxes...".to_string()
+        } else {
+            format!("Loading {}...", folder.label())
+        }
     } else if loading_more {
         "Loading more...".to_string()
     } else {
@@ -544,71 +864,105 @@ fn refresh_view(
     apply_selection(window, &mails, selected_idx);
 }
 
-fn request_folder(
+fn request_view(
     window: &MailViewerWindow,
     state: &Rc<RefCell<ViewerState>>,
     model: &Rc<VecModel<MailEntry>>,
     sender: &Sender<FetchOutcome>,
+    all_inboxes: bool,
     account_index: usize,
     folder: Folder,
     cache_root: &Path,
     debug: bool,
 ) {
-    let (generation, config, target_mail_id) = {
+    let (generation, targets, target_mail_id) = {
         let mut borrowed = state.borrow_mut();
-        let Some(config) = borrowed.accounts.get(account_index).cloned() else {
-            return;
+        let targets: Vec<(usize, GmailConfig)> = if all_inboxes {
+            borrowed
+                .accounts
+                .iter()
+                .cloned()
+                .enumerate()
+                .collect()
+        } else {
+            let Some(config) = borrowed.accounts.get(account_index).cloned() else {
+                return;
+            };
+            vec![(account_index, config)]
         };
         borrowed.generation = borrowed.generation.wrapping_add(1);
-        borrowed.current_account_index = account_index;
+        borrowed.all_inboxes = all_inboxes;
+        if !all_inboxes {
+            borrowed.current_account_index = account_index;
+        }
         borrowed.current_folder = folder;
-        borrowed.loading = true;
+        borrowed.loading = !targets.is_empty();
         borrowed.loading_more = false;
+        borrowed.desired_loaded = None;
+        borrowed.selected_key = None;
+        borrowed.pending_accounts = targets.iter().map(|(idx, _)| *idx).collect();
+        borrowed.account_errors.clear();
         borrowed.error = None;
-        let target = borrowed.target_mail_id.clone();
-        (borrowed.generation, config, target)
+        let target = if all_inboxes {
+            borrowed.target_mail_id = None;
+            None
+        } else {
+            borrowed.target_mail_id.clone()
+        };
+        (borrowed.generation, targets, target)
     };
     refresh_view(window, state, model, cache_root);
-    debug_log(
-        debug,
-        format_args!(
-            "mail[{}]: viewer requested folder {} (generation {generation})",
-            config.account,
-            folder.label()
-        ),
-    );
-    let sender = sender.clone();
-    let account = config.account.clone();
-    let spawned = thread::Builder::new()
-        .name(format!(
-            "mail-viewer-{}",
-            folder.label().to_ascii_lowercase()
-        ))
-        .spawn(move || {
-            let result = fetch_folder_for_viewer(
-                &config,
-                folder,
-                target_mail_id.as_deref(),
-                debug,
-            );
-            let _ = sender.send(FetchOutcome::Folder {
-                generation,
-                account_index,
-                folder,
-                result,
-            });
-        });
-    if let Err(error) = spawned {
+    let mut spawn_failed = false;
+    for (idx, config) in targets {
         debug_log(
             debug,
-            format_args!("mail[{account}]: could not start folder loader: {error}"),
+            format_args!(
+                "mail[{}]: viewer requested folder {} (generation {generation}, all_inboxes={all_inboxes})",
+                config.account,
+                folder.label()
+            ),
         );
-        let mut borrowed = state.borrow_mut();
-        if borrowed.generation == generation {
-            borrowed.loading = false;
-            borrowed.error = Some(format!("could not start folder loader: {error}"));
+        let sender = sender.clone();
+        let account = config.account.clone();
+        let target_mail_id = target_mail_id.clone();
+        let spawned = thread::Builder::new()
+            .name(format!(
+                "mail-viewer-{}",
+                folder.label().to_ascii_lowercase()
+            ))
+            .spawn(move || {
+                let result = fetch_folder_for_viewer(
+                    &config,
+                    folder,
+                    target_mail_id.as_deref(),
+                    debug,
+                );
+                let _ = sender.send(FetchOutcome::Folder {
+                    generation,
+                    account_index: idx,
+                    folder,
+                    result,
+                });
+            });
+        if let Err(error) = spawned {
+            spawn_failed = true;
+            debug_log(
+                debug,
+                format_args!("mail[{account}]: could not start folder loader: {error}"),
+            );
+            let mut borrowed = state.borrow_mut();
+            if borrowed.generation == generation {
+                borrowed.pending_accounts.remove(&idx);
+                borrowed.account_errors.push((
+                    account,
+                    format!("could not start folder loader: {error}"),
+                ));
+                borrowed.loading = !borrowed.pending_accounts.is_empty();
+                borrowed.error = format_account_errors(&borrowed.account_errors);
+            }
         }
-        drop(borrowed);
+    }
+    if spawn_failed {
         refresh_view(window, state, model, cache_root);
     }
 }
@@ -619,51 +973,74 @@ fn request_more(
     sender: &Sender<FetchOutcome>,
     debug: bool,
 ) {
-    let (generation, account_index, folder, config, uidvalidity, batch) = {
+    let (generation, folder, batches) = {
         let mut borrowed = state.borrow_mut();
-        if borrowed.loading || borrowed.loading_more || borrowed.remaining_uids.is_empty() {
+        if borrowed.loading || borrowed.loading_more {
             return;
         }
-        let account_index = borrowed.current_account_index;
-        let Some(config) = borrowed.accounts.get(account_index).cloned() else {
-            return;
+        let folder = borrowed.current_folder;
+        let indices: Vec<usize> = if borrowed.all_inboxes {
+            (0..borrowed.accounts.len()).collect()
+        } else {
+            vec![borrowed.current_account_index]
         };
-        let count = PAGE_SIZE.min(borrowed.remaining_uids.len());
-        let batch = borrowed.remaining_uids[..count].to_vec();
+        let mut batches = Vec::new();
+        for account_index in indices {
+            let Some(config) = borrowed.accounts.get(account_index).cloned() else {
+                continue;
+            };
+            let Some(cached) = borrowed.fetched.get(&(account_index, folder)) else {
+                continue;
+            };
+            if cached.remaining_uids.is_empty() {
+                continue;
+            }
+            let count = PAGE_SIZE.min(cached.remaining_uids.len());
+            let batch = cached.remaining_uids[..count].to_vec();
+            batches.push((account_index, config, cached.uidvalidity, batch));
+        }
+        if batches.is_empty() {
+            return;
+        }
         borrowed.loading_more = true;
+        borrowed.pending_accounts = batches.iter().map(|(idx, _, _, _)| *idx).collect();
+        borrowed.account_errors.clear();
         borrowed.error = None;
-        (
-            borrowed.generation,
-            account_index,
-            borrowed.current_folder,
-            config,
-            borrowed.uidvalidity,
-            batch,
-        )
+        (borrowed.generation, folder, batches)
     };
     window.set_loading(true);
     window.set_status_text("Loading more...".into());
-    let sender = sender.clone();
-    let fetched_count = batch.len();
-    let spawned = thread::Builder::new()
-        .name("mail-viewer-more".to_string())
-        .spawn(move || {
-            let result = fetch_more_for_viewer(&config, folder, uidvalidity, &batch, debug);
-            let _ = sender.send(FetchOutcome::More {
-                generation,
-                account_index,
-                folder,
-                fetched_count,
-                result,
+    for (account_index, config, uidvalidity, batch) in batches {
+        let sender = sender.clone();
+        let account = config.account.clone();
+        let fetched_count = batch.len();
+        let spawned = thread::Builder::new()
+            .name("mail-viewer-more".to_string())
+            .spawn(move || {
+                let result = fetch_more_for_viewer(&config, folder, uidvalidity, &batch, debug);
+                let _ = sender.send(FetchOutcome::More {
+                    generation,
+                    account_index,
+                    folder,
+                    fetched_count,
+                    result,
+                });
             });
-        });
-    if let Err(error) = spawned {
-        let mut borrowed = state.borrow_mut();
-        if borrowed.generation == generation {
-            borrowed.loading_more = false;
-            borrowed.error = Some(format!("could not start folder loader: {error}"));
-            window.set_loading(false);
-            window.set_load_error(borrowed.error.clone().unwrap_or_default().into());
+        if let Err(error) = spawned {
+            let mut borrowed = state.borrow_mut();
+            if borrowed.generation == generation {
+                borrowed.pending_accounts.remove(&account_index);
+                borrowed.account_errors.push((
+                    account,
+                    format!("could not start folder loader: {error}"),
+                ));
+                if borrowed.pending_accounts.is_empty() {
+                    borrowed.loading_more = false;
+                    borrowed.error = format_account_errors(&borrowed.account_errors);
+                    window.set_loading(false);
+                    window.set_load_error(borrowed.error.clone().unwrap_or_default().into());
+                }
+            }
         }
     }
 }
@@ -686,9 +1063,9 @@ fn apply_fetch_results(
                 result,
             } => {
                 let mut borrowed = state.borrow_mut();
-                let current = borrowed.current_account_index == account_index
+                let current = borrowed.generation == generation
                     && borrowed.current_folder == folder
-                    && borrowed.generation == generation;
+                    && (borrowed.all_inboxes || borrowed.current_account_index == account_index);
                 match result {
                     Ok((mails, uidvalidity, remaining_uids)) => {
                         debug_log(
@@ -709,9 +1086,21 @@ fn apply_fetch_results(
                             },
                         );
                         if current {
-                            borrowed.loading = false;
-                            borrowed.loading_more = false;
-                            borrowed.error = None;
+                            borrowed.pending_accounts.remove(&account_index);
+                            if let Some(account_name) = borrowed
+                                .accounts
+                                .get(account_index)
+                                .map(|config| config.account.clone())
+                            {
+                                borrowed
+                                    .account_errors
+                                    .retain(|(name, _)| name != &account_name);
+                            }
+                            borrowed.error = format_account_errors(&borrowed.account_errors);
+                            if borrowed.pending_accounts.is_empty() {
+                                borrowed.loading = false;
+                                borrowed.loading_more = false;
+                            }
                             refresh = true;
                         }
                     }
@@ -724,9 +1113,21 @@ fn apply_fetch_results(
                             ),
                         );
                         if current {
-                            borrowed.loading = false;
-                            borrowed.loading_more = false;
-                            borrowed.error = Some(error);
+                            borrowed.pending_accounts.remove(&account_index);
+                            let account_name = borrowed
+                                .accounts
+                                .get(account_index)
+                                .map(|config| config.account.clone())
+                                .unwrap_or_default();
+                            borrowed
+                                .account_errors
+                                .retain(|(name, _)| name != &account_name);
+                            borrowed.account_errors.push((account_name, error));
+                            borrowed.error = format_account_errors(&borrowed.account_errors);
+                            if borrowed.pending_accounts.is_empty() {
+                                borrowed.loading = false;
+                                borrowed.loading_more = false;
+                            }
                             refresh = true;
                         }
                     }
@@ -739,52 +1140,48 @@ fn apply_fetch_results(
                 fetched_count,
                 result,
             } => {
-                let (append_entries, end, total, error_text) = {
-                    let mut borrowed = state.borrow_mut();
-                    let current = borrowed.current_account_index == account_index
-                        && borrowed.current_folder == folder
-                        && borrowed.generation == generation;
-                    if !current {
-                        continue;
-                    }
-                    borrowed.loading_more = false;
-                    match result {
-                        Ok(new_mails) => {
-                            let entries: Vec<MailEntry> =
-                                new_mails.iter().map(mail_entry).collect();
-                            if let Some(cached) = borrowed.fetched.get_mut(&(account_index, folder))
-                            {
-                                cached.mails.extend(new_mails.iter().cloned());
-                                let drain = fetched_count.min(cached.remaining_uids.len());
-                                cached.remaining_uids.drain(..drain);
-                            }
-                            borrowed.visible.extend(new_mails);
-                            let drain = fetched_count.min(borrowed.remaining_uids.len());
-                            borrowed.remaining_uids.drain(..drain);
-                            borrowed.loaded = borrowed.visible.len();
-                            borrowed.error = None;
-                            let total = borrowed.visible.len() + borrowed.remaining_uids.len();
-                            (entries, borrowed.loaded, total, None)
-                        }
-                        Err(error) => {
-                            borrowed.error = Some(error.clone());
-                            let total = borrowed.visible.len() + borrowed.remaining_uids.len();
-                            (Vec::new(), borrowed.loaded, total, Some(error))
-                        }
-                    }
-                };
-                for entry in append_entries {
-                    model.push(entry);
+                let mut borrowed = state.borrow_mut();
+                let current = borrowed.generation == generation
+                    && borrowed.current_folder == folder
+                    && (borrowed.all_inboxes || borrowed.current_account_index == account_index);
+                if !current {
+                    continue;
                 }
-                window.set_loading(false);
-                window.set_total_count(total as i32);
-                window.set_has_more(end < total);
-                if let Some(error) = error_text {
-                    window.set_load_error(error.clone().into());
-                    window.set_status_text(format!("Could not load more: {error}").into());
-                } else {
-                    window.set_load_error("".into());
-                    window.set_status_text(status_text(end, total).into());
+                match result {
+                    Ok(new_mails) => {
+                        if let Some(cached) = borrowed.fetched.get_mut(&(account_index, folder)) {
+                            cached.mails.extend(new_mails);
+                            let drain = fetched_count.min(cached.remaining_uids.len());
+                            cached.remaining_uids.drain(..drain);
+                        }
+                        if let Some(account_name) = borrowed
+                            .accounts
+                            .get(account_index)
+                            .map(|config| config.account.clone())
+                        {
+                            borrowed
+                                .account_errors
+                                .retain(|(name, _)| name != &account_name);
+                        }
+                    }
+                    Err(error) => {
+                        let account_name = borrowed
+                            .accounts
+                            .get(account_index)
+                            .map(|config| config.account.clone())
+                            .unwrap_or_default();
+                        borrowed
+                            .account_errors
+                            .retain(|(name, _)| name != &account_name);
+                        borrowed.account_errors.push((account_name, error));
+                    }
+                }
+                borrowed.pending_accounts.remove(&account_index);
+                if borrowed.pending_accounts.is_empty() {
+                    borrowed.loading_more = false;
+                    borrowed.error = format_account_errors(&borrowed.account_errors);
+                    borrowed.desired_loaded = Some(borrowed.loaded.saturating_add(PAGE_SIZE));
+                    refresh = true;
                 }
             }
         }
@@ -847,14 +1244,37 @@ pub fn run(
         }
         state_rc.borrow_mut().target_mail_id = None;
         if let Some(window) = weak.upgrade() {
-            request_folder(
+            request_view(
                 &window,
                 &state_rc,
                 &model_rc,
                 &select_sender,
+                false,
                 index,
                 Folder::Inbox,
                 &select_cache_root,
+                debug,
+            );
+        }
+    });
+
+    let weak = window.as_weak();
+    let state_rc = Rc::clone(&state);
+    let model_rc = Rc::clone(&model);
+    let all_sender = sender.clone();
+    let all_cache_root = cache_root_owned.clone();
+    window.on_select_all_inboxes(move || {
+        state_rc.borrow_mut().target_mail_id = None;
+        if let Some(window) = weak.upgrade() {
+            request_view(
+                &window,
+                &state_rc,
+                &model_rc,
+                &all_sender,
+                true,
+                0,
+                Folder::Inbox,
+                &all_cache_root,
                 debug,
             );
         }
@@ -872,17 +1292,18 @@ pub fn run(
         let Some(folder) = FOLDERS.get(index).copied() else {
             return;
         };
-        let account_index = {
+        let (all_inboxes, account_index) = {
             let mut borrowed = state_rc.borrow_mut();
             borrowed.target_mail_id = None;
-            borrowed.current_account_index
+            (borrowed.all_inboxes, borrowed.current_account_index)
         };
         if let Some(window) = weak.upgrade() {
-            request_folder(
+            request_view(
                 &window,
                 &state_rc,
                 &model_rc,
                 &select_sender,
+                all_inboxes,
                 account_index,
                 folder,
                 &select_cache_root,
@@ -898,9 +1319,32 @@ pub fn run(
             let mails = {
                 let mut borrowed = state_rc.borrow_mut();
                 borrowed.target_mail_id = None;
+                borrowed.selected_key = usize::try_from(index)
+                    .ok()
+                    .and_then(|idx| borrowed.visible.get(idx))
+                    .map(|item| (item.account_index, item.mail.id.clone()));
                 borrowed.visible.clone()
             };
             apply_selection(&window, &mails, index);
+        }
+    });
+
+    let weak = window.as_weak();
+    let copy_timer = Rc::new(slint::Timer::default());
+    let timer_rc = Rc::clone(&copy_timer);
+    window.on_copy_email(move |email| {
+        if let Some(window) = weak.upgrade() {
+            window.set_copied_email(email);
+            let weak_clear = window.as_weak();
+            timer_rc.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_secs(2),
+                move || {
+                    if let Some(window) = weak_clear.upgrade() {
+                        window.set_copied_email("".into());
+                    }
+                },
+            );
         }
     });
 
@@ -912,14 +1356,23 @@ pub fn run(
         if let Some(window) = weak.upgrade() {
             let (entries, end, total, need_fetch) = {
                 let mut borrowed = state_rc.borrow_mut();
+                if borrowed.loading || borrowed.loading_more {
+                    return;
+                }
                 let current = borrowed.loaded.min(borrowed.visible.len());
                 if current < borrowed.visible.len() {
                     let (entries, end) = next_page_entries(&borrowed.visible, current);
                     borrowed.loaded = end;
-                    let total = borrowed.visible.len() + borrowed.remaining_uids.len();
+                    borrowed.desired_loaded = Some(end);
+                    let total = borrowed.visible.len() + borrowed.remaining_count();
                     (entries, end, total, false)
                 } else {
-                    (Vec::new(), current, borrowed.visible.len() + borrowed.remaining_uids.len(), true)
+                    (
+                        Vec::new(),
+                        current,
+                        borrowed.visible.len() + borrowed.remaining_count(),
+                        true,
+                    )
                 }
             };
             if need_fetch {
@@ -956,11 +1409,12 @@ pub fn run(
         },
     );
 
-    request_folder(
+    request_view(
         &window,
         &state,
         &model,
         &sender,
+        false,
         initial_index,
         Folder::Inbox,
         &cache_root_owned,
@@ -971,6 +1425,7 @@ pub fn run(
         debug,
         format_args!("mail[{}]: viewer closed", initial_config.account),
     );
+    drop(copy_timer);
     drop(timer);
     result
 }
@@ -979,9 +1434,10 @@ pub fn run(
 mod tests {
     use super::{
         account_entries, fetch_folder_page_with, fetch_folder_with, folder_entries,
-        initial_selection_and_end, mail_entry, next_page_entries, page_bounds,
-        search_folder_uids, selected_mail, status_text, AccountEntry, Folder, MailEntry,
-        MailViewerWindow, FOLDERS, PAGE_SIZE,
+        format_mail_date_utc, format_recipient, initial_selection_and_end, mail_entry,
+        next_page_entries, page_bounds, parse_sender_parts, search_folder_uids, selected_mail,
+        sort_merged_mails, status_text, AccountEntry, FetchedFolder, Folder, MailEntry,
+        MailViewerWindow, SenderPart, ViewerMail, ViewerState, FOLDERS, PAGE_SIZE,
     };
     use crate::gmail::config::GmailConfig;
     use crate::gmail::imap::testing::MockTransport;
@@ -996,6 +1452,19 @@ mod tests {
             body: body.to_string(),
             ..Mail::default()
         }
+    }
+
+    fn viewer_mail(account_index: usize, account: &str, email: &str, mail: Mail) -> ViewerMail {
+        ViewerMail {
+            account_index,
+            account: account.to_string(),
+            email: email.to_string(),
+            mail,
+        }
+    }
+
+    fn utc_ms(year: i64, month: i64, day: i64, hour: u64) -> u64 {
+        (rust_common::time::days_from_civil(year, month, day) as u64 * 86_400 + hour * 3600) * 1000
     }
 
     fn test_config() -> GmailConfig {
@@ -1141,7 +1610,14 @@ mod tests {
         assert_eq!(uv, 7);
         assert_eq!(mails.len(), 2);
         assert_eq!(remaining, vec![10]);
-        assert_eq!(initial_selection_and_end(&mails, Some("7-11")), (1, 2, true));
+        let viewer_mails: Vec<ViewerMail> = mails
+            .into_iter()
+            .map(|item| viewer_mail(0, "user", "user@gmail.com", item))
+            .collect();
+        assert_eq!(
+            initial_selection_and_end(&viewer_mails, Some("7-11"), None, None),
+            (1, 2, true)
+        );
     }
 
     #[test]
@@ -1215,8 +1691,15 @@ mod tests {
         assert_eq!(status_text(0, 0), "No messages");
         assert_eq!(status_text(10, 25), "Showing 10 of 25 messages");
 
-        let mails: Vec<Mail> = (0..25)
-            .map(|index| mail(&format!("Mail {index}"), "Sender", "Body"))
+        let mails: Vec<ViewerMail> = (0..25)
+            .map(|index| {
+                viewer_mail(
+                    0,
+                    "user",
+                    "user@example.com",
+                    mail(&format!("Mail {index}"), "Sender", "Body"),
+                )
+            })
             .collect();
         let (first, loaded) = next_page_entries(&mails, 0);
         assert_eq!(first.len(), 10);
@@ -1237,14 +1720,23 @@ mod tests {
 
     #[test]
     fn selection_is_bounds_checked_and_uses_fallbacks() {
-        let mails = vec![mail("  ", "", "  "), mail("Hello", "Alice", "\n  Body  ")];
+        let mut dated = mail("Hello", "Alice <alice@example.com>", "\n  Body  ");
+        dated.received_at = utc_ms(2026, 12, 28, 12);
+        let mails = vec![
+            viewer_mail(0, "alice", "alice@example.com", mail("  ", "", "  ")),
+            viewer_mail(1, "bob", "bob@example.com", dated),
+        ];
         let selected = selected_mail(&mails, 0).expect("first mail");
         assert_eq!(selected.subject, "(no subject)");
         assert_eq!(selected.sender, "(unknown sender)");
+        assert_eq!(selected.to, "alice <alice@example.com>");
+        assert_eq!(selected.date, "");
         assert_eq!(selected.body, "(no text content)");
         let selected = selected_mail(&mails, 1).expect("second mail");
         assert_eq!(selected.subject, "Hello");
-        assert_eq!(selected.sender, "Alice");
+        assert_eq!(selected.sender, "Alice <alice@example.com>");
+        assert_eq!(selected.to, "bob <bob@example.com>");
+        assert_eq!(selected.date, "28:12:2026");
         assert_eq!(selected.body, "Body");
         assert!(selected_mail(&mails, -1).is_none());
         assert!(selected_mail(&mails, 2).is_none());
@@ -1257,8 +1749,8 @@ mod tests {
         let components = include_str!("../../../libs/common-qt-slint/ui/components.slint");
         assert!(viewer
             .contains("import { DesignTokens } from \"@common-qt-slint/DesignTokens.slint\";"));
+        assert!(components.contains("export component Badge "));
         for component in [
-            "Badge",
             "Button",
             "Caption",
             "Card",
@@ -1278,12 +1770,22 @@ mod tests {
             );
         }
         assert!(components.contains("import { DesignTokens } from \"DesignTokens.slint\";"));
+        assert!(components.contains("in property <string> preview:"));
+        assert!(components.contains("in property <string> meta:"));
         assert!(viewer.contains("preview: mail.preview;"));
+        assert!(viewer.contains("meta: mail.date;"));
         assert!(viewer.contains("select-folder(index)"));
         assert!(viewer.contains("for folder[index] in root.folders"));
         assert!(viewer.contains("select-account(index)"));
         assert!(viewer.contains("for acc[index] in root.accounts"));
-        assert!(components.contains("in property <string> preview:"));
+        assert!(viewer.contains("\"All inboxes\""));
+        assert!(viewer.contains("select-all-inboxes()"));
+        assert!(viewer.contains("To: "));
+        assert!(viewer.contains("Date: "));
+        assert!(viewer.contains("copy-email("));
+        assert!(!viewer.contains("\"MORE\""));
+        assert!(!viewer.contains("Badge {"));
+        assert!(viewer.contains("\"Load more\""));
         assert!(viewer.contains("TextInput {"));
         assert!(viewer.contains("read-only: true;"));
         assert!(viewer.contains("body-input.copy()"));
@@ -1331,18 +1833,40 @@ mod tests {
                 sender: "Alice <alice@example.com>".into(),
                 preview: "First line of the message".into(),
                 body: "First line of the message\nSecond line".into(),
+                date: "28:12:2026".into(),
             },
             MailEntry {
                 subject: "Hello".into(),
                 sender: "Bob".into(),
                 preview: "Short preview".into(),
                 body: "Short preview".into(),
+                date: "05:01:2026".into(),
             },
         ];
         window.set_mails(std::rc::Rc::new(slint::VecModel::from(entries)).into());
         window.set_selected_index(0);
         window.set_selected_subject("Invoice ready".into());
         window.set_selected_sender("Alice <alice@example.com>".into());
+        window.set_selected_sender_email("alice@example.com".into());
+        window.set_selected_sender_parts(
+            std::rc::Rc::new(slint::VecModel::from(vec![
+                SenderPart {
+                    text: "Alice <".into(),
+                    email: "".into(),
+                },
+                SenderPart {
+                    text: "alice@example.com".into(),
+                    email: "alice@example.com".into(),
+                },
+                SenderPart {
+                    text: ">".into(),
+                    email: "".into(),
+                },
+            ]))
+            .into(),
+        );
+        window.set_selected_to("alice <alice@example.com>".into());
+        window.set_selected_date("28:12:2026".into());
         window.set_selected_body("First line of the message\nSecond line".into());
 
         window.window().set_size(slint::PhysicalSize::new(960, 640));
@@ -1410,6 +1934,149 @@ mod tests {
             empty.as_bytes(),
             error.as_bytes(),
             "load error state must differ from empty state"
+        );
+
+        window.set_all_inboxes(true);
+        window.set_account("All inboxes".into());
+        window.set_email("2 accounts".into());
+        window.set_selected_account_index(-1);
+        window.set_load_error("".into());
+        window.set_copied_email("alice@example.com".into());
+        slint::platform::update_timers_and_animations();
+        let merged = window
+            .window()
+            .take_snapshot()
+            .expect("all inboxes viewer did not render");
+        assert_ne!(
+            error.as_bytes(),
+            merged.as_bytes(),
+            "all inboxes state must differ from error state"
+        );
+    }
+
+    #[test]
+    fn formats_dates_as_dd_mm_yyyy_and_empty_when_missing() {
+        assert_eq!(format_mail_date_utc(0), "");
+        assert_eq!(format_mail_date_utc(utc_ms(2026, 12, 28, 12)), "28:12:2026");
+        assert_eq!(format_mail_date_utc(utc_ms(2026, 1, 5, 12)), "05:01:2026");
+        assert_eq!(format_mail_date_utc(utc_ms(2024, 2, 29, 12)), "29:02:2024");
+
+        let mut dated = mail("Subject", "Alice <alice@example.com>", "Body");
+        dated.received_at = utc_ms(2026, 12, 28, 12);
+        assert_eq!(mail_entry(&dated).date.as_str(), "28:12:2026");
+        assert_eq!(mail_entry(&mail("No date", "Alice", "Body")).date.as_str(), "");
+    }
+
+    #[test]
+    fn parses_copiable_sender_email_links_without_pii() {
+        assert_eq!(
+            parse_sender_parts("\"Service\" <no-reply@service.example>"),
+            vec![
+                ("\"Service\" <".to_string(), String::new()),
+                (
+                    "no-reply@service.example".to_string(),
+                    "no-reply@service.example".to_string()
+                ),
+                (">".to_string(), String::new()),
+            ]
+        );
+        assert_eq!(
+            parse_sender_parts("alice@example.com"),
+            vec![("alice@example.com".to_string(), "alice@example.com".to_string())]
+        );
+        assert_eq!(
+            parse_sender_parts("\"Alice @ Home\" <alice+tag@sub.example.org>, bob@example.net"),
+            vec![
+                ("\"Alice @ Home\" <".to_string(), String::new()),
+                (
+                    "alice+tag@sub.example.org".to_string(),
+                    "alice+tag@sub.example.org".to_string()
+                ),
+                (">, ".to_string(), String::new()),
+                ("bob@example.net".to_string(), "bob@example.net".to_string()),
+            ]
+        );
+        assert_eq!(
+            parse_sender_parts("(unknown sender)"),
+            vec![("(unknown sender)".to_string(), String::new())]
+        );
+        assert_eq!(
+            parse_sender_parts("bad@notadomain"),
+            vec![("bad@notadomain".to_string(), String::new())]
+        );
+    }
+
+    #[test]
+    fn merges_all_inboxes_sorted_newest_first_with_recipient_metadata() {
+        let mut first_cfg = test_config();
+        first_cfg.account = "alice".to_string();
+        first_cfg.email = "alice@example.com".to_string();
+        let mut second_cfg = test_config();
+        second_cfg.account = "bob".to_string();
+        second_cfg.email = "bob@example.com".to_string();
+
+        let mut alice_old = mail("Alice Old", "news@example.org", "Old");
+        alice_old.id = "1-1".to_string();
+        alice_old.uid = 1;
+        alice_old.received_at = utc_ms(2026, 12, 20, 12);
+
+        let mut bob_new = mail("Bob New", "alerts@example.org", "New");
+        bob_new.id = "2-5".to_string();
+        bob_new.uid = 5;
+        bob_new.received_at = utc_ms(2026, 12, 28, 12);
+
+        let mut alice_mid = mail("Alice Mid", "updates@example.org", "Mid");
+        alice_mid.id = "1-2".to_string();
+        alice_mid.uid = 2;
+        alice_mid.received_at = utc_ms(2026, 12, 25, 12);
+
+        let mut state = ViewerState::new(vec![first_cfg, second_cfg], 0, None);
+        state.all_inboxes = true;
+        state.current_folder = Folder::Inbox;
+        state.fetched.insert(
+            (0, Folder::Inbox),
+            FetchedFolder {
+                mails: vec![alice_old, alice_mid],
+                uidvalidity: 1,
+                remaining_uids: vec![10, 11],
+            },
+        );
+        state.fetched.insert(
+            (1, Folder::Inbox),
+            FetchedFolder {
+                mails: vec![bob_new],
+                uidvalidity: 2,
+                remaining_uids: vec![20],
+            },
+        );
+
+        let temp = std::env::temp_dir().join(format!("watchers-merged-test-{}", std::process::id()));
+        let (merged, any_fetched) = state.merged_mails(&temp);
+        assert!(any_fetched);
+        assert_eq!(state.remaining_count(), 3);
+        assert_eq!(
+            merged
+                .iter()
+                .map(|item| (item.mail.subject.as_str(), item.account.as_str(), item.email.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("Bob New", "bob", "bob@example.com"),
+                ("Alice Mid", "alice", "alice@example.com"),
+                ("Alice Old", "alice", "alice@example.com"),
+            ]
+        );
+        assert_eq!(
+            selected_mail(&merged, 0).unwrap().to,
+            "bob <bob@example.com>"
+        );
+        assert_eq!(format_recipient("alice", "alice@example.com"), "alice <alice@example.com>");
+        assert_eq!(format_recipient("", "alice@example.com"), "alice@example.com");
+
+        let mut unsorted = vec![merged[2].clone(), merged[0].clone(), merged[1].clone()];
+        sort_merged_mails(&mut unsorted);
+        assert_eq!(
+            unsorted.iter().map(|m| m.mail.subject.as_str()).collect::<Vec<_>>(),
+            vec!["Bob New", "Alice Mid", "Alice Old"]
         );
     }
 }

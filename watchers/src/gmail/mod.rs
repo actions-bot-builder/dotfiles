@@ -538,7 +538,7 @@ fn sync_new_mail<T: Transport, F: FnMut(Mail)>(
             subject: parsed.subject,
             from: parsed.from,
             body: parsed.body,
-            received_at: now_ms(),
+            received_at: parsed.date_ms.unwrap_or_else(now_ms),
             extra: BTreeMap::new(),
         };
         if let Err(error) = store.add_mail(&mail, config.keep_mails) {

@@ -255,6 +255,7 @@ export component ListRow inherits Rectangle {
     in property <string> title: "";
     in property <string> subtitle: "";
     in property <string> preview: "";
+    in property <string> meta: "";
     in property <bool> selected: false;
     in property <bool> alternate: false;
     in property <length> row-height: DesignTokens.listRowHeightDefault;
@@ -290,13 +291,29 @@ export component ListRow inherits Rectangle {
         spacing: DesignTokens.space2;
         alignment: start;
 
-        Text {
+        HorizontalLayout {
             width: 100%;
-            text: root.title;
-            color: DesignTokens.colorTextPrimary;
-            font-size: DesignTokens.fontSizeBase;
-            vertical-alignment: center;
-            overflow: elide;
+            spacing: DesignTokens.space8;
+            alignment: start;
+
+            Text {
+                min-width: 0px;
+                horizontal-stretch: 1;
+                text: root.title;
+                color: DesignTokens.colorTextPrimary;
+                font-size: DesignTokens.fontSizeBase;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.meta != "" : Text {
+                text: root.meta;
+                color: root.selected ? DesignTokens.colorTextSecondary : DesignTokens.colorTextDim;
+                font-size: DesignTokens.fontSize2xs;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
 
         Text {

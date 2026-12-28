@@ -13,6 +13,7 @@ pub struct ParsedMail {
     pub subject: String,
     pub from: String,
     pub body: String,
+    pub date_ms: Option<u64>,
 }
 
 pub fn parse_mail(raw: &[u8], max_body_bytes: usize) -> ParsedMail {
@@ -28,6 +29,7 @@ pub fn parse_mail(raw: &[u8], max_body_bytes: usize) -> ParsedMail {
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "(unknown sender)".to_string());
+    let date_ms = header_value(&headers, "date").and_then(parse_rfc2822_date);
 
     let mut collected = PartText::default();
     collect_text(&headers, body_bytes, &mut collected, 0);
@@ -42,6 +44,7 @@ pub fn parse_mail(raw: &[u8], max_body_bytes: usize) -> ParsedMail {
         subject,
         from,
         body: truncate_body(body, max_body_bytes),
+        date_ms,
     }
 }
 
@@ -564,6 +567,149 @@ fn truncate_body(mut body: String, max_body_bytes: usize) -> String {
     body
 }
 
+/// Parse an RFC 2822/5322 `Date` header into Unix epoch milliseconds.
+pub fn parse_rfc2822_date(value: &str) -> Option<u64> {
+    let cleaned = strip_date_comments(value);
+    let after_comma = match cleaned.split_once(',') {
+        Some((_, rest)) => rest,
+        None => cleaned.as_str(),
+    };
+    let tokens: Vec<&str> = after_comma.split_whitespace().collect();
+    if tokens.len() < 4 {
+        return None;
+    }
+    let day: u32 = tokens[0].parse().ok()?;
+    let month: u32 = parse_month_name(tokens[1])?;
+    let year: i64 = parse_year(tokens[2])?;
+    let (hour, minute, second) = parse_time_hms(tokens[3])?;
+    let offset_secs: i64 = tokens
+        .get(4)
+        .and_then(|tz| parse_tz_offset(tz))
+        .unwrap_or(0);
+
+    let days = rust_common::time::days_from_civil(year, i64::from(month), i64::from(day));
+    if rust_common::time::civil_from_days(days) != (year, month, day) {
+        return None;
+    }
+    let epoch_secs = days
+        .checked_mul(86_400)?
+        .checked_add(i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second))?
+        .checked_sub(offset_secs)?;
+    if epoch_secs < 0 {
+        return None;
+    }
+    u64::try_from(epoch_secs).ok()?.checked_mul(1000)
+}
+
+fn strip_date_comments(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut depth = 0usize;
+    for ch in value.chars() {
+        match ch {
+            '(' => {
+                depth += 1;
+                out.push(' ');
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                out.push(' ');
+            }
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn parse_month_name(token: &str) -> Option<u32> {
+    if token.len() != 3 {
+        return None;
+    }
+    match token.to_ascii_lowercase().as_str() {
+        "jan" => Some(1),
+        "feb" => Some(2),
+        "mar" => Some(3),
+        "apr" => Some(4),
+        "may" => Some(5),
+        "jun" => Some(6),
+        "jul" => Some(7),
+        "aug" => Some(8),
+        "sep" => Some(9),
+        "oct" => Some(10),
+        "nov" => Some(11),
+        "dec" => Some(12),
+        _ => None,
+    }
+}
+
+fn parse_year(token: &str) -> Option<i64> {
+    if !token.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let year: i64 = token.parse().ok()?;
+    match token.len() {
+        4 if (1970..=9999).contains(&year) => Some(year),
+        2 if year <= 49 => Some(2000 + year),
+        2 if year <= 99 => Some(1900 + year),
+        _ => None,
+    }
+}
+
+fn parse_time_hms(token: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = token.split(':');
+    let hour: u32 = parts.next()?.parse().ok()?;
+    let minute: u32 = parts.next()?.parse().ok()?;
+    let second: u32 = match parts.next() {
+        Some(raw) => raw.parse().ok()?,
+        None => 0,
+    };
+    if parts.next().is_some() || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    Some((hour, minute, second.min(59)))
+}
+
+fn parse_tz_offset(token: &str) -> Option<i64> {
+    let sign = match token.as_bytes().first().copied() {
+        Some(b'+') => 1i64,
+        Some(b'-') => -1i64,
+        _ => {
+            return match token.to_ascii_uppercase().as_str() {
+                "UT" | "UTC" | "GMT" | "Z" => Some(0),
+                "EST" => Some(-5 * 3600),
+                "EDT" => Some(-4 * 3600),
+                "CST" => Some(-6 * 3600),
+                "CDT" => Some(-5 * 3600),
+                "MST" => Some(-7 * 3600),
+                "MDT" => Some(-6 * 3600),
+                "PST" => Some(-8 * 3600),
+                "PDT" => Some(-7 * 3600),
+                _ => None,
+            };
+        }
+    };
+    let rest = &token[1..];
+    let (hh, mm) = if let Some((h, m)) = rest.split_once(':') {
+        if h.len() != 2 || m.len() != 2 {
+            return None;
+        }
+        (h, m)
+    } else if rest.len() == 4 {
+        (&rest[..2], &rest[2..])
+    } else {
+        return None;
+    };
+    if !hh.bytes().all(|b| b.is_ascii_digit()) || !mm.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let hours: i64 = hh.parse().ok()?;
+    let minutes: i64 = mm.parse().ok()?;
+    if hours > 23 || minutes > 59 {
+        return None;
+    }
+    Some(sign * (hours * 3600 + minutes * 60))
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_mail;
@@ -704,5 +850,50 @@ mod tests {
                 "é É á &aacute; <b> https://example.com/?a=1&times=2 &notanentity;"
             )
         );
+    }
+
+    #[test]
+    fn parses_rfc2822_dates_and_rejects_invalid_headers() {
+        let expected = |y: i64, m: i64, d: i64, hh: u64, mm: u64, ss: u64| -> u64 {
+            (rust_common::time::days_from_civil(y, m, d) as u64 * 86_400
+                + hh * 3600
+                + mm * 60
+                + ss)
+                * 1000
+        };
+
+        assert_eq!(
+            super::parse_rfc2822_date("Mon, 28 Dec 2026 14:30:00 +0000"),
+            Some(expected(2026, 12, 28, 14, 30, 0))
+        );
+        assert_eq!(
+            super::parse_rfc2822_date("28 Dec 2026 14:30:00 +0100"),
+            Some(expected(2026, 12, 28, 13, 30, 0))
+        );
+        assert_eq!(
+            super::parse_rfc2822_date("Mon, 5 Jan 2026 09:05:12 -0500 (EST)"),
+            Some(expected(2026, 1, 5, 14, 5, 12))
+        );
+        assert_eq!(
+            super::parse_rfc2822_date("Thu, 28 Dec 2026 14:30 GMT"),
+            Some(expected(2026, 12, 28, 14, 30, 0))
+        );
+        assert_eq!(
+            super::parse_rfc2822_date("Thu, 29 Feb 2024 12:00:00 +0000"),
+            Some(expected(2024, 2, 29, 12, 0, 0))
+        );
+        assert_eq!(super::parse_rfc2822_date("Thu, 29 Feb 2026 12:00:00 +0000"), None);
+        assert_eq!(super::parse_rfc2822_date("not a date"), None);
+        assert_eq!(super::parse_rfc2822_date(""), None);
+
+        let raw = concat!(
+            "From: Alice <alice@example.com>\r\n",
+            "Subject: Dated\r\n",
+            "Date: Mon, 28 Dec 2026 12:00:00 +0000\r\n",
+            "\r\n",
+            "Hello"
+        );
+        let mail = parse_mail(raw.as_bytes(), 4096);
+        assert_eq!(mail.date_ms, Some(expected(2026, 12, 28, 12, 0, 0)));
     }
 }

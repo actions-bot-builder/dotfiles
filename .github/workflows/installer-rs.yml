@@ -176,6 +176,41 @@ jobs:
                   sha_match = commit_re.search(body) if isinstance(body, str) else None
                   latest_sha = sha_match.group(1) if sha_match else None
 
+          base_tag = f"commonui-installer-v{base_version}"
+          existing_result = subprocess.run(
+              ["gh", "release", "view", base_tag, "--json", "isDraft"],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          if existing_result.returncode == 0:
+              try:
+                  existing_release = json.loads(existing_result.stdout)
+              except json.JSONDecodeError as error:
+                  raise SystemExit(f"Could not parse release metadata for {base_tag}") from error
+              if not isinstance(existing_release, dict) or not isinstance(existing_release.get("isDraft"), bool):
+                  raise SystemExit(f"Release metadata for {base_tag} is missing isDraft")
+              if existing_release["isDraft"] is False:
+                  tag_result = subprocess.run(
+                      ["git", "ls-remote", "--exit-code", "origin", f"refs/tags/{base_tag}"],
+                      capture_output=True,
+                      check=False,
+                  )
+                  if tag_result.returncode == 2 and (latest_ver is None or latest_ver <= base_tuple):
+                      print(
+                          f"warning: {base_tag} is already published but its tag was removed; "
+                          "no new installer version was requested",
+                          file=sys.stderr,
+                      )
+                      print(f"version={base_version}")
+                      print(f"tag={base_tag}")
+                      print("publish_required=false")
+                      raise SystemExit(0)
+                  if tag_result.returncode not in (0, 2):
+                      raise SystemExit(
+                          f"Could not check git tag for {base_tag}: {tag_result.stderr.decode(errors='replace')}"
+                      )
+
           publish_required = event_name == "push"
           if latest_ver is None:
               next_ver = base_tuple
