@@ -9,6 +9,7 @@
 //! process showing cached mail in pages of ten with a Load more button; closing
 //! it leaves the daemon idling every account.
 
+mod calendar;
 mod config;
 mod dedup;
 mod imap;
@@ -22,7 +23,7 @@ use imap::{IdleEvent, ImapClient, MailboxInfo, Transport, COMMAND_TIMEOUT};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use store::{Mail, MailStore, SyncState};
 
 const MAX_FETCH_BYTES: usize = 8 * 1024 * 1024;
@@ -159,8 +160,8 @@ Commands:
   daemon             watch every configured Gmail account over IMAP IDLE
                      and notify on new mail (default)
   view [account] [--mail-id <id>]
-                     open the Slint mail viewer for <account> with tabs for all
-                     configured accounts and folders: Inbox, Spam
+                     open the Slint mail viewer on the All inboxes tab with tabs
+                     for all configured accounts and folders: Inbox, Spam
                      (account name is the email local part, e.g. pushkaflow;
                      defaults to the single account or the one with newest mail)
   accounts           print configured Gmail account names (one per line)
@@ -531,6 +532,13 @@ fn sync_new_mail<T: Transport, F: FnMut(Mail)>(
         let raw = client.fetch_message(uid, MAX_FETCH_BYTES)?;
         let parsed = mime::parse_mail(&raw, config.max_body_bytes);
         drop(raw);
+        let mut extra = BTreeMap::new();
+        if let Some(markdown) = parsed.body_markdown {
+            extra.insert(
+                "body_markdown".to_string(),
+                serde_json::Value::String(markdown),
+            );
+        }
         let mail = Mail {
             id: format!("{}-{}", state.uidvalidity, uid),
             uid,
@@ -539,7 +547,7 @@ fn sync_new_mail<T: Transport, F: FnMut(Mail)>(
             from: parsed.from,
             body: parsed.body,
             received_at: parsed.date_ms.unwrap_or_else(now_ms),
-            extra: BTreeMap::new(),
+            extra,
         };
         if let Err(error) = store.add_mail(&mail, config.keep_mails) {
             eprintln!(
@@ -572,10 +580,7 @@ fn save_state(store: &MailStore, state: &SyncState) -> Result<(), String> {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
+    rust_common::time::now_epoch_ms()
 }
 
 #[cfg(test)]

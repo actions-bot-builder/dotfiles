@@ -1,4 +1,5 @@
 use crate::config::{CONFIG_DIRECTORY, SYNC_REPO_VARIABLE, environment_presence};
+use crate::self_update::DEFAULT_GITHUB_API_ROOT;
 use crate::{
     ParsedUrl, atomic_write, base64_decode, is_sha256_hex, is_valid_component_id,
     is_valid_env_name, is_valid_repo, parse_v00_sequence,
@@ -311,23 +312,35 @@ pub fn github_repo_url(repo: &str) -> Result<String, String> {
     Ok(format!("https://github.com/{repo}"))
 }
 
-pub fn github_manifest_url(repo: &str) -> Result<String, String> {
+pub fn github_manifest_url_with_base(repo: &str, api_base: &str) -> Result<String, String> {
     if !is_valid_repo(repo) {
         return Err("repository must use owner/name form".to_owned());
     }
     Ok(format!(
-        "https://api.github.com/repos/{repo}/contents/release-components.json"
+        "{}/repos/{repo}/contents/release-components.json",
+        api_base.trim_end_matches('/')
+    ))
+}
+
+pub fn github_manifest_url(repo: &str) -> Result<String, String> {
+    github_manifest_url_with_base(repo, DEFAULT_GITHUB_API_ROOT)
+}
+
+pub fn github_head_commit_url_with_base(repo: &str, api_base: &str) -> Result<String, String> {
+    if !is_valid_repo(repo) {
+        return Err("repository must use owner/name form".to_owned());
+    }
+    Ok(format!(
+        "{}/repos/{repo}/commits/main",
+        api_base.trim_end_matches('/')
     ))
 }
 
 pub fn github_head_commit_url(repo: &str) -> Result<String, String> {
-    if !is_valid_repo(repo) {
-        return Err("repository must use owner/name form".to_owned());
-    }
-    Ok(format!("https://api.github.com/repos/{repo}/commits/main"))
+    github_head_commit_url_with_base(repo, DEFAULT_GITHUB_API_ROOT)
 }
 
-pub fn github_releases_url(repo: &str, page: u32) -> Result<String, String> {
+pub fn github_releases_url_with_base(repo: &str, api_base: &str, page: u32) -> Result<String, String> {
     if page < 1 {
         return Err("release page number must be positive".to_owned());
     }
@@ -335,20 +348,37 @@ pub fn github_releases_url(repo: &str, page: u32) -> Result<String, String> {
         return Err("repository must use owner/name form".to_owned());
     }
     Ok(format!(
-        "https://api.github.com/repos/{repo}/releases?per_page=100&page={page}"
+        "{}/repos/{repo}/releases?per_page=100&page={page}",
+        api_base.trim_end_matches('/')
     ))
 }
 
-pub fn github_release_workflow_runs_url(repo: &str) -> Result<String, String> {
+pub fn github_releases_url(repo: &str, page: u32) -> Result<String, String> {
+    github_releases_url_with_base(repo, DEFAULT_GITHUB_API_ROOT, page)
+}
+
+pub fn github_release_workflow_runs_url_with_base(
+    repo: &str,
+    api_base: &str,
+) -> Result<String, String> {
     if !is_valid_repo(repo) {
         return Err("repository must use owner/name form".to_owned());
     }
     Ok(format!(
-        "https://api.github.com/repos/{repo}/actions/workflows/release.yml/runs?branch=main&per_page=20"
+        "{}/repos/{repo}/actions/workflows/release.yml/runs?branch=main&per_page=20",
+        api_base.trim_end_matches('/')
     ))
 }
 
-pub fn github_release_run_jobs_url(repo: &str, run_id: u64) -> Result<String, String> {
+pub fn github_release_workflow_runs_url(repo: &str) -> Result<String, String> {
+    github_release_workflow_runs_url_with_base(repo, DEFAULT_GITHUB_API_ROOT)
+}
+
+pub fn github_release_run_jobs_url_with_base(
+    repo: &str,
+    api_base: &str,
+    run_id: u64,
+) -> Result<String, String> {
     if !is_valid_repo(repo) {
         return Err("repository must use owner/name form".to_owned());
     }
@@ -356,8 +386,13 @@ pub fn github_release_run_jobs_url(repo: &str, run_id: u64) -> Result<String, St
         return Err("workflow run id must be a positive integer".to_owned());
     }
     Ok(format!(
-        "https://api.github.com/repos/{repo}/actions/runs/{run_id}/jobs?per_page=100"
+        "{}/repos/{repo}/actions/runs/{run_id}/jobs?per_page=100",
+        api_base.trim_end_matches('/')
     ))
+}
+
+pub fn github_release_run_jobs_url(repo: &str, run_id: u64) -> Result<String, String> {
+    github_release_run_jobs_url_with_base(repo, DEFAULT_GITHUB_API_ROOT, run_id)
 }
 
 pub fn decode_active_release_run_ids(payload: &[u8]) -> Result<Vec<u64>, String> {
@@ -545,7 +580,23 @@ pub fn decode_active_release_job_versions(
     Ok(result)
 }
 
-pub fn github_next_page_url(link_header: &str, repo: Option<&str>) -> Result<Option<String>, String> {
+fn default_url_port(scheme: &str) -> Option<u16> {
+    match scheme {
+        "http" => Some(80),
+        "https" => Some(443),
+        _ => None,
+    }
+}
+
+pub fn github_next_page_url_with_base(
+    link_header: &str,
+    repo: Option<&str>,
+    api_base: &str,
+) -> Result<Option<String>, String> {
+    let Some(base) = ParsedUrl::parse(api_base.trim_end_matches('/')) else {
+        return Ok(None);
+    };
+    let base_port = base.port.or_else(|| default_url_port(&base.scheme));
     let expected_repo = repo.and_then(|r| r.split_once('/'));
     for entry in link_header.split(',') {
         let mut parts = entry.split(';');
@@ -609,10 +660,11 @@ pub fn github_next_page_url(link_header: &str, repo: Option<&str>) -> Result<Opt
         {
             return Err("GitHub returned a release page for a different repository".to_owned());
         }
-        if parsed.scheme == "https"
-            && parsed.host == "api.github.com"
+        let parsed_port = parsed.port.or_else(|| default_url_port(&parsed.scheme));
+        if parsed.scheme == base.scheme
+            && parsed.host == base.host
+            && parsed_port == base_port
             && !parsed.has_userinfo
-            && parsed.port.is_none()
             && (repo_match.is_some() || repo_id_match)
             && parsed.fragment.is_none()
         {
@@ -621,6 +673,13 @@ pub fn github_next_page_url(link_header: &str, repo: Option<&str>) -> Result<Opt
         return Ok(None);
     }
     Ok(None)
+}
+
+pub fn github_next_page_url(
+    link_header: &str,
+    repo: Option<&str>,
+) -> Result<Option<String>, String> {
+    github_next_page_url_with_base(link_header, repo, DEFAULT_GITHUB_API_ROOT)
 }
 
 pub fn decode_github_manifest_response(payload: &[u8]) -> Result<Value, String> {

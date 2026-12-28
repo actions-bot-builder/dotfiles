@@ -21,7 +21,9 @@ pub use rust_common::fs_util::{
     FileLock, atomic_write, atomic_write_if_changed, create_temp_file_in, hex_encode,
     set_file_mode as set_mode, sync_dir, trim_process_heap,
 };
-pub use rust_common::time::now_epoch_secs;
+pub use rust_common::time::{
+    format_local_iso as format_timestamp_local, local_tz_offset_secs, now_epoch_secs,
+};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -195,36 +197,6 @@ pub fn is_valid_repo(repo: &str) -> bool {
             part.bytes()
                 .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b'-'))
         })
-}
-
-pub fn local_tz_offset_secs(epoch_secs: i64) -> i64 {
-    let t = epoch_secs as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let ptr = unsafe { libc::localtime_r(&t, &mut tm) };
-    if ptr.is_null() { 0 } else { tm.tm_gmtoff as i64 }
-}
-
-pub fn format_timestamp_local(epoch_secs: i64) -> String {
-    let t = epoch_secs as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-        return "1970-01-01T00:00:00+00:00".to_owned();
-    }
-    let offset = tm.tm_gmtoff as i64;
-    let sign = if offset >= 0 { '+' } else { '-' };
-    let abs = offset.unsigned_abs();
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}{:02}:{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec,
-        sign,
-        abs / 3600,
-        (abs % 3600) / 60
-    )
 }
 
 pub fn parse_iso_timestamp(input: &str, fallback_offset_secs: i64) -> Option<i64> {

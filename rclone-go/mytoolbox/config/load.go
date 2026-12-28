@@ -34,7 +34,12 @@ type yamlConfig struct {
 	Backup              yamlBackupConfig          `yaml:"backup"`
 	Updates             yamlUpdatesConfig         `yaml:"updates"`
 	GlobalNotifications GlobalNotificationsConfig `yaml:"global_notifications"`
+	HackerNews          yamlHackerNewsConfig      `yaml:"hackernews"`
 	QuickActions        []QuickAction             `yaml:"quick_actions"`
+}
+
+type yamlHackerNewsConfig struct {
+	Enabled *bool `yaml:"enabled"`
 }
 
 const currentConfigDataRevision uint64 = 2
@@ -420,6 +425,9 @@ func Load(path string) (*AppConfig, error) {
 		Enabled: parsed.GlobalNotifications.Enabled,
 		Gist:    strings.TrimSpace(parsed.GlobalNotifications.Gist),
 		File:    strings.TrimSpace(parsed.GlobalNotifications.File),
+	}
+	if parsed.HackerNews.Enabled != nil {
+		cfg.HackerNews.Enabled = *parsed.HackerNews.Enabled
 	}
 	cfg.QuickActions = parsed.QuickActions
 

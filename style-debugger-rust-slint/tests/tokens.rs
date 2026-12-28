@@ -43,6 +43,8 @@ fn shared_components_stay_on_generated_tokens() {
         "EmptyState",
         "Button",
         "ListRow",
+        "Tab",
+        "TabBar",
     ] {
         assert!(
             components.contains(&format!("export component {component} ")),

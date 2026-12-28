@@ -1,0 +1,58 @@
+name: MyToolbox Go tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/mytoolbox-ci.yml"
+      - "rclone-go/mytoolbox/**"
+      - "rclone-go/omnitray/**"
+      - "rclone-go/omnitray-plugin-api/**"
+      - "rclone-go/omnitray-rclone-plugin/**"
+      - "libs/**"
+      - "watchlistd/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/mytoolbox-ci.yml"
+      - "rclone-go/mytoolbox/**"
+      - "rclone-go/omnitray/**"
+      - "rclone-go/omnitray-plugin-api/**"
+      - "rclone-go/omnitray-rclone-plugin/**"
+      - "libs/**"
+      - "watchlistd/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mytoolbox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: MyToolbox headless tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: rclone-go/mytoolbox/go.mod
+          cache: false
+      - name: Run MyToolbox tests headless
+        env:
+          QT_QPA_PLATFORM: offscreen
+          XDG_CONFIG_HOME: ${{ runner.temp }}/mytoolbox/config
+          XDG_CACHE_HOME: ${{ runner.temp }}/mytoolbox/cache
+          XDG_DATA_HOME: ${{ runner.temp }}/mytoolbox/data
+          XDG_STATE_HOME: ${{ runner.temp }}/mytoolbox/state
+          TMPDIR: ${{ runner.temp }}/mytoolbox/tmp
+          DOTFILES_SYNC_REPO: ""
+        run: |
+          set -euo pipefail
+          for dir in "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$TMPDIR"; do
+            mkdir -p "$dir"
+          done
+          make -C rclone-go/mytoolbox test-race

@@ -55,6 +55,18 @@ impl Stream {
     }
 }
 
+/// Whether the focused window belongs to the same application as `stream`.
+///
+/// A missing PID on both sides must not count as a match: PipeWire streams can omit
+/// `application.process.id`, and FocusNotifier can report an unknown PID while still exposing
+/// the focused window class/name.
+pub fn stream_is_focused(stream: &Stream, focus: &Focus) -> bool {
+    matches!(
+        (focus.pid, stream.pid),
+        (Some(focus_pid), Some(stream_pid)) if focus_pid == stream_pid
+    ) || (!stream.pname.is_empty() && stream.pname == focus.pname)
+}
+
 /// The mode the rules ask for, or `None` when playback-driven switching is disabled (in which
 /// case the daemon must not touch the mode at all).
 pub fn desired_mode(streams: &[Stream], focus: &Focus, config: &Config) -> Option<String> {
@@ -70,8 +82,7 @@ pub fn desired_mode(streams: &[Stream], focus: &Focus, config: &Config) -> Optio
         for stream in streams.iter().filter(|stream| stream.is_playing()) {
             // Window class/name only exist for the application holding focus; a background player
             // has none here, so those matchers simply stay empty for it.
-            let focused = focus.pid == stream.pid
-                || (!stream.pname.is_empty() && stream.pname == focus.pname);
+            let focused = stream_is_focused(stream, focus);
             let (wclass, wname) = if focused {
                 (focus.wclass.as_str(), focus.wname.as_str())
             } else {
@@ -340,6 +351,29 @@ mod tests {
         // match against, so the rule must not fire.
         assert_eq!(
             desired_mode(&streams, &focus("konsole", "konsole", "zsh"), &config),
+            Some("OFF".to_string())
+        );
+    }
+
+    #[test]
+    fn a_stream_without_a_pid_does_not_borrow_an_unknown_focus_window() {
+        let config = config_with(vec![AudioModeRule {
+            mode: "MEDIA".to_string(),
+            class_in: vec!["mpv".to_string()],
+            ..AudioModeRule::default()
+        }]);
+        let mut stream = stream("", "mpv", "");
+        stream.pid = None;
+        let focus = Focus {
+            pid: None,
+            pname: "konsole".to_string(),
+            wclass: "mpv".to_string(),
+            wname: "video".to_string(),
+        };
+
+        assert!(!super::stream_is_focused(&stream, &focus));
+        assert_eq!(
+            desired_mode(&[stream], &focus, &config),
             Some("OFF".to_string())
         );
     }

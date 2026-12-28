@@ -116,7 +116,13 @@ type AppConfig struct {
 	Backup              BackupConfig
 	Updates             UpdatesConfig
 	GlobalNotifications GlobalNotificationsConfig
+	HackerNews          HackerNewsConfig
 	QuickActions        []QuickAction
+}
+
+// HackerNewsConfig holds the Hacker News plugin settings.
+type HackerNewsConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 type BackupConfig struct {
@@ -327,6 +333,9 @@ func DefaultConfig() AppConfig {
 		},
 		L4D2: L4D2Config{
 			PollingMinutes: DefaultL4D2PollingMinutes,
+		},
+		HackerNews: HackerNewsConfig{
+			Enabled: true,
 		},
 	}
 }

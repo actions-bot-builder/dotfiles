@@ -22,6 +22,7 @@ build-release:
 	cargo build --release $(LOCK_FLAG)
 
 test:
+	$(MAKE) -C ../libs/rust-common test
 	cargo test $(LOCK_FLAG)
 
 check:

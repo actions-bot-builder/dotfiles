@@ -232,6 +232,8 @@ fn packaging_files_match_version_sdk_floor_and_payload_contract() {
     for required in [
         "\"release-components.json\"",
         "\"installer-rs/install_payload.py\"",
+        "\"plasmoids/**\"",
+        "\"plasmoids\"",
         "\"*/*.svg\"",
         "\"*/*.png\"",
         ":(glob)*/*.svg",
@@ -310,9 +312,15 @@ fn installer_payload_script_copies_all_runtime_assets_without_symlinks() {
         "musicplayer/musicplayer.desktop",
         "musicplayer/musicplayer.svg",
         "plasmoids/org.kde.plasma.eventcalendarfork/metadata.json",
+        "plasmoids/org.kde.plasma.eventcalendarfork/contents/ui/main.qml",
     ] {
         assert!(dest.join(app).is_file(), "missing payload asset {app}");
     }
+    assert!(
+        fs::symlink_metadata(dest.join("plasmoids/org.kde.plasma.eventcalendarfork/tests"))
+            .is_err(),
+        "plasmoid tests must not be packaged into the installer payload"
+    );
     assert!(fs::symlink_metadata(dest.join("plasmoids/common-ui")).is_err());
 
     fn assert_no_symlinks(dir: &Path) {

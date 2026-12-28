@@ -1,12 +1,20 @@
 use commonui_installer::base64_encode;
 use commonui_installer::config::{installed_state_path, login_update_state_path};
-use commonui_installer::login_check::{fetch_github_login_update_inputs, login_update_notification_body, run_login_update_check};
+use commonui_installer::login_check::{
+    fetch_github_login_update_inputs, fetch_github_login_update_inputs_with_api_base,
+    login_update_notification_body, run_login_update_check,
+};
 use commonui_installer::plasmoids::{inspect_plasmoids, plasmoid_fingerprint, setup_plasmoids};
 use serde_json::{Value, json};
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 struct TempDir(PathBuf);
@@ -186,6 +194,123 @@ fn login_update_check_seeds_detects_updates_new_apps_and_preserves_future_state(
         }
     });
     assert!(repeated.unwrap_err().contains("repeated release page"));
+
+    let local_base = "http://127.0.0.1:4321";
+    let local_next = format!("{local_base}/repos/owner/apps/releases?per_page=100&page=2");
+    let mut seen_urls = Vec::new();
+    let (_, local_pages) = fetch_github_login_update_inputs_with_api_base(
+        "owner/apps",
+        local_base,
+        |url| {
+            seen_urls.push(url.to_owned());
+            if url.contains("contents/release-components.json") {
+                Ok((m2.clone(), String::new()))
+            } else if url.ends_with("page=1") {
+                Ok((
+                    serde_json::to_vec(&json!([{"tag_name": "mymedia-v0.0.5", "draft": false, "assets": []}])).unwrap(),
+                    format!("<{local_next}>; rel=\"next\""),
+                ))
+            } else {
+                Ok((
+                    serde_json::to_vec(&json!([{"tag_name": "new-plugin-v0.0.1", "draft": false, "assets": []}])).unwrap(),
+                    String::new(),
+                ))
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(seen_urls.len(), 3);
+    assert!(seen_urls.iter().all(|url| url.starts_with(local_base)));
+    let local_decoded: Vec<Value> = serde_json::from_slice(&local_pages).unwrap();
+    assert_eq!(local_decoded.len(), 2);
+}
+
+#[test]
+fn check_updates_cli_uses_configurable_github_api_base() {
+    let tmp = TempDir::new("check-updates-cli");
+    let data = tmp.0.join("data");
+    let config = tmp.0.join("config");
+    let runtime = tmp.0.join("run");
+    for dir in [&data, &config, &runtime] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let manifest = json!({
+        "schema_version": 1,
+        "tag_format": "{component}-v0.0.{sequence}",
+        "cpu_targets": {"native": {}},
+        "components": [{
+            "id": "mymedia",
+            "version": "v0.0.4",
+            "release": true,
+            "install": "binary",
+            "artifact": "{app}/mymedia"
+        }]
+    });
+    let manifest_body = encode_manifest(&manifest);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base = format!("http://{addr}");
+    let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+    let requests_srv = Arc::clone(&requests);
+    let srv = thread::spawn(move || {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let path = req
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .unwrap_or("/")
+                .to_owned();
+            requests_srv.lock().unwrap().push(path.clone());
+            let body = if path.contains("contents/release-components.json") {
+                manifest_body.clone()
+            } else {
+                b"[]".to_vec()
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_commonui-installer"))
+        .args([
+            "--github-api-base",
+            &base,
+            "--repo",
+            "owner/apps",
+            "--data-home",
+            data.to_str().unwrap(),
+            "check-updates",
+        ])
+        .env("HOME", &tmp.0)
+        .env("XDG_DATA_HOME", &data)
+        .env("XDG_CONFIG_HOME", &config)
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .output()
+        .expect("run check-updates CLI");
+    assert!(
+        output.status.success(),
+        "check-updates failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    srv.join().unwrap();
+    let seen = requests.lock().unwrap().clone();
+    assert_eq!(
+        seen,
+        vec![
+            "/repos/owner/apps/contents/release-components.json".to_owned(),
+            "/repos/owner/apps/releases?per_page=100&page=1".to_owned(),
+        ]
+    );
 }
 
 #[test]
@@ -201,6 +326,8 @@ fn plasmoid_fingerprint_ignores_cache_and_tracks_edits_and_symlinks() {
     fs::create_dir_all(ui.join("__pycache__")).unwrap();
     fs::write(ui.join("__pycache__/mod.cpython-314.pyc"), "bytecode").unwrap();
     fs::write(ui.join("main.qml~"), "backup").unwrap();
+    fs::create_dir_all(pkg.join("tests")).unwrap();
+    fs::write(pkg.join("tests/tst_widget.qml"), "TestCase {}").unwrap();
     assert_eq!(plasmoid_fingerprint(&pkg).unwrap(), base);
 
     fs::write(ui.join("main.qml"), "Item { property int x: 1 }").unwrap();
@@ -247,6 +374,13 @@ fn plasmoids_inspect_and_setup_detect_missing_broken_stale_and_foreign_links() {
     assert!(installed.updated);
     let healthy = inspect_plasmoids(&apps, &data, &cfg, &[], None).unwrap();
     assert!(healthy.healthy && !healthy.auto_fixable);
+
+    // Package-local tests are not part of the installed widget contents and must
+    // not produce a restart prompt when only widget tests change.
+    fs::create_dir_all(pkg.join("tests")).unwrap();
+    fs::write(pkg.join("tests/tst_widget.qml"), "TestCase {}").unwrap();
+    let after_tests = inspect_plasmoids(&apps, &data, &cfg, &[], None).unwrap();
+    assert!(after_tests.healthy, "{}", after_tests.summary);
 
     fs::write(&main_qml, "Item { property int step: 2 }\n").unwrap();
     let stale = inspect_plasmoids(&apps, &data, &cfg, &[], None).unwrap();

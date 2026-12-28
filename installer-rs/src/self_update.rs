@@ -15,6 +15,43 @@ use std::process::Command;
 use std::time::Duration;
 
 pub const DEFAULT_GITHUB_API_ROOT: &str = "https://api.github.com";
+
+/// Validate a configurable GitHub API base URL. Plain HTTP is accepted only
+/// for loopback addresses so local mock servers work in tests.
+pub fn normalize_github_api_base(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    let Some(parsed) = ParsedUrl::parse(trimmed) else {
+        return Err("GitHub API base URL must be an absolute URL".to_owned());
+    };
+    if parsed.has_userinfo || !parsed.path.is_empty() || parsed.query.is_some() || parsed.fragment.is_some() {
+        return Err(
+            "GitHub API base URL must not include credentials, a path, a query, or a fragment"
+                .to_owned(),
+        );
+    }
+    let loopback_http = parsed.scheme == "http"
+        && matches!(parsed.host.as_str(), "127.0.0.1" | "localhost" | "::1");
+    if parsed.scheme != "https" && !loopback_http {
+        return Err(
+            "GitHub API base URL must use https (http is allowed only for loopback test servers)"
+                .to_owned(),
+        );
+    }
+    let host = if parsed.host.contains(':') {
+        format!("[{}]", parsed.host)
+    } else {
+        parsed.host.clone()
+    };
+    let port = match (parsed.scheme.as_str(), parsed.port) {
+        ("http", Some(80)) | ("https", Some(443)) | (_, None) => String::new(),
+        (_, Some(port)) => format!(":{port}"),
+    };
+    Ok(format!("{}://{host}{port}", parsed.scheme))
+}
+
+pub fn github_api_base_https_only(base: &str) -> bool {
+    ParsedUrl::parse(base.trim_end_matches('/')).is_none_or(|parsed| parsed.scheme != "http")
+}
 pub const RELEASE_TAG_PREFIX: &str = "commonui-installer-v";
 pub const DEFAULT_ASSET_NAME: &str = "commonui-installer-x86_64-unknown-linux-gnu";
 pub const DEFAULT_PAYLOAD_ASSET_NAME: &str = "commonui-installer-payload.tar.gz";
@@ -309,7 +346,7 @@ pub fn fetch_latest_sdk_release_with_api_root(
         let next = if allow_any_link_host {
             extract_any_next_link(&link)
         } else {
-            crate::manifest::github_next_page_url(&link, Some(repo))?
+            crate::manifest::github_next_page_url_with_base(&link, Some(repo), api_trimmed)?
         };
         let Some(next_url) = next else { break };
         if !visited.insert(next_url.clone()) {
@@ -384,7 +421,7 @@ pub fn check_for_self_update_with_api_root(
         let next = if allow_any_link_host {
             extract_any_next_link(&link)
         } else {
-            crate::manifest::github_next_page_url(&link, Some(repo))?
+            crate::manifest::github_next_page_url_with_base(&link, Some(repo), api_trimmed)?
         };
         let Some(next_url) = next else { break };
         if !visited.insert(next_url.clone()) {

@@ -1,0 +1,291 @@
+// Persists the rolling Hacker News digest state with revisioned JSON.
+
+package hackernews
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/actions-bot-builder/dotfiles/libs/go-common/filelock"
+	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray"
+)
+
+const (
+	digestStateRevision uint64 = 1
+	digestStateFilename        = "digest-state.json"
+)
+
+const (
+	dataRevisionField = "data_revision"
+	lastDigestField   = "last_digest_at"
+	storiesField      = "stories"
+	storyTitleField   = "title"
+	storyPointsField  = "points"
+	storySeenAtField  = "seen_at"
+)
+
+var errDigestStateReadOnly = errors.New("hackernews digest state is read-only")
+
+// DigestState is the persisted rolling window and the last completed digest time.
+type DigestState struct {
+	LastDigestAt time.Time
+	Stories      map[int]Story
+}
+
+type digestStateDocument struct {
+	top      map[string]json.RawMessage
+	stories  map[string]map[string]json.RawMessage
+	revision uint64
+	readOnly error
+}
+
+func parseDigestStateRevision(raw json.RawMessage, present bool) (uint64, bool) {
+	if !present {
+		return 0, true
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return ^uint64(0), false
+	}
+	for _, r := range trimmed {
+		if r < '0' || r > '9' {
+			return ^uint64(0), false
+		}
+	}
+	revision, err := strconv.ParseUint(trimmed, 10, 64)
+	if err != nil {
+		return ^uint64(0), false
+	}
+	return revision, true
+}
+
+func decodeStoryFields(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, errors.New("expected JSON object")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &fields); err != nil {
+		return nil, err
+	}
+	return fields, nil
+}
+
+func readDigestStateDocument(path string) (*digestStateDocument, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, fmt.Errorf("decode hackernews digest state %s: %w", path, err)
+	}
+	if top == nil {
+		return nil, fmt.Errorf("decode hackernews digest state %s: expected JSON object", path)
+	}
+
+	rawRevision, hasRevision := top[dataRevisionField]
+	revision, validRevision := parseDigestStateRevision(rawRevision, hasRevision)
+	doc := &digestStateDocument{
+		top:      top,
+		stories:  make(map[string]map[string]json.RawMessage),
+		revision: revision,
+	}
+	switch {
+	case !validRevision:
+		doc.readOnly = fmt.Errorf("%w: invalid data_revision", errDigestStateReadOnly)
+	case revision > digestStateRevision:
+		doc.readOnly = fmt.Errorf("%w: data_revision %d is newer than supported %d", errDigestStateReadOnly, revision, digestStateRevision)
+	}
+
+	if rawLastDigest, ok := top[lastDigestField]; ok && !bytes.Equal(bytes.TrimSpace(rawLastDigest), []byte("null")) {
+		var parsed time.Time
+		if err := json.Unmarshal(rawLastDigest, &parsed); err != nil {
+			return nil, fmt.Errorf("decode last_digest_at in %s: %w", path, err)
+		}
+	}
+
+	if rawStories, ok := top[storiesField]; ok && !bytes.Equal(bytes.TrimSpace(rawStories), []byte("null")) {
+		var entries map[string]json.RawMessage
+		if err := json.Unmarshal(rawStories, &entries); err != nil {
+			return nil, fmt.Errorf("decode stories in %s: %w", path, err)
+		}
+		for rawID, rawStory := range entries {
+			id, err := strconv.Atoi(rawID)
+			if err != nil || id <= 0 {
+				return nil, fmt.Errorf("decode story id %q in %s: expected positive integer", rawID, path)
+			}
+			fields, err := decodeStoryFields(rawStory)
+			if err != nil {
+				return nil, fmt.Errorf("decode story %q in %s: %w", rawID, path, err)
+			}
+			if err := validateStoryFields(fields, path, rawID); err != nil {
+				return nil, err
+			}
+			doc.stories[rawID] = fields
+		}
+	}
+	return doc, nil
+}
+
+func validateStoryFields(fields map[string]json.RawMessage, path, rawID string) error {
+	if raw, ok := fields[storyTitleField]; ok {
+		var title string
+		if err := json.Unmarshal(raw, &title); err != nil {
+			return fmt.Errorf("decode story %q title in %s: %w", rawID, path, err)
+		}
+	}
+	if raw, ok := fields[storyPointsField]; ok {
+		var points int
+		if err := json.Unmarshal(raw, &points); err != nil {
+			return fmt.Errorf("decode story %q points in %s: %w", rawID, path, err)
+		}
+	}
+	if raw, ok := fields[storySeenAtField]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		var seenAt time.Time
+		if err := json.Unmarshal(raw, &seenAt); err != nil {
+			return fmt.Errorf("decode story %q seen_at in %s: %w", rawID, path, err)
+		}
+	}
+	return nil
+}
+
+// loadDigestState reads the state file and reports whether an old revision
+// needs to be rewritten. Unsupported or corrupt revisions load known fields
+// read-only so callers never overwrite or downgrade them.
+func loadDigestState(path string) (DigestState, bool, error) {
+	state := DigestState{Stories: make(map[int]Story)}
+	if path == "" {
+		return state, false, nil
+	}
+	doc, err := readDigestStateDocument(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return state, false, nil
+		}
+		return state, false, err
+	}
+	if rawLastDigest := doc.top[lastDigestField]; rawLastDigest != nil && !bytes.Equal(bytes.TrimSpace(rawLastDigest), []byte("null")) {
+		var parsed time.Time
+		if err := json.Unmarshal(rawLastDigest, &parsed); err != nil {
+			return state, false, fmt.Errorf("decode last_digest_at in %s: %w", path, err)
+		}
+		state.LastDigestAt = parsed.UTC()
+	}
+	for rawID, fields := range doc.stories {
+		id, _ := strconv.Atoi(rawID)
+		story := Story{ID: id}
+		if raw, ok := fields[storyTitleField]; ok {
+			_ = json.Unmarshal(raw, &story.Title)
+		}
+		if raw, ok := fields[storyPointsField]; ok {
+			_ = json.Unmarshal(raw, &story.Points)
+		}
+		if raw, ok := fields[storySeenAtField]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			var seenAt time.Time
+			_ = json.Unmarshal(raw, &seenAt)
+			story.SeenAt = seenAt.UTC()
+		}
+		state.Stories[id] = story
+	}
+	needsRewrite := doc.readOnly == nil && doc.revision < digestStateRevision
+	if doc.readOnly != nil {
+		return state, false, doc.readOnly
+	}
+	return state, needsRewrite, nil
+}
+
+// saveDigestState writes the current revision atomically while preserving
+// unknown top-level keys and unknown fields inside retained story objects.
+func saveDigestState(path string, state DigestState) error {
+	if path == "" {
+		return nil
+	}
+	release, err := filelock.LockPaths(path + ".lock")
+	if err != nil {
+		return fmt.Errorf("lock hackernews digest state: %w", err)
+	}
+	defer release()
+
+	doc, err := readDigestStateDocument(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		doc = &digestStateDocument{
+			top:     make(map[string]json.RawMessage),
+			stories: make(map[string]map[string]json.RawMessage),
+		}
+	}
+	if doc.readOnly != nil {
+		return doc.readOnly
+	}
+
+	newStories := make(map[string]json.RawMessage, len(state.Stories))
+	for id, story := range state.Stories {
+		if id <= 0 || story.Title == "" {
+			continue
+		}
+		key := strconv.Itoa(id)
+		fields := maps.Clone(doc.stories[key])
+		if fields == nil {
+			fields = make(map[string]json.RawMessage)
+		}
+		title, err := json.Marshal(story.Title)
+		if err != nil {
+			return fmt.Errorf("marshal story %d title: %w", id, err)
+		}
+		fields[storyTitleField] = title
+		points, err := json.Marshal(story.Points)
+		if err != nil {
+			return fmt.Errorf("marshal story %d points: %w", id, err)
+		}
+		fields[storyPointsField] = points
+		if story.SeenAt.IsZero() {
+			delete(fields, storySeenAtField)
+		} else {
+			seenAt, err := json.Marshal(story.SeenAt.UTC())
+			if err != nil {
+				return fmt.Errorf("marshal story %d seen_at: %w", id, err)
+			}
+			fields[storySeenAtField] = seenAt
+		}
+		encoded, err := json.Marshal(fields)
+		if err != nil {
+			return fmt.Errorf("marshal story %d: %w", id, err)
+		}
+		newStories[key] = encoded
+	}
+
+	top := maps.Clone(doc.top)
+	if top == nil {
+		top = make(map[string]json.RawMessage)
+	}
+	revision, err := json.Marshal(digestStateRevision)
+	if err != nil {
+		return err
+	}
+	top[dataRevisionField] = revision
+	if state.LastDigestAt.IsZero() {
+		delete(top, lastDigestField)
+	} else {
+		lastDigest, err := json.Marshal(state.LastDigestAt.UTC())
+		if err != nil {
+			return fmt.Errorf("marshal last_digest_at: %w", err)
+		}
+		top[lastDigestField] = lastDigest
+	}
+	encodedStories, err := json.Marshal(newStories)
+	if err != nil {
+		return fmt.Errorf("marshal stories: %w", err)
+	}
+	top[storiesField] = encodedStories
+	return omnitray.WriteJSONFile(path, top, 0o600)
+}

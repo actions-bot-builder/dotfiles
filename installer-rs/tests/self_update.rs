@@ -407,6 +407,74 @@ fn check_for_self_update_paginates_and_respects_force() {
 }
 
 #[test]
+fn check_for_self_update_paginates_configurable_loopback_api_without_allow_any_host() {
+    let tmp = TempDir::new("page-loopback");
+    let data = tmp.0.join("data");
+    let digest = format!("sha256:{}", "d".repeat(64));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base = format!("http://{addr}");
+    let next_url = format!("{base}/repos/owner/apps/releases?per_page=100&page=2");
+    let srv = thread::spawn(move || {
+        for i in 0..2 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let path = req
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .unwrap_or("/");
+            let (link, body) = if path.ends_with("&page=1") && i == 0 {
+                (
+                    format!("Link: <{next_url}>; rel=\"next\"\r\n"),
+                    b"[]".to_vec(),
+                )
+            } else {
+                (
+                    String::new(),
+                    serde_json::to_vec(&json!([{
+                        "tag_name": "commonui-installer-v0.1.5",
+                        "draft": false,
+                        "assets": [{
+                            "name": DEFAULT_ASSET_NAME,
+                            "id": 55,
+                            "digest": digest
+                        }]
+                    }]))
+                    .unwrap(),
+                )
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n{link}Connection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+    });
+
+    let client = GitHubClient::new(Duration::from_secs(5), Some(&data), false);
+    client.set_token(None);
+    let found = check_for_self_update_with_api_root(
+        &client,
+        "owner/apps",
+        &base,
+        false,
+        DEFAULT_ASSET_NAME,
+        "0.1.0",
+        false,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(found.version, (0, 1, 5));
+    srv.join().unwrap();
+}
+
+#[test]
 fn verify_candidate_binary_rejects_bad_exit_and_wrong_version() {
     let tmp = TempDir::new("cand");
     let bad_exit = tmp.0.join("bad-exit");

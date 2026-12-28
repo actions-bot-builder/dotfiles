@@ -5,6 +5,8 @@
 //! `state.json` and `mails.json` carry `data_revision` (kept at 1); unknown keys
 //! (top-level and nested in cached mails) are preserved on rewrite. Invalid
 //! JSON, corrupt revision markers and future revisions are never overwritten.
+//! HTML messages also carry an optional `body_markdown` key in the mail object;
+//! older readers ignore it and newer readers fall back to the plain `body`.
 
 use crate::data_revision::shared_data_revision;
 use rust_common::fs_util::{atomic_write, FileLock};
@@ -450,6 +452,37 @@ mod tests {
         assert_eq!(saved["mails"][0]["subject"], json!("Updated"));
         assert_eq!(saved["mails"][0]["future_mail_field"]["keep"], json!("me"));
         assert_eq!(saved["data_revision"], json!(DATA_REVISION));
+    }
+
+    #[test]
+    fn mail_cache_round_trips_optional_body_markdown() {
+        let root = TempDir::new();
+        let store = MailStore::new(root.0.clone());
+        let mut mail = sample_mail("7-10");
+        mail.extra.insert(
+            "body_markdown".to_string(),
+            json!("Hello *world*"),
+        );
+        assert!(store.add_mail(&mail, 5).unwrap());
+        let stored = store.load_mails();
+        assert_eq!(stored[0].extra.get("body_markdown"), Some(&json!("Hello *world*")));
+        let saved: Value = serde_json::from_str(&fs::read_to_string(store.mails_path()).unwrap())
+            .expect("valid JSON");
+        assert_eq!(saved["mails"][0]["body_markdown"], json!("Hello *world*"));
+
+        // An older cache with only the plain body still loads.
+        fs::write(
+            store.mails_path(),
+            json!({
+                "data_revision": DATA_REVISION,
+                "mails": [{ "id": "7-11", "uid": 11, "uidvalidity": 7, "body": "Plain" }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let legacy = store.load_mails();
+        assert_eq!(legacy[0].body, "Plain");
+        assert!(!legacy[0].extra.contains_key("body_markdown"));
     }
 
     #[test]

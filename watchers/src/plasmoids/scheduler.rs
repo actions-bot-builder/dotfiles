@@ -612,10 +612,7 @@ fn spawn_worker(name: &str, run: impl FnOnce() + Send + 'static) {
 }
 
 fn now_seconds() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+    rust_common::time::now_epoch_secs().max(0) as u64
 }
 
 fn read_legacy_bottleneck_status() -> Option<Value> {

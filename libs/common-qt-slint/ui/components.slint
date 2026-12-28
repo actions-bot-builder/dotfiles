@@ -249,6 +249,82 @@ export component Button inherits Rectangle {
     }
 }
 
+// TabBar: horizontal strip that hosts `Tab` children along its top edge.
+export component TabBar inherits Rectangle {
+    height: DesignTokens.buttonHeightCompact + DesignTokens.space8;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: DesignTokens.tabsPaddingLeft;
+        padding-right: DesignTokens.tabsPaddingRight;
+        padding-top: DesignTokens.space4;
+        padding-bottom: DesignTokens.space4;
+        spacing: DesignTokens.tabsGap;
+        alignment: start;
+        @children
+    }
+}
+
+// Tab: selectable tab label with an accent underline in a TabBar or an accent
+// stripe when used vertically in a sidebar list.
+export component Tab inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> selected: false;
+    in property <bool> vertical: false;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+    min-width: root.vertical ? 0px : DesignTokens.buttonMinWidth * 3;
+    preferred-width: root.vertical ? 0px : DesignTokens.buttonMinWidth * 4;
+    min-height: DesignTokens.buttonHeightCompact;
+    preferred-height: DesignTokens.buttonHeightCompact;
+    background: root.selected
+        ? DesignTokens.colorSurfaceWindow
+        : root.hovered ? DesignTokens.colorSurfaceFocused : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+
+    if root.vertical : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: DesignTokens.listSelectedStripeWidth;
+        height: parent.height;
+        background: DesignTokens.colorAccentPrimary;
+        visible: root.selected;
+    }
+
+    Text {
+        x: root.vertical ? DesignTokens.space12 : DesignTokens.tabsPaddingLeft;
+        y: 0px;
+        width: parent.width - self.x
+            - (root.vertical ? DesignTokens.space8 : DesignTokens.tabsPaddingRight);
+        height: parent.height;
+        text: root.text;
+        color: root.selected ? DesignTokens.colorTextPrimary
+            : root.hovered ? DesignTokens.colorTextSecondary : DesignTokens.colorTextDim;
+        font-size: DesignTokens.fontSizeSm;
+        font-weight: root.selected
+            ? DesignTokens.fontWeightSemibold : DesignTokens.fontWeightNormal;
+        horizontal-alignment: root.vertical ? left : center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if !root.vertical : Rectangle {
+        x: 0px;
+        y: parent.height - DesignTokens.geometryFocusUnderlineActive;
+        width: parent.width;
+        height: DesignTokens.geometryFocusUnderlineActive;
+        background: DesignTokens.colorAccentPrimary;
+        visible: root.selected;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // ListRow: delegate row with title, subtitle, optional preview line, selection
 // accent stripe, hover state and hairline.
 export component ListRow inherits Rectangle {

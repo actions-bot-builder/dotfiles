@@ -414,6 +414,27 @@ def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
     assert qml_test["run"] == "make test-eventcalendar-qml"
 
 
+def test_installer_workflow_republishes_for_widget_changes():
+    workflow = yaml.safe_load(INSTALLER_WORKFLOW.read_text(encoding="utf-8"))
+    events = workflow.get("on", workflow.get(True, {}))
+    for event_name in ("push", "pull_request"):
+        assert "plasmoids/**" in events[event_name]["paths"]
+    assert '"plasmoids",' in installer_plan_script()
+    publish_script = next(
+        step["run"]
+        for step in workflow["jobs"]["publish"]["steps"]
+        if step.get("name") == "Publish the versioned Rust daemon release"
+    )
+    assert '"plasmoids"' in publish_script
+    build_script = next(
+        step["run"]
+        for step in workflow["jobs"]["build"]["steps"]
+        if step.get("name") == "Build portable x86_64 release binary"
+    )
+    assert 'python3 install_payload.py .. "$payload"' in build_script
+    assert 'tar -C "$payload" -czf "$out/commonui-installer-payload.tar.gz" .' in build_script
+
+
 def test_mytoolbox_release_build_uses_ci_branch_for_detached_checkout(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1501,6 +1522,47 @@ def test_workflows_use_current_node24_action_releases():
         assert min(majors) >= minimum_majors[action], (
             f"{action}@{sorted(majors)} predates the Node 24 action release"
         )
+
+
+def test_mytoolbox_ci_runs_headless_race_tests_on_prs():
+    workflow = yaml.safe_load(
+        (APP_ROOT / ".github/workflows/mytoolbox-ci.yml").read_text(encoding="utf-8")
+    )
+    events = workflow.get("on", workflow.get(True, {}))
+    assert "workflow_dispatch" in events
+    for event_name in ("push", "pull_request"):
+        assert events[event_name]["branches"] == ["main"]
+        paths = events[event_name]["paths"]
+        for required in (
+            ".github/workflows/mytoolbox-ci.yml",
+            "rclone-go/mytoolbox/**",
+            "rclone-go/omnitray/**",
+            "rclone-go/omnitray-plugin-api/**",
+            "rclone-go/omnitray-rclone-plugin/**",
+            "libs/**",
+            "watchlistd/**",
+        ):
+            assert required in paths
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"]["group"].startswith("mytoolbox-")
+    job = workflow["jobs"]["test"]
+    assert "continue-on-error" not in job
+    step = next(
+        step
+        for step in job["steps"]
+        if step.get("name") == "Run MyToolbox tests headless"
+    )
+    assert step["env"]["QT_QPA_PLATFORM"] == "offscreen"
+    for variable in (
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "TMPDIR",
+        "DOTFILES_SYNC_REPO",
+    ):
+        assert variable in step["env"]
+    assert "make -C rclone-go/mytoolbox test-race" in step["run"]
 
 
 def test_safecxx_check_is_an_isolated_parallel_workflow():

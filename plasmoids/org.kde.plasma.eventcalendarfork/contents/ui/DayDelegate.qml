@@ -324,6 +324,12 @@ MouseArea {
 						mouse.accepted = true
 						dayStyle.activateEvent(eventRowItem.eventItem)
 					}
+					onDoubleClicked: function(mouse) {
+						// The first click already activated the event. Consume the
+						// double-click so the day cell does not open its
+						// new-event page instead.
+						mouse.accepted = true
+					}
 					Component.onDestruction: {
 						if (dayStyle.hoveredEventIndex === eventRowItem.index) {
 							dayStyle.hoveredEventIndex = -1

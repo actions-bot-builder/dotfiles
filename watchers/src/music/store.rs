@@ -8,7 +8,6 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -660,7 +659,7 @@ fn validate_request_id(request_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_track(track_id: &str, day: i64) -> Result<()> {
+pub(super) fn validate_track(track_id: &str, day: i64) -> Result<()> {
     if track_id.is_empty() || track_id.len() > MAX_TRACK_ID_BYTES {
         return Err("invalid music track identifier length".into());
     }
@@ -681,7 +680,7 @@ fn normalize_track_id(track_id: &str) -> String {
     }
 }
 
-fn normalize_tag(tag: &str) -> Result<String> {
+pub(super) fn normalize_tag(tag: &str) -> Result<String> {
     let normalized = tag.trim().to_lowercase();
     if normalized.is_empty() || normalized.len() > MAX_TAG_BYTES {
         return Err("invalid music tag".into());
@@ -740,10 +739,7 @@ fn next_tag_clock(conn: &Connection, requested: i64) -> Result<i64> {
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
+    rust_common::time::now_epoch_ms() as i64
 }
 
 fn random_id() -> Result<String> {
@@ -751,4 +747,721 @@ fn random_id() -> Result<String> {
     use std::io::Read;
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::music::{MatchCandidate, PlayRecord, TagChange};
+    use serde_json::{json, Value};
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "watchers-music-store-{}-{}",
+                std::process::id(),
+                NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn paths(dir: &TestDir) -> (PathBuf, PathBuf) {
+        (dir.0.join("state"), dir.0.join("batches"))
+    }
+
+    fn batch_files(batches: &Path) -> Vec<PathBuf> {
+        let mut files = fs::read_dir(batches)
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+            .collect::<Vec<_>>();
+        files.sort();
+        files
+    }
+
+    fn read_events(path: &Path) -> Vec<Value> {
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn ingests_batches_in_order_and_rejects_bad_or_tampered_batches() {
+        let dir = TestDir::new();
+        let (state_dir, batches_dir) = paths(&dir);
+        fs::create_dir_all(&batches_dir).unwrap();
+        fs::write(
+            batches_dir.join("a.jsonl"),
+            concat!(
+                r#"{"type":"played","id":"/artist/track?utm_source=mail","day":20000}"#,
+                "\n\n",
+                r#"{"type":"tag","op":"seed:x:0","tag":"  Chill ","blocked":true,"clock":5,"writer":"import"}"#,
+                "\n",
+                r#"{"type":"tag","op":"seed:x:0","tag":"chill","blocked":false,"clock":99,"writer":"import"}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+        fs::write(
+            batches_dir.join("b.jsonl"),
+            concat!(
+                r#"{"type":"tag","op":"seed:y:0","tag":"CHILL","blocked":false,"clock":5,"writer":"writer-b"}"#,
+                "\n",
+                r#"{"type":"tag","op":"seed:y:1","tag":"Focus","blocked":true,"clock":4,"writer":"writer-b"}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+
+        let store = Store::open(state_dir.clone(), batches_dir.clone()).unwrap();
+        let status = store.status().unwrap();
+        assert_eq!(status.revision, 3);
+        assert_eq!(status.played_count, 1);
+        assert_eq!(status.pending_count, 0);
+        assert_eq!(status.tags, vec!["focus".to_owned()]);
+        assert_eq!(store.ingest_available().unwrap(), 0);
+        drop(store);
+
+        let store = Store::open(state_dir, batches_dir.clone()).unwrap();
+        assert_eq!(store.ingest_available().unwrap(), 0);
+        let status = store.status().unwrap();
+        assert_eq!(status.revision, 3);
+        assert_eq!(status.played_count, 1);
+        assert_eq!(status.tags, vec!["focus".to_owned()]);
+
+        fs::write(
+            batches_dir.join("c.jsonl"),
+            "{\"type\":\"played\",\"id\":\"/x/y\",\"day\":20001}\nnot json\n",
+        )
+        .unwrap();
+        let err = store.ingest_available().unwrap_err().to_string();
+        assert!(err.contains("c.jsonl:2: invalid music event"), "{err}");
+        let status = store.status().unwrap();
+        assert_eq!(status.played_count, 1);
+        assert_eq!(status.revision, 3);
+
+        fs::write(
+            batches_dir.join("c.jsonl"),
+            "{\"type\":\"played\",\"id\":\"/x/y\",\"day\":20001}\n",
+        )
+        .unwrap();
+        assert_eq!(store.ingest_available().unwrap(), 1);
+        let status = store.status().unwrap();
+        assert_eq!(status.played_count, 2);
+        assert_eq!(status.revision, 4);
+
+        let mut tampered = fs::read_to_string(batches_dir.join("a.jsonl")).unwrap();
+        tampered.push('\n');
+        fs::write(batches_dir.join("a.jsonl"), tampered).unwrap();
+        let err = store.ingest_available().unwrap_err().to_string();
+        assert!(err.contains("changed size after import"), "{err}");
+        let status = store.status().unwrap();
+        assert_eq!(status.played_count, 2);
+        assert_eq!(status.revision, 4);
+    }
+
+    #[test]
+    fn records_earliest_day_flushes_batch_with_restrictive_permissions() {
+        let dir = TestDir::new();
+        let (state_dir, batches_dir) = paths(&dir);
+        let store = Store::open(state_dir.clone(), batches_dir.clone()).unwrap();
+        assert_eq!(
+            fs::metadata(&state_dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(state_dir.join("history.sqlite3"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+
+        let ack = store
+            .record_plays(&[PlayRecord {
+                request_id: "r1".to_owned(),
+                track_id: "/artist/track?utm=1".to_owned(),
+                day: 20_000,
+            }])
+            .unwrap();
+        assert_eq!(ack, vec!["r1".to_owned()]);
+        let status = store.status().unwrap();
+        assert_eq!(
+            (status.revision, status.played_count, status.pending_count),
+            (2, 1, 1)
+        );
+
+        let ack = store
+            .record_plays(&[PlayRecord {
+                request_id: "r2".to_owned(),
+                track_id: "/artist/track".to_owned(),
+                day: 19_999,
+            }])
+            .unwrap();
+        assert_eq!(ack, vec!["r2".to_owned()]);
+        let status = store.status().unwrap();
+        assert_eq!(
+            (status.revision, status.played_count, status.pending_count),
+            (3, 1, 1)
+        );
+
+        let ack = store
+            .record_plays(&[PlayRecord {
+                request_id: "r3".to_owned(),
+                track_id: "/artist/track".to_owned(),
+                day: 20_010,
+            }])
+            .unwrap();
+        assert_eq!(ack, vec!["r3".to_owned()]);
+        let status = store.status().unwrap();
+        assert_eq!(
+            (status.revision, status.played_count, status.pending_count),
+            (3, 1, 1)
+        );
+
+        assert_eq!(store.flush_if_due(false).unwrap(), 0);
+        store.schedule_flush_soon().unwrap();
+        assert_eq!(store.flush_if_due(false).unwrap(), 0);
+        assert_eq!(store.flush_if_due(true).unwrap(), 1);
+        assert_eq!(store.flush_if_due(true).unwrap(), 0);
+
+        let status = store.status().unwrap();
+        assert_eq!(
+            (status.revision, status.played_count, status.pending_count),
+            (3, 1, 0)
+        );
+        let files = batch_files(&batches_dir);
+        assert_eq!(files.len(), 1);
+        let name = files[0].file_name().unwrap().to_str().unwrap();
+        assert!(name.ends_with("-0000000000000001.jsonl"), "{name}");
+        let events = read_events(&files[0]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["type"], json!("played"));
+        assert_eq!(events[0]["id"], json!("/artist/track"));
+        assert_eq!(events[0]["day"], json!(19_999));
+        drop(store);
+
+        let reopened = Store::open(state_dir, batches_dir.clone()).unwrap();
+        let status = reopened.status().unwrap();
+        assert_eq!(
+            (status.revision, status.played_count, status.pending_count),
+            (3, 1, 0)
+        );
+        assert_eq!(reopened.ingest_available().unwrap(), 0);
+        assert_eq!(batch_files(&batches_dir).len(), 1);
+    }
+
+    #[test]
+    fn tags_resolve_by_clock_writer_and_retry_idempotently() {
+        let dir = TestDir::new();
+        let (state_dir, batches_dir) = paths(&dir);
+        let store = Store::open(state_dir, batches_dir.clone()).unwrap();
+        let change = |request_id: &str, tag: &str, blocked: bool, clock: i64| TagChange {
+            request_id: request_id.to_owned(),
+            tag: tag.to_owned(),
+            blocked,
+            clock,
+        };
+
+        assert_eq!(
+            store
+                .set_tags(&[change("op1", " Chill ", true, 10)])
+                .unwrap(),
+            vec!["op1".to_owned()]
+        );
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (2, 1));
+        assert_eq!(status.tags, vec!["chill".to_owned()]);
+
+        assert_eq!(
+            store
+                .set_tags(&[change("op1", "chill", false, 20)])
+                .unwrap(),
+            vec!["op1".to_owned()]
+        );
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (2, 1));
+        assert_eq!(status.tags, vec!["chill".to_owned()]);
+
+        assert_eq!(
+            store
+                .set_tags(&[change("op2", "CHILL", false, 5)])
+                .unwrap(),
+            vec!["op2".to_owned()]
+        );
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (3, 2));
+        assert!(status.tags.is_empty());
+
+        assert_eq!(
+            store
+                .set_tags(&[change("op3", "chill", true, 12)])
+                .unwrap(),
+            vec!["op3".to_owned()]
+        );
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (4, 3));
+        assert_eq!(status.tags, vec!["chill".to_owned()]);
+
+        assert_eq!(
+            store
+                .set_tags(&[change("op4", " Focus ", true, 1)])
+                .unwrap(),
+            vec!["op4".to_owned()]
+        );
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (5, 4));
+        assert_eq!(
+            status.tags,
+            vec!["chill".to_owned(), "focus".to_owned()]
+        );
+
+        assert_eq!(store.flush_if_due(true).unwrap(), 4);
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (5, 0));
+        assert_eq!(
+            status.tags,
+            vec!["chill".to_owned(), "focus".to_owned()]
+        );
+        let files = batch_files(&batches_dir);
+        assert_eq!(files.len(), 1);
+        let events = read_events(&files[0]);
+        assert_eq!(events.len(), 4);
+        let expected = [
+            ("op1", "chill", true, 10_i64),
+            ("op2", "chill", false, 11),
+            ("op3", "chill", true, 12),
+            ("op4", "focus", true, 13),
+        ];
+        for (event, (op, tag, blocked, clock)) in events.iter().zip(expected) {
+            assert_eq!(event["type"], json!("tag"));
+            assert_eq!(event["op"], json!(op));
+            assert_eq!(event["tag"], json!(tag));
+            assert_eq!(event["blocked"], json!(blocked));
+            assert_eq!(event["clock"], json!(clock));
+            assert_eq!(event["writer"], json!(store.writer_id.as_str()));
+        }
+
+        let err = store
+            .set_tags(&[
+                change("rollback-ok", "Jazz", true, 20),
+                change("bad", "   ", true, 21),
+            ])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("invalid music tag"), "{err}");
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (5, 0));
+        assert_eq!(
+            status.tags,
+            vec!["chill".to_owned(), "focus".to_owned()]
+        );
+
+        assert_eq!(
+            store
+                .set_tags(&[change("rollback-ok", "Jazz", true, 20)])
+                .unwrap(),
+            vec!["rollback-ok".to_owned()]
+        );
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (6, 1));
+        assert_eq!(
+            status.tags,
+            vec![
+                "chill".to_owned(),
+                "focus".to_owned(),
+                "jazz".to_owned()
+            ]
+        );
+
+        let err = store
+            .set_tags(&[change("", "rock", true, 30)])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("invalid music request identifier"), "{err}");
+    }
+
+    #[test]
+    fn matches_spotify_and_soundcloud_history_across_formats() {
+        let dir = TestDir::new();
+        let (state_dir, batches_dir) = paths(&dir);
+        let store = Store::open(state_dir, batches_dir).unwrap();
+        store
+            .record_plays(&[
+                PlayRecord {
+                    request_id: "p1".to_owned(),
+                    track_id: "spotify:blue monday::new order".to_owned(),
+                    day: 20_000,
+                },
+                PlayRecord {
+                    request_id: "p2".to_owned(),
+                    track_id: "spotify:cool song::some artist".to_owned(),
+                    day: 20_000,
+                },
+                PlayRecord {
+                    request_id: "p3".to_owned(),
+                    track_id: "/someuser/blue-monday?utm_source=x".to_owned(),
+                    day: 20_001,
+                },
+            ])
+            .unwrap();
+        let spotify =
+            |request_id: &str, title: Option<&str>, artist: Option<&str>| MatchCandidate {
+                request_id: request_id.to_owned(),
+                kind: "spotify".to_owned(),
+                track_id: None,
+                title: title.map(str::to_owned),
+                artist: artist.map(str::to_owned),
+                user: None,
+            };
+        let soundcloud = |request_id: &str,
+                          track_id: Option<&str>,
+                          title: Option<&str>,
+                          user: Option<&str>| MatchCandidate {
+            request_id: request_id.to_owned(),
+            kind: "soundcloud".to_owned(),
+            track_id: track_id.map(str::to_owned),
+            title: title.map(str::to_owned),
+            artist: None,
+            user: user.map(str::to_owned),
+        };
+        let candidates = vec![
+            spotify("s1", Some("  Blue Monday "), Some("NEW ORDER")),
+            spotify("s2", Some("Blue-Monday!"), Some("New Order, Daft Punk")),
+            spotify("s3", Some("Blue Monday"), Some("someuser")),
+            spotify("s4", Some("Blue Monday"), Some("Daft Punk")),
+            spotify("s5", Some("Unplayed Song"), Some("Nobody")),
+            spotify("s6", Some("   "), Some("New Order")),
+            soundcloud("sc1", Some("/someuser/blue-monday?si=abc"), None, None),
+            soundcloud(
+                "sc2",
+                Some("/other/blue-monday-remix"),
+                Some("Blue Monday official video"),
+                Some("New Order"),
+            ),
+            soundcloud(
+                "sc3",
+                Some("/other/blue-monday-remix"),
+                Some("Blue Monday"),
+                Some("Daft Punk"),
+            ),
+            soundcloud(
+                "sc4",
+                Some("/x/prefix-cool-song"),
+                None,
+                Some("Some Artist"),
+            ),
+            soundcloud(
+                "sc5",
+                Some("/x/unknown-thing"),
+                Some("Some Other Song"),
+                Some("Nobody"),
+            ),
+        ];
+        let results = store.match_candidates(&candidates).unwrap();
+        let got = results
+            .into_iter()
+            .map(|result| (result.request_id, result.played))
+            .collect::<Vec<_>>();
+        let expected = [
+            ("s1", true),
+            ("s2", true),
+            ("s3", true),
+            ("s4", false),
+            ("s5", false),
+            ("s6", false),
+            ("sc1", true),
+            ("sc2", true),
+            ("sc3", false),
+            ("sc4", true),
+            ("sc5", false),
+        ];
+        assert_eq!(
+            got,
+            expected
+                .iter()
+                .map(|(id, played)| ((*id).to_owned(), *played))
+                .collect::<Vec<_>>()
+        );
+
+        let err = store
+            .match_candidates(&[MatchCandidate {
+                request_id: "bad-kind".to_owned(),
+                kind: "youtube".to_owned(),
+                track_id: Some("/a/b".to_owned()),
+                title: None,
+                artist: None,
+                user: None,
+            }])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("unsupported music match kind: youtube"),
+            "{err}"
+        );
+
+        let err = store
+            .match_candidates(&[soundcloud("sc6", None, Some("Blue Monday"), None)])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("missing its track identifier"), "{err}");
+
+        let err = store
+            .match_candidates(&[spotify("", Some("Blue Monday"), Some("New Order"))])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("invalid music request identifier"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn handle_request_enforces_limits_and_rolls_back_invalid_batches() {
+        let dir = TestDir::new();
+        let (state_dir, batches_dir) = paths(&dir);
+        let store = Store::open(state_dir, batches_dir).unwrap();
+        let valid_play = json!({
+            "request_id": "req-1",
+            "track_id": "/artist/track",
+            "day": 20_000
+        });
+
+        let err = store
+            .handle_request(
+                "records",
+                json!({"version": 2, "records": [valid_play.clone()]}),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("invalid music record batch"), "{err}");
+
+        for action in ["records", "tags_set", "match"] {
+            let err = store
+                .handle_request(action, json!({"version": 1, "records": []}))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("invalid music"), "{action}: {err}");
+        }
+
+        let records = (0..501)
+            .map(|index| {
+                json!({
+                    "request_id": format!("r{index}"),
+                    "track_id": "/a/b",
+                    "day": 20_000
+                })
+            })
+            .collect::<Vec<_>>();
+        assert!(store
+            .handle_request("records", json!({"version": 1, "records": records}))
+            .is_err());
+
+        let tags = (0..201)
+            .map(|index| {
+                json!({
+                    "request_id": format!("t{index}"),
+                    "tag": "x",
+                    "blocked": true,
+                    "clock": 1
+                })
+            })
+            .collect::<Vec<_>>();
+        let err = store
+            .handle_request("tags_set", json!({"version": 1, "records": tags}))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("invalid music tag batch"), "{err}");
+
+        let matches = (0..301)
+            .map(|index| {
+                json!({
+                    "request_id": format!("m{index}"),
+                    "kind": "spotify",
+                    "title": "x",
+                    "artist": "y"
+                })
+            })
+            .collect::<Vec<_>>();
+        let err = store
+            .handle_request("match", json!({"version": 1, "records": matches}))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("invalid music match batch"), "{err}");
+
+        let err = store
+            .handle_request(
+                "records",
+                json!({
+                    "version": 1,
+                    "records": [
+                        valid_play,
+                        {"request_id": "req-2", "track_id": "https://bad", "day": 20_000}
+                    ]
+                }),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("must be a SoundCloud path or Spotify key"),
+            "{err}"
+        );
+        let status = store.status().unwrap();
+        assert_eq!(
+            (status.revision, status.played_count, status.pending_count),
+            (1, 0, 0)
+        );
+
+        let err = store
+            .handle_request(
+                "records",
+                json!({"version": 1, "records": [{"request_id": "", "track_id": "/a/b", "day": 20_000}]}),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("invalid music request identifier"), "{err}");
+
+        let err = store
+            .handle_request(
+                "records",
+                json!({"version": 1, "records": [{"request_id": "req-3", "track_id": "/a/b", "day": 0}]}),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("outside the supported range"), "{err}");
+
+        let err = store
+            .handle_request(
+                "tags_set",
+                json!({
+                    "version": 1,
+                    "records": [
+                        {"request_id": "tag-ok", "tag": "Jazz", "blocked": true, "clock": 1},
+                        {"request_id": "tag-bad", "tag": " ", "blocked": true, "clock": 2}
+                    ]
+                }),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("invalid music tag"), "{err}");
+        let status = store.status().unwrap();
+        assert_eq!((status.revision, status.pending_count), (1, 0));
+        assert!(status.tags.is_empty());
+
+        let retried = store
+            .handle_request(
+                "tags_set",
+                json!({
+                    "version": 1,
+                    "records": [
+                        {"request_id": "tag-ok", "tag": "Jazz", "blocked": true, "clock": 1}
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(retried["acks"], json!(["tag-ok"]));
+
+        let err = store
+            .handle_request("unknown", json!({}))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("unsupported music request"), "{err}");
+    }
+
+    #[test]
+    fn handle_request_dispatches_music_actions_and_sync_now_publishes_batch() {
+        let dir = TestDir::new();
+        let (state_dir, batches_dir) = paths(&dir);
+        let store = Store::open(state_dir, batches_dir.clone()).unwrap();
+
+        let recorded = store
+            .handle_request(
+                "records",
+                json!({
+                    "version": 1,
+                    "records": [
+                        {
+                            "request_id": "req-1",
+                            "track_id": "spotify:blue monday::new order",
+                            "day": 20_000
+                        }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(recorded["success"], json!(true));
+        assert_eq!(recorded["version"], json!(1));
+        assert_eq!(recorded["acks"], json!(["req-1"]));
+        assert_eq!(recorded["revision"], json!(2));
+
+        let status = store.handle_request("status", json!({})).unwrap();
+        assert_eq!(status["status"]["played_count"], json!(1));
+        assert_eq!(status["status"]["pending_count"], json!(1));
+
+        let tags = store
+            .handle_request(
+                "tags_set",
+                json!({
+                    "version": 1,
+                    "records": [
+                        {"request_id": "tag-1", "tag": "Chill", "blocked": true, "clock": 1}
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(tags["acks"], json!(["tag-1"]));
+        let tags = store.handle_request("tags", json!({})).unwrap();
+        assert_eq!(tags["tags"], json!(["chill"]));
+
+        let matched = store
+            .handle_request(
+                "match",
+                json!({
+                    "version": 1,
+                    "records": [
+                        {
+                            "request_id": "match-1",
+                            "kind": "spotify",
+                            "title": "Blue Monday",
+                            "artist": "New Order"
+                        }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(matched["results"][0]["played"], json!(true));
+
+        let flushed = store.handle_request("sync_now", json!({})).unwrap();
+        assert_eq!(flushed["published_records"], json!(2));
+        assert_eq!(flushed["status"]["pending_count"], json!(0));
+        let files = batch_files(&batches_dir);
+        assert_eq!(files.len(), 1);
+        let events = read_events(&files[0]);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["type"], json!("played"));
+        assert_eq!(events[1]["type"], json!("tag"));
+
+        let soon = store.handle_request("flush_soon", json!({})).unwrap();
+        assert_eq!(soon["success"], json!(true));
+        let flushed = store.handle_request("sync_now", json!({})).unwrap();
+        assert_eq!(flushed["published_records"], json!(0));
+    }
 }

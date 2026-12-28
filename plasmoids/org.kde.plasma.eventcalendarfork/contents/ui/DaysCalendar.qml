@@ -158,6 +158,19 @@ Item {
 		}
 
 		PlasmaComponents3.ToolButton {
+			id: refreshButton
+			icon.name: "view-refresh"
+			onClicked: logic.update()
+			property string tooltip: i18n("Refresh Events")
+			QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+			QQC2.ToolTip.text: tooltip
+			QQC2.ToolTip.visible: hovered
+			Accessible.name: tooltip
+			//SEE QTBUG-58307
+			Layout.preferredHeight: implicitHeight + implicitHeight%2
+		}
+
+		PlasmaComponents3.ToolButton {
 			id: previousButton
 			icon.name: "go-previous"
 			onClicked: daysCalendar.previous()

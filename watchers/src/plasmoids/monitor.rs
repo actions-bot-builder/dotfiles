@@ -140,16 +140,17 @@ fn collect_service_failures(
     let configured = config
         .services
         .iter()
-        .map(|service| service.unit.as_str())
+        .map(|service| dead_since_key(service.scope, &service.unit))
         .collect::<HashSet<_>>();
-    dead_since.retain(|unit, _| configured.contains(unit.as_str()));
+    dead_since.retain(|key, _| configured.contains(key));
     for service in &config.services {
+        let key = dead_since_key(service.scope, &service.unit);
         if is_active(service) {
-            dead_since.remove(&service.unit);
+            dead_since.remove(&key);
             continue;
         }
 
-        let since = dead_since.entry(service.unit.clone()).or_insert(now);
+        let since = dead_since.entry(key).or_insert(now);
         if now.saturating_sub(*since) >= config.service_grace_secs {
             let display = if service.scope == ServiceScope::System {
                 format!("{} (sudo)", service.display)
@@ -162,6 +163,14 @@ fn collect_service_failures(
 
     failed.extend(check_autostart(now, uptime, state_dir));
     failed
+}
+
+fn dead_since_key(scope: ServiceScope, unit: &str) -> String {
+    let scope = match scope {
+        ServiceScope::User => "user",
+        ServiceScope::System => "system",
+    };
+    format!("{scope}:{unit}")
 }
 
 enum UnitQueryError {
@@ -312,7 +321,7 @@ fn iso_timestamp(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{check_autostart, collect_service_failures, read_dead_since};
-    use crate::plasmoids::config::MonitorConfig;
+    use crate::plasmoids::config::{MonitorConfig, ServiceConfig, ServiceScope};
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -336,6 +345,38 @@ mod tests {
         let recovered =
             collect_service_failures(&config, 170, 570, &state, &mut dead_since, active);
         assert!(!recovered.iter().any(|item| item["name"] == "Kanata"));
+        let _ = std::fs::remove_dir_all(state);
+    }
+
+    #[test]
+    fn same_unit_in_different_scopes_keeps_independent_grace_state() {
+        let config = MonitorConfig {
+            services: vec![
+                ServiceConfig {
+                    unit: "shared.service".to_string(),
+                    display: "User Shared".to_string(),
+                    scope: ServiceScope::User,
+                },
+                ServiceConfig {
+                    unit: "shared.service".to_string(),
+                    display: "System Shared".to_string(),
+                    scope: ServiceScope::System,
+                },
+            ],
+            ..MonitorConfig::default()
+        };
+        let state = std::env::temp_dir().join(format!(
+            "watchers-monitor-scoped-grace-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&state).unwrap();
+        let mut dead_since = HashMap::new();
+        let system_active = |service: &ServiceConfig| service.scope == ServiceScope::System;
+        let first = collect_service_failures(&config, 100, 0, &state, &mut dead_since, system_active);
+        assert!(first.is_empty());
+        let overdue =
+            collect_service_failures(&config, 160, 0, &state, &mut dead_since, system_active);
+        assert_eq!(overdue, vec![json!({"name":"User Shared","since":100})]);
         let _ = std::fs::remove_dir_all(state);
     }
 

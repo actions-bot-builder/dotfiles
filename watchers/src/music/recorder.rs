@@ -359,33 +359,18 @@ fn string_values(metadata: &HashMap<String, OwnedValue>, key: &str) -> Vec<Strin
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
+    rust_common::time::now_epoch_ms() as i64
 }
 
 /// Local calendar day as days since the epoch, matching `localDay` in
 /// `userscripts/libs/watchers-music.js`.
 fn local_day(now: SystemTime) -> i64 {
-    let seconds = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as libc::time_t;
-    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-    // SAFETY: localtime_r writes one `tm` through the pointer and returns null on
-    // failure; the pointer is valid for writes and the result is checked.
-    let filled = unsafe { libc::localtime_r(&seconds, local.as_mut_ptr()) };
-    if filled.is_null() {
-        return 0;
-    }
-    // SAFETY: localtime_r succeeded, so it initialised the whole `tm`.
-    let local = unsafe { local.assume_init() };
-    days_from_civil(
-        i64::from(local.tm_year + 1_900),
-        i64::from(local.tm_mon + 1),
-        i64::from(local.tm_mday),
-    )
+    let seconds = now
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    rust_common::time::local_day(seconds).unwrap_or(0)
 }
-
-use rust_common::time::days_from_civil;
 
 #[cfg(test)]
 mod tests {
@@ -533,8 +518,8 @@ mod tests {
 
     #[test]
     fn calendar_days_match_the_shared_extensions_local_day() {
-        assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(days_from_civil(2026, 12, 10), 20_797);
-        assert_eq!(days_from_civil(2024, 2, 29), 19_782);
+        assert_eq!(rust_common::time::days_from_civil(1970, 1, 1), 0);
+        assert_eq!(rust_common::time::days_from_civil(2026, 12, 10), 20_797);
+        assert_eq!(rust_common::time::days_from_civil(2024, 2, 29), 19_782);
     }
 }

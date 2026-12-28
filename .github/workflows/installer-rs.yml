@@ -289,6 +289,7 @@ jobs:
           if [[ -f Cargo.lock ]]; then
             lock_args=(--locked)
           fi
+          CARGO_TARGET_DIR=target cargo test --manifest-path ../libs/rust-common/Cargo.toml --locked -- --test-threads=1
           cargo test "${lock_args[@]}"
           cargo run "${lock_args[@]}" -- completion bash | bash -n
           bash -n PKGBUILD

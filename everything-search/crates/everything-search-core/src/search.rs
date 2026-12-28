@@ -6,7 +6,7 @@ use smallvec::SmallVec;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -255,66 +255,20 @@ fn query_history_from_file(path: &Path, legacy: Vec<String>) -> Vec<String> {
     history
 }
 
-static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-struct ConfigWriteLock {
-    _file: std::fs::File,
-}
-
 fn write_text_atomic(path: &Path, contents: &str) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| format!("{} has no file name", path.display()))?;
-    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let temp_path = parent.join(format!(
-        ".{}.tmp.{}.{}",
-        file_name.to_string_lossy(),
-        std::process::id(),
-        TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    let result = (|| -> std::io::Result<()> {
-        use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)?;
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&temp_path, path)?;
-        if let Ok(directory) = std::fs::File::open(parent) {
-            let _ = directory.sync_all();
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp_path);
-    }
-    result.map_err(|error| error.to_string())
+    rust_common::fs_util::atomic_write(path, contents.as_bytes(), 0o644)
+        .map_err(|error| error.to_string())
 }
 
-fn lock_config_write(path: &Path) -> Result<ConfigWriteLock, String> {
+fn lock_config_write(path: &Path) -> Result<rust_common::fs_util::FileLock, String> {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     path.hash(&mut hasher);
     let base = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("everything-search");
-    std::fs::create_dir_all(&base).map_err(|error| error.to_string())?;
     let lock_path = base.join(format!("config-write-{:016x}.lock", hasher.finish()));
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|error| error.to_string())?;
-    rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive)
-        .map_err(|error| error.to_string())?;
-    Ok(ConfigWriteLock { _file: file })
+    rust_common::fs_util::FileLock::acquire_exclusive(&lock_path, "everything-search config lock")
 }
 
 fn write_query_history_file(path: &Path, history: &[String]) -> Result<(), String> {
@@ -3154,6 +3108,35 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_config_write_refuses_symlinks_and_uses_shared_permissions() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let tree = tempdir().unwrap();
+        let path = tree
+            .path()
+            .join("everything-search")
+            .join("query_history.json");
+        write_text_atomic(&path, "[\"first\"]").unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[\"first\"]");
+
+        let target = tree.path().join("outside.json");
+        std::fs::write(&target, "keep").unwrap();
+        let link = tree.path().join("link.json");
+        symlink(&target, &link).unwrap();
+        assert!(write_text_atomic(&link, "replace").is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 
     #[test]

@@ -203,6 +203,7 @@ pub fn atomic_write_replace(path: &Path, contents: &[u8], mode: u32) -> io::Resu
 
 /// Advisory `flock(2)` guard that refuses symlinks.
 #[cfg(unix)]
+#[derive(Debug)]
 pub struct FileLock {
     file: File,
 }
@@ -348,6 +349,64 @@ mod tests {
         assert!(atomic_write_replace_if_changed(&link, b"replaced", 0o644).unwrap());
         assert!(!fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(fs::read(&link).unwrap(), b"replaced");
+        assert_eq!(fs::read(&target).unwrap(), b"keep");
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_lock_is_exclusive_probeable_and_refuses_symlinks() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "rust-common-file-lock-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let lock_path = dir.join("state.lock");
+
+        let first = FileLock::try_acquire_exclusive(&lock_path, "test lock")
+            .unwrap()
+            .expect("first lock");
+        assert!(FileLock::is_locked(&lock_path, "test lock").unwrap());
+        assert!(FileLock::try_acquire_exclusive(&lock_path, "test lock")
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            fs::symlink_metadata(&lock_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        drop(first);
+        assert!(!FileLock::is_locked(&lock_path, "test lock").unwrap());
+        let again = FileLock::try_acquire_exclusive(&lock_path, "test lock")
+            .unwrap()
+            .expect("released lock");
+        drop(again);
+
+        let target = dir.join("outside.lock");
+        fs::write(&target, b"keep").unwrap();
+        let link = dir.join("link.lock");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let acquire_error = match FileLock::acquire_exclusive(&link, "test lock") {
+            Ok(_) => panic!("a symlink lock must be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            acquire_error.contains("must not be a symlink"),
+            "{acquire_error}"
+        );
+        let try_error = match FileLock::try_acquire_exclusive(&link, "test lock") {
+            Ok(_) => panic!("a symlink lock must be refused"),
+            Err(error) => error,
+        };
+        assert!(try_error.contains("must not be a symlink"), "{try_error}");
         assert_eq!(fs::read(&target).unwrap(), b"keep");
 
         let _ = fs::remove_dir_all(dir);

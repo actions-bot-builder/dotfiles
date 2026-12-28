@@ -6,8 +6,7 @@
 //! lock as the rest of the stack.
 
 use std::env;
-use std::fs::{self, File, OpenOptions};
-use std::os::unix::io::AsRawFd;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -70,7 +69,7 @@ pub(crate) fn require_gate_if_configured(app: &str) -> Result<(), i32> {
 }
 
 pub(crate) struct RepoLock {
-    _file: File,
+    _lock: rust_common::fs_util::FileLock,
 }
 
 fn resolve_git_dir(repo: &Path) -> Option<PathBuf> {
@@ -112,34 +111,18 @@ fn lock_sync_repo_at(repo: &Path) -> Result<Option<RepoLock>, String> {
         return Ok(None);
     };
     let lock_path = git_dir.join("dotfiles-sync.lock");
-    if lock_path.is_symlink() {
-        return Err(format!(
-            "sync repo lock must not be a symlink: {}",
-            lock_path.display()
-        ));
-    }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .open(&lock_path)
-        .map_err(|err| format!("could not open {}: {err}", lock_path.display()))?;
-    loop {
-        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-        if result == 0 {
-            return Ok(Some(RepoLock { _file: file }));
-        }
-        let error = std::io::Error::last_os_error();
-        if error.kind() == std::io::ErrorKind::Interrupted {
-            continue;
-        }
-        return Err(format!("could not lock {}: {error}", lock_path.display()));
-    }
+    let lock = rust_common::fs_util::FileLock::acquire_exclusive(
+        &lock_path,
+        &format!("sync repo lock {}", lock_path.display()),
+    )?;
+    Ok(Some(RepoLock { _lock: lock }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::OpenOptions;
+    use std::os::unix::io::AsRawFd;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
@@ -203,5 +186,25 @@ mod tests {
     fn skips_locking_outside_a_git_checkout() {
         let root = TestDir::new();
         assert!(lock_sync_repo_at(&root.0).unwrap().is_none());
+    }
+
+    #[test]
+    fn refuses_a_symlink_lock_file() {
+        use std::os::unix::fs::symlink;
+
+        let root = TestDir::new();
+        let repo = root.0.join("repo");
+        let git_dir = repo.join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        let target = root.0.join("outside.lock");
+        fs::write(&target, b"keep").unwrap();
+        symlink(&target, git_dir.join("dotfiles-sync.lock")).unwrap();
+
+        let error = match lock_sync_repo_at(&repo) {
+            Ok(_) => panic!("a symlink lock must be refused"),
+            Err(error) => error,
+        };
+        assert!(error.contains("must not be a symlink"), "{error}");
+        assert_eq!(fs::read(&target).unwrap(), b"keep");
     }
 }

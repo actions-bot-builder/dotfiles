@@ -1,0 +1,287 @@
+package hackernews
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+)
+
+func assertDigestStateEqual(t *testing.T, got, want DigestState) {
+	t.Helper()
+	if !got.LastDigestAt.Equal(want.LastDigestAt) {
+		t.Fatalf("LastDigestAt = %v, want %v", got.LastDigestAt, want.LastDigestAt)
+	}
+	if len(got.Stories) != len(want.Stories) {
+		t.Fatalf("stories count = %d, want %d", len(got.Stories), len(want.Stories))
+	}
+	for id, wantStory := range want.Stories {
+		gotStory, ok := got.Stories[id]
+		if !ok {
+			t.Fatalf("missing story %d", id)
+		}
+		if gotStory.ID != wantStory.ID || gotStory.Title != wantStory.Title || gotStory.Points != wantStory.Points || !gotStory.SeenAt.Equal(wantStory.SeenAt) {
+			t.Fatalf("story %d = %+v, want %+v", id, gotStory, wantStory)
+		}
+	}
+}
+
+func TestDigestStateRoundTripAndIdempotentSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hackernews", "digest-state.json")
+	now := time.Date(2026, 12, 28, 13, 0, 0, 0, time.UTC)
+	want := DigestState{
+		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC),
+		Stories: map[int]Story{
+			42: {ID: 42, Title: "First story", Points: 100, SeenAt: now},
+			7:  {ID: 7, Title: "Second story", Points: 50, SeenAt: now.Add(-time.Hour)},
+		},
+	}
+	if err := saveDigestState(path, want); err != nil {
+		t.Fatalf("saveDigestState() error = %v", err)
+	}
+	got, needsRewrite, err := loadDigestState(path)
+	if err != nil {
+		t.Fatalf("loadDigestState() error = %v", err)
+	}
+	if needsRewrite {
+		t.Fatal("current revision must not request a rewrite")
+	}
+	assertDigestStateEqual(t, got, want)
+
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(first, &document); err != nil {
+		t.Fatal(err)
+	}
+	if string(document[dataRevisionField]) != "1" {
+		t.Fatalf("data_revision = %s, want 1", document[dataRevisionField])
+	}
+	if err := saveDigestState(path, got); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first) != string(second) {
+		t.Fatalf("save is not idempotent:\nfirst:  %s\nsecond: %s", first, second)
+	}
+}
+
+func TestDigestStateMigratesUnversionedAndRevisionZero(t *testing.T) {
+	for _, prefix := range []string{"", `"data_revision": 0,`} {
+		name := "unversioned"
+		if prefix != "" {
+			name = "revision-zero"
+		}
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "digest-state.json")
+			original := "{" + prefix + `
+  "last_digest_at": "2026-12-27T14:00:00Z",
+  "stories": {
+    "42": {
+      "title": "Legacy story",
+      "points": 123,
+      "seen_at": "2026-12-27T13:00:00Z"
+    }
+  }
+}`
+			if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			state, needsRewrite, err := loadDigestState(path)
+			if err != nil {
+				t.Fatalf("loadDigestState() error = %v", err)
+			}
+			if !needsRewrite {
+				t.Fatal("legacy revision must request a rewrite to stamp the current revision")
+			}
+			if len(state.Stories) != 1 || state.Stories[42].Title != "Legacy story" || state.Stories[42].Points != 123 {
+				t.Fatalf("loaded stories = %+v", state.Stories)
+			}
+			if err := saveDigestState(path, state); err != nil {
+				t.Fatal(err)
+			}
+			var document map[string]json.RawMessage
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(data, &document); err != nil {
+				t.Fatal(err)
+			}
+			if string(document[dataRevisionField]) != "1" {
+				t.Fatalf("data_revision = %s, want 1", document[dataRevisionField])
+			}
+			reloaded, needsRewrite, err := loadDigestState(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if needsRewrite {
+				t.Fatal("migrated state must not request another rewrite")
+			}
+			assertDigestStateEqual(t, reloaded, state)
+		})
+	}
+}
+
+func TestDigestStatePreservesUnknownKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "digest-state.json")
+	original := `{
+  "data_revision": 1,
+  "future_top_level": {"keep": true},
+  "last_digest_at": "2026-12-27T14:00:00Z",
+  "stories": {
+    "42": {
+      "title": "Old title",
+      "points": 1,
+      "seen_at": "2026-12-27T13:00:00Z",
+      "future_story_field": {"nested": [1, 2, 3]}
+    }
+  }
+}`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, needsRewrite, err := loadDigestState(path)
+	if err != nil || needsRewrite {
+		t.Fatalf("loadDigestState() = (%+v, %v, %v)", state, needsRewrite, err)
+	}
+	story := state.Stories[42]
+	story.Points = 2
+	state.Stories[42] = story
+	state.Stories[43] = Story{
+		ID:     43,
+		Title:  "New story",
+		Points: 3,
+		SeenAt: time.Date(2026, 12, 28, 13, 0, 0, 0, time.UTC),
+	}
+	if err := saveDigestState(path, state); err != nil {
+		t.Fatal(err)
+	}
+
+	var got map[string]any
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	wantTop := map[string]any{"keep": true}
+	if !reflect.DeepEqual(got["future_top_level"], wantTop) {
+		t.Fatalf("future_top_level = %#v, want %#v", got["future_top_level"], wantTop)
+	}
+	stories, ok := got["stories"].(map[string]any)
+	if !ok {
+		t.Fatalf("stories = %#v", got["stories"])
+	}
+	storyJSON, ok := stories["42"].(map[string]any)
+	if !ok {
+		t.Fatalf("story 42 = %#v", stories["42"])
+	}
+	wantNested := map[string]any{"nested": []any{float64(1), float64(2), float64(3)}}
+	if !reflect.DeepEqual(storyJSON["future_story_field"], wantNested) {
+		t.Fatalf("future_story_field = %#v, want %#v", storyJSON["future_story_field"], wantNested)
+	}
+	if storyJSON["title"] != "Old title" || storyJSON["points"] != float64(2) {
+		t.Fatalf("updated story = %#v", storyJSON)
+	}
+}
+
+func TestDigestStateRefusesHigherAndCorruptRevisions(t *testing.T) {
+	cases := []struct {
+		name     string
+		revision string
+	}{
+		{name: "newer-revision", revision: `"data_revision": 2,`},
+		{name: "negative", revision: `"data_revision": -1,`},
+		{name: "fractional", revision: `"data_revision": 1.5,`},
+		{name: "boolean", revision: `"data_revision": true,`},
+		{name: "string", revision: `"data_revision": "1",`},
+		{name: "null", revision: `"data_revision": null,`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "digest-state.json")
+			original := []byte("{" + tc.revision + `
+  "last_digest_at": "2026-12-27T14:00:00Z",
+  "stories": {
+    "42": {"title": "Existing", "points": 10, "seen_at": "2026-12-27T13:00:00Z"}
+  }
+}`)
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			state, needsRewrite, err := loadDigestState(path)
+			if !errors.Is(err, errDigestStateReadOnly) {
+				t.Fatalf("loadDigestState() error = %v, want read-only error", err)
+			}
+			if needsRewrite {
+				t.Fatal("unsupported revision must not request a rewrite")
+			}
+			if state.Stories[42].Title != "Existing" || state.Stories[42].Points != 10 {
+				t.Fatalf("known fields were not loaded safely: %+v", state.Stories[42])
+			}
+			saveErr := saveDigestState(path, DigestState{
+				LastDigestAt: time.Now().UTC(),
+				Stories:      map[int]Story{43: {ID: 43, Title: "New", Points: 1, SeenAt: time.Now().UTC()}},
+			})
+			if !errors.Is(saveErr, errDigestStateReadOnly) {
+				t.Fatalf("saveDigestState() error = %v, want read-only error", saveErr)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(original) {
+				t.Fatalf("file was modified:\ngot:  %s\nwant: %s", after, original)
+			}
+		})
+	}
+}
+
+func TestDigestStatePreservesMalformedJSONOnWrite(t *testing.T) {
+	cases := []struct {
+		name     string
+		original string
+	}{
+		{name: "malformed-json", original: `{"data_revision": 1, "stories": {`},
+		{name: "non-object-root", original: `[]`},
+		{name: "invalid-story-shape", original: `{"data_revision": 1, "stories": {"42": "bad"}}`},
+		{name: "invalid-story-id", original: `{"data_revision": 1, "stories": {"abc": {"title": "x"}}}`},
+		{name: "invalid-last-digest", original: `{"data_revision": 1, "last_digest_at": "not-a-date"}`},
+		{name: "invalid-story-points", original: `{"data_revision": 1, "stories": {"42": {"points": "lots"}}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "digest-state.json")
+			original := []byte(tc.original)
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := loadDigestState(path); err == nil {
+				t.Fatal("expected load error for malformed state")
+			}
+			if err := saveDigestState(path, DigestState{
+				LastDigestAt: time.Now().UTC(),
+				Stories:      map[int]Story{42: {ID: 42, Title: "New", Points: 1, SeenAt: time.Now().UTC()}},
+			}); err == nil {
+				t.Fatal("expected save to refuse overwriting malformed state")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(original) {
+				t.Fatalf("malformed file was modified:\ngot:  %s\nwant: %s", after, original)
+			}
+		})
+	}
+}

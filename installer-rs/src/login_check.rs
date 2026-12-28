@@ -5,10 +5,11 @@ use crate::config::{
 use crate::github::GitHubClient;
 use crate::manifest::{
     InstalledEntry, decode_github_manifest_response, decode_github_release_versions,
-    detect_cpu_target, github_manifest_url, github_next_page_url, github_releases_url,
-    read_installed_state,
+    detect_cpu_target, github_manifest_url_with_base, github_next_page_url_with_base,
+    github_releases_url_with_base, read_installed_state,
 };
 use crate::parse_v00_sequence;
+use crate::self_update::{DEFAULT_GITHUB_API_ROOT, github_api_base_https_only};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -41,15 +42,26 @@ pub struct LoginCheckResult {
     pub notified: bool,
 }
 
-pub fn fetch_github_login_update_inputs<F>(repo: &str, mut fetch: F) -> Result<(Value, Vec<u8>), String>
+pub fn fetch_github_login_update_inputs<F>(repo: &str, fetch: F) -> Result<(Value, Vec<u8>), String>
+where
+    F: FnMut(&str) -> Result<(Vec<u8>, String), String>,
+{
+    fetch_github_login_update_inputs_with_api_base(repo, DEFAULT_GITHUB_API_ROOT, fetch)
+}
+
+pub fn fetch_github_login_update_inputs_with_api_base<F>(
+    repo: &str,
+    api_base: &str,
+    mut fetch: F,
+) -> Result<(Value, Vec<u8>), String>
 where
     F: FnMut(&str) -> Result<(Vec<u8>, String), String>,
 {
     let deadline = Instant::now() + Duration::from_secs(LOGIN_UPDATE_CHECK_TIMEOUT_SECS);
-    let (manifest_payload, _) = fetch(&github_manifest_url(repo)?)?;
+    let (manifest_payload, _) = fetch(&github_manifest_url_with_base(repo, api_base)?)?;
     let manifest = decode_github_manifest_response(&manifest_payload)?;
     let mut pages = Vec::new();
-    let mut url = github_releases_url(repo, 1)?;
+    let mut url = github_releases_url_with_base(repo, api_base, 1)?;
     let mut visited = std::collections::HashSet::new();
     visited.insert(url.clone());
 
@@ -67,7 +79,7 @@ where
             }
             pages.push(item.clone());
         }
-        let Some(next) = github_next_page_url(&link, Some(repo))? else {
+        let Some(next) = github_next_page_url_with_base(&link, Some(repo), api_base)? else {
             break;
         };
         if !visited.insert(next.clone()) {
@@ -162,7 +174,30 @@ where
     F: FnMut(&str) -> Result<(Vec<u8>, String), String>,
     N: FnOnce(&str),
 {
-    let (manifest, releases_payload) = fetch_github_login_update_inputs(repo, fetch)?;
+    run_login_update_check_with_api_base(
+        repo,
+        data_home,
+        selected_cpu,
+        DEFAULT_GITHUB_API_ROOT,
+        fetch,
+        notifier,
+    )
+}
+
+pub fn run_login_update_check_with_api_base<F, N>(
+    repo: &str,
+    data_home: &Path,
+    selected_cpu: Option<&str>,
+    api_base: &str,
+    fetch: F,
+    notifier: Option<N>,
+) -> Result<LoginCheckResult, String>
+where
+    F: FnMut(&str) -> Result<(Vec<u8>, String), String>,
+    N: FnOnce(&str),
+{
+    let (manifest, releases_payload) =
+        fetch_github_login_update_inputs_with_api_base(repo, api_base, fetch)?;
     let installed = read_installed_state(&installed_state_path(data_home))?;
     let empty_targets = Map::new();
     let targets = manifest.get("cpu_targets").and_then(Value::as_object).unwrap_or(&empty_targets);
@@ -201,13 +236,28 @@ where
 }
 
 pub fn execute_login_update_check(repo: &str, data_home: &Path) -> i32 {
-    let client = GitHubClient::new(Duration::from_secs(20), Some(data_home), true);
+    execute_login_update_check_with_api_base(repo, data_home, DEFAULT_GITHUB_API_ROOT)
+}
+
+pub fn execute_login_update_check_with_api_base(repo: &str, data_home: &Path, api_base: &str) -> i32 {
+    let client = GitHubClient::new(
+        Duration::from_secs(20),
+        Some(data_home),
+        github_api_base_https_only(api_base),
+    );
     let launch_command = crate::notify::installer_update_action_command(Some(repo), Some(data_home));
     let mut notify_succeeded = false;
     let notifier = |body: &str| {
         notify_succeeded = crate::notify::send_login_update_notification(body, Some(&launch_command));
     };
-    match run_login_update_check(repo, data_home, None, |url| client.get_json(url), Some(notifier)) {
+    match run_login_update_check_with_api_base(
+        repo,
+        data_home,
+        None,
+        api_base,
+        |url| client.get_json(url),
+        Some(notifier),
+    ) {
         Ok(res) => {
             if !res.notification.is_empty() {
                 println!("{}", res.notification);

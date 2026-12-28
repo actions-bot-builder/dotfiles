@@ -47,6 +47,7 @@ RUST_FEATURES := $(if $(filter 1 true yes on,$(DEV)),--features dev-build,)
 all: test build
 
 test:
+	$(MAKE) -C ../libs/rust-common test
 	$(MAKE) test-extension
 	cargo test
 

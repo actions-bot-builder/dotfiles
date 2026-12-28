@@ -663,8 +663,7 @@ fn mode_for_stream(stream: &Stream, focus: &Focus, config: &Config) -> Option<St
         return None;
     }
 
-    let focused =
-        focus.pid == stream.pid || (!stream.pname.is_empty() && stream.pname == focus.pname);
+    let focused = modes::stream_is_focused(stream, focus);
     let (wclass, wname) = if focused {
         (focus.wclass.as_str(), focus.wname.as_str())
     } else {

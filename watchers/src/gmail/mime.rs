@@ -1,9 +1,11 @@
 //! Lightweight RFC 822/MIME parsing for Gmail message notifications.
 //!
 //! This intentionally handles only what the quick viewer needs: decoded
-//! Subject/From headers and the preferred text/plain (or stripped HTML) body.
-//! Base64, quoted-printable, RFC 2047 encoded words, multipart/alternative and
-//! multipart/mixed are covered without pulling in a full mail parser.
+//! Subject/From headers, the preferred text/plain (or stripped HTML) body, and
+//! an optional CommonMark-subset rendering of the HTML part for Slint's
+//! StyledText. Base64, quoted-printable, RFC 2047 encoded words,
+//! multipart/alternative and multipart/mixed are covered without pulling in a
+//! full mail parser.
 
 use base64::Engine as _;
 use std::collections::HashMap;
@@ -13,6 +15,9 @@ pub struct ParsedMail {
     pub subject: String,
     pub from: String,
     pub body: String,
+    /// Styled-markup rendering of the HTML part (CommonMark plus the `<u>` and
+    /// `<font>` tags Slint supports). `None` when the mail has no HTML part.
+    pub body_markdown: Option<String>,
     pub date_ms: Option<u64>,
 }
 
@@ -33,17 +38,24 @@ pub fn parse_mail(raw: &[u8], max_body_bytes: usize) -> ParsedMail {
 
     let mut collected = PartText::default();
     collect_text(&headers, body_bytes, &mut collected, 0);
-    let body = match collected.plain {
-        Some(text) if !text.trim().is_empty() => normalize_plain(&text),
+    let body = match collected.plain.as_deref() {
+        Some(text) if !text.trim().is_empty() => normalize_plain(text),
         _ => collected
             .html
-            .map(|html| html_to_text(&html))
+            .as_deref()
+            .map(html_to_text)
             .unwrap_or_default(),
     };
+    let body_markdown = collected
+        .html
+        .as_deref()
+        .filter(|html| !html.trim().is_empty())
+        .and_then(|html| html_to_markdown(html, max_body_bytes));
     ParsedMail {
         subject,
         from,
         body: truncate_body(body, max_body_bytes),
+        body_markdown,
         date_ms,
     }
 }
@@ -459,6 +471,561 @@ fn cp1252_char(byte: u8) -> char {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct HtmlStyle {
+    strong: bool,
+    emphasis: bool,
+    underline: bool,
+    strike: bool,
+    code: bool,
+    link: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum HtmlToken {
+    Text(String, HtmlStyle),
+    Literal(String),
+    Break,
+}
+
+fn html_to_markdown(html: &str, max_body_bytes: usize) -> Option<String> {
+    let blocks = parse_html_blocks(html);
+    let rendered = render_markdown_blocks(&blocks, max_body_bytes);
+    (!rendered.trim().is_empty()).then_some(rendered)
+}
+
+fn parse_html_blocks(html: &str) -> Vec<Vec<HtmlToken>> {
+    let bytes = html.as_bytes();
+    let lower = html.to_ascii_lowercase();
+    let mut blocks: Vec<Vec<HtmlToken>> = Vec::new();
+    let mut block: Vec<HtmlToken> = Vec::new();
+    let mut styles: Vec<(String, HtmlStyle)> = Vec::new();
+    let mut style = HtmlStyle::default();
+    let mut list_stack: Vec<Option<u32>> = Vec::new();
+    let mut skip_tag: Option<String> = None;
+    let mut pre_depth = 0usize;
+    let mut index = 0usize;
+    let mut text_start = 0usize;
+
+    while index < bytes.len() {
+        if bytes[index] != b'<' {
+            index += 1;
+            continue;
+        }
+        if index > text_start && skip_tag.is_none() {
+            push_html_text(&mut block, &html[text_start..index], &style, pre_depth > 0);
+        }
+        if lower[index..].starts_with("<!--") {
+            let end = lower[index + 4..]
+                .find("-->")
+                .map(|offset| index + 4 + offset + 3)
+                .unwrap_or(bytes.len());
+            index = end;
+            text_start = index;
+            continue;
+        }
+        let Some(offset) = lower[index..].find('>') else {
+            break;
+        };
+        let tag_end = index + offset;
+        let raw_tag = html[index + 1..tag_end].trim();
+        let tag_lower = raw_tag.to_ascii_lowercase();
+        let closing = tag_lower.starts_with('/');
+        let name = tag_lower
+            .trim_start_matches('/')
+            .split(|character: char| character.is_ascii_whitespace() || character == '/')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let self_closing = tag_lower.ends_with('/')
+            || matches!(
+                name.as_str(),
+                "br" | "hr"
+                    | "img"
+                    | "meta"
+                    | "link"
+                    | "input"
+                    | "wbr"
+                    | "col"
+                    | "area"
+                    | "base"
+                    | "embed"
+                    | "param"
+                    | "source"
+                    | "track"
+            );
+        index = tag_end + 1;
+        text_start = index;
+
+        if let Some(skip) = skip_tag.as_deref() {
+            if closing && name == skip {
+                skip_tag = None;
+            }
+            continue;
+        }
+        if name.is_empty() || name.starts_with('!') || name.starts_with('?') {
+            continue;
+        }
+        if !closing
+            && !self_closing
+            && matches!(
+                name.as_str(),
+                "script" | "style" | "head" | "title" | "template" | "noscript"
+            )
+        {
+            skip_tag = Some(name);
+            continue;
+        }
+        if !closing && name == "br" {
+            block.push(HtmlToken::Break);
+            continue;
+        }
+        if !closing && name == "hr" {
+            flush_html_block(&mut blocks, &mut block);
+            continue;
+        }
+
+        if closing {
+            if matches!(
+                name.as_str(),
+                "b" | "strong"
+                    | "i"
+                    | "em"
+                    | "u"
+                    | "s"
+                    | "strike"
+                    | "del"
+                    | "code"
+                    | "tt"
+                    | "kbd"
+                    | "a"
+                    | "h1"
+                    | "h2"
+                    | "h3"
+                    | "h4"
+                    | "h5"
+                    | "h6"
+            ) {
+                pop_html_style(&mut styles, &mut style, &name);
+                if name.starts_with('h') {
+                    flush_html_block(&mut blocks, &mut block);
+                }
+            } else if matches!(name.as_str(), "ul" | "ol") {
+                list_stack.pop();
+                flush_html_block(&mut blocks, &mut block);
+            } else if is_block_tag(&name) {
+                if name == "pre" {
+                    pre_depth = pre_depth.saturating_sub(1);
+                }
+                flush_html_block(&mut blocks, &mut block);
+            }
+            continue;
+        }
+
+        match name.as_str() {
+            "b" | "strong" | "i" | "em" | "u" | "s" | "strike" | "del" | "code"
+            | "tt" | "kbd" => start_html_style(&mut styles, &mut style, &name),
+            "a" => {
+                styles.push((name.clone(), style.clone()));
+                style.link = html_attr(raw_tag, "href").and_then(|value| sanitize_link(&value));
+            }
+            "ul" => {
+                flush_html_block(&mut blocks, &mut block);
+                list_stack.push(None);
+            }
+            "ol" => {
+                flush_html_block(&mut blocks, &mut block);
+                list_stack.push(Some(0));
+            }
+            "li" => {
+                flush_html_block(&mut blocks, &mut block);
+                let prefix = match list_stack.last_mut() {
+                    Some(Some(counter)) => {
+                        *counter += 1;
+                        format!("{}) ", *counter)
+                    }
+                    _ => "• ".to_string(),
+                };
+                block.push(HtmlToken::Literal(prefix));
+            }
+            "td" | "th" => {
+                if !block.is_empty() {
+                    block.push(HtmlToken::Literal("  ".to_string()));
+                }
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                flush_html_block(&mut blocks, &mut block);
+                styles.push((name.clone(), style.clone()));
+                style.strong = true;
+            }
+            "pre" => {
+                flush_html_block(&mut blocks, &mut block);
+                pre_depth += 1;
+            }
+            other if is_block_tag(other) => flush_html_block(&mut blocks, &mut block),
+            _ => {}
+        }
+    }
+    if text_start < bytes.len() && skip_tag.is_none() {
+        push_html_text(&mut block, &html[text_start..], &style, pre_depth > 0);
+    }
+    flush_html_block(&mut blocks, &mut block);
+    blocks
+}
+
+fn is_block_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "p" | "div"
+            | "section"
+            | "article"
+            | "header"
+            | "footer"
+            | "main"
+            | "aside"
+            | "nav"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "blockquote"
+            | "pre"
+            | "table"
+            | "thead"
+            | "tbody"
+            | "tfoot"
+            | "tr"
+            | "dt"
+            | "dd"
+            | "figure"
+            | "figcaption"
+            | "address"
+            | "center"
+    )
+}
+
+fn start_html_style(styles: &mut Vec<(String, HtmlStyle)>, style: &mut HtmlStyle, tag: &str) {
+    styles.push((tag.to_string(), style.clone()));
+    match tag {
+        "b" | "strong" => style.strong = true,
+        "i" | "em" => style.emphasis = true,
+        "u" => style.underline = true,
+        "s" | "strike" | "del" => style.strike = true,
+        "code" | "tt" | "kbd" => style.code = true,
+        _ => {}
+    }
+}
+
+fn pop_html_style(styles: &mut Vec<(String, HtmlStyle)>, style: &mut HtmlStyle, tag: &str) {
+    if let Some(position) = styles.iter().rposition(|(name, _)| name == tag) {
+        let (_, previous) = styles.remove(position);
+        styles.truncate(position);
+        *style = previous;
+    }
+}
+
+fn html_attr(tag: &str, attr: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let mut search = 0usize;
+    while let Some(offset) = lower[search..].find(attr) {
+        let start = search + offset;
+        let before_ok = start == 0
+            || matches!(
+                lower.as_bytes()[start - 1],
+                b' ' | b'\t' | b'\n' | b'\r' | b'/'
+            );
+        let after = start + attr.len();
+        if before_ok && after < lower.len() {
+            let rest = tag[after..].trim_start();
+            if let Some(rest) = rest.strip_prefix('=') {
+                let value = rest.trim_start();
+                if let Some(rest) = value.strip_prefix('"') {
+                    return rest.split('"').next().map(str::to_string);
+                }
+                if let Some(rest) = value.strip_prefix('\'') {
+                    return rest.split('\'').next().map(str::to_string);
+                }
+                let value = value
+                    .split(|character: char| character.is_ascii_whitespace() || character == '>')
+                    .next()
+                    .unwrap_or("");
+                return Some(value.trim_end_matches('/').to_string());
+            }
+        }
+        search = after;
+    }
+    None
+}
+
+fn sanitize_link(value: &str) -> Option<String> {
+    let decoded = html_escape::decode_html_entities(value);
+    let trimmed = decoded.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let safe_scheme = lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:");
+    let safe_chars = !trimmed.is_empty()
+        && trimmed.len() <= 2048
+        && !trimmed.chars().any(|character| {
+            character.is_control()
+                || character.is_whitespace()
+                || matches!(
+                    character,
+                    '(' | ')' | '<' | '>' | '"' | '\'' | '`' | '[' | ']' | '\\'
+                )
+        });
+    (safe_scheme && safe_chars).then(|| trimmed.to_string())
+}
+
+fn push_html_text(block: &mut Vec<HtmlToken>, text: &str, style: &HtmlStyle, preserve: bool) {
+    if text.is_empty() {
+        return;
+    }
+    let decoded = html_escape::decode_html_entities(text).replace('\u{a0}', " ");
+    if preserve {
+        let normalized = decoded.replace("\r\n", "\n").replace('\r', "\n");
+        for (line_index, line) in normalized.split('\n').enumerate() {
+            if line_index > 0 {
+                block.push(HtmlToken::Break);
+            }
+            if !line.is_empty() {
+                push_text_token(block, line, style);
+            }
+        }
+        return;
+    }
+    let mut collapsed = String::new();
+    let mut in_space = false;
+    for character in decoded.chars() {
+        if character.is_whitespace() {
+            if !in_space {
+                collapsed.push(' ');
+                in_space = true;
+            }
+        } else {
+            collapsed.push(character);
+            in_space = false;
+        }
+    }
+    if collapsed.is_empty() {
+        return;
+    }
+    if collapsed == " " {
+        if block
+            .last()
+            .and_then(html_token_last_char)
+            .is_some_and(|last| last != '\n' && last != ' ')
+        {
+            push_text_token(block, " ", style);
+        }
+        return;
+    }
+    let leading = collapsed.starts_with(' ');
+    let trailing = collapsed.ends_with(' ');
+    let core = collapsed.trim_matches(' ');
+    let mut text = String::new();
+    if leading
+        && block
+            .last()
+            .and_then(html_token_last_char)
+            .is_some_and(|last| last != '\n' && last != ' ')
+    {
+        text.push(' ');
+    }
+    text.push_str(core);
+    if trailing {
+        text.push(' ');
+    }
+    push_text_token(block, &text, style);
+}
+
+fn push_text_token(block: &mut Vec<HtmlToken>, text: &str, style: &HtmlStyle) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(HtmlToken::Text(existing, existing_style)) = block.last_mut() {
+        if existing_style == style {
+            existing.push_str(text);
+            return;
+        }
+    }
+    block.push(HtmlToken::Text(text.to_string(), style.clone()));
+}
+
+fn html_token_last_char(token: &HtmlToken) -> Option<char> {
+    match token {
+        HtmlToken::Text(text, _) | HtmlToken::Literal(text) => text.chars().last(),
+        HtmlToken::Break => Some('\n'),
+    }
+}
+
+fn flush_html_block(blocks: &mut Vec<Vec<HtmlToken>>, block: &mut Vec<HtmlToken>) {
+    while matches!(block.first(), Some(HtmlToken::Break)) {
+        block.remove(0);
+    }
+    while matches!(block.last(), Some(HtmlToken::Break)) {
+        block.pop();
+    }
+    if let Some(HtmlToken::Text(text, _)) = block.last_mut() {
+        text.truncate(text.trim_end().len());
+        if text.is_empty() {
+            block.pop();
+        }
+    }
+    if let Some(HtmlToken::Text(text, _)) = block.first_mut() {
+        if text.is_empty() {
+            block.remove(0);
+        }
+    }
+    if !block.is_empty() {
+        blocks.push(std::mem::take(block));
+    }
+}
+
+fn render_markdown_blocks(blocks: &[Vec<HtmlToken>], max_body_bytes: usize) -> String {
+    let limit = max_body_bytes.max(1);
+    let mut out = String::new();
+    let mut truncated = false;
+    'blocks: for block in blocks {
+        let separator_len = if out.is_empty() { 0 } else { 2 };
+        if out.len() + separator_len >= limit {
+            truncated = true;
+            break;
+        }
+        let mut block_out = String::new();
+        let mut budget = limit.saturating_sub(out.len() + separator_len);
+        let mut block_truncated = false;
+        for token in block {
+            match token {
+                HtmlToken::Literal(text) => {
+                    if text.len() <= budget {
+                        block_out.push_str(text);
+                        budget -= text.len();
+                    } else {
+                        truncated = true;
+                        block_truncated = true;
+                        break;
+                    }
+                }
+                HtmlToken::Break => {
+                    if !block_out.ends_with('\n') {
+                        if budget >= 1 {
+                            block_out.push('\n');
+                            budget -= 1;
+                        } else {
+                            truncated = true;
+                            block_truncated = true;
+                            break;
+                        }
+                    }
+                }
+                HtmlToken::Text(text, style) => {
+                    let Some(rendered) = render_styled_text(text, style) else {
+                        continue;
+                    };
+                    if rendered.len() <= budget {
+                        block_out.push_str(&rendered);
+                        budget -= rendered.len();
+                    } else {
+                        if let Some(fitted) = render_styled_text_fit(text, style, budget) {
+                            block_out.push_str(&fitted);
+                        }
+                        truncated = true;
+                        block_truncated = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let trimmed = block_out.trim_end();
+        if !trimmed.is_empty() {
+            if !out.is_empty() {
+                out.push_str("\n\n");
+            }
+            out.push_str(trimmed);
+        }
+        if block_truncated {
+            break 'blocks;
+        }
+    }
+    let mut result = out.trim().to_string();
+    if truncated && !result.is_empty() {
+        result.push_str("\n…");
+    }
+    result
+}
+
+fn render_styled_text_fit(text: &str, style: &HtmlStyle, budget: usize) -> Option<String> {
+    let char_count = text.chars().count();
+    let mut low = 0usize;
+    let mut high = char_count;
+    let mut best: Option<String> = None;
+    while low <= high {
+        let mid = low + (high - low) / 2;
+        let candidate: String = text.chars().take(mid).collect();
+        let rendered = render_styled_text(&candidate, style).unwrap_or_default();
+        if rendered.len() <= budget {
+            if !rendered.is_empty() {
+                best = Some(rendered);
+            }
+            low = mid + 1;
+        } else if mid == 0 {
+            break;
+        } else {
+            high = mid - 1;
+        }
+    }
+    best
+}
+
+fn render_styled_text(text: &str, style: &HtmlStyle) -> Option<String> {
+    if text.is_empty() {
+        return None;
+    }
+    if text.trim().is_empty() {
+        return Some(text.to_string());
+    }
+    let leading_len = text.len() - text.trim_start().len();
+    let trailing_len = text.len() - text.trim_end().len();
+    let leading = &text[..leading_len];
+    let trailing = &text[text.len() - trailing_len..];
+    let core = &text[leading_len..text.len() - trailing_len];
+    let mut inner = if style.code && !core.contains('`') {
+        format!("`{core}`")
+    } else {
+        escape_markdown(core)
+    };
+    if style.strong {
+        inner = format!("**{inner}**");
+    }
+    if style.emphasis {
+        inner = format!("*{inner}*");
+    }
+    if style.strike {
+        inner = format!("~~{inner}~~");
+    }
+    if style.underline {
+        inner = format!("<u>{inner}</u>");
+    }
+    if let Some(link) = &style.link {
+        inner = format!("[{inner}]({link})");
+    }
+    Some(format!("{leading}{inner}{trailing}"))
+}
+
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for character in text.chars() {
+        if character.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(character);
+    }
+    out
+}
+
 fn html_to_text(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
     let bytes = html.as_bytes();
@@ -754,6 +1321,113 @@ mod tests {
         let mail = parse_mail(raw.as_bytes(), 4096);
         assert_eq!(mail.subject, "Multipart");
         assert_eq!(mail.body, "Plain ✓ body joined");
+    }
+
+    #[test]
+    fn renders_html_parts_as_slint_styled_markdown() {
+        let raw = concat!(
+            "Subject: Formatting\r\n",
+            "From: sender@example.com\r\n",
+            "Content-Type: multipart/alternative; boundary=alt\r\n",
+            "\r\n",
+            "--alt\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "Plain fallback\r\n",
+            "--alt\r\n",
+            "Content-Type: text/html; charset=utf-8\r\n",
+            "\r\n",
+            "<html><head><style>p { color: red; }</style><title>Hidden</title></head><body>",
+            "<h2>Newsletter</h2>",
+            "<p>Hello <i>italic</i>, <b>bold</b>, <strong>strong</strong>, <em>emph</em>,",
+            " <u>under</u>, <s>strike</s> and <code>x &lt; y</code>.</p>",
+            "<p>Visit <a href=\"https://example.com/a?x=1&amp;y=2\">our site</a>",
+            " or <a href=\"javascript:alert(1)\">bad</a>.</p>",
+            "<ul><li>First</li><li>Second</li></ul>",
+            "<p>Line one<br>Line two</p>",
+            "<pre>  indented\n  code</pre>",
+            "<p>Escapes: *not italic* _not_ [link](x) # heading &amp; &lt;b&gt; &nbsp; done</p>",
+            "<script>alert('hidden')</script></body></html>\r\n",
+            "--alt--\r\n"
+        );
+        let mail = parse_mail(raw.as_bytes(), 8192);
+        assert_eq!(mail.body, "Plain fallback");
+        let markdown = mail.body_markdown.expect("html part renders markdown");
+        assert!(markdown.contains("**Newsletter**"), "{markdown}");
+        assert!(markdown.contains("*italic*"), "{markdown}");
+        assert!(markdown.contains("**bold**"), "{markdown}");
+        assert!(markdown.contains("**strong**"), "{markdown}");
+        assert!(markdown.contains("*emph*"), "{markdown}");
+        assert!(markdown.contains("<u>under</u>"), "{markdown}");
+        assert!(markdown.contains("~~strike~~"), "{markdown}");
+        assert!(markdown.contains("`x < y`"), "{markdown}");
+        assert!(
+            markdown.contains("[our site](https://example.com/a?x=1&y=2)"),
+            "{markdown}"
+        );
+        assert!(!markdown.contains("javascript:"), "{markdown}");
+        assert!(markdown.contains("• First"), "{markdown}");
+        assert!(markdown.contains("• Second"), "{markdown}");
+        assert!(markdown.contains("Line one\nLine two"), "{markdown}");
+        assert!(markdown.contains("  indented\n  code"), "{markdown}");
+        assert!(markdown.contains("\\*not italic\\*"), "{markdown}");
+        assert!(markdown.contains("\\# heading"), "{markdown}");
+        assert!(!markdown.contains("hidden"), "{markdown}");
+        assert!(!markdown.contains("color: red"), "{markdown}");
+
+        let styled = slint::StyledText::from_markdown(&markdown)
+            .unwrap_or_else(|error| panic!("markdown must parse in Slint: {error}\n{markdown}"));
+        let debug = format!("{styled:?}");
+        assert!(debug.contains("Emphasis"), "{debug}");
+        assert!(debug.contains("Strong"), "{debug}");
+        assert!(debug.contains("Underline"), "{debug}");
+        assert!(debug.contains("Strikethrough"), "{debug}");
+        assert!(debug.contains("Link"), "{debug}");
+    }
+
+    #[test]
+    fn plain_and_plain_fallback_mails_have_no_html_markdown() {
+        let plain = "Subject: Plain\r\nFrom: a@example.com\r\n\r\nHello *literal* world";
+        let mail = parse_mail(plain.as_bytes(), 4096);
+        assert_eq!(mail.body, "Hello *literal* world");
+        assert_eq!(mail.body_markdown, None);
+
+        let html = concat!(
+            "Subject: Only HTML\r\n",
+            "From: a@example.com\r\n",
+            "Content-Type: text/html; charset=utf-8\r\n",
+            "\r\n",
+            "<p>Hello <i>world</i></p>"
+        );
+        let mail = parse_mail(html.as_bytes(), 4096);
+        assert_eq!(mail.body, "Hello world");
+        assert_eq!(mail.body_markdown.as_deref(), Some("Hello *world*"));
+    }
+
+    #[test]
+    fn markdown_truncation_stays_valid_and_balanced() {
+        let html = format!(
+            "Subject: Long\r\nFrom: a@example.com\r\nContent-Type: text/html\r\n\r\n<p>{}</p>",
+            "<b>é</b> ".repeat(40)
+        );
+        let mail = parse_mail(html.as_bytes(), 90);
+        let markdown = mail.body_markdown.expect("markdown body");
+        assert!(markdown.ends_with("\n…"), "{markdown}");
+        assert!(markdown.len() <= 94, "{}", markdown.len());
+        slint::StyledText::from_markdown(&markdown)
+            .unwrap_or_else(|error| panic!("truncated markdown must parse: {error}\n{markdown}"));
+
+        let single = format!(
+            "Subject: Long\r\nFrom: a@example.com\r\nContent-Type: text/html\r\n\r\n<p><b>{}</b></p>",
+            "é".repeat(100)
+        );
+        let mail = parse_mail(single.as_bytes(), 50);
+        let markdown = mail.body_markdown.expect("single token markdown");
+        assert!(markdown.starts_with("**"), "{markdown}");
+        assert!(markdown.ends_with("**\n…"), "{markdown}");
+        assert!(markdown.len() <= 54, "{}", markdown.len());
+        slint::StyledText::from_markdown(&markdown)
+            .unwrap_or_else(|error| panic!("truncated markdown must parse: {error}\n{markdown}"));
     }
 
     #[test]

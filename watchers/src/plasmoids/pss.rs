@@ -176,7 +176,6 @@ fn handle_command(
             leases.remove(&consumer);
             if leases.is_empty() {
                 *next_scan = None;
-                pending_requests.clear();
             }
         }
         Command::Snapshot { request_id } => {
@@ -421,7 +420,8 @@ fn group_path(exe: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_from, group_path, read_memory_usage};
+    use super::{collect_from, group_path, handle_command, read_memory_usage, Command};
+    use std::collections::HashMap;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -444,6 +444,45 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn unsubscribing_does_not_drop_pending_snapshot_requests() {
+        let mut leases = HashMap::new();
+        let mut next_scan = None;
+        let mut pending = Vec::new();
+        handle_command(
+            Command::Snapshot {
+                request_id: "snapshot".to_string(),
+            },
+            &mut leases,
+            &mut next_scan,
+            &mut pending,
+        );
+        handle_command(
+            Command::Subscribe {
+                consumer: "widget".to_string(),
+                request_id: "subscribe".to_string(),
+            },
+            &mut leases,
+            &mut next_scan,
+            &mut pending,
+        );
+        handle_command(
+            Command::Unsubscribe {
+                consumer: "widget".to_string(),
+            },
+            &mut leases,
+            &mut next_scan,
+            &mut pending,
+        );
+
+        assert!(leases.is_empty());
+        assert!(next_scan.is_none());
+        assert_eq!(
+            pending,
+            vec!["snapshot".to_string(), "subscribe".to_string()]
+        );
     }
 
     #[test]

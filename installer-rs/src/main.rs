@@ -6,12 +6,12 @@ use commonui_installer::config::{
     private_checkout_roots, save_config, save_login_update_check, store_sudo_password,
     stored_sudo_password, validate_sudo_password, xdg_config_home, xdg_data_home,
 };
-use commonui_installer::daemon::{DaemonOptions, fetch_updates_report, run_daemon};
+use commonui_installer::daemon::{DaemonOptions, fetch_updates_report_with_api_base, run_daemon};
 use commonui_installer::desktop::{launch_app_main, sync_desktop_entries};
 use commonui_installer::github::GitHubClient;
 use commonui_installer::ipc::{IpcEndpoints, SingleInstance};
 use commonui_installer::logging::{DEFAULT_LOG_HOURS, InstallerLog};
-use commonui_installer::login_check::execute_login_update_check;
+use commonui_installer::login_check::execute_login_update_check_with_api_base;
 use commonui_installer::manifest::{
     env_requirement_names, installable_components, load_manifest, read_installed_state,
 };
@@ -21,8 +21,9 @@ use commonui_installer::notify::{
 };
 use commonui_installer::plasmoids::{inspect_plasmoids, setup_plasmoids};
 use commonui_installer::self_update::{
-    DEFAULT_ASSET_NAME, UpdateOutcome, current_version_banner, install_self,
-    perform_self_update, resolve_self_binary_path,
+    DEFAULT_ASSET_NAME, DEFAULT_GITHUB_API_ROOT, UpdateOutcome, check_for_self_update_with_api_root,
+    current_version_banner, github_api_base_https_only, install_self_with_api_root,
+    normalize_github_api_base, perform_self_update_with_api_root, resolve_self_binary_path,
 };
 use commonui_installer::systemd::reconcile_user_services;
 use commonui_installer::{BUILD_VERSION, default_apps_root, expanduser, is_valid_repo};
@@ -66,6 +67,7 @@ Global options:
   --apps-root PATH          Override app checkout/payload root
   --manifest PATH           Override release-components.json path
   --release-script PATH     Override scripts/app_release.py path
+  --github-api-base URL     Override GitHub API base (http allowed only for loopback tests)
   --skip-release-check      Disable GitHub polling (daemon mode)"
     );
 }
@@ -203,6 +205,7 @@ fn main() {
     let mut apps_root_opt: Option<PathBuf> = None;
     let mut manifest_opt: Option<PathBuf> = None;
     let mut release_script_opt: Option<PathBuf> = None;
+    let mut github_api_base_override: Option<String> = None;
     let mut skip_release_check = false;
     let mut positional = Vec::new();
     let mut command_flags = Vec::new();
@@ -228,6 +231,8 @@ fn main() {
             manifest_opt = Some(expanduser(val));
         } else if let Some(val) = arg.strip_prefix("--release-script=") {
             release_script_opt = Some(expanduser(val));
+        } else if let Some(val) = arg.strip_prefix("--github-api-base=") {
+            github_api_base_override = Some(val.to_owned());
         } else {
             match arg.as_str() {
                 "--repo" => repo = require_opt_value(&raw_args, &mut i, "--repo"),
@@ -236,6 +241,7 @@ fn main() {
                 "--apps-root" => apps_root_opt = Some(expanduser(&require_opt_value(&raw_args, &mut i, "--apps-root"))),
                 "--manifest" => manifest_opt = Some(expanduser(&require_opt_value(&raw_args, &mut i, "--manifest"))),
                 "--release-script" => release_script_opt = Some(expanduser(&require_opt_value(&raw_args, &mut i, "--release-script"))),
+                "--github-api-base" => github_api_base_override = Some(require_opt_value(&raw_args, &mut i, "--github-api-base")),
                 "--skip-release-check" => skip_release_check = true,
                 other if other.starts_with("--") => {
                     if matches!(other, "--hours" | "--private" | "--sync" | "--zettelkasten") {
@@ -272,6 +278,16 @@ fn main() {
         eprintln!("commonui-installer: --install-dir must be an absolute path");
         std::process::exit(2);
     }
+    let github_api_base = match github_api_base_override.as_deref() {
+        Some(raw) => match normalize_github_api_base(raw) {
+            Ok(base) => base,
+            Err(err) => {
+                eprintln!("commonui-installer: {err}");
+                std::process::exit(2);
+            }
+        },
+        None => DEFAULT_GITHUB_API_ROOT.to_owned(),
+    };
 
     let cmd = positional
         .first()
@@ -326,13 +342,20 @@ fn main() {
             } else {
                 xdg_config_home().unwrap_or_else(|_| data_home.join("config"))
             };
-            let client = GitHubClient::new(Duration::from_secs(30), Some(&data_home), true);
-            match install_self(
+            let client = GitHubClient::new(
+                Duration::from_secs(30),
+                Some(&data_home),
+                github_api_base_https_only(&github_api_base),
+            );
+            match install_self_with_api_root(
                 &client,
                 &repo,
                 &data_home,
                 &cfg_home,
                 &install_dir,
+                &github_api_base,
+                false,
+                DEFAULT_ASSET_NAME,
                 isolated_data_home,
                 !no_systemd,
                 force,
@@ -359,6 +382,7 @@ fn main() {
                 data_home,
                 install_dir,
                 repo,
+                github_api_base: github_api_base.clone(),
                 manifest_path: manifest_opt,
                 release_script: release_script_opt,
                 skip_release_check,
@@ -385,7 +409,7 @@ fn main() {
                 eprintln!("commonui-installer: repository must use owner/name form");
                 std::process::exit(2);
             }
-            execute_login_update_check(&repo, &data_home)
+            execute_login_update_check_with_api_base(&repo, &data_home, &github_api_base)
         }
         "install" => {
             reject_unknown_flags(&command_flags, &[], cmd);
@@ -443,8 +467,18 @@ fn main() {
                     }
                 }
             } else {
-                let client = GitHubClient::new(Duration::from_secs(30), Some(&data_home), true);
-                match fetch_updates_report(&client, &repo, &data_home, &install_dir) {
+                let client = GitHubClient::new(
+                    Duration::from_secs(30),
+                    Some(&data_home),
+                    github_api_base_https_only(&github_api_base),
+                );
+                match fetch_updates_report_with_api_base(
+                    &client,
+                    &repo,
+                    &data_home,
+                    &install_dir,
+                    &github_api_base,
+                ) {
                     Ok(report) => {
                         if json_output {
                             println!("{report}");
@@ -487,16 +521,38 @@ fn main() {
                 };
                 send_daemon_command(&data_home, &repo, isolated_data_home, "update", arg)
             } else {
-                let client = GitHubClient::new(Duration::from_secs(30), Some(&data_home), true);
+                let client = GitHubClient::new(
+                    Duration::from_secs(30),
+                    Some(&data_home),
+                    github_api_base_https_only(&github_api_base),
+                );
                 if check_only {
-                    match commonui_installer::self_update::check_for_self_update(&client, &repo, None, DEFAULT_ASSET_NAME, BUILD_VERSION, force) {
+                    match check_for_self_update_with_api_root(
+                        &client,
+                        &repo,
+                        &github_api_base,
+                        false,
+                        DEFAULT_ASSET_NAME,
+                        BUILD_VERSION,
+                        force,
+                    ) {
                         Ok(Some(rel)) => { println!("Update available: {} ({})", rel.version_str, rel.tag_name); 0 }
                         Ok(None) => { println!("Up to date ({BUILD_VERSION})"); 0 }
                         Err(e) => { eprintln!("commonui-installer: {e}"); 1 }
                     }
                 } else {
                     let exe = resolve_self_binary_path().unwrap_or_else(|e| { eprintln!("commonui-installer: {e}"); std::process::exit(1); });
-                    match perform_self_update(&client, &repo, &data_home, &exe, DEFAULT_ASSET_NAME, BUILD_VERSION, None, force) {
+                    match perform_self_update_with_api_root(
+                        &client,
+                        &repo,
+                        &data_home,
+                        &exe,
+                        DEFAULT_ASSET_NAME,
+                        BUILD_VERSION,
+                        &github_api_base,
+                        false,
+                        force,
+                    ) {
                         Ok(UpdateOutcome::UpToDate) => { println!("Already up to date ({BUILD_VERSION})."); 0 }
                         Ok(UpdateOutcome::NotWritable(rel)) => { eprintln!("Update {} is available, but {} is not writable.", rel.version_str, exe.display()); 1 }
                         Ok(UpdateOutcome::Updated(rel)) => { println!("Updated {BUILD_VERSION} -> {}.", rel.version_str); 0 }
@@ -631,6 +687,10 @@ fn main() {
                 if isolated_data_home {
                     check_cmd.push("--data-home".to_owned());
                     check_cmd.push(data_home.to_string_lossy().into_owned());
+                }
+                if github_api_base != DEFAULT_GITHUB_API_ROOT {
+                    check_cmd.push("--github-api-base".to_owned());
+                    check_cmd.push(github_api_base.clone());
                 }
                 if let Err(e) = write_login_update_autostart(&autostart, &check_cmd) {
                     let _ = save_login_update_check(&cfg_file, prior);

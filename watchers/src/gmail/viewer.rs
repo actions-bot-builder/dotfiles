@@ -5,11 +5,12 @@
 //! (all non-spam mail in INBOX) and `Spam` live over IMAP. Messages are fetched
 //! in batched `UID FETCH` pages of ten with on-demand Load more.
 
+use super::calendar::{self, CalendarDate};
 use super::config::GmailConfig;
 use super::imap::{self, ImapClient, MailboxInfo, Transport, COMMAND_TIMEOUT};
 use super::store::{Mail, MailStore};
 use super::{debug_log, MAX_FETCH_BYTES};
-use slint::VecModel;
+use slint::{StyledText, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -122,21 +123,10 @@ pub fn format_mail_date(epoch_ms: u64) -> String {
     if epoch_ms == 0 {
         return String::new();
     }
-    let seconds = (epoch_ms / 1000) as libc::time_t;
-    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-    // SAFETY: localtime_r writes one `tm` through the pointer and returns null on failure.
-    let filled = unsafe { libc::localtime_r(&seconds, local.as_mut_ptr()) };
-    if filled.is_null() {
+    let Some(local) = rust_common::time::local_datetime((epoch_ms / 1_000) as i64) else {
         return format_mail_date_utc(epoch_ms);
-    }
-    // SAFETY: localtime_r succeeded, so `local` is initialized.
-    let local = unsafe { local.assume_init() };
-    format!(
-        "{:02}:{:02}:{:04}",
-        local.tm_mday,
-        local.tm_mon + 1,
-        local.tm_year + 1900
-    )
+    };
+    format!("{:02}:{:02}:{:04}", local.day, local.month, local.year)
 }
 
 pub fn format_recipient(account: &str, email: &str) -> String {
@@ -316,6 +306,8 @@ struct SelectedMail {
     to: String,
     date: String,
     body: String,
+    rich_body: Option<String>,
+    event_date: Option<CalendarDate>,
 }
 
 fn selected_mail(mails: &[ViewerMail], index: i32) -> Option<SelectedMail> {
@@ -332,13 +324,63 @@ fn selected_mail(mails: &[ViewerMail], index: i32) -> Option<SelectedMail> {
     } else {
         mail.body.trim().to_string()
     };
+    let rich_body = mail
+        .extra
+        .get("body_markdown")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .filter(|text| !text.trim().is_empty());
+    let event_date = calendar::find_dd_mm_yyyy(&subject)
+        .or_else(|| calendar::find_dd_mm_yyyy(&mail.body))
+        .or_else(|| {
+            rich_body.as_deref().and_then(|markdown| {
+                if markdown.contains('\\') {
+                    calendar::find_dd_mm_yyyy(&markdown.replace('\\', ""))
+                } else {
+                    calendar::find_dd_mm_yyyy(markdown)
+                }
+            })
+        });
     Some(SelectedMail {
         subject,
         sender,
         to,
         date,
         body,
+        rich_body,
+        event_date,
     })
+}
+
+fn plain_styled_text(body: &str) -> StyledText {
+    if !body.contains('\n') {
+        return StyledText::from_plain_text(body);
+    }
+    let mut markdown = String::with_capacity(body.len() + 16);
+    for (index, line) in body.lines().enumerate() {
+        if index > 0 {
+            markdown.push_str("\n\n");
+        }
+        for character in line.trim_start().chars() {
+            if character.is_ascii_punctuation() {
+                markdown.push('\\');
+            }
+            markdown.push(character);
+        }
+    }
+    StyledText::from_markdown(&markdown).unwrap_or_else(|_| StyledText::from_plain_text(body))
+}
+
+fn selected_styled_body(selected: &SelectedMail) -> StyledText {
+    match selected.rich_body.as_deref() {
+        Some(markdown) => StyledText::from_markdown(markdown)
+            .unwrap_or_else(|_| plain_styled_text(&selected.body)),
+        None => plain_styled_text(&selected.body),
+    }
+}
+
+fn calendar_event_url_for_label(label: &str) -> Option<String> {
+    calendar::find_dd_mm_yyyy(label).map(calendar::google_calendar_event_url)
 }
 
 fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) {
@@ -357,6 +399,12 @@ fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) 
                     email: email.into(),
                 })
                 .collect();
+            let styled_body = selected_styled_body(&selected);
+            let can_create_event = selected.event_date.is_some();
+            let create_event_date = selected
+                .event_date
+                .map(CalendarDate::label)
+                .unwrap_or_default();
             window.set_selected_index(index);
             window.set_selected_subject(selected.subject.into());
             window.set_selected_sender(selected.sender.into());
@@ -365,6 +413,9 @@ fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) 
             window.set_selected_to(selected.to.into());
             window.set_selected_date(selected.date.into());
             window.set_selected_body(selected.body.into());
+            window.set_selected_body_styled(styled_body);
+            window.set_can_create_event(can_create_event);
+            window.set_create_event_date(create_event_date.into());
             window.set_copied_email("".into());
         }
         None => {
@@ -376,6 +427,9 @@ fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) 
             window.set_selected_to("".into());
             window.set_selected_date("".into());
             window.set_selected_body("".into());
+            window.set_selected_body_styled(StyledText::from_plain_text(""));
+            window.set_can_create_event(false);
+            window.set_create_event_date("".into());
             window.set_copied_email("".into());
         }
     }
@@ -456,6 +510,13 @@ fn fetch_uids_with<T: Transport>(
         };
         let parsed = super::mime::parse_mail(&raw, config.max_body_bytes);
         drop(raw);
+        let mut extra = std::collections::BTreeMap::new();
+        if let Some(markdown) = parsed.body_markdown {
+            extra.insert(
+                "body_markdown".to_string(),
+                serde_json::Value::String(markdown),
+            );
+        }
         mails.push(Mail {
             id: format!("{uidvalidity}-{uid}"),
             uid,
@@ -464,7 +525,7 @@ fn fetch_uids_with<T: Transport>(
             from: parsed.from,
             body: parsed.body,
             received_at: parsed.date_ms.unwrap_or(0),
-            extra: Default::default(),
+            extra,
         });
     }
     client.shrink_buffer();
@@ -724,7 +785,7 @@ impl ViewerState {
             accounts,
             current_account_index: initial_account_index,
             current_folder: Folder::Inbox,
-            all_inboxes: false,
+            all_inboxes: true,
             search_query: String::new(),
             search_results: HashMap::new(),
             generation: 0,
@@ -979,13 +1040,16 @@ fn refresh_view(
                 .unwrap_or_default()
         };
         let (mails, from_fetched) = borrowed.merged_mails(cache_root);
-        let (selected_idx, end, _matched) = initial_selection_and_end(
+        let (selected_idx, end, matched_target) = initial_selection_and_end(
             &mails,
             borrowed.target_mail_id.as_deref(),
             borrowed.selected_key.as_ref(),
             borrowed.desired_loaded,
         );
-        if from_fetched && borrowed.target_mail_id.is_some() {
+        if from_fetched
+            && borrowed.target_mail_id.is_some()
+            && (matched_target || borrowed.has_fetched_current_folder())
+        {
             borrowed.target_mail_id = None;
         }
         borrowed.selected_key = usize::try_from(selected_idx)
@@ -1084,7 +1148,7 @@ fn request_view(
     cache_root: &Path,
     debug: bool,
 ) {
-    let (generation, targets, target_mail_id) = {
+    let (generation, targets, target_mail_id, target_account_index) = {
         let mut borrowed = state.borrow_mut();
         let targets: Vec<(usize, GmailConfig)> = if all_inboxes {
             borrowed
@@ -1114,13 +1178,8 @@ fn request_view(
         borrowed.pending_accounts = targets.iter().map(|(idx, _)| *idx).collect();
         borrowed.account_errors.clear();
         borrowed.error = None;
-        let target = if all_inboxes {
-            borrowed.target_mail_id = None;
-            None
-        } else {
-            borrowed.target_mail_id.clone()
-        };
-        (borrowed.generation, targets, target)
+        let target = borrowed.target_mail_id.clone();
+        (borrowed.generation, targets, target, borrowed.current_account_index)
     };
     window.set_search_text("".into());
     refresh_view(window, state, model, cache_root);
@@ -1136,7 +1195,11 @@ fn request_view(
         );
         let sender = sender.clone();
         let account = config.account.clone();
-        let target_mail_id = target_mail_id.clone();
+        let target_mail_id = if all_inboxes && idx != target_account_index {
+            None
+        } else {
+            target_mail_id.clone()
+        };
         let spawned = thread::Builder::new()
             .name(format!(
                 "mail-viewer-{}",
@@ -1629,6 +1692,21 @@ fn apply_fetch_results(
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct InitialView {
+    all_inboxes: bool,
+    account_index: usize,
+    folder: Folder,
+}
+
+fn initial_view(initial_account_index: usize) -> InitialView {
+    InitialView {
+        all_inboxes: true,
+        account_index: initial_account_index,
+        folder: Folder::Inbox,
+    }
+}
+
 pub fn run(
     configs: &[GmailConfig],
     initial_account_index: usize,
@@ -1816,6 +1894,24 @@ pub fn run(
     });
 
     let weak = window.as_weak();
+    window.on_create_event(move || {
+        if let Some(window) = weak.upgrade() {
+            let label = window.get_create_event_date();
+            if let Some(url) = calendar_event_url_for_label(label.as_str()) {
+                if let Err(error) = calendar::open_url(&url) {
+                    eprintln!("watchers mail: {error}");
+                }
+            }
+        }
+    });
+
+    window.on_open_link(move |url| {
+        if let Err(error) = calendar::open_url(url.as_str()) {
+            eprintln!("watchers mail: {error}");
+        }
+    });
+
+    let weak = window.as_weak();
     let copy_timer = Rc::new(slint::Timer::default());
     let timer_rc = Rc::clone(&copy_timer);
     window.on_copy_email(move |email| {
@@ -1895,14 +1991,15 @@ pub fn run(
         },
     );
 
+    let startup = initial_view(initial_index);
     request_view(
         &window,
         &state,
         &model,
         &sender,
-        false,
-        initial_index,
-        Folder::Inbox,
+        startup.all_inboxes,
+        startup.account_index,
+        startup.folder,
         &cache_root_owned,
         debug,
     );
@@ -1919,13 +2016,15 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::{
-        account_entries, fetch_folder_page_with, fetch_folder_with, fetch_search_page_with,
-        folder_entries, format_mail_date_utc, format_recipient, initial_selection_and_end,
-        mail_entry, next_page_entries, page_bounds, parse_sender_parts, search_folder_uids,
-        search_status_text, selected_mail, sort_merged_mails, status_text, AccountEntry,
-        EscapeTracker, FetchedFolder, Folder, MailEntry, MailViewerWindow, SenderPart, ViewerMail,
+        account_entries, calendar_event_url_for_label, fetch_folder_page_with, fetch_folder_with,
+        fetch_search_page_with, folder_entries, format_mail_date_utc, format_recipient,
+        initial_selection_and_end, initial_view, mail_entry, next_page_entries, page_bounds,
+        parse_sender_parts, search_folder_uids, search_status_text, selected_mail,
+        selected_styled_body, sort_merged_mails, status_text, AccountEntry, EscapeTracker,
+        FetchedFolder, Folder, InitialView, MailEntry, MailViewerWindow, SenderPart, ViewerMail,
         ViewerState, DOUBLE_ESCAPE_WINDOW, FOLDERS, PAGE_SIZE,
     };
+    use crate::gmail::calendar::CalendarDate;
     use crate::gmail::config::GmailConfig;
     use crate::gmail::imap::testing::MockTransport;
     use crate::gmail::imap::ImapClient;
@@ -2246,6 +2345,8 @@ mod tests {
             "ListRow",
             "PaneHeader",
             "SectionTitle",
+            "Tab",
+            "TabBar",
         ] {
             assert!(
                 components.contains(&format!("export component {component} ")),
@@ -2262,9 +2363,14 @@ mod tests {
         assert!(viewer.contains("preview: mail.preview;"));
         assert!(viewer.contains("meta: mail.date;"));
         assert!(viewer.contains("select-folder(index)"));
-        assert!(viewer.contains("for folder[index] in root.folders"));
+        assert!(viewer.contains("for folder[index] in root.folders : Tab"));
+        assert!(viewer.contains("vertical: true;"));
         assert!(viewer.contains("select-account(index)"));
-        assert!(viewer.contains("for acc[index] in root.accounts"));
+        assert!(viewer.contains("for acc[index] in root.accounts : Tab"));
+        assert!(viewer.contains("TabBar {"));
+        assert!(viewer.contains("for acc[index] in root.accounts : Button") == false);
+        assert!(viewer.contains("for folder[index] in root.folders : Button") == false);
+        assert!(viewer.contains("in-out property <bool> all-inboxes: true;"));
         assert!(viewer.contains("\"All inboxes\""));
         assert!(viewer.contains("select-all-inboxes()"));
         assert!(viewer.contains("To: "));
@@ -2281,8 +2387,16 @@ mod tests {
         assert!(viewer.contains("\"Load more\""));
         assert!(viewer.contains("TextInput {"));
         assert!(viewer.contains("read-only: true;"));
-        assert!(viewer.contains("body-input.copy()"));
-        assert!(!viewer.contains('#'), "viewer must use design tokens");
+        assert!(viewer.contains("selected-body-styled"));
+        assert!(viewer.contains("StyledText {"));
+        assert!(viewer.contains("body-text.copy()"));
+        assert!(viewer.contains("link-clicked(link)"));
+        assert!(viewer.contains("\"Create event"));
+        assert!(viewer.contains("create-event()"));
+        assert!(viewer.contains("can-create-event"));
+        assert!(viewer.contains("create-event-date"));
+        assert!(viewer.contains("if !root.has-selection && root.mails.length > 0 : EmptyState"));
+        assert!(!viewer.contains("#"), "viewer must use design tokens");
         assert!(
             !components.contains('#'),
             "components must use design tokens"
@@ -2300,6 +2414,11 @@ mod tests {
         .expect("testing backend must be the first platform");
 
         let window = MailViewerWindow::new().expect("create viewer window");
+        assert!(
+            window.get_all_inboxes(),
+            "All inboxes must be the default view"
+        );
+        window.set_all_inboxes(false);
         window.set_account("pushkaflow".into());
         window.set_email("pushkaflow@gmail.com".into());
         window.set_accounts(
@@ -2361,6 +2480,12 @@ mod tests {
         window.set_selected_to("alice <alice@example.com>".into());
         window.set_selected_date("28:12:2026".into());
         window.set_selected_body("First line of the message\nSecond line".into());
+        window.set_selected_body_styled(
+            slint::StyledText::from_markdown("First *italic* line of the message\n\nSecond **bold** line")
+                .expect("valid styled markdown"),
+        );
+        window.set_can_create_event(true);
+        window.set_create_event_date("28/12/2026".into());
 
         window.window().set_size(slint::PhysicalSize::new(960, 640));
         window.show().expect("show viewer");
@@ -2377,6 +2502,19 @@ mod tests {
         let selected_pixels = selected.as_bytes().as_chunks::<4>().0;
         let first = selected_pixels[0];
         assert!(selected_pixels.iter().any(|pixel| pixel[..3] != first[..3]));
+
+        window.set_can_create_event(false);
+        slint::platform::update_timers_and_animations();
+        let without_event = window
+            .window()
+            .take_snapshot()
+            .expect("viewer without event button did not render");
+        assert_ne!(
+            selected.as_bytes(),
+            without_event.as_bytes(),
+            "create-event button must render when a date is present"
+        );
+        window.set_can_create_event(true);
 
         window.set_mails(std::rc::Rc::new(slint::VecModel::<MailEntry>::from(Vec::new())).into());
         window.set_selected_index(-1);
@@ -2460,6 +2598,119 @@ mod tests {
             search_empty.as_bytes(),
             "search state must differ from all inboxes state"
         );
+    }
+
+    #[test]
+    fn create_event_button_label_maps_to_the_calendar_template_url() {
+        assert_eq!(
+            calendar_event_url_for_label("28/12/2026").as_deref(),
+            Some(
+                "https://calendar.google.com/calendar/render?action=TEMPLATE&dates=20261228/20261229"
+            )
+        );
+        assert_eq!(
+            calendar_event_url_for_label("31/12/2026").as_deref(),
+            Some(
+                "https://calendar.google.com/calendar/render?action=TEMPLATE&dates=20261231/20270101"
+            )
+        );
+        assert_eq!(calendar_event_url_for_label(""), None);
+        assert_eq!(calendar_event_url_for_label("31/02/2026"), None);
+    }
+
+    #[test]
+    fn all_inboxes_is_the_default_view() {
+        assert_eq!(
+            initial_view(2),
+            InitialView {
+                all_inboxes: true,
+                account_index: 2,
+                folder: Folder::Inbox
+            }
+        );
+        let mut first = test_config();
+        first.account = "alice".to_string();
+        let mut second = test_config();
+        second.account = "bob".to_string();
+        let state = ViewerState::new(vec![first, second], 1, None);
+        assert!(state.all_inboxes);
+        assert_eq!(state.current_account_index, 1);
+        assert_eq!(state.current_folder, Folder::Inbox);
+    }
+
+    #[test]
+    fn selected_mail_exposes_rich_body_and_event_dates() {
+        let mut html = mail(
+            "Meeting 28/12/2026 at 10:00",
+            "Alice <alice@example.com>",
+            "Plain body mentions 05/01/2026",
+        );
+        html.extra.insert(
+            "body_markdown".to_string(),
+            serde_json::json!("Join *us*\n\nWhen: **28/12/2026**"),
+        );
+        let mails = vec![viewer_mail(0, "alice", "alice@example.com", html)];
+        let selected = selected_mail(&mails, 0).expect("selected html mail");
+        assert_eq!(
+            selected.rich_body.as_deref(),
+            Some("Join *us*\n\nWhen: **28/12/2026**")
+        );
+        assert_eq!(
+            selected.event_date,
+            Some(CalendarDate {
+                year: 2026,
+                month: 12,
+                day: 28
+            })
+        );
+        assert_eq!(selected.event_date.unwrap().label(), "28/12/2026");
+        let rich_debug = format!("{:?}", selected_styled_body(&selected));
+        assert!(rich_debug.contains("Emphasis"), "{rich_debug}");
+
+        let body_only = vec![viewer_mail(
+            0,
+            "alice",
+            "alice@example.com",
+            mail("No date here", "Bob", "Event on 05/01/2026 please"),
+        )];
+        let selected = selected_mail(&body_only, 0).expect("selected body-date mail");
+        assert_eq!(selected.rich_body, None);
+        assert_eq!(
+            selected.event_date.map(CalendarDate::label),
+            Some("05/01/2026".to_string())
+        );
+
+        let mut html_body_only = mail("No title date", "Bob", "");
+        html_body_only.extra.insert(
+            "body_markdown".to_string(),
+            serde_json::json!("Event: **06\\/02\\/2026** in *markdown*"),
+        );
+        let styled_only = vec![viewer_mail(0, "bob", "bob@example.com", html_body_only)];
+        let selected = selected_mail(&styled_only, 0).unwrap();
+        assert_eq!(
+            selected.event_date.map(CalendarDate::label),
+            Some("06/02/2026".to_string())
+        );
+
+        let invalid = vec![viewer_mail(
+            0,
+            "alice",
+            "alice@example.com",
+            mail("31/02/2026", "Bob", "Also 29/02/2026"),
+        )];
+        assert_eq!(selected_mail(&invalid, 0).unwrap().event_date, None);
+
+        let plain = vec![viewer_mail(
+            0,
+            "alice",
+            "alice@example.com",
+            mail("Plain", "Bob", "Line one\n*literal*\nLine three"),
+        )];
+        let selected = selected_mail(&plain, 0).expect("selected plain mail");
+        let plain_debug = format!("{:?}", selected_styled_body(&selected));
+        assert!(!plain_debug.contains("Emphasis"), "{plain_debug}");
+        assert!(plain_debug.contains("*literal*"), "{plain_debug}");
+        assert!(plain_debug.contains("Line three"), "{plain_debug}");
     }
 
     #[test]
@@ -2678,6 +2929,7 @@ mod tests {
         );
 
         let temp = std::env::temp_dir().join(format!("watchers-search-test-{}", std::process::id()));
+        state.all_inboxes = false;
         let (single, fetched) = state.merged_mails(&temp);
         assert!(fetched);
         assert_eq!(single.len(), 1);
@@ -2697,4 +2949,5 @@ mod tests {
             "Showing 2 of 5 matches for \"invoice\""
         );
     }
+
 }

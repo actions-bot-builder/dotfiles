@@ -25,3 +25,37 @@ pub fn send_raw(addr: &str, payload: &str) -> io::Result<()> {
     stream.shutdown(Shutdown::Write)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::thread;
+
+    #[test]
+    fn send_layer_sends_change_layer_json_and_closes_write_half() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let receiver = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut payload = String::new();
+            stream.read_to_string(&mut payload).unwrap();
+            payload
+        });
+
+        send_layer(&addr, "gaming_calltoarms").unwrap();
+        let payload = receiver.join().unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(
+            parsed,
+            serde_json::json!({"ChangeLayer": {"new": "gaming_calltoarms"}})
+        );
+    }
+
+    #[test]
+    fn send_raw_rejects_invalid_address() {
+        let err = send_raw("not a socket address", "{}").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+    }
+}

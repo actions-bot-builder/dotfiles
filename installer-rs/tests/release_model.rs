@@ -3,12 +3,17 @@ use commonui_installer::manifest::{
     app_status, decode_active_release_job_versions, decode_active_release_run_ids,
     decode_github_manifest_response, decode_github_release_test_statuses,
     decode_github_release_versions, decode_github_releases_response, decode_latest_release_run,
-    detect_cpu_target, expected_release_assets, github_next_page_url, github_releases_url,
+    detect_cpu_target, expected_release_assets, github_next_page_url,
+    github_next_page_url_with_base, github_releases_url,
     pending_release_message, release_run_failure_message, validate_manifest_shape,
 };
+use commonui_installer::self_update::{
+    DEFAULT_GITHUB_API_ROOT, github_api_base_https_only, normalize_github_api_base,
+};
 use commonui_installer::notify::{
-    login_update_autostart_path, notify_send_argv, plasmashell_restart_notify_argv,
-    remove_login_update_autostart, write_login_update_autostart,
+    PLASMASHELL_RESTART_BODY, login_update_autostart_path, notify_send_argv,
+    plasmashell_restart_notify_argv, remove_login_update_autostart,
+    write_login_update_autostart,
 };
 use commonui_installer::systemd::{
     CmdOutput, SERVICE_DROPIN_NAME, reconcile_user_services_with,
@@ -52,6 +57,56 @@ fn fixture_manifest(components: Value) -> Value {
 }
 
 #[test]
+fn github_api_base_override_accepts_https_and_loopback_http_only() {
+    assert_eq!(
+        normalize_github_api_base("https://api.github.com/").unwrap(),
+        DEFAULT_GITHUB_API_ROOT
+    );
+    assert!(github_api_base_https_only(DEFAULT_GITHUB_API_ROOT));
+    assert_eq!(
+        normalize_github_api_base("http://127.0.0.1:4567/").unwrap(),
+        "http://127.0.0.1:4567"
+    );
+    assert!(!github_api_base_https_only("http://127.0.0.1:4567"));
+    assert_eq!(
+        normalize_github_api_base("http://localhost:8080").unwrap(),
+        "http://localhost:8080"
+    );
+    assert_eq!(
+        normalize_github_api_base("http://[::1]:8080").unwrap(),
+        "http://[::1]:8080"
+    );
+    assert_eq!(
+        normalize_github_api_base("HTTP://LOCALHOST:8080/").unwrap(),
+        "http://localhost:8080"
+    );
+    assert!(!github_api_base_https_only("HTTP://LOCALHOST:8080"));
+    assert_eq!(
+        normalize_github_api_base("https://api.github.com:443/").unwrap(),
+        DEFAULT_GITHUB_API_ROOT
+    );
+    assert_eq!(
+        normalize_github_api_base("http://LOCALHOST:80/").unwrap(),
+        "http://localhost"
+    );
+    for invalid in [
+        "",
+        "not-a-url",
+        "http://example.com",
+        "ftp://127.0.0.1:4567",
+        "https://user:pass@example.com",
+        "https://example.com/api",
+        "https://example.com?x=1",
+        "https://example.com#frag",
+    ] {
+        assert!(
+            normalize_github_api_base(invalid).is_err(),
+            "expected {invalid:?} to be rejected"
+        );
+    }
+}
+
+#[test]
 fn cpu_target_detection_matches_profiles_and_fallbacks() {
     let mut targets = Map::new();
     for k in ["native", "intel13", "intel11", "amd5700u"] {
@@ -91,6 +146,44 @@ fn manifest_and_pagination_validation() {
     assert_eq!(github_next_page_url("<http://api.github.com/repos/owner/apps/releases?page=2>; rel=\"next\"", None).unwrap(), None);
     assert_eq!(github_next_page_url("<https://api.github.com/repositories/012/releases?page=2>; rel=\"next\"", None).unwrap(), None);
     assert!(github_next_page_url("<https://api.github.com/repos/other/apps/releases?page=2>; rel=\"next\"", Some("owner/apps")).is_err());
+
+    let local_base = "http://127.0.0.1:4567";
+    assert_eq!(
+        github_next_page_url_with_base(
+            &format!("<{local_base}/repos/owner/apps/releases?page=2>; rel=\"next\""),
+            Some("owner/apps"),
+            local_base,
+        )
+        .unwrap(),
+        Some(format!("{local_base}/repos/owner/apps/releases?page=2"))
+    );
+    assert_eq!(
+        github_next_page_url_with_base(
+            "<http://127.0.0.1:9999/repos/owner/apps/releases?page=2>; rel=\"next\"",
+            Some("owner/apps"),
+            local_base,
+        )
+        .unwrap(),
+        None
+    );
+    assert_eq!(
+        github_next_page_url_with_base(
+            "<https://api.github.com/repos/owner/apps/releases?page=2>; rel=\"next\"",
+            Some("owner/apps"),
+            local_base,
+        )
+        .unwrap(),
+        None
+    );
+    assert_eq!(
+        github_next_page_url_with_base(
+            "<https://api.github.com/repos/owner/apps/releases?page=2>; rel=\"next\"",
+            Some("owner/apps"),
+            "https://api.github.com:443",
+        )
+        .unwrap(),
+        Some("https://api.github.com/repos/owner/apps/releases?page=2".to_owned())
+    );
 }
 
 #[test]
@@ -272,12 +365,19 @@ fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
     let plain = notify_send_argv("/usr/bin/notify-send", "msg", false);
     assert!(!plain.contains(&"-A".to_owned()));
 
-    let restart_args = plasmashell_restart_notify_argv("/usr/bin/notify-send", "Plasmashell restart required");
+    assert_eq!(
+        PLASMASHELL_RESTART_BODY,
+        "Plasmashell restart required to update widgets"
+    );
+    let restart_args = plasmashell_restart_notify_argv(
+        "/usr/bin/notify-send",
+        PLASMASHELL_RESTART_BODY,
+    );
     assert!(restart_args.windows(2).any(|w| w == ["-u", "normal"]));
     assert!(restart_args.windows(2).any(|w| w == ["-a", "commonui-installer"]));
     assert!(restart_args.windows(2).any(|w| w == ["-h", "string:desktop-entry:commonui-installer"]));
     assert!(restart_args.windows(2).any(|w| w == ["-h", "boolean:resident:true"]));
-    assert!(restart_args.contains(&"Plasmashell restart required".to_owned()));
+    assert!(restart_args.contains(&PLASMASHELL_RESTART_BODY.to_owned()));
     assert!(restart_args.windows(2).any(|w| w == ["-A", "Restart=Restart"]));
     assert!(restart_args.contains(&"--wait".to_owned()));
 }

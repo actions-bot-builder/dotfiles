@@ -1534,10 +1534,7 @@ pub struct RefreshReport {
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
+    rust_common::time::now_epoch_ms() as i64
 }
 
 fn read_refresh_cursor(conn: &Connection) -> String {
@@ -2182,7 +2179,7 @@ const TEXT_INDEX_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from
 /// The lock lives next to the database and is released when the file handle is
 /// dropped, including on process death.
 pub struct IndexJobLock {
-    _file: std::fs::File,
+    _lock: rust_common::fs_util::FileLock,
 }
 
 fn index_lock_path(db_path: &Path) -> PathBuf {
@@ -2192,15 +2189,16 @@ fn index_lock_path(db_path: &Path) -> PathBuf {
 /// Takes the index-job lock without waiting. `None` means another crawl or text
 /// pass already holds it.
 pub fn try_lock_index(db_path: &Path) -> Option<IndexJobLock> {
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(index_lock_path(db_path))
-        .map_err(|e| warn!("Cannot open index lock: {}", e))
-        .ok()?;
-    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).ok()?;
-    Some(IndexJobLock { _file: file })
+    match rust_common::fs_util::FileLock::try_acquire_exclusive(
+        &index_lock_path(db_path),
+        "index job lock",
+    ) {
+        Ok(lock) => lock.map(|_lock| IndexJobLock { _lock }),
+        Err(error) => {
+            warn!("Cannot lock index job: {}", error);
+            None
+        }
+    }
 }
 
 /// Reads text out of binary files once at startup and then hourly: OCR for
@@ -5129,6 +5127,19 @@ mod tests {
             try_lock_index(&db_path).is_some(),
             "dropping the lock frees it"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_index_lock_refuses_symlinks() {
+        let db_dir = tempdir().unwrap();
+        let db_path = db_dir.path().join("hdd_index.db");
+        let target = db_dir.path().join("outside.lock");
+        std::fs::write(&target, b"keep").unwrap();
+        std::os::unix::fs::symlink(&target, db_dir.path().join("hdd_index.lock")).unwrap();
+
+        assert!(try_lock_index(&db_path).is_none());
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
     }
 
     /// Directories live in their own table now; a crawl has to create one row

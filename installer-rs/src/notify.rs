@@ -255,7 +255,7 @@ pub fn send_login_update_notification(body: &str, launch_command: Option<&[Strin
 }
 
 pub const PLASMASHELL_RESTART_ACTION: &str = "Restart";
-pub const PLASMASHELL_RESTART_BODY: &str = "Plasmashell restart required";
+pub const PLASMASHELL_RESTART_BODY: &str = "Plasmashell restart required to update widgets";
 
 static PLASMASHELL_RESTART_NOTIFY_ACTIVE: AtomicBool = AtomicBool::new(false);
 

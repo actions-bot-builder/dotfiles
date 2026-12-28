@@ -469,7 +469,13 @@ fn parse_tbw_json(text: &str) -> Option<String> {
 fn parse_tbw_text(text: &str) -> Option<String> {
     for line in text.lines() {
         if let Some((_, value)) = line.split_once("Data Units Written:") {
-            let digits = value.trim().replace([',', '.'], "");
+            // smartctl appends a bracketed human-readable size (e.g. `[1.0 TB]`)
+            // after the raw unit count, so parse only the first numeric token.
+            let digits = value
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .replace([',', '.'], "");
             if let Ok(units) = digits.parse::<u64>() {
                 return Some(format_tib(units.saturating_mul(512_000)));
             }
@@ -478,6 +484,7 @@ fn parse_tbw_text(text: &str) -> Option<String> {
             if let Some(value) = line
                 .split_whitespace()
                 .last()
+                .map(|value| value.replace([',', '.'], ""))
                 .and_then(|value| value.parse::<u64>().ok())
             {
                 return Some(format_tib(value.saturating_mul(512)));
@@ -534,11 +541,7 @@ fn parse_health_error_map(summary: &str) -> HashMap<String, String> {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .min(u64::MAX as u128) as u64
+    rust_common::time::now_epoch_ms()
 }
 
 #[cfg(test)]
@@ -561,6 +564,16 @@ mod tests {
         assert_eq!(parse_tbw_json(r#"{"ata_smart_attributes":{"table":[{"id":241,"name":"Total_LBAs_Written","raw":{"value":2147483648}}]}}"#).as_deref(), Some("1.0 TiB"));
         assert_eq!(
             parse_tbw_text("Data Units Written: 2,147,484"),
+            Some("1.0 TiB".into())
+        );
+        assert_eq!(
+            parse_tbw_text("Data Units Written:                 2,147,484 [1.09 TB]"),
+            Some("1.0 TiB".into())
+        );
+        assert_eq!(
+            parse_tbw_text(
+                "  241 Total_LBAs_Written      0x0032   100   100   000    Old_age   Always       -       2,147,483,648"
+            ),
             Some("1.0 TiB".into())
         );
         assert_eq!(format_tib(0), "0.0 TiB");

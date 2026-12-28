@@ -6,14 +6,14 @@ pub fn bash_completion() -> &'static str {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  global_flags=(--repo --data-home --install-dir --apps-root --manifest --release-script --skip-release-check --version --help)
+  global_flags=(--repo --data-home --install-dir --apps-root --manifest --release-script --github-api-base --skip-release-check --version --help)
 
   case "$prev" in
     --data-home|--install-dir|--apps-root|--manifest|--release-script|--private|--sync|--zettelkasten)
       COMPREPLY=( $(compgen -d -- "$cur") )
       return 0
       ;;
-    --repo|--hours)
+    --repo|--hours|--github-api-base)
       return 0
       ;;
   esac
@@ -23,14 +23,14 @@ pub fn bash_completion() -> &'static str {
   i=1
   while (( i < COMP_CWORD )); do
     case "${COMP_WORDS[i]}" in
-      --repo|--data-home|--install-dir|--apps-root|--manifest|--release-script)
+      --repo|--data-home|--install-dir|--apps-root|--manifest|--release-script|--github-api-base)
         if (( i + 1 < COMP_CWORD )); then
           pass_opts+=("${COMP_WORDS[i]}" "${COMP_WORDS[i+1]}")
         fi
         (( i += 2 ))
         continue
         ;;
-      --repo=*|--data-home=*|--install-dir=*|--apps-root=*|--manifest=*|--release-script=*)
+      --repo=*|--data-home=*|--install-dir=*|--apps-root=*|--manifest=*|--release-script=*|--github-api-base=*)
         pass_opts+=("${COMP_WORDS[i]}")
         ;;
       --skip-release-check)

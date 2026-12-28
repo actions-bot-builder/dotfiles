@@ -83,6 +83,7 @@ index-hdd:
 	fi
 
 test:
+	$(MAKE) -C ../libs/rust-common test
 	cargo test --workspace -- --test-threads=1
 
 test-verbose:

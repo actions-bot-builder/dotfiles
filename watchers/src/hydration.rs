@@ -270,14 +270,8 @@ fn is_after_night_hour(hour: i32) -> bool {
 }
 
 fn is_after_night_local() -> bool {
-    unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&now, &mut tm).is_null() {
-            return false;
-        }
-        is_after_night_hour(tm.tm_hour)
-    }
+    rust_common::time::local_hour(rust_common::time::now_epoch_secs())
+        .is_some_and(|hour| is_after_night_hour(hour as i32))
 }
 
 pub struct HydrationWatcher {

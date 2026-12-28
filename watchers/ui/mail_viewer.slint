@@ -13,6 +13,8 @@ import {
     ListRow,
     PaneHeader,
     SectionTitle,
+    Tab,
+    TabBar,
 } from "@common-qt-slint/components.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -42,7 +44,7 @@ export component MailViewerWindow inherits Window {
     in property <string> email: "";
     in property <[AccountEntry]> accounts: [];
     in-out property <int> selected-account-index: 0;
-    in-out property <bool> all-inboxes: false;
+    in-out property <bool> all-inboxes: true;
     in property <[MailEntry]> mails: [];
     in property <[FolderEntry]> folders: [];
     in-out property <int> selected-folder-index: 0;
@@ -60,6 +62,9 @@ export component MailViewerWindow inherits Window {
     in property <string> selected-to: "";
     in property <string> selected-date: "";
     in property <string> selected-body: "";
+    in property <styled-text> selected-body-styled;
+    in property <bool> can-create-event: false;
+    in property <string> create-event-date: "";
     in property <string> copied-email: "";
     in-out property <string> search-text: "";
     in property <bool> search-active: false;
@@ -73,6 +78,8 @@ export component MailViewerWindow inherits Window {
     callback search-submitted(string);
     callback clear-search();
     callback escape-pressed();
+    callback create-event();
+    callback open-link(string);
 
     title: "Watchers Mail — " + (root.all-inboxes ? "All inboxes" : root.account);
     width: 960px;
@@ -228,31 +235,22 @@ export component MailViewerWindow inherits Window {
 
         // Account tabs generated from gmail-watcher.json.
         if root.accounts.length > 0 : Rectangle {
-            height: DesignTokens.space8 * 2 + DesignTokens.buttonHeightCompact + DesignTokens.space6;
+            height: DesignTokens.buttonHeightCompact + DesignTokens.space8;
             background: DesignTokens.colorSurfaceDefault;
 
-            HorizontalLayout {
-                padding-left: DesignTokens.space16;
-                padding-right: DesignTokens.space16;
-                padding-top: DesignTokens.space8;
-                padding-bottom: DesignTokens.space8;
-                spacing: DesignTokens.space6;
-                alignment: start;
+            TabBar {
+                width: 100%;
+                height: 100%;
 
-                Button {
-                    height: DesignTokens.buttonHeightCompact + DesignTokens.space6;
+                Tab {
                     text: "All inboxes";
-                    compact: true;
-                    variant: root.all-inboxes ? "primary" : "muted";
+                    selected: root.all-inboxes;
                     clicked => { root.select-all-inboxes(); }
                 }
 
-                for acc[index] in root.accounts : Button {
-                    height: DesignTokens.buttonHeightCompact + DesignTokens.space6;
+                for acc[index] in root.accounts : Tab {
                     text: acc.label;
-                    compact: true;
-                    variant: !root.all-inboxes && index == root.selected-account-index
-                        ? "primary" : "muted";
+                    selected: !root.all-inboxes && index == root.selected-account-index;
                     clicked => { root.select-account(index); }
                 }
             }
@@ -293,13 +291,12 @@ export component MailViewerWindow inherits Window {
                             spacing: DesignTokens.space4;
                             alignment: start;
 
-                            for folder[index] in root.folders : Button {
+                            for folder[index] in root.folders : Tab {
                                 width: 100%;
                                 height: DesignTokens.buttonHeightCompact + DesignTokens.space6;
+                                vertical: true;
                                 text: folder.label;
-                                compact: true;
-                                variant: index == root.selected-folder-index
-                                    ? "primary" : "muted";
+                                selected: index == root.selected-folder-index;
                                 clicked => { root.select-folder(index); }
                             }
                         }
@@ -562,6 +559,21 @@ export component MailViewerWindow inherits Window {
                             overflow: elide;
                         }
 
+                        if root.can-create-event : HorizontalLayout {
+                            width: 100%;
+                            alignment: start;
+
+                            Button {
+                                width: root.create-event-date != "" ? 200px : 120px;
+                                text: root.create-event-date != ""
+                                    ? "Create event · " + root.create-event-date
+                                    : "Create event";
+                                compact: true;
+                                variant: "primary";
+                                clicked => { root.create-event(); }
+                            }
+                        }
+
                         Divider {
                             width: 100%;
                             height: DesignTokens.geometryBorderWidth;
@@ -579,16 +591,13 @@ export component MailViewerWindow inherits Window {
                                 Menu {
                                     MenuItem {
                                         title: "Copy";
-                                        enabled: body-input.has-selection;
-                                        activated => { body-input.copy(); }
+                                        enabled: body-text.has-selection;
+                                        activated => { body-text.copy(); }
                                     }
                                     MenuItem {
                                         title: "Select All";
                                         enabled: root.selected-body != "";
-                                        activated => {
-                                            body-input.focus();
-                                            body-input.select-all();
-                                        }
+                                        activated => { body-text.select-all(); }
                                     }
                                 }
 
@@ -601,17 +610,16 @@ export component MailViewerWindow inherits Window {
                                         padding-bottom: DesignTokens.space16;
                                         alignment: start;
 
-                                        body-input := TextInput {
+                                        body-text := StyledText {
                                             width: 100%;
-                                            text: root.selected-body;
-                                            color: DesignTokens.colorTextPrimary;
+                                            text: root.selected-body-styled;
+                                            default-color: DesignTokens.colorTextPrimary;
+                                            link-color: DesignTokens.colorTextAccent;
+                                            default-font-size: DesignTokens.fontSizeBase;
+                                            selectable: true;
                                             selection-foreground-color: DesignTokens.colorTextPrimary;
                                             selection-background-color: DesignTokens.colorSurfaceSelection;
-                                            font-size: DesignTokens.fontSizeBase;
-                                            single-line: false;
-                                            wrap: word-wrap;
-                                            read-only: true;
-                                            changed text => { self.clear-selection(); }
+                                            link-clicked(link) => { root.open-link(link); }
                                         }
                                     }
                                 }
@@ -619,7 +627,7 @@ export component MailViewerWindow inherits Window {
                         }
                     }
 
-                    if !root.has-selection : EmptyState {
+                    if !root.has-selection && root.mails.length > 0 : EmptyState {
                         x: 0px;
                         y: 0px;
                         width: 100%;

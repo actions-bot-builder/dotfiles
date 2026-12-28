@@ -13,8 +13,10 @@ use crate::manifest::{
     component_has_plasmoid_bundle, component_index, decode_active_release_run_ids,
     decode_github_manifest_response, decode_github_release_asset_digests,
     decode_github_release_versions, decode_latest_release_run, detect_cpu_target,
-    github_head_commit_url, github_manifest_url, github_next_page_url,
-    github_release_workflow_runs_url, github_releases_url, installable_components, load_manifest,
+    github_head_commit_url_with_base, github_manifest_url_with_base,
+    github_next_page_url_with_base,
+    github_release_workflow_runs_url_with_base, github_releases_url_with_base,
+    installable_components, load_manifest,
     read_development_builds, read_installed_state,
     release_component_for_cpu, release_run_failure_message, write_manifest_cache,
 };
@@ -28,9 +30,10 @@ use crate::plasmoids::{
 };
 use crate::self_update::{
     DEFAULT_ASSET_NAME, DEFAULT_GITHUB_API_ROOT, SdkRelease, SelfUpdateRelease, UpdateOutcome,
-    apply_systemd_reconcile, check_for_self_update, decode_latest_sdk_release,
-    decode_revision_response, install_sdk_release, installed_payload_issue, installed_sdk_version,
-    is_cargo_target_binary, perform_self_update, reconcile_payload_assets, reexec_self,
+    apply_systemd_reconcile, check_for_self_update_with_api_root,
+    decode_latest_sdk_release_with_base, decode_revision_response, github_api_base_https_only,
+    install_sdk_release, installed_payload_issue, installed_sdk_version, is_cargo_target_binary,
+    perform_self_update_with_api_root, reconcile_payload_assets, reexec_self,
     required_sdk_version_for_roots, resolve_sdk_release, resolve_self_binary_path,
     sdk_health_issue_for_requirement, sdk_health_issue_is_repairable, sdk_runtime_present,
     sdk_version_is_older,
@@ -74,6 +77,7 @@ pub struct DaemonOptions {
     pub data_home: PathBuf,
     pub install_dir: PathBuf,
     pub repo: String,
+    pub github_api_base: String,
     pub manifest_path: Option<PathBuf>,
     pub release_script: Option<PathBuf>,
     pub skip_release_check: bool,
@@ -334,7 +338,23 @@ pub fn fetch_updates_report(
     data_home: &Path,
     install_dir: &Path,
 ) -> Result<Value, String> {
-    let manifest_url = github_manifest_url(repo)?;
+    fetch_updates_report_with_api_base(
+        client,
+        repo,
+        data_home,
+        install_dir,
+        DEFAULT_GITHUB_API_ROOT,
+    )
+}
+
+pub fn fetch_updates_report_with_api_base(
+    client: &GitHubClient,
+    repo: &str,
+    data_home: &Path,
+    install_dir: &Path,
+    api_base: &str,
+) -> Result<Value, String> {
+    let manifest_url = github_manifest_url_with_base(repo, api_base)?;
     let (manifest_payload, _) = client.get_json(&manifest_url)?;
     let manifest = decode_github_manifest_response(&manifest_payload)?;
     let selected_cpu = manifest
@@ -345,13 +365,14 @@ pub fn fetch_updates_report(
     if selected_cpu.is_empty() {
         return Err("could not determine a supported CPU target".to_owned());
     }
-    let pages_bytes = fetch_all_release_pages(client, repo)?;
+    let pages_bytes = fetch_all_release_pages(client, repo, api_base)?;
     let available_versions = decode_github_release_versions(&pages_bytes, &manifest)?;
     drop(pages_bytes);
-    let self_update = check_for_self_update(
+    let self_update = check_for_self_update_with_api_root(
         client,
         repo,
-        None,
+        api_base,
+        false,
         DEFAULT_ASSET_NAME,
         BUILD_VERSION,
         false,
@@ -448,8 +469,12 @@ pub fn sync_all_ids(
     ids
 }
 
-fn fetch_all_release_pages(client: &GitHubClient, repo: &str) -> Result<Vec<u8>, String> {
-    let mut url = github_releases_url(repo, 1)?;
+fn fetch_all_release_pages(
+    client: &GitHubClient,
+    repo: &str,
+    api_base: &str,
+) -> Result<Vec<u8>, String> {
+    let mut url = github_releases_url_with_base(repo, api_base, 1)?;
     let mut visited = HashSet::new();
     visited.insert(url.clone());
     let mut all = Vec::new();
@@ -464,7 +489,7 @@ fn fetch_all_release_pages(client: &GitHubClient, repo: &str) -> Result<Vec<u8>,
             }
             all.push(item.clone());
         }
-        let Some(next) = github_next_page_url(&link, Some(repo))? else { break };
+        let Some(next) = github_next_page_url_with_base(&link, Some(repo), api_base)? else { break };
         if !visited.insert(next.clone()) {
             return Err("GitHub returned a repeated release page".to_owned());
         }
@@ -629,6 +654,10 @@ fn heal_login_update_autostart(opts: &DaemonOptions, log: &InstallerLog) -> Opti
     if opts.isolated_data_home {
         command.push("--data-home".to_owned());
         command.push(opts.data_home.to_string_lossy().into_owned());
+    }
+    if opts.github_api_base != DEFAULT_GITHUB_API_ROOT {
+        command.push("--github-api-base".to_owned());
+        command.push(opts.github_api_base.clone());
     }
     let desired = match login_update_autostart_contents(&command) {
         Ok(contents) => contents,
@@ -898,7 +927,7 @@ fn poll_releases(
     log: &InstallerLog,
     force_full: bool,
 ) -> bool {
-    let head_url = match github_head_commit_url(&opts.repo) {
+    let head_url = match github_head_commit_url_with_base(&opts.repo, &opts.github_api_base) {
         Ok(u) => u,
         Err(err) => {
             state.last_error = err.clone();
@@ -926,7 +955,8 @@ fn poll_releases(
         || !has_any_available_version(&state.available_versions)
         || !state.last_error.is_empty();
     if !should_fetch_full && !state.active_release_run_ids.is_empty() {
-        if let Ok(url) = github_release_workflow_runs_url(&opts.repo)
+        if let Ok(url) =
+            github_release_workflow_runs_url_with_base(&opts.repo, &opts.github_api_base)
             && let Ok((body, _)) = client.get_json(&url)
         {
             let next_active = decode_active_release_run_ids(&body).unwrap_or_default();
@@ -940,7 +970,8 @@ fn poll_releases(
     }
     state.last_head_sha = head_sha.clone();
     if should_fetch_full {
-        let manifest_url = match github_manifest_url(&opts.repo) {
+        let manifest_url =
+            match github_manifest_url_with_base(&opts.repo, &opts.github_api_base) {
             Ok(u) => u,
             Err(err) => {
                 state.last_error = err;
@@ -970,7 +1001,7 @@ fn poll_releases(
             state.selected_cpu = detect_cpu_target(targets, None, None);
         }
 
-        let pages_bytes = match fetch_all_release_pages(client, &opts.repo) {
+        let pages_bytes = match fetch_all_release_pages(client, &opts.repo, &opts.github_api_base) {
             Ok(b) => b,
             Err(err) => {
                 state.last_error = err.clone();
@@ -979,7 +1010,11 @@ fn poll_releases(
             }
         };
         if opts.repo == DEFAULT_REPO {
-            match decode_latest_sdk_release(&pages_bytes, DEFAULT_REPO) {
+            match decode_latest_sdk_release_with_base(
+                &pages_bytes,
+                DEFAULT_REPO,
+                &opts.github_api_base,
+            ) {
                 Ok(Some(release)) => state.latest_sdk_release = Some(release),
                 Ok(None) => {}
                 Err(err) => {
@@ -1030,7 +1065,9 @@ fn poll_releases(
 
         let runs_body = if let Some(body) = checked_runs_body {
             Some(body)
-        } else if let Ok(url) = github_release_workflow_runs_url(&opts.repo) {
+        } else if let Ok(url) =
+            github_release_workflow_runs_url_with_base(&opts.repo, &opts.github_api_base)
+        {
             client.get_json(&url).ok().map(|(body, _)| body)
         } else {
             None
@@ -1091,7 +1128,7 @@ fn poll_releases(
                 let result = resolve_sdk_release(
                     client,
                     DEFAULT_REPO,
-                    DEFAULT_GITHUB_API_ROOT,
+                    &opts.github_api_base,
                     required_for_repair,
                     state.latest_sdk_release.as_ref(),
                     false,
@@ -1305,7 +1342,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
     let status_worker = Arc::clone(&shared_status);
     let reexec_worker = Arc::clone(&reexec_requested);
     let worker = std::thread::spawn(move || {
-        let client = GitHubClient::new(Duration::from_secs(20), Some(&opts_worker.data_home), true);
+        let client = GitHubClient::new(
+            Duration::from_secs(20),
+            Some(&opts_worker.data_home),
+            github_api_base_https_only(&opts_worker.github_api_base),
+        );
         let mut last_poll: Option<Instant> = None;
         let mut last_local_heal: Option<Instant> = None;
         let mut last_self_update: Option<Instant> = None;
@@ -1346,14 +1387,15 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 force_self_update_arg = false;
                 last_self_update = Some(Instant::now());
                 sync_status(&state, &status_worker, true, "self-update");
-                match perform_self_update(
+                match perform_self_update_with_api_root(
                     &client,
                     &opts_worker.repo,
                     &opts_worker.data_home,
                     &launcher_exe_worker,
                     DEFAULT_ASSET_NAME,
                     BUILD_VERSION,
-                    None,
+                    &opts_worker.github_api_base,
+                    false,
                     force,
                 ) {
                     Ok(UpdateOutcome::UpToDate) => {
@@ -1675,13 +1717,18 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     } else if arg.as_deref() == Some("check-only") {
                         let repo_check = opts.repo.clone();
                         let data_home_check = opts.data_home.clone();
+                        let api_base_check = opts.github_api_base.clone();
                         std::thread::spawn(move || {
-                            let check_client =
-                                GitHubClient::new(Duration::from_secs(20), Some(&data_home_check), true);
-                            let reply = match check_for_self_update(
+                            let check_client = GitHubClient::new(
+                                Duration::from_secs(20),
+                                Some(&data_home_check),
+                                github_api_base_https_only(&api_base_check),
+                            );
+                            let reply = match check_for_self_update_with_api_root(
                                 &check_client,
                                 &repo_check,
-                                None,
+                                &api_base_check,
+                                false,
                                 DEFAULT_ASSET_NAME,
                                 BUILD_VERSION,
                                 false,
@@ -1737,17 +1784,19 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                         let repo_check = opts.repo.clone();
                         let data_home_check = opts.data_home.clone();
                         let install_dir_check = opts.install_dir.clone();
+                        let api_base_check = opts.github_api_base.clone();
                         std::thread::spawn(move || {
                             let check_client = GitHubClient::new(
                                 Duration::from_secs(20),
                                 Some(&data_home_check),
-                                true,
+                                github_api_base_https_only(&api_base_check),
                             );
-                            let reply = match fetch_updates_report(
+                            let reply = match fetch_updates_report_with_api_base(
                                 &check_client,
                                 &repo_check,
                                 &data_home_check,
                                 &install_dir_check,
+                                &api_base_check,
                             ) {
                                 Ok(report) => report,
                                 Err(err) => json!({"ok": false, "error": err}),

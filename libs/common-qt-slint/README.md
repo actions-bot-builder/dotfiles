@@ -17,6 +17,8 @@ import {
     ListRow,
     PaneHeader,
     SectionTitle,
+    Tab,
+    TabBar,
 } from "@common-qt-slint/components.slint";
 ```
 
@@ -32,5 +34,7 @@ and type steps:
 - `PaneHeader` — elevated list/pane header with title and trailing detail.
 - `EmptyState` — centered empty-pane title and optional description.
 - `Button` — flat borderless rounded control with token-based variants.
+- `TabBar` / `Tab` — selectable tabs with an accent underline, or an accent
+  stripe when a `Tab` is used vertically in a sidebar list.
 - `ListRow` — selectable list delegate with title, subtitle, optional preview
   line, accent stripe and hairline.

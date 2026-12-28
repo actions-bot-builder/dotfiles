@@ -2,9 +2,11 @@ import importlib.util
 import json
 import os
 import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 def load_module():
@@ -119,6 +121,57 @@ class CheckInstallerHealthTests(unittest.TestCase):
                 "",
             )
             self.assertEqual(msgs, [failure_status])
+
+    def test_check_installer_invokes_executable_and_handles_timeout_or_missing(self) -> None:
+        mod = load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "commonui-installer"
+            exe.write_text(
+                "#!/bin/sh\n"
+                "printf '%s' '{\"ok\":true,\"last_status\":\"Self-heal complete: no issues found.\",\"last_error\":\"\",\"failed_backoff\":[]}'\n",
+                encoding="utf-8",
+            )
+            exe.chmod(0o755)
+            with mock.patch.object(
+                mod, "find_installer_executable", return_value=str(exe)
+            ):
+                self.assertEqual(mod.check_installer(), [])
+
+            exe.write_text(
+                "#!/bin/sh\necho 'daemon is not running' >&2\nexit 1\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(
+                mod, "find_installer_executable", return_value=str(exe)
+            ), mock.patch.object(mod, "systemd_service_state", return_value=""):
+                self.assertEqual(mod.check_installer(), ["daemon is not running"])
+            with mock.patch.object(
+                mod, "find_installer_executable", return_value=str(exe)
+            ), mock.patch.object(
+                mod, "systemd_service_state", return_value="failed"
+            ):
+                self.assertEqual(
+                    mod.check_installer(),
+                    ["commonui-installer.service failed (daemon is not running)"],
+                )
+            with mock.patch.object(
+                mod, "find_installer_executable", return_value=str(exe)
+            ), mock.patch.object(
+                mod.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired("commonui-installer", 20),
+            ):
+                self.assertEqual(mod.check_installer(), ["commonui-installer status timed out"])
+            with mock.patch.object(
+                mod, "find_installer_executable", return_value=str(exe)
+            ), mock.patch.object(mod.subprocess, "run", side_effect=OSError("nope")):
+                self.assertEqual(
+                    mod.check_installer(), ["Could not run commonui-installer status: nope"]
+                )
+        with mock.patch.object(mod, "find_installer_executable", return_value=None):
+            self.assertEqual(
+                mod.check_installer(), ["commonui-installer executable was not found"]
+            )
 
     def test_writes_private_watcher_export_and_refuses_symlinks(self) -> None:
         mod = load_module()

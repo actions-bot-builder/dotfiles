@@ -49,6 +49,44 @@ func TestLoadDoesNotValidateWatchlistSettings(t *testing.T) {
 	}
 }
 
+func TestLoadParsesHackerNewsConfig(t *testing.T) {
+	if !DefaultConfig().HackerNews.Enabled {
+		t.Fatal("Hacker News plugin must default to enabled")
+	}
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "xdg-config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmp, "xdg-cache"))
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	configPath := filepath.Join(tmp, "config.yaml")
+	if err := os.WriteFile(configPath, []byte("version: 1\nhackernews:\n  enabled: false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(configPath)
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if cfg.HackerNews.Enabled {
+		t.Fatal("hackernews.enabled = true, want false")
+	}
+
+	legacyPath := filepath.Join(tmp, "legacy.yaml")
+	if err := os.WriteFile(legacyPath, []byte("version: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := Load(legacyPath)
+	if err != nil {
+		t.Fatalf("Load() failed without hackernews section: %v", err)
+	}
+	if !legacy.HackerNews.Enabled {
+		t.Fatal("config without hackernews section must keep the plugin enabled")
+	}
+}
+
 func TestLoadParsesL4D2PollingMinutes(t *testing.T) {
 	tmp := t.TempDir()
 	home := filepath.Join(tmp, "home")

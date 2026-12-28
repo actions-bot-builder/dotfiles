@@ -297,22 +297,11 @@ MouseArea {
 				id: errorMessageWidget
 				anchors.left: parent.left
 				anchors.bottom: parent.bottom
-				anchors.right: refreshButton.left
+				anchors.right: parent.right
 				anchors.leftMargin: UI.Theme.padding
 				anchors.bottomMargin: UI.Theme.padding
-				anchors.rightMargin: UI.Theme.smallPadding
+				anchors.rightMargin: UI.Theme.padding
 				text: logic.currentErrorMessage
-			}
-
-			UI.Button {
-				id: refreshButton
-				icon.name: 'view-refresh'
-				anchors.bottom: parent.bottom
-				anchors.right: parent.right
-				anchors.margins: UI.Theme.padding
-				onClicked: {
-					logic.update()
-				}
 			}
 		} // AgendaView
 	} // GridLayout

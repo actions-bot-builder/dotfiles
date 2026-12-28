@@ -83,8 +83,10 @@ fn handle_focus(payload: &str, osd_enabled: bool, config: &Config) {
 }
 
 fn publish_state(state: &rules::FocusState, config: &Config) -> std::io::Result<()> {
-    let dir = state_dir(config);
-    let dir = Path::new(&dir);
+    publish_state_in(Path::new(&state_dir(config)), state)
+}
+
+fn publish_state_in(dir: &Path, state: &rules::FocusState) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
 
     let pid = state.pid.map(|pid| pid.to_string()).unwrap_or_else(|| "unknown".to_string());
@@ -223,5 +225,88 @@ pub fn run(args: &[String]) -> i32 {
             print_usage();
             2
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "watchers-focus-state-{}-{}",
+                std::process::id(),
+                NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn publish_state_writes_all_files_and_replaces_them_atomically() {
+        let dir = TestDir::new();
+        let target = dir.0.join("nested/focus");
+        let mut state = rules::FocusState {
+            pid: Some(1234),
+            pname: "firefox".to_owned(),
+            wname: "Mozilla Firefox".to_owned(),
+            wclass: "firefox".to_owned(),
+            wcaption: "Title: with colon".to_owned(),
+        };
+        publish_state_in(&target, &state).unwrap();
+        assert_eq!(fs::read_to_string(target.join("pid.txt")).unwrap(), "1234");
+        assert_eq!(fs::read_to_string(target.join("pname.txt")).unwrap(), "firefox");
+        assert_eq!(
+            fs::read_to_string(target.join("wname.txt")).unwrap(),
+            "Mozilla Firefox"
+        );
+        assert_eq!(fs::read_to_string(target.join("wclass.txt")).unwrap(), "firefox");
+        assert_eq!(
+            fs::read_to_string(target.join("wcaption.txt")).unwrap(),
+            "Title: with colon"
+        );
+        let mut names = fs::read_dir(&target)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        names.sort();
+        assert_eq!(
+            names.iter().map(String::as_str).collect::<Vec<_>>(),
+            vec!["pid.txt", "pname.txt", "wcaption.txt", "wclass.txt", "wname.txt"]
+        );
+
+        state.pid = None;
+        state.wcaption = "Short".to_owned();
+        publish_state_in(&target, &state).unwrap();
+        assert_eq!(fs::read_to_string(target.join("pid.txt")).unwrap(), "unknown");
+        assert_eq!(fs::read_to_string(target.join("wcaption.txt")).unwrap(), "Short");
+        let mut after = fs::read_dir(&target)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        after.sort();
+        assert_eq!(after, names);
+    }
+
+    #[test]
+    fn publish_state_reports_directory_creation_failure() {
+        let dir = TestDir::new();
+        let blocked = dir.0.join("not-a-directory");
+        fs::write(&blocked, b"x").unwrap();
+        assert!(publish_state_in(&blocked, &rules::FocusState::default()).is_err());
     }
 }

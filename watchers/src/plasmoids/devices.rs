@@ -21,7 +21,10 @@ const UPOWER_DEVICE_IFACE: &str = "org.freedesktop.UPower.Device";
 const BTRFS_IOCTL_MAGIC: u32 = 0x94;
 const BTRFS_SPACE_INFO_NR: u32 = 20;
 const BTRFS_GET_DEV_STATS_NR: u32 = 52;
-const BTRFS_METADATA_FLAG: u64 = 1 << 1;
+const BTRFS_METADATA_FLAG: u64 = 1 << 2;
+const BTRFS_SPACE_HEADER_SIZE: usize = 16;
+const BTRFS_SPACE_RECORD_SIZE: usize = 24;
+const BTRFS_MAX_SPACES: usize = 128;
 const MOUSE_CHARGE_STARTUP_GRACE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Debug)]
@@ -766,16 +769,15 @@ fn device_type(model: &str) -> &'static str {
 
 fn btrfs_space(path: &Path) -> Option<(u64, u64)> {
     let file = OpenOptions::new().read(true).open(path).ok()?;
-    const MAX_SPACES: usize = 128;
-    const HEADER_SIZE: usize = 16;
-    const SPACE_SIZE: usize = 24;
-    let mut bytes = vec![0_u8; HEADER_SIZE + MAX_SPACES * SPACE_SIZE];
-    unsafe { (bytes.as_mut_ptr() as *mut u64).write_unaligned(MAX_SPACES as u64) };
+    let mut bytes = vec![0_u8; BTRFS_SPACE_HEADER_SIZE + BTRFS_MAX_SPACES * BTRFS_SPACE_RECORD_SIZE];
+    unsafe {
+        (bytes.as_mut_ptr() as *mut u64).write_unaligned(BTRFS_MAX_SPACES as u64)
+    };
     let request = ioctl_request(
         3,
         BTRFS_IOCTL_MAGIC,
         BTRFS_SPACE_INFO_NR,
-        HEADER_SIZE as u32,
+        BTRFS_SPACE_HEADER_SIZE as u32,
     );
     // SAFETY: `bytes` is writable, correctly sized for the kernel's header plus 128 space
     // records, and `file` is an open descriptor for a mounted filesystem path.
@@ -789,12 +791,28 @@ fn btrfs_space(path: &Path) -> Option<(u64, u64)> {
     if result != 0 {
         return None;
     }
-    let count =
-        unsafe { (bytes.as_ptr() as *const u64).read_unaligned() }.min(MAX_SPACES as u64) as usize;
+    parse_btrfs_space(&bytes)
+}
+
+fn parse_btrfs_space(bytes: &[u8]) -> Option<(u64, u64)> {
+    if bytes.len() < BTRFS_SPACE_HEADER_SIZE {
+        return None;
+    }
+    let count = unsafe {
+        bytes
+            .as_ptr()
+            .add(8)
+            .cast::<u64>()
+            .read_unaligned()
+    } as usize;
+    let count = count.min(BTRFS_MAX_SPACES);
     let mut total = 0_u64;
     let mut used = 0_u64;
     for index in 0..count {
-        let offset = HEADER_SIZE + index * SPACE_SIZE;
+        let offset = BTRFS_SPACE_HEADER_SIZE + index * BTRFS_SPACE_RECORD_SIZE;
+        if offset + BTRFS_SPACE_RECORD_SIZE > bytes.len() {
+            break;
+        }
         let flags = unsafe { bytes.as_ptr().add(offset).cast::<u64>().read_unaligned() };
         if flags & BTRFS_METADATA_FLAG == 0 {
             continue;
@@ -899,12 +917,38 @@ fn iso_timestamp(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        memory_usage, normalize_batteries, parse_cpu_sample, percent, Battery, DeviceState,
+        memory_usage, normalize_batteries, parse_btrfs_space, parse_cpu_sample, percent, Battery,
+        DeviceState, BTRFS_METADATA_FLAG, BTRFS_SPACE_HEADER_SIZE, BTRFS_SPACE_RECORD_SIZE,
     };
     use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn btrfs_space_sums_metadata_block_groups_and_respects_kernel_count() {
+        let mut bytes = vec![0_u8; BTRFS_SPACE_HEADER_SIZE + 4 * BTRFS_SPACE_RECORD_SIZE];
+        bytes[0..8].copy_from_slice(&128_u64.to_ne_bytes());
+        bytes[8..16].copy_from_slice(&4_u64.to_ne_bytes());
+        let record = |index: usize| BTRFS_SPACE_HEADER_SIZE + index * BTRFS_SPACE_RECORD_SIZE;
+        let mut write_record = |index: usize, flags: u64, total: u64, used: u64| {
+            let offset = record(index);
+            bytes[offset..offset + 8].copy_from_slice(&flags.to_ne_bytes());
+            bytes[offset + 8..offset + 16].copy_from_slice(&total.to_ne_bytes());
+            bytes[offset + 16..offset + 24].copy_from_slice(&used.to_ne_bytes());
+        };
+        write_record(0, 1 << 0, 1_000, 900);
+        write_record(1, 1 << 1, 200, 199);
+        write_record(2, BTRFS_METADATA_FLAG, 1_000, 750);
+        write_record(3, BTRFS_METADATA_FLAG | (1 << 5), 500, 300);
+        assert_eq!(parse_btrfs_space(&bytes), Some((1_500, 1_050)));
+
+        // Only the first two reported records are valid; trailing metadata records
+        // must not be read when total_spaces says there are two.
+        bytes[8..16].copy_from_slice(&2_u64.to_ne_bytes());
+        assert_eq!(parse_btrfs_space(&bytes), None);
+        assert_eq!(parse_btrfs_space(&bytes[..8]), None);
+    }
 
     #[test]
     fn computes_io_wait_from_proc_cpu_counters() {

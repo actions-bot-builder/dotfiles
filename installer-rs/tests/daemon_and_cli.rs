@@ -264,7 +264,28 @@ fn bash_completion_parses_and_completes_commands_and_apps() {
     assert!(probe.status.success());
     let out = String::from_utf8_lossy(&probe.stdout);
     assert!(out.contains("all") && out.contains("outdated") && out.contains("musicplayer") && out.contains("mymedia"), "{out}");
+    assert!(script.contains("--github-api-base"));
     assert!(script.contains("set-login-check") && script.contains("check-updates") && script.contains("updates") && script.contains("refresh") && script.contains("reinstall-all"));
+
+    let probe_with_base = Command::new("bash")
+        .args([
+            "-c",
+            &format!(
+                "source '{}'; COMP_WORDS=(commonui-installer --github-api-base http://127.0.0.1:1234 sync --apps-root '{}' ''); COMP_CWORD=6; _commonui_installer_complete; printf '%s\\n' \"${{COMPREPLY[@]}}\"",
+                comp_file.display(),
+                apps.display()
+            ),
+        ])
+        .current_dir(&tmp.0)
+        .env("PATH", &path_env)
+        .output()
+        .unwrap();
+    assert!(probe_with_base.status.success());
+    let out_with_base = String::from_utf8_lossy(&probe_with_base.stdout);
+    assert!(
+        out_with_base.contains("musicplayer") && out_with_base.contains("mymedia"),
+        "{out_with_base}"
+    );
 }
 
 #[test]
@@ -311,6 +332,25 @@ fn cli_save_paths_set_login_check_logs_and_version_flag() {
     assert!(on.status.success(), "{}", String::from_utf8_lossy(&on.stderr));
     let autostart = data.join("isolated-config-home/autostart/commonui-installer-update-check.desktop");
     assert!(autostart.is_file());
+    let on_with_base = Command::new(exe)
+        .args([
+            "set-login-check",
+            "on",
+            "--data-home",
+            &data.to_string_lossy(),
+            "--github-api-base",
+            "http://127.0.0.1:1234",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        on_with_base.status.success(),
+        "{}",
+        String::from_utf8_lossy(&on_with_base.stderr)
+    );
+    let autostart_text = fs::read_to_string(&autostart).unwrap();
+    assert!(autostart_text.contains("--github-api-base"), "{autostart_text}");
+    assert!(autostart_text.contains("http://127.0.0.1:1234"), "{autostart_text}");
     let off = Command::new(exe)
         .args(["set-login-check", "off", "--data-home", &data.to_string_lossy()])
         .output()
