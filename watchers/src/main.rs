@@ -34,8 +34,12 @@ pub(crate) fn trim_process_heap() {
     rust_common::fs_util::trim_process_heap();
 }
 
-fn version_string() -> &'static str {
-    concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"))
+fn version_string() -> String {
+    format!(
+        "{} {}",
+        env!("CARGO_PKG_NAME"),
+        include_str!("../VERSION").trim()
+    )
 }
 
 fn print_usage() {

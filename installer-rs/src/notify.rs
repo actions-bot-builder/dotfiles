@@ -270,6 +270,8 @@ pub fn plasmashell_restart_notify_argv(notify_send: &str, body: &str) -> Vec<Str
         "commonui-installer".to_owned(),
         "-h".to_owned(),
         "string:desktop-entry:commonui-installer".to_owned(),
+        "-h".to_owned(),
+        "boolean:resident:true".to_owned(),
         "CommonUI Apps".to_owned(),
         body.to_owned(),
         "-A".to_owned(),

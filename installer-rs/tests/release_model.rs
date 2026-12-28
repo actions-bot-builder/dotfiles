@@ -276,6 +276,7 @@ fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
     assert!(restart_args.windows(2).any(|w| w == ["-u", "normal"]));
     assert!(restart_args.windows(2).any(|w| w == ["-a", "commonui-installer"]));
     assert!(restart_args.windows(2).any(|w| w == ["-h", "string:desktop-entry:commonui-installer"]));
+    assert!(restart_args.windows(2).any(|w| w == ["-h", "boolean:resident:true"]));
     assert!(restart_args.contains(&"Plasmashell restart required".to_owned()));
     assert!(restart_args.windows(2).any(|w| w == ["-A", "Restart=Restart"]));
     assert!(restart_args.contains(&"--wait".to_owned()));

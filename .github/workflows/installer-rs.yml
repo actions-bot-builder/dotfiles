@@ -387,7 +387,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           name: commonui-installer-rs
@@ -412,12 +412,54 @@ jobs:
           expected_sha256="$(awk '{print $1}' "dist/$asset.sha256")"
           expected_payload_sha256="$(awk '{print $1}' "dist/$payload_asset.sha256")"
 
+          logic_paths=(
+            "installer-rs/Cargo.toml"
+            "installer-rs/Cargo.lock"
+            "installer-rs/build.rs"
+            "installer-rs/VERSION"
+            "installer-rs/src"
+            "installer-rs/assets"
+            "installer-rs/systemd"
+            "installer-rs/PKGBUILD"
+            "installer-rs/install_payload.py"
+            "libs/rust-common"
+            "release-components.json"
+            "commonui-sdk/VERSION"
+            "scripts/app_release.py"
+            "scripts/app_build.py"
+            "scripts/setup_symlinks.py"
+            "scripts/check_commonui_sdk.py"
+            "scripts/dotfiles_sync_gate.py"
+            "scripts/plasma_crash_guard.py"
+            "scripts/ram-build-reaper.sh"
+            "plasmoids"
+            ":(glob)*/*.desktop"
+            ":(glob)*/*.svg"
+            ":(glob)*/*.png"
+            "watchlistd/watchlistd.service"
+            "watchers/watchers.service"
+            "rclone-go/mytoolbox/mytoolbox.service"
+            "everything-search/everything-search-hdd-indexer.service"
+            "everything-search/everything-search-hdd-indexer.timer"
+            "systemd/user/plasma-plasmashell.service.d"
+            "audio-editor/audioeditor-mue.xml"
+          )
           assert_current_main() {
             current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
-            if [[ -z "$current_main" || "$current_main" != "$GITHUB_SHA" ]]; then
-              echo "Refusing to publish stale installer build for $GITHUB_SHA; main is at ${current_main:-unavailable}" >&2
+            if [[ -z "$current_main" ]]; then
+              echo "Refusing to publish installer build for $GITHUB_SHA; main is unavailable" >&2
               exit 1
             fi
+            if [[ "$current_main" == "$GITHUB_SHA" ]]; then
+              return 0
+            fi
+            git fetch --no-tags origin main >/dev/null
+            if git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- "${logic_paths[@]}"; then
+              echo "main moved to $current_main without changing installer-rs or payload files; continuing publish" >&2
+              return 0
+            fi
+            echo "Refusing to publish stale installer build for $GITHUB_SHA; main is at $current_main" >&2
+            exit 1
           }
           gh_retry_not_found() {
             local delay status err_file
@@ -544,10 +586,49 @@ jobs:
           test -s "dist/$payload_asset.sha256"
           test -s "dist/commonui-installer.service"
           test -s "dist/commonui-installer.bash"
+          logic_paths=(
+            "installer-rs/Cargo.toml"
+            "installer-rs/Cargo.lock"
+            "installer-rs/build.rs"
+            "installer-rs/VERSION"
+            "installer-rs/src"
+            "installer-rs/assets"
+            "installer-rs/systemd"
+            "installer-rs/PKGBUILD"
+            "installer-rs/install_payload.py"
+            "libs/rust-common"
+            "release-components.json"
+            "commonui-sdk/VERSION"
+            "scripts/app_release.py"
+            "scripts/app_build.py"
+            "scripts/setup_symlinks.py"
+            "scripts/check_commonui_sdk.py"
+            "scripts/dotfiles_sync_gate.py"
+            "scripts/plasma_crash_guard.py"
+            "scripts/ram-build-reaper.sh"
+            "plasmoids"
+            ":(glob)*/*.desktop"
+            ":(glob)*/*.svg"
+            ":(glob)*/*.png"
+            "watchlistd/watchlistd.service"
+            "watchers/watchers.service"
+            "rclone-go/mytoolbox/mytoolbox.service"
+            "everything-search/everything-search-hdd-indexer.service"
+            "everything-search/everything-search-hdd-indexer.timer"
+            "systemd/user/plasma-plasmashell.service.d"
+            "audio-editor/audioeditor-mue.xml"
+          )
           current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
-          if [[ -z "$current_main" || "$current_main" != "$GITHUB_SHA" ]]; then
-            echo "Refusing to update bootstrap release from stale build for $GITHUB_SHA; main is at ${current_main:-unavailable}" >&2
+          if [[ -z "$current_main" ]]; then
+            echo "Refusing to update bootstrap release from $GITHUB_SHA; main is unavailable" >&2
             exit 1
+          fi
+          if [[ "$current_main" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags origin main >/dev/null
+            if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- "${logic_paths[@]}"; then
+              echo "Refusing to update bootstrap release from stale build for $GITHUB_SHA; main is at $current_main" >&2
+              exit 1
+            fi
           fi
           latest_tag="commonui-installer-latest"
           if ! gh release view "$latest_tag" >/dev/null 2>&1; then

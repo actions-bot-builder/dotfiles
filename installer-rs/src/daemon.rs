@@ -576,7 +576,7 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
                 }
             }
             log.write("INFO", &res.message);
-            if (should_restart || force) && !opts.isolated_data_home {
+            if should_restart && !opts.isolated_data_home {
                 if spawn_plasmashell_restart_notification() {
                     log.write(
                         "INFO",
