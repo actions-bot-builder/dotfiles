@@ -1,0 +1,10 @@
+[Global]
+IconName=mail-unread
+Name=Watchers
+Comment=Desktop watcher daemons and Gmail notification viewer
+DesktopEntry=watchers
+
+[Event/new-mail]
+Name=New Mail
+Comment=New Gmail message received
+Action=Popup

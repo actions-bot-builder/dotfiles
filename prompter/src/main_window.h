@@ -5,14 +5,18 @@
 #include "json_parser.h"
 #include "patch_engine.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QJsonObject>
 #include <QMainWindow>
 #include <QPair>
+#include <QVector>
 
 // Prompter main window and repository tabs.
 
 class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
 class QPlainTextEdit;
 class QPushButton;
 class QTimer;
@@ -30,9 +34,11 @@ public:
   explicit MainWindow(const QString &initialDirectory = QString(),
                       QWidget *parent = nullptr);
   QString repositoryPath() const;
+  void runAutoContextRequest(const QJsonObject &plan, const QString &repository);
 
 signals:
   void repositoryPathChanged(const QString &repositoryPath);
+  void clipboardPayloadWritten(const QByteArray &sha256);
 
 private:
   void buildUi();
@@ -45,8 +51,10 @@ private:
   void setReport(const QString &text);
   void setBusy(bool busy);
   void updateApplyButtonState();
-  void startDryRun();
+  void startDryRun(bool automatic = false);
   void startApply();
+  void contextHistoryItemClicked(QListWidgetItem *item);
+  void contextHistoryItemDoubleClicked(QListWidgetItem *item);
   void startContextGather();
   void applyPreflightFinished(const QVector<Finding> &findings);
   void startPostApplyContext(const QString &repository, const QJsonObject &plan,
@@ -70,6 +78,7 @@ private:
   QPushButton *copyButton_ = nullptr;
   CommonUi::CodeTextEdit *editor_ = nullptr;
   QPlainTextEdit *report_ = nullptr;
+  QListWidget *contextHistoryList_ = nullptr;
   CommonUi::TableWidget *pathTable_ = nullptr;
   QTimer *debounceTimer_ = nullptr;
 
@@ -77,7 +86,20 @@ private:
   QJsonObject plan_;
   bool hasPlan_ = false;
   QStringList schemaErrors_;
+  struct ContextHistoryEntry {
+    int id = 0;
+    QDateTime timestamp;
+    QString repository;
+    QJsonObject plan;
+    ContextResult result;
+  };
+  const ContextHistoryEntry *findContextHistoryEntry(int id) const;
+
   QHash<QPair<QString, int>, QStringList> failedRows_;
+  QHash<int, QString> contextRowStatus_;
+  QHash<int, QString> contextRowTooltips_;
+  QVector<ContextHistoryEntry> contextHistory_;
+  int nextContextHistoryId_ = 1;
   bool loadingTable_ = false;
   bool updatingEditor_ = false;
   bool busy_ = false;

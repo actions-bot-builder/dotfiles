@@ -11,6 +11,11 @@
 #include <common-qt/json_store.h>
 #include <common-qt/tab_widget.h>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QStatusBar>
+#include <QTableWidget>
+#include <QClipboard>
 #include <QDir>
 #include <QApplication>
 #include <QFile>
@@ -85,6 +90,9 @@ private slots:
   void dryRunSimulatesOrderedEdits();
   void dryRunRejectsMixedResponse();
   void repositoryChangesUpdateTheOpenTabAndPersistence();
+  void contextRequestPayloadValidation();
+  void clipboardContextRunsOnActiveTabAndSupportsClickAndDoubleClick();
+  void autoDryRunSkipsContextRequests();
 };
 
 void PrompterTest::repositoryChangesUpdateTheOpenTabAndPersistence() {
@@ -130,6 +138,160 @@ void PrompterTest::repositoryChangesUpdateTheOpenTabAndPersistence() {
   auto *restoredView = qobject_cast<Prompter::MainWindow *>(restoredTabs->widget(0));
   QVERIFY(restoredView);
   QCOMPARE(restoredView->repositoryPath(), canonical);
+}
+
+void PrompterTest::contextRequestPayloadValidation() {
+  QJsonObject plan;
+  const QString validWithEmptyOps = QStringLiteral(
+      R"({"summary":"read notes","operations":[],"context_requests":[{"op":"read","path":"notes.txt"}]})");
+  QVERIFY(Prompter::isValidContextRequestPayload(validWithEmptyOps, &plan));
+  QCOMPARE(plan.value(QStringLiteral("context_requests")).toArray().size(), 1);
+
+  const QString validWithoutOps = QStringLiteral(
+      R"({"summary":"read notes","context_requests":[{"op":"read","path":"notes.txt"}]})");
+  QVERIFY(Prompter::isValidContextRequestPayload(validWithoutOps));
+
+  const QString validFenced = QStringLiteral("```json\n") + validWithEmptyOps +
+                              QStringLiteral("\n```");
+  QVERIFY(Prompter::isValidContextRequestPayload(validFenced));
+
+  const QString withOps = QStringLiteral(
+      R"({"summary":"patch","operations":[{"op":"delete","path":"notes.txt"}],"context_requests":[{"op":"read","path":"notes.txt"}]})");
+  QVERIFY(!Prompter::isValidContextRequestPayload(withOps));
+
+  const QString opsOnly = QStringLiteral(
+      R"({"summary":"patch","operations":[{"op":"delete","path":"notes.txt"}],"context_requests":[]})");
+  QVERIFY(!Prompter::isValidContextRequestPayload(opsOnly));
+
+  const QString nonArrayOps = QStringLiteral(
+      R"({"summary":"bad","operations":{},"context_requests":[{"op":"read","path":"notes.txt"}]})");
+  QVERIFY(!Prompter::isValidContextRequestPayload(nonArrayOps));
+
+  const QString gatheredOutput = QStringLiteral("#1\nnotes.txt:1-1\n1|") + validWithEmptyOps;
+  QVERIFY(!Prompter::isValidContextRequestPayload(gatheredOutput));
+
+  const QString badGit = QStringLiteral(
+      R"({"summary":"bad git","operations":[],"context_requests":[{"op":"git","args":["push"]}]})");
+  QVERIFY(!Prompter::isValidContextRequestPayload(badGit));
+}
+
+void PrompterTest::clipboardContextRunsOnActiveTabAndSupportsClickAndDoubleClick() {
+  struct ClipboardEnvRestore {
+    QByteArray value = qgetenv("PROMPTER_DISABLE_AUTO_CLIPBOARD");
+    bool wasSet = qEnvironmentVariableIsSet("PROMPTER_DISABLE_AUTO_CLIPBOARD");
+    ~ClipboardEnvRestore() {
+      if (wasSet) {
+        qputenv("PROMPTER_DISABLE_AUTO_CLIPBOARD", value);
+      } else {
+        qunsetenv("PROMPTER_DISABLE_AUTO_CLIPBOARD");
+      }
+    }
+  } restoreClipboardEnv;
+  qputenv("PROMPTER_DISABLE_AUTO_CLIPBOARD", "1");
+
+  QTemporaryDir repo;
+  QVERIFY(repo.isValid());
+  QVERIFY(writeFile(repo.filePath(QStringLiteral("sample.txt")), "hello\nworld\n"));
+
+  Prompter::PrompterWindow window(repo.path());
+  auto *tabs = window.findChild<CommonUi::TabWidget *>(QStringLiteral("repositoryTabs"));
+  QVERIFY(tabs);
+  auto *view = qobject_cast<Prompter::MainWindow *>(tabs->currentWidget());
+  QVERIFY(view);
+  auto *history = view->findChild<QListWidget *>(QStringLiteral("contextHistoryList"));
+  QVERIFY(history);
+  auto *table = view->findChild<QTableWidget *>();
+  QVERIFY(table);
+
+  const QString patchJson = QStringLiteral(
+      R"({"summary":"must not run","operations":[{"op":"create","path":"created.txt","content":"x"}],"context_requests":[]})");
+  window.processClipboardText(patchJson);
+  QTest::qWait(100);
+  QCOMPARE(history->count(), 0);
+  QVERIFY(!QFileInfo::exists(repo.filePath(QStringLiteral("created.txt"))));
+
+  const QString contextJson = QStringLiteral(
+      R"({"summary":"Read sample","operations":[],"context_requests":[{"op":"read","path":"sample.txt","start":1,"end":2}]})");
+  window.processClipboardText(contextJson);
+  QTRY_COMPARE_WITH_TIMEOUT(history->count(), 1, 5000);
+
+  QListWidgetItem *item = history->item(0);
+  QVERIFY(item);
+  QVERIFY(QRegularExpression(QStringLiteral("^\\d{2}:\\d{2}  Read sample$"))
+              .match(item->text())
+              .hasMatch());
+
+  emit history->itemClicked(item);
+  QCOMPARE(table->rowCount(), 1);
+  QCOMPARE(table->item(0, 0)->text(), QStringLiteral("Context"));
+  QCOMPARE(table->item(0, 1)->text(), QStringLiteral("read"));
+  QCOMPARE(table->item(0, 2)->text(), QStringLiteral("sample.txt"));
+  QVERIFY(table->item(0, 4)->text().contains(QStringLiteral("hello")));
+
+  QApplication::clipboard()->clear();
+  emit history->itemDoubleClicked(item);
+  const QString copied = QApplication::clipboard()->text();
+  QVERIFY(copied.contains(QStringLiteral("sample.txt:1-2")));
+  QVERIFY(copied.contains(QStringLiteral("1|hello")));
+  QVERIFY(copied.contains(QStringLiteral("2|world")));
+
+  // Re-observing our own copied payload must not re-trigger context gathering.
+  window.processClipboardText(copied);
+  QTest::qWait(100);
+  QCOMPARE(history->count(), 1);
+}
+
+void PrompterTest::autoDryRunSkipsContextRequests() {
+  struct ClipboardEnvRestore {
+    QByteArray value = qgetenv("PROMPTER_DISABLE_AUTO_CLIPBOARD");
+    bool wasSet = qEnvironmentVariableIsSet("PROMPTER_DISABLE_AUTO_CLIPBOARD");
+    ~ClipboardEnvRestore() {
+      if (wasSet) {
+        qputenv("PROMPTER_DISABLE_AUTO_CLIPBOARD", value);
+      } else {
+        qunsetenv("PROMPTER_DISABLE_AUTO_CLIPBOARD");
+      }
+    }
+  } restoreClipboardEnv;
+  qputenv("PROMPTER_DISABLE_AUTO_CLIPBOARD", "1");
+
+  QTemporaryDir repo;
+  QVERIFY(repo.isValid());
+  Prompter::MainWindow window(repo.path());
+  const auto textEdits = window.findChildren<QPlainTextEdit *>();
+  QPlainTextEdit *editor = nullptr;
+  QPlainTextEdit *report = nullptr;
+  for (QPlainTextEdit *widget : textEdits) {
+    if (widget->isReadOnly()) {
+      report = widget;
+    } else {
+      editor = widget;
+    }
+  }
+  QVERIFY(editor);
+  QVERIFY(report);
+  QVERIFY(editor != report);
+
+  editor->setPlainText(QStringLiteral(
+      R"({"summary":"read","operations":[],"context_requests":[{"op":"read","path":"missing.txt"}]})"));
+  QTest::qWait(800);
+  QVERIFY2(report->toPlainText().contains(QStringLiteral("JSON parsed")),
+           qPrintable(QStringLiteral("status=%1\neditor=%2\nreport=%3")
+                          .arg(window.statusBar()->currentMessage(),
+                               editor->toPlainText(), report->toPlainText())));
+  QVERIFY2(!report->toPlainText().contains(QStringLiteral("Dry run complete")),
+           qPrintable(report->toPlainText()));
+  QVERIFY2(!report->toPlainText().contains(QStringLiteral("Dry run in progress")),
+           qPrintable(report->toPlainText()));
+
+  editor->setPlainText(QStringLiteral(
+      R"({"summary":"create","operations":[{"op":"create","path":"new.txt","content":"hi"}],"context_requests":[]})"));
+  QTRY_VERIFY2_WITH_TIMEOUT(
+      report->toPlainText().contains(QStringLiteral("Dry run complete")),
+      qPrintable(QStringLiteral("status=%1\neditor=%2\nreport=%3")
+                     .arg(window.statusBar()->currentMessage(),
+                          editor->toPlainText(), report->toPlainText())),
+      5000);
 }
 
 void PrompterTest::parsesFencedJsonAndRepairsTrailingComma() {

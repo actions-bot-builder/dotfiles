@@ -1284,6 +1284,9 @@ mod tests {
         assert!(viewer.contains("select-account(index)"));
         assert!(viewer.contains("for acc[index] in root.accounts"));
         assert!(components.contains("in property <string> preview:"));
+        assert!(viewer.contains("TextInput {"));
+        assert!(viewer.contains("read-only: true;"));
+        assert!(viewer.contains("body-input.copy()"));
         assert!(!viewer.contains('#'), "viewer must use design tokens");
         assert!(
             !components.contains('#'),

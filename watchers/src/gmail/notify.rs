@@ -8,13 +8,51 @@
 //! never reach this module.
 
 use super::store::Mail;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::thread;
 
 pub const DESKTOP_ENTRY: &str = "watchers";
+pub const EVENT_NEW_MAIL: &str = "new-mail";
 pub const VIEW_ACTION: &str = "view";
 const VIEW_ACTION_LABEL: &str = "View";
+const NOTIFYRC_CONTENTS: &[u8] = include_bytes!("../../watchers.notifyrc");
+
+fn notifyrc_path() -> PathBuf {
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|home| PathBuf::from(home).join(".local/share"))
+                .unwrap_or_else(|| PathBuf::from(".local/share"))
+        });
+    data_home.join("knotifications6").join("watchers.notifyrc")
+}
+
+/// Ensure Plasma's `knotifications6/watchers.notifyrc` exists so expired
+/// notifications remain in KDE's notification history even after viewing.
+pub fn ensure_notifyrc_installed() {
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        ensure_notifyrc_at(&notifyrc_path());
+    });
+}
+
+fn ensure_notifyrc_at(path: &Path) {
+    if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return;
+    }
+    if let Err(error) = rust_common::fs_util::atomic_write_if_changed(path, NOTIFYRC_CONTENTS, 0o644)
+    {
+        eprintln!(
+            "watchers mail: could not write {}: {error}",
+            path.display()
+        );
+    }
+}
 
 pub fn notification_args(mail: &Mail, desktop_entry: &str) -> Vec<String> {
     let sender = fallback(mail.from.trim(), "(unknown sender)");
@@ -34,6 +72,8 @@ pub fn notification_args(mail: &Mail, desktop_entry: &str) -> Vec<String> {
         "--app-name=Watchers".to_string(),
         "--icon=mail-unread".to_string(),
         format!("--hint=string:desktop-entry:{desktop_entry}"),
+        format!("--hint=string:x-kde-appname:{desktop_entry}"),
+        format!("--hint=string:x-kde-eventId:{EVENT_NEW_MAIL}"),
         // Plasma keeps action buttons on notifications moved to history when
         // they are resident, including on versions before the 6.4 fix.
         "--hint=boolean:resident:true".to_string(),
@@ -98,6 +138,7 @@ pub fn handle_notification_with(
 }
 
 pub fn notify_mail_async(account: String, mail: Mail) {
+    ensure_notifyrc_installed();
     // Format the notification and drop the full mail body immediately so the
     // daemon does not retain message content while waiting on a click/dismiss.
     let (args, mail_id) = {
@@ -225,6 +266,8 @@ mod tests {
                 "--app-name=Watchers",
                 "--icon=mail-unread",
                 "--hint=string:desktop-entry:watchers",
+                "--hint=string:x-kde-appname:watchers",
+                "--hint=string:x-kde-eventId:new-mail",
                 "--hint=boolean:resident:true",
                 "--action=view=View",
                 "--wait",
@@ -241,8 +284,8 @@ mod tests {
         mail.subject = "".to_string();
         mail.body = format!("   {}\nsecond line", "y".repeat(250));
         let args = notification_args(&mail, DESKTOP_ENTRY);
-        assert_eq!(args[7], "New mail from (unknown sender)");
-        let body = &args[8];
+        assert_eq!(args[9], "New mail from (unknown sender)");
+        let body = &args[10];
         assert!(body.starts_with("(no subject)\n"));
         let preview = body.lines().nth(1).expect("preview line");
         assert_eq!(preview.chars().count(), 180);
@@ -250,7 +293,7 @@ mod tests {
 
         mail.body = "  \n \n".to_string();
         let args = notification_args(&mail, DESKTOP_ENTRY);
-        assert_eq!(args[8], "(no subject)");
+        assert_eq!(args[10], "(no subject)");
     }
 
     #[test]
@@ -278,6 +321,8 @@ mod tests {
         let captured = fs::read_to_string(&capture).unwrap();
         assert!(captured.contains("--action=view=View\n"));
         assert!(captured.contains("--hint=string:desktop-entry:watchers\n"));
+        assert!(captured.contains("--hint=string:x-kde-appname:watchers\n"));
+        assert!(captured.contains("--hint=string:x-kde-eventId:new-mail\n"));
         assert!(captured.contains("--hint=boolean:resident:true\n"));
 
         let dismiss = directory.0.join("dismiss");
@@ -360,5 +405,23 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(captured, "mail\nview\npushkaflow\n--mail-id\n42-107\n");
+    }
+
+    #[test]
+    fn ensure_notifyrc_writes_file_and_preserves_symlinks() {
+        let directory = TempDir::new();
+        let dest = directory.0.join("knotifications6/watchers.notifyrc");
+        super::ensure_notifyrc_at(&dest);
+        let content = fs::read_to_string(&dest).unwrap();
+        assert!(content.contains("[Event/new-mail]"));
+        assert!(content.contains("Action=Popup"));
+
+        let target = directory.0.join("linked.notifyrc");
+        fs::write(&target, "custom").unwrap();
+        let symlink_dest = directory.0.join("knotifications6/linked.notifyrc");
+        std::os::unix::fs::symlink(&target, &symlink_dest).unwrap();
+        super::ensure_notifyrc_at(&symlink_dest);
+        assert!(fs::symlink_metadata(&symlink_dest).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "custom");
     }
 }

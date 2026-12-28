@@ -84,6 +84,7 @@ install: test build install-completion
 	$(call install_binary,$(RELEASE_DIR)/$(BIN),$(INSTALL_DIR)/$(BIN),,$(call mark_user_unit_changed,$(BIN).service))
 	$(call install_symlink,$(BIN).service,$(SERVICE_DIR)/$(BIN).service)
 	$(call install_symlink,$(BIN).desktop,$(HOME)/.local/share/applications/$(BIN).desktop)
+	$(call install_symlink,$(BIN).notifyrc,$(APP_DATA_DIR)/knotifications6/$(BIN).notifyrc)
 	$(call install_symlink,water-bottle.svg,$(APP_DATA_DIR)/watchers/water-bottle.svg)
 	@for bundle in "$(USERSCRIPTS_BUILD_DIR)"/*.user.js; do \
 		install -Dm644 "$$bundle" "$(APP_DATA_DIR)/watchers/userscripts/$$(basename "$$bundle")"; \

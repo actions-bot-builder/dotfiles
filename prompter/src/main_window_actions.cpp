@@ -6,11 +6,19 @@
 #include <common-qt/prelude.h>
 #include <common-qt/ui.h>
 #include <common-qt/widgets.h>
+#include <QApplication>
+#include <QClipboard>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QListWidget>
+#include <QListWidgetItem>
 
 
 namespace Prompter {
 
-void MainWindow::startDryRun() {
+void MainWindow::startDryRun(bool automatic) {
   debounceTimer_->stop();
   if (busy_) {
     debounceTimer_->start();
@@ -18,6 +26,24 @@ void MainWindow::startDryRun() {
   }
   if (!parseCurrentEditor() || !hasPlan_) {
     return;
+  }
+  if (automatic) {
+    const QJsonValue operationsValue = plan_.value(QStringLiteral("operations"));
+    const bool hasOperations =
+        operationsValue.isArray() && !operationsValue.toArray().isEmpty();
+    if (!hasOperations) {
+      const QJsonValue requestsValue = plan_.value(QStringLiteral("context_requests"));
+      const bool hasRequests =
+          requestsValue.isArray() && !requestsValue.toArray().isEmpty();
+      if (hasRequests) {
+        statusBar()->showMessage(
+            schemaErrors_.isEmpty()
+                ? QStringLiteral("Context request parsed; schema valid (auto dry run skipped).")
+                : QStringLiteral("Context request parsed; %1 schema issue(s) (auto dry run skipped).")
+                      .arg(schemaErrors_.size()));
+      }
+      return;
+    }
   }
   const QString repository = repositoryEdit_->text().trimmed();
   if (repository.isEmpty() || !QFileInfo(repository).isDir()) {
@@ -53,6 +79,8 @@ void MainWindow::startDryRun() {
         }
 
         failedRows_.clear();
+        contextRowStatus_.clear();
+        contextRowTooltips_.clear();
         for (const Finding &finding : findings) {
           if (finding.severity != QStringLiteral("ERROR")) {
             continue;
@@ -503,6 +531,189 @@ void MainWindow::startPostApplyContext(const QString &repository, const QJsonObj
         statusBar()->showMessage(
             QStringLiteral("Post-apply context failed: %1").arg(error));
       });
+}
+
+const MainWindow::ContextHistoryEntry *
+MainWindow::findContextHistoryEntry(int id) const {
+  for (const ContextHistoryEntry &entry : contextHistory_) {
+    if (entry.id == id) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+void MainWindow::runAutoContextRequest(const QJsonObject &plan,
+                                       const QString &repository) {
+  if (plan.contains(QStringLiteral("operations"))) {
+    const QJsonValue operationsValue = plan.value(QStringLiteral("operations"));
+    if (!operationsValue.isArray() || !operationsValue.toArray().isEmpty()) {
+      return;
+    }
+  }
+  const QJsonArray requests = plan.value(QStringLiteral("context_requests")).toArray();
+  if (requests.isEmpty()) {
+    return;
+  }
+  const QString trimmedRepo = repository.trimmed();
+  if (trimmedRepo.isEmpty() || !QFileInfo(trimmedRepo).isDir()) {
+    statusBar()->showMessage(
+        QStringLiteral("Auto context request skipped: repository directory not found."));
+    return;
+  }
+
+  const QString canonicalRepo = canonicalRepository(trimmedRepo);
+  const QDateTime timestamp = QDateTime::currentDateTime();
+  statusBar()->showMessage(
+      QStringLiteral("Auto-gathering context (%1 request(s))…").arg(requests.size()));
+
+  CommonUi::AsyncTask<ContextResult>::run(
+      this,
+      [canonicalRepo, requests](const auto &) {
+        return gatherContext(canonicalRepo, requests);
+      },
+      [this, timestamp, canonicalRepo, plan, requests](ContextResult result) {
+        constexpr int kMaxContextHistory = 50;
+        ContextHistoryEntry entry;
+        entry.id = nextContextHistoryId_++;
+        entry.timestamp = timestamp;
+        entry.repository = canonicalRepo;
+        entry.plan = plan;
+        entry.result = result;
+        contextHistory_.prepend(entry);
+        while (contextHistory_.size() > kMaxContextHistory) {
+          contextHistory_.removeLast();
+        }
+
+        QString summary = plan.value(QStringLiteral("summary")).toString().trimmed();
+        if (summary.isEmpty()) {
+          summary = QStringLiteral("%1 context request(s)").arg(requests.size());
+        }
+        QString label = QStringLiteral("%1  %2").arg(
+            timestamp.toString(QStringLiteral("HH:mm")), summary);
+        if (!result.errors.isEmpty()) {
+          label += QStringLiteral(" (%1 err)").arg(result.errors.size());
+        }
+
+        auto *item = new QListWidgetItem(label);
+        item->setData(Qt::UserRole, entry.id);
+        QString tooltip = QStringLiteral("%1 — %2\n%3 request(s), %4 char(s), %5 error(s)")
+                              .arg(timestamp.toString(QStringLiteral("HH:mm:ss")),
+                                   canonicalRepo)
+                              .arg(requests.size())
+                              .arg(result.output.size())
+                              .arg(result.errors.size());
+        if (!result.errors.isEmpty()) {
+          tooltip += QStringLiteral("\n\n") + result.errors.join(QLatin1Char('\n'));
+          item->setForeground(failedRowInk());
+        }
+        item->setToolTip(tooltip);
+        contextHistoryList_->insertItem(0, item);
+        while (contextHistoryList_->count() > kMaxContextHistory) {
+          delete contextHistoryList_->takeItem(contextHistoryList_->count() - 1);
+        }
+
+        statusBar()->showMessage(
+            QStringLiteral("Context ready (%1): %2 char(s), %3 error(s). Click to view, "
+                           "double-click to copy.")
+                .arg(timestamp.toString(QStringLiteral("HH:mm")))
+                .arg(result.output.size())
+                .arg(result.errors.size()));
+      },
+      [this](const QString &error) {
+        statusBar()->showMessage(
+            QStringLiteral("Auto context request failed: %1").arg(error));
+      });
+}
+
+void MainWindow::contextHistoryItemClicked(QListWidgetItem *item) {
+  if (!item) {
+    return;
+  }
+  const ContextHistoryEntry *entry =
+      findContextHistoryEntry(item->data(Qt::UserRole).toInt());
+  if (!entry) {
+    return;
+  }
+
+  debounceTimer_->stop();
+  plan_ = entry->plan;
+  hasPlan_ = true;
+  schemaErrors_ = loadSchemaErrors(plan_);
+  setEditorText(prettyJson(plan_));
+
+  failedRows_.clear();
+  contextRowStatus_.clear();
+  contextRowTooltips_.clear();
+  const QJsonArray requests = plan_.value(QStringLiteral("context_requests")).toArray();
+  for (qsizetype i = 0; i < requests.size(); ++i) {
+    if (i >= entry->result.entries.size()) {
+      break;
+    }
+    const QString entryText = entry->result.entries.at(i);
+    if (entryText.startsWith(QStringLiteral("ERROR: "))) {
+      failedRows_[{QStringLiteral("context_requests"), static_cast<int>(i)}].append(
+          entryText.mid(7));
+    } else if (!entryText.isEmpty()) {
+      QString preview = entryText.trimmed();
+      preview.replace(QLatin1Char('\n'), QStringLiteral(" · "));
+      if (preview.size() > 200) {
+        preview = preview.left(200) + QChar(0x2026);
+      }
+      contextRowStatus_.insert(static_cast<int>(i), preview);
+      contextRowTooltips_.insert(static_cast<int>(i), entryText);
+    }
+  }
+
+  populatePathTable();
+  updateApplyButtonState();
+  const QString header =
+      QStringLiteral("Context gathered at %1 (%2) — %3 char(s), %4 error(s).\n\n")
+          .arg(entry->timestamp.toString(QStringLiteral("HH:mm:ss")),
+               entry->repository)
+          .arg(entry->result.output.size())
+          .arg(entry->result.errors.size());
+  setReport(header + entry->result.output);
+  statusBar()->showMessage(
+      QStringLiteral("Loaded context result from %1 (%2 char(s)).")
+          .arg(entry->timestamp.toString(QStringLiteral("HH:mm")))
+          .arg(entry->result.output.size()));
+}
+
+void MainWindow::contextHistoryItemDoubleClicked(QListWidgetItem *item) {
+  if (!item) {
+    return;
+  }
+  const ContextHistoryEntry *entry =
+      findContextHistoryEntry(item->data(Qt::UserRole).toInt());
+  if (!entry) {
+    return;
+  }
+
+  const QString payload = entry->result.output;
+  emit clipboardPayloadWritten(
+      QCryptographicHash::hash(payload.toUtf8(), QCryptographicHash::Sha256));
+
+  bool copied = false;
+  if (qEnvironmentVariableIsSet("PROMPTER_DISABLE_AUTO_CLIPBOARD") ||
+      QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+    QApplication::clipboard()->setText(payload);
+    copied = true;
+  } else {
+    copied = CommonUi::Clipboard::copyText(
+        payload, QString::fromLatin1(CommonUi::Clipboard::kTextPlainUtf8),
+        CommonUi::Clipboard::CopyMode::Synchronous);
+    if (!copied) {
+      QApplication::clipboard()->setText(payload);
+      copied = (QApplication::clipboard()->text() == payload);
+    }
+  }
+
+  statusBar()->showMessage(
+      copied ? QStringLiteral("Copied context result from %1 (%2 char(s)) to clipboard.")
+                   .arg(entry->timestamp.toString(QStringLiteral("HH:mm")))
+                   .arg(payload.size())
+             : QStringLiteral("Could not copy context result to clipboard."));
 }
 
 } // namespace Prompter

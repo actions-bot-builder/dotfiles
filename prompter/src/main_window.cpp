@@ -11,10 +11,16 @@
 #include <common-qt/async_task.h>
 #include <common-qt/widgets.h>
 #include <dotfiles-qt/update_notice.h>
+#include <QAbstractItemView>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonParseError>
+#include <QListWidget>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -72,6 +78,89 @@ QString schemaFilePath(const QString &applicationDirectory) {
   return candidates.first();
 }
 
+bool isValidContextRequestPayload(const QString &text, QJsonObject *planOut) {
+  QString trimmed = text;
+  if (!trimmed.isEmpty() && trimmed.front() == QChar(0xFEFF)) {
+    trimmed.remove(0, 1);
+  }
+  trimmed = trimmed.trimmed();
+  if (trimmed.isEmpty()) {
+    return false;
+  }
+
+  // Accept only raw JSON objects or fenced JSON blocks so arbitrary prose or
+  // previously copied context results (#1\n...) are never re-triggered.
+  if (trimmed.startsWith(QStringLiteral("```"))) {
+    const qsizetype firstNewline = trimmed.indexOf(QLatin1Char('\n'));
+    if (firstNewline < 0) {
+      return false;
+    }
+    const QString fenceTag = trimmed.mid(3, firstNewline - 3).trimmed().toLower();
+    if (!fenceTag.isEmpty() && fenceTag != QStringLiteral("json")) {
+      return false;
+    }
+  } else if (!trimmed.startsWith(QLatin1Char('{'))) {
+    return false;
+  }
+
+  const ParseOutcome outcome = parseJsonWithRepairs(trimmed);
+  if (!outcome.ok()) {
+    return false;
+  }
+
+  const QJsonObject plan = outcome.plan;
+  // Never accept responses that contain operations or a non-array operations field.
+  if (plan.contains(QStringLiteral("operations"))) {
+    const QJsonValue operationsValue = plan.value(QStringLiteral("operations"));
+    if (!operationsValue.isArray() || !operationsValue.toArray().isEmpty()) {
+      return false;
+    }
+  }
+
+  const QJsonValue requestsValue = plan.value(QStringLiteral("context_requests"));
+  if (!requestsValue.isArray()) {
+    return false;
+  }
+  const QJsonArray requests = requestsValue.toArray();
+  if (requests.isEmpty() || requests.size() > 20) {
+    return false;
+  }
+  for (const QJsonValue &item : requests) {
+    if (!item.isObject()) {
+      return false;
+    }
+    try {
+      (void)normalizeContextRequest(item.toObject());
+    } catch (const std::exception &) {
+      return false;
+    }
+  }
+
+  const QString schemaPath = schemaFilePath();
+  if (QFileInfo::exists(schemaPath)) {
+    QFile schemaFile(schemaPath);
+    if (schemaFile.open(QIODevice::ReadOnly)) {
+      QJsonParseError schemaError;
+      const QJsonDocument schemaDoc =
+          QJsonDocument::fromJson(schemaFile.readAll(), &schemaError);
+      if (schemaError.error == QJsonParseError::NoError && schemaDoc.isObject()) {
+        QJsonObject schemaPlan = plan;
+        if (!schemaPlan.contains(QStringLiteral("operations"))) {
+          schemaPlan.insert(QStringLiteral("operations"), QJsonArray());
+        }
+        if (!validateAgainstSchema(schemaPlan, schemaDoc.object()).isEmpty()) {
+          return false;
+        }
+      }
+    }
+  }
+
+  if (planOut) {
+    *planOut = plan;
+  }
+  return true;
+}
+
 MainWindow::MainWindow(const QString &initialDirectory, QWidget *parent)
     : QMainWindow(parent) {
   setWindowTitle(QStringLiteral("LLM Patch Prompter"));
@@ -80,7 +169,7 @@ MainWindow::MainWindow(const QString &initialDirectory, QWidget *parent)
   debounceTimer_ = new QTimer(this);
   debounceTimer_->setSingleShot(true);
   debounceTimer_->setInterval(kDebounceMs);
-  connect(debounceTimer_, &QTimer::timeout, this, &MainWindow::startDryRun);
+  connect(debounceTimer_, &QTimer::timeout, this, [this]() { startDryRun(true); });
 
   buildUi();
   // Closing takes a second Escape: the first one is too easy to hit while
@@ -108,7 +197,7 @@ MainWindow::MainWindow(const QString &initialDirectory, QWidget *parent)
       if (promptPrefix.match(text).hasMatch()) {
         setEditorText(text);
         if (parseCurrentEditor()) {
-          startDryRun();
+          startDryRun(true);
         }
       }
     }
@@ -141,7 +230,7 @@ void MainWindow::buildUi() {
 
   repairButton_ = new QPushButton(QStringLiteral("Repair / Format"));
   repairButton_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F")));
-  connect(repairButton_, &QPushButton::clicked, this, &MainWindow::startDryRun);
+  connect(repairButton_, &QPushButton::clicked, this, [this]() { startDryRun(false); });
   buttons->addWidget(repairButton_);
 
   applyButton_ = new QPushButton(QStringLiteral("Apply Patch"));
@@ -199,9 +288,27 @@ void MainWindow::buildUi() {
   reportLayout->addWidget(report_);
   columns->addWidget(reportContainer);
 
+  auto *historyContainer = new QWidget();
+  auto *historyLayout = new QVBoxLayout(historyContainer);
+  historyLayout->setContentsMargins(0, 0, 0, 0);
+  auto *historyLabel = new QLabel(QStringLiteral("Context requests"));
+  CommonUi::setStyleVariant(historyLabel, CommonUi::StyleVariant::Section);
+  historyLayout->addWidget(historyLabel);
+  contextHistoryList_ = new QListWidget();
+  contextHistoryList_->setObjectName(QStringLiteral("contextHistoryList"));
+  contextHistoryList_->setUniformItemSizes(true);
+  contextHistoryList_->setSelectionMode(QAbstractItemView::SingleSelection);
+  connect(contextHistoryList_, &QListWidget::itemClicked, this,
+          &MainWindow::contextHistoryItemClicked);
+  connect(contextHistoryList_, &QListWidget::itemDoubleClicked, this,
+          &MainWindow::contextHistoryItemDoubleClicked);
+  historyLayout->addWidget(contextHistoryList_);
+  columns->addWidget(historyContainer);
+
   columns->setStretchFactor(0, 3);
   columns->setStretchFactor(1, 2);
-  columns->setSizes({740, 500});
+  columns->setStretchFactor(2, 2);
+  columns->setSizes({580, 400, 260});
 
   auto *content = new CommonUi::GripSplitter(Qt::Vertical);
   content->addWidget(columns);
@@ -304,6 +411,8 @@ void MainWindow::editorChanged() {
     return;
   }
   failedRows_.clear();
+  contextRowStatus_.clear();
+  contextRowTooltips_.clear();
   applyButton_->setEnabled(false);
   statusBar()->showMessage(QStringLiteral("JSON edited — auto-validating in 0.5s…"));
   debounceTimer_->start();
@@ -315,6 +424,8 @@ bool MainWindow::parseCurrentEditor() {
     hasPlan_ = false;
     plan_ = QJsonObject();
     schemaErrors_.clear();
+    contextRowStatus_.clear();
+    contextRowTooltips_.clear();
     pathTable_->setRowCount(0);
     applyButton_->setEnabled(false);
 
@@ -461,7 +572,7 @@ void MainWindow::loadClipboard() {
   }
   setEditorText(text);
   if (parseCurrentEditor()) {
-    startDryRun();
+    startDryRun(true);
   }
 }
 

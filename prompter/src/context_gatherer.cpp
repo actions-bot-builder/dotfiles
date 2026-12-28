@@ -928,17 +928,22 @@ ContextResult gatherContext(const QString &root, const QJsonArray &requests,
     if (!requestValue.isObject()) {
       piece = QStringLiteral("#%1 ERROR: request must be a JSON object.\n").arg(index + 1);
       result.errors.append(piece.trimmed());
+      result.entries.append(QStringLiteral("ERROR: request must be a JSON object."));
     } else {
       try {
-        piece = QStringLiteral("#%1\n%2\n")
-                    .arg(index + 1)
-                    .arg(executeRequest(root, requestValue.toObject()));
+        const QString gathered = executeRequest(root, requestValue.toObject());
+        piece = QStringLiteral("#%1\n%2\n").arg(index + 1).arg(gathered);
+        result.entries.append(gathered);
       } catch (const RequestError &error) {
-        piece = QStringLiteral("#%1 ERROR: %2\n").arg(index + 1).arg(error.what());
+        const QString message = QString::fromUtf8(error.what());
+        piece = QStringLiteral("#%1 ERROR: %2\n").arg(index + 1).arg(message);
         result.errors.append(piece.trimmed());
+        result.entries.append(QStringLiteral("ERROR: %1").arg(message));
       } catch (const std::exception &error) {
-        piece = QStringLiteral("#%1 ERROR: %2\n").arg(index + 1).arg(error.what());
+        const QString message = QString::fromUtf8(error.what());
+        piece = QStringLiteral("#%1 ERROR: %2\n").arg(index + 1).arg(message);
         result.errors.append(piece.trimmed());
+        result.entries.append(QStringLiteral("ERROR: %1").arg(message));
       }
     }
 

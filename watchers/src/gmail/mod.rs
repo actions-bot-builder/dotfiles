@@ -10,6 +10,7 @@
 //! it leaves the daemon idling every account.
 
 mod config;
+mod dedup;
 mod imap;
 mod mime;
 mod notify;
@@ -249,6 +250,8 @@ fn view_command(
 }
 
 pub fn run_daemon(debug: bool) -> ! {
+    notify::ensure_notifyrc_installed();
+    dedup::spawn_kdeconnect_listener(debug);
     loop {
         debug_log(debug, format_args!("daemon: loading Gmail configuration"));
         let configs = match config::load_configs() {
@@ -299,7 +302,7 @@ fn run_account(config: GmailConfig, debug: bool) -> ! {
         match watch_connection(
             &config,
             &store,
-            |mail| dispatch_notification(&config, mail),
+            |mail| dispatch_notification(&config, mail, debug),
             debug,
         ) {
             Ok(()) => {
@@ -320,8 +323,18 @@ fn run_account(config: GmailConfig, debug: bool) -> ! {
     }
 }
 
-fn dispatch_notification(config: &GmailConfig, mail: Mail) {
+fn dispatch_notification(config: &GmailConfig, mail: Mail, debug: bool) {
     dispatch_notification_with(config, mail, &mut |account, mail| {
+        if dedup::is_duplicate_of_kdeconnect(&mail, debug) {
+            debug_log(
+                debug,
+                format_args!(
+                    "mail[{account}]: suppressed toast for {:?} (already notified via KDE Connect within 5m)",
+                    mail.subject
+                ),
+            );
+            return;
+        }
         notify::notify_mail_async(account, mail);
     });
 }

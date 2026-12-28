@@ -16,6 +16,7 @@
 namespace Prompter {
 
 QString schemaFilePath(const QString &applicationDirectory = QString());
+bool isValidContextRequestPayload(const QString &text, QJsonObject *planOut = nullptr);
 
 /// A failed dry-run row: dark red fill with a readable red ink, shared by the
 /// whole row and by a single path that does not exist.

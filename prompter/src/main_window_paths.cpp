@@ -122,12 +122,18 @@ void MainWindow::populatePathTable() {
     }
     pathTable_->setItem(row, 3, secondItem);
 
-    // The dry run's own words for this row, so a failing operation says why
-    // without opening the report pane.
-    auto *statusItem = new QTableWidgetItem(errors.join(QStringLiteral(" ")));
+    // The dry run's own words for this row, or the gathered context preview
+    // when loaded from the context history list.
+    QString statusText = errors.join(QStringLiteral(" "));
+    QString statusTooltip = failed ? errors.join(QLatin1Char('\n')) : QString();
+    if (!failed && !isOperation && contextRowStatus_.contains(record.index)) {
+      statusText = contextRowStatus_.value(record.index);
+      statusTooltip = contextRowTooltips_.value(record.index);
+    }
+    auto *statusItem = new QTableWidgetItem(statusText);
     statusItem->setFlags(statusItem->flags() & ~Qt::ItemIsEditable);
-    if (failed) {
-      statusItem->setToolTip(errors.join(QLatin1Char('\n')));
+    if (!statusTooltip.isEmpty()) {
+      statusItem->setToolTip(statusTooltip);
     }
     pathTable_->setItem(row, 4, statusItem);
 
@@ -200,6 +206,8 @@ void MainWindow::pathCellChanged(int row, int column) {
   plan_.insert(section, items);
 
   setEditorText(prettyJson(plan_));
+  contextRowStatus_.clear();
+  contextRowTooltips_.clear();
   schemaErrors_ = loadSchemaErrors(plan_);
   updateApplyButtonState();
   statusBar()->showMessage(

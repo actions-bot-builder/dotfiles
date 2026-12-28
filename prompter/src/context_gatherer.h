@@ -20,6 +20,7 @@ public:
 struct ContextResult {
   QString output;
   QStringList errors;
+  QStringList entries;
 };
 
 QJsonObject normalizeContextRequest(const QJsonObject &request);

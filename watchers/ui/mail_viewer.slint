@@ -328,22 +328,53 @@ export component MailViewerWindow inherits Window {
                             height: DesignTokens.geometryBorderWidth;
                         }
 
-                        ScrollView {
+                        Rectangle {
                             width: 100%;
-                            height: 100%;
                             vertical-stretch: 1;
+                            background: transparent;
 
-                            VerticalLayout {
+                            ContextMenuArea {
                                 width: 100%;
-                                padding-bottom: DesignTokens.space16;
-                                alignment: start;
+                                height: 100%;
 
-                                Text {
+                                Menu {
+                                    MenuItem {
+                                        title: "Copy";
+                                        enabled: body-input.has-selection;
+                                        activated => { body-input.copy(); }
+                                    }
+                                    MenuItem {
+                                        title: "Select All";
+                                        enabled: root.selected-body != "";
+                                        activated => {
+                                            body-input.focus();
+                                            body-input.select-all();
+                                        }
+                                    }
+                                }
+
+                                ScrollView {
                                     width: 100%;
-                                    text: root.selected-body;
-                                    color: DesignTokens.colorTextPrimary;
-                                    font-size: DesignTokens.fontSizeBase;
-                                    wrap: word-wrap;
+                                    height: 100%;
+
+                                    VerticalLayout {
+                                        width: 100%;
+                                        padding-bottom: DesignTokens.space16;
+                                        alignment: start;
+
+                                        body-input := TextInput {
+                                            width: 100%;
+                                            text: root.selected-body;
+                                            color: DesignTokens.colorTextPrimary;
+                                            selection-foreground-color: DesignTokens.colorTextPrimary;
+                                            selection-background-color: DesignTokens.colorSurfaceSelection;
+                                            font-size: DesignTokens.fontSizeBase;
+                                            single-line: false;
+                                            wrap: word-wrap;
+                                            read-only: true;
+                                            changed text => { self.clear-selection(); }
+                                        }
+                                    }
                                 }
                             }
                         }
