@@ -852,13 +852,7 @@ pub fn install_sdk_release(
     if !sdk_runtime_present(None) {
         return Err("CommonUI SDK installed but its QML modules are still missing".to_owned());
     }
-    if let Some(ctl) = which("systemctl") {
-        let _ = run_command_with_timeout(
-            &ctl.to_string_lossy(),
-            &["--user", "try-restart", "plasma-plasmashell.service"],
-            Duration::from_secs(30),
-        );
-    }
+    crate::notify::spawn_plasmashell_restart_notification();
     Ok(())
 }
 

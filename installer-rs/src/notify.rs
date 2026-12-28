@@ -1,8 +1,10 @@
 use crate::config::{DEFAULT_REPO, xdg_data_home};
 use crate::{FileLock, atomic_write, sync_dir, which};
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const AUTOSTART_FILENAME: &str = "commonui-installer-update-check.desktop";
 pub const AUTOSTART_MARKER_KEY: &str = "X-CommonUI-Installer-Autostart";
@@ -250,4 +252,77 @@ pub fn send_notification_with_action(
 
 pub fn send_login_update_notification(body: &str, launch_command: Option<&[String]>) -> bool {
     send_notification_with_action(body, launch_command, None)
+}
+
+pub const PLASMASHELL_RESTART_ACTION: &str = "Restart";
+pub const PLASMASHELL_RESTART_BODY: &str = "Plasmashell restart required";
+
+static PLASMASHELL_RESTART_NOTIFY_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn plasmashell_restart_notify_argv(notify_send: &str, body: &str) -> Vec<String> {
+    vec![
+        notify_send.to_owned(),
+        "-u".to_owned(),
+        "normal".to_owned(),
+        "-a".to_owned(),
+        "commonui-installer".to_owned(),
+        "-i".to_owned(),
+        "commonui-installer".to_owned(),
+        "-h".to_owned(),
+        "string:desktop-entry:commonui-installer".to_owned(),
+        "CommonUI Apps".to_owned(),
+        body.to_owned(),
+        "-A".to_owned(),
+        format!("{PLASMASHELL_RESTART_ACTION}=Restart"),
+        "--wait".to_owned(),
+    ]
+}
+
+struct ResetPlasmashellNotifyOnDrop;
+
+impl Drop for ResetPlasmashellNotifyOnDrop {
+    fn drop(&mut self) {
+        PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+    }
+}
+
+pub fn spawn_plasmashell_restart_notification() -> bool {
+    let (Some(notify_send), Some(systemctl)) = (which("notify-send"), which("systemctl")) else {
+        return false;
+    };
+    if PLASMASHELL_RESTART_NOTIFY_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return true;
+    }
+    let argv = plasmashell_restart_notify_argv(
+        &notify_send.to_string_lossy(),
+        PLASMASHELL_RESTART_BODY,
+    );
+    let script = r#"ctl="$1"; key="$2"; shift 2; action="$("$@")" || exit $?; if [ "$action" = "$key" ]; then exec "$ctl" --user restart plasma-plasmashell.service; fi"#;
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", script, "sh"])
+        .arg(systemctl)
+        .arg(PLASMASHELL_RESTART_ACTION)
+        .args(&argv)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let Ok(mut child) = command.spawn() else {
+        PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+        return false;
+    };
+    let waiter = std::thread::Builder::new()
+        .name("plasmashell-restart-notify".to_owned())
+        .spawn(move || {
+            let _reset = ResetPlasmashellNotifyOnDrop;
+            let _ = child.wait();
+        });
+    if waiter.is_err() {
+        PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+    }
+    true
 }

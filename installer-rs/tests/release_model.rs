@@ -7,8 +7,8 @@ use commonui_installer::manifest::{
     pending_release_message, release_run_failure_message, validate_manifest_shape,
 };
 use commonui_installer::notify::{
-    login_update_autostart_path, notify_send_argv, remove_login_update_autostart,
-    write_login_update_autostart,
+    login_update_autostart_path, notify_send_argv, plasmashell_restart_notify_argv,
+    remove_login_update_autostart, write_login_update_autostart,
 };
 use commonui_installer::systemd::{
     CmdOutput, SERVICE_DROPIN_NAME, reconcile_user_services_with,
@@ -271,4 +271,12 @@ fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
     assert!(with_action.contains(&"-A".to_owned()) && with_action.contains(&"--wait".to_owned()));
     let plain = notify_send_argv("/usr/bin/notify-send", "msg", false);
     assert!(!plain.contains(&"-A".to_owned()));
+
+    let restart_args = plasmashell_restart_notify_argv("/usr/bin/notify-send", "Plasmashell restart required");
+    assert!(restart_args.windows(2).any(|w| w == ["-u", "normal"]));
+    assert!(restart_args.windows(2).any(|w| w == ["-a", "commonui-installer"]));
+    assert!(restart_args.windows(2).any(|w| w == ["-h", "string:desktop-entry:commonui-installer"]));
+    assert!(restart_args.contains(&"Plasmashell restart required".to_owned()));
+    assert!(restart_args.windows(2).any(|w| w == ["-A", "Restart=Restart"]));
+    assert!(restart_args.contains(&"--wait".to_owned()));
 }

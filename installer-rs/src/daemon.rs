@@ -20,7 +20,8 @@ use crate::manifest::{
 };
 use crate::notify::{
     autostart_is_managed, default_login_update_check_command, login_update_autostart_contents,
-    login_update_autostart_path, remove_login_update_autostart, write_login_update_autostart,
+    login_update_autostart_path, remove_login_update_autostart,
+    spawn_plasmashell_restart_notification, write_login_update_autostart,
 };
 use crate::plasmoids::{
     inspect_plasmoids, plasmoid_source_roots, quarantine_plasmoid_conflicts, setup_plasmoids,
@@ -39,7 +40,6 @@ use crate::{BUILD_REVISION, BUILD_VERSION, parse_semver, parse_v00_sequence, tri
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::io::Write;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -532,54 +532,6 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
             }
         }
     }
-    fn plasmashell_running_for_user() -> bool {
-        let uid = unsafe { libc::getuid() };
-        let Ok(entries) = std::fs::read_dir("/proc") else {
-            return false;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(name_str) = name.to_str() else {
-                continue;
-            };
-            if !name_str.bytes().all(|b| b.is_ascii_digit()) {
-                continue;
-            }
-            let path = entry.path();
-            if std::fs::metadata(&path).ok().is_none_or(|m| m.uid() != uid) {
-                continue;
-            }
-            if std::fs::read_to_string(path.join("comm")).is_ok_and(|c| c.trim() == "plasmashell") {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn stop_plasmashell_for_migration(log: &InstallerLog) -> bool {
-        let Some(ctl) = crate::which("systemctl") else {
-            return false;
-        };
-        log.write("INFO", "Stopping Plasma Shell temporarily to migrate applet IDs");
-        let out = crate::systemd::run_command_with_timeout(
-            &ctl.to_string_lossy(),
-            &["--user", "stop", "plasma-plasmashell.service"],
-            Duration::from_secs(15),
-        );
-        if out.code != 0 {
-            log.write(
-                "WARNING",
-                &format!("Could not stop Plasma Shell for migration: {}", out.stderr.trim()),
-            );
-            return false;
-        }
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while plasmashell_running_for_user() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        !plasmashell_running_for_user()
-    }
-
     let setup_once = |roots: &[PathBuf]| {
         setup_plasmoids(
             &opts.apps_root,
@@ -593,14 +545,12 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
     match setup_once(&replace_roots) {
         Ok(mut res) => {
             let mut should_restart = res.updated;
-            if res.migration_needs_plasmashell_stop
-                && !opts.isolated_data_home
-                && stop_plasmashell_for_migration(log)
-            {
+            if res.migration_needs_plasmashell_stop && !opts.isolated_data_home {
                 should_restart = true;
-                if let Ok(migrated) = setup_once(&replace_roots) {
-                    res = migrated;
-                }
+                log.write(
+                    "INFO",
+                    "Plasma Shell restart required to finish migrating applet IDs",
+                );
             }
             match inspect_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, &replace_roots, Some(manifest)) {
                 Ok(post) if !post.conflicts.is_empty() => {
@@ -627,15 +577,15 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
             }
             log.write("INFO", &res.message);
             if (should_restart || force) && !opts.isolated_data_home {
-                let out = crate::systemd::run_command_with_timeout(
-                    "systemctl",
-                    &["--user", "restart", "plasma-plasmashell.service"],
-                    Duration::from_secs(30),
-                );
-                if out.code != 0 {
+                if spawn_plasmashell_restart_notification() {
                     log.write(
-                        "ERROR",
-                        &format!("Plasma Shell restart failed: {}", out.stderr.trim()),
+                        "INFO",
+                        "Sent notification requesting Plasma Shell restart",
+                    );
+                } else {
+                    log.write(
+                        "WARNING",
+                        "Plasma Shell restart required, but could not send notification",
                     );
                 }
             }
