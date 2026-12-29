@@ -84,12 +84,100 @@
         min-width: 0;
       }
 
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-width: 0;
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-width: 0;
+      }
+
       .site-url {
         font-size: var(--text-xs);
         color: var(--text-secondary);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      #popout-btn {
+        padding: 2px;
+      }
+
+      html.is-popout,
+      html.is-popout body {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      html.is-popout #popout-btn {
+        display: none;
+      }
+
+      html.is-popout .content {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      html.is-popout .yt-section {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      html.is-popout .yt-subs-list {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
+      }
+
+      #popout-btn {
+        padding: 2px;
+      }
+
+      html.is-popout,
+      html.is-popout body {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      html.is-popout #popout-btn {
+        display: none;
+      }
+
+      html.is-popout .content {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      html.is-popout .yt-section {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      html.is-popout .yt-subs-list {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
       }
 
       #popout-btn {
@@ -495,6 +583,7 @@
         top: 6px;
         left: 6px;
         z-index: 2;
+        border: none;
         color: #ffffff;
         font-size: 9px;
         font-weight: 700;
@@ -502,7 +591,8 @@
         line-height: 1;
         padding: 2px 5px;
         border-radius: 3px;
-        pointer-events: none;
+        cursor: pointer;
+        pointer-events: auto;
       }
 
       .yt-video-card[data-status="ack"] > .yt-badge {
@@ -714,19 +804,36 @@
 
       <section class="yt-section" aria-labelledby="yt-subs-heading">
         <div class="yt-header">
-          <h2 id="yt-subs-heading">YouTube Subscriptions</h2>
-          <button
-            id="yt-refresh"
-            type="button"
-            class="btn-icon"
-            title="Refresh subscriptions"
-            aria-label="Refresh subscriptions"
-          >
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
-              <path d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.418A6 6 0 1 1 8 2v1z" />
-              <path d="M8 0v4l3-2-3-2z" />
-            </svg>
-          </button>
+          <div class="yt-header-left">
+            <h2 id="yt-subs-heading">YouTube Subscriptions</h2>
+            <span id="yt-counts" class="yt-counts"></span>
+          </div>
+          <div class="yt-header-actions">
+            <button
+              id="yt-sync"
+              type="button"
+              class="btn-icon"
+              title="Sync ACK/SEEN with open YouTube tab"
+              aria-label="Sync ACK/SEEN with open YouTube tab"
+            >
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+                <path d="M8 1a.75.75 0 0 1 .75.75v6.44l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 0 1 1.06-1.06l2.22 2.22V1.75A.75.75 0 0 1 8 1z" />
+                <path d="M2.75 11a.75.75 0 0 1 .75.75v1.5h9v-1.5a.75.75 0 0 1 1.5 0v2a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-2a.75.75 0 0 1 .75-.75z" />
+              </svg>
+            </button>
+            <button
+              id="yt-refresh"
+              type="button"
+              class="btn-icon"
+              title="Refresh subscriptions"
+              aria-label="Refresh subscriptions"
+            >
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+                <path d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.418A6 6 0 1 1 8 2v1z" />
+                <path d="M8 0v4l3-2-3-2z" />
+              </svg>
+            </button>
+          </div>
         </div>
         <div id="yt-subs-list" class="yt-subs-list"></div>
         <p id="yt-subs-status" class="status" role="status" aria-live="polite"></p>
