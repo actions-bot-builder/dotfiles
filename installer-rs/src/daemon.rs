@@ -38,7 +38,9 @@ use crate::self_update::{
     sdk_health_issue_for_requirement, sdk_health_issue_is_repairable, sdk_runtime_present,
     sdk_version_is_older,
 };
-use crate::systemd::{reconcile_user_services, restart_services_for_installs};
+use crate::systemd::{
+    reconcile_user_services, repair_failed_user_services, restart_services_for_installs,
+};
 use crate::{BUILD_REVISION, BUILD_VERSION, parse_semver, parse_v00_sequence, trim_process_heap};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -194,6 +196,7 @@ struct DaemonState {
     latest_sdk_release: Option<SdkRelease>,
     latest_self_update: Option<SelfUpdateRelease>,
     verified_sdk_key: Option<(Option<String>, Option<String>)>,
+    sdk_verified_at: Option<Instant>,
     file_digest_cache: BTreeMap<PathBuf, FileStatDigest>,
     sdk_repair_retry_at: Option<Instant>,
     last_not_writable_version: String,
@@ -678,6 +681,28 @@ fn heal_login_update_autostart(opts: &DaemonOptions, log: &InstallerLog) -> Opti
     }
 }
 
+fn reconcile_configured_services(opts: &DaemonOptions) -> Result<Option<String>, String> {
+    if opts.isolated_data_home {
+        return Ok(None);
+    }
+    let cfg_file = config_path(&opts.data_home);
+    if !cfg_file.is_file() {
+        return Ok(None);
+    }
+    let cfg = load_config(&cfg_file)?;
+    let message = reconcile_user_services(
+        &config_home_for(opts),
+        cfg.get(PRIVATE_REPO_VARIABLE).map(String::as_str).unwrap_or(""),
+        cfg.get(SYNC_REPO_VARIABLE).map(String::as_str).unwrap_or(""),
+        Some(&opts.data_home.join("watchers/userscripts")),
+    )?;
+    if message == "Service paths are already up to date." {
+        Ok(None)
+    } else {
+        Ok(Some(message))
+    }
+}
+
 fn local_self_heal(
     opts: &DaemonOptions,
     state: &mut DaemonState,
@@ -688,26 +713,45 @@ fn local_self_heal(
     if let Some(message) = heal_login_update_autostart(opts, log) {
         parts.push(message);
     }
+    match reconcile_configured_services(opts) {
+        Ok(Some(message)) => {
+            log.write("INFO", &message);
+            parts.push(message);
+        }
+        Ok(None) => {}
+        Err(err) => {
+            let message = format!("Service path self-heal failed: {err}");
+            log.write("WARNING", &message);
+            parts.push(message);
+        }
+    }
     if !opts.apps_root.join(".git").exists() {
-        let cfg_home = config_home_for(opts);
-        match reconcile_payload_assets(
-            &opts.apps_root,
-            &opts.data_home,
-            &cfg_home,
-            &opts.install_dir,
-            opts.isolated_data_home,
-            false,
-        ) {
-            Ok(report) => {
-                if !opts.isolated_data_home
-                    && (report.systemd_changed || !report.changed_units.is_empty())
-                    && let Err(err) = apply_systemd_reconcile(&report, false, false)
-                {
-                    log.write("WARNING", &format!("Could not reconcile systemd units during self-heal: {err}"));
+        if let Some(issue) = installed_payload_issue(&opts.apps_root) {
+            let message = format!("Installer payload needs repair: {issue}");
+            log.write("WARNING", &message);
+            parts.push(message);
+        } else {
+            let cfg_home = config_home_for(opts);
+            match reconcile_payload_assets(
+                &opts.apps_root,
+                &opts.data_home,
+                &cfg_home,
+                &opts.install_dir,
+                opts.isolated_data_home,
+                true,
+            ) {
+                Ok(report) => {
+                    if !opts.isolated_data_home
+                        && (report.systemd_changed || !report.changed_units.is_empty())
+                        && let Err(err) = apply_systemd_reconcile(&report, false, false)
+                    {
+                        log.write("WARNING", &format!("Could not reconcile systemd units during self-heal: {err}"));
+                    }
                 }
-            }
-            Err(err) => {
-                log.write("WARNING", &format!("Could not reconcile payload assets during self-heal: {err}"));
+                Err(err) => {
+                    log.write("WARNING", &format!("Could not reconcile payload assets during self-heal: {err}"));
+                    parts.push(format!("Payload asset self-heal failed: {err}"));
+                }
             }
         }
     }
@@ -841,6 +885,25 @@ fn local_self_heal(
             parts.push(widget_msg);
         }
     }
+    if !opts.isolated_data_home {
+        match repair_failed_user_services() {
+            Ok(message) if !message.is_empty() => {
+                let level = if message.starts_with("Could not") {
+                    "WARNING"
+                } else {
+                    "INFO"
+                };
+                log.write(level, &message);
+                parts.push(message);
+            }
+            Ok(_) => {}
+            Err(err) => {
+                let message = format!("Failed service self-heal failed: {err}");
+                log.write("WARNING", &message);
+                parts.push(message);
+            }
+        }
+    }
     trim_process_heap();
     if parts.is_empty() {
         "Self-heal complete: no issues found.".to_owned()
@@ -948,6 +1011,7 @@ fn poll_releases(
         state.failed_backoff.clear();
         state.sdk_repair_retry_at = None;
         state.verified_sdk_key = None;
+        state.sdk_verified_at = None;
     }
     let mut checked_runs_body: Option<Vec<u8>> = None;
     let mut should_fetch_full = force_full
@@ -1100,7 +1164,10 @@ fn poll_releases(
         let need_probe = force_full
             || !sdk_runtime_present(None)
             || installed.is_none()
-            || state.verified_sdk_key.as_ref() != Some(&sdk_key);
+            || state.verified_sdk_key.as_ref() != Some(&sdk_key)
+            || state
+                .sdk_verified_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(LOCAL_HEAL_INTERVAL_SECS));
         let mut issue = if need_probe {
             sdk_health_issue_for_requirement(&opts.apps_root, None, required.as_deref())
         } else {
@@ -1108,8 +1175,10 @@ fn poll_releases(
         };
         if issue.is_none() {
             state.verified_sdk_key = Some(sdk_key);
+            state.sdk_verified_at = Some(Instant::now());
         } else {
             state.verified_sdk_key = None;
+            state.sdk_verified_at = None;
         }
         if issue.is_none()
             && let Some(latest) = state.latest_sdk_release.as_ref()
@@ -1141,7 +1210,18 @@ fn poll_releases(
                             release.version_str
                         ),
                     );
-                    install_sdk_release(client, &release, &opts.data_home).map(|()| release)
+                    install_sdk_release(client, &release, &opts.data_home)?;
+                    if let Some(issue) = sdk_health_issue_for_requirement(
+                        &opts.apps_root,
+                        None,
+                        required.as_deref(),
+                    ) {
+                        return Err(format!(
+                            "CommonUI SDK {} was installed but its health check still fails: {issue}",
+                            release.version_str
+                        ));
+                    }
+                    Ok(release)
                 });
                 match result {
                     Ok(release) => {
@@ -1151,6 +1231,8 @@ fn poll_releases(
                         );
                         state.latest_sdk_release = Some(release);
                         state.sdk_repair_retry_at = None;
+                        state.verified_sdk_key = None;
+                        state.sdk_verified_at = None;
                         heal_plasmoids(opts, &state.manifest, log, false);
                     }
                     Err(err) => {
@@ -1249,20 +1331,13 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         ),
     );
 
-    if !opts.isolated_data_home && config_path(&opts.data_home).exists() {
-        match load_config(&config_path(&opts.data_home)) {
-            Ok(cfg) => {
-                match reconcile_user_services(
-                    &xdg_config_home().unwrap_or_else(|_| opts.data_home.join("config")),
-                    cfg.get(PRIVATE_REPO_VARIABLE).map(String::as_str).unwrap_or(""),
-                    cfg.get(SYNC_REPO_VARIABLE).map(String::as_str).unwrap_or(""),
-                    Some(&opts.data_home.join("watchers/userscripts")),
-                ) {
-                    Ok(msg) => { log.write("INFO", &msg); }
-                    Err(err) => { log.write("WARNING", &format!("Could not reconcile user services: {err}")); }
-                }
-            }
-            Err(err) => { log.write("WARNING", &format!("Could not load launcher config: {err}")); }
+    match reconcile_configured_services(&opts) {
+        Ok(Some(msg)) => {
+            log.write("INFO", &msg);
+        }
+        Ok(None) => {}
+        Err(err) => {
+            log.write("WARNING", &format!("Could not reconcile user services: {err}"));
         }
     }
 
@@ -1285,27 +1360,35 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         latest_sdk_release: None,
         latest_self_update: None,
         verified_sdk_key: None,
+        sdk_verified_at: None,
         file_digest_cache: BTreeMap::new(),
         sdk_repair_retry_at: None,
         last_not_writable_version: String::new(),
     };
     if !opts.apps_root.join(".git").exists() {
-        let cfg_home = config_home_for(&opts);
-        match reconcile_payload_assets(
-            &opts.apps_root,
-            &opts.data_home,
-            &cfg_home,
-            &opts.install_dir,
-            opts.isolated_data_home,
-            false,
-        ) {
-            Ok(report) => {
-                if !opts.isolated_data_home && let Err(err) = apply_systemd_reconcile(&report, false, false) {
-                    log.write("WARNING", &format!("Could not reconcile systemd units from payload: {err}"));
+        if let Some(issue) = installed_payload_issue(&opts.apps_root) {
+            log.write(
+                "WARNING",
+                &format!("Installer payload needs repair: {issue}"),
+            );
+        } else {
+            let cfg_home = config_home_for(&opts);
+            match reconcile_payload_assets(
+                &opts.apps_root,
+                &opts.data_home,
+                &cfg_home,
+                &opts.install_dir,
+                opts.isolated_data_home,
+                true,
+            ) {
+                Ok(report) => {
+                    if !opts.isolated_data_home && let Err(err) = apply_systemd_reconcile(&report, false, false) {
+                        log.write("WARNING", &format!("Could not reconcile systemd units from payload: {err}"));
+                    }
                 }
-            }
-            Err(err) => {
-                log.write("WARNING", &format!("Could not reconcile payload assets: {err}"));
+                Err(err) => {
+                    log.write("WARNING", &format!("Could not reconcile payload assets: {err}"));
+                }
             }
         }
     }
@@ -1472,6 +1555,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     state.self_heal_backoff.clear();
                     state.file_digest_cache.clear();
                     state.verified_sdk_key = None;
+                    state.sdk_verified_at = None;
                     state.sdk_repair_retry_at = None;
                     force_poll = true;
                     force_self_update = true;

@@ -5,9 +5,10 @@ use commonui_installer::self_update::{
     decode_latest_sdk_release_with_base, decode_revision_response, install_self_with_api_root,
     is_cargo_target_binary, package_failure_hint, perform_self_update_with_api_root,
     process_start_time, reconcile_payload_assets, required_sdk_version_for_roots,
-    resolve_sdk_release, sdk_health_issue_is_repairable, sdk_release_satisfies,
-    sdk_version_is_older, verify_candidate_binary,
+    resolve_sdk_release, sdk_health_issue_is_repairable, sdk_health_issue_with_runner,
+    sdk_release_satisfies, sdk_version_is_older, verify_candidate_binary,
 };
+use commonui_installer::systemd::CmdOutput;
 use commonui_installer::{FileLock, sha256_hex};
 use serde_json::json;
 use std::fs;
@@ -204,6 +205,117 @@ fn commonui_sdk_requirement_aggregates_roots_and_selects_latest_release() {
     assert!(!sdk_version_is_older("0.0.32", "0.0.32"));
     assert!(!sdk_version_is_older("0.0.33", "0.0.32"));
     assert!(!sdk_version_is_older("bad", "0.0.32"));
+}
+
+#[test]
+fn sdk_health_check_detects_damaged_package_files_and_probe_failure() {
+    let tmp = TempDir::new("sdk-health");
+    let apps = tmp.0.join("apps");
+    fs::create_dir_all(apps.join("scripts")).unwrap();
+    fs::write(
+        apps.join("scripts/check_commonui_sdk.py"),
+        "#!/usr/bin/env python3\nraise SystemExit(0)\n",
+    )
+    .unwrap();
+    let qml = tmp.0.join("qml");
+    for rel in commonui_installer::self_update::SDK_QML_FILES {
+        let path = qml.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"present\n").unwrap();
+    }
+    let pacman = PathBuf::from("/usr/bin/pacman");
+
+    let mut calls = Vec::new();
+    let mut clean_runner = |program: &str, args: &[&str]| {
+        calls.push(format!("{program} {}", args.join(" ")));
+        if program == "python3" {
+            CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+        } else if args.first() == Some(&"-Qkk") {
+            CmdOutput {
+                code: 0,
+                stdout: "commonui-sdk: 247 total files, 0 altered files\n".to_owned(),
+                stderr: String::new(),
+            }
+        } else {
+            CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+        }
+    };
+    assert_eq!(
+        sdk_health_issue_with_runner(
+            &apps,
+            Some(&qml),
+            Some("0.0.43"),
+            Some(&pacman),
+            &mut clean_runner
+        ),
+        None
+    );
+    assert!(calls.iter().any(|call| call.ends_with("-Qkk commonui-sdk")), "{calls:?}");
+    assert!(calls.iter().any(|call| call.starts_with("python3 ")), "{calls:?}");
+
+    let mut damaged_runner = |program: &str, args: &[&str]| {
+        if program == "python3" {
+            CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+        } else if args.first() == Some(&"-Qkk") {
+            CmdOutput {
+                code: 1,
+                stdout: "commonui-sdk: /usr/lib/python3.14/site-packages/commonui.py (No such file or directory)\ncommonui-sdk: 247 total files, 1 altered file\n".to_owned(),
+                stderr: String::new(),
+            }
+        } else {
+            CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+        }
+    };
+    let issue = sdk_health_issue_with_runner(
+        &apps,
+        Some(&qml),
+        Some("0.0.43"),
+        Some(&pacman),
+        &mut damaged_runner,
+    )
+    .expect("damaged package files must fail SDK health");
+    assert!(issue.contains("missing or modified"), "{issue}");
+
+    let mut probe_fail_runner = |program: &str, args: &[&str]| {
+        if program == "python3" {
+            CmdOutput {
+                code: 1,
+                stdout: String::new(),
+                stderr: "SDK import failed\n".to_owned(),
+            }
+        } else if args.first() == Some(&"-Qkk") {
+            CmdOutput {
+                code: 0,
+                stdout: "commonui-sdk: 247 total files, 0 altered files\n".to_owned(),
+                stderr: String::new(),
+            }
+        } else {
+            CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+        }
+    };
+    let issue = sdk_health_issue_with_runner(
+        &apps,
+        Some(&qml),
+        Some("0.0.43"),
+        Some(&pacman),
+        &mut probe_fail_runner,
+    )
+    .expect("probe failure must fail SDK health");
+    assert!(issue.contains("SDK import failed"), "{issue}");
+
+    fs::remove_file(qml.join("CommonUi/Theme.qml")).unwrap();
+    let mut no_call_runner = |_program: &str, _args: &[&str]| -> CmdOutput {
+        panic!("missing QML runtime must be reported before running package probes")
+    };
+    let issue = sdk_health_issue_with_runner(
+        &apps,
+        Some(&qml),
+        Some("0.0.43"),
+        Some(&pacman),
+        &mut no_call_runner,
+    )
+    .expect("missing runtime files must fail SDK health");
+    assert!(issue.contains("QML runtime files are missing"), "{issue}");
 }
 
 #[test]

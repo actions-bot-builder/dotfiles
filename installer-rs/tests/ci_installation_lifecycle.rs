@@ -1184,26 +1184,88 @@ fn health_inspection_checks_digests_and_quarantines_conflicts() {
     // A damaged installed payload is detected and forces a fresh payload
     // install during update checks, except for live development checkouts.
     let payload = root.join("payload");
-    for relative in [
-        "release-components.json",
-        "scripts/app_release.py",
-        "scripts/app_build.py",
-        "scripts/setup_symlinks.py",
-        "scripts/dotfiles_sync_gate.py",
-        "scripts/check_commonui_sdk.py",
-        "scripts/plasma_crash_guard.py",
-        "systemd/commonui-installer.service",
-    ] {
-        write_file(&payload.join(relative), "x");
+    let mut manifest_files = Vec::new();
+    for relative in commonui_installer::self_update::REQUIRED_PAYLOAD_FILES {
+        let bytes = if relative == "completions/commonui-installer.bash" {
+            b"# completion\n".as_slice()
+        } else {
+            b"x\n".as_slice()
+        };
+        write_file(&payload.join(relative), bytes);
+        manifest_files.push((relative.to_owned(), bytes.to_vec()));
     }
+    let widget_qml = payload.join("plasmoids/org.example.music/contents/ui/main.qml");
+    let widget_qml_bytes = b"import QtQuick\nItem {}\n".to_vec();
+    write_file(&widget_qml, &widget_qml_bytes);
+    manifest_files.push((
+        "plasmoids/org.example.music/contents/ui/main.qml".to_owned(),
+        widget_qml_bytes,
+    ));
+    let manifest_entries: Vec<Value> = manifest_files
+        .iter()
+        .map(|(path, bytes)| {
+            json!({
+                "path": path,
+                "size": bytes.len(),
+                "sha256": sha256_hex(bytes),
+            })
+        })
+        .collect();
+    write_file(
+        &payload.join("payload-manifest.json"),
+        json!({"schema_version": 1, "files": manifest_entries}).to_string(),
+    );
     assert_eq!(
         commonui_installer::self_update::installed_payload_issue(&payload),
         None
     );
-    fs::remove_file(payload.join("scripts/app_build.py")).unwrap();
+    // A modified non-required template/plasmoid file is caught by the manifest
+    // even though the legacy required-file checks alone would miss it.
+    let original_qml = fs::read(&widget_qml).unwrap();
+    write_file(&widget_qml, vec![b'X'; original_qml.len()]);
     let issue = commonui_installer::self_update::installed_payload_issue(&payload)
-        .expect("missing payload script should be reported");
-    assert!(issue.contains("scripts/app_build.py"), "{issue}");
+        .expect("modified payload asset should be reported");
+    assert!(
+        issue.contains("main.qml") && issue.contains("modified"),
+        "{issue}"
+    );
+    write_file(&widget_qml, &original_qml);
+    assert_eq!(
+        commonui_installer::self_update::installed_payload_issue(&payload),
+        None
+    );
+    // Missing generated completion and systemd units must also be reported.
+    fs::remove_file(payload.join("completions/commonui-installer.bash")).unwrap();
+    let issue = commonui_installer::self_update::installed_payload_issue(&payload)
+        .expect("missing payload completion should be reported");
+    assert!(
+        issue.contains("completions/commonui-installer.bash"),
+        "{issue}"
+    );
+    fs::remove_file(payload.join("systemd/watchlistd.service")).unwrap();
+    let issue = commonui_installer::self_update::installed_payload_issue(&payload)
+        .expect("missing payload systemd unit should be reported");
+    assert!(
+        issue.contains("systemd/watchlistd.service"),
+        "{issue}"
+    );
+    // Legacy payloads without a manifest still get the expanded static checks.
+    fs::remove_file(payload.join("payload-manifest.json")).unwrap();
+    let issue = commonui_installer::self_update::installed_payload_issue(&payload)
+        .expect("legacy required payload checks should still report missing files");
+    assert!(
+        issue.contains("systemd/watchlistd.service"),
+        "{issue}"
+    );
+    write_file(&payload.join("systemd/watchlistd.service"), "x\n");
+    write_file(
+        &payload.join("completions/commonui-installer.bash"),
+        "# completion\n",
+    );
+    assert_eq!(
+        commonui_installer::self_update::installed_payload_issue(&payload),
+        None
+    );
     fs::create_dir_all(payload.join(".git")).unwrap();
     assert_eq!(
         commonui_installer::self_update::installed_payload_issue(&payload),

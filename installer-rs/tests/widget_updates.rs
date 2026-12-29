@@ -3,7 +3,7 @@
 
 use commonui_installer::base64_encode;
 use commonui_installer::config::{
-    DEFAULT_REPO, config_path, save_login_update_check,
+    DEFAULT_REPO, config_path, save_config, save_login_update_check,
 };
 use commonui_installer::desktop::shell_quote;
 use commonui_installer::github::GitHubClient;
@@ -14,6 +14,7 @@ use commonui_installer::self_update::{
     perform_self_update_with_api_root,
 };
 use commonui_installer::sha256_hex;
+use commonui_installer::systemd::SERVICE_DROPIN_NAME;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -848,6 +849,191 @@ fn daemon_polls_configured_github_api_and_self_updates_end_to_end() {
     );
     let exit = daemon.child.wait().unwrap();
     assert!(exit.success(), "daemon exited with {exit}");
+}
+
+#[test]
+fn daemon_refresh_repairs_service_dropins_and_failed_units() {
+    let roots = TempTree::new("service-heal");
+    let TestPaths {
+        env,
+        apps,
+        install_dir,
+    } = setup_test_paths(&roots.0);
+    fs::create_dir_all(apps.join(".git")).unwrap();
+
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    write_file(
+        &apps.join("scripts/setup_symlinks.py"),
+        fs::read(repo_root.join("scripts/setup_symlinks.py")).unwrap(),
+    );
+    write_file(&apps.join("release-components.json"), sample_manifest());
+    let package = apps.join("plasmoids/org.example.widget");
+    write_file(
+        &package.join("metadata.json"),
+        json!({"KPlugin": {"Id": "org.example.widget"}}).to_string(),
+    );
+    write_file(
+        &package.join("contents/ui/main.qml"),
+        "Item { property int step: 1 }\n",
+    );
+    let initial = setup_plasmoids(&apps, &env.data_home, &env.config_home, false, &[], None)
+        .unwrap();
+    assert!(initial.updated, "{}", initial.message);
+
+    let private_repo = roots.0.join("private-repo");
+    let sync_repo = roots.0.join("sync-repo");
+    fs::create_dir_all(&private_repo).unwrap();
+    fs::create_dir_all(&sync_repo).unwrap();
+    save_config(
+        &config_path(&env.data_home),
+        private_repo.to_str().unwrap(),
+        sync_repo.to_str().unwrap(),
+        "",
+        Some(false),
+    )
+    .unwrap();
+
+    install_fake_desktop_tools(&env);
+    write_executable(
+        &env.fake_bin.join("systemctl"),
+        r#"#!/bin/sh
+base="$(dirname "$FAKE_RESTART_LOG")"
+printf '%s\n' "$*" >> "$base/systemctl.log"
+if [ "$1" = "--user" ] && [ "$2" = "restart" ] && [ "$3" = "plasma-plasmashell.service" ] && [ -n "$FAKE_RESTART_LOG" ]; then
+    printf '%s\n' "$*" >> "$FAKE_RESTART_LOG"
+    exit 0
+fi
+if [ "$1" = "--user" ] && [ "$2" = "is-active" ] && [ -n "$3" ]; then
+    if [ -f "$base/failed-units" ] && grep -qx "$3" "$base/failed-units" 2>/dev/null; then
+        printf 'failed\n'
+        exit 3
+    fi
+    printf 'active\n'
+    exit 0
+fi
+if [ "$1" = "--user" ] && [ "$2" = "restart" ] && [ -n "$3" ] && [ -f "$base/failed-units" ]; then
+    grep -vx "$3" "$base/failed-units" > "$base/failed-units.next" 2>/dev/null || true
+    mv -f "$base/failed-units.next" "$base/failed-units" 2>/dev/null || true
+fi
+exit 0
+"#,
+    );
+
+    let exe = Path::new(env!("CARGO_BIN_EXE_commonui-installer"));
+    let log_path = env
+        .data_home
+        .join("commonui-apps-launcher")
+        .join("installer.log");
+    let systemctl_log = roots.0.join("systemctl.log");
+    let failed_units = roots.0.join("failed-units");
+    let watchlist_dropin = env
+        .config_home
+        .join("systemd/user/watchlistd.service.d")
+        .join(SERVICE_DROPIN_NAME);
+    let watchers_dropin = env
+        .config_home
+        .join("systemd/user/watchers.service.d")
+        .join(SERVICE_DROPIN_NAME);
+    let status_json = || -> Option<Value> {
+        let output = env.cli(exe, &["status"]);
+        if !output.status.success() {
+            return None;
+        }
+        serde_json::from_slice(&output.stdout).ok()
+    };
+    let mut daemon = spawn_daemon(&env, exe, &apps, &install_dir);
+    wait_until(
+        "daemon ready with service drop-ins",
+        Duration::from_secs(20),
+        || {
+            status_json().is_some_and(|value| {
+                value.get("ok").and_then(Value::as_bool) == Some(true)
+                    && value.get("busy").and_then(Value::as_bool) == Some(false)
+            }) && watchlist_dropin.is_file()
+                && watchers_dropin.is_file()
+        },
+        &[&log_path],
+    );
+    let watchlist_original = fs::read(&watchlist_dropin).unwrap();
+    let watchers_original = fs::read(&watchers_dropin).unwrap();
+    assert!(
+        String::from_utf8_lossy(&watchlist_original)
+            .contains(private_repo.to_str().unwrap()),
+        "drop-in should preserve configured repository path"
+    );
+
+    // Deleting one drop-in, corrupting another, and failing a managed unit must
+    // all be repaired by a plain refresh without restarting the daemon.
+    fs::remove_file(&watchlist_dropin).unwrap();
+    write_file(&watchers_dropin, "[Service]\nEnvironment=\"WRONG=1\"\n");
+    write_file(&failed_units, "watchers.service\n");
+    let refresh = env.cli(exe, &["refresh"]);
+    assert!(
+        refresh.status.success(),
+        "refresh failed: {}",
+        String::from_utf8_lossy(&refresh.stderr)
+    );
+    wait_until(
+        "damaged drop-ins restored and failed watchers restarted",
+        Duration::from_secs(20),
+        || {
+            fs::read(&watchlist_dropin).ok().as_deref()
+                == Some(watchlist_original.as_slice())
+                && fs::read(&watchers_dropin).ok().as_deref()
+                    == Some(watchers_original.as_slice())
+                && fs::read_to_string(&systemctl_log)
+                    .is_ok_and(|log| log.contains("--user restart watchers.service"))
+                && status_json().is_some_and(|value| {
+                    value.get("busy").and_then(Value::as_bool) == Some(false)
+                })
+        },
+        &[&log_path],
+    );
+    let calls = fs::read_to_string(&systemctl_log).unwrap_or_default();
+    assert!(calls.contains("--user reset-failed watchers.service"), "{calls}");
+    assert_eq!(
+        fs::symlink_metadata(&watchlist_dropin)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+
+    // With drop-ins already current, a subsequently failed unit is still healed
+    // by the periodic/refresh self-heal path.
+    write_file(&failed_units, "watchers.service\n");
+    let before = fs::read_to_string(&systemctl_log).unwrap_or_default();
+    let refresh = env.cli(exe, &["refresh"]);
+    assert!(
+        refresh.status.success(),
+        "second refresh failed: {}",
+        String::from_utf8_lossy(&refresh.stderr)
+    );
+    wait_until(
+        "failed managed unit self-healed without drop-in changes",
+        Duration::from_secs(20),
+        || {
+            let log = fs::read_to_string(&systemctl_log).unwrap_or_default();
+            let new_calls = log.strip_prefix(&before).unwrap_or(&log);
+            new_calls.contains("--user reset-failed watchers.service")
+                && new_calls.contains("--user restart watchers.service")
+                && !new_calls.contains("restart watchlistd.service")
+                && status_json().is_some_and(|value| {
+                    value.get("busy").and_then(Value::as_bool) == Some(false)
+                        && value
+                            .get("last_status")
+                            .and_then(Value::as_str)
+                            .is_some_and(|status| {
+                                status.contains("Restarted failed service(s): watchers.service.")
+                            })
+                })
+        },
+        &[&log_path],
+    );
+    assert_eq!(fs::read(&watchlist_dropin).unwrap(), watchlist_original);
+    assert_eq!(fs::read(&watchers_dropin).unwrap(), watchers_original);
+    stop_daemon(&env, exe, &mut daemon);
 }
 
 #[test]

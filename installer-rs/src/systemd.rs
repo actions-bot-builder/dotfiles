@@ -421,6 +421,61 @@ pub fn reconcile_user_services(
     )
 }
 
+/// Restart only managed user services that systemd currently reports as
+/// failed. Cleanly stopped (`inactive`) units are intentionally left alone so a
+/// user's explicit stop is preserved.
+pub fn repair_failed_user_services_with<F>(
+    systemctl: Option<&str>,
+    mut runner: F,
+) -> Result<String, String>
+where
+    F: FnMut(&str, &[&str]) -> CmdOutput,
+{
+    let resolved;
+    let ctl = match systemctl {
+        Some(s) => s,
+        None => match which("systemctl") {
+            Some(p) => {
+                resolved = p.to_string_lossy().into_owned();
+                &resolved
+            }
+            None => "",
+        },
+    };
+    if ctl.is_empty() {
+        return Ok(String::new());
+    }
+    let mut restarted = Vec::new();
+    let mut failed = Vec::new();
+    for unit in USER_SERVICE_UNITS {
+        let active = runner(ctl, &["--user", "is-active", unit]);
+        let (should_restart, was_failed, inspect_failed) = service_needs_restart(&active);
+        if inspect_failed || !should_restart || !was_failed {
+            continue;
+        }
+        let _ = runner(ctl, &["--user", "reset-failed", unit]);
+        match restart_service_unit_with(ctl, unit, &mut runner) {
+            Ok(()) => restarted.push(unit.to_owned()),
+            Err(err) => failed.push(format!("{unit} ({err})")),
+        }
+    }
+    if !failed.is_empty() {
+        let details = format!("Could not restart failed service(s): {}.", failed.join(", "));
+        if !restarted.is_empty() {
+            return Ok(format!("Restarted failed service(s): {}. {details}", restarted.join(", ")));
+        }
+        return Ok(details);
+    }
+    if !restarted.is_empty() {
+        return Ok(format!("Restarted failed service(s): {}.", restarted.join(", ")));
+    }
+    Ok(String::new())
+}
+
+pub fn repair_failed_user_services() -> Result<String, String> {
+    repair_failed_user_services_with(None, run_systemctl_default)
+}
+
 pub fn restart_services_for_installs_with<F>(
     identifiers: &[String],
     manifest: &Value,

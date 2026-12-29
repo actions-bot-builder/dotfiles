@@ -86,6 +86,8 @@ package() {
     "${pkgdir}/usr/share/bash-completion/completions/commonui-installer"
   install -Dm644 /dev/stdin "${install_root}/BUILD_REVISION" <<<"${revision}"
   python3 "${app_root}/installer-rs/install_payload.py" "${app_root}" "${install_root}"
+  install -Dm644 "${srcdir}/commonui-installer.bash" \
+    "${install_root}/completions/commonui-installer.bash"
   install -Dm755 "${app_root}/scripts/dotfiles_sync_gate.py" "${pkgdir}/usr/bin/dotfiles-sync-gate"
   install -Dm644 "${app_root}/installer-rs/assets/commonui-installer.svg" \
     "${pkgdir}/usr/share/icons/hicolor/scalable/apps/commonui-installer.svg"

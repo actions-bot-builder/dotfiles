@@ -17,8 +17,8 @@ use commonui_installer::notify::{
 };
 use commonui_installer::systemd::{
     CmdOutput, SERVICE_DROPIN_NAME, SYSTEMCTL_RESTART_TIMEOUT_SECS,
-    reconcile_user_services_with, restart_services_for_installs_with, service_needs_restart,
-    write_user_service_dropins,
+    reconcile_user_services_with, repair_failed_user_services_with,
+    restart_services_for_installs_with, service_needs_restart, write_user_service_dropins,
 };
 use commonui_installer::base64_encode;
 use serde_json::{Map, Value, json};
@@ -386,6 +386,82 @@ fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
     assert!(restart_args.contains(&PLASMASHELL_RESTART_BODY.to_owned()));
     assert!(restart_args.windows(2).any(|w| w == ["-A", "Restart=Restart"]));
     assert!(restart_args.contains(&"--wait".to_owned()));
+}
+
+#[test]
+fn systemd_failed_service_self_heal_restarts_only_failed_units() {
+    let mut calls = Vec::new();
+    let mut failed_units = vec!["watchers.service".to_owned()];
+    let mut restarted = Vec::new();
+    let message = repair_failed_user_services_with(Some("/usr/bin/systemctl"), |_ctl, args| {
+        calls.push(args.join(" "));
+        if args.contains(&"is-active") {
+            let unit = args.last().copied().unwrap_or("");
+            return match unit {
+                "watchlistd.service" | "mytoolbox.service" => CmdOutput {
+                    code: 0,
+                    stdout: "active\n".to_owned(),
+                    stderr: String::new(),
+                },
+                "watchers.service" if failed_units.iter().any(|u| u == unit) => CmdOutput {
+                    code: 3,
+                    stdout: "failed\n".to_owned(),
+                    stderr: String::new(),
+                },
+                "watchers.service" => CmdOutput {
+                    code: 0,
+                    stdout: "active\n".to_owned(),
+                    stderr: String::new(),
+                },
+                _ => CmdOutput {
+                    code: 4,
+                    stdout: "inactive\n".to_owned(),
+                    stderr: String::new(),
+                },
+            };
+        }
+        if args.contains(&"reset-failed") {
+            return CmdOutput { code: 0, stdout: String::new(), stderr: String::new() };
+        }
+        if args.contains(&"restart") {
+            let unit = args.last().copied().unwrap_or("");
+            restarted.push(unit.to_owned());
+            failed_units.retain(|u| u != unit);
+            return CmdOutput { code: 0, stdout: String::new(), stderr: String::new() };
+        }
+        CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+    })
+    .unwrap();
+    assert_eq!(message, "Restarted failed service(s): watchers.service.");
+    assert_eq!(restarted, vec!["watchers.service"]);
+    assert!(calls.iter().any(|call| call.contains("reset-failed watchers.service")));
+    assert!(calls.iter().any(|call| call.contains("restart watchers.service")));
+    assert!(!calls.iter().any(|call| call.contains("restart watchlistd.service")));
+    assert!(!calls.iter().any(|call| call.contains("restart mytoolbox.service")));
+
+    let healthy = repair_failed_user_services_with(Some("/usr/bin/systemctl"), |_ctl, args| {
+        let inactive = args.contains(&"is-active") && args.last() == Some(&"mytoolbox.service");
+        CmdOutput {
+            code: if inactive { 3 } else { 0 },
+            stdout: if inactive { "inactive\n".to_owned() } else { "active\n".to_owned() },
+            stderr: String::new(),
+        }
+    })
+    .unwrap();
+    assert_eq!(healthy, "");
+
+    let still_failed = repair_failed_user_services_with(Some("/usr/bin/systemctl"), |_ctl, args| {
+        if args.contains(&"is-active") {
+            CmdOutput { code: 3, stdout: "failed\n".to_owned(), stderr: String::new() }
+        } else {
+            CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+        }
+    })
+    .unwrap();
+    assert!(still_failed.contains("Could not restart failed service(s)"), "{still_failed}");
+
+    let unavailable = repair_failed_user_services_with(Some(""), |_ctl, _args| unreachable!()).unwrap();
+    assert_eq!(unavailable, "");
 }
 
 #[test]

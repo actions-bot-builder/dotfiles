@@ -45,13 +45,18 @@ install-completion: build-release
 		echo "  $(BINARY) completion: installed"; \
 	fi
 
-install-payload:
+install-payload: build-release
 	@set -eu; \
-	mkdir -p "$(PAYLOAD_DIR)"; \
+	mkdir -p "$(PAYLOAD_DIR)/completions"; \
 	if rev="$$(git -C "$(APP_ROOT)" rev-parse HEAD 2>/dev/null)"; then \
 		printf '%s\n' "$$rev" > "$(PAYLOAD_DIR)/BUILD_REVISION"; \
 	fi; \
-	python3 install_payload.py "$(APP_ROOT)" "$(PAYLOAD_DIR)"
+	python3 install_payload.py "$(APP_ROOT)" "$(PAYLOAD_DIR)"; \
+	tmp="$$(mktemp "$(PAYLOAD_DIR)/completions/.commonui-installer.XXXXXX")"; \
+	trap 'rm -f "$$tmp"' EXIT; \
+	"$(TARGET_DIR)/release/$(BINARY)" completion bash > "$$tmp"; \
+	chmod 644 "$$tmp"; \
+	mv -fT "$$tmp" "$(PAYLOAD_DIR)/completions/commonui-installer.bash"
 
 install-service: install
 	@set -eu; \

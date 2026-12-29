@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -45,7 +46,9 @@ PAYLOAD_UNITS = (
 )
 
 
-def _copy_regular_file(src: Path, target: Path, mode: int) -> None:
+def _copy_regular_file(
+    src: Path, target: Path, mode: int, files: set[Path]
+) -> None:
     if src.is_symlink() or not src.is_file():
         raise FileNotFoundError(
             f"required installer payload file is missing or a symlink: {src}"
@@ -53,6 +56,7 @@ def _copy_regular_file(src: Path, target: Path, mode: int) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, target)
     os.chmod(target, mode)
+    files.add(target)
 
 
 def _installer_service_source(root: Path) -> Path:
@@ -69,7 +73,7 @@ def _installer_service_source(root: Path) -> Path:
     )
 
 
-def _copy_regular_tree(src: Path, dst: Path) -> None:
+def _copy_regular_tree(src: Path, dst: Path, files: set[Path]) -> None:
     for path in sorted(src.rglob("*")):
         rel = path.relative_to(src)
         if any(part in IGNORED_PLASMOID_ENTRIES for part in rel.parts):
@@ -82,25 +86,28 @@ def _copy_regular_tree(src: Path, dst: Path) -> None:
         elif path.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
+            files.add(target)
 
 
 def install_payload(root: Path, dest: Path) -> None:
     manifest = json.loads((root / "release-components.json").read_text(encoding="utf-8"))
+    files: set[Path] = set()
     for source_rel, dest_rel, mode in PAYLOAD_ROOT_FILES:
-        _copy_regular_file(root / source_rel, dest / dest_rel, mode)
+        _copy_regular_file(root / source_rel, dest / dest_rel, mode, files)
     for source_rel, mode in PAYLOAD_SCRIPTS:
-        _copy_regular_file(root / source_rel, dest / source_rel, mode)
+        _copy_regular_file(root / source_rel, dest / source_rel, mode, files)
     for source_rel, dest_rel in PAYLOAD_UNITS:
-        _copy_regular_file(root / source_rel, dest / dest_rel, 0o644)
+        _copy_regular_file(root / source_rel, dest / dest_rel, 0o644, files)
     _copy_regular_file(
         _installer_service_source(root),
         dest / "systemd/commonui-installer.service",
         0o644,
+        files,
     )
     for pr in sorted({*root.glob("*/plasmoids"), root / "plasmoids"}):
         if pr.is_symlink() or not pr.is_dir():
             continue
-        _copy_regular_tree(pr, dest / pr.relative_to(root))
+        _copy_regular_tree(pr, dest / pr.relative_to(root), files)
     for comp in manifest["components"]:
         if not comp.get("release") or comp.get("install") != "binary":
             continue
@@ -110,7 +117,9 @@ def install_payload(root: Path, dest: Path) -> None:
             if desktop.is_symlink() or not desktop.is_file():
                 continue
             dst_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(desktop, dst_dir / desktop.name)
+            target = dst_dir / desktop.name
+            shutil.copyfile(desktop, target)
+            files.add(target)
             group, icon_name = "", None
             for line in desktop.read_text(encoding="utf-8").splitlines():
                 s = line.strip()
@@ -135,6 +144,21 @@ def install_payload(root: Path, dest: Path) -> None:
                     out = dst_dir / icons[0].relative_to(src_dir)
                     out.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(icons[0], out)
+                    files.add(out)
+    entries = []
+    for path in sorted(files):
+        data = path.read_bytes()
+        entries.append(
+            {
+                "path": path.relative_to(dest).as_posix(),
+                "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        )
+    payload_manifest = {"schema_version": 1, "files": entries}
+    (dest / "payload-manifest.json").write_text(
+        json.dumps(payload_manifest, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

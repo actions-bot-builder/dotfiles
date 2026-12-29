@@ -323,6 +323,48 @@ fn installer_payload_script_copies_all_runtime_assets_without_symlinks() {
     );
     assert!(fs::symlink_metadata(dest.join("plasmoids/common-ui")).is_err());
 
+    let manifest: Value = serde_json::from_slice(
+        &fs::read(dest.join("payload-manifest.json")).expect("payload manifest"),
+    )
+    .expect("payload manifest JSON");
+    assert_eq!(manifest.get("schema_version").and_then(Value::as_i64), Some(1));
+    let entries = manifest
+        .get("files")
+        .and_then(Value::as_array)
+        .expect("payload manifest files");
+    for rel in [
+        "scripts/app_release.py",
+        "systemd/watchlistd.service",
+        "mymedia/mymedia.desktop",
+        "plasmoids/org.kde.plasma.eventcalendarfork/metadata.json",
+    ] {
+        let entry = entries
+            .iter()
+            .find(|entry| entry.get("path").and_then(Value::as_str) == Some(rel))
+            .unwrap_or_else(|| panic!("payload manifest missing {rel}"));
+        let bytes = fs::read(dest.join(rel)).unwrap();
+        assert_eq!(
+            entry.get("size").and_then(Value::as_u64),
+            Some(bytes.len() as u64),
+            "payload manifest size for {rel}"
+        );
+        let expected_sha = commonui_installer::sha256_hex(&bytes);
+        assert_eq!(
+            entry.get("sha256").and_then(Value::as_str),
+            Some(expected_sha.as_str()),
+            "payload manifest sha256 for {rel}"
+        );
+    }
+    assert!(
+        !entries.iter().any(|entry| {
+            matches!(
+                entry.get("path").and_then(Value::as_str),
+                Some("payload-manifest.json" | "BUILD_REVISION")
+            )
+        }),
+        "generated payload metadata must not be part of the manifest itself"
+    );
+
     fn assert_no_symlinks(dir: &Path) {
         for entry in fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();

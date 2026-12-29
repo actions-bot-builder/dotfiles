@@ -1,10 +1,13 @@
 use crate::config::{CONFIG_DIRECTORY, DEFAULT_REPO, SUDO_SECRET_SCHEMA};
 use crate::github::GitHubClient;
-use crate::systemd::{restart_service_unit, run_command_with_timeout, run_command_with_timeout_env};
+use crate::manifest::safe_relative_path;
+use crate::systemd::{
+    CmdOutput, restart_service_unit, run_command_with_timeout, run_command_with_timeout_env,
+};
 use crate::{
     BUILD_REVISION, BUILD_VERSION, FileLock, ParsedUrl, atomic_write, create_temp_file_in,
     is_full_revision, is_sha256_hex, is_valid_repo, parse_semver, parse_unpadded_u64, set_mode,
-    which,
+    sha256_file, which,
 };
 use serde_json::Value;
 use std::fs::{self, File};
@@ -719,29 +722,99 @@ pub fn required_sdk_version_for_roots(apps_root: &Path, roots: &[PathBuf]) -> Op
         .or_else(|| required_sdk_version(apps_root))
 }
 
-pub fn sdk_health_issue_for_requirement(
+fn pacman_package_integrity_issue(out: &CmdOutput) -> Option<String> {
+    let combined = format!("{}\n{}", out.stdout, out.stderr);
+    let lower = combined.to_ascii_lowercase();
+    let altered = lower.lines().any(|line| {
+        line.split_once(" altered file")
+            .and_then(|(prefix, _)| prefix.split_whitespace().last())
+            .and_then(|count| count.parse::<u64>().ok())
+            .is_some_and(|count| count > 0)
+    }) || lower.contains("no such file or directory")
+        || lower.contains("missing file");
+    if out.code != 0 || altered {
+        let mut detail = String::from("commonui-sdk package files are missing or modified");
+        if out.code != 0 {
+            detail.push_str(&format!(" (pacman -Qkk exited {})", out.code));
+        }
+        return Some(detail);
+    }
+    None
+}
+
+/// Testable implementation of the SDK health probe. The runner executes every
+/// package-manager and Python probe command so tests can inject failures
+/// without depending on host packages.
+pub fn sdk_health_issue_with_runner<F>(
     apps_root: &Path,
     qml_root: Option<&Path>,
     version: Option<&str>,
-) -> Option<String> {
+    pacman: Option<&Path>,
+    runner: &mut F,
+) -> Option<String>
+where
+    F: FnMut(&str, &[&str]) -> CmdOutput,
+{
     if !sdk_runtime_present(qml_root) {
         return Some("CommonUI SDK QML runtime files are missing".to_owned());
     }
     let version = version?;
-    let pacman = which("pacman")?;
-    if run_command_with_timeout(&pacman.to_string_lossy(), &["-T", &format!("commonui-sdk>={version}")], Duration::from_secs(30)).code != 0 {
+    let pacman = pacman?;
+    let pacman_str = pacman.to_string_lossy().into_owned();
+    let min_out = runner(&pacman_str, &["-T", &format!("commonui-sdk>={version}")]);
+    if min_out.code != 0 {
         return Some(format!("commonui-sdk >= {version} is not installed"));
+    }
+    let files_out = runner(&pacman_str, &["-Qkk", "commonui-sdk"]);
+    if let Some(issue) = pacman_package_integrity_issue(&files_out) {
+        return Some(issue);
     }
     let probe = apps_root.join("scripts/check_commonui_sdk.py");
     if !probe.is_file() {
         return Some("CommonUI SDK probe helper is missing".to_owned());
     }
-    let res = run_command_with_timeout("python3", &[&probe.to_string_lossy(), version], Duration::from_secs(30));
+    let res = runner("python3", &[&probe.to_string_lossy(), version]);
     if res.code != 0 {
-        let detail = if !res.stderr.trim().is_empty() { res.stderr.trim() } else if !res.stdout.trim().is_empty() { res.stdout.trim() } else { "CommonUI SDK probe failed" };
+        let detail = if !res.stderr.trim().is_empty() {
+            res.stderr.trim()
+        } else if !res.stdout.trim().is_empty() {
+            res.stdout.trim()
+        } else {
+            "CommonUI SDK probe failed"
+        };
         return Some(detail.to_owned());
     }
     None
+}
+
+pub fn sdk_health_issue_for_requirement(
+    apps_root: &Path,
+    qml_root: Option<&Path>,
+    version: Option<&str>,
+) -> Option<String> {
+    let pacman = which("pacman");
+    let mut runner = |program: &str, args: &[&str]| {
+        run_command_with_timeout_env(program, args, &[("LC_ALL", "C")], Duration::from_secs(30))
+    };
+    if version.is_none() && pacman.is_some() && sdk_runtime_present(qml_root) {
+        let Some(installed) = installed_sdk_version() else {
+            return Some("commonui-sdk is not installed".to_owned());
+        };
+        return sdk_health_issue_with_runner(
+            apps_root,
+            qml_root,
+            Some(&installed),
+            pacman.as_deref(),
+            &mut runner,
+        );
+    }
+    sdk_health_issue_with_runner(
+        apps_root,
+        qml_root,
+        version,
+        pacman.as_deref(),
+        &mut runner,
+    )
 }
 
 pub fn sdk_health_issue(apps_root: &Path, qml_root: Option<&Path>) -> Option<String> {
@@ -1130,41 +1203,192 @@ fn write_asset_if_not_live_symlink(
     Ok(true)
 }
 
+pub const REQUIRED_PAYLOAD_FILES: [&str; 18] = [
+    "release-components.json",
+    "commonui-sdk.required",
+    "mime/audioeditor-mue.xml",
+    "scripts/app_release.py",
+    "scripts/app_build.py",
+    "scripts/dotfiles_sync_gate.py",
+    "scripts/setup_symlinks.py",
+    "scripts/check_commonui_sdk.py",
+    "scripts/plasma_crash_guard.py",
+    "scripts/ram-build-reaper.sh",
+    "systemd/commonui-installer.service",
+    "systemd/watchlistd.service",
+    "systemd/watchers.service",
+    "systemd/mytoolbox.service",
+    "systemd/everything-search-hdd-indexer.service",
+    "systemd/everything-search-hdd-indexer.timer",
+    "systemd/plasma-plasmashell.service.d/10-commonui-resilience.conf",
+    "completions/commonui-installer.bash",
+];
+const REQUIRED_PAYLOAD_DIRECTORIES: [&str; 1] = ["plasmoids"];
+const MAX_PAYLOAD_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
+
+fn required_payload_file_issue(payload_dir: &Path, relative: &str) -> Option<String> {
+    let path = payload_dir.join(relative);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            Some(format!("payload file is a symlink: {}", path.display()))
+        }
+        Ok(meta) if !meta.is_file() => {
+            Some(format!("payload path is not a regular file: {}", path.display()))
+        }
+        Ok(meta) if meta.len() == 0 => Some(format!("payload file is empty: {}", path.display())),
+        Ok(_) => None,
+        Err(err) => Some(format!(
+            "payload file is missing or unreadable ({}): {err}",
+            path.display()
+        )),
+    }
+}
+
+fn payload_manifest_issue(payload_dir: &Path) -> Option<String> {
+    let manifest_path = payload_dir.join("payload-manifest.json");
+    let meta = match fs::symlink_metadata(&manifest_path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(err) => {
+            return Some(format!(
+                "payload manifest is unreadable ({}): {err}",
+                manifest_path.display()
+            ));
+        }
+    };
+    if meta.file_type().is_symlink() {
+        return Some(format!("payload manifest is a symlink: {}", manifest_path.display()));
+    }
+    if !meta.is_file() {
+        return Some(format!(
+            "payload manifest is not a regular file: {}",
+            manifest_path.display()
+        ));
+    }
+    if meta.len() == 0 || meta.len() > MAX_PAYLOAD_MANIFEST_BYTES {
+        return Some(format!(
+            "payload manifest is empty or too large: {}",
+            manifest_path.display()
+        ));
+    }
+    let bytes = match fs::read(&manifest_path) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            return Some(format!(
+                "payload manifest is unreadable ({}): {err}",
+                manifest_path.display()
+            ));
+        }
+    };
+    let value: Value = match serde_json::from_slice(&bytes) {
+        Ok(value) => value,
+        Err(err) => {
+            return Some(format!(
+                "payload manifest is invalid JSON ({}): {err}",
+                manifest_path.display()
+            ));
+        }
+    };
+    let Some(object) = value.as_object() else {
+        return Some("payload manifest must be a JSON object".to_owned());
+    };
+    match object.get("schema_version").and_then(Value::as_i64) {
+        Some(1) => {}
+        Some(revision) if revision > 1 => return None,
+        _ => return Some("payload manifest has an invalid schema_version".to_owned()),
+    }
+    let Some(entries) = object.get("files").and_then(Value::as_array) else {
+        return Some("payload manifest is missing its files list".to_owned());
+    };
+    if entries.is_empty() {
+        return Some("payload manifest lists no files".to_owned());
+    }
+    for entry in entries {
+        let Some(entry) = entry.as_object() else {
+            return Some("payload manifest contains an invalid file entry".to_owned());
+        };
+        let Some(relative) = entry.get("path").and_then(Value::as_str) else {
+            return Some("payload manifest file entry is missing a path".to_owned());
+        };
+        let Some(expected_sha) = entry
+            .get("sha256")
+            .and_then(Value::as_str)
+            .filter(|sha| is_sha256_hex(sha))
+        else {
+            return Some(format!("payload manifest entry has an invalid sha256: {relative}"));
+        };
+        let Some(expected_size) = entry.get("size").and_then(Value::as_u64) else {
+            return Some(format!("payload manifest entry has an invalid size: {relative}"));
+        };
+        let relative_path = match safe_relative_path(relative, "payload manifest") {
+            Ok(path) => path,
+            Err(err) => return Some(err),
+        };
+        let path = payload_dir.join(&relative_path);
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) => {
+                return Some(format!(
+                    "payload file is missing or unreadable ({}): {err}",
+                    path.display()
+                ));
+            }
+        };
+        if meta.file_type().is_symlink() {
+            return Some(format!("payload file is a symlink: {}", path.display()));
+        }
+        if !meta.is_file() {
+            return Some(format!("payload path is not a regular file: {}", path.display()));
+        }
+        if meta.len() != expected_size {
+            return Some(format!("payload file size changed: {}", path.display()));
+        }
+        match sha256_file(&path) {
+            Ok(actual) if actual != expected_sha => {
+                return Some(format!("payload file is modified: {}", path.display()));
+            }
+            Ok(_) => {}
+            Err(err) => {
+                return Some(format!(
+                    "payload file is unreadable ({}): {err}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    None
+}
+
 /// Report a missing or corrupted runtime payload file that prevents self-healing
 /// or app installation from working. Development checkouts are never flagged.
 pub fn installed_payload_issue(payload_dir: &Path) -> Option<String> {
     if payload_dir.join(".git").exists() {
         return None;
     }
-    const REQUIRED_PAYLOAD_FILES: [&str; 8] = [
-        "release-components.json",
-        "scripts/app_release.py",
-        "scripts/app_build.py",
-        "scripts/setup_symlinks.py",
-        "scripts/dotfiles_sync_gate.py",
-        "scripts/check_commonui_sdk.py",
-        "scripts/plasma_crash_guard.py",
-        "systemd/commonui-installer.service",
-    ];
     for relative in REQUIRED_PAYLOAD_FILES {
+        if let Some(issue) = required_payload_file_issue(payload_dir, relative) {
+            return Some(issue);
+        }
+    }
+    for relative in REQUIRED_PAYLOAD_DIRECTORIES {
         let path = payload_dir.join(relative);
         match fs::symlink_metadata(&path) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Some(format!("payload file is a symlink: {}", path.display()));
+                return Some(format!("payload directory is a symlink: {}", path.display()));
             }
-            Ok(meta) if !meta.is_file() => {
-                return Some(format!("payload path is not a regular file: {}", path.display()));
-            }
-            Ok(meta) if meta.len() == 0 => {
-                return Some(format!("payload file is empty: {}", path.display()));
+            Ok(meta) if !meta.is_dir() => {
+                return Some(format!("payload path is not a directory: {}", path.display()));
             }
             Ok(_) => {}
             Err(err) => {
-                return Some(format!("payload file is missing or unreadable ({}): {err}", path.display()));
+                return Some(format!(
+                    "payload directory is missing or unreadable ({}): {err}",
+                    path.display()
+                ));
             }
         }
     }
-    None
+    payload_manifest_issue(payload_dir)
 }
 
 pub fn reconcile_payload_assets(
