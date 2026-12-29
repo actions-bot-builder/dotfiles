@@ -10,6 +10,7 @@ import QtQuick.Layouts
 
 import "Shared.js" as Shared
 import "LocaleFuncs.js" as LocaleFuncs
+import "lib/AgendaScroll.js" as AgendaScroll
 import CommonUi 1.0 as UI
 
 Item {
@@ -26,6 +27,62 @@ Item {
 	}
 
 	property int scrollbarWidth: 0
+	property var pendingScrollAnchor: null
+	property real scrollAnchorY: -1
+
+	function agendaTimelineDates() {
+		var dates = []
+		var count = root.agendaModel ? root.agendaModel.count : 0
+		for (var i = 0; i < count; i++) {
+			var agendaItem = root.agendaModel.get(i)
+			dates.push(agendaItem ? agendaItem.date : null)
+		}
+		return dates
+	}
+
+	function agendaTimelineHeights() {
+		var heights = []
+		for (var i = 0; i < agendaRepeater.count; i++) {
+			var agendaListItem = agendaRepeater.itemAt(i)
+			heights.push(agendaListItem ? agendaListItem.height : 0)
+		}
+		return heights
+	}
+
+	function captureScrollAnchor() {
+		return AgendaScroll.captureAnchor(agendaTimelineDates(), agendaTimelineHeights(),
+			agendaColumn.spacing, agendaScrollView.scrollY)
+	}
+
+	function applyScrollAnchor() {
+		if (!pendingScrollAnchor) {
+			return -1
+		}
+		var y = AgendaScroll.resolveAnchor(pendingScrollAnchor, agendaTimelineDates(),
+			agendaTimelineHeights(), agendaColumn.spacing)
+		if (y === null) {
+			return -1
+		}
+		agendaScrollView.scrollToY(y)
+		return agendaScrollView.scrollY
+	}
+
+	function stopScrollAnchorRestore() {
+		scrollAnchorTimer.stop()
+		pendingScrollAnchor = null
+		scrollAnchorY = -1
+	}
+
+	function restoreScrollAnchor(anchor) {
+		if (!anchor) {
+			return
+		}
+		pendingScrollAnchor = anchor
+		scrollAnchorY = applyScrollAnchor()
+		if (scrollAnchorY >= 0) {
+			scrollAnchorTimer.restart()
+		}
+	}
 
 	function updateScrollbarWidth() {
 		var bar = agendaScrollView.QQC2.ScrollBar.vertical
@@ -198,15 +255,18 @@ Item {
 		}
 
 		function positionViewAtBeginning() {
+			agendaView.stopScrollAnchorRestore()
 			scrollToY(0)
 		}
 
 		function positionViewAtIndex(i) {
+			agendaView.stopScrollAnchorRestore()
 			var offsetY = getItemOffsetY(i)
 			scrollToY(offsetY)
 		}
 
 		function positionViewAtEvent(agendaItemIndex, eventIndex) {
+			agendaView.stopScrollAnchorRestore()
 			var offsetY = getItemOffsetY(agendaItemIndex)
 			var agendaListItem = agendaRepeater.itemAt(agendaItemIndex)
 			offsetY += agendaListItem.getEventOffset(eventIndex)
@@ -214,6 +274,7 @@ Item {
 		}
 
 		function positionViewAtTask(agendaItemIndex, taskIndex) {
+			agendaView.stopScrollAnchorRestore()
 			var offsetY = getItemOffsetY(agendaItemIndex)
 			var agendaListItem = agendaRepeater.itemAt(agendaItemIndex)
 			var eventIndex = agendaListItem.agendaItemEvents.count + taskIndex
@@ -222,6 +283,7 @@ Item {
 		}
 
 		function positionViewAtEnd() {
+			agendaView.stopScrollAnchorRestore()
 			scrollToY(contentHeightValue)
 		}
 	}
@@ -232,6 +294,25 @@ Item {
 		function onImplicitWidthChanged() { updateScrollbarWidth() }
 		function onVisibleChanged() { updateScrollbarWidth() }
 		function onSizeChanged() { updateScrollbarWidth() }
+	}
+
+	Timer {
+		id: scrollAnchorTimer
+		interval: 100
+		repeat: false
+		onTriggered: {
+			if (!agendaView.pendingScrollAnchor) {
+				return
+			}
+			// Let layout settle after changed rows, but never pull the view back
+			// after the user has scrolled away from the restored position.
+			if (agendaView.scrollAnchorY >= 0
+					&& Math.abs(agendaScrollView.scrollY - agendaView.scrollAnchorY) > 1) {
+				agendaView.pendingScrollAnchor = null
+				return
+			}
+			agendaView.scrollAnchorY = agendaView.applyScrollAnchor()
+		}
 	}
 
 	// TODO: properly detect when all events have completed loading
@@ -251,10 +332,12 @@ Item {
 	}
 
 	function scrollToTop() {
+		stopScrollAnchorRestore()
 		agendaScrollView.positionViewAtBeginning()
 	}
 
 	function scrollToDate(date) {
+		stopScrollAnchorRestore()
 		for (var i = 0; i < root.agendaModel.count; i++) {
 			var agendaItem = root.agendaModel.get(i)
 			if (Shared.isSameDate(date, agendaItem.date)) {
@@ -278,6 +361,7 @@ Item {
 
 	// [Note] This function is untested!
 	function scrollToEvent(date, eventId) {
+		stopScrollAnchorRestore()
 		for (var i = 0; i < agendaRepeater.model.count; i++) {
 			var agendaItem = agendaRepeater.model.get(i)
 			if (Shared.isSameDate(date, agendaItem.date)) {

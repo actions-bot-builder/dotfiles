@@ -12,6 +12,12 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const SYSTEMCTL_TIMEOUT_SECS: u64 = 30;
+// mytoolbox.service permits up to 330s to stop (rclone jobs drain) and 150s
+// to start (the sync gate runs first), so a synchronous restart can wait much
+// longer than an ordinary systemctl query.
+pub const SYSTEMCTL_RESTART_TIMEOUT_SECS: u64 = 600;
+const SERVICE_ACTIVATION_WAIT_SECS: u64 = 600;
+const SERVICE_ACTIVATION_POLL_MS: u64 = 100;
 pub const USER_SERVICE_UNITS: [&str; 3] = [
     "watchlistd.service",
     "watchers.service",
@@ -210,7 +216,11 @@ fn service_state(output: &str) -> String {
 
 pub fn service_needs_restart(res: &CmdOutput) -> (bool, bool, bool) {
     let state = service_state(&res.stdout);
-    if res.code == 0 || state == "active" {
+    if matches!(state.as_str(), "activating" | "deactivating" | "reloading") {
+        // A restart is already in progress; let that transition finish instead
+        // of issuing a competing restart or reporting a warning.
+        (false, false, false)
+    } else if res.code == 0 || state == "active" {
         (true, false, false)
     } else if state == "failed" {
         (true, true, false)
@@ -240,7 +250,69 @@ pub fn service_units_for_installs(
 }
 
 fn run_systemctl_default(systemctl: &str, args: &[&str]) -> CmdOutput {
-    run_command_with_timeout(systemctl, args, Duration::from_secs(SYSTEMCTL_TIMEOUT_SECS))
+    let timeout = if args.contains(&"restart") {
+        Duration::from_secs(SYSTEMCTL_RESTART_TIMEOUT_SECS)
+    } else {
+        Duration::from_secs(SYSTEMCTL_TIMEOUT_SECS)
+    };
+    run_command_with_timeout(systemctl, args, timeout)
+}
+
+fn service_activation_state(res: &CmdOutput) -> String {
+    let state = service_state(&res.stdout);
+    if state.is_empty() && res.code == 0 {
+        "active".to_owned()
+    } else {
+        state
+    }
+}
+
+fn wait_for_service_activation_with<F>(
+    systemctl: &str,
+    unit: &str,
+    runner: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(&str, &[&str]) -> CmdOutput,
+{
+    let deadline = Instant::now() + Duration::from_secs(SERVICE_ACTIVATION_WAIT_SECS);
+    loop {
+        let probe = runner(systemctl, &["--user", "is-active", unit]);
+        let state = service_activation_state(&probe);
+        if state == "active" {
+            return Ok(());
+        }
+        if matches!(state.as_str(), "activating" | "deactivating" | "reloading") {
+            if Instant::now() >= deadline {
+                return Err(format!("service stayed {state}"));
+            }
+            std::thread::sleep(Duration::from_millis(SERVICE_ACTIVATION_POLL_MS));
+            continue;
+        }
+        let detail = if state.is_empty() {
+            format!("exit code {}", probe.code)
+        } else {
+            state
+        };
+        return Err(detail);
+    }
+}
+
+fn restart_service_unit_with<F>(systemctl: &str, unit: &str, runner: &mut F) -> Result<(), String>
+where
+    F: FnMut(&str, &[&str]) -> CmdOutput,
+{
+    // systemctl restart may return early (for example when our client timeout
+    // kills the command while systemd is still stopping services or waiting on
+    // the sync gate). Trust the final activation state instead of the client
+    // return code, and wait while the unit is still transitioning.
+    let _ = runner(systemctl, &["--user", "restart", unit]);
+    wait_for_service_activation_with(systemctl, unit, runner)
+}
+
+pub fn restart_service_unit(systemctl: &str, unit: &str) -> Result<(), String> {
+    let mut runner = run_systemctl_default;
+    restart_service_unit_with(systemctl, unit, &mut runner)
 }
 
 fn restart_units_with<F>(units: &[String], systemctl: &str, paths_mode: bool, mut runner: F) -> String
@@ -270,11 +342,9 @@ where
         if was_failed {
             let _ = runner(systemctl, &["--user", "reset-failed", unit.as_str()]);
         }
-        let res = runner(systemctl, &["--user", "restart", unit.as_str()]);
-        if res.code == 0 {
-            restarted.push(unit.clone());
-        } else {
-            failed.push(unit.clone());
+        match restart_service_unit_with(systemctl, unit.as_str(), &mut runner) {
+            Ok(()) => restarted.push(unit.clone()),
+            Err(_) => failed.push(unit.clone()),
         }
     }
     if !failed.is_empty() {

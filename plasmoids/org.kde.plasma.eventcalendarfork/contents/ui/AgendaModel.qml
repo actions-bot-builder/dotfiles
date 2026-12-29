@@ -3,6 +3,7 @@
 import QtQuick
 
 import "Shared.js" as Shared
+import "lib/CalendarModelDelta.js" as CalendarDelta
 
 ListModel {
 	id: agendaModel
@@ -202,12 +203,11 @@ ListModel {
 		}
 	}
 
-	function parseGCalEvents(data) {
-		agendaModel.populating = true
-		// agendaModel.clear()
-
+	function parseGCalEvents(data, onComplete) {
 		if (!(data && data.items)) {
-			agendaModel.populating = false
+			if (typeof onComplete === "function") {
+				onComplete()
+			}
 			return
 		}
 		var generation = ++agendaModel.parseGeneration
@@ -323,28 +323,37 @@ ListModel {
 			agendaItemList.sort(function(a,b) { return a.date - b.date })
 
 
-			var minCount = Math.min(agendaItemList.length, agendaModel.count)
-			var maxCount = Math.max(agendaItemList.length, agendaModel.count)
-			// console.log('agendaModel', 'replaced items', minCount)
-			for (var i = 0; i < minCount; i++) {
-				agendaModel.set(i, agendaItemList[i]) // Replace the existing values
+			var existingItems = []
+			for (var existingIndex = 0; existingIndex < agendaModel.count; existingIndex++) {
+				existingItems.push(agendaModel.get(existingIndex))
 			}
-			if (agendaItemList.length > agendaModel.count) {
-				// console.log('agendaModel', 'append items', minCount, maxCount, maxCount-minCount)
-				for (var i = minCount; i < agendaItemList.length; i++) {
-					agendaModel.append(agendaItemList[i]) // Add the missing delegates
+			var operations = CalendarDelta.planAgendaUpdate(existingItems, agendaItemList)
+			// An unchanged refresh must not rewrite every row: replacing ListModel
+			// rows recreates all agenda delegates and makes the popup flash.
+			if (operations.length > 0) {
+				agendaModel.populating = true
+				try {
+					for (var operationIndex = 0; operationIndex < operations.length; operationIndex++) {
+						var operation = operations[operationIndex]
+						if (operation.type === 'set') {
+							agendaModel.set(operation.index, operation.item)
+						} else if (operation.type === 'insert') {
+							if (operation.index >= agendaModel.count) {
+								agendaModel.append(operation.item)
+							} else {
+								agendaModel.insert(operation.index, operation.item)
+							}
+						} else if (operation.type === 'remove') {
+							agendaModel.remove(operation.index, 1)
+						}
+					}
+				} finally {
+					agendaModel.populating = false
 				}
-			} else if (agendaItemList.length < agendaModel.count) {
-				// console.log('agendaModel', 'removed items', minCount, maxCount, maxCount-minCount)
-				agendaModel.remove(minCount, maxCount-minCount) // Remove the extra delegates
-				// for (var i = 0; i < agendaItemList.length; i++) {
-				// 	agendaModel.remove(i, agendaItemList[i]) // Remove the extra delegates
-				// }
-			} else { // agendaItemList.length == agendaModel.count
-				// console.log('agendaModel', 'skip')
-				// skip
 			}
-			agendaModel.populating = false
+			if (typeof onComplete === "function") {
+				onComplete()
+			}
 		}
 
 		function processChunk() {

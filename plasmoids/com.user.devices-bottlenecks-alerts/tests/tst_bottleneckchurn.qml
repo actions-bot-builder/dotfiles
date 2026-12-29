@@ -25,6 +25,18 @@ TestCase {
         }
     }
 
+    QtObject {
+        id: oldSdkSource
+        property string source: "disk-churn"
+    }
+
+    QtObject {
+        id: currentSdkSource
+        property string source: "disk-churn"
+        property bool requireHeartbeat: true
+        property bool allowSharedDirectory: false
+    }
+
     function sampleDocument() {
         return {
             entries: [
@@ -109,5 +121,57 @@ TestCase {
         const list = findChild(card, "churnList")
         verify(list)
         compare(list.count, 0)
+    }
+
+    function test_configureDiskChurnSourceGuardsOlderSdkObjects() {
+        // Older commonui-sdk WatcherDataSource objects lack the two optional
+        // properties. The helper must leave them untouched and not throw.
+        compare("requireHeartbeat" in oldSdkSource, false)
+        compare("allowSharedDirectory" in oldSdkSource, false)
+        compare(ChurnUtils.configureDiskChurnSource(oldSdkSource), true)
+        compare(oldSdkSource.source, "disk-churn")
+        compare("requireHeartbeat" in oldSdkSource, false)
+        compare("allowSharedDirectory" in oldSdkSource, false)
+
+        compare(ChurnUtils.configureDiskChurnSource(currentSdkSource), true)
+        compare(currentSdkSource.requireHeartbeat, false)
+        compare(currentSdkSource.allowSharedDirectory, true)
+        compare(currentSdkSource.source, "disk-churn")
+
+        const plain = { source: "disk-churn" }
+        compare(ChurnUtils.configureDiskChurnSource(plain), true)
+        compare(Object.keys(plain).join(","), "source")
+
+        compare(ChurnUtils.configureDiskChurnSource(null), false)
+        compare(ChurnUtils.configureDiskChurnSource(undefined), false)
+        compare(ChurnUtils.configureDiskChurnSource("not-an-object"), false)
+    }
+
+    function test_churnFormattingHandlesInvalidValues() {
+        compare(ChurnUtils.churnRateText(null), "0 MiB/min")
+        compare(ChurnUtils.churnRateText({ rate: -5 }), "0 MiB/min")
+        compare(ChurnUtils.churnRateText({ rate: NaN }), "0 MiB/min")
+        compare(ChurnUtils.churnRateText({ rate: Infinity }), "0 MiB/min")
+        compare(ChurnUtils.churnRateText({ rate: "2048" }), "2.0 GiB/min")
+
+        compare(ChurnUtils.churnAgeText(NaN, 1000), "")
+        compare(ChurnUtils.churnAgeText(Infinity, 1000), "")
+        compare(ChurnUtils.churnAgeText(60000, NaN), "")
+        // Future timestamps clamp to just now instead of negative ages.
+        compare(ChurnUtils.churnAgeText(120000, 60000), "just now")
+
+        compare(ChurnUtils.humanBytes(-1), "0 B")
+        compare(ChurnUtils.humanBytes(NaN), "0 B")
+        compare(ChurnUtils.humanBytes(Infinity), "0 B")
+        compare(ChurnUtils.humanBytes(undefined), "0 B")
+
+        const tooltip = ChurnUtils.churnTooltip({
+            written: NaN,
+            span: -5,
+            units: "not-a-list",
+            mounts: null
+        })
+        compare(tooltip, "0 B written over 0 s")
+        compare(ChurnUtils.churnTooltip(null), "0 B written over 0 s")
     }
 }

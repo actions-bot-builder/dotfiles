@@ -19,7 +19,8 @@ function firstMountPath(disk) {
     // A delegate model hands nested JSON lists over as list-like sequences,
     // where Array.isArray() is false, so index by length instead.
     const mounts = disk.mounts
-    if (!mounts || typeof mounts.length !== "number")
+    if (!mounts || typeof mounts === "string" || mounts instanceof String
+            || typeof mounts.length !== "number")
         return ""
 
     for (let i = 0; i < mounts.length; ++i) {
@@ -39,7 +40,9 @@ function parseIdList(raw) {
             return []
         }
     }
-    if (!parsed || typeof parsed.length !== "number")
+    // Reject JSON string values here: iterating a string's length would turn
+    // one serialized id into a list of single-character ids.
+    if (!parsed || typeof parsed !== "object" || typeof parsed.length !== "number")
         return []
     const result = []
     const seen = {}
@@ -103,7 +106,7 @@ function parseKnownDisks(raw) {
             return []
         }
     }
-    if (!parsed || typeof parsed.length !== "number")
+    if (!parsed || typeof parsed !== "object" || typeof parsed.length !== "number")
         return []
     const result = []
     const seen = {}

@@ -9,6 +9,7 @@ import org.kde.plasma.core as PlasmaCore
 
 import CommonUi 1.0 as UI
 import Watchers.Native 1.0 as Native
+import "MediaUtils.js" as MediaUtils
 
 PlasmoidItem {
     id: root
@@ -32,38 +33,24 @@ PlasmoidItem {
     }
 
     function syncSelection() {
-        if (hub.count === 0) {
-            selectedIndex = 0
-            selectedPlayerId = ""
-            volumeSliderPlayerId = ""
-            return
-        }
-        let foundSelected = -1
-        let foundVolume = false
+        const playerIds = []
         for (let i = 0; i < hub.count; ++i) {
             const row = hub.playerAt(i)
-            if (row.playerId === selectedPlayerId)
-                foundSelected = i
-            if (row.playerId === volumeSliderPlayerId)
-                foundVolume = true
+            playerIds.push(row && row.playerId !== undefined ? row.playerId : "")
         }
-        if (foundSelected >= 0) {
-            selectedIndex = foundSelected
-        } else {
-            selectedIndex = 0
-            selectedPlayerId = ""
-        }
-        if (!foundVolume)
-            volumeSliderPlayerId = ""
+        const next = MediaUtils.selectionState(playerIds, selectedPlayerId, volumeSliderPlayerId)
+        selectedIndex = next.selectedIndex
+        selectedPlayerId = next.selectedPlayerId
+        volumeSliderPlayerId = next.volumeSliderPlayerId
     }
 
     function selectIndex(idx) {
         if (hub.count === 0)
             return
-        const wrapped = ((idx % hub.count) + hub.count) % hub.count
+        const wrapped = MediaUtils.wrapIndex(idx, hub.count)
         selectedIndex = wrapped
         const row = hub.playerAt(wrapped)
-        selectedPlayerId = row.playerId || ""
+        selectedPlayerId = row && row.playerId ? row.playerId : ""
     }
 
     function focusAndMaybeClose(playerId, isMpris) {

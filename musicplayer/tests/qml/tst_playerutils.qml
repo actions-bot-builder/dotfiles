@@ -13,6 +13,9 @@ TestCase {
         compare(PlayerUtils.formatTime(61000), "1:01")
         compare(PlayerUtils.formatTime(600000), "10:00")
         compare(PlayerUtils.formatTime(3600000), "60:00")
+        compare(PlayerUtils.formatTime(NaN), "0:00")
+        compare(PlayerUtils.formatTime(Infinity), "0:00")
+        compare(PlayerUtils.formatTime(undefined), "0:00")
     }
 
     function test_authorSearchQueryQuotesNames() {
@@ -79,5 +82,14 @@ TestCase {
         compare(PlayerUtils.trackCountLabel(0), "0 tracks")
         compare(PlayerUtils.trackCountLabel(1), "1 track")
         compare(PlayerUtils.trackCountLabel(12), "12 tracks")
+    }
+
+    function test_trackCountLabelClampsInvalidCounts() {
+        compare(PlayerUtils.trackCountLabel(-1), "0 tracks")
+        compare(PlayerUtils.trackCountLabel(NaN), "0 tracks")
+        compare(PlayerUtils.trackCountLabel(Infinity), "0 tracks")
+        compare(PlayerUtils.trackCountLabel(undefined), "0 tracks")
+        compare(PlayerUtils.trackCountLabel(2.9), "2 tracks")
+        compare(PlayerUtils.trackCountLabel("3"), "3 tracks")
     }
 }

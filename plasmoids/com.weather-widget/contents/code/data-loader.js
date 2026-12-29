@@ -1,6 +1,10 @@
 
 function getLastReloadedTimeText(lastReloaded) {
-    var mins = lastReloaded / 60000
+    var elapsed = Number(lastReloaded)
+    if (!isFinite(elapsed) || elapsed < 0) {
+        elapsed = 0
+    }
+    var mins = elapsed / 60000
     if (mins <= 180) {
         return i18n("%1 min ago", Math.round(mins))
     }
@@ -45,11 +49,19 @@ function getPlasmoidStatus(lastReloaded, inTrayActiveTimeoutSec) {
 }
 
 function generateCacheKey(placeIdentifier) {
-    return 'cache_' + Qt.md5(placeIdentifier)
+    var identifier = placeIdentifier === undefined || placeIdentifier === null
+        ? '' : String(placeIdentifier)
+    return 'cache_' + Qt.md5(identifier)
 }
 
 function isXmlStringValid(xmlString) {
-    return xmlString.indexOf('<?xml ') === 0 || xmlString.indexOf('<weatherdata>') === 0 || xmlString.indexOf('<current>') === 0
+    if (typeof xmlString !== 'string') {
+        return false
+    }
+    var trimmed = xmlString.replace(/^[\uFEFF\s]+/, '')
+    return trimmed.indexOf('<?xml ') === 0
+        || trimmed.indexOf('<weatherdata>') === 0 || trimmed.indexOf('<weatherdata/>') === 0
+        || trimmed.indexOf('<current>') === 0 || trimmed.indexOf('<current/>') === 0
 }
 
 function fetchXmlFromInternet(getUrl, successCallback, failureCallback) {
@@ -142,6 +154,9 @@ function fetchJsonFromInternet(getUrl, successCallback, failureCallback) {
 }
 
 function isJsonString(str) {
+    if (typeof str !== 'string') {
+        return false
+    }
     try {
         JSON.parse(str)
     } catch (e) {

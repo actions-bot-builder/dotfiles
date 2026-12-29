@@ -1,6 +1,6 @@
 use crate::config::{CONFIG_DIRECTORY, DEFAULT_REPO, SUDO_SECRET_SCHEMA};
 use crate::github::GitHubClient;
-use crate::systemd::{run_command_with_timeout, run_command_with_timeout_env};
+use crate::systemd::{restart_service_unit, run_command_with_timeout, run_command_with_timeout_env};
 use crate::{
     BUILD_REVISION, BUILD_VERSION, FileLock, ParsedUrl, atomic_write, create_temp_file_in,
     is_full_revision, is_sha256_hex, is_valid_repo, parse_semver, parse_unpadded_u64, set_mode,
@@ -1317,23 +1317,21 @@ pub fn apply_systemd_reconcile(
         }
     }
     if restart_daemon {
-        let res = run_command_with_timeout(
-            &ctl_str,
-            &["--user", "restart", "commonui-installer.service"],
-            Duration::from_secs(30),
-        );
-        if res.code != 0 {
-            return Err(format!("could not start commonui-installer.service: {}", res.stderr.trim()));
-        }
+        restart_service_unit(&ctl_str, "commonui-installer.service")
+            .map_err(|err| format!("could not start commonui-installer.service: {err}"))?;
     }
     for unit in &report.changed_units {
         let active = run_command_with_timeout(&ctl_str, &["--user", "is-active", unit.as_str()], Duration::from_secs(15));
-        let (should_restart, was_failed, _) = crate::systemd::service_needs_restart(&active);
+        let (should_restart, was_failed, inspect_failed) = crate::systemd::service_needs_restart(&active);
+        if inspect_failed {
+            return Err(format!("could not inspect {unit}: {}", active.stderr.trim()));
+        }
         if should_restart {
             if was_failed {
                 let _ = run_command_with_timeout(&ctl_str, &["--user", "reset-failed", unit.as_str()], Duration::from_secs(15));
             }
-            let _ = run_command_with_timeout(&ctl_str, &["--user", "restart", unit.as_str()], Duration::from_secs(30));
+            restart_service_unit(&ctl_str, unit)
+                .map_err(|err| format!("could not restart {unit}: {err}"))?;
         }
     }
     Ok(())

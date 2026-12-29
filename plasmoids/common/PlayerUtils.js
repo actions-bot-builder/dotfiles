@@ -121,6 +121,7 @@ function isCurrentTrack(track, playingRow, playingPath) {
 }
 
 function trackCountLabel(count) {
-    const n = Number(count) || 0
+    const value = Number(count)
+    const n = isFinite(value) && value > 0 ? Math.floor(value) : 0
     return n === 1 ? "1 track" : n + " tracks"
 }

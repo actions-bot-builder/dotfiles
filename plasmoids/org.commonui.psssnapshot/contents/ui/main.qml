@@ -9,6 +9,7 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 
 import CommonUi 1.0 as UI
+import "PssUtils.js" as PssUtils
 
 PlasmoidItem {
     id: root
@@ -21,32 +22,18 @@ PlasmoidItem {
     property real swapUsedKib: 0
     property real ramTotalKib: 0
     property real ramUsedKib: 0
-    readonly property var filteredRows: {
-        const query = root.searchText.trim().toLowerCase()
-        if (!query)
-            return root.rows
-        return root.rows.filter(row => root.displayName(row).toLowerCase().includes(query))
-    }
+    readonly property var filteredRows: PssUtils.filterRows(root.rows, root.searchText)
     // A snapshot is being read; also used by the empty list's placeholder.
     readonly property bool busy: dataSource.manualBusy
     readonly property bool hasError: status.length > 0 || clipboardError.length > 0
-    readonly property int swapPercent: root.swapTotalKib > 0
-        ? Math.round(root.swapUsedKib * 100 / root.swapTotalKib) : 0
+    readonly property int swapPercent: PssUtils.swapPercent(root.swapTotalKib, root.swapUsedKib)
     readonly property color swapColor: root.swapPercent > 90 ? UI.Theme.danger
         : (root.swapPercent > 60 ? UI.Theme.warning : UI.Theme.accent)
     // Numeric column shared by the header and each row's memory values. Size
     // it from the current widest value and the column headers plus a small cell
     // pad instead of a wide fixed gutter, so the memory columns pack tightly
     // while headers and values keep some breathing room and stay aligned.
-    readonly property string valueColumnSample: {
-        let maxKib = 0
-        for (const row of root.rows) {
-            maxKib = Math.max(maxKib, row.uss, row.pss, row.rss, row.swap)
-        }
-        const valueText = root.memory(maxKib)
-        const digits = valueText.indexOf(".")
-        return "0".repeat(Math.max(1, digits)) + ".00"
-    }
+    readonly property string valueColumnSample: PssUtils.valueColumnSample(root.rows)
     TextMetrics {
         id: valueColumnMetrics
         font.family: UI.Theme.fontFamily
@@ -77,23 +64,9 @@ PlasmoidItem {
         if (!dataSource.loaded)
             return
         try {
-            if (!data || !Array.isArray(data.rows)
-                    || typeof data.swap_total !== "number" || !Number.isFinite(data.swap_total)
-                    || typeof data.swap_used !== "number" || !Number.isFinite(data.swap_used))
-                throw new Error("Invalid snapshot export: expected rows and swap totals")
-            if ((data.ram_total !== undefined && (typeof data.ram_total !== "number" || !Number.isFinite(data.ram_total)))
-                    || (data.ram_used !== undefined && (typeof data.ram_used !== "number" || !Number.isFinite(data.ram_used)))
-                    || (data.ram_total !== undefined && data.ram_used === undefined)
-                    || (data.ram_used !== undefined && data.ram_total === undefined))
-                throw new Error("Invalid snapshot export: malformed RAM totals")
-            if (data.rows.some(row => !row || typeof row.name !== "string"
-                    || typeof row.application !== "string" || typeof row.executable !== "string"
-                    || typeof row.path !== "string"
-                    || typeof row.pss !== "number" || !Number.isFinite(row.pss)
-                    || typeof row.uss !== "number" || !Number.isFinite(row.uss)
-                    || typeof row.rss !== "number" || !Number.isFinite(row.rss)
-                    || typeof row.swap !== "number" || !Number.isFinite(row.swap)))
-                throw new Error("Invalid snapshot export: malformed process row")
+            const validationError = PssUtils.validateSnapshot(data)
+            if (validationError.length > 0)
+                throw new Error(validationError)
             if (JSON.stringify(root.rows) !== JSON.stringify(data.rows))
                 root.rows = data.rows
             if (root.swapTotalKib !== data.swap_total)
@@ -108,39 +81,28 @@ PlasmoidItem {
                 root.ramUsedKib = ramUsed
             root.status = dataSource.error
         } catch (e) {
-            status = String(e)
+            root.status = String(e)
         }
     }
 
-    readonly property real totalPss: rows.reduce(function(sum, row) { return sum + row.pss }, 0)
+    readonly property real totalPss: PssUtils.totalPss(rows)
 
     function displayName(row) {
-        if (row.application && row.executable && row.application !== row.executable)
-            return row.application + " (" + row.executable + ")"
-        return row.name
+        return PssUtils.displayName(row)
     }
 
     function memory(kib) {
-        return kib === 0 ? "0" : (kib / 1048576).toFixed(2)
+        return PssUtils.memory(kib)
     }
 
     function usedRamText() {
-        return root.ramTotalKib > 0 ? (root.ramUsedKib / 1048576).toFixed(1) + " GB" : "—"
+        return PssUtils.usedRamText(root.ramTotalKib, root.ramUsedKib)
     }
 
     function copySnapshot() {
         if (!rows || rows.length === 0) return
         try {
-            var lines = []
-            for (var i = 0; i < rows.length; i++) {
-                lines.push(root.displayName(rows[i]) + "\t"
-                    + root.memory(rows[i].uss) + "\t"
-                    + root.memory(rows[i].pss) + "\t"
-                    + root.memory(rows[i].rss) + "\t"
-                    + root.memory(rows[i].swap))
-            }
-            var text = lines.join("\n")
-            dataSource.copyText(text)
+            dataSource.copyText(PssUtils.snapshotText(rows))
             root.clipboardError = ""
         } catch (e) {
             root.clipboardError = String(e)

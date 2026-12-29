@@ -35,6 +35,7 @@ TestCase {
 		clipEventsOutsideLimits: true
 		clipEventsFromOtherMonths: true
 	}
+	SignalSpy { id: dataChangedSpy; target: agendaModel; signalName: "dataChanged" }
 
 	function init() {
 		mockTimeModel.currentTime = new Date(2026, 11, 15, 12, 0)
@@ -44,6 +45,7 @@ TestCase {
 		}
 		agendaModel.clear()
 		agendaModel.currentMonth = new Date(2026, 11, 1)
+		dataChangedSpy.clear()
 		agendaModel.showNextNumDays = 14
 		agendaModel.showAllDaysInMonth = true
 		agendaModel.clipPastEvents = false
@@ -152,6 +154,73 @@ TestCase {
 		compare(fifteenth.date.getDate(), 15)
 		compare(fifteenth.events.count, 1)
 		compare(fifteenth.events.get(0).id, "in-month")
+	}
+
+	function test_unchanged_refresh_does_not_rewrite_agenda_rows() {
+		agendaModel.showAllDaysInMonth = true
+		agendaModel.showNextNumDays = 0
+		agendaModel.parseGCalEvents({ items: [timedEvent("same", 9)] })
+		compare(agendaModel.count, 31)
+
+		dataChangedSpy.clear()
+		agendaModel.parseGCalEvents({ items: [timedEvent("same", 9)] })
+		compare(dataChangedSpy.count, 0, "an unchanged refresh must not touch agenda rows")
+		compare(agendaModel.count, 31)
+		compare(agendaModel.get(14).events.count, 1)
+	}
+
+	function test_refresh_only_rewrites_the_changed_day() {
+		agendaModel.showAllDaysInMonth = true
+		agendaModel.showNextNumDays = 0
+		agendaModel.parseGCalEvents({ items: [timedEvent("same", 9)] })
+
+		var added = timedEvent("added", 10)
+		added.startDateTime = new Date(2026, 11, 20, 10, 0)
+		added.endDateTime = new Date(2026, 11, 20, 11, 0)
+		added.start = { dateTime: added.startDateTime }
+		added.end = { dateTime: added.endDateTime }
+		dataChangedSpy.clear()
+		agendaModel.parseGCalEvents({ items: [timedEvent("same", 9), added] })
+		compare(dataChangedSpy.count, 1, "only the day with a new event may be rewritten")
+		compare(agendaModel.count, 31)
+		compare(agendaModel.get(14).events.count, 1)
+		compare(agendaModel.get(19).events.count, 1)
+		compare(agendaModel.get(19).events.get(0).id, "added")
+
+		dataChangedSpy.clear()
+		agendaModel.parseGCalEvents({ items: [timedEvent("same", 9)] })
+		compare(dataChangedSpy.count, 1, "only the day with a removed event may be rewritten")
+		compare(agendaModel.get(19).events.count, 0)
+		compare(agendaModel.get(14).events.count, 1)
+	}
+
+	function test_parse_events_reports_completion_for_sync_and_chunked_refreshes() {
+		agendaModel.showAllDaysInMonth = false
+		agendaModel.showNextNumDays = 0
+		var syncCalls = 0
+		agendaModel.parseGCalEvents({ items: [timedEvent("sync", 9)] }, function() { syncCalls++ })
+		compare(syncCalls, 1, "a small refresh must report completion once")
+
+		var bulkItems = []
+		for (var i = 0; i < agendaModel.parseChunkSize * 2 + 1; i++) {
+			bulkItems.push(timedEvent("bulk-" + i, 9))
+		}
+		var chunkedCalls = 0
+		agendaModel.parseGCalEvents({ items: bulkItems }, function() { chunkedCalls++ })
+		tryVerify(function() { return chunkedCalls === 1 }, 2000,
+			"a chunked refresh must report completion after its final chunk")
+		compare(agendaModel.count, 1)
+		compare(agendaModel.get(0).events.count, bulkItems.length)
+
+		// A new refresh supersedes a pending chunked one; the stale callback
+		// must not run and clear the newer refresh completion.
+		var staleCalled = false
+		var freshCalled = 0
+		agendaModel.parseGCalEvents({ items: bulkItems }, function() { staleCalled = true })
+		agendaModel.parseGCalEvents({ items: [] }, function() { freshCalled++ })
+		compare(freshCalled, 1)
+		wait(100)
+		compare(staleCalled, false, "a superseded refresh must not complete")
 	}
 
 	function test_parse_events_clips_past_days_when_requested() {

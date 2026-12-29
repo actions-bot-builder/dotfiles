@@ -4,6 +4,19 @@
 // list. Kept free of Plasma imports so qmltestrunner can pin the mapping and
 // formatting.
 
+// Older commonui-sdk packages do not expose these optional WatcherDataSource
+// properties. Assign them only when present so mixed SDK/widget versions still
+// load instead of failing QML property binding creation.
+function configureDiskChurnSource(sourceObject) {
+    if (!sourceObject || (typeof sourceObject !== "object" && typeof sourceObject !== "function"))
+        return false
+    if ("requireHeartbeat" in sourceObject)
+        sourceObject.requireHeartbeat = false
+    if ("allowSharedDirectory" in sourceObject)
+        sourceObject.allowSharedDirectory = true
+    return true
+}
+
 function churnEntriesFrom(document) {
     let raw = document && Array.isArray(document.entries) ? document.entries : []
     let cleaned = []
@@ -25,16 +38,21 @@ function churnEntriesFrom(document) {
 }
 
 function churnRateText(entry) {
-    if (entry.rate >= 1024)
-        return (entry.rate / 1024).toFixed(1) + " GiB/min"
-    return Math.round(entry.rate) + " MiB/min"
+    const parsed = Number(entry && entry.rate)
+    const rate = isFinite(parsed) && parsed > 0 ? parsed : 0
+    if (rate >= 1024)
+        return (rate / 1024).toFixed(1) + " GiB/min"
+    return Math.round(rate) + " MiB/min"
 }
 
 function churnAgeText(detectedAt, nowMs) {
-    if (detectedAt <= 0)
+    const detected = Number(detectedAt)
+    if (!isFinite(detected) || detected <= 0)
         return ""
-    const now = nowMs === undefined ? Date.now() : nowMs
-    let minutes = Math.round((now - detectedAt) / 60000)
+    const now = nowMs === undefined ? Date.now() : Number(nowMs)
+    if (!isFinite(now))
+        return ""
+    let minutes = Math.max(0, Math.round((now - detected) / 60000))
     if (minutes < 1)
         return "just now"
     if (minutes < 60)
@@ -47,7 +65,10 @@ function churnAgeText(detectedAt, nowMs) {
 
 function humanBytes(bytes) {
     const units = ["B", "KiB", "MiB", "GiB", "TiB"]
-    let value = bytes
+    const parsed = Number(bytes)
+    if (!isFinite(parsed) || parsed <= 0)
+        return "0 B"
+    let value = parsed
     let unit = 0
     while (value >= 1024 && unit < units.length - 1) {
         value /= 1024
@@ -57,11 +78,15 @@ function humanBytes(bytes) {
 }
 
 function churnTooltip(entry) {
-    let lines = [humanBytes(entry.written) + " written over " + Math.round(entry.span) + " s"]
-    if (entry.units.length > 0)
-        lines.push("Units: " + entry.units.join(", "))
-    if (entry.mounts.length > 0)
-        lines.push("Mounts: " + entry.mounts.join(", "))
+    const written = Number(entry && entry.written)
+    const span = Number(entry && entry.span)
+    let lines = [humanBytes(written) + " written over " + Math.round(isFinite(span) ? Math.max(0, span) : 0) + " s"]
+    const units = Array.isArray(entry && entry.units) ? entry.units : []
+    const mounts = Array.isArray(entry && entry.mounts) ? entry.mounts : []
+    if (units.length > 0)
+        lines.push("Units: " + units.join(", "))
+    if (mounts.length > 0)
+        lines.push("Mounts: " + mounts.join(", "))
     return lines.join("\n")
 }
 

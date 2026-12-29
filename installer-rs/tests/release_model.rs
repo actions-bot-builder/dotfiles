@@ -16,8 +16,9 @@ use commonui_installer::notify::{
     write_login_update_autostart,
 };
 use commonui_installer::systemd::{
-    CmdOutput, SERVICE_DROPIN_NAME, reconcile_user_services_with,
-    restart_services_for_installs_with, write_user_service_dropins,
+    CmdOutput, SERVICE_DROPIN_NAME, SYSTEMCTL_RESTART_TIMEOUT_SECS,
+    reconcile_user_services_with, restart_services_for_installs_with, service_needs_restart,
+    write_user_service_dropins,
 };
 use commonui_installer::base64_encode;
 use serde_json::{Map, Value, json};
@@ -322,20 +323,25 @@ fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
     assert!(reload_fail.contains("reload failed"));
 
     let mut recover_calls = Vec::new();
+    let mut recover_failed = true;
     let recovered = restart_services_for_installs_with(
         &["watchlistd".to_owned()],
         &manifest,
         Some("/usr/bin/systemctl"),
         |_ctl, args| {
             recover_calls.push(args.join(" "));
-            if args.contains(&"is-active") {
+            if args.contains(&"restart") {
+                recover_failed = false;
+                CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+            } else if args.contains(&"is-active") && recover_failed {
                 CmdOutput { code: 3, stdout: "failed\n".to_owned(), stderr: String::new() }
             } else {
-                CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+                CmdOutput { code: 0, stdout: "active\n".to_owned(), stderr: String::new() }
             }
         },
     ).unwrap();
-    assert!(recovered.contains("watchlistd.service"));
+    assert!(recovered.contains("Restarted: watchlistd.service."), "{recovered}");
+    assert!(!recovered.contains("Could not restart"), "{recovered}");
     assert!(recover_calls.iter().any(|c| c.contains("reset-failed watchlistd.service")));
 
     let none_active = restart_services_for_installs_with(
@@ -380,4 +386,115 @@ fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
     assert!(restart_args.contains(&PLASMASHELL_RESTART_BODY.to_owned()));
     assert!(restart_args.windows(2).any(|w| w == ["-A", "Restart=Restart"]));
     assert!(restart_args.contains(&"--wait".to_owned()));
+}
+
+#[test]
+fn systemd_restart_waits_for_activation_and_reports_only_final_failures() {
+    let manifest = json!({
+        "components": [{
+            "id": "watchlistd",
+            "install_requires": []
+        }]
+    });
+    assert!(SYSTEMCTL_RESTART_TIMEOUT_SECS >= 480);
+
+    // A transitioning unit is already being restarted; do not issue another
+    // restart or turn the in-progress state into a warning.
+    for state in ["activating", "deactivating", "reloading"] {
+        let result = CmdOutput {
+            code: 3,
+            stdout: format!("{state}\n"),
+            stderr: String::new(),
+        };
+        assert_eq!(service_needs_restart(&result), (false, false, false), "{state}");
+    }
+    let mut restarted_while_active = false;
+    let in_progress = restart_services_for_installs_with(
+        &["watchlistd".to_owned()],
+        &manifest,
+        Some("/usr/bin/systemctl"),
+        |_ctl, args| {
+            if args.contains(&"restart") {
+                restarted_while_active = true;
+            }
+            let code = if args.contains(&"is-active") { 3 } else { 0 };
+            CmdOutput {
+                code,
+                stdout: "activating\n".to_owned(),
+                stderr: String::new(),
+            }
+        },
+    ).unwrap();
+    assert!(!restarted_while_active);
+    assert!(!in_progress.contains("Could not restart"), "{in_progress}");
+
+    // The restart client timed out after 30s while systemd was still
+    // activating mytoolbox.service. Wait for the transition to finish and
+    // report it as successful instead of warning.
+    let mut restart_calls = 0;
+    let mut post_restart_polls = 0;
+    let waited = restart_services_for_installs_with(
+        &["watchlistd".to_owned()],
+        &manifest,
+        Some("/usr/bin/systemctl"),
+        |_ctl, args| {
+            if args.contains(&"restart") {
+                restart_calls += 1;
+                return CmdOutput {
+                    code: 124,
+                    stdout: String::new(),
+                    stderr: "timed out after 30s".to_owned(),
+                };
+            }
+            if args.contains(&"is-active") {
+                if restart_calls == 0 {
+                    return CmdOutput {
+                        code: 0,
+                        stdout: "active\n".to_owned(),
+                        stderr: String::new(),
+                    };
+                }
+                post_restart_polls += 1;
+                if post_restart_polls == 1 {
+                    return CmdOutput {
+                        code: 3,
+                        stdout: "activating\n".to_owned(),
+                        stderr: String::new(),
+                    };
+                }
+                return CmdOutput {
+                    code: 0,
+                    stdout: "active\n".to_owned(),
+                    stderr: String::new(),
+                };
+            }
+            CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+        },
+    ).unwrap();
+    assert_eq!(restart_calls, 1);
+    assert!(post_restart_polls >= 2);
+    assert!(waited.contains("Restarted: watchlistd.service."), "{waited}");
+    assert!(!waited.contains("Could not restart"), "{waited}");
+
+    // Once activation finishes in the failed state, that is a real error.
+    let mut restart_started = false;
+    let failed = restart_services_for_installs_with(
+        &["watchlistd".to_owned()],
+        &manifest,
+        Some("/usr/bin/systemctl"),
+        |_ctl, args| {
+            if args.contains(&"restart") {
+                restart_started = true;
+                return CmdOutput { code: 124, stdout: String::new(), stderr: "timed out after 30s".to_owned() };
+            }
+            if args.contains(&"is-active") {
+                if !restart_started {
+                    return CmdOutput { code: 0, stdout: "active\n".to_owned(), stderr: String::new() };
+                }
+                return CmdOutput { code: 3, stdout: "failed\n".to_owned(), stderr: String::new() };
+            }
+            CmdOutput { code: 0, stdout: String::new(), stderr: String::new() }
+        },
+    ).unwrap();
+    assert!(failed.contains("Could not restart: watchlistd.service."), "{failed}");
 }

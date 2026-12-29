@@ -39,8 +39,11 @@ function isWaitingForDaemon(unavailableSinceMs, nowMs) {
 function relativeTimestamp(timestampMs, nowMs) {
     if (!timestampMs || !isFinite(Number(timestampMs)))
         return "";
+    const now = Number(nowMs);
+    if (!isFinite(now))
+        return "";
 
-    const ageMs = Math.max(0, Number(nowMs) - Number(timestampMs));
+    const ageMs = Math.max(0, now - Number(timestampMs));
     const seconds = Math.floor(ageMs / 1000);
 
     if (seconds < 5)
@@ -80,7 +83,7 @@ function parseRcloneDurationMs(text) {
         total += parseFloat(match[1]) * units[match[2]];
         lastIndex = pattern.lastIndex;
     }
-    return lastIndex > 0 && lastIndex === source.length ? total : 0;
+    return lastIndex > 0 && lastIndex === source.length && isFinite(total) ? total : 0;
 }
 
 // Link records store the requested rclone lifetime ("24h", "7d"), not the
@@ -361,8 +364,12 @@ function followLiveLogCommand(localPath) {
 // lsjson reports paths relative to the remote root, so re-root them under the
 // remote's local folder before opening them.
 function fileLocalPath(remote, file) {
-    const base = remoteLocalPath(remote).replace(/\/+$/, "");
+    const remotePath = remoteLocalPath(remote);
+    const isRoot = remotePath === "/";
+    const base = isRoot ? "" : remotePath.replace(/\/+$/, "");
     const relative = String((file && file.path) || "").trim().replace(/^\/+/, "");
+    if (isRoot)
+        return "/" + relative;
     if (base.length === 0)
         return relative;
     return relative.length === 0 ? base : base + "/" + relative;

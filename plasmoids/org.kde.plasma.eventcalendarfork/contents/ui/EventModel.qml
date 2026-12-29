@@ -243,11 +243,14 @@ CalendarManager {
 
 	function mergeEvents() {
 		logger.debug('eventModel.mergeEvents')
-		delete eventModel.eventsData
-		eventModel.eventsData = { items: [] }
+		var mergedItems = []
 		for (var calendarId in eventModel.eventsByCalendar) {
-			eventModel.eventsData.items = eventModel.eventsData.items.concat(eventModel.eventsByCalendar[calendarId].items)
+			var calendarData = eventModel.eventsByCalendar[calendarId]
+			if (calendarData && Array.isArray(calendarData.items)) {
+				mergedItems = mergedItems.concat(calendarData.items)
+			}
 		}
+		eventModel.eventsData = { items: mergedItems }
 	}
 
 	//--- CalendarManager: Event

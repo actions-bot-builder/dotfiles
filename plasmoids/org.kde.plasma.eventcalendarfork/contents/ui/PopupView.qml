@@ -7,6 +7,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 import "lib"
+import "lib/CalendarModelDelta.js" as CalendarDelta
 import "Shared.js" as Shared
 import CommonUi 1.0 as UI
 
@@ -109,6 +110,8 @@ MouseArea {
 	property bool showCalendar: plasmoid.configuration.widgetShowCalendar
 	property bool agendaScrollOnSelect: true
 	property bool agendaScrollOnMonthChange: false
+	property bool pendingSelectionScroll: false
+	property int refreshToken: 0
 
 	property alias today: monthView.today
 	property alias selectedDate: monthView.currentDate
@@ -122,15 +125,13 @@ MouseArea {
 		}
 	}
 	function scrollToSelection() {
+		pendingSelectionScroll = false
+		// Any explicit selection supersedes a pending refresh restore.
+		refreshToken += 1
 		if (!agendaScrollOnSelect) {
 			return
 		}
-
-		if (true) {
-			agendaView.scrollToDate(selectedDate)
-		} else {
-			agendaView.scrollToTop()
-		}
+		agendaView.scrollToDate(selectedDate)
 	}
 
 	onMonthViewDateChanged: {
@@ -140,6 +141,7 @@ MouseArea {
 		agendaModel.currentMonth = new Date(startOfMonth)
 		if (agendaScrollOnMonthChange) {
 			selectedDate = startOfMonth
+			pendingSelectionScroll = true
 		}
 		logic.updateEvents()
 	}
@@ -180,73 +182,65 @@ MouseArea {
 			// 	today = new Date()
 			// }
 
-			function parseGCalEvents(data) {
+			function parseGCalEvents(data, onComplete) {
 				if (!(data && data.items)) {
+					if (typeof onComplete === "function") {
+						onComplete()
+					}
 					return
 				}
 				var generation = ++monthView.parseGeneration
-
-				// Clear event data since data contains events from all calendars, and this function
-				// is called every time a calendar is recieved.
-				for (var i = 0; i < monthView.daysModel.count; i++) {
-					monthView.daysModel.setProperty(i, 'showEventBadge', false)
-					monthView.daysModel.setProperty(i, 'events', [])
-				}
-
-				// https://github.com/KDE/plasma-framework/blob/master/src/declarativeimports/calendar/daysmodel.h
 				var items = data.items
 				var itemIndex = 0
 				var dayCount = monthView.daysModel.count
 				if (!dayCount) {
+					if (typeof onComplete === "function") {
+						onComplete()
+					}
 					return
 				}
 				var firstDayData = monthView.daysModel.get(0)
 				var firstDayDate = new Date(firstDayData.yearNumber, firstDayData.monthNumber - 1, firstDayData.dayNumber)
-				function dayOffsetFromFirst(date) {
-					var millisPerDay = 24 * 60 * 60 * 1000
-					return Math.floor((date.getTime() - firstDayDate.getTime()) / millisPerDay)
+				var dayEvents = []
+				for (var day = 0; day < dayCount; day++) {
+					dayEvents.push([])
 				}
-				function clampDayIndex(index) {
-					return Math.max(0, Math.min(dayCount - 1, index))
+
+				function gridUnchanged() {
+					if (monthView.daysModel.count !== dayCount) {
+						return false
+					}
+					var first = monthView.daysModel.get(0)
+					return !!first && first.yearNumber === firstDayData.yearNumber
+						&& first.monthNumber === firstDayData.monthNumber
+						&& first.dayNumber === firstDayData.dayNumber
 				}
 
 				function processChunk() {
-					if (generation !== monthView.parseGeneration) {
+					if (generation !== monthView.parseGeneration || !gridUnchanged()) {
 						return
 					}
 					var end = Math.min(itemIndex + monthView.parseChunkSize, items.length)
 					for (; itemIndex < end; itemIndex++) {
-						var eventItem = items[itemIndex]
-						var eventItemStartDate = new Date(eventItem.startDateTime.getFullYear(), eventItem.startDateTime.getMonth(), eventItem.startDateTime.getDate())
-						var eventItemEndDate = new Date(eventItem.endDateTime.getFullYear(), eventItem.endDateTime.getMonth(), eventItem.endDateTime.getDate())
-						if (eventItem.end.date) {
-							// All day events end at midnight which is technically the next day.
-							eventItemEndDate.setDate(eventItemEndDate.getDate() - 1)
-						}
-						var rawStartIndex = dayOffsetFromFirst(eventItemStartDate)
-						var rawEndIndex = dayOffsetFromFirst(eventItemEndDate)
-						if (rawEndIndex < 0 || rawStartIndex >= dayCount) {
+						var range = CalendarDelta.eventDayRange(items[itemIndex], firstDayDate, dayCount)
+						if (!range) {
 							continue
 						}
-						var startIndex = clampDayIndex(rawStartIndex)
-						var endIndex = clampDayIndex(rawEndIndex)
-						if (endIndex < startIndex) {
-							continue
-						}
-						for (var dayIndex = startIndex; dayIndex <= endIndex; dayIndex++) {
-							if (generation !== monthView.parseGeneration) {
-								return
-							}
-							var dayData = monthView.daysModel.get(dayIndex)
-							monthView.daysModel.setProperty(dayIndex, 'showEventBadge', true)
-							var events = dayData.events ? dayData.events.slice(0) : []
-							events.push(eventItem)
-							monthView.daysModel.setProperty(dayIndex, 'events', events)
+						for (var dayIndex = range.startIndex; dayIndex <= range.endIndex; dayIndex++) {
+							dayEvents[dayIndex].push(items[itemIndex])
 						}
 					}
 
 					if (itemIndex < items.length) {
 						Qt.callLater(processChunk)
+						return
+					}
+
+					// Only update days whose events actually changed. Clearing every
+					// day first made all calendar badges disappear and reappear.
+					CalendarDelta.applyDayUpdates(monthView.daysModel, dayEvents)
+					if (typeof onComplete === "function") {
+						onComplete()
 					}
 				}
 
@@ -329,8 +323,29 @@ MouseArea {
 			updateUITimer.running = false
 		}
 
-		agendaModel.parseGCalEvents(eventModel.eventsData)
-		monthView.parseGCalEvents(eventModel.eventsData)
-		scrollToSelection()
+		// Refreshing data must keep the agenda where the user scrolled. Only
+		// an explicit selection or an opted-in month change moves the view.
+		var scrollAnchor = showAgenda ? agendaView.captureScrollAnchor() : null
+		var token = ++refreshToken
+		var pendingParsers = 2
+		function refreshFinished() {
+			if (token !== refreshToken) {
+				return
+			}
+			pendingParsers -= 1
+			if (pendingParsers > 0) {
+				return
+			}
+			if (pendingSelectionScroll) {
+				pendingSelectionScroll = false
+				if (agendaScrollOnSelect) {
+					agendaView.scrollToDate(selectedDate)
+				}
+			} else {
+				agendaView.restoreScrollAnchor(scrollAnchor)
+			}
+		}
+		agendaModel.parseGCalEvents(eventModel.eventsData, refreshFinished)
+		monthView.parseGCalEvents(eventModel.eventsData, refreshFinished)
 	}
 }

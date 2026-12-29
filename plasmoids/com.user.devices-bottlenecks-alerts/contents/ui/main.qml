@@ -144,9 +144,11 @@ PlasmoidItem {
     UI.WatcherDataSource {
         id: diskChurn
         runtimeDirectory: root.churnDirectory
-        requireHeartbeat: false
-        allowSharedDirectory: true
         source: "disk-churn"
+        // Older commonui-sdk packages do not expose these optional properties;
+        // the shared helper assigns them only when present so mixed SDK/widget
+        // versions still load.
+        Component.onCompleted: ChurnUtils.configureDiskChurnSource(diskChurn)
     }
 
     UI.WatcherDataSource {

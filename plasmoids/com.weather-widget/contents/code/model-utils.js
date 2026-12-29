@@ -20,7 +20,7 @@ function populateNextDaysObject(nextDaysObj) {
 
         var tempInfo = nextDaysObj.tempInfoArray[i]
         var hidden = false
-        if (tempInfo === null) {
+        if (tempInfo === null || tempInfo === undefined) {
             tempInfo = {}
             nextDaysObj['temperature' + i] = 0
             nextDaysObj['iconName' + i] = ''

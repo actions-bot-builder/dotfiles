@@ -7,6 +7,7 @@ import QtQuick.Controls as QQC
 
 import CommonUi 1.0 as UI
 import Watchers.Native 1.0 as Native
+import "MediaUtils.js" as MediaUtils
 
 // Exact Plasma/QML counterpart of a card painted by pie_menu's MediaMenuWindow.
 Rectangle {
@@ -45,18 +46,12 @@ Rectangle {
 
     readonly property bool cardHovered: bodyHover.hovered || volHover.hovered || closeBtn.hovered || sliderHover.hovered
     readonly property bool squareArt: isMpris && !isMpv
-    readonly property string stateLabel: live ? (playing ? "LIVE" : "PAUSED")
-                                              : (playing ? "PLAYING" : "PAUSED")
+    readonly property string stateLabel: MediaUtils.stateLabel(live, playing)
     readonly property color stateColor: live && playing
                                         ? UI.Theme.danger
                                         : (playing ? UI.Theme.success : UI.Theme.warning)
-    readonly property string displayTitle: title.length > 0 ? title : url
-    readonly property string subtitleText: {
-        let sub = artist
-        if (site.length > 0 && (sub.length === 0 || !isMpris))
-            sub = sub.length === 0 ? site : (sub + " · " + site)
-        return sub
-    }
+    readonly property string displayTitle: MediaUtils.displayTitle(title, url)
+    readonly property string subtitleText: MediaUtils.subtitleText(artist, site, isMpris)
 
     function mix(base, tint, amount) {
         return Qt.rgba(base.r + amount * (tint.r - base.r),
@@ -65,23 +60,11 @@ Rectangle {
     }
 
     function formatMediaTime(seconds) {
-        if (!isFinite(seconds) || seconds < 0)
-            return "0:00"
-        const total = Math.floor(seconds)
-        const hrs = Math.floor(total / 3600)
-        const mins = Math.floor((total % 3600) / 60)
-        const secs = total % 60
-        const pad = n => (n < 10 ? "0" : "") + n
-        if (hrs > 0)
-            return hrs + ":" + pad(mins) + ":" + pad(secs)
-        return mins + ":" + pad(secs)
+        return MediaUtils.formatMediaTime(seconds)
     }
 
     function formatVolumeDb(vol) {
-        if (vol <= 0)
-            return "\u2212\u221e dB"
-        const db = Math.max(-60, Math.min(0, 20 * Math.log10(vol)))
-        return db.toFixed(1) + " dB"
+        return MediaUtils.formatVolumeDb(vol)
     }
 
     implicitHeight: 96

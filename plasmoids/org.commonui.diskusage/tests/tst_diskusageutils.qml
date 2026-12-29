@@ -14,6 +14,9 @@ TestCase {
         compare(DiskUsageUtils.usageTone(90), "danger")
         compare(DiskUsageUtils.usageTone(100), "danger")
         compare(DiskUsageUtils.usageTone(undefined), "text")
+        compare(DiskUsageUtils.usageTone(NaN), "text")
+        compare(DiskUsageUtils.usageTone(Infinity), "text")
+        compare(DiskUsageUtils.usageTone(-1), "text")
     }
 
     function test_firstMountPathSkipsEmptyAndRelativeEntries() {
@@ -34,17 +37,50 @@ TestCase {
         compare(DiskUsageUtils.firstMountPath({ mounts: { length: 0 } }), "")
         compare(DiskUsageUtils.firstMountPath({ mounts: { length: 1, 0: 42 } }), "")
         compare(DiskUsageUtils.firstMountPath({ mounts: "not-a-list" }), "")
+        // A string starting with a slash must not be mistaken for a list of paths.
+        compare(DiskUsageUtils.firstMountPath({ mounts: "/mnt" }), "")
     }
 
     function test_parseIdListAndSetIdInList() {
         compare(DiskUsageUtils.parseIdList("not-json"), [])
         compare(DiskUsageUtils.parseIdList('["partuuid:a", "", "partuuid:a", 7, " serial:b "]'),
                 ["partuuid:a", "serial:b"])
+        // Serialized scalars and strings must not be iterated character by character.
+        compare(DiskUsageUtils.parseIdList('"partuuid:a"'), [])
+        compare(DiskUsageUtils.parseIdList("42"), [])
+        compare(DiskUsageUtils.parseIdList("null"), [])
+        compare(DiskUsageUtils.parseIdList("true"), [])
+        compare(DiskUsageUtils.parseIdList("{}"), [])
+        compare(DiskUsageUtils.parseIdList({ length: 2, 0: "partuuid:a", 1: "partuuid:a" }),
+                ["partuuid:a"])
 
         const added = DiskUsageUtils.setIdInList(["partuuid:a"], "serial:b", true)
         compare(added, ["partuuid:a", "serial:b"])
         compare(DiskUsageUtils.setIdInList(added, "serial:b", true), ["partuuid:a", "serial:b"])
         compare(DiskUsageUtils.setIdInList(added, "partuuid:a", false), ["serial:b"])
+        compare(DiskUsageUtils.setIdInList(added, "  ", true), ["partuuid:a", "serial:b"])
+        compare(DiskUsageUtils.setIdInList(added, 42, true), ["partuuid:a", "serial:b"])
+    }
+
+    function test_parseKnownDisksRejectsScalarsAndNormalizesTotals() {
+        compare(DiskUsageUtils.parseKnownDisks("not-json"), [])
+        compare(DiskUsageUtils.parseKnownDisks('"partuuid:a"'), [])
+        compare(DiskUsageUtils.parseKnownDisks("42"), [])
+        compare(DiskUsageUtils.parseKnownDisks("null"), [])
+        compare(DiskUsageUtils.parseKnownDisks('[{"id":"partuuid:a","total":-5},{"id":""}]').length, 1)
+        const parsed = DiskUsageUtils.parseKnownDisks('[{"id":"partuuid:a","total":-5}]')
+        compare(parsed[0].id, "partuuid:a")
+        compare(parsed[0].total, 0)
+
+        // A malformed update must fall back to the previous known metadata.
+        const merged = DiskUsageUtils.mergeDiscoveredDisks([
+            { id: "partuuid:a", name: "/", device: "/dev/sda1", total: 1000 }
+        ], [
+            { id: "partuuid:a", name: "/", device: "/dev/sda2", total: "bad" }
+        ])
+        compare(merged.length, 1)
+        compare(merged[0].total, 1000)
+        compare(merged[0].device, "/dev/sda2")
     }
 
     function test_mergeDiscoveredDisksRetainsDisconnectedAndUpdatesLiveMetadata() {

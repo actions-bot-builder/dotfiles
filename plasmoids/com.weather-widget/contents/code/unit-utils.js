@@ -117,7 +117,7 @@ function getHourText(hourNumber, twelveHourClockEnabled) {
             result = hourNumber > 12 ? hourNumber - 12 : hourNumber
         }
     }
-    return result < 10 ? '0' + result : result
+    return result < 10 ? '0' + result : '' + result
 }
 
 function getAmOrPm(hourNumber) {

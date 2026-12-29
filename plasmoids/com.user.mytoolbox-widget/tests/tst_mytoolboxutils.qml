@@ -34,6 +34,10 @@ TestCase {
         compare(Utils.relativeTimestamp(now - 2 * 86400000, now), "2d ago")
         // Clock skew must not produce a negative age.
         compare(Utils.relativeTimestamp(now + 60000, now), "Just now")
+        // Invalid current timestamps must not leak NaN into the label.
+        compare(Utils.relativeTimestamp(now - 5000, NaN), "")
+        compare(Utils.relativeTimestamp(now - 5000, undefined), "")
+        compare(Utils.relativeTimestamp(now - 5000, Infinity), "")
     }
 
     function test_parseTimestampKeepsOnlyMilliseconds() {
@@ -54,6 +58,10 @@ TestCase {
         // Bare numbers and trailing text are not durations rclone accepts.
         compare(Utils.parseRcloneDurationMs("7"), 0)
         compare(Utils.parseRcloneDurationMs("7d later"), 0)
+        compare(Utils.parseRcloneDurationMs("1.5h"), 5400000)
+        compare(Utils.parseRcloneDurationMs("-1h"), 0)
+        // Numeric overflow must not become an infinite expiry.
+        compare(Utils.parseRcloneDurationMs("999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999h"), 0)
     }
 
     function _expectedDateTime(ms) {
@@ -77,6 +85,8 @@ TestCase {
         // No expire field stays explicit rather than pretending it never ends.
         compare(Utils.linkExpiryText({ created_at: "2026-12-01T12:00:00Z" }, created), "no expiry")
         compare(Utils.linkExpiryText(null, created), "no expiry")
+        compare(Utils.linkExpiryMs({ created_at: "not-a-date", expire: "7d" }), 0)
+        compare(Utils.linkExpiryMs({ created_at: new Date(created).toISOString(), expire: "bogus" }), 0)
     }
 
     function test_linkUrlAndTargetPreferTheProviderUrl() {
@@ -220,6 +230,12 @@ TestCase {
         compare(Utils.fileLocalPath(remote, null), "/home/testuser/Music")
         compare(Utils.fileLocalPath({ local_path: "" }, { path: "x" }), "x")
         compare(Utils.remoteLocalPath(null), "")
+        // A remote rooted at / must keep its leading slash for children.
+        compare(Utils.fileLocalPath({ local_path: "/" }, { path: "Music/a.mp3" }),
+                "/Music/a.mp3")
+        compare(Utils.fileLocalPath({ local_path: "/" }, { path: "/Music/a.mp3" }),
+                "/Music/a.mp3")
+        compare(Utils.fileLocalPath({ local_path: "/" }, null), "/")
     }
 
     function test_twitchUrlOnlyBuildsForALogin() {
