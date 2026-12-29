@@ -34,18 +34,26 @@ def installer_plan_script() -> str:
 
 
 def run_installer_plan(
-    tmp_path: Path, releases_json: str
+    tmp_path: Path,
+    releases_json: str,
+    release_views: dict[str, dict] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_commands = {
         "gh": """#!/usr/bin/env python3
+import json
 import os
 import sys
 if sys.argv[1:2] == ["api"]:
     print(os.environ["FAKE_RELEASES_JSON"])
 elif sys.argv[1:3] == ["release", "view"]:
-    print('{"isDraft": false}')
+    views = json.loads(os.environ.get("FAKE_RELEASE_VIEWS_JSON", "{}"))
+    tag = sys.argv[3] if len(sys.argv) > 3 else ""
+    if tag not in views:
+        print(f"release {tag} not found", file=sys.stderr)
+        raise SystemExit(1)
+    print(json.dumps(views[tag]))
 else:
     raise SystemExit(f"unexpected gh command: {sys.argv[1:]}")
 """,
@@ -61,6 +69,7 @@ else:
         **os.environ,
         "EVENT_NAME": "push",
         "FAKE_RELEASES_JSON": releases_json,
+        "FAKE_RELEASE_VIEWS_JSON": json.dumps(release_views or {}),
         "GITHUB_OUTPUT": str(github_output),
         "GITHUB_REPOSITORY": "actions-bot-builder/dotfiles",
         "GITHUB_SHA": RELEASE_SHA,
@@ -1280,15 +1289,44 @@ def test_publisher_rejects_a_published_release_without_a_matching_tag(tmp_path):
     )
 
 
-def test_installer_plan_skips_republishing_a_tagless_published_version(tmp_path):
-    result, github_output = run_installer_plan(tmp_path, "[[]]")
+def test_installer_plan_recovers_releases_missing_from_the_release_list(tmp_path):
+    release_views = {
+        f"commonui-installer-v0.1.{patch}": {
+            "isDraft": False,
+            "isPrerelease": False,
+            "body": f"Built from {'b' * 40}.",
+        }
+        for patch in range(29)
+    }
+    result, github_output = run_installer_plan(
+        tmp_path, "[[]]", release_views
+    )
 
     assert result.returncode == 0, result.stderr
-    assert "no new installer version was requested" in result.stderr
     assert github_output.read_text(encoding="utf-8").splitlines() == [
-        "version=0.1.0",
-        "tag=commonui-installer-v0.1.0",
-        "publish_required=false",
+        "version=0.1.29",
+        "tag=commonui-installer-v0.1.29",
+        "publish_required=true",
+    ]
+
+
+def test_installer_plan_increments_past_a_tagless_published_base_version(tmp_path):
+    release_views = {
+        "commonui-installer-v0.1.0": {
+            "isDraft": False,
+            "isPrerelease": False,
+            "body": f"Built from {'b' * 40}.",
+        }
+    }
+    result, github_output = run_installer_plan(
+        tmp_path, "[[]]", release_views
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert github_output.read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.1",
+        "tag=commonui-installer-v0.1.1",
+        "publish_required=true",
     ]
 
 
@@ -1305,12 +1343,23 @@ def test_installer_plan_does_not_skip_for_a_newer_release(tmp_path):
     result, github_output = run_installer_plan(tmp_path, json.dumps(releases))
 
     assert result.returncode == 0, result.stderr
-    assert "no new installer version was requested" not in result.stderr
     assert github_output.read_text(encoding="utf-8").splitlines() == [
         "version=0.1.2",
         "tag=commonui-installer-v0.1.2",
         "publish_required=true",
     ]
+
+
+def test_installer_publish_creates_missing_release_tag():
+    workflow = yaml.safe_load(INSTALLER_WORKFLOW.read_text(encoding="utf-8"))
+    publish_script = next(
+        step["run"]
+        for step in workflow["jobs"]["publish"]["steps"]
+        if step.get("name") == "Publish the versioned Rust daemon release"
+    )
+
+    assert 'gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs"' in publish_script
+    assert 'gh release create "$TAG" --verify-tag --draft' in publish_script
 
 
 def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path):

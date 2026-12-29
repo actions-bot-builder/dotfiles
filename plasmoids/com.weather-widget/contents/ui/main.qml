@@ -129,7 +129,8 @@ PlasmoidItem {
                                    loadingError: false,
                                    lastloadingStartTime: 0,
                                    lastloadingSuccessTime: 0,
-                                   failedAttemptCount: 0
+                                   failedAttemptCount: 0,
+                                   requestSerial: 0
                                })
     property string lastReloadedText: "⬇ " + i18n("%1 ago", "?? min")
 
@@ -194,6 +195,50 @@ PlasmoidItem {
 
     function dateNow() { return new Date().getTime() }
 
+    function cancelPendingDataRequest() {
+        loadingData.requestSerial = (loadingData.requestSerial || 0) + 1
+        var xhrs = loadingData.loadingXhrs || []
+        for (var i = 0; i < xhrs.length; ++i) {
+            try {
+                if (xhrs[i] && typeof xhrs[i].abort === "function")
+                    xhrs[i].abort()
+            } catch (error) {
+                dbgprint("Could not abort weather request: " + error)
+            }
+        }
+        loadingData.loadingXhrs = []
+        loadingData.loadingDatainProgress = false
+    }
+
+    function applyTimezoneConfig() {
+        let tzData = TZ.TZData[currentPlace.timezoneID] || { DSTData: [], TZName: "GMT", Offset: 0 }
+        if (currentPlace.providerId !== "owm") {
+            if (TZ.isDST(tzData.DSTData)) {
+                currentPlace.timezoneShortName = tzData.DSTName
+                currentPlace.timezoneOffset = parseInt(tzData.DSTOffset)
+            } else {
+                currentPlace.timezoneShortName = tzData.TZName
+                currentPlace.timezoneOffset = parseInt(tzData.Offset)
+            }
+        }
+    }
+
+    function updateReloadInterval() {
+        var minutes = Number(plasmoid.configuration.reloadIntervalMin)
+        if (!isFinite(minutes) || minutes <= 0) minutes = 30
+        timerData.reloadIntervalMin = minutes
+        timerData.reloadIntervalMs = minutes * 60000
+        if (currentPlace.identifier && !loadingData.loadingDatainProgress) {
+            var now = dateNow()
+            var due = loadingData.lastloadingSuccessTime > 0
+                ? loadingData.lastloadingSuccessTime + timerData.reloadIntervalMs
+                : now + timerData.reloadIntervalMs
+            if (due < now) due = now
+            if (due > now + timerData.reloadIntervalMs) due = now + timerData.reloadIntervalMs
+            currentPlace.nextReload = due
+        }
+    }
+
     function setCurrentProviderAccordingId(providerId) {
         currentPlace.providerId = providerId
         if (providerId === "owm") return owmProvider
@@ -221,6 +266,7 @@ PlasmoidItem {
     }
 
     function resetCurrentPlace() {
+        cancelPendingDataRequest()
         currentWeatherModel = emptyWeatherModel()
         nextDaysModel.clear()
         meteogramModel.clear()
@@ -256,6 +302,7 @@ PlasmoidItem {
     }
 
     function setPlaceIndex(targetIndex, persist) {
+        cancelPendingDataRequest()
         currentWeatherModel = emptyWeatherModel()
         nextDaysModel.clear()
         meteogramModel.clear()
@@ -280,21 +327,12 @@ PlasmoidItem {
         currentPlace.timezoneID = (placeObject.timezoneID === undefined) ? -1 : parseInt(placeObject.timezoneID)
         currentPlace.providerId = placeObject.providerId || "om"
         currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
-
-        let tzData = TZ.TZData[currentPlace.timezoneID] || { DSTData: [], TZName: "GMT", Offset: 0 }
-        if (currentPlace.providerId !== "owm") {
-            if (TZ.isDST(tzData.DSTData)){
-                currentPlace.timezoneShortName = tzData.DSTName
-                currentPlace.timezoneOffset = parseInt(tzData.DSTOffset)
-            } else {
-                currentPlace.timezoneShortName = tzData.TZName
-                currentPlace.timezoneOffset = parseInt(tzData.Offset)
-            }
-        }
+        applyTimezoneConfig()
 
         fullRepresentationAlias = currentPlace.alias
         cacheData.cacheKey = DataLoader.generateCacheKey(currentPlace.identifier)
         currentPlace.cacheID = cacheData.cacheKey
+        updateCompactItem()
 
         if (persist) {
             persistCurrentLocation(placeObject)
@@ -322,8 +360,22 @@ PlasmoidItem {
             updatePlacesState(places)
             if (places.length === 0) {
                 resetCurrentPlace()
-            } else if (currentPlaceIndex < 0 || currentPlaceIndex >= places.length) {
+                return
+            }
+            if (currentPlaceIndex < 0 || currentPlaceIndex >= places.length) {
                 setPlaceIndex(0, false)
+                return
+            }
+            var selected = places[currentPlaceIndex] || {}
+            var selectedIdentifier = selected.placeIdentifier || ""
+            var selectedProvider = selected.providerId || "om"
+            var selectedAlias = selected.placeAlias || ""
+            var selectedTimezone = (selected.timezoneID === undefined) ? -1 : parseInt(selected.timezoneID)
+            if (selectedIdentifier !== currentPlace.identifier
+                    || selectedProvider !== currentPlace.providerId
+                    || selectedAlias !== currentPlace.alias
+                    || selectedTimezone !== currentPlace.timezoneID) {
+                setPlaceIndex(currentPlaceIndex, false)
             }
         }
     }
@@ -335,25 +387,41 @@ PlasmoidItem {
     }
 
     function loadDataFromInternet() {
-        if (loadingData.loadingDatainProgress || !currentPlace.identifier || !currentPlace.providerId) return
+        if (loadingData.loadingDatainProgress) return
+        if (!currentPlace.identifier || !currentPlace.providerId) {
+            loadingDataComplete = true
+            return
+        }
         loadingDataComplete = false
         loadingData.loadingDatainProgress = true
         loadingData.lastloadingStartTime = dateNow()
         currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
         if (!currentPlace.provider) {
             loadingData.loadingDatainProgress = false
+            loadingDataComplete = true
+            currentPlace.nextReload = dateNow() + 60000
             return
         }
         currentPlace.creditLink = currentPlace.provider.getCreditLink(currentPlace.identifier)
         currentPlace.creditLabel = currentPlace.provider.getCreditLabel(currentPlace.identifier)
+        const requestSerial = ++loadingData.requestSerial
         loadingData.loadingXhrs = currentPlace.provider.loadDataFromInternet(
-                    dataLoadedFromInternet, reloadDataFailureCallback,
-                    { placeIdentifier: currentPlace.identifier, timezoneID: currentPlace.timezoneID })
+                    function() {
+                        if (requestSerial !== loadingData.requestSerial) return
+                        dataLoadedFromInternet()
+                    },
+                    function() {
+                        if (requestSerial !== loadingData.requestSerial) return
+                        reloadDataFailureCallback()
+                    },
+                    { placeIdentifier: currentPlace.identifier, timezoneID: currentPlace.timezoneID }) || []
     }
 
     function dataLoadedFromInternet() {
+        loadingData.loadingXhrs = []
         loadingData.lastloadingSuccessTime = dateNow()
         loadingData.loadingDatainProgress = false
+        loadingDataComplete = true
         currentPlace.nextReload = dateNow() + timerData.reloadIntervalMs
         loadingData.failedAttemptCount = 0
         nextDaysCount = nextDaysModel.count
@@ -365,9 +433,12 @@ PlasmoidItem {
     }
 
     function reloadDataFailureCallback() {
+        loadingData.loadingXhrs = []
         loadingData.loadingDatainProgress = false
-        currentPlace.nextReload = dateNow() + 60000
+        loadingDataComplete = true
+        loadingData.failedAttemptCount++
         loadFromCache()
+        currentPlace.nextReload = dateNow() + 60000
     }
 
     function updateLastReloadedText() {
@@ -383,7 +454,8 @@ PlasmoidItem {
     }
 
     function refreshTooltipSubText() {
-        if (currentWeatherModel === undefined || currentWeatherModel.nearFutureWeather.iconName === null) return
+        if (currentWeatherModel === undefined || !currentWeatherModel.nearFutureWeather
+                || currentWeatherModel.nearFutureWeather.iconName === null) return
         var nearFutureWeather = currentWeatherModel.nearFutureWeather
         var futureWeatherIcon = IconTools.getIconCode(nearFutureWeather.iconName, currentPlace.providerId, (currentWeatherModel.isDay ? 1 : 0))
         var subText = "<br /><br />Wind: " + UnitUtils.getWindSpeedText(currentWeatherModel.windSpeedMps, windSpeedType)
@@ -391,6 +463,11 @@ PlasmoidItem {
         subText += "<br />Hum: " + currentWeatherModel.humidity + "% | Cloud: " + currentWeatherModel.cloudiness + "%"
         toolTipMainText = currentPlace.alias
         toolTipSubText = lastReloadedText + subText
+    }
+
+    Connections {
+        target: plasmoid.configuration
+        function onReloadIntervalMinChanged() { main.updateReloadInterval() }
     }
 
     Component.onCompleted: {
@@ -442,8 +519,7 @@ PlasmoidItem {
             dbgprint("External config load error: " + loaded.error)
         }
 
-        timerData.reloadIntervalMin = plasmoid.configuration.reloadIntervalMin
-        timerData.reloadIntervalMs = timerData.reloadIntervalMin * 60000
+        updateReloadInterval()
 
         var cacheContent = weatherCache.readCache()
         if (cacheContent) {
@@ -457,11 +533,49 @@ PlasmoidItem {
     function loadFromCache() {
         if (!cacheData.cacheMap || !cacheData.cacheMap[cacheData.cacheKey]) return false
         var cached = cacheData.cacheMap[cacheData.cacheKey]
-        currentPlace = JSON.parse(cached[1])
+        if (!cached || cached[1] === undefined || cached[2] === undefined
+                || cached[3] === undefined || cached[4] === undefined) return false
+        var cachedPlace
+        var cachedWeather
+        var meteogramModelData
+        var nextDaysModelData
+        try {
+            cachedPlace = JSON.parse(cached[1])
+            cachedWeather = cached[2]
+            meteogramModelData = JSON.parse(cached[3])
+            nextDaysModelData = JSON.parse(cached[4])
+            if (!cachedPlace || typeof cachedPlace !== "object"
+                    || !cachedWeather || typeof cachedWeather !== "object"
+                    || !Array.isArray(meteogramModelData) || !Array.isArray(nextDaysModelData))
+                return false
+            if (cachedPlace.providerId && currentPlace.providerId
+                    && cachedPlace.providerId !== currentPlace.providerId)
+                return false
+        } catch (error) {
+            dbgprint("Weather cache read failed: " + error)
+            return false
+        }
+
+        var configuredAlias = currentPlace.alias
+        var configuredIdentifier = currentPlace.identifier
+        var configuredProviderId = currentPlace.providerId
+        var configuredTimezoneID = currentPlace.timezoneID
+        var configuredCacheID = currentPlace.cacheID
+        currentPlace = Object.assign({}, cachedPlace, {
+            alias: configuredAlias,
+            identifier: configuredIdentifier,
+            providerId: configuredProviderId,
+            timezoneID: configuredTimezoneID,
+            cacheID: configuredCacheID
+        })
+        var now = dateNow()
+        if (!isFinite(currentPlace.nextReload) || currentPlace.nextReload <= 0)
+            currentPlace.nextReload = now
+        else if (currentPlace.nextReload > now + timerData.reloadIntervalMs * 2)
+            currentPlace.nextReload = now
+        applyTimezoneConfig()
         currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
-        currentWeatherModel = cached[2]
-        let meteogramModelData = JSON.parse(cached[3])
-        let nextDaysModelData = JSON.parse(cached[4])
+        currentWeatherModel = cachedWeather
         meteogramModel.clear()
         for (var i = 0; i < meteogramModelData.length; ++i) {
             meteogramModelData[i]['from'] = new Date(Date.parse(meteogramModelData[i]['from']))
@@ -470,6 +584,16 @@ PlasmoidItem {
         }
         nextDaysModel.clear()
         for (var j = 0; j < nextDaysModelData.length; ++j) nextDaysModel.append(nextDaysModelData[j])
+        nextDaysCount = nextDaysModel.count
+        loadingDataComplete = true
+        loadingData.lastloadingSuccessTime = (currentPlace.nextReload > 0 && timerData.reloadIntervalMs > 0)
+            ? Math.max(1, currentPlace.nextReload - timerData.reloadIntervalMs)
+            : 0
+        if (loadingData.lastloadingSuccessTime > 0) {
+            updateLastReloadedText()
+        } else {
+            lastReloadedText = "⬇ " + i18n("%1 ago", "?? min")
+        }
         updateCompactItem()
         refreshTooltipSubText()
         meteogramModelChanged = !meteogramModelChanged
@@ -481,8 +605,9 @@ PlasmoidItem {
         for (var i = 0; i < meteogramModel.count; ++i) meteogramModelData.push(meteogramModel.get(i))
         var nextDayModelData = []
         for (var j = 0; j < nextDaysModel.count; ++j) nextDayModelData.push(nextDaysModel.get(j))
-        currentPlace.provider = ""
-        let contentToCache = {1: JSON.stringify(currentPlace), 2: currentWeatherModel, 3: JSON.stringify(meteogramModelData), 4: JSON.stringify(nextDayModelData)}
+        var placeForCache = Object.assign({}, currentPlace)
+        placeForCache.provider = ""
+        let contentToCache = {1: JSON.stringify(placeForCache), 2: currentWeatherModel, 3: JSON.stringify(meteogramModelData), 4: JSON.stringify(nextDayModelData)}
         cacheData.cacheMap[currentPlace.cacheID] = contentToCache
         weatherCache.writeCache(JSON.stringify(cacheData.cacheMap))
     }
@@ -494,6 +619,7 @@ PlasmoidItem {
             var now = dateNow()
             if (loadingData.loadingDatainProgress) {
                 if (now > (loadingData.lastloadingStartTime + loadingData.loadingDataTimeoutMs)) {
+                    cancelPendingDataRequest()
                     loadingData.failedAttemptCount++
                     loadingData.loadingDatainProgress = false
                     currentPlace.nextReload = now + (30000)

@@ -31,16 +31,32 @@ Item {
     property int xmlModelLongTermStatus: xmlModelLongTerm.status
     property int xmlModelHourByHourStatus: xmlModelHourByHour.status
     property bool xmlModelComplete: (xmlModelCurrent.status === XmlListModel.Ready) && (xmlModelHourByHour.status === XmlListModel.Ready) && (xmlModelLongTerm.status  === XmlListModel.Ready)
+    property var requestSuccessCallback: null
+    property var requestFailureCallback: null
+    property bool requestFailed: false
+
+    function failRequest(message) {
+        if (requestFailed)
+            return
+        requestFailed = true
+        dbgprint(message)
+        if (typeof requestFailureCallback === "function")
+            requestFailureCallback()
+    }
 
     onXmlModelCompleteChanged: {
-        if (xmlModelComplete == false) {
+        if (xmlModelComplete == false || requestFailed) {
             return
         }
-        getTimeZoneName()
-        updatecurrentWeather()
-        updateNextDaysModel()
-        buildMetogramData()
-        loadCompleted()
+        try {
+            getTimeZoneName()
+            updatecurrentWeather()
+            updateNextDaysModel()
+            buildMetogramData()
+            loadCompleted()
+        } catch (e) {
+            failRequest("OpenWeatherMap parse failed: " + e)
+        }
     }
 
     function parseISOString(s) {
@@ -59,6 +75,9 @@ Item {
         let url2 = ""
         let url3 = ""
 
+        requestSuccessCallback = successCallback
+        requestFailureCallback = failureCallback
+        requestFailed = false
         var placeIdentifier = locationObject.placeIdentifier
         var versionParam = '&v=' + new Date().getTime()
         if (! useOnlineWeatherData) {
@@ -77,6 +96,7 @@ Item {
         xmlModelCurrent.source = url1
         xmlModelLongTerm.source = url2
         xmlModelHourByHour.source = url3
+        return []
     }
 
     function updatecurrentWeather() {
@@ -553,8 +573,10 @@ dbgprint2("***************************************************")
     }
 
     function loadCompleted() {
-        main.loadingDataComplete = true
-        dataLoadedFromInternet()
+        if (typeof requestSuccessCallback === "function")
+            requestSuccessCallback()
+        else
+            dataLoadedFromInternet()
     }
 
     XmlListModel {
@@ -585,7 +607,8 @@ dbgprint2("***************************************************")
     }
     onXmlModelCurrentStatusChanged: {
         if (xmlModelCurrent.status == XmlListModel.Error) {
-            dbgprint(xmlModelCurrent.errorString())
+            failRequest(xmlModelCurrent.errorString())
+            return
         }
         if (xmlModelCurrent.status != XmlListModel.Ready) {
             return
@@ -619,7 +642,8 @@ dbgprint2("***************************************************")
     }
     onXmlModelLongTermStatusChanged: {
         if (xmlModelLongTerm.status == XmlListModel.Error) {
-            dbgprint(xmlModelLongTerm.errorString())
+            failRequest(xmlModelLongTerm.errorString())
+            return
         }
         if (xmlModelLongTerm.status != XmlListModel.Ready) {
             return
@@ -654,7 +678,8 @@ dbgprint2("***************************************************")
     onXmlModelHourByHourStatusChanged: {
         dbgprint("xmlModelHourByHour: " + xmlModelHourByHour.status)
         if (xmlModelHourByHour.status == XmlListModel.Error) {
-            dbgprint(xmlModelHourByHour.errorString())
+            failRequest(xmlModelHourByHour.errorString())
+            return
         }
         if (xmlModelHourByHour.status != XmlListModel.Ready) {
             return

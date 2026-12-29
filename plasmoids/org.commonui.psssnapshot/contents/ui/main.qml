@@ -164,6 +164,8 @@ PlasmoidItem {
     Component.onCompleted: {
         componentReady = true
         syncSubscription()
+        root.status = dataSource.error
+        root.applySnapshot(dataSource.data)
     }
 
     Component.onDestruction: {

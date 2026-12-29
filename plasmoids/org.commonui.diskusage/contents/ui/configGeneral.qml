@@ -98,8 +98,7 @@ KCMUtils.SimpleKCM {
         onDataChanged: page.syncData()
         onErrorChanged: {
             page.loading = false
-            if (error.length > 0)
-                page.loadError = error
+            page.loadError = error
         }
         onRequestFinished: (method, success, error) => {
             page.loading = false

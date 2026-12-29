@@ -54,13 +54,14 @@ function isXmlStringValid(xmlString) {
 
 function fetchXmlFromInternet(getUrl, successCallback, failureCallback) {
     var xhr = new XMLHttpRequest()
+    var fileRequest = String(getUrl).toLowerCase().indexOf('file:') === 0
     xhr.onreadystatechange = function () {
         if (xhr.readyState !== XMLHttpRequest.DONE) {
             dbgprint(xhr.readyState)
             return
         }
 
-        if (xhr.status !== 200) {
+        if ((xhr.status !== 200) && !(fileRequest && xhr.status === 0)) {
             dbgprint('ERROR - status: ' + xhr.status)
             dbgprint('ERROR - responseText: ' + xhr.responseText)
             failureCallback()
@@ -73,8 +74,9 @@ function fetchXmlFromInternet(getUrl, successCallback, failureCallback) {
 //        dbgprint('responseText: ' + xhr.responseText)
 
         var xmlString = xhr.responseText
-        if (!DataLoader.isXmlStringValid(xmlString)) {
+        if (!isXmlStringValid(xmlString)) {
             dbgprint('incoming xmlString is not valid: ' + xmlString)
+            failureCallback()
             return
         }
         dbgprint('incoming text seems to be valid')
@@ -93,44 +95,48 @@ function fetchXmlFromInternet(getUrl, successCallback, failureCallback) {
 function fetchJsonFromInternet(getUrl, successCallback, failureCallback) {
     dbgprint2("fetchJsonFromInternet")
     var xhr = new XMLHttpRequest()
-    xhr.timeout = loadingData.loadingDataTimeoutMs;
-    dbgprint('GET url opening: ' + getUrl)
-    xhr.open('GET', getUrl)
-    xhr.setRequestHeader("User-Agent","Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 ")
-    dbgprint('GET url sending: ' + getUrl)
-    xhr.send()
+    var fileRequest = String(getUrl).toLowerCase().indexOf('file:') === 0
+    xhr.timeout = loadingData.loadingDataTimeoutMs
 
     xhr.ontimeout = () => {
         dbgprint('ERROR - timeout: ' + xhr.status)
         failureCallback()
     }
 
-    xhr.onerror = (event) => {
+    xhr.onerror = () => {
         dbgprint('ERROR - status: ' + xhr.status)
         dbgprint('ERROR - responseText: ' + xhr.responseText)
         failureCallback()
     }
 
-    xhr.onload =  (event) => {
-        dbgprint('status: ' + xhr.status)
-        // dbgprint('responseText: ' + xhr.responseText)
-    };
-
-    // success
     xhr.onload = () => {
+        dbgprint('status: ' + xhr.status)
+        if ((xhr.status < 200 || xhr.status >= 300) && !(fileRequest && xhr.status === 0)) {
+            dbgprint('ERROR - status: ' + xhr.status)
+            dbgprint('ERROR - responseText: ' + xhr.responseText)
+            failureCallback()
+            return
+        }
         dbgprint('successfully loaded from the internet')
         dbgprint('successfully of url-call: ' + getUrl)
         // dbgprint('responseText: ' + xhr.responseText)
 
         var jsonString = xhr.responseText
-        if (!DataLoader.isJsonString(jsonString)) {
+        if (!isJsonString(jsonString)) {
             dbgprint('incoming jsonString is not valid: ' + jsonString)
+            failureCallback()
             return
         }
         dbgprint('incoming text seems to be valid')
 
         successCallback(jsonString)
     }
+
+    dbgprint('GET url opening: ' + getUrl)
+    xhr.open('GET', getUrl)
+    xhr.setRequestHeader("User-Agent","Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 ")
+    dbgprint('GET url sending: ' + getUrl)
+    xhr.send()
     dbgprint('GET called for url: ' + getUrl)
     return xhr
 }

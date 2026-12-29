@@ -37,6 +37,8 @@ PlasmoidItem {
         }
     }
 
+    Component.onCompleted: root.applySnapshot(dataSource.data)
+
     function applySnapshot(data) {
         if (!dataSource.loaded)
             return

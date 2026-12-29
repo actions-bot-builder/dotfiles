@@ -45,6 +45,7 @@ PlasmoidItem {
             ? backupHealth.data.message
             : "The current host's home backup is at least 2 days old."
     property string installerRuntimeDirectory: ""
+    readonly property int backupCheckIntervalMs: 60 * 60 * 1000
     readonly property int installerCheckIntervalMs: 15 * 60 * 1000
     readonly property bool installerAlert:
         installerHealth.loaded && ChurnUtils.installerAlertActive(installerHealth.data)
@@ -87,8 +88,17 @@ PlasmoidItem {
     }
 
     Component.onCompleted: {
+        root.applyMonitorData()
         root.refreshBackupHealth()
         root.refreshInstallerHealth()
+    }
+
+    Timer {
+        id: backupCheckTimer
+        interval: root.backupCheckIntervalMs
+        repeat: true
+        running: true
+        onTriggered: root.refreshBackupHealth()
     }
 
     Timer {
@@ -101,44 +111,48 @@ PlasmoidItem {
 
     function refreshNow() {
         monitor.request("RefreshDevices", [])
+        root.refreshBackupHealth()
         root.refreshInstallerHealth()
+    }
+
+    function applyMonitorData() {
+        if (!monitor.loaded)
+            return
+        root.hasLoaded = true
+        try {
+            let parsed = monitor.data
+            if (!parsed || !Array.isArray(parsed.alerts) || !Array.isArray(parsed.batteries))
+                throw new Error("Invalid Devices, Bottlenecks & Alerts response: expected alerts and batteries arrays")
+            let nextAlerts = parsed.alerts
+            let nextBatteries = parsed.batteries
+            if (nextBatteries.some(d => !d || typeof d !== "object" || (d.model && typeof d.model !== "string")))
+                throw new Error("Invalid Devices, Bottlenecks & Alerts response: malformed battery entry")
+
+            if (JSON.stringify(root.alerts) !== JSON.stringify(nextAlerts))
+                root.alerts = nextAlerts
+            if (JSON.stringify(root.batteries) !== JSON.stringify(nextBatteries))
+                root.batteries = nextBatteries
+            root.hasAlerts = nextAlerts.length > 0
+            root.loadError = ""
+        } catch (e) {
+            root.loadError = String(e)
+        }
     }
 
     // The churn log is a normal watcher export read from the cache directory, so the
     // shared native consumer fans it out: no polling and no helper process.
     UI.WatcherDataSource {
         id: diskChurn
-        source: "disk-churn"
         runtimeDirectory: root.churnDirectory
+        requireHeartbeat: false
+        allowSharedDirectory: true
+        source: "disk-churn"
     }
 
     UI.WatcherDataSource {
         id: monitor
         source: "devices-alerts"
-
-        onDataChanged: {
-            if (!monitor.loaded)
-                return;
-            root.hasLoaded = true;
-            try {
-                let parsed = monitor.data;
-                if (!parsed || !Array.isArray(parsed.alerts) || !Array.isArray(parsed.batteries))
-                    throw new Error("Invalid Devices, Bottlenecks & Alerts response: expected alerts and batteries arrays");
-                let nextAlerts = parsed.alerts;
-                let nextBatteries = parsed.batteries;
-                if (nextBatteries.some(d => !d || typeof d !== "object" || (d.model && typeof d.model !== "string")))
-                    throw new Error("Invalid Devices, Bottlenecks & Alerts response: malformed battery entry");
-
-                if (JSON.stringify(root.alerts) !== JSON.stringify(nextAlerts))
-                    root.alerts = nextAlerts;
-                if (JSON.stringify(root.batteries) !== JSON.stringify(nextBatteries))
-                    root.batteries = nextBatteries;
-                root.hasAlerts = nextAlerts.length > 0;
-                root.loadError = "";
-            } catch (e) {
-                root.loadError = String(e);
-            }
-        }
+        onDataChanged: root.applyMonitorData()
     }
 
     // This plasmoid's startup check writes an event-driven export. A stale
@@ -150,8 +164,8 @@ PlasmoidItem {
 
     UI.WatcherDataSource {
         id: installerHealth
-        source: "installer-health"
         runtimeDirectory: root.installerRuntimeDirectory
+        source: "installer-health"
     }
 
     fullRepresentation: UI.Panel {

@@ -176,40 +176,46 @@ jobs:
                   sha_match = commit_re.search(body) if isinstance(body, str) else None
                   latest_sha = sha_match.group(1) if sha_match else None
 
-          base_tag = f"commonui-installer-v{base_version}"
-          existing_result = subprocess.run(
-              ["gh", "release", "view", base_tag, "--json", "isDraft"],
-              capture_output=True,
-              text=True,
-              check=False,
-          )
-          if existing_result.returncode == 0:
+          # GitHub can omit published releases from the listing when their git
+          # tags are missing. Probe forward from the newest listed version (or
+          # the base version) so missing tags cannot hide releases and stall
+          # installer updates.
+          if latest_ver is None or base_tuple > latest_ver:
+              probe_start = base_tuple
+              probe_offset = 0
+          else:
+              probe_start = latest_ver
+              probe_offset = 1
+          missing = 0
+          for offset in range(probe_offset, probe_offset + 1000):
+              candidate = (probe_start[0], probe_start[1], probe_start[2] + offset)
+              candidate_tag = f"commonui-installer-v{candidate[0]}.{candidate[1]}.{candidate[2]}"
+              probe = subprocess.run(
+                  ["gh", "release", "view", candidate_tag, "--json", "isDraft,isPrerelease,body"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if probe.returncode != 0:
+                  missing += 1
+                  if missing >= 2:
+                      break
+                  continue
+              missing = 0
               try:
-                  existing_release = json.loads(existing_result.stdout)
+                  probe_release = json.loads(probe.stdout)
               except json.JSONDecodeError as error:
-                  raise SystemExit(f"Could not parse release metadata for {base_tag}") from error
-              if not isinstance(existing_release, dict) or not isinstance(existing_release.get("isDraft"), bool):
-                  raise SystemExit(f"Release metadata for {base_tag} is missing isDraft")
-              if existing_release["isDraft"] is False:
-                  tag_result = subprocess.run(
-                      ["git", "ls-remote", "--exit-code", "origin", f"refs/tags/{base_tag}"],
-                      capture_output=True,
-                      check=False,
-                  )
-                  if tag_result.returncode == 2 and (latest_ver is None or latest_ver <= base_tuple):
-                      print(
-                          f"warning: {base_tag} is already published but its tag was removed; "
-                          "no new installer version was requested",
-                          file=sys.stderr,
-                      )
-                      print(f"version={base_version}")
-                      print(f"tag={base_tag}")
-                      print("publish_required=false")
-                      raise SystemExit(0)
-                  if tag_result.returncode not in (0, 2):
-                      raise SystemExit(
-                          f"Could not check git tag for {base_tag}: {tag_result.stderr.decode(errors='replace')}"
-                      )
+                  raise SystemExit(
+                      f"Could not parse release metadata for {candidate_tag}"
+                  ) from error
+              if not isinstance(probe_release, dict):
+                  raise SystemExit(f"Release metadata for {candidate_tag} is invalid")
+              if probe_release.get("isDraft") is True or probe_release.get("isPrerelease") is True:
+                  continue
+              latest_ver = candidate
+              body = probe_release.get("body") or ""
+              sha_match = commit_re.search(body) if isinstance(body, str) else None
+              latest_sha = sha_match.group(1) if sha_match else None
 
           publish_required = event_name == "push"
           if latest_ver is None:
@@ -543,6 +549,11 @@ jobs:
           fi
 
           assert_current_main
+          if [[ "$tag_exists" == false ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
+            tag_exists=true
+          fi
           cat > "$RUNNER_TEMP/installer-release-notes.md" <<EOF
           Built from $GITHUB_SHA.
 
@@ -552,15 +563,9 @@ jobs:
           EOF
 
           if [[ -z "$draft" ]]; then
-            if [[ "$tag_exists" == true ]]; then
-              gh release create "$TAG" --verify-tag --draft \
-                --title "CommonUI Installer $VERSION" \
-                --notes-file "$RUNNER_TEMP/installer-release-notes.md"
-            else
-              gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-                --title "CommonUI Installer $VERSION" \
-                --notes-file "$RUNNER_TEMP/installer-release-notes.md"
-            fi
+            gh release create "$TAG" --verify-tag --draft \
+              --title "CommonUI Installer $VERSION" \
+              --notes-file "$RUNNER_TEMP/installer-release-notes.md"
             wait_for_draft_release "$TAG"
           fi
 

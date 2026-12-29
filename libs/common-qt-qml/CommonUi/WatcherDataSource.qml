@@ -6,6 +6,11 @@ QtObject {
 
     property string source: ""
     property string runtimeDirectory: ""
+    // Cache exports (such as disk-churn.json) live in the user's cache
+    // directory rather than the private watchers runtime directory and have
+    // no status heartbeat.
+    property bool requireHeartbeat: true
+    property bool allowSharedDirectory: false
     // QVariantList values from a C++ QVariantMap arrive in QML as list-like
     // wrappers, not JavaScript Arrays. The plasmoid consumers use Array.isArray
     // and array methods, so round-trip the already parsed JSON once at the
@@ -68,8 +73,10 @@ QtObject {
     }
 
     property WatcherData backend: WatcherData {
-        source: root.source
         runtimeDirectory: root.runtimeDirectory
+        requireHeartbeat: root.requireHeartbeat
+        allowSharedDirectory: root.allowSharedDirectory
+        source: root.source
     }
 
     property Timer timeout: Timer {
@@ -81,6 +88,8 @@ QtObject {
                 return
             const method = root.pendingMethod
             root.manualBusy = false
+            root.pendingToken = ""
+            root.pendingMethod = ""
             root.actionError = "Watcher request timed out"
             root.requestFinished(method, false, root.actionError)
         }

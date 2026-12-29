@@ -37,6 +37,11 @@ bool hasUnsafePermissions(const QFileInfo &info) {
         || permissions.testFlag(QFile::WriteOther) || permissions.testFlag(QFile::ExeOther);
 }
 
+bool hasGroupOrOtherWritePermissions(const QFileInfo &info) {
+    const auto permissions = info.permissions();
+    return permissions.testFlag(QFile::WriteGroup) || permissions.testFlag(QFile::WriteOther);
+}
+
 bool validSource(const QString &source) {
     static const QRegularExpression expression(QStringLiteral("^[a-z0-9-]+$"));
     return expression.match(source).hasMatch();
@@ -73,6 +78,7 @@ void WatcherData::setSource(const QString &source) {
     m_source = source;
     m_loaded = false;
     m_data.clear();
+    m_error.clear();
     m_generation = 0;
     m_updatedAt = 0;
     emit sourceChanged();
@@ -83,9 +89,39 @@ void WatcherData::setSource(const QString &source) {
 
 QString WatcherData::runtimeDirectory() const { return m_runtimeDirectory; }
 void WatcherData::setRuntimeDirectory(const QString &directory) {
-    if (m_runtimeDirectory == directory) return;
-    m_runtimeDirectory = directory.isEmpty() ? QString() : QDir::cleanPath(directory);
+    const QString normalized = directory.isEmpty() ? QString() : QDir::cleanPath(directory);
+    if (m_runtimeDirectory == normalized) return;
+    m_runtimeDirectory = normalized;
+    m_loaded = false;
+    m_data.clear();
+    m_error.clear();
+    m_generation = 0;
+    m_updatedAt = 0;
+    m_heartbeatAt = 0;
+    m_available = false;
+    m_stale = true;
+    m_freshnessTimer.stop();
     emit runtimeDirectoryChanged();
+    emit dataChanged();
+    emit stateChanged();
+    ensureWatches();
+    reload();
+}
+
+bool WatcherData::requireHeartbeat() const { return m_requireHeartbeat; }
+void WatcherData::setRequiresHeartbeat(bool required) {
+    if (m_requireHeartbeat == required) return;
+    m_requireHeartbeat = required;
+    emit heartbeatRequirementChanged();
+    ensureWatches();
+    reload();
+}
+
+bool WatcherData::allowSharedDirectory() const { return m_allowSharedDirectory; }
+void WatcherData::setAllowSharedDirectory(bool allow) {
+    if (m_allowSharedDirectory == allow) return;
+    m_allowSharedDirectory = allow;
+    emit directoryPolicyChanged();
     ensureWatches();
     reload();
 }
@@ -156,9 +192,14 @@ bool WatcherData::parseEnvelope(const QByteArray &bytes, QVariantMap *envelope, 
 void WatcherData::reload() {
     ensureWatches();
     const QFileInfo directoryInfo(directoryPath());
-    if (!directoryInfo.exists() || !directoryInfo.isDir() || directoryInfo.isSymLink()
+    const bool unsafeDirectory = directoryInfo.isSymLink()
+        || (m_allowSharedDirectory ? hasGroupOrOtherWritePermissions(directoryInfo)
+                                   : hasUnsafePermissions(directoryInfo));
+    if (!directoryInfo.exists() || !directoryInfo.isDir()
         || directoryInfo.ownerId() != static_cast<uint>(::getuid())
-        || hasUnsafePermissions(directoryInfo)) {
+        || unsafeDirectory) {
+        m_heartbeatAt = 0;
+        m_freshnessTimer.stop();
         m_available = false;
         m_stale = true;
         m_error = QStringLiteral("Watcher data directory is missing, unsafe or has invalid permissions");
@@ -166,24 +207,32 @@ void WatcherData::reload() {
         return;
     }
 
-    const QString statusPath = QDir(directoryPath()).filePath(QStringLiteral("status.json"));
-    const QFileInfo statusInfo(statusPath);
-    if (statusInfo.isSymLink() || (statusInfo.exists()
-        && (!statusInfo.isFile() || statusInfo.ownerId() != static_cast<uint>(::getuid())
-            || hasUnsafePermissions(statusInfo)))) {
-        m_error = QStringLiteral("Watcher status path is unsafe or has invalid permissions");
-        emit stateChanged();
-        return;
-    }
-    QFile statusFile(statusPath);
-    if (statusFile.open(QIODevice::ReadOnly)) {
-        QVariantMap statusEnvelope;
-        QString statusError;
-        if (parseEnvelope(statusFile.readAll(), &statusEnvelope, &statusError)) {
-            m_heartbeatAt = statusEnvelope.value(QStringLiteral("updated_at_ms")).toULongLong();
+    m_heartbeatAt = 0;
+    if (m_requireHeartbeat) {
+        const QString statusPath = QDir(directoryPath()).filePath(QStringLiteral("status.json"));
+        const QFileInfo statusInfo(statusPath);
+        if (statusInfo.isSymLink() || (statusInfo.exists()
+            && (!statusInfo.isFile() || statusInfo.ownerId() != static_cast<uint>(::getuid())
+                || hasUnsafePermissions(statusInfo)))) {
+            refreshFreshness();
+            m_error = QStringLiteral("Watcher status path is unsafe or has invalid permissions");
+            emit stateChanged();
+            return;
         }
+        QFile statusFile(statusPath);
+        if (statusFile.open(QIODevice::ReadOnly)) {
+            QVariantMap statusEnvelope;
+            QString statusError;
+            if (parseEnvelope(statusFile.readAll(), &statusEnvelope, &statusError)) {
+                m_heartbeatAt = statusEnvelope.value(QStringLiteral("updated_at_ms")).toULongLong();
+            }
+        }
+        refreshFreshness();
+    } else {
+        m_freshnessTimer.stop();
+        m_available = false;
+        m_stale = true;
     }
-    refreshFreshness();
 
     if (!validSource(m_source)) {
         m_error = m_source.isEmpty() ? QStringLiteral("No watcher data source selected") : QStringLiteral("Invalid watcher data source name");
@@ -224,10 +273,20 @@ void WatcherData::reload() {
         m_loaded = false;
         m_generation = nextGeneration;
         m_updatedAt = 0;
-        if (!m_stale) m_error.clear();
+        if (!m_requireHeartbeat) {
+            m_available = false;
+            m_stale = true;
+            m_error.clear();
+        } else if (!m_stale) {
+            m_error.clear();
+        }
         ensureWatches();
         emit stateChanged();
         return;
+    }
+    if (!m_requireHeartbeat) {
+        m_available = true;
+        m_stale = false;
     }
     if (!m_loaded || m_data != nextData) {
         m_data = nextData;

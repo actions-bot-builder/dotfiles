@@ -132,58 +132,89 @@ fn route_action(
             success,
             error,
         } => ipc::emit_completion(connection, &request_id, success, &error),
-        Action::RefreshDiskUsage(id) => enqueue(disk, DiskRequest::Refresh(id)),
-        Action::RefreshSmart(id) => enqueue(smart, SmartRequest::Refresh(id, true)),
-        Action::RefreshDevices(id) => enqueue(devices, DeviceRequest::Refresh(id)),
-        Action::RequestPssSnapshot(id) => enqueue(pss, PssCommand::Snapshot { request_id: id }),
+        Action::RefreshDiskUsage(id) => {
+            enqueue(connection, disk, DiskRequest::Refresh(id.clone()), Some(&id))
+        }
+        Action::RefreshSmart(id) => {
+            enqueue(connection, smart, SmartRequest::Refresh(id.clone(), true), Some(&id))
+        }
+        Action::RefreshDevices(id) => {
+            enqueue(connection, devices, DeviceRequest::Refresh(id.clone()), Some(&id))
+        }
+        Action::RequestPssSnapshot(id) => enqueue(
+            connection,
+            pss,
+            PssCommand::Snapshot {
+                request_id: id.clone(),
+            },
+            Some(&id),
+        ),
         Action::SubscribePss {
             request_id,
             consumer_id,
         } => enqueue(
+            connection,
             pss,
             PssCommand::Subscribe {
                 consumer: consumer_id,
-                request_id,
+                request_id: request_id.clone(),
             },
+            Some(&request_id),
         ),
         Action::RenewPss { consumer_id } => enqueue(
+            connection,
             pss,
             PssCommand::Renew {
                 consumer: consumer_id,
             },
+            None,
         ),
         Action::UnsubscribePss { consumer_id } => enqueue(
+            connection,
             pss,
             PssCommand::Unsubscribe {
                 consumer: consumer_id,
             },
+            None,
         ),
         Action::MountDevice { request_id, device } => enqueue(
+            connection,
             mount,
             MountRequest {
-                id: request_id,
+                id: request_id.clone(),
                 device,
                 mount: true,
             },
+            Some(&request_id),
         ),
         Action::UnmountDevice { request_id, device } => enqueue(
+            connection,
             mount,
             MountRequest {
-                id: request_id,
+                id: request_id.clone(),
                 device,
                 mount: false,
             },
+            Some(&request_id),
         ),
     }
 }
 
-fn enqueue<T>(sender: &SyncSender<T>, value: T) {
+fn enqueue<T>(
+    connection: &Connection,
+    sender: &SyncSender<T>,
+    value: T,
+    request_id: Option<&str>,
+) {
     if let Err(error) = sender.try_send(value) {
         let label = match error {
             TrySendError::Full(_) => "collector queue is full",
             TrySendError::Disconnected(_) => "collector is unavailable",
         };
         eprintln!("watchers plasmoids: could not queue request: {label}");
+        if let Some(request_id) = request_id {
+            ipc::emit_completion(connection, request_id, false, label);
+        }
     }
 }
 

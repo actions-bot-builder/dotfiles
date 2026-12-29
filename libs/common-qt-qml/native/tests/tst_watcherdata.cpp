@@ -186,6 +186,83 @@ private slots:
         QCOMPARE(source.data().value(QStringLiteral("rows")).toList().size(), 1);
     }
 
+    void resetsFreshnessWhenStatusHeartbeatDisappears() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVERIFY(writeAtomically(directory.filePath(QStringLiteral("status.json")), envelope({})));
+        QVERIFY(writeAtomically(directory.filePath(QStringLiteral("diskusage.json")),
+                                envelope(QJsonObject{{QStringLiteral("disks"), QJsonArray{}}})));
+
+        WatcherData source;
+        source.setRuntimeDirectory(directory.path());
+        source.setSource(QStringLiteral("diskusage"));
+        QVERIFY(source.available());
+        QVERIFY(!source.stale());
+
+        QVERIFY(QFile::remove(directory.filePath(QStringLiteral("status.json"))));
+        QVERIFY(QMetaObject::invokeMethod(&source, "reload", Qt::DirectConnection));
+        QVERIFY(!source.available());
+        QVERIFY(source.stale());
+        QVERIFY(!source.error().isEmpty());
+    }
+
+    void standaloneCacheExportLoadsFromSharedCacheDirectory() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVERIFY(QFile::setPermissions(directory.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                                                    | QFileDevice::ExeOwner | QFileDevice::ReadGroup
+                                                                    | QFileDevice::ExeGroup | QFileDevice::ReadOther
+                                                                    | QFileDevice::ExeOther));
+        QVERIFY(writeAtomically(directory.filePath(QStringLiteral("disk-churn.json")),
+                                envelope(QJsonObject{{QStringLiteral("entries"), QJsonArray{}}})));
+
+        WatcherData source;
+        source.setRequiresHeartbeat(false);
+        source.setAllowSharedDirectory(true);
+        source.setRuntimeDirectory(directory.path());
+        source.setSource(QStringLiteral("disk-churn"));
+
+        QVERIFY(source.loaded());
+        QVERIFY(source.available());
+        QVERIFY(!source.stale());
+        QVERIFY(source.error().isEmpty());
+        QVERIFY(source.data().value(QStringLiteral("entries")).toList().isEmpty());
+    }
+
+    void runtimeDirectoryChangeDropsPreviousSnapshot() {
+        QTemporaryDir first;
+        QTemporaryDir second;
+        QVERIFY(first.isValid());
+        QVERIFY(second.isValid());
+        QVERIFY(writeAtomically(first.filePath(QStringLiteral("status.json")), envelope({})));
+        const QJsonObject firstData{
+            {QStringLiteral("disks"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("first")}}}},
+        };
+        QVERIFY(writeAtomically(first.filePath(QStringLiteral("diskusage.json")), envelope(firstData)));
+        QVERIFY(writeAtomically(second.filePath(QStringLiteral("status.json")), envelope({})));
+        const QJsonObject secondData{
+            {QStringLiteral("disks"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("second")}}}},
+        };
+        QVERIFY(writeAtomically(second.filePath(QStringLiteral("diskusage.json")), envelope(secondData)));
+
+        WatcherData source;
+        source.setRuntimeDirectory(first.path());
+        source.setSource(QStringLiteral("diskusage"));
+        QVERIFY(source.loaded());
+        QCOMPARE(source.data().value(QStringLiteral("disks")).toList().first().toMap()
+                     .value(QStringLiteral("id")).toString(), QStringLiteral("first"));
+
+        source.setRuntimeDirectory(second.path());
+        QVERIFY(source.loaded());
+        QCOMPARE(source.data().value(QStringLiteral("disks")).toList().first().toMap()
+                     .value(QStringLiteral("id")).toString(), QStringLiteral("second"));
+
+        source.setRuntimeDirectory(second.filePath(QStringLiteral("missing")));
+        QVERIFY(!source.loaded());
+        QVERIFY(source.data().isEmpty());
+        QVERIFY(!source.error().isEmpty());
+    }
+
     void qmlConsumerReceivesJsonArraysForEveryPlasmoidExport() {
         struct Fixture {
             QString source;

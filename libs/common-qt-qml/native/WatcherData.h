@@ -14,6 +14,8 @@ class WatcherData : public QObject {
     QML_NAMED_ELEMENT(WatcherData)
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
     Q_PROPERTY(QString runtimeDirectory READ runtimeDirectory WRITE setRuntimeDirectory NOTIFY runtimeDirectoryChanged)
+    Q_PROPERTY(bool requireHeartbeat READ requireHeartbeat WRITE setRequiresHeartbeat NOTIFY heartbeatRequirementChanged)
+    Q_PROPERTY(bool allowSharedDirectory READ allowSharedDirectory WRITE setAllowSharedDirectory NOTIFY directoryPolicyChanged)
     Q_PROPERTY(QVariantMap data READ data NOTIFY dataChanged)
     Q_PROPERTY(bool loaded READ loaded NOTIFY stateChanged)
     Q_PROPERTY(bool available READ available NOTIFY stateChanged)
@@ -29,6 +31,10 @@ public:
     void setSource(const QString &source);
     QString runtimeDirectory() const;
     void setRuntimeDirectory(const QString &directory);
+    bool requireHeartbeat() const;
+    void setRequiresHeartbeat(bool required);
+    bool allowSharedDirectory() const;
+    void setAllowSharedDirectory(bool allow);
     QVariantMap data() const;
     bool loaded() const;
     bool available() const;
@@ -46,6 +52,8 @@ public:
 signals:
     void sourceChanged();
     void runtimeDirectoryChanged();
+    void heartbeatRequirementChanged();
+    void directoryPolicyChanged();
     void dataChanged();
     void stateChanged();
     void requestCompleted(const QString &token, bool success, const QString &error);
@@ -65,6 +73,8 @@ private:
 
     QString m_source;
     QString m_runtimeDirectory;
+    bool m_requireHeartbeat = true;
+    bool m_allowSharedDirectory = false;
     QVariantMap m_data;
     QString m_error;
     qulonglong m_generation = 0;
