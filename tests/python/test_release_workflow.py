@@ -808,9 +808,15 @@ def test_source_only_version_changes_still_run_their_selected_tests():
     ):
         assert "checks" not in jobs[job_name]["needs"]
         assert "commonui_sdk_smoke" not in jobs[job_name]["needs"]
-    assert jobs["publish"]["needs"] == ["plan", "build"]
+    assert jobs["publish"]["needs"] == [
+        "plan",
+        "build",
+        "publish_commonui_sdk_package",
+    ]
     assert jobs["publish"]["strategy"]["fail-fast"] is False
     assert "!cancelled()" in jobs["publish"]["if"]
+    assert "needs.plan.outputs.sdk_package_required != 'true'" in jobs["publish"]["if"]
+    assert "needs.publish_commonui_sdk_package.result == 'success'" in jobs["publish"]["if"]
     assert "test" not in jobs["publish"]["needs"]
     assert "needs.test.result" not in jobs["publish"]["if"]
     assert "needs.checks.result" not in jobs["publish"]["if"]

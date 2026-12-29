@@ -978,11 +978,13 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [plan, build]
+    needs: [plan, build, publish_commonui_sdk_package]
     name: Publish ${{ matrix.release_label }}
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           !contains(github.event.head_commit.message, '[full-validation]') &&
+          (needs.plan.outputs.sdk_package_required != 'true' ||
+           needs.publish_commonui_sdk_package.result == 'success') &&
           needs.plan.result == 'success' &&
           needs.plan.outputs.components != '[]' }}
     runs-on: ubuntu-latest
