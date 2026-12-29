@@ -29,6 +29,8 @@ Item {
 	property int scrollbarWidth: 0
 	property var pendingScrollAnchor: null
 	property real scrollAnchorY: -1
+	property int scrollRevision: 0
+	property int capturedScrollRevision: 0
 
 	function agendaTimelineDates() {
 		var dates = []
@@ -50,6 +52,7 @@ Item {
 	}
 
 	function captureScrollAnchor() {
+		capturedScrollRevision = scrollRevision
 		return AgendaScroll.captureAnchor(agendaTimelineDates(), agendaTimelineHeights(),
 			agendaColumn.spacing, agendaScrollView.scrollY)
 	}
@@ -69,15 +72,39 @@ Item {
 
 	function stopScrollAnchorRestore() {
 		scrollAnchorTimer.stop()
+		scrollToIndexTimer.stop()
 		pendingScrollAnchor = null
 		scrollAnchorY = -1
+	}
+
+	function noteUserScroll() {
+		scrollRevision += 1
+		stopScrollAnchorRestore()
 	}
 
 	function restoreScrollAnchor(anchor) {
 		if (!anchor) {
 			return
 		}
+		if (capturedScrollRevision !== scrollRevision || agendaScrollView.moving) {
+			stopScrollAnchorRestore()
+			return
+		}
+		// An anchor restore supersedes a delayed scroll-to-date timer.
+		scrollToIndexTimer.stop()
 		pendingScrollAnchor = anchor
+		scrollAnchorY = applyScrollAnchor()
+		if (scrollAnchorY >= 0) {
+			scrollAnchorTimer.restart()
+		} else {
+			stopScrollAnchorRestore()
+		}
+	}
+
+	function reapplyScrollAnchor() {
+		if (!pendingScrollAnchor) {
+			return
+		}
 		scrollAnchorY = applyScrollAnchor()
 		if (scrollAnchorY >= 0) {
 			scrollAnchorTimer.restart()
@@ -166,7 +193,11 @@ Item {
 			id: verticalScrollBar
 			autoHide: true
 			areaHovered: scrollAreaHover.hovered
+			onPressedChanged: if (pressed) agendaView.noteUserScroll()
 		}
+
+		onContentHeightChanged: agendaView.reapplyScrollAnchor()
+		onMovementStarted: agendaView.noteUserScroll()
 
 		// onScrollYChanged: console.log('scrollY', scrollY)
 
@@ -184,6 +215,7 @@ Item {
 				delegate: AgendaListItem {
 					// visible: agendaRepeater.populated
 					width: parent.width
+					onHeightChanged: agendaView.reapplyScrollAnchor()
 					// onHeightChanged: {
 					// 	if (scrollToIndexTimer.running) {
 					// 		scrollToIndexTimer.updatePosition()
@@ -256,17 +288,20 @@ Item {
 
 		function positionViewAtBeginning() {
 			agendaView.stopScrollAnchorRestore()
+			agendaView.scrollRevision += 1
 			scrollToY(0)
 		}
 
 		function positionViewAtIndex(i) {
 			agendaView.stopScrollAnchorRestore()
+			agendaView.scrollRevision += 1
 			var offsetY = getItemOffsetY(i)
 			scrollToY(offsetY)
 		}
 
 		function positionViewAtEvent(agendaItemIndex, eventIndex) {
 			agendaView.stopScrollAnchorRestore()
+			agendaView.scrollRevision += 1
 			var offsetY = getItemOffsetY(agendaItemIndex)
 			var agendaListItem = agendaRepeater.itemAt(agendaItemIndex)
 			offsetY += agendaListItem.getEventOffset(eventIndex)
@@ -275,6 +310,7 @@ Item {
 
 		function positionViewAtTask(agendaItemIndex, taskIndex) {
 			agendaView.stopScrollAnchorRestore()
+			agendaView.scrollRevision += 1
 			var offsetY = getItemOffsetY(agendaItemIndex)
 			var agendaListItem = agendaRepeater.itemAt(agendaItemIndex)
 			var eventIndex = agendaListItem.agendaItemEvents.count + taskIndex
@@ -284,6 +320,7 @@ Item {
 
 		function positionViewAtEnd() {
 			agendaView.stopScrollAnchorRestore()
+			agendaView.scrollRevision += 1
 			scrollToY(contentHeightValue)
 		}
 	}
@@ -304,14 +341,22 @@ Item {
 			if (!agendaView.pendingScrollAnchor) {
 				return
 			}
-			// Let layout settle after changed rows, but never pull the view back
-			// after the user has scrolled away from the restored position.
+			// Never pull the view back after the user has scrolled away from
+			// the restored position.
 			if (agendaView.scrollAnchorY >= 0
 					&& Math.abs(agendaScrollView.scrollY - agendaView.scrollAnchorY) > 1) {
-				agendaView.pendingScrollAnchor = null
+				agendaView.stopScrollAnchorRestore()
 				return
 			}
+			var previousAnchorY = agendaView.scrollAnchorY
 			agendaView.scrollAnchorY = agendaView.applyScrollAnchor()
+			if (agendaView.scrollAnchorY >= 0
+					&& Math.abs(agendaView.scrollAnchorY - previousAnchorY) > 0.5) {
+				agendaView.scrollAnchorTimer.restart()
+				return
+			}
+			// Layout has settled; stop reacting to later row height changes.
+			agendaView.stopScrollAnchorRestore()
 		}
 	}
 

@@ -357,6 +357,21 @@ assert.ok(
 	agendaView.includes('AgendaScroll.captureAnchor(') && agendaView.includes('AgendaScroll.resolveAnchor('),
 	'AgendaView must anchor and restore agenda scroll positions across refreshes'
 )
+assert.ok(
+	agendaView.includes('onContentHeightChanged: agendaView.reapplyScrollAnchor()')
+		&& agendaView.includes('onHeightChanged: agendaView.reapplyScrollAnchor()'),
+	'AgendaView must reapply the scroll anchor when refreshed rows change height'
+)
+assert.ok(
+	agendaView.includes('onMovementStarted: agendaView.noteUserScroll()'),
+	'AgendaView must cancel refresh anchoring when the user starts scrolling'
+)
+const calendarManager = fs.readFileSync(path.join(root, 'contents/ui/calendars/CalendarManager.qml'), 'utf8')
+assert.ok(
+	calendarManager.includes('clearingData || startingFetch')
+		&& calendarManager.includes('startingFetch = true'),
+	'CalendarManager must not complete a fetch while later providers are still being started'
+)
 
 // Scroll-anchor pure helper: capture the visible day and offset, then resolve
 // it against rows after insertions, removals or row resizes.

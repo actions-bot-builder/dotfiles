@@ -14,6 +14,10 @@ Item {
 	property date dateMax: new Date()
 
 	property bool clearingData: false
+	// True while dispatching fetchAllCalendars(). Synchronous providers emit
+	// allDataFetched during this loop, before later providers have even been
+	// asked to fetch, so completion must wait until every provider is started.
+	property bool startingFetch: false
 	property int asyncRequests: 0
 	property int asyncRequestsDone: 0
 	signal refresh()
@@ -32,7 +36,7 @@ Item {
 	onAsyncRequestsDoneChanged: checkIfDone()
 
 	function checkIfDone() {
-		if (clearingData) {
+		if (clearingData || startingFetch) {
 			return
 		}
 		if (asyncRequestsDone >= asyncRequests) {
@@ -113,7 +117,12 @@ Item {
 			calendarManager.dateMin = dateMin
 			calendarManager.dateMax = dateMax
 		}
-		fetchAllCalendars()
+		startingFetch = true
+		try {
+			fetchAllCalendars()
+		} finally {
+			startingFetch = false
+		}
 		checkIfDone()
 	}
 

@@ -33,6 +33,42 @@ TestCase {
 	SignalSpy { id: fetching; target: manager; signalName: "fetchingData" }
 	SignalSpy { id: allFetched; target: manager; signalName: "allDataFetched" }
 
+	Calendars.CalendarManager {
+		id: syncProvider
+		calendarManagerId: "sync-provider"
+	}
+
+	Calendars.CalendarManager {
+		id: asyncProvider
+		calendarManagerId: "async-provider"
+		property bool fetchPending: false
+		onFetchAllCalendars: {
+			if (fetchPending) {
+				asyncRequests += 1
+			}
+		}
+	}
+
+	Calendars.CalendarManager {
+		id: parentManager
+		calendarManagerId: "parent"
+		onFetchAllCalendars: {
+			syncProvider.fetchAll()
+			asyncProvider.fetchAll()
+		}
+		Connections {
+			target: syncProvider
+			function onFetchingData() { parentManager.asyncRequests += 1 }
+			function onAllDataFetched() { parentManager.asyncRequestsDone += 1 }
+		}
+		Connections {
+			target: asyncProvider
+			function onFetchingData() { parentManager.asyncRequests += 1 }
+			function onAllDataFetched() { parentManager.asyncRequestsDone += 1 }
+		}
+	}
+	SignalSpy { id: parentFetched; target: parentManager; signalName: "allDataFetched" }
+
 	function init() {
 		manager.clear()
 		fetched.clear()
@@ -41,6 +77,8 @@ TestCase {
 		cleared.clear()
 		fetching.clear()
 		allFetched.clear()
+		parentFetched.clear()
+		asyncProvider.fetchPending = false
 	}
 
 	function timedEvent(id) {
@@ -127,6 +165,18 @@ TestCase {
 		compare(fetching.count, 1)
 		compare(cleared.count, 1)
 		compare(allFetched.count, 1, "base fetchAll must complete when there are no async providers")
+	}
+
+	function test_parent_fetch_waits_for_every_provider() {
+		asyncProvider.fetchPending = true
+		parentManager.fetchAll(new Date(2026, 0, 1), new Date(2026, 0, 31))
+
+		compare(parentFetched.count, 0,
+			"a synchronous provider must not complete the parent while later providers are still starting")
+
+		asyncProvider.fetchPending = false
+		asyncProvider.asyncRequestsDone += 1
+		compare(parentFetched.count, 1, "the parent must complete once every provider finished")
 	}
 
 	function test_checkIfDone_waits_for_all_async_requests() {

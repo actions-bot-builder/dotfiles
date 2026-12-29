@@ -218,6 +218,9 @@ MouseArea {
 
 				function processChunk() {
 					if (generation !== monthView.parseGeneration || !gridUnchanged()) {
+						if (typeof onComplete === "function") {
+							onComplete()
+						}
 						return
 					}
 					var end = Math.min(itemIndex + monthView.parseChunkSize, items.length)

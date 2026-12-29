@@ -149,11 +149,6 @@ Item {
 	//---
 	Connections {
 		target: eventModel
-		function onCalendarFetched(calendarId, data) {
-			logger.debug('onCalendarFetched', calendarId)
-			// logger.debug('onCalendarFetched', calendarId, JSON.stringify(data, null, '\t'))
-			if (popup) popup.deferredUpdateUI()
-		}
 		function onAllDataFetched() {
 			logger.debug('onAllDataFetched')
 			if (popup) popup.deferredUpdateUI()
