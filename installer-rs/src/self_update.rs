@@ -962,7 +962,6 @@ pub fn install_sdk_release(
     if !sdk_runtime_present(None) {
         return Err("CommonUI SDK installed but its QML modules are still missing".to_owned());
     }
-    crate::notify::spawn_plasmashell_restart_notification();
     Ok(())
 }
 
@@ -975,7 +974,9 @@ pub fn repair_sdk_package(client: &GitHubClient, version: &str, data_home: &Path
         None,
         false,
     )?;
-    install_sdk_release(client, &release, data_home)
+    install_sdk_release(client, &release, data_home)?;
+    crate::notify::spawn_plasmashell_restart_notification();
+    Ok(())
 }
 
 fn create_temp_dir_in(parent: &Path, prefix: &str, mode: u32) -> Result<PathBuf, String> {

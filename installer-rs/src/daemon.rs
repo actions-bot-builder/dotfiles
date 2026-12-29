@@ -549,7 +549,31 @@ fn refresh_desktop(opts: &DaemonOptions, state: &DaemonState, launcher_exe: &Pat
     }
 }
 
-fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, force: bool) -> String {
+fn notify_plasmashell_restart(opts: &DaemonOptions, log: &InstallerLog) {
+    if opts.isolated_data_home {
+        return;
+    }
+    if spawn_plasmashell_restart_notification() {
+        log.write("INFO", "Sent notification requesting Plasma Shell restart");
+    } else {
+        log.write(
+            "WARNING",
+            "Plasma Shell restart required, but could not send notification",
+        );
+    }
+}
+
+fn should_restart_plasmashell(widget_updated: bool, sdk_repaired: bool) -> bool {
+    widget_updated || sdk_repaired
+}
+
+fn heal_plasmoids(
+    opts: &DaemonOptions,
+    manifest: &Value,
+    log: &InstallerLog,
+    force: bool,
+    sdk_repaired: bool,
+) -> String {
     let cfg_home = config_home_for(opts);
     let private_repo = load_config(&config_path(&opts.data_home))
         .ok()
@@ -566,7 +590,9 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
         }
     } else {
         match inspect_plasmoids(&opts.apps_root, &opts.data_home, &cfg_home, &replace_roots, Some(manifest)) {
-            Ok(status) if status.healthy => return "Plasma widgets are up to date.".to_owned(),
+            Ok(status) if status.healthy && !sdk_repaired => {
+                return "Plasma widgets are up to date.".to_owned();
+            }
             Ok(status) => {
                 log.write("INFO", &format!("Self-healing Plasma widgets: {}", status.summary));
                 for root in status.foreign_package_roots {
@@ -593,7 +619,7 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
     };
     match setup_once(&replace_roots) {
         Ok(mut res) => {
-            let mut should_restart = res.updated;
+            let mut should_restart = should_restart_plasmashell(res.updated, sdk_repaired);
             if res.migration_needs_plasmashell_stop && !opts.isolated_data_home {
                 should_restart = true;
                 log.write(
@@ -625,22 +651,15 @@ fn heal_plasmoids(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog, fo
                 }
             }
             log.write("INFO", &res.message);
-            if should_restart && !opts.isolated_data_home {
-                if spawn_plasmashell_restart_notification() {
-                    log.write(
-                        "INFO",
-                        "Sent notification requesting Plasma Shell restart",
-                    );
-                } else {
-                    log.write(
-                        "WARNING",
-                        "Plasma Shell restart required, but could not send notification",
-                    );
-                }
+            if should_restart {
+                notify_plasmashell_restart(opts, log);
             }
             res.message
         }
         Err(err) => {
+            if sdk_repaired {
+                notify_plasmashell_restart(opts, log);
+            }
             log.write("ERROR", &format!("Plasma widget setup failed: {err}"));
             format!("Plasma widgets failed: {err}")
         }
@@ -835,6 +854,7 @@ fn local_self_heal(
     client: Option<&GitHubClient>,
     opts: &DaemonOptions,
     state: &mut DaemonState,
+    mut sdk_repaired: bool,
     launcher_exe: &Path,
     log: &InstallerLog,
 ) -> String {
@@ -954,7 +974,16 @@ fn local_self_heal(
     }
     if !damaged.is_empty() {
         log.write("INFO", &format!("Self-healing damaged apps: {}", damaged.join(", ")));
-        let queue_text = run_queue_and_post_steps(client, opts, state, &damaged, true, launcher_exe, log);
+        let queue_text = run_queue_and_post_steps(
+            client,
+            opts,
+            state,
+            &damaged,
+            true,
+            sdk_repaired,
+            launcher_exe,
+            log,
+        );
         let retry_at = Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS);
         let mut remaining = Vec::new();
         for app_id in &damaged {
@@ -1010,9 +1039,10 @@ fn local_self_heal(
         }
     } else {
         if let Some(client) = client {
-            ensure_sdk_healthy(client, opts, state, log, false);
+            sdk_repaired |=
+                ensure_sdk_healthy(client, opts, state, log, false) == SdkCheckOutcome::Repaired;
         }
-        let widget_msg = heal_plasmoids(opts, &state.manifest, log, false);
+        let widget_msg = heal_plasmoids(opts, &state.manifest, log, false, sdk_repaired);
         if !widget_msg.contains("up to date") {
             parts.push(widget_msg);
         }
@@ -1052,6 +1082,7 @@ fn run_queue_and_post_steps(
     state: &mut DaemonState,
     app_ids: &[String],
     setup_widgets: bool,
+    mut sdk_repaired: bool,
     launcher_exe: &Path,
     log: &InstallerLog,
 ) -> String {
@@ -1060,10 +1091,9 @@ fn run_queue_and_post_steps(
             .get(id)
             .is_some_and(component_has_plasmoid_bundle)
     });
-    if queued_has_bundle
-        && let Some(client) = client
-    {
-        ensure_sdk_healthy(client, opts, state, log, false);
+    if queued_has_bundle && let Some(client) = client {
+        sdk_repaired |=
+            ensure_sdk_healthy(client, opts, state, log, false) == SdkCheckOutcome::Repaired;
     }
     let backend = ReleaseBackend::for_paths(
         state.release_script.clone(),
@@ -1082,6 +1112,9 @@ fn run_queue_and_post_steps(
     ) {
         Ok(s) => s,
         Err(err) => {
+            if sdk_repaired {
+                notify_plasmashell_restart(opts, log);
+            }
             log.write("ERROR", &err);
             state.last_error = err.clone();
             return err;
@@ -1118,9 +1151,20 @@ fn run_queue_and_post_steps(
             state.sdk_repair_retry_at = None;
         }
         if let Some(client) = client {
-            ensure_sdk_healthy(client, opts, state, log, has_bundle);
+            sdk_repaired |= ensure_sdk_healthy(client, opts, state, log, has_bundle)
+                == SdkCheckOutcome::Repaired;
         }
-        parts.push(heal_plasmoids(opts, &state.manifest, log, has_bundle));
+        parts.push(heal_plasmoids(
+            opts,
+            &state.manifest,
+            log,
+            has_bundle,
+            sdk_repaired,
+        ));
+        sdk_repaired = false;
+    }
+    if sdk_repaired {
+        notify_plasmashell_restart(opts, log);
     }
     let text = parts.join(" ");
     state.last_status = text.clone();
@@ -1305,11 +1349,12 @@ fn poll_releases(
         }
     }
 
-    if ensure_sdk_healthy(client, opts, state, log, force_full) == SdkCheckOutcome::Repaired {
-        heal_plasmoids(opts, &state.manifest, log, false);
-    }
-
+    let sdk_repaired =
+        ensure_sdk_healthy(client, opts, state, log, force_full) == SdkCheckOutcome::Repaired;
     if !has_any_available_version(&state.available_versions) || !state.last_error.is_empty() {
+        if sdk_repaired {
+            heal_plasmoids(opts, &state.manifest, log, false, true);
+        }
         return head_changed;
     }
     state.installed = read_installed_state(&installed_state_path(&opts.data_home)).unwrap_or_default();
@@ -1331,9 +1376,23 @@ fn poll_releases(
             "INFO",
             &format!("Auto-updating outdated installed apps in background: {}", outdated.join(", ")),
         );
-        run_queue_and_post_steps(Some(client), opts, state, &outdated, false, launcher_exe, log);
-    } else if should_fetch_full {
-        state.last_status = "up to date".to_owned();
+        run_queue_and_post_steps(
+            Some(client),
+            opts,
+            state,
+            &outdated,
+            false,
+            sdk_repaired,
+            launcher_exe,
+            log,
+        );
+    } else {
+        if sdk_repaired {
+            heal_plasmoids(opts, &state.manifest, log, false, true);
+        }
+        if should_fetch_full {
+            state.last_status = "up to date".to_owned();
+        }
     }
     trim_process_heap();
     head_changed
@@ -1603,6 +1662,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     (!opts_worker.skip_release_check).then_some(&client),
                     &opts_worker,
                     &mut state,
+                    false,
                     &launcher_exe_worker,
                     &log_worker,
                 );
@@ -1666,19 +1726,19 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             &opts_worker.repo,
                         );
                         if ids.is_empty() {
-                            if !opts_worker.skip_release_check {
-                                ensure_sdk_healthy(
+                            let sdk_repaired = !opts_worker.skip_release_check
+                                && ensure_sdk_healthy(
                                     &client,
                                     &opts_worker,
                                     &mut state,
                                     &log_worker,
                                     false,
-                                );
-                            }
+                                ) == SdkCheckOutcome::Repaired;
                             let msg = local_self_heal(
                                 (!opts_worker.skip_release_check).then_some(&client),
                                 &opts_worker,
                                 &mut state,
+                                sdk_repaired,
                                 &launcher_exe_worker,
                                 &log_worker,
                             );
@@ -1691,6 +1751,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                                 &mut state,
                                 &ids,
                                 true,
+                                false,
                                 &launcher_exe_worker,
                                 &log_worker,
                             );
@@ -1742,6 +1803,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                                 &mut state,
                                 &ids,
                                 true,
+                                false,
                                 &launcher_exe_worker,
                                 &log_worker,
                             );
@@ -1774,6 +1836,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             &opts_worker,
                             &mut state,
                             &[app_id],
+                            false,
                             false,
                             &launcher_exe_worker,
                             &log_worker,
@@ -1817,6 +1880,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             &mut state,
                             &ids,
                             true,
+                            false,
                             &launcher_exe_worker,
                             &log_worker,
                         );
@@ -2026,6 +2090,14 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sdk_and_widget_changes_share_one_plasmashell_restart_request() {
+        assert!(should_restart_plasmashell(true, true));
+        assert!(should_restart_plasmashell(true, false));
+        assert!(should_restart_plasmashell(false, true));
+        assert!(!should_restart_plasmashell(false, false));
+    }
 
     #[test]
     fn command_queue_deduplicates_queued_commands_of_the_same_kind() {
