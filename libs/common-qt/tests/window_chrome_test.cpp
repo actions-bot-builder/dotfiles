@@ -2,6 +2,7 @@
 // edge, so these borders are the only place the pointer can start a resize
 // outside the title bar: a title bar alone cannot offer the side and bottom
 // edges.
+#include <common-qt/design_tokens.h>
 #include <common-qt/overlay_panel.h>
 #include <common-qt/proxy_style.h>
 #include <common-qt/theme.h>
@@ -274,6 +275,161 @@ private slots:
     QApplication::processEvents();
 
     verifyBorders(&dialog, "dialog");
+  }
+
+  /// The frame fills its rounded rectangle symmetrically: every straight edge
+  /// pixel is opaque, and the title bar reaches the same right edge as the
+  /// menu bar and content below it instead of overhanging a translucent seam.
+  void frameEdgesAreOpaqueAndSymmetric() {
+    const auto verify = [](QWidget *window, const char *kind) {
+      const QImage image = window->grab().toImage();
+      QWidget *titleBar = window->findChild<QWidget *>(QStringLiteral("commonUiClientTitleBar"));
+      QVERIFY(titleBar);
+      const int margin = titleBar->mapTo(window, QPoint(0, 0)).x();
+      const int radius = CommonUi::DesignTokens::Window::CornerRadius;
+      QVERIFY(margin > 0);
+      const QRect frame = window->rect().adjusted(margin, margin, -margin, -margin);
+      QVERIFY(frame.width() > 2 * radius);
+      QVERIFY(frame.height() > 2 * radius);
+
+      const auto opaque = [&](const QPoint &point, const char *where) {
+        const QColor colour = image.pixelColor(point);
+        QVERIFY2(colour.alpha() == 255,
+                 qPrintable(QStringLiteral("%1 window: %2 frame edge at %3,%4 is translucent "
+                                           "(alpha %5)")
+                                .arg(QString::fromLatin1(kind), QString::fromLatin1(where))
+                                .arg(point.x())
+                                .arg(point.y())
+                                .arg(colour.alpha())));
+      };
+
+      for (int y = frame.top() + radius; y <= frame.bottom() - radius; ++y) {
+        opaque(QPoint(frame.left(), y), "left");
+        opaque(QPoint(frame.right(), y), "right");
+      }
+      for (int x = frame.left() + radius; x <= frame.right() - radius; ++x) {
+        opaque(QPoint(x, frame.top()), "top");
+        opaque(QPoint(x, frame.bottom()), "bottom");
+      }
+
+      // The title bar and the first row under it (the menu bar on a main
+      // window) must paint to the same right edge on both sides.
+      const int barTop = titleBar->mapTo(window, QPoint(0, 0)).y();
+      const int barMiddle = barTop + titleBar->height() / 2;
+      const int belowBar = barTop + titleBar->height() + 1;
+      opaque(QPoint(frame.left(), barMiddle), "left titlebar");
+      opaque(QPoint(frame.right(), barMiddle), "right titlebar");
+      if (belowBar < frame.bottom() - radius) {
+        opaque(QPoint(frame.left(), belowBar), "left below titlebar");
+        opaque(QPoint(frame.right(), belowBar), "right below titlebar");
+        QCOMPARE(image.pixelColor(frame.right(), belowBar),
+                 image.pixelColor(frame.left(), belowBar));
+      }
+    };
+
+    QMainWindow mainWindow;
+    mainWindow.setWindowTitle(QStringLiteral("Frame"));
+    mainWindow.resize(420, 300);
+    mainWindow.menuBar()->setNativeMenuBar(false);
+    mainWindow.menuBar()->addAction(QStringLiteral("File"));
+    auto *content = new QWidget(&mainWindow);
+    auto *layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(new QLabel(QStringLiteral("content"), content));
+    mainWindow.setCentralWidget(content);
+    mainWindow.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&mainWindow));
+    QApplication::processEvents();
+    verify(&mainWindow, "main window");
+
+    QDialog dialog;
+    dialog.setWindowTitle(QStringLiteral("Settings"));
+    dialog.resize(360, 220);
+    auto *dialogLayout = new QVBoxLayout(&dialog);
+    dialogLayout->setContentsMargins(0, 0, 0, 0);
+    dialogLayout->addWidget(new QLabel(QStringLiteral("content"), &dialog));
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QApplication::processEvents();
+    verify(&dialog, "dialog");
+  }
+
+  /// The drop shadow follows the rounded silhouette around all four corners.
+  /// Leaving the corner notch unshadowed exposed a pale square patch outside
+  /// the curve, and the right side shadow must mirror the left.
+  void cornerShadowCoversRoundedNotches() {
+    const auto verify = [](QWidget *window, const char *kind) {
+      const QImage image = window->grab().toImage();
+      QWidget *titleBar = window->findChild<QWidget *>(QStringLiteral("commonUiClientTitleBar"));
+      QVERIFY(titleBar);
+      const int margin = titleBar->mapTo(window, QPoint(0, 0)).x();
+      const int radius = CommonUi::DesignTokens::Window::CornerRadius;
+      QVERIFY(margin > 0);
+      const QRect frame = window->rect().adjusted(margin, margin, -margin, -margin);
+      const QPoint corners[4] = {frame.topLeft(), frame.topRight(), frame.bottomLeft(),
+                                 frame.bottomRight()};
+      const int referenceAlpha = image.pixelColor(corners[0]).alpha();
+      for (const QPoint &corner : corners) {
+        const QColor pixel = image.pixelColor(corner);
+        QVERIFY2(pixel.alpha() > 0,
+                 qPrintable(QStringLiteral("%1 window: corner notch at %2,%3 has no shadow")
+                                .arg(QString::fromLatin1(kind))
+                                .arg(corner.x())
+                                .arg(corner.y())));
+        QVERIFY2(pixel.alpha() < 255,
+                 qPrintable(QStringLiteral("%1 window: corner notch at %2,%3 is opaque")
+                                .arg(QString::fromLatin1(kind))
+                                .arg(corner.x())
+                                .arg(corner.y())));
+        QVERIFY2(pixel.red() == 0 && pixel.green() == 0 && pixel.blue() == 0,
+                 qPrintable(QStringLiteral("%1 window: corner shadow at %2,%3 is not black")
+                                .arg(QString::fromLatin1(kind))
+                                .arg(corner.x())
+                                .arg(corner.y())));
+        QCOMPARE(pixel.alpha(), referenceAlpha);
+      }
+      // The inner curve stays opaque: only the notch outside it is shadowed.
+      const QPoint opaqueCorners[4] = {
+          frame.topLeft() + QPoint(radius - 2, radius - 2),
+          frame.topRight() + QPoint(-(radius - 2), radius - 2),
+          frame.bottomLeft() + QPoint(radius - 2, -(radius - 2)),
+          frame.bottomRight() + QPoint(-(radius - 2), -(radius - 2))};
+      for (const QPoint &point : opaqueCorners) {
+        QCOMPARE(image.pixelColor(point).alpha(), 255);
+      }
+      // The outer window corners stay clear so the frame still floats on its
+      // shadow.
+      QCOMPARE(image.pixelColor(0, 0).alpha(), 0);
+      QCOMPARE(image.pixelColor(image.width() - 1, 0).alpha(), 0);
+      QCOMPARE(image.pixelColor(0, image.height() - 1).alpha(), 0);
+      QCOMPARE(image.pixelColor(image.width() - 1, image.height() - 1).alpha(), 0);
+    };
+
+    QMainWindow mainWindow;
+    mainWindow.setWindowTitle(QStringLiteral("Frame"));
+    mainWindow.resize(420, 300);
+    mainWindow.menuBar()->setNativeMenuBar(false);
+    mainWindow.menuBar()->addAction(QStringLiteral("File"));
+    auto *content = new QWidget(&mainWindow);
+    auto *layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(new QLabel(QStringLiteral("content"), content));
+    mainWindow.setCentralWidget(content);
+    mainWindow.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&mainWindow));
+    QApplication::processEvents();
+    verify(&mainWindow, "main window");
+
+    QDialog dialog;
+    dialog.setWindowTitle(QStringLiteral("Settings"));
+    dialog.resize(360, 220);
+    auto *dialogLayout = new QVBoxLayout(&dialog);
+    dialogLayout->setContentsMargins(0, 0, 0, 0);
+    dialogLayout->addWidget(new QLabel(QStringLiteral("content"), &dialog));
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QApplication::processEvents();
+    verify(&dialog, "dialog");
   }
 
   /// A full-window overlay is a plain child painted into the host's surface.

@@ -207,7 +207,7 @@ protected:
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     painter.setBrush(themeColor(ColorRole::WindowBackground));
-    const QRectF bounds = QRectF(rect()).adjusted(0.0, 0.0, -0.5, -0.5);
+    const QRectF bounds(rect());
     const qreal radius = m_rounded ? kWindowCornerRadius : 0.0;
     painter.drawRoundedRect(bounds, radius, radius);
   }
@@ -295,7 +295,7 @@ public:
       return;
     }
     m_margin = margin;
-    m_bands = ShadowBands();
+    m_shadow = QImage();
     update();
   }
 
@@ -306,89 +306,63 @@ protected:
     if (!m_rounded || m_margin <= 0 || width() <= 2 * m_margin || height() <= 2 * m_margin) {
       return;
     }
-    QPainter painter(this);
-    if (m_bands.size != size() || m_bands.ratio != devicePixelRatioF()) {
-      m_bands = buildBands();
+    const qreal ratio = devicePixelRatioF();
+    if (m_shadow.isNull() || m_shadowSize != size() || m_shadowRatio != ratio) {
+      m_shadow = buildShadow(ratio);
+      m_shadowSize = size();
+      m_shadowRatio = ratio;
     }
-    painter.drawImage(QRect(0, 0, width(), m_margin), m_bands.top);
-    painter.drawImage(QRect(0, height() - m_margin, width(), m_margin), m_bands.bottom);
-    painter.drawImage(QRect(0, m_margin, m_margin, height() - 2 * m_margin), m_bands.left);
-    painter.drawImage(QRect(width() - m_margin, m_margin, m_margin, height() - 2 * m_margin),
-                      m_bands.right);
+    QPainter painter(this);
+    painter.drawImage(QPointF(0, 0), m_shadow);
   }
 
 private:
-  struct ShadowBands {
-    QSize size;
-    qreal ratio = 0;
-    QImage top;
-    QImage bottom;
-    QImage left;
-    QImage right;
-  };
-
-  QImage makeBand(QSize logicalSize, qreal ratio) const {
-      const QSize pixelSize = logicalSize * ratio;
-      QImage image(pixelSize, QImage::Format_ARGB32_Premultiplied);
-      image.setDevicePixelRatio(ratio);
-      image.fill(Qt::transparent);
-      return image;
+  /// Signed distance from a point (relative to the frame's centre) to the
+  /// rounded frame silhouette, positive outside the frame and negative inside.
+  /// Fading the shadow with this distance wraps it around the rounded corners
+  /// instead of leaving the corner notches outside the shadow bands unshadowed.
+  static qreal silhouetteDistance(qreal x, qreal y, qreal halfWidth, qreal halfHeight) {
+    const qreal qx = std::abs(x) - halfWidth + kWindowCornerRadius;
+    const qreal qy = std::abs(y) - halfHeight + kWindowCornerRadius;
+    return std::sqrt(qMax(qx, 0.0) * qMax(qx, 0.0) + qMax(qy, 0.0) * qMax(qy, 0.0))
+           + std::min(std::max(qx, qy), 0.0) - kWindowCornerRadius;
   }
 
-  ShadowBands buildBands() const {
-    const qreal ratio = devicePixelRatioF();
-    const int pixelMargin = qCeil(m_margin * ratio);
-    ShadowBands bands{size(), ratio,
-                      makeBand(QSize(width(), m_margin), ratio),
-                      makeBand(QSize(width(), m_margin), ratio),
-                      makeBand(QSize(m_margin, height() - 2 * m_margin), ratio),
-                      makeBand(QSize(m_margin, height() - 2 * m_margin), ratio)};
-    const int pixelWidth = qRound(width() * ratio);
-    const int pixelHeight = qRound(height() * ratio);
+  QImage buildShadow(qreal ratio) const {
+    const int pixelWidth = qMax(1, qRound(width() * ratio));
+    const int pixelHeight = qMax(1, qRound(height() * ratio));
+    QImage image(pixelWidth, pixelHeight, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(ratio);
+    image.fill(Qt::transparent);
+
+    const qreal centreX = width() / 2.0;
+    const qreal centreY = height() / 2.0;
     const qreal halfWidth = (width() - 2.0 * m_margin) / 2.0;
     const qreal halfHeight = (height() - 2.0 * m_margin) / 2.0;
-    const auto shade = [this](qreal distance) {
-      if (distance <= 0.0 || distance >= m_margin) return 0;
-      const qreal fade = 1.0 - distance / m_margin;
-      return qRound(kWindowShadowAlpha * fade * fade);
-    };
-    const auto paintPixel = [](QImage &image, int x, int y, int alpha) {
-      if (alpha > 0) {
-        reinterpret_cast<QRgb *>(image.scanLine(y))[x] = qRgba(0, 0, 0, alpha);
-      }
-    };
     for (int y = 0; y < pixelHeight; ++y) {
-      const bool topBand = y < pixelMargin;
-      const bool bottomBand = y >= pixelHeight - pixelMargin;
-      if (!topBand && !bottomBand) continue;
-      const int localY = topBand ? y : y - (pixelHeight - pixelMargin);
-      const qreal local = (y + 0.5) / ratio - m_margin - halfHeight;
+      const qreal relativeY = (y + 0.5) / ratio - centreY;
+      QRgb *line = reinterpret_cast<QRgb *>(image.scanLine(y));
       for (int x = 0; x < pixelWidth; ++x) {
-        const qreal horizontal = (x + 0.5) / ratio - m_margin - halfWidth;
-        const qreal cx = qAbs(horizontal) - halfWidth + kWindowCornerRadius;
-        const qreal cy = qAbs(local) - halfHeight + kWindowCornerRadius;
-        const qreal distance = std::sqrt(qMax(cx, 0.0) * qMax(cx, 0.0)
-                                         + qMax(cy, 0.0) * qMax(cy, 0.0))
-                               + qMin(qMax(cx, cy), 0.0) - kWindowCornerRadius;
-        paintPixel(topBand ? bands.top : bands.bottom, x, localY, shade(distance));
+        const qreal relativeX = (x + 0.5) / ratio - centreX;
+        const qreal distance = silhouetteDistance(relativeX, relativeY, halfWidth, halfHeight);
+        if (distance <= 0.0 || distance >= m_margin) {
+          continue;
+        }
+        const qreal fade = 1.0 - distance / m_margin;
+        const int alpha = qRound(kWindowShadowAlpha * fade * fade);
+        if (alpha > 0) {
+          line[x] = qRgba(0, 0, 0, alpha);
+        }
       }
     }
-    for (int y = pixelMargin; y < pixelHeight - pixelMargin; ++y) {
-      for (int x = 0; x < pixelMargin; ++x) {
-        const qreal horizontal = (x + 0.5) / ratio - m_margin - halfWidth;
-        const auto distance = std::abs(horizontal) - halfWidth;
-        paintPixel(bands.left, x, y - pixelMargin, shade(distance));
-        const int rightX = pixelWidth - pixelMargin + x;
-        paintPixel(bands.right, x, y - pixelMargin,
-                   shade(std::abs((rightX + 0.5) / ratio - m_margin - halfWidth) - halfWidth));
-      }
-    }
-    return bands;
+    return image;
   }
 
   bool m_rounded = true;
   int m_margin = kWindowShadowDepth;
-  ShadowBands m_bands;
+  QImage m_shadow;
+  QSize m_shadowSize;
+  qreal m_shadowRatio = 0;
 };
 
 class ChromeButton final : public QToolButton {
@@ -571,7 +545,7 @@ protected:
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
     const qreal radius = m_rounded ? kWindowCornerRadius : 0.0;
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0.0, 0.0, -0.5, -0.5), radius, radius);
+    painter.drawRoundedRect(QRectF(rect()), radius, radius);
     if (m_rounded) {
       painter.fillRect(QRect(0, kWindowCornerRadius, width(),
                              std::max(0, height() - kWindowCornerRadius)),

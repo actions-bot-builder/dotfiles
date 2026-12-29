@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 # Shiboken stub makes these wildcard exports visible to type checkers too.
 from commonui_widgets import *
 
-__version__ = "0.0.15"
+__version__ = "0.0.16"
 
 from commonui_style_contract import *
 from commonui_style_contract import STYLE_VARIANT_NAMES
