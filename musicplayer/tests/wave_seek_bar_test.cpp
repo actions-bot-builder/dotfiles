@@ -4,8 +4,12 @@ using CommonUi::StartMode;
 
 #include <common-qt/waveform_bar.h>
 
+#include <common-qt/theme.h>
 #include <common-qt/widgets.h>
 #include <QContextMenuEvent>
+#include <QFontDatabase>
+#include <QFontInfo>
+#include <QFontMetrics>
 #include <QMenu>
 #include <QSet>
 #include <QSignalSpy>
@@ -21,6 +25,7 @@ private slots:
   void rightClickOnWaveformOpensTheSongMenu();
   void rightClickOnSelectionOpensTheEditMenuOnlyOnce();
   void timestampOverlayFollowsPlayheadAndHover();
+  void timestampBackdropIsTranslucentAndRounded();
 
 private:
   QTemporaryDir m_temp;
@@ -226,6 +231,55 @@ void WaveSeekBarTest::timestampOverlayFollowsPlayheadAndHover() {
   QEvent leave(QEvent::Leave);
   QApplication::sendEvent(&bar, &leave);
   QCOMPARE(bar.displayedTimestamp(), QStringLiteral("0:25"));
+}
+
+void WaveSeekBarTest::timestampBackdropIsTranslucentAndRounded() {
+  CommonUi::WaveformBar bar;
+  bar.resize(400, 76);
+  bar.setTimestampVisible(true);
+  bar.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&bar));
+
+  QImage withTimestamp(bar.size(), QImage::Format_ARGB32_Premultiplied);
+  withTimestamp.fill(Qt::transparent);
+  bar.render(&withTimestamp);
+
+  bar.setTimestampVisible(false);
+  QImage withoutTimestamp(bar.size(), QImage::Format_ARGB32_Premultiplied);
+  withoutTimestamp.fill(Qt::transparent);
+  bar.render(&withoutTimestamp);
+
+  QFont timeFont(CommonUi::codeFontFamily());
+  timeFont.setStyleHint(QFont::Monospace);
+  if (!QFontInfo(timeFont).fixedPitch()) {
+    timeFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+  }
+  timeFont.setPixelSize(qMax(9, CommonUi::scalePx(11)));
+  timeFont.setBold(true);
+  const QFontMetrics metrics(timeFont);
+  const int rightPad = CommonUi::scalePx(6);
+  const int bottomPad = CommonUi::scalePx(4);
+  const int horizontalPadding = CommonUi::scalePx(4);
+  const int verticalPadding = CommonUi::scalePx(2);
+  const int textHeight = metrics.height();
+  const int textWidth = metrics.horizontalAdvance(bar.displayedTimestamp());
+  const int visibleTextWidth = qMin(textWidth, qMax(0, bar.width() - rightPad));
+  const QRect textRect(qMax(0, bar.width() - rightPad - visibleTextWidth),
+                       qMax(0, bar.height() - bottomPad - textHeight), visibleTextWidth,
+                       textHeight);
+
+  const QPoint backdropInterior(textRect.left() - horizontalPadding / 2, textRect.center().y());
+  const QColor before = withoutTimestamp.pixelColor(backdropInterior);
+  const QColor after = withTimestamp.pixelColor(backdropInterior);
+  const QColor selection = CommonUi::themeColor(CommonUi::ColorRole::Selection);
+  QVERIFY2(after != before, "timestamp backdrop should alter pixels beside the text");
+  QVERIFY2(after.blue() > after.red(), "timestamp backdrop should retain its dark-blue tint");
+  QVERIFY2(after.blue() - before.blue() < selection.blue() - before.blue(),
+           "timestamp backdrop should remain translucent");
+
+  const QPoint roundedCorner(textRect.left() - horizontalPadding,
+                             textRect.top() - verticalPadding);
+  QCOMPARE(withTimestamp.pixelColor(roundedCorner), withoutTimestamp.pixelColor(roundedCorner));
 }
 
 QTEST_MAIN(WaveSeekBarTest)

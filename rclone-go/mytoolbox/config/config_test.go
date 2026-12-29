@@ -105,7 +105,7 @@ func TestLoadParsesRSSConfig(t *testing.T) {
 		"rss:",
 		"  polling_interval: 20m",
 		"  exclude_words:",
-		"    - '  noise  '",
+		"    - '  noise+[x]  '",
 		"    - ''",
 		"  highlight_words:",
 		"    - alert",
@@ -134,8 +134,8 @@ func TestLoadParsesRSSConfig(t *testing.T) {
 	if !slices.Equal(cfg.RSS.Sources, wantSources) {
 		t.Fatalf("rss.sources = %+v, want %+v", cfg.RSS.Sources, wantSources)
 	}
-	if !slices.Equal(cfg.RSS.ExcludeWords, []string{"noise"}) {
-		t.Fatalf("rss.exclude_words = %+v, want [noise]", cfg.RSS.ExcludeWords)
+	if !slices.Equal(cfg.RSS.ExcludeWords, []string{"  noise+[x]  "}) {
+		t.Fatalf("rss.exclude_words = %#v, want the exact configured string", cfg.RSS.ExcludeWords)
 	}
 	if !slices.Equal(cfg.RSS.HighlightWords, []string{"alert"}) {
 		t.Fatalf("rss.highlight_words = %+v, want [alert]", cfg.RSS.HighlightWords)

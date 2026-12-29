@@ -158,6 +158,8 @@ rss:
 Each source can be a URL string or a mapping with `name` and `url`; a mapping
 without `name` uses the feed title or host. `exclude_words` removes entries
 whose titles contain any configured substring, case-insensitively;
+each non-empty exclude string is matched literally as written, including
+leading/trailing whitespace and symbols.
 `highlight_words` marks matching widget titles with the warning accent. The
 widget shows five rows at a time and scrolls through the retained list.
 

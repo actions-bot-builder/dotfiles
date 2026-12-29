@@ -406,14 +406,28 @@ void WaveformBar::paintEvent(QPaintEvent *) {
     timeFont.setPixelSize(std::max(9, scalePx(11)));
     timeFont.setBold(true);
     painter.setFont(timeFont);
-    QColor timeColor = themeColor(ColorRole::PrimaryText);
-    timeColor.setAlphaF(0.35);
-    painter.setPen(timeColor);
     const int rightPad = scalePx(6);
     const int bottomPad = scalePx(4);
     const int textHeight = painter.fontMetrics().height();
-    const QRect textRect(0, std::max(0, h - bottomPad - textHeight),
-                         std::max(0, w - rightPad), textHeight);
+    const int textWidth = painter.fontMetrics().horizontalAdvance(timestamp);
+    const int visibleTextWidth = std::min(textWidth, std::max(0, w - rightPad));
+    const QRect textRect(std::max(0, w - rightPad - visibleTextWidth),
+                         std::max(0, h - bottomPad - textHeight), visibleTextWidth, textHeight);
+
+    QColor backdrop = themeColor(ColorRole::Selection);
+    backdrop.setAlpha(110);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(backdrop);
+    const int horizontalPadding = scalePx(4);
+    const int verticalPadding = scalePx(2);
+    painter.drawRoundedRect(
+        QRectF(textRect).adjusted(-horizontalPadding, -verticalPadding, horizontalPadding,
+                                  verticalPadding),
+        scalePx(4), scalePx(4));
+
+    QColor timeColor = themeColor(ColorRole::PrimaryText);
+    timeColor.setAlphaF(0.35);
+    painter.setPen(timeColor);
     painter.drawText(textRect, Qt::AlignRight | Qt::AlignBottom, timestamp);
   }
 

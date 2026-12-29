@@ -261,6 +261,23 @@ func TestWidgetDataReturnsEmptyArrayBeforeFirstFetch(t *testing.T) {
 	}
 }
 
+func TestExcludeWordsMatchLiteralWhitespaceAndSymbols(t *testing.T) {
+	terms := []string{"  marker+[x]  "}
+	items := []News{
+		newsItem("Synthetic  MARKER+[X]  title", "https://example.test/literal-match", "Synthetic", 3),
+		newsItem("Synthetic marker+[x] title", "https://example.test/trimmed", "Synthetic", 2),
+		newsItem("Synthetic  marker [x]  title", "https://example.test/different-symbol", "Synthetic", 1),
+	}
+
+	got := excludeMatchingTitles(items, terms)
+	if len(got) != 2 {
+		t.Fatalf("retained items = %+v, want only the two titles without the exact literal", got)
+	}
+	if got[0].URL != "https://example.test/trimmed" || got[1].URL != "https://example.test/different-symbol" {
+		t.Fatalf("retained URLs = [%s, %s], want trimmed and different-symbol titles", got[0].URL, got[1].URL)
+	}
+}
+
 func TestFetchOnceFiltersAndHighlightsSyntheticTitlesCaseInsensitively(t *testing.T) {
 	isolateTestEnvironment(t)
 	cfg := testConfig(config.RSSSource{Name: "Synthetic", URL: "https://example.test/feed"})

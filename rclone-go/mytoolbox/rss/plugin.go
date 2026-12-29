@@ -202,7 +202,7 @@ func excludeMatchingTitles(items []News, terms []string) []News {
 func containsConfiguredTerm(text string, terms []string) bool {
 	text = strings.ToLower(text)
 	for _, term := range terms {
-		if term = strings.ToLower(strings.TrimSpace(term)); term != "" && strings.Contains(text, term) {
+		if term = strings.ToLower(term); term != "" && strings.Contains(text, term) {
 			return true
 		}
 	}

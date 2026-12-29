@@ -633,7 +633,7 @@ func loadRSS(cfg *RSSConfig, parsed yamlRSSConfig) {
 	if parsed.PollingInterval.Set && parsed.PollingInterval.Duration > 0 {
 		cfg.PollingInterval = parsed.PollingInterval.Duration
 	}
-	cfg.ExcludeWords = normalizeRSSWords(parsed.ExcludeWords)
+	cfg.ExcludeWords = nonEmptyRSSWords(parsed.ExcludeWords)
 	cfg.HighlightWords = normalizeRSSWords(parsed.HighlightWords)
 	cfg.Sources = make([]RSSSource, 0, len(parsed.Sources))
 	for _, source := range parsed.Sources {
@@ -655,6 +655,16 @@ func normalizeRSSWords(words []string) []string {
 		}
 	}
 	return normalized
+}
+
+func nonEmptyRSSWords(words []string) []string {
+	nonEmpty := make([]string, 0, len(words))
+	for _, word := range words {
+		if word != "" {
+			nonEmpty = append(nonEmpty, word)
+		}
+	}
+	return nonEmpty
 }
 
 func loadL4D2(cfg *L4D2Config, parsed yamlL4D2Config) error {
