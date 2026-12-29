@@ -25,4 +25,11 @@ struct StackWindow {
 // stackingOrder is ordered topmost first.
 bool hasForegroundFullscreen(const QVector<StackWindow> &stackingOrder);
 
+// Returns true when a pinned thumbnail should be painted for a window.
+// A window that is currently focused/active is suppressed on every desktop.
+bool shouldPaintThumbnail(bool isWindowActive);
+
+// Returns true if at least one pinned window can be painted (i.e. is not focused).
+bool hasPaintableThumbnail(const QVector<bool> &pinnedWindowActiveStates);
+
 } // namespace KWin::PinnedThumbnail

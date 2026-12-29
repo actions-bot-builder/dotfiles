@@ -26,4 +26,19 @@ bool hasForegroundFullscreen(const QVector<StackWindow> &stackingOrder)
     return false;
 }
 
+bool shouldPaintThumbnail(bool isWindowActive)
+{
+    return !isWindowActive;
+}
+
+bool hasPaintableThumbnail(const QVector<bool> &pinnedWindowActiveStates)
+{
+    for (bool active : pinnedWindowActiveStates) {
+        if (!active) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace KWin::PinnedThumbnail

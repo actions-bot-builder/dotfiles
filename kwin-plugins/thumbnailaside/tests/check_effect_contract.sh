@@ -144,6 +144,12 @@ require "fullscreen suppression moves with stacking changes" "$EFFECT_SOURCE" \
 require "fullscreen suppression moves with activation changes" "$EFFECT_SOURCE" \
 	'&EffectsHandler::windowActivated'
 
+# --- Focused window thumbnail suppression -----------------------------------
+require "paintScreen suppresses the focused window thumbnail" "$EFFECT_SOURCE" \
+	'shouldPaintThumbnail(it->window == activeWindow)'
+require "activation changes trigger repaint for pinned windows" "$EFFECT_SOURCE" \
+	'!m_windows.isEmpty()'
+
 # --- The picker QML is located, installed, and wired to the controller -------
 require "effect locates the installed picker QML" "$EFFECT_SOURCE" \
 	'kwin/effects/thumbnailasidefork/qml/PickerOverlay.qml'

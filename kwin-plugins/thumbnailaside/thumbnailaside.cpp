@@ -177,9 +177,15 @@ bool ThumbnailAsideForkEffect::paintScreen(const RenderTarget &renderTarget,
         return true;
     }
 
+    const EffectWindow *activeWindow = effects->activeWindow();
+
     for (const QUuid &id : std::as_const(m_order)) {
         const auto it = m_windows.constFind(id);
         if (it == m_windows.cend() || it->window.isNull()) {
+            continue;
+        }
+
+        if (!PinnedThumbnail::shouldPaintThumbnail(it->window == activeWindow)) {
             continue;
         }
 
@@ -232,9 +238,23 @@ bool ThumbnailAsideForkEffect::isActive() const
     }
 
     const auto screens = effects->screens();
-    return std::any_of(screens.cbegin(), screens.cend(), [this](LogicalOutput *screen) {
+    const bool anyScreenEligible = std::any_of(screens.cbegin(), screens.cend(), [this](LogicalOutput *screen) {
         return !hasFullscreenWindowOn(screen);
     });
+    if (!anyScreenEligible) {
+        return false;
+    }
+
+    const EffectWindow *active = effects->activeWindow();
+    QVector<bool> activeStates;
+    activeStates.reserve(m_order.size());
+    for (const QUuid &id : m_order) {
+        const auto it = m_windows.constFind(id);
+        if (it != m_windows.cend() && !it->window.isNull()) {
+            activeStates.append(it->window == active);
+        }
+    }
+    return PinnedThumbnail::hasPaintableThumbnail(activeStates);
 }
 
 QVariantMap ThumbnailAsideForkEffect::initialProperties(LogicalOutput *screen)
@@ -519,7 +539,7 @@ void ThumbnailAsideForkEffect::slotFullscreenStateChanged(EffectWindow *window)
 
 void ThumbnailAsideForkEffect::slotWindowStackingChanged()
 {
-    if (!m_fullscreenWindows.isEmpty()) {
+    if (!m_fullscreenWindows.isEmpty() || !m_windows.isEmpty()) {
         repaintAll();
     }
 }

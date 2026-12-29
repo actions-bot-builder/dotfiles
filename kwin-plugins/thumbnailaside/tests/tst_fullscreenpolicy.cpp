@@ -19,6 +19,9 @@ private Q_SLOTS:
     void ignoresOtherOutputsAndIneligibleWindows();
     void detectsActiveFullscreenWindow();
     void rejectsEmptyStack();
+    void suppressesThumbnailWhenWindowIsActive();
+    void allowsThumbnailWhenWindowIsNotActive();
+    void detectsPaintableThumbnails();
 };
 
 static StackWindow window(bool eligible, bool onOutput, bool visible, bool fullscreen,
@@ -87,6 +90,26 @@ void FullscreenPolicyTest::detectsActiveFullscreenWindow()
 void FullscreenPolicyTest::rejectsEmptyStack()
 {
     QVERIFY(!hasForegroundFullscreen({}));
+}
+
+void FullscreenPolicyTest::suppressesThumbnailWhenWindowIsActive()
+{
+    QVERIFY(!shouldPaintThumbnail(true));
+}
+
+void FullscreenPolicyTest::allowsThumbnailWhenWindowIsNotActive()
+{
+    QVERIFY(shouldPaintThumbnail(false));
+}
+
+void FullscreenPolicyTest::detectsPaintableThumbnails()
+{
+    QVERIFY(!hasPaintableThumbnail({}));
+    QVERIFY(!hasPaintableThumbnail({true}));
+    QVERIFY(!hasPaintableThumbnail({true, true}));
+    QVERIFY(hasPaintableThumbnail({false}));
+    QVERIFY(hasPaintableThumbnail({true, false}));
+    QVERIFY(hasPaintableThumbnail({false, true}));
 }
 
 QTEST_APPLESS_MAIN(FullscreenPolicyTest)

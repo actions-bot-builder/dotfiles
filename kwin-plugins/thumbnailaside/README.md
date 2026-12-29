@@ -80,6 +80,8 @@ compatibility wrapper for the same Make target.
   fullscreen window covered by normal windows (for example a game left running
   in the background) does not hide them. Other outputs can continue to show
   thumbnails while one output is fullscreen.
+- A pinned window is not shown as a thumbnail on any desktop/output while it is
+  focused, while other pinned windows that are not focused continue to be shown.
 - Screen lock and full-screen effects suppress thumbnail painting.
 - The effect returns `false` from `blocksDirectScanout()`. This is intended to
   avoid a global scanout block; output-specific direct-scanout behavior still
