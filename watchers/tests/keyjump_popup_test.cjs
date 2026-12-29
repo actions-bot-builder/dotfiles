@@ -16,6 +16,9 @@ function makeElement(id) {
     disabled: false,
     hidden: false,
     textContent: "",
+    children: [],
+    className: "",
+    classList: { add() {}, remove() {}, contains() { return false; } },
     addEventListener(type, callback) {
       const callbacks = this.listeners.get(type) || [];
       callbacks.push(callback);
@@ -47,7 +50,11 @@ test("the popup loads and saves each Key Jump option through Watchers", async ()
     "keyjump-auto-trigger",
     "keyjump-activate-new-tab",
     "keyjump-ignore-while-input-focused",
-    "keyjump-config-status"
+    "keyjump-config-status",
+    "yt-subs-list",
+    "yt-subs-status",
+    "yt-refresh",
+    "popout-btn"
   ];
   const elements = new Map(requiredIds.map((id) => [id, makeElement(id)]));
   const popupHtml = readFileSync(join(popupDir, "popup.html"), "utf8");
@@ -77,9 +84,15 @@ test("the popup loads and saves each Key Jump option through Watchers", async ()
       }
     },
     tabs: {
-      query: async () => [{ id: 1, index: 0, url: "https://example.com/" }]
+      query: async (filter) => filter?.url ? [] : [{ id: 1, index: 0, url: "https://example.com/" }],
+      sendMessage: async () => {}
     },
+    windows: { create: async () => {} },
     storage: {
+      local: {
+        get: async (key) => ({ [key]: undefined }),
+        set: async () => {}
+      },
       onChanged: {
         addListener(callback) { storageListeners.push(callback); }
       }
@@ -88,12 +101,16 @@ test("the popup loads and saves each Key Jump option through Watchers", async ()
   const context = {
     chrome,
     document: {
+      documentElement: { classList: { add() {} } },
       getElementById: (id) => elements.get(id),
       body: { appendChild() {} },
-      createElement: () => makeElement("clipboard")
+      createElement: () => makeElement("clipboard"),
+      createDocumentFragment: () => makeElement("fragment")
     },
+    location: { search: "" },
     navigator: { platform: "Linux x86_64" },
     URL,
+    URLSearchParams,
     setTimeout,
     clearTimeout
   };

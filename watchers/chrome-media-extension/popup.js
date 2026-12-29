@@ -11,6 +11,24 @@ const keyjumpAutoTrigger = document.getElementById("keyjump-auto-trigger");
 const keyjumpActivateNewTab = document.getElementById("keyjump-activate-new-tab");
 const keyjumpIgnoreWhileInputFocused = document.getElementById("keyjump-ignore-while-input-focused");
 const keyjumpConfigStatus = document.getElementById("keyjump-config-status");
+const ytList = document.getElementById("yt-subs-list");
+const ytStatus = document.getElementById("yt-subs-status");
+const ytRefreshBtn = document.getElementById("yt-refresh");
+const popoutBtn = document.getElementById("popout-btn");
+
+const popupParams = new URLSearchParams(location.search);
+const isPopout = popupParams.get("popout") === "1";
+const rawPopoutTabId = popupParams.get("tabId");
+const popoutTabId = rawPopoutTabId !== null && /^\d+$/.test(rawPopoutTabId) ? Number(rawPopoutTabId) : null;
+if (isPopout) document.documentElement.classList.add("is-popout");
+
+const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
+const YT_HOVER_ACK_MS = 300;
+let ytStateMap = {};
+let ytStateLoadPromise = null;
+let ytHoverTimer = null;
+let ytHoverVideoId = null;
+let ytRenderedSignature = "";
 
 let activeTabId = null;
 let activeHostname = null;
@@ -19,7 +37,6 @@ let applyTimer = null;
 let applyInFlight = false;
 let pendingVolume = null;
 let applyErrorShown = false;
-let applyStatusSet = false;
 let applyGeneration = 0;
 
 const QUIET_MS = 400;
@@ -27,8 +44,13 @@ let quietTimer = null;
 let pendingApplyError = null;
 
 function setStatus(message, isError = false) {
+  if (!isError) {
+    statusLabel.textContent = "";
+    statusLabel.dataset.error = "false";
+    return;
+  }
   statusLabel.textContent = message;
-  statusLabel.dataset.error = String(isError);
+  statusLabel.dataset.error = "true";
 }
 
 async function sendVolumeMessage(type, volume) {
@@ -51,13 +73,33 @@ function updateResetVisibility(volume) {
 }
 
 function setSpotifyDownloadStatus(message, isError = false) {
+  if (!isError) {
+    spotifyDownloadStatus.textContent = "";
+    spotifyDownloadStatus.dataset.error = "false";
+    return;
+  }
   spotifyDownloadStatus.textContent = message;
-  spotifyDownloadStatus.dataset.error = String(isError);
+  spotifyDownloadStatus.dataset.error = "true";
 }
 
 function setKeyjumpConfigStatus(message, isError = false) {
+  if (!isError) {
+    keyjumpConfigStatus.textContent = "";
+    keyjumpConfigStatus.dataset.error = "false";
+    return;
+  }
   keyjumpConfigStatus.textContent = message;
-  keyjumpConfigStatus.dataset.error = String(isError);
+  keyjumpConfigStatus.dataset.error = "true";
+}
+
+function setYtStatus(message, isError = false) {
+  if (!isError) {
+    ytStatus.textContent = "";
+    ytStatus.dataset.error = "false";
+    return;
+  }
+  ytStatus.textContent = message;
+  ytStatus.dataset.error = "true";
 }
 
 function formatShortcut(shortcut) {
@@ -89,7 +131,6 @@ function renderKeyjumpSettings(options) {
 }
 
 async function saveKeyjumpSetting(key, value) {
-  setKeyjumpConfigStatus("Saving Key Jump setting…");
   try {
     const response = await chrome.runtime.sendMessage({
       type: "keyjump_config_set",
@@ -97,13 +138,13 @@ async function saveKeyjumpSetting(key, value) {
       value
     });
     if (!response?.ok) {
-      setKeyjumpConfigStatus(response?.error || "Could not save this Key Jump setting.", true);
+      setKeyjumpConfigStatus(response?.error || "Could not save Key Jump setting.", true);
       return;
     }
     if (response.options) renderKeyjumpSettings(response.options);
-    setKeyjumpConfigStatus("Saved through the configured sync integration.");
+    setKeyjumpConfigStatus("");
   } catch (_err) {
-    setKeyjumpConfigStatus("Could not save this Key Jump setting.", true);
+    setKeyjumpConfigStatus("Could not save Key Jump setting.", true);
   }
 }
 
@@ -133,11 +174,11 @@ async function initializeKeyjumpSettings() {
       return;
     }
     renderKeyjumpSettings(response.options);
-    setKeyjumpConfigStatus(
-      response.warning
-        ? `Using saved settings; ${response.warning}`
-        : "Settings use the configured sync integration."
-    );
+    if (response.warning) {
+      setKeyjumpConfigStatus(response.warning, true);
+    } else {
+      setKeyjumpConfigStatus("");
+    }
   } catch (_err) {
     setKeyjumpConfigStatus("Could not load Key Jump settings.", true);
   }
@@ -157,7 +198,11 @@ keyjumpIgnoreWhileInputFocused.addEventListener("change", () => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes.keyjumpSettings) {
     renderKeyjumpSettings(changes.keyjumpSettings.newValue);
-    setKeyjumpConfigStatus("Settings updated through the configured sync integration.");
+    setKeyjumpConfigStatus("");
+  }
+  if (areaName === "local" && changes[YT_TRACKER_STORAGE_KEY]) {
+    mergeIntoYtStateMap(changes[YT_TRACKER_STORAGE_KEY].newValue);
+    refreshYtCardStatuses();
   }
 });
 
@@ -186,7 +231,6 @@ async function readClipboardText() {
 
 spotifyDownloadButton.addEventListener("click", async () => {
   spotifyDownloadButton.disabled = true;
-  setSpotifyDownloadStatus("Reading clipboard…");
   try {
     const clipboardText = await readClipboardText();
     const response = await chrome.runtime.sendMessage({
@@ -194,12 +238,12 @@ spotifyDownloadButton.addEventListener("click", async () => {
       clipboardText
     });
     if (response?.ok) {
-      setSpotifyDownloadStatus("Opened the downloader tab.");
+      setSpotifyDownloadStatus("");
     } else {
-      setSpotifyDownloadStatus(response?.error || "No Spotify track link found in the clipboard or recent history.", true);
+      setSpotifyDownloadStatus(response?.error || "No Spotify track link found in clipboard or history.", true);
     }
   } catch (_err) {
-    setSpotifyDownloadStatus("Could not read the clipboard or start the downloader.", true);
+    setSpotifyDownloadStatus("Could not read clipboard.", true);
   } finally {
     spotifyDownloadButton.disabled = false;
   }
@@ -225,10 +269,6 @@ function showPendingApplyError() {
 
 function scheduleApply(volume) {
   pendingVolume = volume;
-  if (!applyStatusSet) {
-    applyStatusSet = true;
-    setStatus("Applying now. Release the slider to save.");
-  }
   if (!applyInFlight && !applyTimer) {
     void flushApply();
   }
@@ -290,19 +330,18 @@ slider.addEventListener("change", async () => {
   pendingVolume = null;
   pendingApplyError = null;
   applyErrorShown = false;
-  applyStatusSet = false;
 
   const volume = Number(slider.value);
   try {
     const response = await sendVolumeMessage("site_volume_set", volume);
     if (response?.ok) {
-      setStatus(`Saved ${volume}% for ${activeHostname}.`);
       updateResetVisibility(volume);
+      setStatus("");
     } else {
-      setStatus(response?.error || "Could not save this site's volume.", true);
+      setStatus(response?.error || "Could not save site volume.", true);
     }
   } catch (_err) {
-    setStatus("Could not save this site's volume.", true);
+    setStatus("Could not save site volume.", true);
   }
 });
 
@@ -315,7 +354,7 @@ resetButton.addEventListener("click", async () => {
     }
     displayVolume(100);
     updateResetVisibility(null);
-    setStatus(`Cleared the saved override for ${activeHostname}.`);
+    setStatus("");
   } catch (_err) {
     setStatus("Could not clear this site's saved volume.", true);
   }
@@ -323,12 +362,13 @@ resetButton.addEventListener("click", async () => {
 
 async function initialize() {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = popoutTabId !== null
+      ? await chrome.tabs.get(popoutTabId).catch(() => null)
+      : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
     let url;
     try { url = new URL(tab?.url || ""); } catch { }
     if (!tab?.id || !url || !["http:", "https:"].includes(url.protocol)) {
-      siteLabel.textContent = "Open a web page to set its volume.";
-      setStatus("Site volume is available on regular web pages.");
+      siteLabel.textContent = "";
       return;
     }
 
@@ -350,5 +390,313 @@ async function initialize() {
   }
 }
 
+function safeWebUrl(url) {
+  if (typeof url !== "string") return "";
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function clearYtHoverTimer() {
+  clearTimeout(ytHoverTimer);
+  ytHoverTimer = null;
+}
+
+function mergeIntoYtStateMap(incoming) {
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return;
+  for (const [id, entry] of Object.entries(incoming)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const cur = ytStateMap[id] || {};
+    const next = {};
+    if (cur.ack && entry.ack) next.ack = Math.min(cur.ack, entry.ack);
+    else if (cur.ack || entry.ack) next.ack = cur.ack || entry.ack;
+    if (cur.seen && entry.seen) next.seen = Math.min(cur.seen, entry.seen);
+    else if (cur.seen || entry.seen) next.seen = cur.seen || entry.seen;
+    if (next.seen && !next.ack) next.ack = next.seen;
+    if (next.ack || next.seen) ytStateMap[id] = next;
+  }
+}
+
+function refreshYtCardStatuses() {
+  for (const card of ytList.children) {
+    if (card.dataset?.videoId) applyYtCardStatus(card, card.dataset.videoId);
+  }
+}
+
+function loadYtStateMap() {
+  if (!ytStateLoadPromise) {
+    ytStateLoadPromise = chrome.storage.local
+      .get(YT_TRACKER_STORAGE_KEY)
+      .then((stored) => {
+        mergeIntoYtStateMap(stored?.[YT_TRACKER_STORAGE_KEY]);
+      })
+      .catch(() => {});
+  }
+  return ytStateLoadPromise;
+}
+
+async function syncYtTrackerFromOpenTabs() {
+  try {
+    const tabs = await chrome.tabs.query({ url: "https://www.youtube.com/*" });
+    if (tabs.length > 0) {
+      await Promise.race([
+        Promise.allSettled(
+          tabs
+            .filter((t) => Number.isInteger(t.id))
+            .map((t) => chrome.tabs.sendMessage(t.id, { type: "yt_tracker_pull" }).catch(() => {}))
+        ),
+        new Promise((resolve) => setTimeout(resolve, 250))
+      ]);
+    }
+  } catch {}
+  ytStateLoadPromise = null;
+  await loadYtStateMap();
+  refreshYtCardStatuses();
+}
+
+function saveYtStateMap() {
+  return chrome.storage.local.set({ [YT_TRACKER_STORAGE_KEY]: ytStateMap }).catch(() => {});
+}
+
+function getYtStatus(videoId) {
+  const entry = videoId ? ytStateMap[videoId] : null;
+  if (!entry) return "new";
+  if (entry.seen) return "seen";
+  if (entry.ack) return "ack";
+  return "new";
+}
+
+function markYtAcknowledged(videoId) {
+  if (!videoId) return null;
+  const entry = ytStateMap[videoId] || {};
+  if (entry.seen || entry.ack) return null;
+  entry.ack = Date.now();
+  ytStateMap[videoId] = entry;
+  return saveYtStateMap();
+}
+
+function markYtSeen(videoId) {
+  if (!videoId) return null;
+  const entry = ytStateMap[videoId] || {};
+  if (entry.seen) return null;
+  const now = Date.now();
+  entry.seen = now;
+  if (!entry.ack) entry.ack = now;
+  ytStateMap[videoId] = entry;
+  return saveYtStateMap();
+}
+
+function applyYtCardStatus(card, videoId) {
+  const status = getYtStatus(videoId);
+  card.dataset.status = status;
+  const badge = card.querySelector(":scope > .yt-badge");
+  if (!badge) return;
+  if (status === "seen") badge.textContent = "SEEN";
+  else if (status === "ack") badge.textContent = "ACK";
+  else badge.textContent = "";
+}
+
+function bindYtVideoOpen(link, card, videoId, videoUrl) {
+  const open = async (e, active) => {
+    e.preventDefault();
+    clearYtHoverTimer();
+    const pending = markYtSeen(videoId);
+    applyYtCardStatus(card, videoId);
+    if (pending) await pending;
+    chrome.tabs.create({ url: videoUrl, active });
+  };
+  link.addEventListener("click", (e) => {
+    if (e.button !== 0) return;
+    void open(e, !(e.ctrlKey || e.metaKey || e.shiftKey));
+  });
+  link.addEventListener("auxclick", (e) => {
+    if (e.button !== 1) return;
+    void open(e, false);
+  });
+}
+
+function renderYtSubscriptions(videos) {
+  if (!Array.isArray(videos) || videos.length === 0) {
+    clearYtHoverTimer();
+    ytHoverVideoId = null;
+    ytRenderedSignature = "";
+    ytList.textContent = "";
+    return;
+  }
+
+  const signature = JSON.stringify(videos);
+  if (signature === ytRenderedSignature) {
+    refreshYtCardStatuses();
+    return;
+  }
+  ytRenderedSignature = signature;
+  ytList.textContent = "";
+
+  const fragment = document.createDocumentFragment();
+
+  for (const video of videos) {
+    const videoUrl = safeWebUrl(video.videoUrl);
+    if (!videoUrl) continue;
+    const videoId = typeof video.videoId === "string" ? video.videoId : "";
+    const authorUrl = safeWebUrl(video.authorUrl) || videoUrl;
+    const thumbUrl = safeWebUrl(video.thumbnailUrl);
+
+    const card = document.createElement("div");
+    card.className = "yt-video-card";
+    if (videoId) card.dataset.videoId = videoId;
+
+    const badge = document.createElement("span");
+    badge.className = "yt-badge";
+    card.appendChild(badge);
+
+    const thumbWrap = document.createElement("a");
+    thumbWrap.className = "yt-thumb-wrap";
+    thumbWrap.href = videoUrl;
+    thumbWrap.target = "_blank";
+    thumbWrap.rel = "noopener noreferrer";
+    bindYtVideoOpen(thumbWrap, card, videoId, videoUrl);
+
+    const img = document.createElement("img");
+    img.className = "yt-thumb";
+    if (thumbUrl) img.src = thumbUrl;
+    img.alt = "";
+    img.loading = "lazy";
+    thumbWrap.appendChild(img);
+
+    if (video.duration) {
+      const dur = document.createElement("span");
+      dur.className = "yt-duration";
+      dur.textContent = video.duration;
+      thumbWrap.appendChild(dur);
+    }
+
+    const info = document.createElement("div");
+    info.className = "yt-info";
+
+    const titleLink = document.createElement("a");
+    titleLink.className = "yt-title";
+    titleLink.href = videoUrl;
+    titleLink.textContent = video.title || "";
+    titleLink.title = video.title || "";
+    titleLink.target = "_blank";
+    titleLink.rel = "noopener noreferrer";
+    bindYtVideoOpen(titleLink, card, videoId, videoUrl);
+    info.appendChild(titleLink);
+
+    const meta = document.createElement("div");
+    meta.className = "yt-meta";
+
+    if (video.author) {
+      const authorLink = document.createElement("a");
+      authorLink.className = "yt-author";
+      authorLink.href = authorUrl;
+      authorLink.textContent = video.author;
+      authorLink.title = video.author;
+      authorLink.target = "_blank";
+      authorLink.rel = "noopener noreferrer";
+      authorLink.addEventListener("click", (e) => {
+        e.preventDefault();
+        chrome.tabs.create({ url: authorUrl });
+      });
+      meta.appendChild(authorLink);
+    }
+
+    if (video.time) {
+      const timeSpan = document.createElement("span");
+      timeSpan.className = "yt-time";
+      timeSpan.textContent = video.time;
+      meta.appendChild(timeSpan);
+    }
+
+    info.appendChild(meta);
+    card.appendChild(thumbWrap);
+    card.appendChild(info);
+    applyYtCardStatus(card, videoId);
+
+    if (videoId) {
+      card.addEventListener("mouseenter", () => {
+        ytHoverVideoId = videoId;
+        clearYtHoverTimer();
+        if (getYtStatus(videoId) !== "new") return;
+        ytHoverTimer = setTimeout(() => {
+          if (ytHoverVideoId !== videoId) return;
+          if (markYtAcknowledged(videoId)) {
+            for (const el of ytList.children) {
+              if (el.dataset?.videoId === videoId) applyYtCardStatus(el, videoId);
+            }
+          }
+        }, YT_HOVER_ACK_MS);
+      });
+      card.addEventListener("mouseleave", () => {
+        if (ytHoverVideoId === videoId) {
+          ytHoverVideoId = null;
+          clearYtHoverTimer();
+        }
+      });
+    }
+
+    fragment.appendChild(card);
+  }
+
+  ytList.appendChild(fragment);
+}
+
+async function loadYtSubscriptions(force = false) {
+  if (ytRefreshBtn) ytRefreshBtn.classList.add("spinning");
+  await loadYtStateMap();
+  const syncPromise = syncYtTrackerFromOpenTabs();
+
+  if (!force) {
+    try {
+      const stored = await chrome.storage.local.get("yt_subscriptions_cache_v2");
+      const cache = stored?.yt_subscriptions_cache_v2;
+      if (Array.isArray(cache?.videos) && cache.videos.length > 0) {
+        renderYtSubscriptions(cache.videos);
+      }
+    } catch (_) {}
+  }
+
+  await syncPromise;
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "youtube_subscriptions_get" });
+    if (response?.ok && Array.isArray(response.videos)) {
+      renderYtSubscriptions(response.videos);
+      setYtStatus("");
+    } else {
+      setYtStatus(response?.error || "Could not load YouTube subscriptions.", true);
+    }
+  } catch (_err) {
+    setYtStatus("Could not load YouTube subscriptions.", true);
+  } finally {
+    if (ytRefreshBtn) ytRefreshBtn.classList.remove("spinning");
+  }
+}
+
+if (ytRefreshBtn) {
+  ytRefreshBtn.addEventListener("click", () => {
+    void loadYtSubscriptions(true);
+  });
+}
+
+if (popoutBtn) {
+  popoutBtn.addEventListener("click", () => {
+    const params = new URLSearchParams({ popout: "1" });
+    if (Number.isInteger(activeTabId) && activeTabId >= 0) {
+      params.set("tabId", String(activeTabId));
+    }
+    void chrome.windows.create({
+      url: `${chrome.runtime.getURL("popup.html")}?${params.toString()}`,
+      type: "popup",
+      width: 780,
+      height: 900
+    });
+    window.close();
+  });
+}
+
 void initialize();
 void initializeKeyjumpSettings();
+void loadYtSubscriptions(false);

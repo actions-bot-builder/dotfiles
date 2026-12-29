@@ -17,6 +17,9 @@
     "tabs",
     "windows"
   ],
+  "host_permissions": [
+    "https://www.youtube.com/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -45,6 +48,11 @@
       "matches": ["https://soundcloud.com/*", "https://open.spotify.com/*"],
       "js": ["music_relay.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["youtube_tracker_sync.js"],
+      "run_at": "document_idle"
     },
     {
       "matches": [

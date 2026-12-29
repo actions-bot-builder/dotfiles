@@ -1,0 +1,160 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { test } = require("node:test");
+const { runInNewContext } = require("node:vm");
+const {
+  extensionDir,
+  MockDocument,
+  createStorageArea,
+  createFakeTimers,
+  flush,
+  waitFor
+} = require("./extension_harness.cjs");
+
+const popupPath = join(extensionDir, "popup.js");
+const popupHtmlPath = join(extensionDir, "popup.html");
+
+function video(videoId, title) {
+  return {
+    videoId,
+    title,
+    author: "Example Channel",
+    authorUrl: "https://www.youtube.com/@example",
+    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+    duration: "1:00",
+    time: "1 hour ago",
+    videoUrl: `https://www.youtube.com/watch?v=${videoId}`
+  };
+}
+
+async function loadPopup() {
+  const html = readFileSync(popupHtmlPath, "utf8");
+  const document = new MockDocument(html);
+  const storage = createStorageArea({});
+  const timers = createFakeTimers();
+  const createdTabs = [];
+  const messages = [];
+  const videos = [
+    video("aaaaaaaaaaa", "First upload"),
+    video("bbbbbbbbbbb", "Second upload")
+  ];
+  const chrome = {
+    runtime: {
+      getURL: (path) => `chrome-extension://watchers-test-id/${path}`,
+      sendMessage: async (message) => {
+        messages.push(JSON.parse(JSON.stringify(message)));
+        if (message.type === "youtube_subscriptions_get") return { ok: true, videos };
+        if (message.type === "keyjump_config_get") {
+          return {
+            ok: true,
+            options: {
+              optionsVersion: 4,
+              activationShortcut: { key: ",", shiftKey: false, ctrlKey: true, altKey: false, metaKey: false },
+              newTabActivationShortcut: { key: ".", shiftKey: false, ctrlKey: true, altKey: false, metaKey: false },
+              autoTrigger: false,
+              activateNewTab: true,
+              ignoreWhileInputFocused: false
+            }
+          };
+        }
+        if (message.type === "site_volume_get") return { ok: true, volume: null };
+        return { ok: false, error: "Unexpected message" };
+      }
+    },
+    tabs: {
+      query: async (query) => query?.url ? [] : [],
+      get: async () => null,
+      create: async (options) => { createdTabs.push(JSON.parse(JSON.stringify(options))); },
+      sendMessage: async () => {}
+    },
+    storage,
+    windows: { create: async () => {} }
+  };
+  const context = {
+    chrome,
+    console,
+    document,
+    location: { search: "" },
+    navigator: { platform: "Linux x86_64", clipboard: { readText: async () => "" } },
+    window: { close() {} },
+    URL,
+    URLSearchParams,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+    Date
+  };
+
+  runInNewContext(readFileSync(popupPath, "utf8"), context, { filename: popupPath });
+  await flush(10);
+  const list = document.getElementById("yt-subs-list");
+  await waitFor(() => list.children.length === 2);
+
+  return {
+    document,
+    storage,
+    timers,
+    createdTabs,
+    messages,
+    list,
+    cards: list.children
+  };
+}
+
+test("popup renders new subscriptions without marking them acknowledged", async () => {
+  const popup = await loadPopup();
+  assert.equal(popup.cards.length, 2);
+  assert.deepEqual(popup.cards.map((card) => card.dataset.videoId), ["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+  assert.deepEqual(popup.cards.map((card) => card.dataset.status), ["new", "new"]);
+  assert.equal(popup.timers.pendingCount(), 0);
+  assert.ok(popup.messages.some((message) => message.type === "youtube_subscriptions_get"));
+});
+
+test("hovering a card acknowledges it after exactly 300ms and leaving cancels", async () => {
+  const popup = await loadPopup();
+  const [first, second] = popup.cards;
+
+  first.emit("mouseenter");
+  await flush(2);
+  assert.equal(popup.timers.pendingCount(), 1);
+  assert.deepEqual(popup.timers.pendingDelays(), [300]);
+
+  popup.timers.advance(299);
+  await flush(4);
+  assert.equal(first.dataset.status, "new");
+  assert.equal(popup.storage.data.yt_subs_tracker_v2, undefined);
+
+  popup.timers.advance(1);
+  await waitFor(() => first.dataset.status === "ack");
+  assert.equal(first.querySelector(":scope > .yt-badge").textContent, "ACK");
+  assert.ok(popup.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.ack > 0);
+
+  second.emit("mouseenter");
+  assert.deepEqual(popup.timers.pendingDelays(), [300]);
+  second.emit("mouseleave");
+  assert.equal(popup.timers.pendingCount(), 0);
+  popup.timers.advance(500);
+  await flush(4);
+  assert.equal(second.dataset.status, "new");
+  assert.equal(popup.storage.data.yt_subs_tracker_v2.bbbbbbbbbbb, undefined);
+});
+
+test("clicking a new card marks it SEEN and opens the video", async () => {
+  const popup = await loadPopup();
+  const [first] = popup.cards;
+  const titleLink = first.querySelector(".yt-title");
+  assert.ok(titleLink);
+
+  const event = titleLink.emit("click", { button: 0 });
+  assert.equal(event.defaultPrevented, true);
+  await waitFor(() => first.dataset.status === "seen");
+  await flush(4);
+
+  assert.equal(first.querySelector(":scope > .yt-badge").textContent, "SEEN");
+  assert.ok(popup.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.seen > 0);
+  assert.ok(popup.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.ack > 0);
+  assert.deepEqual(popup.createdTabs, [{
+    url: "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+    active: true
+  }]);
+});

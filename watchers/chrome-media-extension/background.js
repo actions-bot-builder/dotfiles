@@ -961,6 +961,413 @@ function sendCommandToPlayer(player, action, value) {
     });
 }
 
+function extractYtInitialData(html) {
+  const pattern = /(?:var\s+ytInitialData|window\[['"]ytInitialData['"]\]|ytInitialData)\s*=\s*/g;
+  let match;
+  while ((match = pattern.exec(html)) !== null) {
+    const start = html.indexOf("{", match.index + match[0].length);
+    if (start === -1 || start - (match.index + match[0].length) > 16) continue;
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    for (let i = start; i < html.length; i++) {
+      const ch = html[i];
+      if (inString) {
+        if (escape) {
+          escape = false;
+        } else if (ch === "\\") {
+          escape = true;
+        } else if (ch === "\"") {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === "\"") {
+        inString = true;
+      } else if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          try {
+            return JSON.parse(html.slice(start, i + 1));
+          } catch (_) {
+            break;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+const YT_SUBS_CACHE_KEY = "yt_subscriptions_cache_v2";
+const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
+const YT_UNREAD_STORAGE_KEY = "yt_subs_unread_v2";
+const YT_SUBS_REFRESH_ALARM = "watchers_youtube_subscriptions_refresh";
+const YT_SUBS_REFRESH_MINUTES = 10;
+const YT_BADGE_COLOR = "#CC0000";
+let youtubeSubscriptionsFetchPromise = null;
+let youtubeBadgeUpdateChain = Promise.resolve();
+
+function isYouTubeVideoId(value) {
+  return typeof value === "string" && /^[a-zA-Z0-9_-]{11}$/.test(value);
+}
+
+function normalizeYouTubeUnreadState(raw) {
+  if (Array.isArray(raw)) raw = { video_ids: raw };
+  if (!raw || typeof raw !== "object") return { schema_version: 1, video_ids: [] };
+  const videoIds = [];
+  const seen = new Set();
+  for (const id of Array.isArray(raw.video_ids) ? raw.video_ids : []) {
+    if (!isYouTubeVideoId(id) || seen.has(id)) continue;
+    seen.add(id);
+    videoIds.push(id);
+  }
+  return { ...raw, schema_version: 1, video_ids: videoIds };
+}
+
+async function readYouTubeUnreadState() {
+  const stored = await chrome.storage.local.get(YT_UNREAD_STORAGE_KEY);
+  return normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
+}
+
+function countUnacknowledgedYouTubeVideos(unreadState, trackerState) {
+  const tracker = trackerState && typeof trackerState === "object" && !Array.isArray(trackerState)
+    ? trackerState
+    : {};
+  const seen = new Set();
+  let count = 0;
+  for (const id of Array.isArray(unreadState?.video_ids) ? unreadState.video_ids : []) {
+    if (!isYouTubeVideoId(id) || seen.has(id)) continue;
+    seen.add(id);
+    const entry = tracker[id];
+    const acknowledged = entry && typeof entry === "object" && !Array.isArray(entry) &&
+      Boolean(entry.ack || entry.seen);
+    if (!acknowledged) count += 1;
+  }
+  return count;
+}
+
+async function updateYouTubeBadge() {
+  if (!chrome.action?.setBadgeText) return;
+  try {
+    const unreadState = await readYouTubeUnreadState();
+    let trackerState = null;
+    if (unreadState.video_ids.length) {
+      const stored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
+      trackerState = stored?.[YT_TRACKER_STORAGE_KEY];
+    }
+    const count = countUnacknowledgedYouTubeVideos(unreadState, trackerState);
+    await chrome.action.setBadgeText({ text: count > 0 ? String(count) : "" });
+    if (count > 0 && chrome.action.setBadgeBackgroundColor) {
+      await chrome.action.setBadgeBackgroundColor({ color: YT_BADGE_COLOR });
+    }
+  } catch (_err) {}
+}
+
+function queueYouTubeBadgeUpdate() {
+  youtubeBadgeUpdateChain = youtubeBadgeUpdateChain
+    .then(() => updateYouTubeBadge())
+    .catch(() => {});
+  return youtubeBadgeUpdateChain;
+}
+
+async function ensureYouTubeRefreshAlarm() {
+  if (!chrome.alarms?.create) return;
+  try {
+    if (chrome.alarms.get) {
+      const existing = await chrome.alarms.get(YT_SUBS_REFRESH_ALARM);
+      if (existing) return;
+    }
+  } catch (_err) {}
+  chrome.alarms.create(YT_SUBS_REFRESH_ALARM, { periodInMinutes: YT_SUBS_REFRESH_MINUTES });
+}
+
+function refreshYouTubeSubscriptions() {
+  if (youtubeSubscriptionsFetchPromise) return youtubeSubscriptionsFetchPromise;
+  youtubeSubscriptionsFetchPromise = fetchYouTubeSubscriptions()
+    .finally(() => { youtubeSubscriptionsFetchPromise = null; });
+  return youtubeSubscriptionsFetchPromise;
+}
+
+function logYouTubeRefreshFailure(err) {
+  if (typeof console !== "undefined" && typeof console.warn === "function") {
+    console.warn("Watchers: YouTube subscriptions refresh failed", err?.message || err);
+  }
+}
+
+function refreshYouTubeSubscriptionsInBackground() {
+  void refreshYouTubeSubscriptions().catch(logYouTubeRefreshFailure);
+}
+
+function normalizeYouTubeUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl) return "";
+  if (rawUrl.startsWith("/")) return `https://www.youtube.com${rawUrl}`;
+  if (rawUrl.startsWith("//")) return `https:${rawUrl}`;
+  return /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
+}
+
+function pickThumbnailUrl(sources, videoId) {
+  if (Array.isArray(sources) && sources.length > 0) {
+    const sized = sources.find((s) => typeof s?.url === "string" && Number(s.width) >= 300);
+    const raw = sized?.url || sources[sources.length - 1]?.url || "";
+    const normalized = normalizeYouTubeUrl(raw);
+    if (normalized) return normalized;
+  }
+  return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+}
+
+function extractLockupVideo(lvm) {
+  if (!lvm || typeof lvm !== "object") return null;
+  if (lvm.contentType && lvm.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO") return null;
+
+  const videoId =
+    lvm.contentId ||
+    lvm.contentImage?.thumbnailViewModel?.videoThumbnailCommand?.watchEndpoint?.videoId ||
+    lvm.metadata?.lockupMetadataViewModel?.title?.command?.watchEndpoint?.videoId ||
+    lvm.rendererContext?.commandContext?.onTap?.innertubeCommand?.watchEndpoint?.videoId ||
+    "";
+  if (typeof videoId !== "string" || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+
+  const md = lvm.metadata?.lockupMetadataViewModel || {};
+  const title =
+    (typeof md.title?.content === "string" && md.title.content.trim()) ||
+    md.title?.runs?.map((r) => r.text).join("").trim() ||
+    md.title?.simpleText?.trim() ||
+    "";
+  if (!title) return null;
+
+  const avatar = md.image?.decoratedAvatarViewModel;
+  const avatarCmd = avatar?.rendererContext?.commandContext?.onTap?.innertubeCommand;
+  let author = "";
+  let authorUrl = normalizeYouTubeUrl(
+    avatarCmd?.commandMetadata?.webCommandMetadata?.url ||
+    avatarCmd?.browseEndpoint?.canonicalBaseUrl ||
+    (avatarCmd?.browseEndpoint?.browseId ? `/channel/${avatarCmd.browseEndpoint.browseId}` : "")
+  );
+
+  let time = "";
+  const rows = md.metadata?.contentMetadataViewModel?.metadataRows;
+  const timePattern = /\b(?:ago|just now|streamed|premiered|live|hace|vor|il y a|atrás)\b|(?:^|\s)há(?:\s|$)|\d+\s*(?:s|sec|secs|m|min|mins|h|hr|hrs|d|w|wk|wks|mo|mos|y|yr|yrs)\s+ago/i;
+  const viewsPattern = /\b(?:views?|visualizaciones|visualizações|vues|aufrufe|watching|espectadores)\b|^[\d.,\s]+[KMB]?\s*$/i;
+
+  if (Array.isArray(rows)) {
+    for (let r = 0; r < rows.length; r++) {
+      const parts = rows[r]?.metadataParts;
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        const text = (typeof part?.text?.content === "string" && part.text.content.trim()) || "";
+        const a11y = typeof part?.accessibilityLabel === "string" ? part.accessibilityLabel.trim() : "";
+        const cmd = part?.text?.commandRuns?.find((cr) => {
+          const itc = cr?.onTap?.innertubeCommand;
+          const u = itc?.commandMetadata?.webCommandMetadata?.url || itc?.browseEndpoint?.canonicalBaseUrl || "";
+          return Boolean(itc?.browseEndpoint || /^\/(?:@|channel\/|c\/|user\/)/.test(u));
+        })?.onTap?.innertubeCommand;
+        if (cmd) {
+          const url = normalizeYouTubeUrl(
+            cmd.commandMetadata?.webCommandMetadata?.url ||
+            cmd.browseEndpoint?.canonicalBaseUrl ||
+            (cmd.browseEndpoint?.browseId ? `/channel/${cmd.browseEndpoint.browseId}` : "")
+          );
+          if (url && !authorUrl) authorUrl = url;
+          if (text && !author) author = text;
+          continue;
+        }
+        if (!time && (timePattern.test(text) || timePattern.test(a11y))) {
+          time = text || a11y;
+          continue;
+        }
+        if (!author && r === 0 && text && !viewsPattern.test(text)) {
+          author = text;
+        }
+      }
+    }
+  }
+
+  if (!author && typeof avatar?.a11yLabel === "string") {
+    const cleaned = avatar.a11yLabel
+      .replace(/^(?:Go to channel|Ir al canal|Accéder à la chaîne|Zum Kanal|Chuyển đến kênh)\s+/i, "")
+      .trim();
+    if (cleaned) author = cleaned;
+  }
+
+  const thumbModel = lvm.contentImage?.thumbnailViewModel;
+  const thumbnailUrl = pickThumbnailUrl(
+    thumbModel?.image?.sources || thumbModel?.thumbnail?.sources,
+    videoId
+  );
+
+  let duration = "";
+  const overlays = thumbModel?.overlays;
+  if (Array.isArray(overlays)) {
+    for (const ov of overlays) {
+      const badges = ov?.thumbnailBottomOverlayViewModel?.badges;
+      if (!Array.isArray(badges)) continue;
+      for (const badge of badges) {
+        const badgeText = badge?.thumbnailBadgeViewModel?.text;
+        if (typeof badgeText === "string" && badgeText.trim()) {
+          duration = badgeText.trim();
+          break;
+        }
+      }
+      if (duration) break;
+    }
+  }
+
+  return {
+    videoId,
+    title,
+    author,
+    authorUrl,
+    thumbnailUrl,
+    time,
+    duration,
+    videoUrl: `https://www.youtube.com/watch?v=${videoId}`
+  };
+}
+
+function extractLegacyVideo(vr) {
+  if (!vr || typeof vr.videoId !== "string" || !/^[a-zA-Z0-9_-]{11}$/.test(vr.videoId)) return null;
+  const videoId = vr.videoId;
+  const title =
+    vr.title?.runs?.map((r) => r.text).join("").trim() ||
+    vr.title?.simpleText?.trim() ||
+    "";
+  if (!title) return null;
+  const authorRun =
+    vr.shortBylineText?.runs?.[0] ||
+    vr.ownerText?.runs?.[0] ||
+    vr.longBylineText?.runs?.[0] ||
+    null;
+  const author = authorRun?.text?.trim() || "";
+  const authorNav = authorRun?.navigationEndpoint;
+  const authorUrl = normalizeYouTubeUrl(
+    authorNav?.commandMetadata?.webCommandMetadata?.url ||
+    authorNav?.browseEndpoint?.canonicalBaseUrl ||
+    (authorNav?.browseEndpoint?.browseId ? `/channel/${authorNav.browseEndpoint.browseId}` : "")
+  );
+  const thumbnailUrl = pickThumbnailUrl(vr.thumbnail?.thumbnails, videoId);
+  const time = vr.publishedTimeText?.simpleText?.trim() || "";
+  const duration = vr.lengthText?.simpleText?.trim() || "";
+
+  return {
+    videoId,
+    title,
+    author,
+    authorUrl,
+    thumbnailUrl,
+    time,
+    duration,
+    videoUrl: `https://www.youtube.com/watch?v=${videoId}`
+  };
+}
+
+function parseYouTubeSubscriptionHtml(html) {
+  const data = extractYtInitialData(html);
+  if (!data) return [];
+
+  const videos = [];
+  const seen = new Set();
+
+  function scan(node) {
+    if (!node || typeof node !== "object") return;
+    if (node.reelShelfRenderer || node.shortsLockupViewModel) return;
+
+    if (node.lockupViewModel) {
+      const video = extractLockupVideo(node.lockupViewModel);
+      if (video && !seen.has(video.videoId)) {
+        seen.add(video.videoId);
+        videos.push(video);
+      }
+      return;
+    }
+
+    const vr = node.videoRenderer || node.gridVideoRenderer;
+    if (vr) {
+      const video = extractLegacyVideo(vr);
+      if (video && !seen.has(video.videoId)) {
+        seen.add(video.videoId);
+        videos.push(video);
+      }
+      return;
+    }
+
+    if (Array.isArray(node)) {
+      for (const item of node) scan(item);
+    } else {
+      for (const k of Object.keys(node)) {
+        if (k === "header" || k === "trackingParams" || k === "frameworkUpdates") continue;
+        scan(node[k]);
+      }
+    }
+  }
+
+  scan(data);
+  return videos;
+}
+
+async function fetchYouTubeSubscriptions() {
+  const response = await fetch("https://www.youtube.com/feed/subscriptions", {
+    credentials: "include",
+    headers: {
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.9"
+    }
+  });
+  if (!response.ok) {
+    throw new Error(`YouTube returned HTTP ${response.status}.`);
+  }
+  if (response.url.includes("accounts.google.com") || response.url.includes("consent.youtube.com")) {
+    throw new Error("Sign in to YouTube to view subscriptions.");
+  }
+  const html = await response.text();
+  const videos = parseYouTubeSubscriptionHtml(html);
+  if (!videos.length) {
+    if (html.includes("accounts.google.com/ServiceLogin") || html.includes("Sign in to YouTube")) {
+      throw new Error("Sign in to YouTube to view subscriptions.");
+    }
+    throw new Error("Could not parse subscription videos from YouTube.");
+  }
+  const previousStored = await chrome.storage.local.get(YT_SUBS_CACHE_KEY);
+  const previousCache = previousStored?.[YT_SUBS_CACHE_KEY];
+  const previousVideos = Array.isArray(previousCache?.videos) ? previousCache.videos : null;
+  const previousIds = new Set(
+    (previousVideos || []).map((video) => video?.videoId).filter(isYouTubeVideoId)
+  );
+  const currentIds = [];
+  const currentIdSet = new Set();
+  for (const video of videos) {
+    if (!isYouTubeVideoId(video?.videoId) || currentIdSet.has(video.videoId)) continue;
+    currentIdSet.add(video.videoId);
+    currentIds.push(video.videoId);
+  }
+  const unread = await readYouTubeUnreadState();
+  const unreadIds = new Set(unread.video_ids.filter((id) => currentIdSet.has(id)));
+  if (previousVideos && previousVideos.length > 0) {
+    for (const id of currentIds) {
+      if (!previousIds.has(id)) unreadIds.add(id);
+    }
+  }
+  const now = Date.now();
+  await chrome.storage.local.set({
+    [YT_SUBS_CACHE_KEY]: {
+      ...(previousCache && typeof previousCache === "object" && !Array.isArray(previousCache) ? previousCache : {}),
+      schema_version: 1,
+      videos,
+      updated_at_ms: now
+    },
+    [YT_UNREAD_STORAGE_KEY]: {
+      ...unread,
+      schema_version: 1,
+      video_ids: [...unreadIds],
+      updated_at_ms: now
+    }
+  });
+  await queueYouTubeBadgeUpdate();
+  return videos;
+}
+
 function activatePlayerTab(player) {
   const activateTab = () => {
     chrome.tabs.update(player.tab_id, { active: true });
@@ -1125,6 +1532,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const tabId = sender.tab.id;
     setTimeout(() => chrome.tabs.remove(tabId).catch(() => {}), 4000);
     return;
+  }
+
+  if (msg?.type === "youtube_subscriptions_get") {
+    if (!isPopupSender(sender)) {
+      sendResponse({ ok: false, error: "Subscriptions are only available in the Watchers popup." });
+      return;
+    }
+    refreshYouTubeSubscriptions().then(
+      (videos) => sendResponse({ ok: true, videos }),
+      (err) => sendResponse({ ok: false, error: err?.message || "Could not load YouTube subscriptions." })
+    );
+    return true;
   }
 
   if (["site_volume_get", "site_volume_set", "site_volume_apply"].includes(msg?.type)) {
@@ -1298,6 +1717,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 if (chrome.alarms) {
   chrome.alarms.create("watchers_media_keepalive", { periodInMinutes: 0.5 });
   chrome.alarms.create("watchers_keyjump_config_refresh", { periodInMinutes: 5 });
+  void ensureYouTubeRefreshAlarm();
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === "watchers_media_keepalive" && !nativePort) {
       connectNative();
@@ -1305,19 +1725,33 @@ if (chrome.alarms) {
     if (alarm.name === "watchers_keyjump_config_refresh") {
       void refreshKeyjumpSettings();
     }
+    if (alarm.name === YT_SUBS_REFRESH_ALARM) {
+      refreshYouTubeSubscriptionsInBackground();
+    }
   });
 }
+
+chrome.storage.onChanged?.addListener((changes, areaName) => {
+  if (areaName === "local" && changes?.[YT_TRACKER_STORAGE_KEY]) {
+    void queueYouTubeBadgeUpdate();
+  }
+});
 
 chrome.runtime.onStartup.addListener(() => {
   connectNative();
   void refreshKeyjumpSettings();
   void applySavedVolumeToOpenTabs();
+  void ensureYouTubeRefreshAlarm();
+  refreshYouTubeSubscriptionsInBackground();
 });
 chrome.runtime.onInstalled.addListener(() => {
   connectNative();
   void refreshKeyjumpSettings();
   void applySavedVolumeToOpenTabs();
+  void ensureYouTubeRefreshAlarm();
+  refreshYouTubeSubscriptionsInBackground();
 });
 
 connectNative();
 void refreshKeyjumpSettings();
+void queueYouTubeBadgeUpdate();
