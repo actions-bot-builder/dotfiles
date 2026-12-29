@@ -202,6 +202,27 @@ struct DaemonState {
     last_not_writable_version: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SdkCheckOutcome {
+    Unchanged,
+    Repaired,
+    Failed,
+}
+
+fn sdk_release_advanced(previous: Option<&SdkRelease>, next: &SdkRelease) -> bool {
+    previous.is_none_or(|prev| next.version > prev.version)
+}
+
+fn sdk_repair_retry_delay(err: &str, has_active_release_runs: bool) -> Duration {
+    let awaiting_publish = err.contains("does not satisfy required")
+        || err.contains("no published CommonUI SDK release is available");
+    if has_active_release_runs && awaiting_publish {
+        Duration::from_secs(ACTIVE_RELEASE_POLL_INTERVAL_SECS)
+    } else {
+        Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS)
+    }
+}
+
 fn has_any_available_version(versions: &BTreeMap<String, BTreeMap<String, String>>) -> bool {
     versions.values().any(|m| !m.is_empty())
 }
@@ -703,7 +724,115 @@ fn reconcile_configured_services(opts: &DaemonOptions) -> Result<Option<String>,
     }
 }
 
+fn ensure_sdk_healthy(
+    client: &GitHubClient,
+    opts: &DaemonOptions,
+    state: &mut DaemonState,
+    log: &InstallerLog,
+    force_probe: bool,
+) -> SdkCheckOutcome {
+    if opts.isolated_data_home
+        || BUILD_REVISION.is_empty()
+        || state
+            .sdk_repair_retry_at
+            .is_some_and(|t| Instant::now() < t)
+    {
+        return SdkCheckOutcome::Unchanged;
+    }
+    let source_roots = 
+        plasmoid_source_roots(&opts.apps_root, &opts.data_home, Some(&state.manifest));
+    let required = required_sdk_version_for_roots(&opts.apps_root, &source_roots);
+    let installed = installed_sdk_version();
+    let sdk_key = (installed.clone(), required.clone());
+    let need_probe = force_probe
+        || !sdk_runtime_present(None)
+        || installed.is_none()
+        || state.verified_sdk_key.as_ref() != Some(&sdk_key)
+        || state
+            .sdk_verified_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(LOCAL_HEAL_INTERVAL_SECS));
+    let mut issue = if need_probe {
+        sdk_health_issue_for_requirement(&opts.apps_root, None, required.as_deref())
+    } else {
+        None
+    };
+    if issue.is_none() {
+        state.verified_sdk_key = Some(sdk_key);
+        state.sdk_verified_at = Some(Instant::now());
+    } else {
+        state.verified_sdk_key = None;
+        state.sdk_verified_at = None;
+    }
+    if issue.is_none()
+        && let Some(latest) = state.latest_sdk_release.as_ref()
+        && let Some(installed) = installed.as_ref()
+        && sdk_version_is_older(installed, &latest.version_str)
+    {
+        issue = Some(format!(
+            "commonui-sdk {installed} is older than latest available {}",
+            latest.version_str
+        ));
+    }
+    let Some(issue) = issue else {
+        return SdkCheckOutcome::Unchanged;
+    };
+    log.write("WARNING", &format!("CommonUI SDK health issue: {issue}"));
+    if !sdk_health_issue_is_repairable(&issue) {
+        state.sdk_repair_retry_at =
+            Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
+        return SdkCheckOutcome::Failed;
+    }
+    let required_for_repair = required.as_deref().unwrap_or("0.0.0");
+    let result = resolve_sdk_release(
+        client,
+        DEFAULT_REPO,
+        &opts.github_api_base,
+        required_for_repair,
+        state.latest_sdk_release.as_ref(),
+        false,
+    )
+    .and_then(|release| {
+        log.write(
+            "INFO",
+            &format!(
+                "Installing CommonUI SDK {} (required >= {required_for_repair})",
+                release.version_str
+            ),
+        );
+        install_sdk_release(client, &release, &opts.data_home)?;
+        if let Some(post_issue) =
+            sdk_health_issue_for_requirement(&opts.apps_root, None, required.as_deref())
+        {
+            return Err(format!(
+                "CommonUI SDK {} was installed but its health check still fails: {post_issue}",
+                release.version_str
+            ));
+        }
+        Ok(release)
+    });
+    match result {
+        Ok(release) => {
+            log.write(
+                "INFO",
+                &format!("Installed CommonUI SDK {}", release.version_str),
+            );
+            state.verified_sdk_key = Some((Some(release.version_str.clone()), required));
+            state.sdk_verified_at = Some(Instant::now());
+            state.latest_sdk_release = Some(release);
+            state.sdk_repair_retry_at = None;
+            SdkCheckOutcome::Repaired
+        }
+        Err(err) => {
+            log.write("WARNING", &format!("CommonUI SDK repair failed: {err}"));
+            let delay = sdk_repair_retry_delay(&err, !state.active_release_run_ids.is_empty());
+            state.sdk_repair_retry_at = Some(Instant::now() + delay);
+            SdkCheckOutcome::Failed
+        }
+    }
+}
+
 fn local_self_heal(
+    client: Option<&GitHubClient>,
     opts: &DaemonOptions,
     state: &mut DaemonState,
     launcher_exe: &Path,
@@ -825,7 +954,7 @@ fn local_self_heal(
     }
     if !damaged.is_empty() {
         log.write("INFO", &format!("Self-healing damaged apps: {}", damaged.join(", ")));
-        let queue_text = run_queue_and_post_steps(opts, state, &damaged, true, launcher_exe, log);
+        let queue_text = run_queue_and_post_steps(client, opts, state, &damaged, true, launcher_exe, log);
         let retry_at = Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS);
         let mut remaining = Vec::new();
         for app_id in &damaged {
@@ -880,6 +1009,9 @@ fn local_self_heal(
             ));
         }
     } else {
+        if let Some(client) = client {
+            ensure_sdk_healthy(client, opts, state, log, false);
+        }
         let widget_msg = heal_plasmoids(opts, &state.manifest, log, false);
         if !widget_msg.contains("up to date") {
             parts.push(widget_msg);
@@ -915,6 +1047,7 @@ fn local_self_heal(
 }
 
 fn run_queue_and_post_steps(
+    client: Option<&GitHubClient>,
     opts: &DaemonOptions,
     state: &mut DaemonState,
     app_ids: &[String],
@@ -922,6 +1055,16 @@ fn run_queue_and_post_steps(
     launcher_exe: &Path,
     log: &InstallerLog,
 ) -> String {
+    let queued_has_bundle = app_ids.iter().any(|id| {
+        component_index(&state.manifest)
+            .get(id)
+            .is_some_and(component_has_plasmoid_bundle)
+    });
+    if queued_has_bundle
+        && let Some(client) = client
+    {
+        ensure_sdk_healthy(client, opts, state, log, false);
+    }
     let backend = ReleaseBackend::for_paths(
         state.release_script.clone(),
         state.manifest_path.clone(),
@@ -973,6 +1116,9 @@ fn run_queue_and_post_steps(
     if setup_widgets || has_bundle {
         if has_bundle {
             state.sdk_repair_retry_at = None;
+        }
+        if let Some(client) = client {
+            ensure_sdk_healthy(client, opts, state, log, has_bundle);
         }
         parts.push(heal_plasmoids(opts, &state.manifest, log, has_bundle));
     }
@@ -1079,7 +1225,14 @@ fn poll_releases(
                 DEFAULT_REPO,
                 &opts.github_api_base,
             ) {
-                Ok(Some(release)) => state.latest_sdk_release = Some(release),
+                Ok(Some(release)) => {
+                    let advanced =
+                        sdk_release_advanced(state.latest_sdk_release.as_ref(), &release);
+                    state.latest_sdk_release = Some(release);
+                    if advanced {
+                        state.sdk_repair_retry_at = None;
+                    }
+                }
                 Ok(None) => {}
                 Err(err) => {
                     log.write(
@@ -1152,103 +1305,8 @@ fn poll_releases(
         }
     }
 
-    if !opts.isolated_data_home
-        && !BUILD_REVISION.is_empty()
-        && state.sdk_repair_retry_at.is_none_or(|t| Instant::now() >= t)
-    {
-        let source_roots =
-            plasmoid_source_roots(&opts.apps_root, &opts.data_home, Some(&state.manifest));
-        let required = required_sdk_version_for_roots(&opts.apps_root, &source_roots);
-        let installed = installed_sdk_version();
-        let sdk_key = (installed.clone(), required.clone());
-        let need_probe = force_full
-            || !sdk_runtime_present(None)
-            || installed.is_none()
-            || state.verified_sdk_key.as_ref() != Some(&sdk_key)
-            || state
-                .sdk_verified_at
-                .is_none_or(|t| t.elapsed() >= Duration::from_secs(LOCAL_HEAL_INTERVAL_SECS));
-        let mut issue = if need_probe {
-            sdk_health_issue_for_requirement(&opts.apps_root, None, required.as_deref())
-        } else {
-            None
-        };
-        if issue.is_none() {
-            state.verified_sdk_key = Some(sdk_key);
-            state.sdk_verified_at = Some(Instant::now());
-        } else {
-            state.verified_sdk_key = None;
-            state.sdk_verified_at = None;
-        }
-        if issue.is_none()
-            && let Some(latest) = state.latest_sdk_release.as_ref()
-            && let Some(installed) = installed.as_ref()
-            && sdk_version_is_older(installed, &latest.version_str)
-        {
-            issue = Some(format!(
-                "commonui-sdk {installed} is older than latest available {}",
-                latest.version_str
-            ));
-        }
-        if let Some(issue) = issue {
-            log.write("WARNING", &format!("CommonUI SDK health issue: {issue}"));
-            if sdk_health_issue_is_repairable(&issue) {
-                let required_for_repair = required.as_deref().unwrap_or("0.0.0");
-                let result = resolve_sdk_release(
-                    client,
-                    DEFAULT_REPO,
-                    &opts.github_api_base,
-                    required_for_repair,
-                    state.latest_sdk_release.as_ref(),
-                    false,
-                )
-                .and_then(|release| {
-                    log.write(
-                        "INFO",
-                        &format!(
-                            "Installing CommonUI SDK {} (required >= {required_for_repair})",
-                            release.version_str
-                        ),
-                    );
-                    install_sdk_release(client, &release, &opts.data_home)?;
-                    if let Some(issue) = sdk_health_issue_for_requirement(
-                        &opts.apps_root,
-                        None,
-                        required.as_deref(),
-                    ) {
-                        return Err(format!(
-                            "CommonUI SDK {} was installed but its health check still fails: {issue}",
-                            release.version_str
-                        ));
-                    }
-                    Ok(release)
-                });
-                match result {
-                    Ok(release) => {
-                        log.write(
-                            "INFO",
-                            &format!("Installed CommonUI SDK {}", release.version_str),
-                        );
-                        state.latest_sdk_release = Some(release);
-                        state.sdk_repair_retry_at = None;
-                        state.verified_sdk_key = None;
-                        state.sdk_verified_at = None;
-                        heal_plasmoids(opts, &state.manifest, log, false);
-                    }
-                    Err(err) => {
-                        log.write("WARNING", &format!("CommonUI SDK repair failed: {err}"));
-                        state.sdk_repair_retry_at = Some(
-                            Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS),
-                        );
-                    }
-                }
-            } else {
-                state.sdk_repair_retry_at =
-                    Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
-            }
-        } else {
-            state.sdk_repair_retry_at = None;
-        }
+    if ensure_sdk_healthy(client, opts, state, log, force_full) == SdkCheckOutcome::Repaired {
+        heal_plasmoids(opts, &state.manifest, log, false);
     }
 
     if !has_any_available_version(&state.available_versions) || !state.last_error.is_empty() {
@@ -1273,7 +1331,7 @@ fn poll_releases(
             "INFO",
             &format!("Auto-updating outdated installed apps in background: {}", outdated.join(", ")),
         );
-        run_queue_and_post_steps(opts, state, &outdated, false, launcher_exe, log);
+        run_queue_and_post_steps(Some(client), opts, state, &outdated, false, launcher_exe, log);
     } else if should_fetch_full {
         state.last_status = "up to date".to_owned();
     }
@@ -1439,22 +1497,6 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         let mut force_local_heal = false;
 
         while !STOP_REQUESTED.load(Ordering::SeqCst) {
-            if force_local_heal
-                || last_local_heal
-                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(LOCAL_HEAL_INTERVAL_SECS))
-            {
-                force_local_heal = false;
-                last_local_heal = Some(Instant::now());
-                sync_status(&state, &status_worker, true, "self-heal");
-                let summary = local_self_heal(
-                    &opts_worker,
-                    &mut state,
-                    &launcher_exe_worker,
-                    &log_worker,
-                );
-                state.last_status = summary;
-                sync_status(&state, &status_worker, false, "");
-            }
 
             if can_self_update
                 && (force_self_update
@@ -1525,6 +1567,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
             } else {
                 ACTIVE_RELEASE_POLL_INTERVAL_SECS
             };
+            let mut polled_this_iter = false;
             if !opts_worker.skip_release_check
                 && (force_poll
                     || last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(poll_interval)))
@@ -1544,6 +1587,31 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     last_self_update = None;
                 }
                 last_poll = Some(Instant::now());
+                polled_this_iter = true;
+                sync_status(&state, &status_worker, false, "");
+            }
+
+            if force_local_heal
+                || last_local_heal
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(LOCAL_HEAL_INTERVAL_SECS))
+            {
+                let was_forced = force_local_heal;
+                force_local_heal = false;
+                last_local_heal = Some(Instant::now());
+                sync_status(&state, &status_worker, true, "self-heal");
+                let summary = local_self_heal(
+                    (!opts_worker.skip_release_check).then_some(&client),
+                    &opts_worker,
+                    &mut state,
+                    &launcher_exe_worker,
+                    &log_worker,
+                );
+                if was_forced
+                    || !polled_this_iter
+                    || summary != "Self-heal complete: no issues found."
+                {
+                    state.last_status = summary;
+                }
                 sync_status(&state, &status_worker, false, "");
             }
 
@@ -1567,6 +1635,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 }
                 Some(WorkerCommand::SyncAll) => {
                     state.failed_backoff.clear();
+                    state.sdk_repair_retry_at = None;
                     sync_status(&state, &status_worker, true, "sync all");
                     if !opts_worker.skip_release_check
                         && !has_any_available_version(&state.available_versions)
@@ -1597,7 +1666,17 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             &opts_worker.repo,
                         );
                         if ids.is_empty() {
+                            if !opts_worker.skip_release_check {
+                                ensure_sdk_healthy(
+                                    &client,
+                                    &opts_worker,
+                                    &mut state,
+                                    &log_worker,
+                                    false,
+                                );
+                            }
                             let msg = local_self_heal(
+                                (!opts_worker.skip_release_check).then_some(&client),
                                 &opts_worker,
                                 &mut state,
                                 &launcher_exe_worker,
@@ -1607,6 +1686,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             log_worker.write("INFO", &state.last_status);
                         } else {
                             run_queue_and_post_steps(
+                                (!opts_worker.skip_release_check).then_some(&client),
                                 &opts_worker,
                                 &mut state,
                                 &ids,
@@ -1620,6 +1700,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 }
                 Some(WorkerCommand::SyncOutdated) => {
                     state.failed_backoff.clear();
+                    state.sdk_repair_retry_at = None;
                     sync_status(&state, &status_worker, true, "sync outdated");
                     if !opts_worker.skip_release_check
                         && !has_any_available_version(&state.available_versions)
@@ -1656,6 +1737,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             log_worker.write("INFO", &state.last_status);
                         } else {
                             run_queue_and_post_steps(
+                                (!opts_worker.skip_release_check).then_some(&client),
                                 &opts_worker,
                                 &mut state,
                                 &ids,
@@ -1669,6 +1751,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 }
                 Some(WorkerCommand::SyncApp(app_id)) => {
                     state.failed_backoff.retain(|(id, _), _| id != &app_id);
+                    state.sdk_repair_retry_at = None;
                     sync_status(&state, &status_worker, true, &format!("sync {app_id}"));
                     if !opts_worker.skip_release_check
                         && !has_any_available_version(&state.available_versions)
@@ -1687,6 +1770,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                         log_worker.write("WARNING", &state.last_status);
                     } else {
                         run_queue_and_post_steps(
+                            (!opts_worker.skip_release_check).then_some(&client),
                             &opts_worker,
                             &mut state,
                             &[app_id],
@@ -1699,6 +1783,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 }
                 Some(WorkerCommand::ReinstallAll) => {
                     state.failed_backoff.clear();
+                    state.sdk_repair_retry_at = None;
                     sync_status(&state, &status_worker, true, "reinstall-all");
                     if !opts_worker.skip_release_check
                         && !has_any_available_version(&state.available_versions)
@@ -1727,6 +1812,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             })
                             .collect();
                         run_queue_and_post_steps(
+                            (!opts_worker.skip_release_check).then_some(&client),
                             &opts_worker,
                             &mut state,
                             &ids,
@@ -1999,5 +2085,54 @@ mod tests {
             Some(WorkerCommand::SelfUpdate { force: true })
         );
         assert_eq!(queue.recv_timeout(Duration::from_millis(0)), None);
+    }
+
+    #[test]
+    fn sdk_release_advanced_detects_new_versions_only() {
+        let release = |ver: (u64, u64, u64), ver_str: &str| SdkRelease {
+            tag_name: format!("commonui-sdk-v{ver_str}"),
+            version: ver,
+            version_str: ver_str.to_owned(),
+            asset_name: format!("commonui-sdk-{ver_str}-1-x86_64.pkg.tar.zst"),
+            asset_id: ver.2,
+            download_url: "https://api.github.com/repos/owner/apps/releases/assets/1".to_owned(),
+            sha256_digest: "a".repeat(64),
+        };
+        let v43 = release((0, 0, 43), "0.0.43");
+        let v44 = release((0, 0, 44), "0.0.44");
+
+        assert!(sdk_release_advanced(None, &v43));
+        assert!(sdk_release_advanced(Some(&v43), &v44));
+        assert!(!sdk_release_advanced(Some(&v43), &v43));
+        assert!(!sdk_release_advanced(Some(&v44), &v43));
+    }
+
+    #[test]
+    fn sdk_repair_retry_delay_shortens_while_release_runs_are_active() {
+        assert_eq!( 
+            sdk_repair_retry_delay(
+                "latest available CommonUI SDK 0.0.43 does not satisfy required 0.0.44",
+                true
+            ),
+            Duration::from_secs(ACTIVE_RELEASE_POLL_INTERVAL_SECS)
+        );
+        assert_eq!(
+            sdk_repair_retry_delay(
+                "no published CommonUI SDK release is available for >= 0.0.44",
+                true
+            ),
+            Duration::from_secs(ACTIVE_RELEASE_POLL_INTERVAL_SECS)
+        );
+        assert_eq!(
+            sdk_repair_retry_delay(
+                "latest available CommonUI SDK 0.0.43 does not satisfy required 0.0.44",
+                false
+            ),
+            Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS)
+        );
+        assert_eq!(
+            sdk_repair_retry_delay("pacman database is locked", true),
+            Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS)
+        );
     }
 }
