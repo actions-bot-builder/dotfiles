@@ -150,7 +150,7 @@ const OLD_VIDEO = {
   videoUrl: "https://www.youtube.com/watch?v=aaaaaaaaaaa"
 };
 
-test("the service worker scrapes YouTube every 10 minutes and badges new uploads until acknowledged", async () => {
+test("the service worker scrapes YouTube every 10 minutes, auto-ACKs the first 5 videos, and sets no badge", async () => {
   const modern = lockupVideo({
     videoId: "bbbbbbbbbbb",
     title: "Modern lockup upload",
@@ -167,6 +167,17 @@ test("the service worker scrapes YouTube every 10 minutes and badges new uploads
     time: "3 days ago",
     duration: "4:20"
   });
+  const extraVideos = [
+    "11111111111",
+    "22222222222",
+    "33333333333",
+    "44444444444"
+  ].map((videoId, index) => legacyVideo({
+    videoId,
+    title: `Upload ${index + 3}`,
+    author: `Channel ${index + 3}`,
+    authorUrl: `/@channel${index + 3}`
+  }));
   const short = legacyVideo({
     videoId: "ddddddddddd",
     title: "A Short that should be ignored",
@@ -176,6 +187,7 @@ test("the service worker scrapes YouTube every 10 minutes and badges new uploads
   const fetchedStream = [
     { lockupViewModel: modern },
     { videoRenderer: legacy },
+    ...extraVideos.map((video) => ({ videoRenderer: video })),
     { reelShelfRenderer: { items: [{ videoRenderer: short }] } },
     { shortsLockupViewModel: { contentId: "eeeeeeeeeee" } }
   ];
@@ -194,20 +206,25 @@ test("the service worker scrapes YouTube every 10 minutes and badges new uploads
   const refreshAlarm = extension.alarmCreations.find((alarm) => alarm.name === REFRESH_ALARM);
   assert.ok(refreshAlarm, "the YouTube refresh alarm must be registered");
   assert.equal(refreshAlarm.periodInMinutes, 10);
-  assert.equal(extension.badge.text, "", "a fresh unread state starts without a badge");
+  assert.equal(extension.badge.text, "");
+  assert.deepEqual(extension.badge.textHistory, []);
 
   extension.emitAlarm(REFRESH_ALARM);
-  await waitFor(() => extension.fetchCalls.length === 1 && extension.badge.text === "2");
+  await waitFor(() =>
+    extension.fetchCalls.length === 1 &&
+    extension.storage.data.yt_subscriptions_cache_v2?.updated_at_ms > 1
+  );
 
   assert.equal(extension.fetchCalls[0].url, "https://www.youtube.com/feed/subscriptions");
   assert.equal(extension.fetchCalls[0].options.credentials, "include");
-  assert.equal(extension.badge.backgroundColor, "#CC0000");
+  assert.equal(extension.badge.text, "");
+  assert.deepEqual(extension.badge.textHistory, []);
 
   const cache = extension.storage.data.yt_subscriptions_cache_v2;
   assert.equal(cache.schema_version, 1);
-  assert.equal(cache.videos.length, 2, "Shorts and duplicate renderers are excluded");
+  assert.equal(cache.videos.length, 6, "Shorts and duplicate renderers are excluded");
   assert.deepEqual(
-    cache.videos.map((video) => ({
+    cache.videos.slice(0, 2).map((video) => ({
       videoId: video.videoId,
       title: video.title,
       author: video.author,
@@ -240,25 +257,17 @@ test("the service worker scrapes YouTube every 10 minutes and badges new uploads
       }
     ]
   );
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v2.video_ids, [
-    "bbbbbbbbbbb",
-    "ccccccccccc"
-  ]);
-  assert.equal(extension.storage.data.yt_subs_unread_v2.schema_version, 1);
+  assert.equal(extension.storage.data.yt_subs_unread_v2, undefined);
 
-  await extension.setTracker({
-    bbbbbbbbbbb: { ack: 100 }
-  });
-  await waitFor(() => extension.badge.text === "1");
-
-  await extension.setTracker({
-    bbbbbbbbbbb: { ack: 100 },
-    ccccccccccc: { seen: 200 }
-  });
-  await waitFor(() => extension.badge.text === "");
+  const tracker = extension.storage.data.yt_subs_tracker_v2;
+  for (const id of ["bbbbbbbbbbb", "ccccccccccc", "11111111111", "22222222222", "33333333333"]) {
+    assert.ok(tracker[id]?.ack > 0, `${id} should be auto-ACKed`);
+    assert.equal(tracker[id]?.seen, undefined, `${id} should not be marked seen`);
+  }
+  assert.equal(tracker["44444444444"], undefined, "videos after the first 5 must remain unacknowledged");
 });
 
-test("the first feed scrape is a baseline and existing alarms are not reset", async () => {
+test("the first feed scrape auto-ACKs visible uploads and existing alarms are not reset", async () => {
   const first = legacyVideo({
     videoId: "aaaaaaaaaaa",
     title: "Baseline upload",
@@ -287,58 +296,40 @@ test("the first feed scrape is a baseline and existing alarms are not reset", as
 
   extension.onStartup.emit();
   await waitFor(() => extension.fetchCalls.length === 1 && Boolean(extension.storage.data.yt_subscriptions_cache_v2));
-  assert.equal(extension.badge.text, "", "the first scrape seeds the feed without badging old videos");
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v2.video_ids, []);
+  assert.equal(extension.badge.text, "");
+  assert.deepEqual(extension.badge.textHistory, []);
+  assert.equal(extension.storage.data.yt_subs_unread_v2, undefined);
+  const firstAck = extension.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.ack;
+  assert.ok(firstAck > 0);
 
   stream = [{ videoRenderer: first }, { videoRenderer: second }];
   extension.emitAlarm(REFRESH_ALARM);
-  await waitFor(() => extension.fetchCalls.length === 2 && extension.badge.text === "1");
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v2.video_ids, ["bbbbbbbbbbb"]);
+  await waitFor(() =>
+    extension.fetchCalls.length === 2 &&
+    extension.storage.data.yt_subscriptions_cache_v2.videos.length === 2
+  );
+  assert.equal(extension.badge.text, "");
+  assert.deepEqual(extension.badge.textHistory, []);
+  assert.equal(extension.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.ack, firstAck);
+  assert.ok(extension.storage.data.yt_subs_tracker_v2.bbbbbbbbbbb.ack > 0);
 });
 
-test("the badge counts only cached top-list unread videos and clears when they are acknowledged", async () => {
-  const secondVideo = {
-    ...OLD_VIDEO,
-    videoId: "bbbbbbbbbbb",
-    title: "Second upload",
-    author: "Second Channel",
-    authorUrl: "https://www.youtube.com/@secondchannel",
-    thumbnailUrl: "https://i.ytimg.com/vi/bbbbbbbbbbb/mqdefault.jpg",
-    videoUrl: "https://www.youtube.com/watch?v=bbbbbbbbbbb"
-  };
-  const extension = await loadBackgroundExtension({
-    stored: {
-      yt_subscriptions_cache_v2: {
-        schema_version: 1,
-        videos: [OLD_VIDEO, secondVideo],
-        updated_at_ms: 1
-      },
-      yt_subs_unread_v2: {
-        schema_version: 1,
-        video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb", "ddddddddddd"],
-        updated_at_ms: 1
-      },
-      yt_subs_tracker_v2: {
-        aaaaaaaaaaa: { ack: 100 },
-        bbbbbbbbbbb: { ack: 200 }
-      }
-    }
-  });
-
-  await waitFor(() => extension.badge.textHistory.length > 0);
-  assert.equal(extension.badge.text, "", "stale unread IDs outside the cached top list must not show a badge");
-
-  await extension.setTracker({ aaaaaaaaaaa: { ack: 100 } });
-  await waitFor(() => extension.badge.text === "1");
-
-  await extension.setTracker({
-    aaaaaaaaaaa: { ack: 100 },
-    bbbbbbbbbbb: { seen: 200 }
-  });
-  await waitFor(() => extension.badge.text === "", "acknowledging every cached video clears the badge");
-});
-
-test("a failed scrape preserves the last feed cache and badge", async () => {
+test("auto-ACK preserves existing ACK and SEEN timestamps and never sets a badge for stale unread state", async () => {
+  const stream = [
+    "aaaaaaaaaaa",
+    "bbbbbbbbbbb",
+    "ccccccccccc",
+    "11111111111",
+    "22222222222",
+    "33333333333"
+  ].map((videoId, index) => ({
+    videoRenderer: legacyVideo({
+      videoId,
+      title: `Upload ${index + 1}`,
+      author: `Channel ${index + 1}`,
+      authorUrl: `/@channel${index + 1}`
+    })
+  }));
   const extension = await loadBackgroundExtension({
     stored: {
       yt_subscriptions_cache_v2: {
@@ -348,24 +339,76 @@ test("a failed scrape preserves the last feed cache and badge", async () => {
       },
       yt_subs_unread_v2: {
         schema_version: 1,
-        video_ids: ["aaaaaaaaaaa"],
+        video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb", "ddddddddddd"],
         updated_at_ms: 1
+      },
+      yt_subs_tracker_v2: {
+        aaaaaaaaaaa: { ack: 100 },
+        bbbbbbbbbbb: { seen: 200 },
+        ccccccccccc: { ack: 150, seen: 250 }
+      }
+    },
+    fetchImpl: async () => feedResponse(stream)
+  });
+
+  let cacheWrites = 0;
+  let trackerWrites = 0;
+  extension.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+    if (changes.yt_subscriptions_cache_v2) cacheWrites += 1;
+    if (changes.yt_subs_tracker_v2) trackerWrites += 1;
+  });
+
+  assert.equal(extension.badge.text, "");
+  assert.deepEqual(extension.badge.textHistory, []);
+
+  extension.emitAlarm(REFRESH_ALARM);
+  await waitFor(() => cacheWrites === 1);
+
+  const tracker = extension.storage.data.yt_subs_tracker_v2;
+  assert.deepEqual(tracker.aaaaaaaaaaa, { ack: 100 });
+  assert.deepEqual(tracker.bbbbbbbbbbb, { ack: 200, seen: 200 });
+  assert.deepEqual(tracker.ccccccccccc, { ack: 150, seen: 250 });
+  assert.ok(tracker["11111111111"]?.ack > 0);
+  assert.ok(tracker["22222222222"]?.ack > 0);
+  assert.equal(tracker["33333333333"], undefined);
+  assert.equal(trackerWrites, 1);
+
+  extension.emitAlarm(REFRESH_ALARM);
+  await waitFor(() => cacheWrites === 2);
+  assert.equal(trackerWrites, 1, "skip rewriting yt_subs_tracker_v2 when the first 5 videos are already ACKed");
+
+  await extension.setTracker({ aaaaaaaaaaa: { ack: 100 } });
+  assert.equal(extension.badge.text, "");
+  assert.deepEqual(extension.badge.textHistory, []);
+});
+
+test("a failed scrape preserves the last feed cache and tracker state", async () => {
+  const extension = await loadBackgroundExtension({
+    stored: {
+      yt_subscriptions_cache_v2: {
+        schema_version: 1,
+        videos: [OLD_VIDEO],
+        updated_at_ms: 1
+      },
+      yt_subs_tracker_v2: {
+        aaaaaaaaaaa: { ack: 100 }
       }
     },
     fetchImpl: async () => feedResponse([], { ok: false, status: 503 })
   });
 
-  await waitFor(() => extension.badge.text === "1");
   const previousCache = clone(extension.storage.data.yt_subscriptions_cache_v2);
-  const previousUnread = clone(extension.storage.data.yt_subs_unread_v2);
+  const previousTracker = clone(extension.storage.data.yt_subs_tracker_v2);
 
   extension.emitAlarm(REFRESH_ALARM);
   await waitFor(() => extension.fetchCalls.length === 1);
   await waitFor(() => extension.logs.some((line) => line.includes("YouTube subscriptions refresh failed")));
 
   assert.deepEqual(extension.storage.data.yt_subscriptions_cache_v2, previousCache);
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v2, previousUnread);
-  assert.equal(extension.badge.text, "1");
+  assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, previousTracker);
+  assert.equal(extension.badge.text, "");
+  assert.deepEqual(extension.badge.textHistory, []);
 });
 
 test("the extension manifest wires YouTube permissions, tracking, and alarms", () => {
