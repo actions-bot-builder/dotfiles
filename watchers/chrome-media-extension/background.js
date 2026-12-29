@@ -962,11 +962,12 @@ function sendCommandToPlayer(player, action, value) {
 }
 
 function extractYtInitialData(html) {
-  const pattern = /(?:var\s+ytInitialData|window\[['"]ytInitialData['"]\]|ytInitialData)\s*=\s*/g;
+  const pattern = /(?:(?:var|let|const)\s+ytInitialData|window\[['"]ytInitialData['"]\]|ytInitialData)\s*=\s*/g;
   let match;
   while ((match = pattern.exec(html)) !== null) {
-    const start = html.indexOf("{", match.index + match[0].length);
-    if (start === -1 || start - (match.index + match[0].length) > 16) continue;
+    const afterEq = match.index + match[0].length;
+    const start = html.indexOf("{", afterEq);
+    if (start === -1 || html.slice(afterEq, start).trim() !== "") continue;
     let depth = 0;
     let inString = false;
     let escape = false;
@@ -1002,36 +1003,12 @@ function extractYtInitialData(html) {
 }
 
 const YT_SUBS_CACHE_KEY = "yt_subscriptions_cache_v2";
-const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
 const YT_SUBS_REFRESH_ALARM = "watchers_youtube_subscriptions_refresh";
 const YT_SUBS_REFRESH_MINUTES = 10;
-const YT_AUTO_ACK_COUNT = 5;
 let youtubeSubscriptionsFetchPromise = null;
 
 function isYouTubeVideoId(value) {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{11}$/.test(value);
-}
-
-function autoAckYouTubeVideos(trackerState, videoIds, now) {
-  const base = trackerState && typeof trackerState === "object" && !Array.isArray(trackerState)
-    ? trackerState
-    : {};
-  const tracker = { ...base };
-  let changed = false;
-  for (const id of videoIds.slice(0, YT_AUTO_ACK_COUNT)) {
-    if (!isYouTubeVideoId(id)) continue;
-    const raw = tracker[id];
-    const entry = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
-    if (Number.isFinite(entry.ack) && entry.ack > 0) continue;
-    if (Number.isFinite(entry.seen) && entry.seen > 0) {
-      entry.ack = entry.seen;
-    } else {
-      entry.ack = now;
-    }
-    tracker[id] = entry;
-    changed = true;
-  }
-  return { tracker, changed };
 }
 
 async function ensureYouTubeRefreshAlarm() {
@@ -1087,24 +1064,45 @@ function pickThumbnailUrl(sources, videoId) {
   return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 }
 
+function ytTextFromField(field) {
+  if (!field) return "";
+  if (typeof field === "string") return field.trim();
+  if (typeof field.content === "string" && field.content.trim()) return field.content.trim();
+  if (typeof field.simpleText === "string" && field.simpleText.trim()) return field.simpleText.trim();
+  if (Array.isArray(field.runs)) {
+    const joined = field.runs.map((r) => (typeof r?.text === "string" ? r.text : "")).join("").trim();
+    if (joined) return joined;
+  }
+  if (typeof field.accessibility?.accessibilityData?.label === "string") {
+    return field.accessibility.accessibilityData.label.trim();
+  }
+  return "";
+}
+
 function extractLockupVideo(lvm) {
   if (!lvm || typeof lvm !== "object") return null;
-  if (lvm.contentType && lvm.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO") return null;
-
-  const videoId =
-    lvm.contentId ||
-    lvm.contentImage?.thumbnailViewModel?.videoThumbnailCommand?.watchEndpoint?.videoId ||
-    lvm.metadata?.lockupMetadataViewModel?.title?.command?.watchEndpoint?.videoId ||
-    lvm.rendererContext?.commandContext?.onTap?.innertubeCommand?.watchEndpoint?.videoId ||
-    "";
-  if (typeof videoId !== "string" || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+  const contentType = String(lvm.contentType || "").toUpperCase();
+  if (contentType && !contentType.includes("VIDEO")) return null;
+  const tapCmd = lvm.rendererContext?.commandContext?.onTap?.innertubeCommand;
+  if (tapCmd?.reelWatchEndpoint && !tapCmd?.watchEndpoint) return null;
 
   const md = lvm.metadata?.lockupMetadataViewModel || {};
-  const title =
-    (typeof md.title?.content === "string" && md.title.content.trim()) ||
-    md.title?.runs?.map((r) => r.text).join("").trim() ||
-    md.title?.simpleText?.trim() ||
+  const thumbModel = lvm.contentImage?.thumbnailViewModel;
+  const videoId =
+    lvm.contentId ||
+    thumbModel?.videoThumbnailCommand?.watchEndpoint?.videoId ||
+    thumbModel?.rendererContext?.commandContext?.onTap?.innertubeCommand?.watchEndpoint?.videoId ||
+    md.title?.command?.watchEndpoint?.videoId ||
+    md.title?.commandRuns?.[0]?.onTap?.innertubeCommand?.watchEndpoint?.videoId ||
+    tapCmd?.watchEndpoint?.videoId ||
     "";
+  if (!isYouTubeVideoId(videoId)) return null;
+
+  const title =
+    ytTextFromField(md.title) ||
+    (typeof lvm.rendererContext?.accessibilityContext?.label === "string"
+      ? lvm.rendererContext.accessibilityContext.label.trim()
+      : "");
   if (!title) return null;
 
   const avatar = md.image?.decoratedAvatarViewModel;
@@ -1161,7 +1159,6 @@ function extractLockupVideo(lvm) {
     if (cleaned) author = cleaned;
   }
 
-  const thumbModel = lvm.contentImage?.thumbnailViewModel;
   const thumbnailUrl = pickThumbnailUrl(
     thumbModel?.image?.sources || thumbModel?.thumbnail?.sources,
     videoId
@@ -1197,19 +1194,22 @@ function extractLockupVideo(lvm) {
 }
 
 function extractLegacyVideo(vr) {
-  if (!vr || typeof vr.videoId !== "string" || !/^[a-zA-Z0-9_-]{11}$/.test(vr.videoId)) return null;
-  const videoId = vr.videoId;
-  const title =
-    vr.title?.runs?.map((r) => r.text).join("").trim() ||
-    vr.title?.simpleText?.trim() ||
-    "";
+  if (!vr || typeof vr !== "object") return null;
+  const videoId = vr.videoId || vr.navigationEndpoint?.watchEndpoint?.videoId || "";
+  if (!isYouTubeVideoId(videoId)) return null;
+  const title = ytTextFromField(vr.title) || ytTextFromField(vr.headline);
   if (!title) return null;
   const authorRun =
     vr.shortBylineText?.runs?.[0] ||
     vr.ownerText?.runs?.[0] ||
     vr.longBylineText?.runs?.[0] ||
     null;
-  const author = authorRun?.text?.trim() || "";
+  const author =
+    authorRun?.text?.trim() ||
+    ytTextFromField(vr.shortBylineText) ||
+    ytTextFromField(vr.ownerText) ||
+    ytTextFromField(vr.longBylineText) ||
+    "";
   const authorNav = authorRun?.navigationEndpoint;
   const authorUrl = normalizeYouTubeUrl(
     authorNav?.commandMetadata?.webCommandMetadata?.url ||
@@ -1217,8 +1217,11 @@ function extractLegacyVideo(vr) {
     (authorNav?.browseEndpoint?.browseId ? `/channel/${authorNav.browseEndpoint.browseId}` : "")
   );
   const thumbnailUrl = pickThumbnailUrl(vr.thumbnail?.thumbnails, videoId);
-  const time = vr.publishedTimeText?.simpleText?.trim() || "";
-  const duration = vr.lengthText?.simpleText?.trim() || "";
+  const time = ytTextFromField(vr.publishedTimeText);
+  const timeOverlay = Array.isArray(vr.thumbnailOverlays)
+    ? vr.thumbnailOverlays.find((o) => o?.thumbnailOverlayTimeStatusRenderer)?.thumbnailOverlayTimeStatusRenderer
+    : null;
+  const duration = ytTextFromField(vr.lengthText) || ytTextFromField(timeOverlay?.text);
 
   return {
     videoId,
@@ -1365,44 +1368,56 @@ function parseYouTubeSubscriptionHtml(html) {
   const root = extractSelectedTabContent(data);
   const videos = [];
   const seen = new Set();
+  const skippedKeys = new Set([
+    "header",
+    "topbar",
+    "guide",
+    "trackingParams",
+    "frameworkUpdates",
+    "reelShelfRenderer",
+    "shortsLockupViewModel",
+    "horizontalListRenderer",
+    "horizontalMovieListRenderer",
+    "adSlotRenderer"
+  ]);
+  const skippedShelfTitleRe = /(?:most relevant|m[aá]s relevante|shorts|featured|recommended|breaking news)/i;
+  const handledKeys = new Set([
+    "lockupViewModel",
+    "videoRenderer",
+    "gridVideoRenderer",
+    "videoCardRenderer",
+    "compactVideoRenderer"
+  ]);
+
+  function pushVideo(video) {
+    if (!video || seen.has(video.videoId)) return;
+    seen.add(video.videoId);
+    videos.push(video);
+  }
 
   function scan(node) {
     if (!node || typeof node !== "object") return;
-    if (
-      node.reelShelfRenderer ||
-      node.shortsLockupViewModel ||
-      node.richSectionRenderer ||
-      node.richShelfRenderer ||
-      node.horizontalListRenderer ||
-      node.horizontalMovieListRenderer
-    ) return;
-
-    if (node.lockupViewModel) {
-      const video = extractLockupVideo(node.lockupViewModel);
-      if (video && !seen.has(video.videoId)) {
-        seen.add(video.videoId);
-        videos.push(video);
-      }
-      return;
-    }
-
-    const vr = node.videoRenderer || node.gridVideoRenderer;
-    if (vr) {
-      const video = extractLegacyVideo(vr);
-      if (video && !seen.has(video.videoId)) {
-        seen.add(video.videoId);
-        videos.push(video);
-      }
-      return;
-    }
 
     if (Array.isArray(node)) {
       for (const item of node) scan(item);
-    } else {
-      for (const k of Object.keys(node)) {
-        if (k === "header" || k === "trackingParams" || k === "frameworkUpdates") continue;
-        scan(node[k]);
+      return;
+    }
+
+    if (node.lockupViewModel) {
+      pushVideo(extractLockupVideo(node.lockupViewModel));
+    }
+    const vr = node.videoRenderer || node.gridVideoRenderer || node.videoCardRenderer || node.compactVideoRenderer;
+    if (vr) {
+      pushVideo(extractLegacyVideo(vr));
+    }
+
+    for (const k of Object.keys(node)) {
+      if (skippedKeys.has(k) || handledKeys.has(k)) continue;
+      if (k === "richShelfRenderer") {
+        const shelfTitle = ytTextFromField(node[k]?.title);
+        if (shelfTitle && skippedShelfTitleRe.test(shelfTitle)) continue;
       }
+      scan(node[k]);
     }
   }
 
@@ -1436,33 +1451,13 @@ async function fetchYouTubeSubscriptions(refreshId = latestYouTubeRefreshId) {
   if (refreshId !== latestYouTubeRefreshId) {
     return videos;
   }
-  const stored = await chrome.storage.local.get([YT_SUBS_CACHE_KEY, YT_TRACKER_STORAGE_KEY]);
-  const previousCache = stored?.[YT_SUBS_CACHE_KEY];
-  const currentIds = [];
-  const currentIdSet = new Set();
-  for (const video of videos) {
-    if (!isYouTubeVideoId(video?.videoId) || currentIdSet.has(video.videoId)) continue;
-    currentIdSet.add(video.videoId);
-    currentIds.push(video.videoId);
-  }
-  const now = Date.now();
-  const updates = {
+  await chrome.storage.local.set({
     [YT_SUBS_CACHE_KEY]: {
-      ...(previousCache && typeof previousCache === "object" && !Array.isArray(previousCache) ? previousCache : {}),
       schema_version: 1,
       videos,
-      updated_at_ms: now
+      updated_at_ms: Date.now()
     }
-  };
-  const { tracker, changed } = autoAckYouTubeVideos(
-    stored?.[YT_TRACKER_STORAGE_KEY],
-    currentIds,
-    now
-  );
-  if (changed) {
-    updates[YT_TRACKER_STORAGE_KEY] = tracker;
-  }
-  await chrome.storage.local.set(updates);
+  });
   return videos;
 }
 

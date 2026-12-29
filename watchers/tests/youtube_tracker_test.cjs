@@ -14,7 +14,7 @@ const {
 const trackerPath = join(extensionDir, "youtube_tracker_sync.js");
 const STORAGE_KEY = "yt_subs_tracker_v2";
 
-test("the YouTube tracker syncs local and extension ACK state and answers pull requests", async () => {
+test("the YouTube tracker only syncs on explicit yt_tracker_pull requests", async () => {
   const localMap = new Map([
     [STORAGE_KEY, JSON.stringify({
       aaaaaaaaaaa: { seen: 200, ack: 300 },
@@ -48,11 +48,15 @@ test("the YouTube tracker syncs local and extension ACK state and answers pull r
   };
 
   runInNewContext(readFileSync(trackerPath, "utf8"), context, { filename: trackerPath });
-  await waitFor(() => {
-    const local = JSON.parse(localMap.get(STORAGE_KEY) || "{}");
-    return storage.data[STORAGE_KEY]?.aaaaaaaaaaa?.ack === 100 &&
-      local.bbbbbbbbbbb?.seen === 500;
+  await flush(6);
+  assert.equal(storage.data[STORAGE_KEY].bbbbbbbbbbb.seen, 500);
+  assert.equal(storage.data[STORAGE_KEY].aaaaaaaaaaa.seen, undefined, "must not auto-sync on page load");
+  assert.equal(JSON.parse(localMap.get(STORAGE_KEY)).bbbbbbbbbbb, undefined);
+
+  const firstResponse = await new Promise((resolve) => {
+    runtimeMessage.first()({ type: "yt_tracker_pull" }, {}, resolve);
   });
+  assert.equal(firstResponse.ok, true);
 
   const expected = {
     aaaaaaaaaaa: { ack: 100, seen: 200 },
@@ -69,8 +73,8 @@ test("the YouTube tracker syncs local and extension ACK state and answers pull r
   const response = await new Promise((resolve) => {
     runtimeMessage.first()({ type: "yt_tracker_pull" }, {}, resolve);
   });
-  assert.deepEqual(JSON.parse(JSON.stringify(response)), { ok: true });
-  await waitFor(() => storage.data[STORAGE_KEY]?.ddddddddddd?.ack === 700);
+  assert.equal(response.ok, true);
+  assert.deepEqual(storage.data[STORAGE_KEY].ddddddddddd, { ack: 700, seen: 700 });
   assert.deepEqual(JSON.parse(localMap.get(STORAGE_KEY)), {
     aaaaaaaaaaa: { ack: 100, seen: 200 },
     bbbbbbbbbbb: { ack: 500, seen: 500 },
@@ -118,6 +122,13 @@ test("the YouTube tracker preserves ACKs added while a sync write is in flight",
   };
 
   runInNewContext(readFileSync(trackerPath, "utf8"), context, { filename: trackerPath });
+  await flush(4);
+  assert.equal(injected, false, "must not touch storage until explicitly pulled");
+
+  const pullResult = await new Promise((resolve) => {
+    runtimeMessage.first()({ type: "yt_tracker_pull" }, {}, resolve);
+  });
+  assert.equal(pullResult.ok, true);
   await waitFor(() =>
     baseStorage.data[STORAGE_KEY]?.aaaaaaaaaaa?.ack === 100 &&
     baseStorage.data[STORAGE_KEY]?.bbbbbbbbbbb?.ack === 200

@@ -14,6 +14,8 @@ const keyjumpConfigStatus = document.getElementById("keyjump-config-status");
 const ytList = document.getElementById("yt-subs-list");
 const ytStatus = document.getElementById("yt-subs-status");
 const ytRefreshBtn = document.getElementById("yt-refresh");
+const ytSyncBtn = document.getElementById("yt-sync");
+const ytCounts = document.getElementById("yt-counts");
 const popoutBtn = document.getElementById("popout-btn");
 
 const popupParams = new URLSearchParams(location.search);
@@ -23,7 +25,7 @@ const popoutTabId = rawPopoutTabId !== null && /^\d+$/.test(rawPopoutTabId) ? Nu
 if (isPopout) document.documentElement.classList.add("is-popout");
 
 const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
-const YT_HOVER_ACK_MS = 300;
+const YT_HOVER_ACK_MS = 500;
 let ytStateMap = {};
 let ytStateLoadPromise = null;
 let ytSaveChain = Promise.resolve();
@@ -31,6 +33,9 @@ let ytHoverTimer = null;
 let ytHoverVideoId = null;
 let ytRenderedSignature = "";
 let ytLoadGen = 0;
+let ytPointerReady = false;
+let ytLastPointerX = null;
+let ytLastPointerY = null;
 
 let activeTabId = null;
 let activeHostname = null;
@@ -203,11 +208,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     setKeyjumpConfigStatus("");
   }
   if (areaName === "local" && changes[YT_TRACKER_STORAGE_KEY]) {
-    mergeIntoYtStateMap(changes[YT_TRACKER_STORAGE_KEY].newValue);
+    ytStateMap = sanitizeYtStateMap(changes[YT_TRACKER_STORAGE_KEY].newValue);
     refreshYtCardStatuses();
-    if (storedYtMapMissingLocalEntries(changes[YT_TRACKER_STORAGE_KEY].newValue)) {
-      void saveYtStateMap();
-    }
   }
 });
 
@@ -410,25 +412,42 @@ function clearYtHoverTimer() {
   ytHoverTimer = null;
 }
 
-function mergeIntoYtStateMap(incoming) {
-  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return;
-  for (const [id, entry] of Object.entries(incoming)) {
+function sanitizeYtStateMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [id, entry] of Object.entries(raw)) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const cur = ytStateMap[id] || {};
-    const next = {};
-    if (cur.ack && entry.ack) next.ack = Math.min(cur.ack, entry.ack);
-    else if (cur.ack || entry.ack) next.ack = cur.ack || entry.ack;
-    if (cur.seen && entry.seen) next.seen = Math.min(cur.seen, entry.seen);
-    else if (cur.seen || entry.seen) next.seen = cur.seen || entry.seen;
-    if (next.seen && !next.ack) next.ack = next.seen;
-    if (next.ack || next.seen) ytStateMap[id] = next;
+    const clean = {};
+    if (Number.isFinite(entry.ack) && entry.ack > 0) clean.ack = entry.ack;
+    if (Number.isFinite(entry.seen) && entry.seen > 0) clean.seen = entry.seen;
+    if (clean.seen && !clean.ack) clean.ack = clean.seen;
+    if (clean.ack || clean.seen) out[id] = clean;
   }
+  return out;
+}
+
+function updateYtCounts() {
+  if (!ytCounts) return;
+  let total = 0;
+  let newCount = 0;
+  let ackCount = 0;
+  let seenCount = 0;
+  for (const card of ytList.children) {
+    if (!card.dataset?.videoId) continue;
+    total++;
+    const status = getYtStatus(card.dataset.videoId);
+    if (status === "seen") seenCount++;
+    else if (status === "ack") ackCount++;
+    else newCount++;
+  }
+  ytCounts.textContent = total ? `${total} (${newCount} new, ${ackCount} ack, ${seenCount} seen)` : "";
 }
 
 function refreshYtCardStatuses() {
   for (const card of ytList.children) {
     if (card.dataset?.videoId) applyYtCardStatus(card, card.dataset.videoId);
   }
+  updateYtCounts();
 }
 
 function loadYtStateMap() {
@@ -436,9 +455,11 @@ function loadYtStateMap() {
     ytStateLoadPromise = chrome.storage.local
       .get(YT_TRACKER_STORAGE_KEY)
       .then((stored) => {
-        mergeIntoYtStateMap(stored?.[YT_TRACKER_STORAGE_KEY]);
+        ytStateMap = sanitizeYtStateMap(stored?.[YT_TRACKER_STORAGE_KEY]);
       })
-      .catch(() => {});
+      .catch(() => {
+        ytStateMap = {};
+      });
   }
   return ytStateLoadPromise;
 }
@@ -446,33 +467,25 @@ function loadYtStateMap() {
 async function syncYtTrackerFromOpenTabs() {
   try {
     const tabs = await chrome.tabs.query({ url: "https://www.youtube.com/*" });
-    if (tabs.length > 0) {
-      await Promise.race([
-        Promise.allSettled(
-          tabs
-            .filter((t) => Number.isInteger(t.id))
-            .map((t) => chrome.tabs.sendMessage(t.id, { type: "yt_tracker_pull" }).catch(() => {}))
-        ),
-        new Promise((resolve) => setTimeout(resolve, 250))
-      ]);
+    if (tabs.length === 0) {
+      setYtStatus("Open a YouTube tab to sync ACK/SEEN state.", true);
+      return;
     }
-  } catch {}
-  ytStateLoadPromise = null;
-  await loadYtStateMap();
-  refreshYtCardStatuses();
-}
-
-function storedYtMapMissingLocalEntries(storedMap) {
-  if (!storedMap || typeof storedMap !== "object" || Array.isArray(storedMap)) {
-    return Object.keys(ytStateMap).length > 0;
+    await Promise.race([
+      Promise.allSettled(
+        tabs
+          .filter((t) => Number.isInteger(t.id))
+          .map((t) => chrome.tabs.sendMessage(t.id, { type: "yt_tracker_pull" }).catch(() => {}))
+      ),
+      new Promise((resolve) => setTimeout(resolve, 400))
+    ]);
+    const stored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
+    ytStateMap = sanitizeYtStateMap(stored?.[YT_TRACKER_STORAGE_KEY]);
+    refreshYtCardStatuses();
+    setYtStatus("");
+  } catch {
+    setYtStatus("Could not sync ACK/SEEN state from YouTube.", true);
   }
-  for (const [id, entry] of Object.entries(ytStateMap)) {
-    const stored = storedMap[id];
-    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return true;
-    if (entry?.ack && !stored.ack) return true;
-    if (entry?.seen && !stored.seen) return true;
-  }
-  return false;
 }
 
 function saveYtStateMap() {
@@ -511,14 +524,27 @@ function markYtSeen(videoId) {
   return saveYtStateMap();
 }
 
+function resetYtStatus(videoId) {
+  if (!videoId || !(videoId in ytStateMap)) return null;
+  delete ytStateMap[videoId];
+  return saveYtStateMap();
+}
+
 function applyYtCardStatus(card, videoId) {
   const status = getYtStatus(videoId);
   card.dataset.status = status;
   const badge = card.querySelector(":scope > .yt-badge");
   if (!badge) return;
-  if (status === "seen") badge.textContent = "SEEN";
-  else if (status === "ack") badge.textContent = "ACK";
-  else badge.textContent = "";
+  if (status === "seen") {
+    badge.textContent = "SEEN";
+    badge.title = "Click to reset to New";
+  } else if (status === "ack") {
+    badge.textContent = "ACK";
+    badge.title = "Click to reset to New";
+  } else {
+    badge.textContent = "";
+    badge.title = "";
+  }
 }
 
 function bindYtVideoOpen(link, card, videoId, videoUrl) {
@@ -526,7 +552,10 @@ function bindYtVideoOpen(link, card, videoId, videoUrl) {
     e.preventDefault();
     clearYtHoverTimer();
     const pending = markYtSeen(videoId);
-    applyYtCardStatus(card, videoId);
+    for (const el of ytList.children) {
+      if (el.dataset?.videoId === videoId) applyYtCardStatus(el, videoId);
+    }
+    updateYtCounts();
     if (pending) await pending;
     chrome.tabs.create({ url: videoUrl, active });
   };
@@ -546,6 +575,7 @@ function renderYtSubscriptions(videos) {
     ytHoverVideoId = null;
     ytRenderedSignature = "";
     ytList.textContent = "";
+    updateYtCounts();
     return;
   }
 
@@ -570,8 +600,17 @@ function renderYtSubscriptions(videos) {
     card.className = "yt-video-card";
     if (videoId) card.dataset.videoId = videoId;
 
-    const badge = document.createElement("span");
+    const badge = document.createElement("button");
+    badge.type = "button";
     badge.className = "yt-badge";
+    badge.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearYtHoverTimer();
+      void resetYtStatus(videoId);
+      applyYtCardStatus(card, videoId);
+      updateYtCounts();
+    });
     card.appendChild(badge);
 
     const thumbWrap = document.createElement("a");
@@ -640,6 +679,7 @@ function renderYtSubscriptions(videos) {
 
     if (videoId) {
       card.addEventListener("mouseenter", () => {
+        if (!ytPointerReady) return;
         ytHoverVideoId = videoId;
         clearYtHoverTimer();
         if (getYtStatus(videoId) !== "new") return;
@@ -649,6 +689,7 @@ function renderYtSubscriptions(videos) {
             for (const el of ytList.children) {
               if (el.dataset?.videoId === videoId) applyYtCardStatus(el, videoId);
             }
+            updateYtCounts();
           }
         }, YT_HOVER_ACK_MS);
       });
@@ -664,6 +705,7 @@ function renderYtSubscriptions(videos) {
   }
 
   ytList.appendChild(fragment);
+  updateYtCounts();
 }
 
 async function loadYtSubscriptions(force = false) {
@@ -671,7 +713,6 @@ async function loadYtSubscriptions(force = false) {
   if (ytRefreshBtn) ytRefreshBtn.classList.add("spinning");
   await loadYtStateMap();
   if (gen !== ytLoadGen) return;
-  const syncPromise = syncYtTrackerFromOpenTabs();
 
   if (!force) {
     try {
@@ -683,8 +724,6 @@ async function loadYtSubscriptions(force = false) {
     } catch (_) {}
   }
 
-  await syncPromise;
-  if (gen !== ytLoadGen) return;
   try {
     const response = await chrome.runtime.sendMessage({
       type: "youtube_subscriptions_get",
@@ -706,9 +745,48 @@ async function loadYtSubscriptions(force = false) {
   }
 }
 
+if (ytList) {
+  ytList.addEventListener("pointermove", (e) => {
+    if (ytLastPointerX === e.clientX && ytLastPointerY === e.clientY) return;
+    ytLastPointerX = e.clientX;
+    ytLastPointerY = e.clientY;
+    ytPointerReady = true;
+  });
+  ytList.addEventListener("scroll", () => {
+    ytHoverVideoId = null;
+    clearYtHoverTimer();
+  });
+  ytList.addEventListener("mouseleave", () => {
+    ytHoverVideoId = null;
+    clearYtHoverTimer();
+  });
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("blur", () => {
+    ytHoverVideoId = null;
+    clearYtHoverTimer();
+  });
+}
+
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") {
+      ytHoverVideoId = null;
+      clearYtHoverTimer();
+    }
+  });
+}
+
 if (ytRefreshBtn) {
   ytRefreshBtn.addEventListener("click", () => {
     void loadYtSubscriptions(true);
+  });
+}
+
+if (ytSyncBtn) {
+  ytSyncBtn.addEventListener("click", () => {
+    void syncYtTrackerFromOpenTabs();
   });
 }
 

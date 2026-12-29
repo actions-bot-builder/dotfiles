@@ -3,7 +3,6 @@
   const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 
   let syncing = false;
-  let resyncQueued = false;
 
   function sanitizeMap(raw) {
     const out = {};
@@ -56,10 +55,7 @@
   }
 
   async function syncNow() {
-    if (syncing) {
-      resyncQueued = true;
-      return;
-    }
+    if (syncing) return { ok: true, skipped: true };
     syncing = true;
     try {
       const localMap = readLocal();
@@ -71,12 +67,18 @@
           localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
         } catch {}
       }
+      let finalMerged = merged;
+      let finalChangedLocal = changedLocal;
+      let finalChangedExt = changedExt;
       if (changedExt) {
         // Re-read storage before writing so ACKs saved from the popup between
         // our first read and this write are merged instead of overwritten.
         const latestStored = await chrome.storage.local.get(STORAGE_KEY);
         const latestExtMap = sanitizeMap(latestStored?.[STORAGE_KEY]);
         const final = mergeMaps(merged, latestExtMap);
+        finalMerged = final.merged;
+        finalChangedLocal = changedLocal || final.changedLocal;
+        finalChangedExt = final.changedExt;
         if (final.changedLocal) {
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(final.merged));
@@ -86,27 +88,26 @@
           await chrome.storage.local.set({ [STORAGE_KEY]: final.merged });
         }
       }
-    } catch {} finally {
+      return {
+        ok: true,
+        count: Object.keys(finalMerged).length,
+        changedLocal: finalChangedLocal,
+        changedExt: finalChangedExt
+      };
+    } finally {
       syncing = false;
-      if (resyncQueued) {
-        resyncQueued = false;
-        void syncNow();
-      }
     }
   }
 
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "local" && changes[STORAGE_KEY]) {
-      void syncNow();
-    }
-  });
-
+  // Only sync on explicit request from the popup so YouTube tab state is never
+  // silently imported or overwritten in the background.
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === "yt_tracker_pull") {
-      syncNow().then(() => sendResponse({ ok: true }));
+      syncNow().then(
+        (result) => sendResponse(result),
+        (err) => sendResponse({ ok: false, error: err?.message || "Sync failed." })
+      );
       return true;
     }
   });
-
-  void syncNow();
 })();

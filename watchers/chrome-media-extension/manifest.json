@@ -55,16 +55,6 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["youtube_tracker_sync.js"],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["youtube_tracker_sync.js"],
-      "run_at": "document_idle"
-    },
-    {
       "matches": [
         "https://spotidown.app/*",
         "https://*.spotidown.app/*",

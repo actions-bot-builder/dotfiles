@@ -84,100 +84,12 @@
         min-width: 0;
       }
 
-      .header-actions {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        min-width: 0;
-      }
-
-      .header-actions {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        min-width: 0;
-      }
-
       .site-url {
         font-size: var(--text-xs);
         color: var(--text-secondary);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-      }
-
-      #popout-btn {
-        padding: 2px;
-      }
-
-      html.is-popout,
-      html.is-popout body {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-      }
-
-      html.is-popout #popout-btn {
-        display: none;
-      }
-
-      html.is-popout .content {
-        flex: 1 1 auto;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-      }
-
-      html.is-popout .yt-section {
-        flex: 1 1 auto;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-      }
-
-      html.is-popout .yt-subs-list {
-        flex: 1 1 auto;
-        min-height: 0;
-        max-height: none;
-      }
-
-      #popout-btn {
-        padding: 2px;
-      }
-
-      html.is-popout,
-      html.is-popout body {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-      }
-
-      html.is-popout #popout-btn {
-        display: none;
-      }
-
-      html.is-popout .content {
-        flex: 1 1 auto;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-      }
-
-      html.is-popout .yt-section {
-        flex: 1 1 auto;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-      }
-
-      html.is-popout .yt-subs-list {
-        flex: 1 1 auto;
-        min-height: 0;
-        max-height: none;
       }
 
       #popout-btn {
@@ -517,7 +429,25 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: var(--space-2);
         margin-bottom: 6px;
+      }
+
+      .yt-header-left,
+      .yt-header-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+      }
+
+      .yt-counts {
+        font-size: var(--text-xs);
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .yt-counts:empty {
+        display: none;
       }
 
       .yt-header h2 {

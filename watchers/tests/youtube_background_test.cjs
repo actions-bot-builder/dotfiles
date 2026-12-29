@@ -150,7 +150,7 @@ const OLD_VIDEO = {
   videoUrl: "https://www.youtube.com/watch?v=aaaaaaaaaaa"
 };
 
-test("the service worker scrapes YouTube every 10 minutes, auto-ACKs the first 5 videos, and sets no badge", async () => {
+test("the service worker scrapes YouTube every 10 minutes without auto-ACKing or setting a badge", async () => {
   const modern = lockupVideo({
     videoId: "bbbbbbbbbbb",
     title: "Modern lockup upload",
@@ -259,15 +259,10 @@ test("the service worker scrapes YouTube every 10 minutes, auto-ACKs the first 5
   );
   assert.equal(extension.storage.data.yt_subs_unread_v2, undefined);
 
-  const tracker = extension.storage.data.yt_subs_tracker_v2;
-  for (const id of ["bbbbbbbbbbb", "ccccccccccc", "11111111111", "22222222222", "33333333333"]) {
-    assert.ok(tracker[id]?.ack > 0, `${id} should be auto-ACKed`);
-    assert.equal(tracker[id]?.seen, undefined, `${id} should not be marked seen`);
-  }
-  assert.equal(tracker["44444444444"], undefined, "videos after the first 5 must remain unacknowledged");
+  assert.equal(extension.storage.data.yt_subs_tracker_v2, undefined, "background scraping must never auto-ACK videos");
 });
 
-test("the first feed scrape auto-ACKs visible uploads and existing alarms are not reset", async () => {
+test("the first feed scrape leaves uploads unacknowledged and existing alarms are not reset", async () => {
   const first = legacyVideo({
     videoId: "aaaaaaaaaaa",
     title: "Baseline upload",
@@ -299,8 +294,7 @@ test("the first feed scrape auto-ACKs visible uploads and existing alarms are no
   assert.equal(extension.badge.text, "");
   assert.deepEqual(extension.badge.textHistory, []);
   assert.equal(extension.storage.data.yt_subs_unread_v2, undefined);
-  const firstAck = extension.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.ack;
-  assert.ok(firstAck > 0);
+  assert.equal(extension.storage.data.yt_subs_tracker_v2, undefined);
 
   stream = [{ videoRenderer: first }, { videoRenderer: second }];
   extension.emitAlarm(REFRESH_ALARM);
@@ -310,11 +304,10 @@ test("the first feed scrape auto-ACKs visible uploads and existing alarms are no
   );
   assert.equal(extension.badge.text, "");
   assert.deepEqual(extension.badge.textHistory, []);
-  assert.equal(extension.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.ack, firstAck);
-  assert.ok(extension.storage.data.yt_subs_tracker_v2.bbbbbbbbbbb.ack > 0);
+  assert.equal(extension.storage.data.yt_subs_tracker_v2, undefined);
 });
 
-test("auto-ACK preserves existing ACK and SEEN timestamps and never sets a badge for stale unread state", async () => {
+test("feed scraping never rewrites yt_subs_tracker_v2 and never sets a badge for stale unread state", async () => {
   const stream = [
     "aaaaaaaaaaa",
     "bbbbbbbbbbb",
@@ -366,17 +359,16 @@ test("auto-ACK preserves existing ACK and SEEN timestamps and never sets a badge
   await waitFor(() => cacheWrites === 1);
 
   const tracker = extension.storage.data.yt_subs_tracker_v2;
-  assert.deepEqual(tracker.aaaaaaaaaaa, { ack: 100 });
-  assert.deepEqual(tracker.bbbbbbbbbbb, { ack: 200, seen: 200 });
-  assert.deepEqual(tracker.ccccccccccc, { ack: 150, seen: 250 });
-  assert.ok(tracker["11111111111"]?.ack > 0);
-  assert.ok(tracker["22222222222"]?.ack > 0);
-  assert.equal(tracker["33333333333"], undefined);
-  assert.equal(trackerWrites, 1);
+  assert.deepEqual(tracker, {
+    aaaaaaaaaaa: { ack: 100 },
+    bbbbbbbbbbb: { seen: 200 },
+    ccccccccccc: { ack: 150, seen: 250 }
+  });
+  assert.equal(trackerWrites, 0);
 
   extension.emitAlarm(REFRESH_ALARM);
   await waitFor(() => cacheWrites === 2);
-  assert.equal(trackerWrites, 1, "skip rewriting yt_subs_tracker_v2 when the first 5 videos are already ACKed");
+  assert.equal(trackerWrites, 0);
 
   await extension.setTracker({ aaaaaaaaaaa: { ack: 100 } });
   assert.equal(extension.badge.text, "");
@@ -493,6 +485,28 @@ test("YouTube scraper bypasses HTTP cache, skips non-feed shelves and unselected
                       }
                     },
                     {
+                      richSectionRenderer: {
+                        content: {
+                          richShelfRenderer: {
+                            title: { runs: [{ text: "Today" }] },
+                            contents: [{
+                              richItemRenderer: {
+                                content: {
+                                  videoRenderer: legacyVideo({
+                                    videoId: "ttttttttttt",
+                                    title: "Today shelf video",
+                                    author: "Today Channel",
+                                    authorUrl: "/@todaychannel",
+                                    time: "10 min ago"
+                                  })
+                                }
+                              }
+                            }]
+                          }
+                        }
+                      }
+                    },
+                    {
                       horizontalListRenderer: {
                         items: [{
                           videoRenderer: legacyVideo({
@@ -588,6 +602,7 @@ test("YouTube scraper bypasses HTTP cache, skips non-feed shelves and unselected
   assert.equal(response.ok, true);
   assert.equal(extension.fetchCalls[0].options.cache, "no-store");
   const expectedOrder = [
+    "ttttttttttt",
     "ccccccccccc",
     "ddddddddddd",
     "eeeeeeeeeee",

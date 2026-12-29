@@ -403,7 +403,91 @@ test("parseYouTubeSubscriptionHtml extracts lockupViewModel, legacy renderers, i
   assert.equal(videos[0].author, "Legacy Chan");
 });
 
-test("fetchYouTubeSubscriptions bypasses HTTP cache and errors instead of emitting fake placeholders", async () => {
+test("parseYouTubeSubscriptionHtml keeps real Today shelf videos while skipping Most relevant, horizontal carousels, shorts, and ads", () => {
+  const { context } = loadBackground();
+  const data = {
+    contents: {
+      twoColumnBrowseResultsRenderer: {
+        tabs: [{
+          tabRenderer: {
+            selected: true,
+            content: {
+              richGridRenderer: {
+                contents: [
+                  {
+                    richSectionRenderer: {
+                      content: {
+                        richShelfRenderer: {
+                          title: { runs: [{ text: "Today" }] },
+                          contents: [
+                            {
+                              richItemRenderer: {
+                                content: {
+                                  lockupViewModel: {
+                                    contentId: "vidSHELF001",
+                                    contentType: "LOCKUP_CONTENT_TYPE_VIDEO",
+                                    metadata: {
+                                      lockupMetadataViewModel: {
+                                        title: { content: "Shelf Video" },
+                                        metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: "Shelf Chan" } }] }, { metadataParts: [{ text: { content: "1 hour ago" } }] }] } }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              reelShelfRenderer: {
+                                items: [{ videoRenderer: { videoId: "vidSHORT002", title: { simpleText: "Skip Short" } } }]
+                              }
+                            },
+                            {
+                              adSlotRenderer: {
+                                videoRenderer: { videoId: "vidAD000003", title: { simpleText: "Skip Ad" } }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    richSectionRenderer: {
+                      content: {
+                        richShelfRenderer: {
+                          title: { runs: [{ text: "Most relevant" }] },
+                          contents: [{ videoRenderer: { videoId: "vidPROMO005", title: { simpleText: "Skip Promoted" }, publishedTimeText: { simpleText: "2 minutes ago" } } }]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    horizontalListRenderer: {
+                      items: [{
+                        videoCardRenderer: {
+                          videoId: "vidCARD0004",
+                          headline: { simpleText: "Skip Carousel" },
+                          shortBylineText: { runs: [{ text: "Card Chan" }] },
+                          publishedTimeText: { simpleText: "30 minutes ago" }
+                        }
+                      }]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }]
+      }
+    }
+  };
+  const html = `<script>var ytInitialData = ${JSON.stringify(data)};</script>`;
+  const videos = context.parseYouTubeSubscriptionHtml(html);
+  assert.deepEqual(videos.map((v) => v.videoId), ["vidSHELF001"]);
+  assert.equal(videos[0].title, "Shelf Video");
+});
+
+test("fetchYouTubeSubscriptions bypasses HTTP cache, errors instead of fake placeholders, and never auto-ACKs videos", async () => {
   let seenInit = null;
   const { context } = loadBackground({
     fetchImpl: async (_url, init) => {
@@ -414,6 +498,43 @@ test("fetchYouTubeSubscriptions bypasses HTTP cache and errors instead of emitti
   await assert.rejects(() => context.fetchYouTubeSubscriptions(), /Could not parse subscription videos/);
   assert.equal(seenInit.credentials, "include");
   assert.equal(seenInit.cache, "no-store");
+
+  const validData = {
+    contents: {
+      twoColumnBrowseResultsRenderer: {
+        tabs: [{
+          tabRenderer: {
+            selected: true,
+            content: {
+              richGridRenderer: {
+                contents: [1, 2, 3, 4, 5, 6].map((n) => ({
+                  videoRenderer: {
+                    videoId: `vidAUTO000${n}`,
+                    title: { simpleText: `Video ${n}` },
+                    publishedTimeText: { simpleText: `${n} hours ago` }
+                  }
+                }))
+              }
+            }
+          }
+        }]
+      }
+    }
+  };
+  const storage = makeStorage({ yt_subs_tracker_v2: {} });
+  const bg = loadBackground({
+    storage,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      url: "https://www.youtube.com/feed/subscriptions",
+      text: async () => `<script>var ytInitialData = ${JSON.stringify(validData)};</script>`
+    })
+  });
+  const fetched = await bg.context.fetchYouTubeSubscriptions();
+  assert.equal(fetched.length, 6);
+  assert.deepEqual(storage.data.get("yt_subs_tracker_v2"), {});
+  assert.equal(storage.writes.some((w) => w.key === "yt_subs_tracker_v2"), false);
 });
 
 test("youtube_tracker_sync never auto-writes on load and merges only on explicit yt_tracker_pull", async () => {
@@ -454,18 +575,27 @@ test("popup does not auto-pull YouTube state or mass-ACK on open, scroll, or unm
   app.flushTimers(600);
   assert.equal(c1.dataset.status, "new");
 
-  // Intentional dwell ACKs only the hovered card.
+  // Hover under 500ms must NOT ACK (guards against 300ms regression).
   c1.dispatch("mouseenter");
+  app.flushTimers(400);
+  assert.equal(c1.dataset.status, "new");
   app.flushTimers(500);
   assert.equal(c1.dataset.status, "ack");
   assert.equal(c2.dataset.status, "new");
   assert.equal(app.els.get("yt-counts").textContent, "2 (1 new, 1 ack, 0 seen)");
 
-  // Clicking the ACK badge resets only that card to new and persists deletion.
+  // Clicking the ACK badge resets only that card to new and does not resurrect via storage.onChanged.
   c1.children[0].dispatch("click");
+  await settled();
   await settled();
   assert.equal(c1.dataset.status, "new");
   assert.equal(app.storage.data.get("yt_subs_tracker_v2").vid00000001, undefined);
+
+  // Blur cancels pending hover-to-ACK.
+  c1.dispatch("mouseenter");
+  app.fireWindow("blur");
+  app.flushTimers(600);
+  assert.equal(c1.dataset.status, "new");
 
   // Clicking video title marks SEEN; clicking author link does not.
   c2.children[2].children[1].children[0].dispatch("click", { button: 0 });
@@ -475,4 +605,20 @@ test("popup does not auto-pull YouTube state or mass-ACK on open, scroll, or unm
   await settled();
   assert.equal(c2.dataset.status, "seen");
   assert.equal(c1.dataset.status, "new");
+
+  // Explicit Sync button pulls from open YouTube tab only when clicked.
+  app.els.get("yt-sync").dispatch("click");
+  await settled();
+  assert.equal(app.tabMessages.length, 1);
+  assert.equal(app.tabMessages[0].msg.type, "yt_tracker_pull");
+});
+
+test("manifest.json and popup.html contain no duplicated YouTube sync or popout blocks", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  const ytScripts = manifest.content_scripts.filter((cs) => cs.js?.includes("youtube_tracker_sync.js"));
+  assert.equal(ytScripts.length, 1);
+
+  const popupHtml = readFileSync(new URL("../popup.html", import.meta.url), "utf8");
+  assert.equal(popupHtml.match(/\.header-actions\s*\{/g)?.length ?? 0, 1);
+  assert.equal(popupHtml.match(/#popout-btn\s*\{/g)?.length ?? 0, 1);
 });
