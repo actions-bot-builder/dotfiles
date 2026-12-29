@@ -1045,11 +1045,19 @@ async function ensureYouTubeRefreshAlarm() {
   chrome.alarms.create(YT_SUBS_REFRESH_ALARM, { periodInMinutes: YT_SUBS_REFRESH_MINUTES });
 }
 
-function refreshYouTubeSubscriptions() {
-  if (youtubeSubscriptionsFetchPromise) return youtubeSubscriptionsFetchPromise;
-  youtubeSubscriptionsFetchPromise = fetchYouTubeSubscriptions()
-    .finally(() => { youtubeSubscriptionsFetchPromise = null; });
-  return youtubeSubscriptionsFetchPromise;
+let latestYouTubeRefreshId = 0;
+
+function refreshYouTubeSubscriptions(force = false) {
+  if (!force && youtubeSubscriptionsFetchPromise) return youtubeSubscriptionsFetchPromise;
+  const refreshId = ++latestYouTubeRefreshId;
+  const promise = fetchYouTubeSubscriptions(refreshId)
+    .finally(() => {
+      if (youtubeSubscriptionsFetchPromise === promise) {
+        youtubeSubscriptionsFetchPromise = null;
+      }
+    });
+  youtubeSubscriptionsFetchPromise = promise;
+  return promise;
 }
 
 function logYouTubeRefreshFailure(err) {
@@ -1224,16 +1232,150 @@ function extractLegacyVideo(vr) {
   };
 }
 
+const YT_RELATIVE_UNITS_MS = {
+  s: 1_000,
+  sec: 1_000,
+  secs: 1_000,
+  second: 1_000,
+  seconds: 1_000,
+  seg: 1_000,
+  segs: 1_000,
+  segundo: 1_000,
+  segundos: 1_000,
+  sek: 1_000,
+  sekunde: 1_000,
+  sekunden: 1_000,
+  seconde: 1_000,
+  secondes: 1_000,
+  m: 60_000,
+  min: 60_000,
+  mins: 60_000,
+  minute: 60_000,
+  minutes: 60_000,
+  minuto: 60_000,
+  minutos: 60_000,
+  minuten: 60_000,
+  h: 3_600_000,
+  hr: 3_600_000,
+  hrs: 3_600_000,
+  hour: 3_600_000,
+  hours: 3_600_000,
+  hora: 3_600_000,
+  horas: 3_600_000,
+  std: 3_600_000,
+  stunde: 3_600_000,
+  stunden: 3_600_000,
+  heure: 3_600_000,
+  heures: 3_600_000,
+  d: 86_400_000,
+  day: 86_400_000,
+  days: 86_400_000,
+  "día": 86_400_000,
+  "días": 86_400_000,
+  dia: 86_400_000,
+  dias: 86_400_000,
+  tag: 86_400_000,
+  tage: 86_400_000,
+  tagen: 86_400_000,
+  j: 86_400_000,
+  jour: 86_400_000,
+  jours: 86_400_000,
+  w: 7 * 86_400_000,
+  wk: 7 * 86_400_000,
+  wks: 7 * 86_400_000,
+  week: 7 * 86_400_000,
+  weeks: 7 * 86_400_000,
+  sem: 7 * 86_400_000,
+  semana: 7 * 86_400_000,
+  semanas: 7 * 86_400_000,
+  woche: 7 * 86_400_000,
+  wochen: 7 * 86_400_000,
+  semaine: 7 * 86_400_000,
+  semaines: 7 * 86_400_000,
+  mo: 30 * 86_400_000,
+  mos: 30 * 86_400_000,
+  month: 30 * 86_400_000,
+  months: 30 * 86_400_000,
+  mes: 30 * 86_400_000,
+  meses: 30 * 86_400_000,
+  "mês": 30 * 86_400_000,
+  monat: 30 * 86_400_000,
+  monate: 30 * 86_400_000,
+  monaten: 30 * 86_400_000,
+  mois: 30 * 86_400_000,
+  y: 365 * 86_400_000,
+  yr: 365 * 86_400_000,
+  yrs: 365 * 86_400_000,
+  year: 365 * 86_400_000,
+  years: 365 * 86_400_000,
+  "año": 365 * 86_400_000,
+  "años": 365 * 86_400_000,
+  ano: 365 * 86_400_000,
+  anos: 365 * 86_400_000,
+  jahr: 365 * 86_400_000,
+  jahre: 365 * 86_400_000,
+  jahren: 365 * 86_400_000,
+  an: 365 * 86_400_000,
+  ans: 365 * 86_400_000
+};
+
+function parseYouTubeRelativeAgeMs(raw) {
+  if (typeof raw !== "string") return Number.POSITIVE_INFINITY;
+  const text = raw.trim().toLowerCase();
+  if (!text) return Number.POSITIVE_INFINITY;
+  for (const match of text.matchAll(/(\d+)\s*([a-z\u00c0-\u017f]+)/gi)) {
+    const amount = Number(match[1]);
+    const unitMs = YT_RELATIVE_UNITS_MS[match[2].toLowerCase()];
+    if (Number.isFinite(amount) && unitMs) return amount * unitMs;
+  }
+  if (/\b(?:just now|moments ago|ahora(?:\s+mismo)?|gerade eben|à l'instant|agora(?:\s+mesmo)?|watching)\b/i.test(text) ||
+      /^(?:live(?:\s+now)?|en\s+directo)$/i.test(text)) {
+    return 0;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+function sortYouTubeVideosByAge(videos) {
+  return videos
+    .map((video, index) => ({
+      video,
+      index,
+      ageMs: parseYouTubeRelativeAgeMs(video?.time)
+    }))
+    .sort((a, b) => {
+      if (a.ageMs === b.ageMs) return a.index - b.index;
+      return a.ageMs < b.ageMs ? -1 : 1;
+    })
+    .map(({ video }) => video);
+}
+
+function extractSelectedTabContent(data) {
+  const tabs = data?.contents?.twoColumnBrowseResultsRenderer?.tabs;
+  if (!Array.isArray(tabs) || tabs.length === 0) return data;
+  const selected = tabs.find((tab) => tab?.tabRenderer?.selected === true);
+  if (selected?.tabRenderer?.content) return selected.tabRenderer.content;
+  const firstWithContent = tabs.find((tab) => tab?.tabRenderer?.content);
+  return firstWithContent?.tabRenderer?.content ?? data;
+}
+
 function parseYouTubeSubscriptionHtml(html) {
   const data = extractYtInitialData(html);
   if (!data) return [];
 
+  const root = extractSelectedTabContent(data);
   const videos = [];
   const seen = new Set();
 
   function scan(node) {
     if (!node || typeof node !== "object") return;
-    if (node.reelShelfRenderer || node.shortsLockupViewModel) return;
+    if (
+      node.reelShelfRenderer ||
+      node.shortsLockupViewModel ||
+      node.richSectionRenderer ||
+      node.richShelfRenderer ||
+      node.horizontalListRenderer ||
+      node.horizontalMovieListRenderer
+    ) return;
 
     if (node.lockupViewModel) {
       const video = extractLockupVideo(node.lockupViewModel);
@@ -1264,13 +1406,14 @@ function parseYouTubeSubscriptionHtml(html) {
     }
   }
 
-  scan(data);
-  return videos;
+  scan(root);
+  return sortYouTubeVideosByAge(videos);
 }
 
-async function fetchYouTubeSubscriptions() {
+async function fetchYouTubeSubscriptions(refreshId = latestYouTubeRefreshId) {
   const response = await fetch("https://www.youtube.com/feed/subscriptions", {
     credentials: "include",
+    cache: "no-store",
     headers: {
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Accept-Language": "en-US,en;q=0.9"
@@ -1289,6 +1432,9 @@ async function fetchYouTubeSubscriptions() {
       throw new Error("Sign in to YouTube to view subscriptions.");
     }
     throw new Error("Could not parse subscription videos from YouTube.");
+  }
+  if (refreshId !== latestYouTubeRefreshId) {
+    return videos;
   }
   const stored = await chrome.storage.local.get([YT_SUBS_CACHE_KEY, YT_TRACKER_STORAGE_KEY]);
   const previousCache = stored?.[YT_SUBS_CACHE_KEY];
@@ -1491,7 +1637,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: false, error: "Subscriptions are only available in the Watchers popup." });
       return;
     }
-    refreshYouTubeSubscriptions().then(
+    refreshYouTubeSubscriptions(Boolean(msg.force)).then(
       (videos) => sendResponse({ ok: true, videos }),
       (err) => sendResponse({ ok: false, error: err?.message || "Could not load YouTube subscriptions." })
     );

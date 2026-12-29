@@ -30,6 +30,7 @@ let ytSaveChain = Promise.resolve();
 let ytHoverTimer = null;
 let ytHoverVideoId = null;
 let ytRenderedSignature = "";
+let ytLoadGen = 0;
 
 let activeTabId = null;
 let activeHostname = null;
@@ -666,23 +667,30 @@ function renderYtSubscriptions(videos) {
 }
 
 async function loadYtSubscriptions(force = false) {
+  const gen = ++ytLoadGen;
   if (ytRefreshBtn) ytRefreshBtn.classList.add("spinning");
   await loadYtStateMap();
+  if (gen !== ytLoadGen) return;
   const syncPromise = syncYtTrackerFromOpenTabs();
 
   if (!force) {
     try {
       const stored = await chrome.storage.local.get("yt_subscriptions_cache_v2");
       const cache = stored?.yt_subscriptions_cache_v2;
-      if (Array.isArray(cache?.videos) && cache.videos.length > 0) {
+      if (gen === ytLoadGen && Array.isArray(cache?.videos) && cache.videos.length > 0) {
         renderYtSubscriptions(cache.videos);
       }
     } catch (_) {}
   }
 
   await syncPromise;
+  if (gen !== ytLoadGen) return;
   try {
-    const response = await chrome.runtime.sendMessage({ type: "youtube_subscriptions_get" });
+    const response = await chrome.runtime.sendMessage({
+      type: "youtube_subscriptions_get",
+      force: Boolean(force)
+    });
+    if (gen !== ytLoadGen) return;
     if (response?.ok && Array.isArray(response.videos)) {
       renderYtSubscriptions(response.videos);
       setYtStatus("");
@@ -690,9 +698,11 @@ async function loadYtSubscriptions(force = false) {
       setYtStatus(response?.error || "Could not load YouTube subscriptions.", true);
     }
   } catch (_err) {
-    setYtStatus("Could not load YouTube subscriptions.", true);
+    if (gen === ytLoadGen) {
+      setYtStatus("Could not load YouTube subscriptions.", true);
+    }
   } finally {
-    if (ytRefreshBtn) ytRefreshBtn.classList.remove("spinning");
+    if (gen === ytLoadGen && ytRefreshBtn) ytRefreshBtn.classList.remove("spinning");
   }
 }
 

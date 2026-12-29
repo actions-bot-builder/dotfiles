@@ -421,3 +421,275 @@ test("the extension manifest wires YouTube permissions, tracking, and alarms", (
   assert.ok(tracker);
   assert.ok(tracker.matches.includes("https://www.youtube.com/*"));
 });
+
+const POPUP_SENDER = {
+  id: "watchers-test-id",
+  url: "chrome-extension://watchers-test-id/popup.html"
+};
+
+function requestSubscriptions(extension, force = false) {
+  return new Promise((resolve) => {
+    extension.runtimeMessage.emit(
+      { type: "youtube_subscriptions_get", force },
+      POPUP_SENDER,
+      resolve
+    );
+  });
+}
+
+test("YouTube scraper bypasses HTTP cache, skips non-feed shelves and unselected tabs, and sorts newest first", async () => {
+  const data = {
+    contents: {
+      twoColumnBrowseResultsRenderer: {
+        tabs: [
+          {
+            tabRenderer: {
+              selected: false,
+              content: {
+                richGridRenderer: {
+                  contents: [{
+                    richItemRenderer: {
+                      content: {
+                        videoRenderer: legacyVideo({
+                          videoId: "zzzzzzzzzzz",
+                          title: "Unselected tab video",
+                          author: "Other Tab",
+                          authorUrl: "/@othertab",
+                          time: "1 min ago"
+                        })
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+          },
+          {
+            tabRenderer: {
+              selected: true,
+              content: {
+                richGridRenderer: {
+                  contents: [
+                    {
+                      richSectionRenderer: {
+                        content: {
+                          richShelfRenderer: {
+                            title: { runs: [{ text: "Most relevant" }] },
+                            contents: [{
+                              richItemRenderer: {
+                                content: {
+                                  videoRenderer: legacyVideo({
+                                    videoId: "xxxxxxxxxxx",
+                                    title: "Shelf promoted video",
+                                    author: "Shelf Channel",
+                                    authorUrl: "/@shelfchannel",
+                                    time: "2 min ago"
+                                  })
+                                }
+                              }
+                            }]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      horizontalListRenderer: {
+                        items: [{
+                          videoRenderer: legacyVideo({
+                            videoId: "yyyyyyyyyyy",
+                            title: "Carousel video",
+                            author: "Carousel Channel",
+                            authorUrl: "/@carouselchannel",
+                            time: "5 min ago"
+                          })
+                        }]
+                      }
+                    },
+                    {
+                      richItemRenderer: {
+                        content: {
+                          lockupViewModel: lockupVideo({
+                            videoId: "aaaaaaaaaaa",
+                            title: "Three days old",
+                            author: "youtuber1",
+                            authorUrl: "/@youtuber1",
+                            time: "3d ago"
+                          })
+                        }
+                      }
+                    },
+                    {
+                      richItemRenderer: {
+                        content: {
+                          lockupViewModel: lockupVideo({
+                            videoId: "bbbbbbbbbbb",
+                            title: "Eight days old",
+                            author: "youtuber2",
+                            authorUrl: "/@youtuber2",
+                            time: "8d ago"
+                          })
+                        }
+                      }
+                    },
+                    {
+                      richItemRenderer: {
+                        content: {
+                          lockupViewModel: lockupVideo({
+                            videoId: "ccccccccccc",
+                            title: "Thirty minutes old",
+                            author: "streamer1",
+                            authorUrl: "/@streamer1",
+                            time: "30 min ago"
+                          })
+                        }
+                      }
+                    },
+                    {
+                      richItemRenderer: {
+                        content: {
+                          lockupViewModel: lockupVideo({
+                            videoId: "ddddddddddd",
+                            title: "Twelve hours old",
+                            author: "streamer2",
+                            authorUrl: "/@streamer2",
+                            time: "12h ago"
+                          })
+                        }
+                      }
+                    },
+                    {
+                      richItemRenderer: {
+                        content: {
+                          lockupViewModel: lockupVideo({
+                            videoId: "eeeeeeeeeee",
+                            title: "Fourteen hours old",
+                            author: "youtuber3",
+                            authorUrl: "/@youtuber3",
+                            time: "14h ago"
+                          })
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  };
+  const html = `<!doctype html><html><body><script>var ytInitialData = ${JSON.stringify(data)};</script></body></html>`;
+  const extension = await loadBackgroundExtension({
+    fetchImpl: async () => feedResponse([], { html })
+  });
+
+  const response = await requestSubscriptions(extension, false);
+  assert.equal(response.ok, true);
+  assert.equal(extension.fetchCalls[0].options.cache, "no-store");
+  const expectedOrder = [
+    "ccccccccccc",
+    "ddddddddddd",
+    "eeeeeeeeeee",
+    "aaaaaaaaaaa",
+    "bbbbbbbbbbb"
+  ];
+  assert.deepEqual(Array.from(response.videos, (video) => video.videoId), expectedOrder);
+  assert.deepEqual(
+    extension.storage.data.yt_subscriptions_cache_v2.videos.map((video) => video.videoId),
+    expectedOrder
+  );
+});
+
+test("YouTube relative-age sorting handles multilingual timestamps, live streams, and undated items", async () => {
+  const entries = [
+    ["11111111111", ""],
+    ["22222222222", "1y ago"],
+    ["33333333333", "2mo ago"],
+    ["44444444444", "1w ago"],
+    ["55555555555", "hace 3 días"],
+    ["66666666666", "hace 3 horas"],
+    ["77777777777", "2 hours ago"],
+    ["88888888888", "Streamed 45 minutes ago"],
+    ["99999999999", "1.2K watching"],
+    ["00000000000", "just now"]
+  ].map(([videoId, time]) => ({
+    videoRenderer: legacyVideo({
+      videoId,
+      title: `Video ${videoId}`,
+      author: "Channel",
+      authorUrl: "/@channel",
+      time
+    })
+  }));
+  const extension = await loadBackgroundExtension({
+    fetchImpl: async () => feedResponse(entries)
+  });
+
+  const response = await requestSubscriptions(extension, true);
+  assert.equal(response.ok, true);
+  assert.deepEqual(
+    Array.from(response.videos, (video) => video.videoId),
+    [
+      "99999999999",
+      "00000000000",
+      "88888888888",
+      "77777777777",
+      "66666666666",
+      "55555555555",
+      "44444444444",
+      "33333333333",
+      "22222222222",
+      "11111111111"
+    ]
+  );
+});
+
+test("forced popup refresh starts a fresh no-store fetch and ignores stale in-flight responses", async () => {
+  const deferred = [];
+  const extension = await loadBackgroundExtension({
+    fetchImpl: () => new Promise((resolve) => {
+      deferred.push(resolve);
+    })
+  });
+
+  const first = requestSubscriptions(extension, false);
+  const deduped = requestSubscriptions(extension, false);
+  assert.equal(extension.fetchCalls.length, 1);
+
+  const forced = requestSubscriptions(extension, true);
+  assert.equal(extension.fetchCalls.length, 2);
+  assert.equal(extension.fetchCalls[0].options.cache, "no-store");
+  assert.equal(extension.fetchCalls[1].options.cache, "no-store");
+
+  deferred[1](feedResponse([{
+    videoRenderer: legacyVideo({
+      videoId: "newvid11111",
+      title: "Fresh upload",
+      author: "Channel",
+      authorUrl: "/@channel",
+      time: "5 min ago"
+    })
+  }]));
+  const forcedResult = await forced;
+  assert.equal(forcedResult.ok, true);
+  assert.deepEqual(Array.from(forcedResult.videos, (video) => video.videoId), ["newvid11111"]);
+
+  deferred[0](feedResponse([{
+    videoRenderer: legacyVideo({
+      videoId: "oldvid11111",
+      title: "Stale upload",
+      author: "Channel",
+      authorUrl: "/@channel",
+      time: "1d ago"
+    })
+  }]));
+  await first;
+  await deduped;
+
+  assert.deepEqual(
+    extension.storage.data.yt_subscriptions_cache_v2.videos.map((video) => video.videoId),
+    ["newvid11111"],
+    "a superseded in-flight fetch must not overwrite a newer forced refresh"
+  );
+});
