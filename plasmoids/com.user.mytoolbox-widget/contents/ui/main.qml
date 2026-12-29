@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
+import org.kde.kwindowsystem
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import Watchers.Native 1.0 as Native
@@ -10,6 +11,10 @@ import "MytoolboxUtils.js" as Utils
 
 PlasmoidItem {
     id: root
+
+    Native.NativeJsonStore {
+        id: jsonStore
+    }
 
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: fullRepresentation
@@ -29,6 +34,15 @@ PlasmoidItem {
     property var links: []
     property var twitchStreams: []
     property var rssNews: []
+    property var rssReadNewsKeys: []
+    property var rssReadStateBaseline: ({})
+    property bool rssReadStateReady: false
+    property bool rssReadStateWritable: false
+    property bool rssNewsSnapshotLoaded: false
+    readonly property string rssReadStatePath:
+        jsonStore.hostConfigPath("mytoolbox-widget", "rss-read.json")
+    readonly property bool desktopPeekActive:
+        Plasmoid.formFactor === PlasmaCore.Types.Planar && Boolean(KWindowSystem.showingDesktop)
     // The Twitch card opens expanded so the live list is visible without a
     // click; the header collapses it back to one row of streamer avatars.
     property bool twitchExpanded: true
@@ -50,6 +64,15 @@ PlasmoidItem {
     property double l4d2Now: Date.now()
 
     readonly property string l4d2RelativeLastCheck: Utils.relativeTimestamp(l4d2LastCheckMs, l4d2Now)
+
+    onDesktopPeekActiveChanged: {
+        if (desktopPeekActive && rssReadStateReady)
+            markTopRssNewsRead()
+    }
+    onRssNewsChanged: {
+        if (desktopPeekActive && rssReadStateReady)
+            markTopRssNewsRead()
+    }
 
     function relativeTimestampDelay() {
         if (!l4d2LastCheckMs)
@@ -169,6 +192,72 @@ PlasmoidItem {
         statusSource.refresh()
     }
 
+    function loadRssReadState() {
+        const loaded = jsonStore.loadConfig(root.rssReadStatePath, { read_news: [] })
+        if (!loaded || !loaded.value || (!loaded.ok && loaded.exists)) {
+            console.warn("MyToolbox RSS read state could not be loaded: "
+                + (loaded && loaded.error ? loaded.error : "unknown storage error"))
+            root.rssReadStateReady = true
+            return
+        }
+
+        const value = loaded.value
+        const readNews = Utils.asList(value.read_news)
+        if (!value.read_news || typeof value.read_news === "string"
+                || typeof value.read_news.length !== "number"
+                || readNews.length !== value.read_news.length
+                || readNews.some(function(key) {
+                    return typeof key !== "string" || Utils.rssNewsUrl({ url: key }) !== key
+                })) {
+            console.warn("MyToolbox RSS read state has an invalid read_news list; preserving it")
+            root.rssReadStateReady = true
+            return
+        }
+
+        root.rssReadNewsKeys = readNews.slice(-Utils.RSS_MAX_ITEMS)
+        root.rssReadStateBaseline = loaded.baseline || ({})
+        root.rssReadStateWritable = !loaded.exists || Number(loaded.storedRevision) <= 1
+        if (!root.rssReadStateWritable) {
+            console.warn("MyToolbox RSS read state has a newer data revision; it will not be overwritten")
+        }
+        root.rssReadStateReady = true
+    }
+
+    function saveRssReadState() {
+        if (!root.rssReadStateWritable)
+            return
+        const current = { read_news: root.rssReadNewsKeys.slice(-Utils.RSS_MAX_ITEMS) }
+        const saved = jsonStore.saveConfig(
+            root.rssReadStatePath, current, root.rssReadStateBaseline, 1)
+        if (saved && saved.ok) {
+            root.rssReadStateBaseline = current
+        } else {
+            console.warn("MyToolbox RSS read state could not be saved: "
+                + (saved && saved.error ? saved.error : "unknown storage error"))
+            root.rssReadStateWritable = false
+        }
+    }
+
+    function markTopRssNewsRead() {
+        if (!root.rssReadStateReady || root.rssNews.length === 0)
+            return
+        const next = Utils.mergeRssReadNewsKeys(root.rssReadNewsKeys, root.rssNews)
+        if (JSON.stringify(next) === JSON.stringify(root.rssReadNewsKeys))
+            return
+        root.rssReadNewsKeys = next
+        saveRssReadState()
+    }
+
+    function pruneRssReadState() {
+        if (!root.rssNewsSnapshotLoaded || root.rssNews.length === 0)
+            return
+        const next = Utils.pruneRssReadNewsKeys(root.rssReadNewsKeys, root.rssNews)
+        if (JSON.stringify(next) === JSON.stringify(root.rssReadNewsKeys))
+            return
+        root.rssReadNewsKeys = next
+        saveRssReadState()
+    }
+
     onExpandedChanged: {
         if (root.expanded) {
             statusSource.refresh()
@@ -191,7 +280,12 @@ PlasmoidItem {
     // Apply the snapshot that was already loaded while this representation was
     // being created: a data change before the handler is connected would leave
     // the card on an old value (e.g. "Syncing...") until the next update.
-    Component.onCompleted: applyStatus(statusSource.data)
+    Component.onCompleted: {
+        loadRssReadState()
+        applyStatus(statusSource.data)
+        if (root.desktopPeekActive)
+            markTopRssNewsRead()
+    }
 
     // The data source watches the export, but a missed inotify event must not
     // freeze the panel on one snapshot, and a plasmoid's own `visible` stays
@@ -265,6 +359,8 @@ PlasmoidItem {
                 root.twitchStreams = nextStreams
             if (JSON.stringify(root.rssNews) !== JSON.stringify(nextNews))
                 root.rssNews = nextNews
+            root.rssNewsSnapshotLoaded = true
+            root.pruneRssReadState()
             root.l4d2Enabled = Array.isArray(parsed.l4d2)
             root.l4d2LastCheckMs = Utils.parseTimestampMs(parsed.l4d2_last_check)
             if (JSON.stringify(root.l4d2Servers) !== JSON.stringify(nextServers))
@@ -1345,18 +1441,12 @@ PlasmoidItem {
                                 font.weight: Font.DemiBold
                             }
 
-                            Text {
-                                text: root.rssNews.length === 1 ? "1 item" : root.rssNews.length + " items"
-                                textFormat: Text.PlainText
-                                color: UI.Theme.muted
-                                font.family: UI.Theme.fontFamily
-                                font.pixelSize: UI.Theme.xxsFontSize
-                            }
                         }
 
                         RssNewsList {
                             Layout.fillWidth: true
                             news: root.rssNews
+                            readNewsKeys: root.rssReadNewsKeys
                             onNewsActivated: function(item) {
                                 const url = Utils.rssNewsUrl(item)
                                 if (url.length > 0)

@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import CommonUi 1.0 as UI
 import "../contents/ui" as MyToolbox
+import "../contents/ui/MytoolboxUtils.js" as Utils
 
 TestCase {
     name: "RssNewsList"
@@ -48,6 +49,30 @@ TestCase {
         verify(lastTitle !== null)
         compare(lastTitle.text, "Synthetic fixture entry 8")
         compare(lastTitle.color, UI.Theme.warning)
+
+        rssList.destroy()
+        rssList = null
+    }
+
+    function test_readNewsUseDarkGrayEvenWhenHighlighted() {
+        const url = "https://example.test/already-read"
+        rssList = listComponent.createObject(this, {
+            width: 360,
+            news: [{ title: "Synthetic read entry", url: url, highlighted: true }],
+            readNewsKeys: [url]
+        })
+        verify(rssList !== null)
+        rssList.height = rssList.implicitHeight
+        wait(0)
+
+        const title = findChild(rssList, "rssNewsTitle-0")
+        const row = findChild(rssList, "rssNewsRow-0")
+        verify(title !== null)
+        verify(row !== null)
+        compare(rssList.readNewsKeys[0], url)
+        compare(row.modelData.url, url)
+        verify(Utils.isRssNewsRead(row.modelData, rssList.readNewsKeys))
+        compare(title.color, Qt.color("#505050"))
 
         rssList.destroy()
         rssList = null

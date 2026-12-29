@@ -139,6 +139,7 @@ function twitchUrl(login) {
 // The RSS plugin keeps at most 60 items; enforce the same bound and ordering in
 // the widget so a stale or hand-written status file cannot grow the panel.
 const RSS_MAX_ITEMS = 60;
+const RSS_MAX_VISIBLE_ROWS = 5;
 
 function normalizeRssNews(items) {
     const list = asList(items);
@@ -173,6 +174,56 @@ function normalizeRssNews(items) {
 function rssNewsUrl(item) {
     const url = String((item && item.url) || "").trim();
     return /^https?:\/\//i.test(url) ? url : "";
+}
+
+function mergeRssReadNewsKeys(readKeys, news) {
+    const result = [];
+    const seen = Object.create(null);
+    const existing = asList(readKeys);
+    for (let i = 0; i < existing.length; ++i) {
+        const key = rssNewsUrl({ url: existing[i] });
+        if (!key || seen[key])
+            continue;
+        seen[key] = true;
+        result.push(key);
+    }
+
+    const items = asList(news);
+    for (let i = 0; i < Math.min(RSS_MAX_VISIBLE_ROWS, items.length); ++i) {
+        const key = rssNewsUrl(items[i]);
+        if (!key || seen[key])
+            continue;
+        seen[key] = true;
+        result.push(key);
+    }
+    return result.slice(-RSS_MAX_ITEMS);
+}
+
+function pruneRssReadNewsKeys(readKeys, news) {
+    const existing = asList(readKeys);
+    const active = Object.create(null);
+    const items = asList(news);
+    for (let i = 0; i < items.length; ++i) {
+        const key = rssNewsUrl(items[i]);
+        if (key)
+            active[key] = true;
+    }
+
+    const result = [];
+    const seen = Object.create(null);
+    for (let i = 0; i < existing.length; ++i) {
+        const key = rssNewsUrl({ url: existing[i] });
+        if (!key || !active[key] || seen[key])
+            continue;
+        seen[key] = true;
+        result.push(key);
+    }
+    return result.slice(-RSS_MAX_ITEMS);
+}
+
+function isRssNewsRead(item, readKeys) {
+    const key = rssNewsUrl(item);
+    return key.length > 0 && asList(readKeys).indexOf(key) >= 0;
 }
 
 function normalizeL4D2Servers(servers) {

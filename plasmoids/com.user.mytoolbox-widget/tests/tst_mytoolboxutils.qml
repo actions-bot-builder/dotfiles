@@ -307,6 +307,27 @@ TestCase {
         compare(Utils.rssNewsUrl(null), "")
     }
 
+    function test_rssReadKeysMarkOnlyTheFirstFiveAndPruneExpiredNews() {
+        const news = []
+        for (let index = 0; index < 7; ++index) {
+            news.push({
+                title: "Synthetic fixture entry " + index,
+                url: "https://example.test/" + index
+            })
+        }
+        const read = Utils.mergeRssReadNewsKeys([], news)
+        compare(read.length, 5)
+        compare(read[0], "https://example.test/0")
+        compare(read[4], "https://example.test/4")
+        compare(Utils.isRssNewsRead(news[4], read), true)
+        compare(Utils.isRssNewsRead(news[5], read), false)
+
+        const retained = Utils.pruneRssReadNewsKeys(read, news.slice(2))
+        compare(retained.length, 3)
+        compare(retained[0], "https://example.test/2")
+        compare(retained[2], "https://example.test/4")
+    }
+
     function test_l4d2ServerEntriesKeepExporterOrderAndHighlight() {
         const servers = Utils.normalizeL4D2Servers([
             { name: "Custom A", map: "uf1_rooftops", players: 18.9, highlight: true },

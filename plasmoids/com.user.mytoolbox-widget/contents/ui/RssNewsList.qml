@@ -4,12 +4,14 @@ import QtQuick
 import QtQuick.Controls as QQC
 
 import CommonUi 1.0 as UI
+import "MytoolboxUtils.js" as Utils
 
 Item {
     id: root
 
     property var news: []
-    readonly property int maxVisibleRows: 5
+    property var readNewsKeys: []
+    readonly property int maxVisibleRows: Utils.RSS_MAX_VISIBLE_ROWS
     readonly property int rowHeight: Math.ceil(titleMetrics.height) + 2 * UI.Theme.space2
 
     signal newsActivated(var item)
@@ -61,7 +63,9 @@ Item {
                 text: String(newsRow.modelData.title || "")
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: newsRow.modelData.highlighted ? UI.Theme.warning : UI.Theme.text
+                color: Utils.isRssNewsRead(newsRow.modelData, root.readNewsKeys)
+                    ? "#505050"
+                    : newsRow.modelData.highlighted ? UI.Theme.warning : UI.Theme.text
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.xsFontSize
                 font.weight: newsRow.modelData.highlighted ? Font.DemiBold : Font.Normal
