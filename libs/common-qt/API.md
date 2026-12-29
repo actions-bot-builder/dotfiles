@@ -37,7 +37,7 @@
 | [`color_utils.h`](api/color_utils.md) | ui | 41 | Hexadecimal colour from clipboard-like text: `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `0xRRGGBB`, or a hex token embedded in a short line of text. Nothing when … |
 | [`column_persistence.h`](api/column_persistence.md) | ui | 125 | Remembers a table's column layout per machine. |
 | [`combo_box_delegate.h`](api/combo_box_delegate.md) | ui | 62 | In-place dropdown editor for a table cell. |
-| [`compact_line_edit.h`](api/compact_line_edit.md) | ui | 26 | A QLineEdit in the dense variant: it keeps the standard editor height so it lines up with the combo boxes and fields beside it, while its side padding and … |
+| [`compact_line_edit.h`](api/compact_line_edit.md) | ui | 27 | A QLineEdit in the dense variant: it keeps the standard editor height so it lines up with the combo boxes and fields beside it, while its side padding and … |
 | [`compact_spin_box.h`](api/compact_spin_box.md) | ui | 24 | A QSpinBox in the dense variant: the same value editor and arrow buttons, measured at the SmallButton height so a row of numbers lines up with the buttons … |
 | [`confirm_button.h`](api/confirm_button.md) | ui | 62 | A button for two-step destructive actions. |
 | [`context_menu.h`](api/context_menu.md) | ui | 97 | Adds a pre-wired standard action to `menu`; pointer only for comparison with exec(). |

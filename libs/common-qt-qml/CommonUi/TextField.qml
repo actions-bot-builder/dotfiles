@@ -185,6 +185,7 @@ T.TextField {
 
         Button {
             id: clearAction
+            objectName: "textFieldClearAction"
 
             width: control.actionButtonSize
             height: width
@@ -199,6 +200,13 @@ T.TextField {
                 control.text = ""
                 control.cleared()
                 control.forceActiveFocus()
+            }
+
+            // Keep the clear affordance's pointing hand explicit in the field
+            // template rather than relying only on the shared button hover.
+            HoverHandler {
+                objectName: "textFieldClearHover"
+                cursorShape: Qt.PointingHandCursor
             }
         }
     }

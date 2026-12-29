@@ -37,4 +37,4 @@ and type steps:
 - `TabBar` / `Tab` — selectable tabs with an accent underline, or an accent
   stripe when a `Tab` is used vertically in a sidebar list.
 - `ListRow` — selectable list delegate with title, subtitle, optional preview
-  line, accent stripe and hairline.
+  line, bottom-right `tag` badge, accent stripe and hairline.

@@ -26,6 +26,7 @@ const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
 const YT_HOVER_ACK_MS = 300;
 let ytStateMap = {};
 let ytStateLoadPromise = null;
+let ytSaveChain = Promise.resolve();
 let ytHoverTimer = null;
 let ytHoverVideoId = null;
 let ytRenderedSignature = "";
@@ -203,6 +204,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes[YT_TRACKER_STORAGE_KEY]) {
     mergeIntoYtStateMap(changes[YT_TRACKER_STORAGE_KEY].newValue);
     refreshYtCardStatuses();
+    if (storedYtMapMissingLocalEntries(changes[YT_TRACKER_STORAGE_KEY].newValue)) {
+      void saveYtStateMap();
+    }
   }
 });
 
@@ -457,8 +461,25 @@ async function syncYtTrackerFromOpenTabs() {
   refreshYtCardStatuses();
 }
 
+function storedYtMapMissingLocalEntries(storedMap) {
+  if (!storedMap || typeof storedMap !== "object" || Array.isArray(storedMap)) {
+    return Object.keys(ytStateMap).length > 0;
+  }
+  for (const [id, entry] of Object.entries(ytStateMap)) {
+    const stored = storedMap[id];
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return true;
+    if (entry?.ack && !stored.ack) return true;
+    if (entry?.seen && !stored.seen) return true;
+  }
+  return false;
+}
+
 function saveYtStateMap() {
-  return chrome.storage.local.set({ [YT_TRACKER_STORAGE_KEY]: ytStateMap }).catch(() => {});
+  ytSaveChain = ytSaveChain
+    .catch(() => {})
+    .then(() => chrome.storage.local.set({ [YT_TRACKER_STORAGE_KEY]: { ...ytStateMap } }))
+    .catch(() => {});
+  return ytSaveChain;
 }
 
 function getYtStatus(videoId) {

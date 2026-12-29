@@ -5,9 +5,10 @@
 #include <common-qt/theme.h>
 
 #include <QAbstractItemView>
-
+#include <QAction>
 #include <common-qt/widgets.h>
 #include <QTextBrowser>
+#include <QToolButton>
 #include <QtTest>
 
 class SearchBarTest : public QObject {
@@ -18,6 +19,7 @@ private slots:
   void highlightsAPrefixAtAnyTokenStart();
   void highlightsPrefixesVisibly();
   void typingUpdatesTheHighlightedPrefixes();
+  void clearButtonShowsPointingHandCursor();
   void helpButtonShowsTheCustomPopover();
   void historyCompletionIsOptional();
   void historyCompletionPopupStaysClosedUntilToggled();
@@ -39,6 +41,16 @@ int greenishPixels(const QImage &image) {
     }
   }
   return count;
+}
+
+QToolButton *findClearButton(QWidget &root) {
+  for (QToolButton *button : root.findChildren<QToolButton *>()) {
+    for (const QAction *action : button->actions()) {
+      if (action->objectName() == QLatin1String("_q_qlineeditclearaction"))
+        return button;
+    }
+  }
+  return nullptr;
 }
 
 } // namespace
@@ -125,6 +137,28 @@ void SearchBarTest::typingUpdatesTheHighlightedPrefixes() {
   QCOMPARE(spans.size(), 1);
   QCOMPARE(spans[0].first, 0);
   QCOMPARE(spans[0].second, 6);
+}
+
+void SearchBarTest::clearButtonShowsPointingHandCursor() {
+  CommonUi::SearchBar bar;
+  bar.resize(320, bar.sizeHint().height());
+  bar.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&bar));
+
+  bar.setText(QStringLiteral("query"));
+  QTRY_VERIFY(findClearButton(bar) != nullptr);
+  QToolButton *clear = findClearButton(bar);
+  QTRY_VERIFY(clear->isVisible());
+
+  QTest::mouseMove(clear, clear->rect().center());
+  QTRY_COMPARE(clear->cursor().shape(), Qt::PointingHandCursor);
+  // QLineEdit's private clear icon button resets its cursor when its fade-in
+  // animation advances; the installed filter must keep the pointing hand.
+  QTest::qWait(250);
+  QCOMPARE(clear->cursor().shape(), Qt::PointingHandCursor);
+
+  QTest::mouseClick(clear, Qt::LeftButton);
+  QCOMPARE(bar.text(), QString());
 }
 
 void SearchBarTest::helpButtonShowsTheCustomPopover() {

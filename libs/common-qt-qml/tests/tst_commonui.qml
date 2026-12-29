@@ -55,6 +55,26 @@ TestCase {
         return null
     }
 
+    function findNamedObject(object, name) {
+        if (!object)
+            return null
+        if (object.objectName === name)
+            return object
+        const groups = []
+        if (object.children !== undefined)
+            groups.push(object.children)
+        if (object.resources !== undefined)
+            groups.push(object.resources)
+        for (let g = 0; g < groups.length; ++g) {
+            for (let i = 0; i < groups[g].length; ++i) {
+                const nested = findNamedObject(groups[g][i], name)
+                if (nested !== null)
+                    return nested
+            }
+        }
+        return null
+    }
+
     function test_clientWindowChromeUsesTheTitlebarTokens() {
         const chrome = create("import CommonUi\nClientWindowChrome { width: 600; height: 400 }")
         compare(chrome.controlCellWidth,
@@ -956,6 +976,21 @@ TestCase {
         field.text = "x tag:comfort"
         field.grammarPrefixes = ["tag:"]
         compare(field.highlightedText(field.highlightedPrefixes[0]), "tag:")
+        field.destroy()
+    }
+
+    function test_textFieldClearButtonUsesPointingHandCursor() {
+        const field = create("import CommonUi\nTextField { width: 160; text: 'clearable text'; clearButtonEnabled: true }")
+        let cleared = 0
+        field.cleared.connect(() => ++cleared)
+        const clear = findNamedChild(field, "textFieldClearAction")
+        verify(clear !== null, "clear action missing")
+        const hover = findNamedObject(clear, "textFieldClearHover")
+        verify(hover !== null, "clear action has no explicit hover cursor")
+        compare(hover.cursorShape, Qt.PointingHandCursor)
+        clear.clicked()
+        compare(field.text, "")
+        compare(cleared, 1)
         field.destroy()
     }
 

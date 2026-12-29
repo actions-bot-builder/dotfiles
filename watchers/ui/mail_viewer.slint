@@ -24,6 +24,7 @@ export struct MailEntry {
     preview: string,
     body: string,
     date: string,
+    has_event: bool,
 }
 
 export struct SenderPart {
@@ -358,7 +359,9 @@ export component MailViewerWindow inherits Window {
                                         subtitle: mail.subject;
                                         preview: mail.preview;
                                         meta: mail.date;
-                                        row-height: DesignTokens.listRowHeightThumbnail;
+                                        tag: mail.has_event ? "EVENT" : "";
+                                        tag-variant: "warning";
+                                        row-height: DesignTokens.listRowHeightThumbnail + DesignTokens.space8;
                                         selected: index == root.selected-index;
                                         clicked => { root.select-mail(index); }
                                     }

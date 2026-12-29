@@ -5,11 +5,12 @@
 namespace CommonUi {
 
 /// Gives `edit` a pointing hand while the pointer is over one of its trailing
-/// actions, and the text I-beam everywhere else.
+/// actions or its built-in clear button, and the text I-beam everywhere else.
 ///
 /// `QLineEdit::addAction()` creates an action, not a widget, so nothing gives
-/// the icon inside the field a cursor of its own. Call this on a plain
-/// QLineEdit that gains actions; CompactLineEdit() already does.
+/// the icon inside the field a cursor of its own; the clear button likewise
+/// inherits the field's I-beam. Call this on a plain QLineEdit that gains
+/// actions or enables clearButtonEnabled(); CompactLineEdit() already does.
 void installLineEditActionCursor(QLineEdit *edit);
 
 /// A QLineEdit in the dense variant: it keeps the standard editor height so it

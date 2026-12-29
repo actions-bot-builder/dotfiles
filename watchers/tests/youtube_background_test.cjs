@@ -296,6 +296,48 @@ test("the first feed scrape is a baseline and existing alarms are not reset", as
   assert.deepEqual(extension.storage.data.yt_subs_unread_v2.video_ids, ["bbbbbbbbbbb"]);
 });
 
+test("the badge counts only cached top-list unread videos and clears when they are acknowledged", async () => {
+  const secondVideo = {
+    ...OLD_VIDEO,
+    videoId: "bbbbbbbbbbb",
+    title: "Second upload",
+    author: "Second Channel",
+    authorUrl: "https://www.youtube.com/@secondchannel",
+    thumbnailUrl: "https://i.ytimg.com/vi/bbbbbbbbbbb/mqdefault.jpg",
+    videoUrl: "https://www.youtube.com/watch?v=bbbbbbbbbbb"
+  };
+  const extension = await loadBackgroundExtension({
+    stored: {
+      yt_subscriptions_cache_v2: {
+        schema_version: 1,
+        videos: [OLD_VIDEO, secondVideo],
+        updated_at_ms: 1
+      },
+      yt_subs_unread_v2: {
+        schema_version: 1,
+        video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb", "ddddddddddd"],
+        updated_at_ms: 1
+      },
+      yt_subs_tracker_v2: {
+        aaaaaaaaaaa: { ack: 100 },
+        bbbbbbbbbbb: { ack: 200 }
+      }
+    }
+  });
+
+  await waitFor(() => extension.badge.textHistory.length > 0);
+  assert.equal(extension.badge.text, "", "stale unread IDs outside the cached top list must not show a badge");
+
+  await extension.setTracker({ aaaaaaaaaaa: { ack: 100 } });
+  await waitFor(() => extension.badge.text === "1");
+
+  await extension.setTracker({
+    aaaaaaaaaaa: { ack: 100 },
+    bbbbbbbbbbb: { seen: 200 }
+  });
+  await waitFor(() => extension.badge.text === "", "acknowledging every cached video clears the badge");
+});
+
 test("a failed scrape preserves the last feed cache and badge", async () => {
   const extension = await loadBackgroundExtension({
     stored: {
@@ -306,7 +348,7 @@ test("a failed scrape preserves the last feed cache and badge", async () => {
       },
       yt_subs_unread_v2: {
         schema_version: 1,
-        video_ids: ["bbbbbbbbbbb"],
+        video_ids: ["aaaaaaaaaaa"],
         updated_at_ms: 1
       }
     },

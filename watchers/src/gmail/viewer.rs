@@ -242,6 +242,47 @@ fn format_account_errors(errors: &[(String, String)]) -> Option<String> {
     )
 }
 
+fn mail_event_date(mail: &Mail) -> Option<CalendarDate> {
+    let rich_body = mail
+        .extra
+        .get("body_markdown")
+        .and_then(serde_json::Value::as_str)
+        .filter(|text| !text.trim().is_empty());
+    calendar::find_dd_mm_yyyy(&mail.subject)
+        .or_else(|| calendar::find_dd_mm_yyyy(&mail.body))
+        .or_else(|| {
+            rich_body.and_then(|markdown| {
+                if markdown.contains('\\') {
+                    calendar::find_dd_mm_yyyy(&markdown.replace('\\', ""))
+                } else {
+                    calendar::find_dd_mm_yyyy(markdown)
+                }
+            })
+        })
+}
+
+fn mail_matches_query(mail: &Mail, query: &str) -> bool {
+    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if terms.is_empty() {
+        return false;
+    }
+    let subject = mail.subject.to_lowercase();
+    let sender = mail.from.to_lowercase();
+    let body = mail.body.to_lowercase();
+    let markdown = mail
+        .extra
+        .get("body_markdown")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
+    terms.iter().all(|term| {
+        subject.contains(term)
+            || sender.contains(term)
+            || body.contains(term)
+            || markdown.contains(term)
+    })
+}
+
 pub fn mail_entry(mail: &Mail) -> MailEntry {
     let sender = fallback(mail.from.trim(), "(unknown sender)").to_string();
     let subject = fallback(mail.subject.trim(), "(no subject)").to_string();
@@ -263,6 +304,7 @@ pub fn mail_entry(mail: &Mail) -> MailEntry {
         preview: snippet.into(),
         body: body.into(),
         date: format_mail_date(mail.received_at).into(),
+        has_event: mail_event_date(mail).is_some(),
     }
 }
 
@@ -330,17 +372,7 @@ fn selected_mail(mails: &[ViewerMail], index: i32) -> Option<SelectedMail> {
         .and_then(serde_json::Value::as_str)
         .map(str::to_string)
         .filter(|text| !text.trim().is_empty());
-    let event_date = calendar::find_dd_mm_yyyy(&subject)
-        .or_else(|| calendar::find_dd_mm_yyyy(&mail.body))
-        .or_else(|| {
-            rich_body.as_deref().and_then(|markdown| {
-                if markdown.contains('\\') {
-                    calendar::find_dd_mm_yyyy(&markdown.replace('\\', ""))
-                } else {
-                    calendar::find_dd_mm_yyyy(markdown)
-                }
-            })
-        });
+    let event_date = mail_event_date(mail);
     Some(SelectedMail {
         subject,
         sender,
@@ -579,7 +611,13 @@ fn fetch_folder_page_with_mailbox<T: Transport>(
     Ok((mailbox, mails, info.uidvalidity, remaining))
 }
 
-/// Search across Gmail's All Mail folder with `X-GM-RAW` and fetch the newest page.
+const SEARCH_SCAN_BATCH: usize = 20;
+
+/// Search Gmail's All Mail folder using case-insensitive substring matching.
+/// Gmail serves IMAP SEARCH from its whole-word index (including `TEXT` and
+/// `BODY`), so a partial query like "orb" would never match "orbital". Scan
+/// newest messages first, keep the first page of matches and return the
+/// remaining matching UIDs for Load more.
 pub fn fetch_search_page_with<T: Transport>(
     client: &mut ImapClient<T>,
     config: &GmailConfig,
@@ -587,12 +625,25 @@ pub fn fetch_search_page_with<T: Transport>(
     page_size: usize,
 ) -> Result<(String, Vec<Mail>, u64, Vec<u64>), String> {
     let (mailbox, info) = select_all_mail_with_name(client)?;
-    let mut uids = client.search_raw(query)?;
-    uids.reverse();
-    let initial_count = page_size.max(1).min(uids.len());
-    let remaining = uids.split_off(initial_count);
-    let mails = fetch_uids_with(client, config, info.uidvalidity, &uids)?;
-    Ok((mailbox, mails, info.uidvalidity, remaining))
+    let all_uids = client.search_all_uids()?;
+    let page_size = page_size.max(1);
+    let mut matching_uids = Vec::new();
+    let mut page_mails = Vec::new();
+    for batch in all_uids.rchunks(SEARCH_SCAN_BATCH) {
+        let batch: Vec<u64> = batch.iter().rev().copied().collect();
+        let mails = fetch_uids_with(client, config, info.uidvalidity, &batch)?;
+        for mail in mails {
+            if !mail_matches_query(&mail, query) {
+                continue;
+            }
+            matching_uids.push(mail.uid);
+            if page_mails.len() < page_size {
+                page_mails.push(mail);
+            }
+        }
+    }
+    let remaining = matching_uids.into_iter().skip(page_mails.len()).collect();
+    Ok((mailbox, page_mails, info.uidvalidity, remaining))
 }
 
 /// Fetch the newest `keep_mails` messages for a Gmail folder.
@@ -2018,11 +2069,12 @@ mod tests {
     use super::{
         account_entries, calendar_event_url_for_label, fetch_folder_page_with, fetch_folder_with,
         fetch_search_page_with, folder_entries, format_mail_date_utc, format_recipient,
-        initial_selection_and_end, initial_view, mail_entry, next_page_entries, page_bounds,
-        parse_sender_parts, search_folder_uids, search_status_text, selected_mail,
-        selected_styled_body, sort_merged_mails, status_text, AccountEntry, EscapeTracker,
-        FetchedFolder, Folder, InitialView, MailEntry, MailViewerWindow, SenderPart, ViewerMail,
-        ViewerState, DOUBLE_ESCAPE_WINDOW, FOLDERS, PAGE_SIZE,
+        initial_selection_and_end, initial_view, mail_entry, mail_matches_query,
+        next_page_entries, page_bounds, parse_sender_parts, search_folder_uids,
+        search_status_text, selected_mail, selected_styled_body, sort_merged_mails, status_text,
+        AccountEntry, EscapeTracker, FetchedFolder, Folder, InitialView, MailEntry,
+        MailViewerWindow, SenderPart, ViewerMail, ViewerState, DOUBLE_ESCAPE_WINDOW, FOLDERS,
+        PAGE_SIZE,
     };
     use crate::gmail::calendar::CalendarDate;
     use crate::gmail::config::GmailConfig;
@@ -2262,6 +2314,54 @@ mod tests {
         let truncated = mail_entry(&mail("Long", "Bob", &long));
         assert_eq!(truncated.preview.chars().count(), 120);
         assert!(truncated.preview.ends_with('…'));
+        assert!(!empty.has_event);
+    }
+
+    #[test]
+    fn mail_entry_flags_possible_events_from_subject_body_and_markdown() {
+        assert!(mail_entry(&mail(
+            "Planning 28/12/2026",
+            "Ops <ops@example.org>",
+            "No date in body"
+        ))
+        .has_event);
+        assert!(mail_entry(&mail(
+            "No date in subject",
+            "Ops <ops@example.org>",
+            "Meet on 05/01/2026"
+        ))
+        .has_event);
+
+        let mut markdown = mail("No date", "Ops <ops@example.org>", "Plain body");
+        markdown.extra.insert(
+            "body_markdown".to_string(),
+            serde_json::json!("Event: **06\\/02\\/2026**"),
+        );
+        assert!(mail_entry(&markdown).has_event);
+
+        let invalid = mail("31/02/2026", "Ops <ops@example.org>", "Also 29/02/2026");
+        assert!(!mail_entry(&invalid).has_event);
+    }
+
+    #[test]
+    fn search_matches_case_insensitive_substrings() {
+        let mut message = mail(
+            "Orbital launch window",
+            "Ops Team <ops@example.org>",
+            "The probe will pass the asteroid belt.",
+        );
+        assert!(mail_matches_query(&message, "orb"));
+        assert!(mail_matches_query(&message, "BITAL"));
+        assert!(mail_matches_query(&message, "probe belt"));
+        assert!(!mail_matches_query(&message, "probe mars"));
+        assert!(!mail_matches_query(&message, ""));
+        assert!(!mail_matches_query(&message, "   "));
+
+        message.extra.insert(
+            "body_markdown".to_string(),
+            serde_json::json!("**Launch** on 28/12/2026"),
+        );
+        assert!(mail_matches_query(&message, "launch"));
     }
 
     #[test]
@@ -2360,8 +2460,16 @@ mod tests {
         assert!(components.contains("import { DesignTokens } from \"DesignTokens.slint\";"));
         assert!(components.contains("in property <string> preview:"));
         assert!(components.contains("in property <string> meta:"));
+        assert!(components.contains("in property <string> tag:"));
+        assert!(components.contains("in property <string> tag-variant:"));
+        assert!(components.contains("padding-bottom: DesignTokens.space8;"));
         assert!(viewer.contains("preview: mail.preview;"));
         assert!(viewer.contains("meta: mail.date;"));
+        assert!(viewer.contains("tag: mail.has_event ? \"EVENT\" : \"\";"));
+        assert!(viewer.contains("tag-variant: \"warning\";"));
+        assert!(viewer
+            .contains("row-height: DesignTokens.listRowHeightThumbnail + DesignTokens.space8;"));
+        assert!(viewer.contains("has_event: bool,"));
         assert!(viewer.contains("select-folder(index)"));
         assert!(viewer.contains("for folder[index] in root.folders : Tab"));
         assert!(viewer.contains("vertical: true;"));
@@ -2446,6 +2554,7 @@ mod tests {
                 preview: "First line of the message".into(),
                 body: "First line of the message\nSecond line".into(),
                 date: "28:12:2026".into(),
+                has_event: true,
             },
             MailEntry {
                 subject: "Hello".into(),
@@ -2453,6 +2562,7 @@ mod tests {
                 preview: "Short preview".into(),
                 body: "Short preview".into(),
                 date: "05:01:2026".into(),
+                has_event: false,
             },
         ];
         window.set_mails(std::rc::Rc::new(slint::VecModel::from(entries)).into());
@@ -2856,9 +2966,11 @@ mod tests {
     }
 
     #[test]
-    fn fetch_search_page_uses_all_mail_special_use_and_paginates() {
+    fn fetch_search_page_scans_all_mail_for_substrings_and_paginates() {
         let config = test_config();
-        let newest = "From: A <a@example.com>\r\nSubject: Invoice 2\r\n\r\nBody";
+        let newest = "From: Orbit Team <team@example.org>\r\nSubject: Orbital launch\r\n\r\nBody";
+        let middle = "From: Calendar <cal@example.org>\r\nSubject: Weekly update\r\n\r\nNo match here";
+        let oldest = "From: Lab <lab@example.org>\r\nSubject: Micro-orbital notes\r\n\r\nBody";
         let script = format!(
             concat!(
                 "* LIST (\\HasNoChildren \\All) \"/\" \"[Gmail]/Todos\"\r\n",
@@ -2869,26 +2981,33 @@ mod tests {
                 "* SEARCH 10 20 30\r\n",
                 "A0003 OK SEARCH completed\r\n",
                 "* 1 FETCH (UID 30 BODY[] {{{}}}\r\n{}\r\n)\r\n",
+                "* 2 FETCH (UID 20 BODY[] {{{}}}\r\n{}\r\n)\r\n",
+                "* 3 FETCH (UID 10 BODY[] {{{}}}\r\n{}\r\n)\r\n",
                 "A0004 OK FETCH completed\r\n"
             ),
             newest.len(),
-            newest
+            newest,
+            middle.len(),
+            middle,
+            oldest.len(),
+            oldest
         );
         let transport = MockTransport::from_text(&script);
         let written = transport.written_handle();
         let mut client = ImapClient::new(transport);
         let (mailbox, mails, uv, remaining) =
-            fetch_search_page_with(&mut client, &config, "invoice", 1).unwrap();
+            fetch_search_page_with(&mut client, &config, "orb", 1).unwrap();
         assert_eq!(mailbox, "[Gmail]/Todos");
         assert_eq!(uv, 99);
         assert_eq!(mails.len(), 1);
-        assert_eq!(mails[0].subject, "Invoice 2");
-        assert_eq!(remaining, vec![20, 10]);
+        assert_eq!(mails[0].subject, "Orbital launch");
+        assert_eq!(remaining, vec![10]);
         let commands = written.lock().unwrap().clone();
         assert!(commands.contains("A0001 LIST \"\" \"*\"\r\n"));
         assert!(commands.contains("A0002 SELECT \"[Gmail]/Todos\"\r\n"));
-        assert!(commands.contains("A0003 UID SEARCH X-GM-RAW \"invoice\"\r\n"));
-        assert!(commands.contains("A0004 UID FETCH 30 (UID BODY.PEEK[])\r\n"));
+        assert!(commands.contains("A0003 UID SEARCH ALL\r\n"));
+        assert!(commands.contains("A0004 UID FETCH 30,20,10 (UID BODY.PEEK[])\r\n"));
+        assert!(!commands.contains("X-GM-RAW"));
     }
 
     #[test]

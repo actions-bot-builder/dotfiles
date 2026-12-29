@@ -28,10 +28,10 @@ function video(videoId, title) {
   };
 }
 
-async function loadPopup() {
+async function loadPopup({ stored = {} } = {}) {
   const html = readFileSync(popupHtmlPath, "utf8");
   const document = new MockDocument(html);
-  const storage = createStorageArea({});
+  const storage = createStorageArea(stored);
   const timers = createFakeTimers();
   const createdTabs = [];
   const messages = [];
@@ -127,7 +127,7 @@ test("hovering a card acknowledges it after exactly 300ms and leaving cancels", 
   popup.timers.advance(1);
   await waitFor(() => first.dataset.status === "ack");
   assert.equal(first.querySelector(":scope > .yt-badge").textContent, "ACK");
-  assert.ok(popup.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.ack > 0);
+  await waitFor(() => popup.storage.data.yt_subs_tracker_v2?.aaaaaaaaaaa?.ack > 0);
 
   second.emit("mouseenter");
   assert.deepEqual(popup.timers.pendingDelays(), [300]);
@@ -157,4 +157,22 @@ test("clicking a new card marks it SEEN and opens the video", async () => {
     url: "https://www.youtube.com/watch?v=aaaaaaaaaaa",
     active: true
   }]);
+});
+
+test("acknowledging every card persists all ACKs and repairs a stale storage overwrite", async () => {
+  const popup = await loadPopup();
+  for (const card of popup.cards) {
+    card.emit("mouseenter");
+    popup.timers.advance(300);
+    await flush(4);
+    card.emit("mouseleave");
+  }
+  await waitFor(() => Object.keys(popup.storage.data.yt_subs_tracker_v2 || {}).length === 2);
+  assert.deepEqual(popup.cards.map((card) => card.dataset.status), ["ack", "ack"]);
+
+  await popup.storage.change("yt_subs_tracker_v2", {
+    aaaaaaaaaaa: popup.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa
+  });
+  await waitFor(() => Boolean(popup.storage.data.yt_subs_tracker_v2?.bbbbbbbbbbb));
+  assert.ok(popup.storage.data.yt_subs_tracker_v2.bbbbbbbbbbb.ack > 0);
 });

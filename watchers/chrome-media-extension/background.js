@@ -1032,14 +1032,19 @@ async function readYouTubeUnreadState() {
   return normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
 }
 
-function countUnacknowledgedYouTubeVideos(unreadState, trackerState) {
+function countUnacknowledgedYouTubeVideos(unreadState, trackerState, cacheState) {
   const tracker = trackerState && typeof trackerState === "object" && !Array.isArray(trackerState)
     ? trackerState
     : {};
+  const cachedIds = new Set();
+  for (const video of Array.isArray(cacheState?.videos) ? cacheState.videos : []) {
+    if (isYouTubeVideoId(video?.videoId)) cachedIds.add(video.videoId);
+  }
+  if (cachedIds.size === 0) return 0;
   const seen = new Set();
   let count = 0;
   for (const id of Array.isArray(unreadState?.video_ids) ? unreadState.video_ids : []) {
-    if (!isYouTubeVideoId(id) || seen.has(id)) continue;
+    if (!isYouTubeVideoId(id) || seen.has(id) || !cachedIds.has(id)) continue;
     seen.add(id);
     const entry = tracker[id];
     const acknowledged = entry && typeof entry === "object" && !Array.isArray(entry) &&
@@ -1052,13 +1057,17 @@ function countUnacknowledgedYouTubeVideos(unreadState, trackerState) {
 async function updateYouTubeBadge() {
   if (!chrome.action?.setBadgeText) return;
   try {
-    const unreadState = await readYouTubeUnreadState();
-    let trackerState = null;
-    if (unreadState.video_ids.length) {
-      const stored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
-      trackerState = stored?.[YT_TRACKER_STORAGE_KEY];
-    }
-    const count = countUnacknowledgedYouTubeVideos(unreadState, trackerState);
+    const stored = await chrome.storage.local.get([
+      YT_UNREAD_STORAGE_KEY,
+      YT_TRACKER_STORAGE_KEY,
+      YT_SUBS_CACHE_KEY
+    ]);
+    const unreadState = normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
+    const count = countUnacknowledgedYouTubeVideos(
+      unreadState,
+      stored?.[YT_TRACKER_STORAGE_KEY],
+      stored?.[YT_SUBS_CACHE_KEY]
+    );
     await chrome.action.setBadgeText({ text: count > 0 ? String(count) : "" });
     if (count > 0 && chrome.action.setBadgeBackgroundColor) {
       await chrome.action.setBadgeBackgroundColor({ color: YT_BADGE_COLOR });

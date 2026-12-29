@@ -325,13 +325,17 @@ export component Tab inherits Rectangle {
     }
 }
 
-// ListRow: delegate row with title, subtitle, optional preview line, selection
-// accent stripe, hover state and hairline.
+// ListRow: delegate row with title, subtitle, optional preview line and
+// trailing tag, selection accent stripe, hover state and hairline.
 export component ListRow inherits Rectangle {
     in property <string> title: "";
     in property <string> subtitle: "";
     in property <string> preview: "";
     in property <string> meta: "";
+    /// Optional badge at the bottom-right of the row; empty draws nothing.
+    in property <string> tag: "";
+    // neutral | success | warning | danger
+    in property <string> tag-variant: "neutral";
     in property <bool> selected: false;
     in property <bool> alternate: false;
     in property <length> row-height: DesignTokens.listRowHeightDefault;
@@ -363,7 +367,7 @@ export component ListRow inherits Rectangle {
         padding-left: DesignTokens.listPaddingHorizontal;
         padding-right: DesignTokens.listPaddingHorizontal;
         padding-top: DesignTokens.space6;
-        padding-bottom: DesignTokens.space4;
+        padding-bottom: DesignTokens.space8;
         spacing: DesignTokens.space2;
         alignment: start;
 
@@ -401,13 +405,28 @@ export component ListRow inherits Rectangle {
             overflow: elide;
         }
 
-        if root.preview != "" : Text {
+        if root.preview != "" || root.tag != "" : HorizontalLayout {
             width: 100%;
-            text: root.preview;
-            color: root.selected ? DesignTokens.colorTextSecondary : DesignTokens.colorTextDim;
-            font-size: DesignTokens.fontSizeXs;
-            vertical-alignment: center;
-            overflow: elide;
+            spacing: DesignTokens.space6;
+            alignment: start;
+
+            Text {
+                min-width: 0px;
+                height: 16px;
+                horizontal-stretch: 1;
+                text: root.preview;
+                color: root.selected ? DesignTokens.colorTextSecondary : DesignTokens.colorTextDim;
+                font-size: DesignTokens.fontSizeXs;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.tag != "" : Badge {
+                width: DesignTokens.buttonMinWidthDefault + DesignTokens.space16;
+                height: 16px;
+                text: root.tag;
+                variant: root.tag-variant;
+            }
         }
     }
 

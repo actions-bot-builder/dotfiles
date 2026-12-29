@@ -72,7 +72,19 @@
         } catch {}
       }
       if (changedExt) {
-        await chrome.storage.local.set({ [STORAGE_KEY]: merged });
+        // Re-read storage before writing so ACKs saved from the popup between
+        // our first read and this write are merged instead of overwritten.
+        const latestStored = await chrome.storage.local.get(STORAGE_KEY);
+        const latestExtMap = sanitizeMap(latestStored?.[STORAGE_KEY]);
+        const final = mergeMaps(merged, latestExtMap);
+        if (final.changedLocal) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(final.merged));
+          } catch {}
+        }
+        if (final.changedExt) {
+          await chrome.storage.local.set({ [STORAGE_KEY]: final.merged });
+        }
       }
     } catch {} finally {
       syncing = false;
