@@ -176,6 +176,6 @@
 | [`undo_controller.h`](api/undo_controller.md) | ui | 61 | Coordinates the application-data undo stacks of one window. |
 | [`undo_toast.h`](api/undo_toast.md) | ui | 29 | Bottom-of-window notification offering to undo a destructive action. |
 | [`unsaved_changes.h`](api/unsaved_changes.md) | ui | 30 | What the user chose when asked about unsaved edits. |
-| [`waveform_bar.h`](api/waveform_bar.md) | media | 114 | Interactive audio waveform seek bar. ffmpeg decodes mono PCM on a worker; peak data is cached. Supports seeking, A/B markers, and optional range edits. |
+| [`waveform_bar.h`](api/waveform_bar.md) | media | 120 | Interactive audio waveform seek bar. ffmpeg decodes mono PCM on a worker; peak data is cached. Supports seeking, A/B markers, and optional range edits. |
 | [`widgets.h`](api/widgets.md) | widgets | 100 | — |
 | [`window_chrome.h`](api/window_chrome.md) | other | 39 | Adds the themed client titlebar to an eligible top-level widget. In an opted-in app, every QMainWindow and every QDialog receives chrome automatically; a … |

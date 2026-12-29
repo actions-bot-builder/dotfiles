@@ -48,6 +48,11 @@ public:
   /// Shows the apply/discard buttons when the file has unsaved edits.
   void setHasUnsavedEdits(bool has);
 
+  /// Shows the current (or hovered) mm:ss timestamp on the top right.
+  void setTimestampVisible(bool visible);
+  bool timestampVisible() const { return m_timestampVisible; }
+  QString displayedTimestamp() const;
+
   /// Drops the cached peak file for `filePath` (e.g. after rewriting it).
   static void clearCache(const QString &filePath);
 
@@ -95,6 +100,7 @@ private:
   int m_hoverX = -1;
   bool m_dragging = false;
   bool m_rangeSelectionEnabled = true;
+  bool m_timestampVisible = false;
   qint64 m_selectionStartMs = -1;
   qint64 m_selectionEndMs = -1;
   qint64 m_selectionAnchorMs = -1;

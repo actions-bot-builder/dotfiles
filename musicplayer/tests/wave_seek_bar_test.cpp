@@ -20,6 +20,7 @@ private slots:
   void rightClickAsksTheHostForItsTrackMenu();
   void rightClickOnWaveformOpensTheSongMenu();
   void rightClickOnSelectionOpensTheEditMenuOnlyOnce();
+  void timestampOverlayFollowsPlayheadAndHover();
 
 private:
   QTemporaryDir m_temp;
@@ -102,6 +103,8 @@ void WaveSeekBarTest::rightClickOnWaveformOpensTheSongMenu() {
 
   auto *bar = window.findChild<CommonUi::WaveformBar *>();
   QVERIFY(bar);
+  QVERIFY(bar->timestampVisible());
+  QVERIFY(!window.findChild<QLabel *>(QStringLiteral("timeLabel")));
 
   QStringList actions;
   QTimer watcher;
@@ -200,6 +203,29 @@ void WaveSeekBarTest::rightClickOnSelectionOpensTheEditMenuOnlyOnce() {
   QCOMPARE(editSpy.count(), 1);
   QCOMPARE(menuSpy.count(), 0);
   QCOMPARE(popups.size(), 1);
+}
+
+void WaveSeekBarTest::timestampOverlayFollowsPlayheadAndHover() {
+  CommonUi::WaveformBar bar;
+  QVERIFY(!bar.timestampVisible());
+  bar.setTimestampVisible(true);
+  bar.resize(400, 76);
+  bar.setDuration(100000);
+  bar.setPosition(25000);
+  bar.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&bar));
+
+  QCOMPARE(bar.displayedTimestamp(), QStringLiteral("0:25"));
+
+  const QPoint hoverPos(300, bar.height() / 2);
+  QMouseEvent move(QEvent::MouseMove, hoverPos, bar.mapToGlobal(hoverPos), Qt::NoButton,
+                   Qt::NoButton, Qt::NoModifier);
+  QApplication::sendEvent(&bar, &move);
+  QCOMPARE(bar.displayedTimestamp(), QStringLiteral("1:15"));
+
+  QEvent leave(QEvent::Leave);
+  QApplication::sendEvent(&bar, &leave);
+  QCOMPARE(bar.displayedTimestamp(), QStringLiteral("0:25"));
 }
 
 QTEST_MAIN(WaveSeekBarTest)

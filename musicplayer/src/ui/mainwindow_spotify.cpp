@@ -86,23 +86,6 @@ QString MainWindow::spotifyArtistThumbnailPath(const QString &artistName) const 
          spotifyArtistImageCacheKey(imageUrl) + QStringLiteral(".jpg");
 }
 
-void MainWindow::updateTimeLabelWidth(qint64 durationMs) {
-  if (!m_timeLabel) {
-    return;
-  }
-  // The label shows "position / duration"; in a monospace font the widest text
-  // this track can ever produce is its duration written twice, so the width is
-  // exact for the song and never changes while it plays.
-  const QString widest = QStringLiteral("%1 / %1").arg(TrackItem::formatDuration(durationMs));
-  const int width =
-      QFontMetrics(m_timeLabel->font()).horizontalAdvance(widest) + CommonUi::scalePx(8);
-  if (m_timeLabel->width() == width) {
-    return;
-  }
-  // The title takes whatever the row has left; its resize handler re-elides.
-  m_timeLabel->setFixedWidth(width);
-}
-
 void MainWindow::showAddArtistPopover(const QStringList &missingAuthors,
                                      const QString &songTitle, const QPoint &globalPos) {
   if (missingAuthors.isEmpty()) {

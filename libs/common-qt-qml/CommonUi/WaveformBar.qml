@@ -20,11 +20,15 @@ Item {
     property bool rangeSelectionEnabled: true
     property real rangeDragThresholdPx: Theme.space4
     property bool hasUnsavedEdits: false
+    property bool timestampVisible: false
+    property real hoverX: -1
     property real selectionStartMs: -1
     property real selectionEndMs: -1
 
     readonly property bool hasSelection: selectionStartMs >= 0 && selectionEndMs > selectionStartMs
     readonly property real progress: durationMs > 0 ? Math.max(0, Math.min(1, positionMs / durationMs)) : 0
+    readonly property real displayedTimeMs: hoverX >= 0 && durationMs > 0 ? timeAt(hoverX) : positionMs
+    readonly property string displayedTimestamp: formatTimestamp(displayedTimeMs)
 
     signal seekRequested(real positionMs)
     signal loopPointRequested(real positionMs)
@@ -66,6 +70,14 @@ Item {
                 ? Math.max(0, Math.min(durationMs, Math.round(x / width * durationMs))) : 0
     }
 
+    function formatTimestamp(ms) {
+        const value = Math.max(0, Number(ms) || 0)
+        const totalSeconds = Math.floor(value / 1000)
+        const minutes = Math.floor(totalSeconds / 60)
+        const seconds = totalSeconds % 60
+        return minutes + ":" + (seconds < 10 ? "0" + seconds : String(seconds))
+    }
+
     function setLoopPoints(aMs, bMs) {
         let a = Number(aMs)
         let b = Number(bMs)
@@ -96,6 +108,7 @@ Item {
     onRmsValuesChanged: waveform.requestPaint()
     onDurationMsChanged: waveform.requestPaint()
     onPositionMsChanged: waveform.requestPaint()
+    onHoverXChanged: waveform.requestPaint()
     onLoopAMsChanged: waveform.requestPaint()
     onLoopBMsChanged: waveform.requestPaint()
     onSelectionStartMsChanged: waveform.requestPaint()
@@ -241,6 +254,21 @@ Item {
                 }
             }
 
+            const currentX = control.progress * width
+            if (control.hoverX >= 0 && control.hoverX <= width
+                    && Math.round(control.hoverX) !== Math.round(currentX)) {
+                ctx.save()
+                ctx.strokeStyle = Theme.accent.toString()
+                ctx.globalAlpha = 90 / 255
+                ctx.lineWidth = 1
+                ctx.setLineDash([4, 3])
+                ctx.beginPath()
+                ctx.moveTo(control.hoverX, 4)
+                ctx.lineTo(control.hoverX, height - 4)
+                ctx.stroke()
+                ctx.restore()
+            }
+
             if (control.durationMs > 0) {
                 ctx.fillStyle = Theme.accent.toString()
                 if (control.loopAMs >= 0) {
@@ -274,7 +302,11 @@ Item {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        hoverEnabled: true
         cursorShape: pressedButtons & Qt.LeftButton ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+        onEntered: control.hoverX = mouseX
+        onExited: control.hoverX = -1
 
         onPressed: function(mouse) {
             const position = control.timeAt(mouse.x)
@@ -297,6 +329,7 @@ Item {
         }
 
         onPositionChanged: function(mouse) {
+            control.hoverX = mouse.x
             if (control.dragging && control.rangeSelectionEnabled)
                 control.updateSelection(mouse.x)
         }
@@ -319,7 +352,28 @@ Item {
             }
         }
 
-        onCanceled: control.dragging = false
+        onCanceled: {
+            control.dragging = false
+            control.hoverX = -1
+        }
+    }
+
+    Text {
+        objectName: "waveformTimestampLabel"
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: Theme.space4
+        anchors.rightMargin: Theme.space6
+        visible: control.timestampVisible
+        text: control.displayedTimestamp
+        textFormat: Text.PlainText
+        renderType: Text.NativeRendering
+        color: Theme.text
+        opacity: 0.5
+        font.family: Theme.monoFontFamily
+        font.pixelSize: Theme.xsFontSize
+        font.bold: true
+        z: 2
     }
 
     Row {

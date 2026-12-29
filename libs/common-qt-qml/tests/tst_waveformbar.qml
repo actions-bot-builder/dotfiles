@@ -121,4 +121,30 @@ TestCase {
         compare(bar.loopBMs, -1)
         bar.destroy()
     }
+
+    function test_timestampOverlayFollowsPlayheadAndHover() {
+        const bar = barComponent.createObject(host)
+        const label = findChild(bar, "waveformTimestampLabel")
+        verify(label)
+        compare(bar.timestampVisible, false)
+        compare(label.visible, false)
+
+        bar.timestampVisible = true
+        bar.positionMs = 25000
+        compare(label.visible, true)
+        compare(label.opacity, 0.5)
+        compare(bar.displayedTimestamp, "0:25")
+        compare(label.text, "0:25")
+
+        mouseMove(bar, 225, bar.height / 2)
+        tryVerify(() => bar.hoverX >= 0)
+        compare(bar.displayedTimestamp, "1:15")
+        compare(label.text, "1:15")
+
+        mouseMove(host.contentItem, 400, 200)
+        tryCompare(bar, "hoverX", -1)
+        compare(bar.displayedTimestamp, "0:25")
+        compare(label.text, "0:25")
+        bar.destroy()
+    }
 }

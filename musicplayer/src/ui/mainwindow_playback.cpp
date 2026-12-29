@@ -546,11 +546,6 @@ void MainWindow::onPositionChanged(qint64 posMs) {
   if (m_mpris) {
     m_mpris->setPositionUs(static_cast<qlonglong>(posMs) * 1000);
   }
-  const QString timeText = QStringLiteral("%1 / %2").arg(TrackItem::formatDuration(posMs),
-                                                         TrackItem::formatDuration(dur));
-  if (m_timeLabel->text() != timeText) {
-    m_timeLabel->setText(timeText);
-  }
   if (!m_restoringSession) {
     m_machineConfig.lastPlayedPositionMs = posMs;
   }
@@ -579,7 +574,6 @@ void MainWindow::onDurationChanged(qint64 durMs) {
   if (durMs > 0 && !m_audio->currentFilePath().isEmpty() && !m_playingRenderedEffectsTemp) {
     updateTrackDuration(m_audio->currentFilePath(), durMs);
   }
-  updateTimeLabelWidth(durMs);
   onPositionChanged(m_audio->positionMs());
   exportPlasmoidStatus();
 }

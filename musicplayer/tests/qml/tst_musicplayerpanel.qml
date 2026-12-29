@@ -123,6 +123,12 @@ TestCase {
         const repeat = findChild(panel, "repeatModeGroup")
         verify(play && prev && next && repeat)
         verify(findChild(panel, "settingsButton") === null)
+        verify(findChild(panel, "trackTimeLabel") === null)
+        const waveformTimestamp = findChild(panel, "waveformTimestampLabel")
+        verify(waveformTimestamp !== null)
+        compare(waveformTimestamp.visible, true)
+        compare(waveformTimestamp.opacity, 0.5)
+        compare(waveformTimestamp.text, "0:01")
 
         // The panel shows the same start icon the app shows while stopped.
         compare(play.icon.name, "media-playback-start")

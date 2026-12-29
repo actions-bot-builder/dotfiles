@@ -264,7 +264,6 @@ private:
   void applyRestoredLoop(qint64 savedLoopA, qint64 savedLoopB);
   void restorePlaylistView();
   void ensurePlayQueueInitialized();
-  void updateTimeLabelWidth(qint64 durationMs);
   QString spotifyArtistImagePath(const QString &artistName) const;
   QString spotifyArtistThumbnailPath(const QString &artistName) const;
   void syncPlaylistsWithM3u8(bool interactive);
@@ -376,7 +375,6 @@ private:
   bool m_audioEffectsBypassed = false;
   CommonUi::WaveformBar *m_waveSeekBar = nullptr;
   AbRepeatWidget *m_abWidget = nullptr;
-  QLabel *m_timeLabel = nullptr;
   QLabel *m_nowPlayingLabel = nullptr;
   QLabel *m_coverArtLabel = nullptr;
   CoverPreviewHelper *m_coverPreviewHelper = nullptr;

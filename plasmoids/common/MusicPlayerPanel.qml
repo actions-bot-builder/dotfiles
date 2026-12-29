@@ -14,7 +14,7 @@ import "PlayerUtils.js" as PlayerUtils
 // two surfaces cannot drift apart.
 //
 // It mirrors the app window: album art on the left, then two rows on the right
-// (transport group, song and timestamps, then the seekable
+// (transport group and song, then the seekable
 // waveform), and below them the playlist pane beside the track table.
 UI.Panel {
     id: root
@@ -49,7 +49,6 @@ UI.Panel {
     readonly property bool showSearchField: showTrackSection && effectiveHeight >= 220
     readonly property bool showWaveform: effectiveHeight >= 150
     readonly property bool showAlbumArt: effectiveWidth >= 300 && effectiveHeight >= 180
-    readonly property bool showTimeLabel: effectiveWidth >= 420
     readonly property bool showAbRepeatButton: effectiveWidth >= 520
     readonly property bool showArtistColumn: effectiveWidth >= 440
     readonly property bool showLinksColumn: effectiveWidth >= 520
@@ -89,10 +88,6 @@ UI.Panel {
             return qsTr("No Track Loaded")
         return player.artist.length > 0 ? player.artist + " — " + player.title : player.title
     }
-    readonly property string timeText: player
-        ? PlayerUtils.formatTime(player.positionMs) + " / " + PlayerUtils.formatTime(player.durationMs)
-        : "0:00 / 0:00"
-
     TextMetrics {
         id: dateIsoMetrics
         font.family: UI.Theme.fontFamily
@@ -350,15 +345,6 @@ UI.Panel {
                         elide: Text.ElideRight
                     }
 
-                    UI.Label {
-                        objectName: "trackTimeLabel"
-                        visible: root.showTimeLabel
-                        textStyle: "mono"
-                        text: root.timeText
-                        color: UI.Theme.muted
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-
                     UI.Button {
                         objectName: "abRepeatButton"
                         visible: root.showAbRepeatButton
@@ -390,6 +376,7 @@ UI.Panel {
                     loopBMs: root.player ? root.player.loopBMs : -1
                     rangeSelectionEnabled: false
                     externalPosition: true
+                    timestampVisible: true
                     onSeekRequested: (ms) => {
                         if (!root.player)
                             return

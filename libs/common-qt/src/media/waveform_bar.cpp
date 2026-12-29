@@ -8,6 +8,8 @@
 #include <common-qt/widgets.h>
 
 #include <QApplication>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QLinearGradient>
 #include <QPainterPath>
 
@@ -16,6 +18,16 @@ namespace CommonUi {
 namespace {
 
 constexpr int kBarCount = 340;
+
+QString formatTimestamp(qint64 ms) {
+  if (ms <= 0) {
+    return QStringLiteral("0:00");
+  }
+  const qint64 totalSeconds = ms / 1000;
+  const qint64 minutes = totalSeconds / 60;
+  const qint64 seconds = totalSeconds % 60;
+  return QStringLiteral("%1:%2").arg(minutes).arg(seconds, 2, 10, QLatin1Char('0'));
+}
 
 }
 void WaveformBar::clearCache(const QString &filePath) {
@@ -66,6 +78,19 @@ WaveformBar::~WaveformBar() {
 void WaveformBar::setHasUnsavedEdits(bool has) {
   m_applyBtn->setVisible(has);
   m_discardBtn->setVisible(has);
+}
+
+void WaveformBar::setTimestampVisible(bool visible) {
+  if (m_timestampVisible != visible) {
+    m_timestampVisible = visible;
+    update();
+  }
+}
+
+QString WaveformBar::displayedTimestamp() const {
+  const qint64 displayedMs =
+      (m_hoverX >= 0 && m_durationMs > 0) ? positionAt(m_hoverX) : m_positionMs;
+  return formatTimestamp(displayedMs);
 }
 
 void WaveformBar::setRangeSelectionEnabled(bool enabled) {
@@ -369,6 +394,25 @@ void WaveformBar::paintEvent(QPaintEvent *) {
     painter.setFont(markerFont);
     painter.setPen(loopMarkerColor);
     painter.drawText(QRect(xB - 14, 2, 16, 14), Qt::AlignLeft, QStringLiteral("B"));
+  }
+
+  if (m_timestampVisible) {
+    const QString timestamp = displayedTimestamp();
+    QFont timeFont(codeFontFamily());
+    timeFont.setStyleHint(QFont::Monospace);
+    if (!QFontInfo(timeFont).fixedPitch()) {
+      timeFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    }
+    timeFont.setPixelSize(std::max(9, scalePx(11)));
+    timeFont.setBold(true);
+    painter.setFont(timeFont);
+    QColor timeColor = themeColor(ColorRole::PrimaryText);
+    timeColor.setAlphaF(0.5);
+    painter.setPen(timeColor);
+    const int rightPad = scalePx(6);
+    const int topPad = scalePx(4);
+    const QRect textRect(0, topPad, std::max(0, w - rightPad), painter.fontMetrics().height());
+    painter.drawText(textRect, Qt::AlignRight | Qt::AlignTop, timestamp);
   }
 
 }

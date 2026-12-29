@@ -624,25 +624,6 @@ void MainWindow::setupTopBar(QVBoxLayout *rootLayout) {
           &MainWindow::onNowPlayingContextMenu);
   btnRow->addWidget(m_nowPlayingLabel, 1);
 
-  m_timeLabel = new QLabel(QStringLiteral("0:00 / 0:00"), m_playbackControlsWidget);
-  m_timeLabel->setObjectName(QStringLiteral("timeLabel"));
-  CommonUi::setTextStyle(m_timeLabel,
-                         {CommonUi::ColorRole::SecondaryText, CommonUi::FontScale::Xs, true, true});
-  m_timeLabel->setContentsMargins(0, 0, 6, 0);
-  m_timeLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-
-  QFont timeFont(CommonUi::codeFontFamily());
-  timeFont.setStyleHint(QFont::Monospace);
-  if (!QFontInfo(timeFont).fixedPitch()) {
-    timeFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-  }
-  timeFont.setPixelSize(CommonUi::scalePx(11));
-  timeFont.setBold(true);
-  m_timeLabel->setFont(timeFont);
-
-  btnRow->addWidget(m_timeLabel);
-  updateTimeLabelWidth(0);
-
   auto *settingsBtn =
       new CommonUi::SmallButton(CommonUi::Icons::settings(), "Settings", m_playbackControlsWidget);
   connect(settingsBtn, &QPushButton::clicked, this, &MainWindow::onSettingsClicked);
@@ -651,6 +632,7 @@ void MainWindow::setupTopBar(QVBoxLayout *rootLayout) {
   playbackControls->addLayout(btnRow);
 
   m_waveSeekBar = new CommonUi::WaveformBar(m_playbackControlsWidget);
+  m_waveSeekBar->setTimestampVisible(true);
   connect(m_waveSeekBar, &CommonUi::WaveformBar::seekRequested, this, [this](qint64 ms) {
     m_audio->seek(ms);
     if (!m_restoringSession) {
