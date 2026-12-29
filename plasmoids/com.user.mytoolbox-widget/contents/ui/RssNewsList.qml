@@ -10,12 +10,19 @@ Item {
 
     property var news: []
     readonly property int maxVisibleRows: 5
-    readonly property int rowHeight: UI.Theme.listRowHeightCompact
+    readonly property int rowHeight: Math.ceil(titleMetrics.height) + 2 * UI.Theme.space2
 
     signal newsActivated(var item)
 
     implicitHeight: Math.min(newsList.contentHeight,
         maxVisibleRows * rowHeight + (maxVisibleRows - 1) * newsList.spacing)
+
+    TextMetrics {
+        id: titleMetrics
+        font.family: UI.Theme.fontFamily
+        font.pixelSize: UI.Theme.xsFontSize
+        text: "M"
+    }
 
     ListView {
         id: newsList
@@ -41,12 +48,13 @@ Item {
             required property int index
             objectName: "rssNewsRow-" + index
             width: newsList.width - newsList.scrollbarGutter
-            implicitHeight: root.rowHeight
-            height: root.rowHeight
+            implicitHeight: newsTitle.implicitHeight + 2 * UI.Theme.space2
+            height: implicitHeight
             radius: UI.Theme.xsRadius
             onClicked: root.newsActivated(newsRow.modelData)
 
             Text {
+                id: newsTitle
                 objectName: "rssNewsTitle-" + newsRow.index
                 anchors.fill: parent
                 anchors.margins: UI.Theme.space2

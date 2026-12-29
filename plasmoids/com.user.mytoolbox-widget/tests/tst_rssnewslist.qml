@@ -31,6 +31,13 @@ TestCase {
         verify(view !== null)
         compare(view.count, 9)
         verify(rssList.height < view.contentHeight)
+        const firstRow = findChild(rssList, "rssNewsRow-0")
+        const firstTitle = findChild(rssList, "rssNewsTitle-0")
+        verify(firstRow !== null)
+        verify(firstTitle !== null)
+        compare(firstRow.height,
+                firstTitle.implicitHeight + 2 * UI.Theme.space2)
+        verify(firstRow.height < UI.Theme.listRowHeightCompact)
         compare(Math.round(rssList.height),
                 Math.round(5 * rssList.rowHeight + 4 * UI.Theme.space4))
 
