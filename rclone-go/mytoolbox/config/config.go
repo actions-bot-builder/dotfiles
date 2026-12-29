@@ -134,6 +134,8 @@ type RSSConfig struct {
 	Enabled         bool          `yaml:"enabled"`
 	PollingInterval time.Duration `yaml:"-"`
 	Sources         []RSSSource   `yaml:"sources"`
+	ExcludeWords    []string      `yaml:"exclude_words"`
+	HighlightWords  []string      `yaml:"highlight_words"`
 }
 
 // RSSSource is one configured RSS or Atom feed.

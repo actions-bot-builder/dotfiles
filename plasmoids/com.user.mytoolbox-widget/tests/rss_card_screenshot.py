@@ -74,10 +74,35 @@ RSS_FIXTURE = (
         "published": "2026-12-29T09:00:00Z",
     },
     {
-        "title": "Oldest story",
+        "title": "Oldest synthetic build pipeline note",
         "url": "https://example.com/oldest",
         "source": "Other Feed",
         "published": "2026-12-29T08:00:00Z",
+    },
+    {
+        "title": "Synthetic packet trace calibration report",
+        "url": "https://example.com/synthetic-six",
+        "source": "Other Feed",
+        "published": "2026-12-29T07:00:00Z",
+    },
+    {
+        "title": "Fictional database migration benchmark",
+        "url": "https://example.com/synthetic-seven",
+        "source": "Other Feed",
+        "published": "2026-12-29T06:00:00Z",
+    },
+    {
+        "title": "Synthetic rendering test with warning accent",
+        "url": "https://example.com/synthetic-eight",
+        "source": "Other Feed",
+        "published": "2026-12-29T05:00:00Z",
+        "highlighted": True,
+    },
+    {
+        "title": "Fictional background worker scheduling update",
+        "url": "https://example.com/synthetic-nine",
+        "source": "Other Feed",
+        "published": "2026-12-29T04:00:00Z",
     },
 )
 

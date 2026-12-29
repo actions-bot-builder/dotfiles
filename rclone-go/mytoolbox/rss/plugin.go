@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -87,6 +88,9 @@ func (p *Plugin) WidgetData() pluginapi.WidgetData {
 	p.mu.RLock()
 	items := append([]News{}, p.items...)
 	p.mu.RUnlock()
+	for index := range items {
+		items[index].Highlighted = containsConfiguredTerm(items[index].Title, p.cfg.RSS.HighlightWords)
+	}
 	if items == nil {
 		items = []News{}
 	}
@@ -134,6 +138,7 @@ func (p *Plugin) fetchOnce(ctx context.Context) {
 			}
 			continue
 		}
+		items = excludeMatchingTitles(items, p.cfg.RSS.ExcludeWords)
 		// Keep each successful source bounded too, not just the merged list.
 		sortNews(items)
 		if len(items) > maxNewsItems {
@@ -179,6 +184,29 @@ func (p *Plugin) fetchOnce(ctx context.Context) {
 	}
 	p.items = combined
 	p.mu.Unlock()
+}
+
+func excludeMatchingTitles(items []News, terms []string) []News {
+	if len(terms) == 0 {
+		return items
+	}
+	kept := items[:0]
+	for _, item := range items {
+		if !containsConfiguredTerm(item.Title, terms) {
+			kept = append(kept, item)
+		}
+	}
+	return kept
+}
+
+func containsConfiguredTerm(text string, terms []string) bool {
+	text = strings.ToLower(text)
+	for _, term := range terms {
+		if term = strings.ToLower(strings.TrimSpace(term)); term != "" && strings.Contains(text, term) {
+			return true
+		}
+	}
+	return false
 }
 
 // combineNews flattens per-source lists, removes duplicate URLs across sources,

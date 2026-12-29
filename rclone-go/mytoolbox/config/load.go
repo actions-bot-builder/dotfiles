@@ -47,6 +47,8 @@ type yamlRSSConfig struct {
 	Enabled         *bool           `yaml:"enabled"`
 	PollingInterval yamlDuration    `yaml:"polling_interval"`
 	Sources         []yamlRSSSource `yaml:"sources"`
+	ExcludeWords    []string        `yaml:"exclude_words"`
+	HighlightWords  []string        `yaml:"highlight_words"`
 }
 
 // yamlRSSSource accepts either a plain feed URL string or a mapping with name
@@ -631,6 +633,8 @@ func loadRSS(cfg *RSSConfig, parsed yamlRSSConfig) {
 	if parsed.PollingInterval.Set && parsed.PollingInterval.Duration > 0 {
 		cfg.PollingInterval = parsed.PollingInterval.Duration
 	}
+	cfg.ExcludeWords = normalizeRSSWords(parsed.ExcludeWords)
+	cfg.HighlightWords = normalizeRSSWords(parsed.HighlightWords)
 	cfg.Sources = make([]RSSSource, 0, len(parsed.Sources))
 	for _, source := range parsed.Sources {
 		cfg.Sources = append(cfg.Sources, RSSSource{
@@ -641,6 +645,16 @@ func loadRSS(cfg *RSSConfig, parsed yamlRSSConfig) {
 	if cfg.PollingInterval <= 0 {
 		cfg.PollingInterval = DefaultRSSPollingInterval
 	}
+}
+
+func normalizeRSSWords(words []string) []string {
+	normalized := make([]string, 0, len(words))
+	for _, word := range words {
+		if word = strings.TrimSpace(word); word != "" {
+			normalized = append(normalized, word)
+		}
+	}
+	return normalized
 }
 
 func loadL4D2(cfg *L4D2Config, parsed yamlL4D2Config) error {

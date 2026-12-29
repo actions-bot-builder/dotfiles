@@ -261,6 +261,62 @@ func TestWidgetDataReturnsEmptyArrayBeforeFirstFetch(t *testing.T) {
 	}
 }
 
+func TestFetchOnceFiltersAndHighlightsSyntheticTitlesCaseInsensitively(t *testing.T) {
+	isolateTestEnvironment(t)
+	cfg := testConfig(config.RSSSource{Name: "Synthetic", URL: "https://example.test/feed"})
+	cfg.RSS.ExcludeWords = []string{"muerto", "víctima", "fallecido", "canari"}
+	cfg.RSS.HighlightWords = []string{"Andalucía", "Córdoba", "DGT", "Hacienda"}
+	p := NewPlugin(cfg)
+	p.fetchSource = func(context.Context, config.RSSSource) ([]News, error) {
+		return []News{
+			newsItem("Synthetic fixture xMUERTOx marker", "https://example.test/exclude-one", "Synthetic", 9),
+			newsItem("Synthetic fixture VÍCTIMA-42 marker", "https://example.test/exclude-two", "Synthetic", 8),
+			newsItem("Synthetic fixture FALLECIDO_marker", "https://example.test/exclude-three", "Synthetic", 7),
+			newsItem("Synthetic fixture xCaNaRi_tail", "https://example.test/exclude-four", "Synthetic", 6),
+			newsItem("Synthetic fixture prefixCÓRDOBAsuffix", "https://example.test/highlight-one", "Synthetic", 5),
+			newsItem("Synthetic fixture ANDALUCÍA marker", "https://example.test/highlight-two", "Synthetic", 4),
+			newsItem("Synthetic fixture DgT marker", "https://example.test/highlight-three", "Synthetic", 3),
+			newsItem("Synthetic fixture hAcIeNdA marker", "https://example.test/highlight-four", "Synthetic", 2),
+			newsItem("Fictional package build reached stable state", "https://example.test/plain", "Synthetic", 1),
+		}, nil
+	}
+
+	p.fetchOnce(context.Background())
+	items := p.snapshot()
+	if len(items) != 5 {
+		t.Fatalf("retained items = %+v, want four excluded and five kept", items)
+	}
+	wantURLs := []string{
+		"https://example.test/highlight-one",
+		"https://example.test/highlight-two",
+		"https://example.test/highlight-three",
+		"https://example.test/highlight-four",
+		"https://example.test/plain",
+	}
+	for index, wantURL := range wantURLs {
+		if items[index].URL != wantURL {
+			t.Fatalf("retained item %d = %+v, want URL %q", index, items[index], wantURL)
+		}
+	}
+	for _, item := range items {
+		if item.Highlighted {
+			t.Fatalf("internal news snapshot unexpectedly marked highlighted: %+v", item)
+		}
+	}
+
+	data := p.WidgetData()
+	widgetItems, ok := data[widgetKeyNews].([]News)
+	if !ok || len(widgetItems) != 5 {
+		t.Fatalf("widget data = %#v, want five items", data[widgetKeyNews])
+	}
+	for index := range widgetItems {
+		wantHighlighted := index < 4
+		if widgetItems[index].Highlighted != wantHighlighted {
+			t.Fatalf("widget item %d highlighted = %t, want %t", index, widgetItems[index].Highlighted, wantHighlighted)
+		}
+	}
+}
+
 func TestFetchOnceKeepsPreviousItemsWhenOneSourceFailsAndForgetsRemovedSources(t *testing.T) {
 	isolateTestEnvironment(t)
 	sourceA := config.RSSSource{Name: "A", URL: "https://a.example/feed"}

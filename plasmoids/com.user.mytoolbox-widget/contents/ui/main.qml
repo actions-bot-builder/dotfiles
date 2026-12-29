@@ -1354,33 +1354,13 @@ PlasmoidItem {
                             }
                         }
 
-                        Repeater {
-                            model: root.rssNews
-
-                            delegate: UI.ListRow {
-                                id: newsRow
-                                required property var modelData
-                                Layout.fillWidth: true
-                                implicitHeight: newsTitle.implicitHeight + 2 * UI.Theme.space2
-                                radius: UI.Theme.xsRadius
-                                onClicked: {
-                                    const url = Utils.rssNewsUrl(newsRow.modelData)
-                                    if (url.length > 0)
-                                        Qt.openUrlExternally(url)
-                                }
-
-                                Text {
-                                    id: newsTitle
-                                    anchors.fill: parent
-                                    anchors.margins: UI.Theme.space2
-                                    text: String(newsRow.modelData.title || "")
-                                    textFormat: Text.PlainText
-                                    elide: Text.ElideRight
-                                    color: UI.Theme.text
-                                    font.family: UI.Theme.fontFamily
-                                    font.pixelSize: UI.Theme.xsFontSize
-                                    verticalAlignment: Text.AlignVCenter
-                                }
+                        RssNewsList {
+                            Layout.fillWidth: true
+                            news: root.rssNews
+                            onNewsActivated: function(item) {
+                                const url = Utils.rssNewsUrl(item)
+                                if (url.length > 0)
+                                    Qt.openUrlExternally(url)
                             }
                         }
                     }

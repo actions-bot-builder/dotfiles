@@ -155,6 +155,7 @@ function normalizeRssNews(items) {
             title: title,
             url: String(item.url || "").trim(),
             source: String(item.source || "").trim(),
+            highlighted: item.highlighted === true,
             published: published,
             publishedMs: parseTimestampMs(published)
         });

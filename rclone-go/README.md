@@ -146,6 +146,8 @@ listing all retained items.
 rss:
   enabled: true
   polling_interval: 15m
+  exclude_words: [muerto, víctima, fallecido, canari]
+  highlight_words: [Andalucía, Córdoba, DGT, Hacienda]
   sources:
     - name: Example Feed
       url: https://example.com/feed.xml
@@ -154,7 +156,10 @@ rss:
 
 `rss.enabled` defaults to true and the polling interval defaults to 15 minutes.
 Each source can be a URL string or a mapping with `name` and `url`; a mapping
-without `name` uses the feed title or host.
+without `name` uses the feed title or host. `exclude_words` removes entries
+whose titles contain any configured substring, case-insensitively;
+`highlight_words` marks matching widget titles with the warning accent. The
+widget shows five rows at a time and scrolls through the retained list.
 
 ### Watcher state accessors (`omnitray-rclone-plugin/watcher`)
 - `withRemoteState(localPath, fn)`: runs `fn(*RemoteState)` while holding the watcher write lock.

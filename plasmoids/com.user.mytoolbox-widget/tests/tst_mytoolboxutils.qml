@@ -259,7 +259,12 @@ TestCase {
         compare(news[0].title, "Newest")
         compare(news[0].url, "https://example.com/newest")
         compare(news[0].source, "B")
+        compare(news[0].highlighted, false)
         compare(news[1].title, "Older")
+        const highlighted = Utils.normalizeRssNews([
+            { title: "Synthetic alert marker", highlighted: true }
+        ])
+        compare(highlighted[0].highlighted, true)
 
         const many = []
         for (let i = 0; i < 75; ++i) {

@@ -104,6 +104,11 @@ func TestLoadParsesRSSConfig(t *testing.T) {
 		"version: 1",
 		"rss:",
 		"  polling_interval: 20m",
+		"  exclude_words:",
+		"    - '  noise  '",
+		"    - ''",
+		"  highlight_words:",
+		"    - alert",
 		"  sources:",
 		"    - name: Example Feed",
 		"      url: https://example.com/feed.xml",
@@ -128,6 +133,12 @@ func TestLoadParsesRSSConfig(t *testing.T) {
 	}
 	if !slices.Equal(cfg.RSS.Sources, wantSources) {
 		t.Fatalf("rss.sources = %+v, want %+v", cfg.RSS.Sources, wantSources)
+	}
+	if !slices.Equal(cfg.RSS.ExcludeWords, []string{"noise"}) {
+		t.Fatalf("rss.exclude_words = %+v, want [noise]", cfg.RSS.ExcludeWords)
+	}
+	if !slices.Equal(cfg.RSS.HighlightWords, []string{"alert"}) {
+		t.Fatalf("rss.highlight_words = %+v, want [alert]", cfg.RSS.HighlightWords)
 	}
 
 	disabledPath := filepath.Join(tmp, "disabled.yaml")

@@ -25,11 +25,12 @@ const (
 
 // News is one feed entry exposed to the widget and tray dialog.
 type News struct {
-	ID        string    `json:"id,omitempty"`
-	Title     string    `json:"title"`
-	URL       string    `json:"url"`
-	Source    string    `json:"source"`
-	Published time.Time `json:"published"`
+	ID          string    `json:"id,omitempty"`
+	Title       string    `json:"title"`
+	URL         string    `json:"url"`
+	Source      string    `json:"source"`
+	Published   time.Time `json:"published"`
+	Highlighted bool      `json:"highlighted,omitempty"`
 }
 
 type feedDocument struct {
