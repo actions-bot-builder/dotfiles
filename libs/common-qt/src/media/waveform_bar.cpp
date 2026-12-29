@@ -407,12 +407,14 @@ void WaveformBar::paintEvent(QPaintEvent *) {
     timeFont.setBold(true);
     painter.setFont(timeFont);
     QColor timeColor = themeColor(ColorRole::PrimaryText);
-    timeColor.setAlphaF(0.5);
+    timeColor.setAlphaF(0.35);
     painter.setPen(timeColor);
     const int rightPad = scalePx(6);
-    const int topPad = scalePx(4);
-    const QRect textRect(0, topPad, std::max(0, w - rightPad), painter.fontMetrics().height());
-    painter.drawText(textRect, Qt::AlignRight | Qt::AlignTop, timestamp);
+    const int bottomPad = scalePx(4);
+    const int textHeight = painter.fontMetrics().height();
+    const QRect textRect(0, std::max(0, h - bottomPad - textHeight),
+                         std::max(0, w - rightPad), textHeight);
+    painter.drawText(textRect, Qt::AlignRight | Qt::AlignBottom, timestamp);
   }
 
 }

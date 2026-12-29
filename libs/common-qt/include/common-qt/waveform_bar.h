@@ -48,7 +48,7 @@ public:
   /// Shows the apply/discard buttons when the file has unsaved edits.
   void setHasUnsavedEdits(bool has);
 
-  /// Shows the current (or hovered) mm:ss timestamp on the top right.
+  /// Shows the current (or hovered) mm:ss timestamp on the bottom right.
   void setTimestampVisible(bool visible);
   bool timestampVisible() const { return m_timestampVisible; }
   QString displayedTimestamp() const;

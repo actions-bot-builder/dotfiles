@@ -360,16 +360,16 @@ Item {
 
     Text {
         objectName: "waveformTimestampLabel"
-        anchors.top: parent.top
+        anchors.bottom: parent.bottom
         anchors.right: parent.right
-        anchors.topMargin: Theme.space4
+        anchors.bottomMargin: Theme.space4
         anchors.rightMargin: Theme.space6
         visible: control.timestampVisible
         text: control.displayedTimestamp
         textFormat: Text.PlainText
         renderType: Text.NativeRendering
         color: Theme.text
-        opacity: 0.5
+        opacity: 0.35
         font.family: Theme.monoFontFamily
         font.pixelSize: Theme.xsFontSize
         font.bold: true

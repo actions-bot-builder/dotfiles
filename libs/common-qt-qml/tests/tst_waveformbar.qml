@@ -132,7 +132,7 @@ TestCase {
         bar.timestampVisible = true
         bar.positionMs = 25000
         compare(label.visible, true)
-        compare(label.opacity, 0.5)
+        compare(label.opacity, 0.35)
         compare(bar.displayedTimestamp, "0:25")
         compare(label.text, "0:25")
 

@@ -127,7 +127,7 @@ TestCase {
         const waveformTimestamp = findChild(panel, "waveformTimestampLabel")
         verify(waveformTimestamp !== null)
         compare(waveformTimestamp.visible, true)
-        compare(waveformTimestamp.opacity, 0.5)
+        compare(waveformTimestamp.opacity, 0.35)
         compare(waveformTimestamp.text, "0:01")
 
         // The panel shows the same start icon the app shows while stopped.
