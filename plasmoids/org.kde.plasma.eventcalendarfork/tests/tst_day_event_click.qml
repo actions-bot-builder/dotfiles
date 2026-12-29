@@ -28,7 +28,7 @@ TestCase {
 		property var today: new Date(2026, 11, 15)
 		property var currentDate: new Date(2026, 11, 15)
 		property var date: null
-		property bool showTooltips: false
+		property bool showTooltips: true
 		property int borderWidth: 1
 	}
 	QtObject {
@@ -56,6 +56,8 @@ TestCase {
 					htmlLink: "javascript:alert(1)",
 					start: { dateTime: new Date(2026, 11, 16, 10, 0) },
 					end: { dateTime: new Date(2026, 11, 16, 11, 0) },
+					startDateTime: new Date(2026, 11, 16, 10, 0),
+					endDateTime: new Date(2026, 11, 16, 11, 0),
 				},
 			],
 		})
@@ -77,6 +79,8 @@ TestCase {
 					htmlLink: "https://example.com/event-1",
 					start: { dateTime: new Date(2026, 11, 15, 10, 0) },
 					end: { dateTime: new Date(2026, 11, 15, 11, 0) },
+					startDateTime: new Date(2026, 11, 15, 10, 0),
+					endDateTime: new Date(2026, 11, 15, 11, 0),
 				},
 				{
 					summary: "Review",
@@ -84,6 +88,8 @@ TestCase {
 					htmlLink: "https://example.com/event-2",
 					start: { dateTime: new Date(2026, 11, 15, 12, 0) },
 					end: { dateTime: new Date(2026, 11, 15, 13, 0) },
+					startDateTime: new Date(2026, 11, 15, 12, 0),
+					endDateTime: new Date(2026, 11, 15, 13, 0),
 				},
 			],
 		})
@@ -135,6 +141,21 @@ TestCase {
 			testCase.openedUrls.push(url)
 			return true
 		}
+	}
+
+	function test_event_row_hover_sets_pointing_hand_cursor() {
+		verify(delegateItem.visible)
+		compare(delegateItem.eventCount, 2)
+		verify(delegateItem.canShowText)
+
+		mouseMove(delegateItem, 40, 24)
+		compare(delegateItem.hoveredEventIndex, 0, "hovering over the first event must update hoveredEventIndex")
+
+		mouseMove(delegateItem, 40, 37)
+		compare(delegateItem.hoveredEventIndex, 1, "hovering over the second event must update hoveredEventIndex")
+
+		mouseMove(delegateItem, 40, 100)
+		compare(delegateItem.hoveredEventIndex, -1, "moving off the event rows must clear hoveredEventIndex")
 	}
 
 	function test_day_click_selects_the_day() {

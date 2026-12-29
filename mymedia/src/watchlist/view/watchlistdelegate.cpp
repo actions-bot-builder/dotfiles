@@ -8,8 +8,6 @@
 
 
 #include <common-qt/widgets.h>
-#include <QAbstractItemView>
-#include <QItemSelectionModel>
 
 static const QString s_openButtonText = QStringLiteral("Open");
 static constexpr int kOpenButtonIconSize = 14;
@@ -50,16 +48,6 @@ struct ItemRects {
   QRect subtitle;
   QRect localButton;
 };
-
-const QAbstractItemView *itemViewForOption(const QStyleOptionViewItem &option) {
-  if (!option.widget) {
-    return nullptr;
-  }
-  if (auto *view = qobject_cast<const QAbstractItemView *>(option.widget)) {
-    return view;
-  }
-  return qobject_cast<const QAbstractItemView *>(option.widget->parentWidget());
-}
 
 /// Single row layout shared by painting and hit-testing so the two agree.
 ItemRects computeItemRects(const QStyleOptionViewItem &option, const QModelIndex &index,
@@ -174,26 +162,12 @@ QSize WatchlistDelegate::sizeHint(const QStyleOptionViewItem &, const QModelInde
   return QSize(220, 52);
 }
 
-bool WatchlistDelegate::rowActionVisible(const QStyleOptionViewItem &option,
-                                         const QModelIndex &index) const {
+bool WatchlistDelegate::rowActionVisible(const QModelIndex &index) const {
   if (!m_showOpenButton || !index.isValid()) {
     return false;
   }
-  if (index.data(WatchlistModel::LocalFolderRole).toString().isEmpty() &&
-      index.data(WatchlistModel::RemoteAvailabilityRole).toString().isEmpty()) {
-    return false;
-  }
-  if (option.state & (QStyle::State_MouseOver | QStyle::State_Selected)) {
-    return true;
-  }
-  if (m_buttonFocused &&
-      (!m_focusedButtonIndex.isValid() || m_focusedButtonIndex == index)) {
-    return true;
-  }
-  // Item views call editorEvent with an option that does not carry the row's
-  // selection or hover state, so resolve selection from the owning view too.
-  const QAbstractItemView *view = itemViewForOption(option);
-  return view && view->selectionModel() && view->selectionModel()->isSelected(index);
+  return !index.data(WatchlistModel::LocalFolderRole).toString().isEmpty() ||
+         !index.data(WatchlistModel::RemoteAvailabilityRole).toString().isEmpty();
 }
 
 bool WatchlistDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
@@ -243,7 +217,7 @@ void WatchlistDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
   const QString itemType = index.data(WatchlistModel::TypeRole).toString();
   const int priority = index.data(WatchlistModel::PriorityRole).toInt();
   const QString notes = index.data(WatchlistModel::NotesRole).toString().trimmed();
-  const bool hasOpenTarget = rowActionVisible(option, index);
+  const bool hasOpenTarget = rowActionVisible(index);
 
   // Up-to-date cards in the latest-watched panel read as de-emphasised, the
   // same way deleted and ignored rows do.
@@ -588,7 +562,7 @@ QVector<CommonUi::CardAction> WatchlistDelegate::actionAreas(const QStyleOptionV
     return areas;
   }
 
-  const bool showRowAction = rowActionVisible(option, index);
+  const bool showRowAction = rowActionVisible(index);
   const ItemRects rects = computeItemRects(option, index, m_showOpenButton, showRowAction);
 
   // Order is priority: earlier areas win where they overlap.

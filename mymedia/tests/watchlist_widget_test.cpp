@@ -46,6 +46,7 @@
 #include <common-qt/theme.h>
 #include <common-qt/widgets.h>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -131,6 +132,7 @@ private slots:
   void titleEditCommitsWhenSelectionChangesToAnotherItem();
   void addingGameOnVideoTabSwitchesToGamesCategory();
   void selectedRowKeepsSelectionSurfaceWithoutWindowFocus();
+  void openButtonIsVisibleWithoutHoverOrSelection();
   void watchingBadgeUsesTheSameBoldWeightAsOtherBadges();
   void badgeAndStripeUseConfiguredRuleColorIncludingWatching();
 };
@@ -170,6 +172,54 @@ void WatchlistWidgetTest::selectedRowKeepsSelectionSurfaceWithoutWindowFocus() {
   option.state &= ~QStyle::State_Selected;
   const QColor opened = paint();
   QVERIFY(opened != unfocused);
+}
+
+void WatchlistWidgetTest::openButtonIsVisibleWithoutHoverOrSelection() {
+  QStandardItemModel model(2, 1);
+  const QModelIndex localIndex = model.index(0, 0);
+  model.setData(localIndex, QStringLiteral("Local title"), WatchlistModel::TitleRole);
+  model.setData(localIndex, QStringLiteral("/media/example"),
+                 WatchlistModel::LocalFolderRole);
+  const QModelIndex remoteIndex = model.index(1, 0);
+  model.setData(remoteIndex, QStringLiteral("Remote title"), WatchlistModel::TitleRole);
+  model.setData(remoteIndex, QStringLiteral("Available"),
+                 WatchlistModel::RemoteAvailabilityRole);
+
+  WatchlistDelegate delegate(nullptr);
+  delegate.setShowNotes(false);
+  delegate.setShowPosterAction(false);
+  delegate.setButtonFocused(false);
+
+  QStyleOptionViewItem option;
+  option.font = QApplication::font();
+  option.rect = QRect(0, 0, 340, 52);
+  option.state &= ~(QStyle::State_MouseOver | QStyle::State_Selected |
+                    QStyle::State_HasFocus | QStyle::State_Active);
+
+  for (const QModelIndex &index : {localIndex, remoteIndex}) {
+    const QVector<CommonUi::CardAction> areas = delegate.actionAreas(option, index);
+    const auto it = std::find_if(areas.cbegin(), areas.cend(), [](const CommonUi::CardAction &a) {
+      return a.actionId == WatchlistDelegate::HoverLocal;
+    });
+    QVERIFY2(it != areas.cend(),
+             "a playable row must expose its Open button without hover or selection");
+    QVERIFY(it->rect.isValid());
+    QVERIFY(option.rect.contains(it->rect.center()));
+
+    const auto render = [&]() {
+      QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+      image.fill(Qt::transparent);
+      QPainter painter(&image);
+      delegate.paint(&painter, option, index);
+      return image;
+    };
+    const QImage withButton = render();
+    delegate.setShowOpenButton(false);
+    const QImage withoutButton = render();
+    delegate.setShowOpenButton(true);
+    QVERIFY2(withButton.copy(it->rect) != withoutButton.copy(it->rect),
+             "the Open button must be painted when the row is neither hovered nor selected");
+  }
 }
 
 void WatchlistWidgetTest::watchingBadgeUsesTheSameBoldWeightAsOtherBadges() {

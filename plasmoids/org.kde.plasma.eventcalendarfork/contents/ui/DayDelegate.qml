@@ -22,6 +22,7 @@
 // qmllint disable unqualified
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.workspace.calendar as PlasmaCalendar
@@ -229,6 +230,41 @@ MouseArea {
 		}
 	}
 
+	// Tooltip displaying all events on hover
+	PlasmaCore.ToolTipArea {
+		id: dayToolTipArea
+		anchors.fill: parent
+		active: root.showTooltips
+		visible: root.showTooltips
+		mainText: containsMouse ? DisplayLocale.formatDate(thisDate, DisplayLocale.displayLocale().dateFormat(Locale.LongFormat)) : ""
+		subText: containsMouse ? tooltipBody() : ""
+		function tooltipBody() {
+			if (!eventsLength(model.events)) {
+				return ''
+			}
+			var lines = []
+			for (var i = 0; i < eventsLength(model.events); i++) {
+				var eventItem = eventAt(model.events, i)
+				if (!eventItem) {
+					continue
+				}
+				var line = ''
+				var eventBullet = "■"
+				if (new Date(eventItem.end.dateTime) < new Date()) {
+					eventBullet = "✓"
+				}
+				line += '<font color="' + eventItem.backgroundColor + '">' + eventBullet + '</font> '
+				line += '<b>' + Shared.escapeHtml(eventItem.summary) + ':</b> '
+				line += Shared.escapeHtml(LocaleFuncs.formatEventDuration(eventItem, {
+					relativeDate: thisDate,
+					clock24h: (typeof appletConfig !== "undefined" && appletConfig) ? appletConfig.clock24h : true,
+				}))
+				lines.push(line)
+			}
+			return lines.join('<br>')
+		}
+	}
+
 	// Dynamic sizing calculations
 	readonly property int headerHeight: isDayView ? Math.max(dayNumberLabel.implicitHeight, 14) + 4 : 0
 	readonly property int eventFontSize: Math.max(8, Math.min(10, UI.Theme.xxsFontSize))
@@ -242,6 +278,7 @@ MouseArea {
 	// Events Column: small font, single line, ellipsis at end
 	Column {
 		id: eventsColumn
+		z: 2
 		visible: canShowText
 		anchors.top: dayHeader.bottom
 		anchors.topMargin: 2
@@ -278,6 +315,26 @@ MouseArea {
 				Accessible.name: eventSummary
 				Accessible.onPressAction: dayStyle.activateEvent(eventRowItem.eventItem)
 
+				QQC2.ToolTip.visible: eventMouseArea.containsMouse
+				QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+				QQC2.ToolTip.text: {
+					if (!eventRowItem.eventItem) {
+						return eventRowItem.eventSummary
+					}
+					var lines = [eventRowItem.eventSummary]
+					var duration = LocaleFuncs.formatEventDuration(eventRowItem.eventItem, {
+						relativeDate: dayStyle.thisDate,
+						clock24h: (typeof appletConfig !== "undefined" && appletConfig) ? appletConfig.clock24h : true,
+					})
+					if (duration && duration !== eventRowItem.eventSummary) {
+						lines.push(duration)
+					}
+					if (eventRowItem.eventItem.location) {
+						lines.push(eventRowItem.eventItem.location)
+					}
+					return lines.join("\n")
+				}
+
 				RowLayout {
 					anchors.fill: parent
 					anchors.leftMargin: 2
@@ -310,6 +367,7 @@ MouseArea {
 
 				MouseArea {
 					id: eventMouseArea
+					z: 1
 					anchors.fill: parent
 					hoverEnabled: true
 					acceptedButtons: Qt.LeftButton
@@ -343,6 +401,7 @@ MouseArea {
 	// Dots row: shown when events exist but cell size cannot fit text rows
 	Row {
 		id: dotsRow
+		z: 1
 		visible: isDayView && !canShowText && eventCount > 0
 		anchors.horizontalCenter: parent.horizontalCenter
 		anchors.bottom: parent.bottom
@@ -364,40 +423,6 @@ MouseArea {
 				radius: width / 2
 				color: (ev && ev.backgroundColor) ? ev.backgroundColor : UI.Theme.accent
 			}
-		}
-	}
-
-	// Tooltip displaying all events on hover
-	PlasmaCore.ToolTipArea {
-		anchors.fill: parent
-		active: root.showTooltips
-		visible: root.showTooltips
-		mainText: containsMouse ? DisplayLocale.formatDate(thisDate, DisplayLocale.displayLocale().dateFormat(Locale.LongFormat)) : ""
-		subText: containsMouse ? tooltipBody() : ""
-		function tooltipBody() {
-			if (!eventsLength(model.events)) {
-				return ''
-			}
-			var lines = []
-			for (var i = 0; i < eventsLength(model.events); i++) {
-				var eventItem = eventAt(model.events, i)
-				if (!eventItem) {
-					continue
-				}
-				var line = ''
-				var eventBullet = "■"
-				if (new Date(eventItem.end.dateTime) < new Date()) {
-					eventBullet = "✓"
-				}
-				line += '<font color="' + eventItem.backgroundColor + '">' + eventBullet + '</font> '
-				line += '<b>' + Shared.escapeHtml(eventItem.summary) + ':</b> '
-				line += Shared.escapeHtml(LocaleFuncs.formatEventDuration(eventItem, {
-					relativeDate: thisDate,
-					clock24h: appletConfig.clock24h,
-				}))
-				lines.push(line)
-			}
-			return lines.join('<br>')
 		}
 	}
 
