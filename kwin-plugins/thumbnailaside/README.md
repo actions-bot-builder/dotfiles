@@ -57,6 +57,11 @@ current Plasma session. If KWin continues running a previously loaded plugin
 binary, log out and back in to load the replacement. `upgrade.sh` remains a
 compatibility wrapper for the same Make target.
 
+Published releases can also be installed per-user by `commonui-installer`.
+Those releases place the effect and configuration modules under the user's Qt
+plugin directory and the picker QML under the user's data directory. Restart
+Plasma after an update to reload an effect that KWin already has loaded.
+
 ## Rendering and lifecycle
 
 - Pinned thumbnails are painted with `effects->drawWindow()`, the same path the

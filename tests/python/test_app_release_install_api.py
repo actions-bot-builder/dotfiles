@@ -257,6 +257,52 @@ def test_install_release_installs_plugin_files_and_emblems(tmp_path, monkeypatch
     assert state[identifier]["cpu"] == cpu
 
 
+def test_install_thumbnailaside_release_installs_user_kwin_files(tmp_path, monkeypatch):
+    manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
+    cpu = "intel13"
+    identifier = "kwin-thumbnailaside"
+    component = app_release.APP_BUILD._index(manifest)[identifier]
+    install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target=identifier)
+    downloads = tmp_path / "downloads"
+    install_dir = tmp_path / "prefix" / "bin"
+    data_dir = tmp_path / "prefix" / "share"
+
+    app_release.install_app(
+        identifier,
+        cpu,
+        manifest,
+        "actions-bot-builder/dotfiles",
+        downloads,
+        install_dir,
+        data_dir,
+    )
+
+    effect = (
+        install_dir.parent
+        / "lib/qt6/plugins/kwin/effects/plugins/thumbnailasidefork.so"
+    )
+    config = (
+        install_dir.parent
+        / "lib/qt6/plugins/kwin/effects/configs/kwin_thumbnailaside_config.so"
+    )
+    picker = (
+        data_dir
+        / "kwin/effects/thumbnailasidefork/qml/PickerOverlay.qml"
+    )
+    assert effect.read_bytes() == f"binary:{identifier}".encode()
+    assert config.read_bytes() == f"binary:{identifier}".encode()
+    assert picker.read_bytes().startswith(f"runtime:{identifier}:".encode())
+    assert stat.S_IMODE(effect.stat().st_mode) == 0o755
+    assert stat.S_IMODE(config.stat().st_mode) == 0o755
+    assert stat.S_IMODE(picker.stat().st_mode) == 0o644
+
+    state = json.loads(
+        app_release.install_state_path(data_dir).read_text(encoding="utf-8")
+    )
+    assert state[identifier]["version"] == component["version"]
+    assert state[identifier]["cpu"] == cpu
+
+
 def test_install_release_installs_versioned_plasmoid_bundle(tmp_path, monkeypatch):
     manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
     cpu = "intel13"
