@@ -105,6 +105,8 @@ install(TARGETS mymedia DESTINATION bin)
 
 # Test targets exist only in a BUILD_TESTING=ON tree (see cmake/Testing.cmake).
 if(BUILD_TESTING)
+    find_program(MYMEDIA_LUA_EXECUTABLE NAMES luajit lua REQUIRED)
+
     add_library(mymedia-test-support STATIC ${MYMEDIA_TEST_SUPPORT_SOURCES})
     target_include_directories(mymedia-test-support PUBLIC tests)
     target_link_libraries(mymedia-test-support PUBLIC
@@ -147,6 +149,14 @@ if(BUILD_TESTING)
     add_mymedia_test(watchlist-perf-test tests/watchlist_perf_test.cpp watchlist)
     add_mymedia_test(watchlist-contract-test tests/watchlist_contract_test.cpp watchlist)
     add_mymedia_test(media-issues-test tests/media_issues_test.cpp watchlist)
+
+    add_test(NAME mymedia-mpv-next-episode-test
+        COMMAND "${MYMEDIA_LUA_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/mpv_next_episode_test.lua"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/mpv/mymedia_next_episode.lua")
+    add_custom_target(mymedia-mpv-next-episode-test-test-build)
+    set_tests_properties(mymedia-mpv-next-episode-test PROPERTIES
+        TIMEOUT 60 LABELS "media")
 
     # Shared contract fixtures (such as marked_folders.json) live with the
     # daemon that owns them. Define the location once so tests cannot drift

@@ -20,6 +20,7 @@ local function decode_percent_encoding(value)
 end
 
 local media_logic = require("mymedia_media_logic")
+local utils = require("mp.utils")
 local next_up = decode_percent_encoding(options.next_up)
 local next_title = decode_percent_encoding(options.next_title)
 media_logic.queueNextUp(next_up, mp)
@@ -43,6 +44,50 @@ local button_visible = false
 local next_episode_requested = false
 local threshold_timer = nil
 local seek_timer = nil
+
+local function next_episode_for(path)
+    if type(path) ~= "string" or path == "" then return nil end
+    if path:match("^%a[%w+.-]*://") then return nil end
+
+    local directory = utils.split_path(path)
+    if not directory or directory == "" then return nil end
+
+    local entries, err = utils.readdir(directory, "files")
+    if not entries then
+        mp.msg.warn("Could not list episode directory " .. directory .. ": " .. tostring(err))
+        return nil
+    end
+
+    local candidates = {}
+    for _, entry in ipairs(entries) do
+        candidates[#candidates + 1] = utils.join_path(directory, entry)
+    end
+    table.sort(candidates)
+
+    local folders = {}
+    local parent = directory
+    while parent and parent ~= "" do
+        local next_parent, folder = utils.split_path(parent)
+        if folder and folder ~= "" then
+            folders[#folders + 1] = folder
+        end
+        if next_parent == parent then break end
+        parent = next_parent
+    end
+
+    return media_logic.findNextEpisode(path, folders, candidates)
+end
+
+local function title_for_path(path)
+    local _, filename = utils.split_path(path)
+    return filename or path
+end
+
+local function queue_next_up(path)
+    if path and path ~= "" then
+        mp.commandv("loadfile", path, "append")
+    end
+end
 
 local function clear_threshold_timer()
     if threshold_timer then
@@ -130,7 +175,7 @@ end
 local function refresh_button()
     clear_threshold_timer()
 
-    if next_episode_requested or not active_path then
+    if next_episode_requested or not active_path or not next_up or next_up == "" then
         set_button_visible(false)
         return
     end
@@ -167,10 +212,12 @@ mp.register_event("file-loaded", function()
     if not active_path then
         active_path = path
     elseif path ~= active_path then
-        next_episode_requested = true
         clear_threshold_timer()
-        set_button_visible(false)
-        return
+        active_path = path
+        next_episode_requested = false
+        next_up = next_episode_for(path) or ""
+        next_title = next_up ~= "" and title_for_path(next_up) or ""
+        queue_next_up(next_up)
     end
     next_episode_requested = false
     refresh_button()
