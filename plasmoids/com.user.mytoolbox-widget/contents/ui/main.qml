@@ -28,6 +28,7 @@ PlasmoidItem {
     property var remotes: []
     property var links: []
     property var twitchStreams: []
+    property var rssNews: []
     // The Twitch card opens expanded so the live list is visible without a
     // click; the header collapses it back to one row of streamer avatars.
     property bool twitchExpanded: true
@@ -222,7 +223,8 @@ PlasmoidItem {
                     || (parsed.l4d2_last_check !== undefined && typeof parsed.l4d2_last_check !== "string")
                     || (parsed.remotes !== undefined && !Array.isArray(parsed.remotes))
                     || (parsed.links !== undefined && !Array.isArray(parsed.links))
-                    || (parsed.twitch_streams !== undefined && !Array.isArray(parsed.twitch_streams)))
+                    || (parsed.twitch_streams !== undefined && !Array.isArray(parsed.twitch_streams))
+                    || (parsed.rss_news !== undefined && !Array.isArray(parsed.rss_news)))
                 throw new Error("Invalid MyToolbox export: expected normalized status arrays and plugin fields")
             root.loadedMain = true
             root.parseError = statusSource.error
@@ -240,6 +242,7 @@ PlasmoidItem {
             const nextRemotes = Array.isArray(parsed.remotes) ? parsed.remotes : []
             const nextLinks = Array.isArray(parsed.links) ? parsed.links : []
             const nextStreams = Array.isArray(parsed.twitch_streams) ? parsed.twitch_streams : []
+            const nextNews = Utils.normalizeRssNews(parsed.rss_news)
             if (JSON.stringify(root.remoteErrors) !== JSON.stringify(nextRemoteErrors))
                 root.remoteErrors = nextRemoteErrors
             if (root.dotfilesError !== String(parsed.dotfiles_error || ""))
@@ -260,6 +263,8 @@ PlasmoidItem {
                 root.links = nextLinks
             if (JSON.stringify(root.twitchStreams) !== JSON.stringify(nextStreams))
                 root.twitchStreams = nextStreams
+            if (JSON.stringify(root.rssNews) !== JSON.stringify(nextNews))
+                root.rssNews = nextNews
             root.l4d2Enabled = Array.isArray(parsed.l4d2)
             root.l4d2LastCheckMs = Utils.parseTimestampMs(parsed.l4d2_last_check)
             if (JSON.stringify(root.l4d2Servers) !== JSON.stringify(nextServers))
@@ -1309,6 +1314,73 @@ PlasmoidItem {
                                 font.family: UI.Theme.fontFamily
                                 font.pixelSize: UI.Theme.xsFontSize
                                 font.italic: true
+                            }
+                        }
+                    }
+                }
+
+                UI.Card {
+                    Layout.fillWidth: true
+                    visible: root.rssNews.length > 0
+                    radius: UI.Theme.radius
+                    implicitHeight: rssCol.implicitHeight + 2 * UI.Theme.space8
+
+                    ColumnLayout {
+                        id: rssCol
+                        anchors.fill: parent
+                        anchors.margins: UI.Theme.space8
+                        spacing: UI.Theme.space4
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: UI.Theme.space6
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "RSS News"
+                                textFormat: Text.PlainText
+                                color: UI.Theme.accent
+                                font.family: UI.Theme.fontFamily
+                                font.pixelSize: UI.Theme.smallFontSize
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                text: root.rssNews.length === 1 ? "1 item" : root.rssNews.length + " items"
+                                textFormat: Text.PlainText
+                                color: UI.Theme.muted
+                                font.family: UI.Theme.fontFamily
+                                font.pixelSize: UI.Theme.xxsFontSize
+                            }
+                        }
+
+                        Repeater {
+                            model: root.rssNews
+
+                            delegate: UI.ListRow {
+                                id: newsRow
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: newsTitle.implicitHeight + 2 * UI.Theme.space2
+                                radius: UI.Theme.xsRadius
+                                onClicked: {
+                                    const url = Utils.rssNewsUrl(newsRow.modelData)
+                                    if (url.length > 0)
+                                        Qt.openUrlExternally(url)
+                                }
+
+                                Text {
+                                    id: newsTitle
+                                    anchors.fill: parent
+                                    anchors.margins: UI.Theme.space2
+                                    text: String(newsRow.modelData.title || "")
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: UI.Theme.text
+                                    font.family: UI.Theme.fontFamily
+                                    font.pixelSize: UI.Theme.xsFontSize
+                                    verticalAlignment: Text.AlignVCenter
+                                }
                             }
                         }
                     }

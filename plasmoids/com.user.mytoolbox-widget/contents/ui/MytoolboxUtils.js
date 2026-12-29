@@ -136,6 +136,44 @@ function twitchUrl(login) {
     return name ? "https://www.twitch.tv/" + name : "";
 }
 
+// The RSS plugin keeps at most 60 items; enforce the same bound and ordering in
+// the widget so a stale or hand-written status file cannot grow the panel.
+const RSS_MAX_ITEMS = 60;
+
+function normalizeRssNews(items) {
+    const list = asList(items);
+    const normalized = [];
+    for (let i = 0; i < list.length; ++i) {
+        const item = list[i];
+        if (!item || typeof item !== "object" || Array.isArray(item))
+            continue;
+        const title = String(item.title || "").trim();
+        if (title.length === 0)
+            continue;
+        const published = String(item.published || "");
+        normalized.push({
+            title: title,
+            url: String(item.url || "").trim(),
+            source: String(item.source || "").trim(),
+            published: published,
+            publishedMs: parseTimestampMs(published)
+        });
+    }
+    normalized.sort(function(a, b) {
+        if (a.publishedMs !== b.publishedMs)
+            return b.publishedMs - a.publishedMs;
+        if (a.title !== b.title)
+            return a.title < b.title ? -1 : 1;
+        return 0;
+    });
+    return normalized.slice(0, RSS_MAX_ITEMS);
+}
+
+function rssNewsUrl(item) {
+    const url = String((item && item.url) || "").trim();
+    return /^https?:\/\//i.test(url) ? url : "";
+}
+
 function normalizeL4D2Servers(servers) {
     if (!Array.isArray(servers))
         throw new Error("Expected an L4D2 server array");

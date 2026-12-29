@@ -23,7 +23,9 @@ func assertDigestStateEqual(t *testing.T, got, want DigestState) {
 		if !ok {
 			t.Fatalf("missing story %d", id)
 		}
-		if gotStory.ID != wantStory.ID || gotStory.Title != wantStory.Title || gotStory.Points != wantStory.Points || !gotStory.SeenAt.Equal(wantStory.SeenAt) {
+		if gotStory.ID != wantStory.ID || gotStory.Title != wantStory.Title ||
+			gotStory.URL != wantStory.URL || gotStory.Count != wantStory.Count ||
+			!gotStory.SeenAt.Equal(wantStory.SeenAt) {
 			t.Fatalf("story %d = %+v, want %+v", id, gotStory, wantStory)
 		}
 	}
@@ -35,8 +37,8 @@ func TestDigestStateRoundTripAndIdempotentSave(t *testing.T) {
 	want := DigestState{
 		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC),
 		Stories: map[int]Story{
-			42: {ID: 42, Title: "First story", Points: 100, SeenAt: now},
-			7:  {ID: 7, Title: "Second story", Points: 50, SeenAt: now.Add(-time.Hour)},
+			42: {ID: 42, Title: "First story", URL: "https://example.com/first", Count: 7, SeenAt: now},
+			7:  {ID: 7, Count: 2, SeenAt: now.Add(-time.Hour)},
 		},
 	}
 	if err := saveDigestState(path, want); err != nil {
@@ -50,6 +52,12 @@ func TestDigestStateRoundTripAndIdempotentSave(t *testing.T) {
 		t.Fatal("current revision must not request a rewrite")
 	}
 	assertDigestStateEqual(t, got, want)
+	if link := got.Stories[42].LinkURL(); link != "https://example.com/first" {
+		t.Fatalf("story 42 link URL = %q, want stored URL", link)
+	}
+	if link := got.Stories[7].LinkURL(); link != "https://news.ycombinator.com/item?id=7" {
+		t.Fatalf("story 7 link URL = %q, want comment fallback", link)
+	}
 
 	first, err := os.ReadFile(path)
 	if err != nil {
@@ -59,8 +67,26 @@ func TestDigestStateRoundTripAndIdempotentSave(t *testing.T) {
 	if err := json.Unmarshal(first, &document); err != nil {
 		t.Fatal(err)
 	}
-	if string(document[dataRevisionField]) != "1" {
-		t.Fatalf("data_revision = %s, want 1", document[dataRevisionField])
+	if string(document[dataRevisionField]) != "2" {
+		t.Fatalf("data_revision = %s, want 2", document[dataRevisionField])
+	}
+	var storiesDocument struct {
+		Stories map[string]map[string]any `json:"stories"`
+	}
+	if err := json.Unmarshal(first, &storiesDocument); err != nil {
+		t.Fatal(err)
+	}
+	if storiesDocument.Stories["42"]["url"] != "https://example.com/first" {
+		t.Fatalf("story 42 url = %#v, want stored URL", storiesDocument.Stories["42"]["url"])
+	}
+	if storiesDocument.Stories["42"]["count"] != float64(7) {
+		t.Fatalf("story 42 count = %#v, want 7", storiesDocument.Stories["42"]["count"])
+	}
+	if _, ok := storiesDocument.Stories["7"]["url"]; ok {
+		t.Fatalf("story 7 unexpectedly has url = %#v", storiesDocument.Stories["7"]["url"])
+	}
+	if _, ok := storiesDocument.Stories["42"]["points"]; ok {
+		t.Fatalf("story 42 unexpectedly kept legacy points")
 	}
 	if err := saveDigestState(path, got); err != nil {
 		t.Fatal(err)
@@ -74,21 +100,26 @@ func TestDigestStateRoundTripAndIdempotentSave(t *testing.T) {
 	}
 }
 
-func TestDigestStateMigratesUnversionedAndRevisionZero(t *testing.T) {
-	for _, prefix := range []string{"", `"data_revision": 0,`} {
-		name := "unversioned"
-		if prefix != "" {
-			name = "revision-zero"
-		}
-		t.Run(name, func(t *testing.T) {
+func TestDigestStateMigratesLegacyRevisions(t *testing.T) {
+	cases := []struct {
+		name         string
+		revisionLine string
+	}{
+		{name: "unversioned", revisionLine: ""},
+		{name: "revision-zero", revisionLine: `"data_revision": 0,` + "\n"},
+		{name: "revision-one", revisionLine: `"data_revision": 1,` + "\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "digest-state.json")
-			original := "{" + prefix + `
-  "last_digest_at": "2026-12-27T14:00:00Z",
+			original := "{\n" + tc.revisionLine + `  "last_digest_at": "2026-12-27T14:00:00Z",
+  "future_top_level": {"keep": true},
   "stories": {
     "42": {
       "title": "Legacy story",
       "points": 123,
-      "seen_at": "2026-12-27T13:00:00Z"
+      "seen_at": "2026-12-27T13:00:00Z",
+      "future_story_field": {"nested": [1, 2, 3]}
     }
   }
 }`
@@ -102,7 +133,7 @@ func TestDigestStateMigratesUnversionedAndRevisionZero(t *testing.T) {
 			if !needsRewrite {
 				t.Fatal("legacy revision must request a rewrite to stamp the current revision")
 			}
-			if len(state.Stories) != 1 || state.Stories[42].Title != "Legacy story" || state.Stories[42].Points != 123 {
+			if len(state.Stories) != 1 || state.Stories[42].Title != "Legacy story" || state.Stories[42].Count != 1 {
 				t.Fatalf("loaded stories = %+v", state.Stories)
 			}
 			if err := saveDigestState(path, state); err != nil {
@@ -116,8 +147,29 @@ func TestDigestStateMigratesUnversionedAndRevisionZero(t *testing.T) {
 			if err := json.Unmarshal(data, &document); err != nil {
 				t.Fatal(err)
 			}
-			if string(document[dataRevisionField]) != "1" {
-				t.Fatalf("data_revision = %s, want 1", document[dataRevisionField])
+			if string(document[dataRevisionField]) != "2" {
+				t.Fatalf("data_revision = %s, want 2", document[dataRevisionField])
+			}
+			var migrated map[string]any
+			if err := json.Unmarshal(data, &migrated); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(migrated["future_top_level"], map[string]any{"keep": true}) {
+				t.Fatalf("future_top_level = %#v, want preserved value", migrated["future_top_level"])
+			}
+			var stories map[string]map[string]any
+			if err := json.Unmarshal(document[storiesField], &stories); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := stories["42"]["points"]; ok {
+				t.Fatal("migrated story kept legacy points field")
+			}
+			if stories["42"]["count"] != float64(1) {
+				t.Fatalf("migrated count = %#v, want 1", stories["42"]["count"])
+			}
+			if !reflect.DeepEqual(stories["42"]["future_story_field"],
+				map[string]any{"nested": []any{float64(1), float64(2), float64(3)}}) {
+				t.Fatalf("future_story_field = %#v, want preserved value", stories["42"]["future_story_field"])
 			}
 			reloaded, needsRewrite, err := loadDigestState(path)
 			if err != nil {
@@ -134,13 +186,13 @@ func TestDigestStateMigratesUnversionedAndRevisionZero(t *testing.T) {
 func TestDigestStatePreservesUnknownKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "digest-state.json")
 	original := `{
-  "data_revision": 1,
+  "data_revision": 2,
   "future_top_level": {"keep": true},
   "last_digest_at": "2026-12-27T14:00:00Z",
   "stories": {
     "42": {
       "title": "Old title",
-      "points": 1,
+      "count": 1,
       "seen_at": "2026-12-27T13:00:00Z",
       "future_story_field": {"nested": [1, 2, 3]}
     }
@@ -154,12 +206,12 @@ func TestDigestStatePreservesUnknownKeys(t *testing.T) {
 		t.Fatalf("loadDigestState() = (%+v, %v, %v)", state, needsRewrite, err)
 	}
 	story := state.Stories[42]
-	story.Points = 2
+	story.URL = "https://example.com/updated"
+	story.Count = 4
 	state.Stories[42] = story
 	state.Stories[43] = Story{
 		ID:     43,
-		Title:  "New story",
-		Points: 3,
+		Count:  2,
 		SeenAt: time.Date(2026, 12, 28, 13, 0, 0, 0, time.UTC),
 	}
 	if err := saveDigestState(path, state); err != nil {
@@ -190,7 +242,7 @@ func TestDigestStatePreservesUnknownKeys(t *testing.T) {
 	if !reflect.DeepEqual(storyJSON["future_story_field"], wantNested) {
 		t.Fatalf("future_story_field = %#v, want %#v", storyJSON["future_story_field"], wantNested)
 	}
-	if storyJSON["title"] != "Old title" || storyJSON["points"] != float64(2) {
+	if storyJSON["title"] != "Old title" || storyJSON["url"] != "https://example.com/updated" || storyJSON["count"] != float64(4) {
 		t.Fatalf("updated story = %#v", storyJSON)
 	}
 }
@@ -200,11 +252,11 @@ func TestDigestStateRefusesHigherAndCorruptRevisions(t *testing.T) {
 		name     string
 		revision string
 	}{
-		{name: "newer-revision", revision: `"data_revision": 2,`},
+		{name: "newer-revision", revision: `"data_revision": 3,`},
 		{name: "negative", revision: `"data_revision": -1,`},
 		{name: "fractional", revision: `"data_revision": 1.5,`},
 		{name: "boolean", revision: `"data_revision": true,`},
-		{name: "string", revision: `"data_revision": "1",`},
+		{name: "string", revision: `"data_revision": "2",`},
 		{name: "null", revision: `"data_revision": null,`},
 	}
 	for _, tc := range cases {
@@ -213,7 +265,7 @@ func TestDigestStateRefusesHigherAndCorruptRevisions(t *testing.T) {
 			original := []byte("{" + tc.revision + `
   "last_digest_at": "2026-12-27T14:00:00Z",
   "stories": {
-    "42": {"title": "Existing", "points": 10, "seen_at": "2026-12-27T13:00:00Z"}
+    "42": {"title": "Existing", "count": 10, "seen_at": "2026-12-27T13:00:00Z"}
   }
 }`)
 			if err := os.WriteFile(path, original, 0o600); err != nil {
@@ -226,12 +278,12 @@ func TestDigestStateRefusesHigherAndCorruptRevisions(t *testing.T) {
 			if needsRewrite {
 				t.Fatal("unsupported revision must not request a rewrite")
 			}
-			if state.Stories[42].Title != "Existing" || state.Stories[42].Points != 10 {
+			if state.Stories[42].Title != "Existing" || state.Stories[42].Count != 10 {
 				t.Fatalf("known fields were not loaded safely: %+v", state.Stories[42])
 			}
 			saveErr := saveDigestState(path, DigestState{
 				LastDigestAt: time.Now().UTC(),
-				Stories:      map[int]Story{43: {ID: 43, Title: "New", Points: 1, SeenAt: time.Now().UTC()}},
+				Stories:      map[int]Story{43: {ID: 43, Count: 1, SeenAt: time.Now().UTC()}},
 			})
 			if !errors.Is(saveErr, errDigestStateReadOnly) {
 				t.Fatalf("saveDigestState() error = %v, want read-only error", saveErr)
@@ -252,12 +304,14 @@ func TestDigestStatePreservesMalformedJSONOnWrite(t *testing.T) {
 		name     string
 		original string
 	}{
-		{name: "malformed-json", original: `{"data_revision": 1, "stories": {`},
+		{name: "malformed-json", original: `{"data_revision": 2, "stories": {`},
 		{name: "non-object-root", original: `[]`},
-		{name: "invalid-story-shape", original: `{"data_revision": 1, "stories": {"42": "bad"}}`},
-		{name: "invalid-story-id", original: `{"data_revision": 1, "stories": {"abc": {"title": "x"}}}`},
-		{name: "invalid-last-digest", original: `{"data_revision": 1, "last_digest_at": "not-a-date"}`},
+		{name: "invalid-story-shape", original: `{"data_revision": 2, "stories": {"42": "bad"}}`},
+		{name: "invalid-story-id", original: `{"data_revision": 2, "stories": {"abc": {"title": "x"}}}`},
+		{name: "invalid-last-digest", original: `{"data_revision": 2, "last_digest_at": "not-a-date"}`},
+		{name: "invalid-story-count", original: `{"data_revision": 2, "stories": {"42": {"count": "many"}}}`},
 		{name: "invalid-story-points", original: `{"data_revision": 1, "stories": {"42": {"points": "lots"}}}`},
+		{name: "invalid-story-url", original: `{"data_revision": 2, "stories": {"42": {"url": 123}}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -271,7 +325,7 @@ func TestDigestStatePreservesMalformedJSONOnWrite(t *testing.T) {
 			}
 			if err := saveDigestState(path, DigestState{
 				LastDigestAt: time.Now().UTC(),
-				Stories:      map[int]Story{42: {ID: 42, Title: "New", Points: 1, SeenAt: time.Now().UTC()}},
+				Stories:      map[int]Story{42: {ID: 42, Count: 1, SeenAt: time.Now().UTC()}},
 			}); err == nil {
 				t.Fatal("expected save to refuse overwriting malformed state")
 			}

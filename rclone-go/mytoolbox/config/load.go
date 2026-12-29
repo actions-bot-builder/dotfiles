@@ -35,11 +35,49 @@ type yamlConfig struct {
 	Updates             yamlUpdatesConfig         `yaml:"updates"`
 	GlobalNotifications GlobalNotificationsConfig `yaml:"global_notifications"`
 	HackerNews          yamlHackerNewsConfig      `yaml:"hackernews"`
+	RSS                 yamlRSSConfig             `yaml:"rss"`
 	QuickActions        []QuickAction             `yaml:"quick_actions"`
 }
 
 type yamlHackerNewsConfig struct {
 	Enabled *bool `yaml:"enabled"`
+}
+
+type yamlRSSConfig struct {
+	Enabled         *bool           `yaml:"enabled"`
+	PollingInterval yamlDuration    `yaml:"polling_interval"`
+	Sources         []yamlRSSSource `yaml:"sources"`
+}
+
+// yamlRSSSource accepts either a plain feed URL string or a mapping with name
+// and url so simple configurations stay short.
+type yamlRSSSource struct {
+	Name string `yaml:"name"`
+	URL  string `yaml:"url"`
+}
+
+func (s *yamlRSSSource) UnmarshalYAML(value *yaml.Node) error {
+	switch value.Kind {
+	case yaml.ScalarNode:
+		s.URL = strings.TrimSpace(value.Value)
+		return nil
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(value.Content); i += 2 {
+			switch value.Content[i].Value {
+			case "name":
+				if err := value.Content[i+1].Decode(&s.Name); err != nil {
+					return fmt.Errorf("rss source name: %w", err)
+				}
+			case "url":
+				if err := value.Content[i+1].Decode(&s.URL); err != nil {
+					return fmt.Errorf("rss source url: %w", err)
+				}
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("rss source must be a URL string or a mapping with url")
+	}
 }
 
 const currentConfigDataRevision uint64 = 2
@@ -429,6 +467,7 @@ func Load(path string) (*AppConfig, error) {
 	if parsed.HackerNews.Enabled != nil {
 		cfg.HackerNews.Enabled = *parsed.HackerNews.Enabled
 	}
+	loadRSS(&cfg.RSS, parsed.RSS)
 	cfg.QuickActions = parsed.QuickActions
 
 	cfg.RcloneWatcher.Normalize()
@@ -582,6 +621,25 @@ func loadUpdates(cfg *UpdatesConfig, parsed yamlUpdatesConfig) {
 			loaded.Policy = UpdatePolicyAll
 		}
 		cfg.Items = append(cfg.Items, loaded)
+	}
+}
+
+func loadRSS(cfg *RSSConfig, parsed yamlRSSConfig) {
+	if parsed.Enabled != nil {
+		cfg.Enabled = *parsed.Enabled
+	}
+	if parsed.PollingInterval.Set && parsed.PollingInterval.Duration > 0 {
+		cfg.PollingInterval = parsed.PollingInterval.Duration
+	}
+	cfg.Sources = make([]RSSSource, 0, len(parsed.Sources))
+	for _, source := range parsed.Sources {
+		cfg.Sources = append(cfg.Sources, RSSSource{
+			Name: strings.TrimSpace(source.Name),
+			URL:  strings.TrimSpace(source.URL),
+		})
+	}
+	if cfg.PollingInterval <= 0 {
+		cfg.PollingInterval = DefaultRSSPollingInterval
 	}
 }
 

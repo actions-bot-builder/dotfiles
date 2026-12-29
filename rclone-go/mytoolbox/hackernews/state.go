@@ -1,4 +1,4 @@
-// Persists the rolling Hacker News digest state with revisioned JSON.
+// Persists the rolling Hacker News story-count state with revisioned JSON.
 
 package hackernews
 
@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	digestStateRevision uint64 = 1
+	digestStateRevision uint64 = 2
 	digestStateFilename        = "digest-state.json"
 )
 
@@ -27,13 +27,15 @@ const (
 	lastDigestField   = "last_digest_at"
 	storiesField      = "stories"
 	storyTitleField   = "title"
-	storyPointsField  = "points"
+	storyURLField     = "url"
+	storyCountField   = "count"
+	storyPointsField  = "points" // Legacy revision 1 field; dropped on rewrite.
 	storySeenAtField  = "seen_at"
 )
 
 var errDigestStateReadOnly = errors.New("hackernews digest state is read-only")
 
-// DigestState is the persisted rolling window and the last completed digest time.
+// DigestState is the persisted rolling story-count window and last digest time.
 type DigestState struct {
 	LastDigestAt time.Time
 	Stories      map[int]Story
@@ -142,6 +144,18 @@ func validateStoryFields(fields map[string]json.RawMessage, path, rawID string) 
 			return fmt.Errorf("decode story %q title in %s: %w", rawID, path, err)
 		}
 	}
+	if raw, ok := fields[storyURLField]; ok {
+		var storyURL string
+		if err := json.Unmarshal(raw, &storyURL); err != nil {
+			return fmt.Errorf("decode story %q url in %s: %w", rawID, path, err)
+		}
+	}
+	if raw, ok := fields[storyCountField]; ok {
+		var count int
+		if err := json.Unmarshal(raw, &count); err != nil {
+			return fmt.Errorf("decode story %q count in %s: %w", rawID, path, err)
+		}
+	}
 	if raw, ok := fields[storyPointsField]; ok {
 		var points int
 		if err := json.Unmarshal(raw, &points); err != nil {
@@ -185,13 +199,22 @@ func loadDigestState(path string) (DigestState, bool, error) {
 		if raw, ok := fields[storyTitleField]; ok {
 			_ = json.Unmarshal(raw, &story.Title)
 		}
-		if raw, ok := fields[storyPointsField]; ok {
-			_ = json.Unmarshal(raw, &story.Points)
+		if raw, ok := fields[storyURLField]; ok {
+			_ = json.Unmarshal(raw, &story.URL)
+		}
+		if raw, ok := fields[storyCountField]; ok {
+			_ = json.Unmarshal(raw, &story.Count)
 		}
 		if raw, ok := fields[storySeenAtField]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			var seenAt time.Time
 			_ = json.Unmarshal(raw, &seenAt)
 			story.SeenAt = seenAt.UTC()
+		}
+		// Legacy revision 1 tracked story points without occurrence counts.
+		// Each retained story already appeared at least once, so migrate it to
+		// one appearance while keeping its title, URL, and seen time.
+		if story.Count == 0 && doc.revision < digestStateRevision {
+			story.Count = 1
 		}
 		state.Stories[id] = story
 	}
@@ -230,7 +253,7 @@ func saveDigestState(path string, state DigestState) error {
 
 	newStories := make(map[string]json.RawMessage, len(state.Stories))
 	for id, story := range state.Stories {
-		if id <= 0 || story.Title == "" {
+		if id <= 0 {
 			continue
 		}
 		key := strconv.Itoa(id)
@@ -238,16 +261,31 @@ func saveDigestState(path string, state DigestState) error {
 		if fields == nil {
 			fields = make(map[string]json.RawMessage)
 		}
-		title, err := json.Marshal(story.Title)
-		if err != nil {
-			return fmt.Errorf("marshal story %d title: %w", id, err)
+		// Revision 2 stores occurrence counts instead of points.
+		delete(fields, storyPointsField)
+		if story.Title == "" {
+			delete(fields, storyTitleField)
+		} else {
+			title, err := json.Marshal(story.Title)
+			if err != nil {
+				return fmt.Errorf("marshal story %d title: %w", id, err)
+			}
+			fields[storyTitleField] = title
 		}
-		fields[storyTitleField] = title
-		points, err := json.Marshal(story.Points)
-		if err != nil {
-			return fmt.Errorf("marshal story %d points: %w", id, err)
+		if story.URL == "" {
+			delete(fields, storyURLField)
+		} else {
+			storyURL, err := json.Marshal(story.URL)
+			if err != nil {
+				return fmt.Errorf("marshal story %d url: %w", id, err)
+			}
+			fields[storyURLField] = storyURL
 		}
-		fields[storyPointsField] = points
+		count, err := json.Marshal(story.Count)
+		if err != nil {
+			return fmt.Errorf("marshal story %d count: %w", id, err)
+		}
+		fields[storyCountField] = count
 		if story.SeenAt.IsZero() {
 			delete(fields, storySeenAtField)
 		} else {

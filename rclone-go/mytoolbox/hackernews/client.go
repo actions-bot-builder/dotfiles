@@ -1,4 +1,4 @@
-// Fetches Hacker News front-page story IDs, titles, and points from the public API.
+// Fetches Hacker News top-story IDs and story metadata from the public API.
 
 package hackernews
 
@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -16,22 +17,33 @@ import (
 
 const (
 	defaultAPIBaseURL    = "https://hacker-news.firebaseio.com/v0"
-	frontPageSize        = 30
 	itemFetchConcurrency = 8
 	hackerNewsUserAgent  = "mytoolbox-hackernews"
 )
 
-// Story is the minimal front-page item kept in memory: an ID instead of a URL.
+// Story is a top-list item with its occurrence count and optional metadata.
 type Story struct {
 	ID     int
 	Title  string
-	Points int
+	URL    string
+	Count  int
 	SeenAt time.Time
 }
 
 // CommentURL returns the Hacker News comments page for the story ID.
 func (s Story) CommentURL() string {
 	return fmt.Sprintf("https://news.ycombinator.com/item?id=%d", s.ID)
+}
+
+// LinkURL returns the story's external URL, falling back to its Hacker News
+// comments page for self posts or unusable URLs.
+func (s Story) LinkURL() string {
+	candidate := strings.TrimSpace(s.URL)
+	if parsed, err := url.Parse(candidate); err == nil && parsed.Host != "" &&
+		(parsed.Scheme == "http" || parsed.Scheme == "https") {
+		return candidate
+	}
+	return s.CommentURL()
 }
 
 // Client reads the public Hacker News Firebase API.
@@ -53,13 +65,13 @@ func NewClient(httpClient *http.Client) *Client {
 type itemResponse struct {
 	ID      int    `json:"id"`
 	Title   string `json:"title"`
-	Score   int    `json:"score"`
+	URL     string `json:"url"`
 	Deleted bool   `json:"deleted"`
 	Dead    bool   `json:"dead"`
 }
 
-// FrontPage fetches the current front page (up to 30 stories) with title and points.
-func (c *Client) FrontPage(ctx context.Context) ([]Story, error) {
+// TopStoryIDs fetches the current ordered list of top-story IDs.
+func (c *Client) TopStoryIDs(ctx context.Context) ([]int, error) {
 	base := strings.TrimRight(c.apiBaseURL, "/")
 	var ids []int
 	if _, err := httputil.GetJSON(ctx, c.httpClient, base+"/topstories.json", &ids,
@@ -67,12 +79,16 @@ func (c *Client) FrontPage(ctx context.Context) ([]Story, error) {
 	); err != nil {
 		return nil, fmt.Errorf("fetch top stories: %w", err)
 	}
-	if len(ids) > frontPageSize {
-		ids = ids[:frontPageSize]
-	}
+	return ids, nil
+}
+
+// Details fetches metadata for the requested story IDs. Unavailable, deleted,
+// dead, and blank-title items are skipped; per-item failures are logged.
+func (c *Client) Details(ctx context.Context, ids []int) ([]Story, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	base := strings.TrimRight(c.apiBaseURL, "/")
 
 	stories := make([]Story, len(ids))
 	found := make([]bool, len(ids))
@@ -128,5 +144,5 @@ func (c *Client) fetchItem(ctx context.Context, base string, id int) (Story, boo
 	if item.Deleted || item.Dead || title == "" {
 		return Story{}, false, nil
 	}
-	return Story{ID: id, Title: title, Points: item.Score}, true, nil
+	return Story{ID: id, Title: title, URL: strings.TrimSpace(item.URL)}, true, nil
 }

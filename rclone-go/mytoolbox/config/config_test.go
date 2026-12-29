@@ -87,6 +87,186 @@ func TestLoadParsesHackerNewsConfig(t *testing.T) {
 	}
 }
 
+func TestLoadParsesRSSConfig(t *testing.T) {
+	if defaults := DefaultConfig(); !defaults.RSS.Enabled || defaults.RSS.PollingInterval != DefaultRSSPollingInterval {
+		t.Fatalf("rss defaults = %+v, want enabled with %v interval", defaults.RSS, DefaultRSSPollingInterval)
+	}
+	tmp := t.TempDir()
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "xdg-config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmp, "xdg-cache"))
+	if err := os.MkdirAll(filepath.Join(tmp, "home"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	configPath := filepath.Join(tmp, "config.yaml")
+	data := strings.Join([]string{
+		"version: 1",
+		"rss:",
+		"  polling_interval: 20m",
+		"  sources:",
+		"    - name: Example Feed",
+		"      url: https://example.com/feed.xml",
+		"    - https://example.org/atom.xml",
+	}, "\n")
+	if err := os.WriteFile(configPath, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(configPath)
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if !cfg.RSS.Enabled {
+		t.Fatal("rss.enabled = false, want default true")
+	}
+	if cfg.RSS.PollingInterval != 20*time.Minute {
+		t.Fatalf("rss.polling_interval = %v, want 20m", cfg.RSS.PollingInterval)
+	}
+	wantSources := []RSSSource{
+		{Name: "Example Feed", URL: "https://example.com/feed.xml"},
+		{URL: "https://example.org/atom.xml"},
+	}
+	if !slices.Equal(cfg.RSS.Sources, wantSources) {
+		t.Fatalf("rss.sources = %+v, want %+v", cfg.RSS.Sources, wantSources)
+	}
+
+	disabledPath := filepath.Join(tmp, "disabled.yaml")
+	if err := os.WriteFile(disabledPath, []byte("version: 1\nrss:\n  enabled: false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	disabled, err := Load(disabledPath)
+	if err != nil {
+		t.Fatalf("Load() disabled failed: %v", err)
+	}
+	if disabled.RSS.Enabled {
+		t.Fatal("rss.enabled = true, want false")
+	}
+	if disabled.RSS.PollingInterval != DefaultRSSPollingInterval {
+		t.Fatalf("rss default polling_interval = %v, want %v", disabled.RSS.PollingInterval, DefaultRSSPollingInterval)
+	}
+
+	legacyPath := filepath.Join(tmp, "legacy.yaml")
+	if err := os.WriteFile(legacyPath, []byte("version: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := Load(legacyPath)
+	if err != nil {
+		t.Fatalf("Load() legacy failed: %v", err)
+	}
+	if !legacy.RSS.Enabled || len(legacy.RSS.Sources) != 0 {
+		t.Fatalf("legacy rss config = %+v, want enabled with no sources", legacy.RSS)
+	}
+}
+
+func TestLoadRejectsInvalidRSSSources(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string
+	}{
+		{name: "empty-mapping-url", source: "    - url: ''\n"},
+		{name: "empty-scalar-url", source: "    - ''\n"},
+		{name: "non-http-scheme", source: "    - url: 'ftp://example.com/feed'\n"},
+		{name: "relative-url", source: "    - url: 'not a url'\n"},
+		{name: "invalid-source-name", source: "    - https://example.com/a\n      name: [bad]\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			data := "version: 1\nrss:\n  sources:\n" + tc.source
+			if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(path); err == nil {
+				t.Fatal("expected invalid RSS source to fail loading")
+			}
+		})
+	}
+}
+
+func TestRSSConfigEffectivePollingInterval(t *testing.T) {
+	tests := []struct {
+		name     string
+		interval time.Duration
+		want     time.Duration
+	}{
+		{name: "zero-uses-default", interval: 0, want: DefaultRSSPollingInterval},
+		{name: "negative-uses-default", interval: -time.Minute, want: DefaultRSSPollingInterval},
+		{name: "positive-kept", interval: 20 * time.Minute, want: 20 * time.Minute},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := RSSConfig{PollingInterval: tc.interval}
+			if got := cfg.EffectivePollingInterval(); got != tc.want {
+				t.Fatalf("EffectivePollingInterval() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRSSConfigValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		sources []RSSSource
+		want    string
+	}{
+		{name: "empty-config", sources: nil, want: ""},
+		{
+			name:    "https-source",
+			sources: []RSSSource{{Name: "Example", URL: "https://example.com/feed.xml"}},
+			want:    "",
+		},
+		{
+			name:    "http-source-with-port-and-path",
+			sources: []RSSSource{{URL: "http://127.0.0.1:8080/feed.xml"}},
+			want:    "",
+		},
+		{
+			name:    "empty-url",
+			sources: []RSSSource{{Name: "Example", URL: "  "}},
+			want:    "rss.sources[0].url must not be empty",
+		},
+		{
+			name:    "non-http-scheme",
+			sources: []RSSSource{{URL: "ftp://example.com/feed"}},
+			want:    "must be an http or https URL",
+		},
+		{
+			name:    "relative-url",
+			sources: []RSSSource{{URL: "/feed.xml"}},
+			want:    "must be an http or https URL",
+		},
+		{
+			name:    "missing-host",
+			sources: []RSSSource{{URL: "https:///feed.xml"}},
+			want:    "must be an http or https URL",
+		},
+		{
+			name:    "malformed-url",
+			sources: []RSSSource{{URL: "http://[::1"}},
+			want:    "must be an http or https URL",
+		},
+		{
+			name:    "reports-first-invalid-index",
+			sources: []RSSSource{{URL: "https://example.com/feed.xml"}, {URL: "ftp://example.org/feed"}},
+			want:    "rss.sources[1].url",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (RSSConfig{Sources: tc.sources}).Validate()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Validate() error = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Validate() error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadParsesL4D2PollingMinutes(t *testing.T) {
 	tmp := t.TempDir()
 	home := filepath.Join(tmp, "home")

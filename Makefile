@@ -271,7 +271,12 @@ test-plasmoids:
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.diskusage/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.mytoolbox-widget/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.media/tests -o -,txt; \
-	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.psssnapshot/tests -o -,txt
+	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.psssnapshot/tests -o -,txt; \
+	if command -v plasmoidviewer >/dev/null 2>&1 && command -v xvfb-run >/dev/null 2>&1; then \
+		$(PYTHON) plasmoids/com.user.mytoolbox-widget/tests/rss_card_screenshot.py; \
+	else \
+		echo "Skipping live MyToolbox RSS screenshot test (needs plasmoidviewer and xvfb-run)"; \
+	fi
 
 # Lint the shared CommonUi QML module and in-tree plasmoids, including the
 # clickable-element cursor check, before qmllint.

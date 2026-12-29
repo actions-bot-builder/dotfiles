@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,6 +65,22 @@ func (c BackupConfig) Validate() error {
 	}
 
 	return c.validateDestinations()
+}
+
+// Validate checks the configured RSS feed URLs.
+func (c RSSConfig) Validate() error {
+	for idx, source := range c.Sources {
+		prefix := fmt.Sprintf("rss.sources[%d]", idx)
+		rawURL := strings.TrimSpace(source.URL)
+		if rawURL == "" {
+			return fmt.Errorf("%s.url must not be empty", prefix)
+		}
+		parsed, err := url.Parse(rawURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return fmt.Errorf("%s.url %q must be an http or https URL", prefix, source.URL)
+		}
+	}
+	return nil
 }
 
 func (c GlobalNotificationsConfig) Validate() error {
@@ -227,6 +244,10 @@ func (cfg *AppConfig) Validate() error {
 	}
 
 	if err := cfg.GlobalNotifications.Validate(); err != nil {
+		problems = append(problems, err.Error())
+	}
+
+	if err := cfg.RSS.Validate(); err != nil {
 		problems = append(problems, err.Error())
 	}
 

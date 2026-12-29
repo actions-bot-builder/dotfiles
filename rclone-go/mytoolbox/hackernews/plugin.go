@@ -1,45 +1,49 @@
-// OmniTray plugin for hourly Hacker News fetching and the daily digest.
+// OmniTray plugin counting Hacker News top-list appearances and daily digest.
 
 package hackernews
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/config"
+	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray"
 	pluginapi "github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-plugin-api"
 )
 
 const (
-	pluginID         = "hackernews"
-	fetchInterval    = time.Hour
-	digestHour       = 14
-	digestWindow     = 24 * time.Hour
-	maxDigestStories = 50
+	pluginID           = "hackernews"
+	fetchInterval      = 30 * time.Minute
+	digestHour         = 14
+	digestWindow       = 24 * time.Hour
+	maxDigestStories   = 60
+	digestHTMLFilename = "digest.html"
 )
 
-// Plugin polls the Hacker News front page every hour and shows a daily digest at 14:00.
+// Plugin counts Hacker News top-list appearances every 30 minutes and notifies
+// about the daily digest at 14:00.
 type Plugin struct {
 	pluginapi.BasePlugin
 
-	cfg            *config.AppConfig
-	client         *Client
-	fetchFrontPage func(context.Context) ([]Story, error)
-	statePath      string
-	now            func() time.Time
-	runDialog      func(context.Context, string) error
-	releaseMemory  func()
+	cfg                     *config.AppConfig
+	client                  *Client
+	fetchTopStories         func(context.Context) ([]int, error)
+	fetchStoryDetails       func(context.Context, []int) ([]Story, error)
+	statePath               string
+	now                     func() time.Time
+	startDigestNotification func(context.Context, func()) error
+	openDigestFile          func(string) error
+	digestPath              string
+	releaseMemory           func()
 
 	mu            sync.Mutex
 	state         DigestState
@@ -48,11 +52,13 @@ type Plugin struct {
 
 func NewPlugin(cfg *config.AppConfig) *Plugin {
 	p := &Plugin{
-		cfg:       cfg,
-		client:    NewClient(&http.Client{Timeout: 30 * time.Second}),
-		statePath: config.AppCachePath(filepath.Join("hackernews", digestStateFilename)),
-		now:       time.Now,
-		runDialog: showKDialog,
+		cfg:                     cfg,
+		client:                  NewClient(&http.Client{Timeout: 30 * time.Second}),
+		statePath:               config.AppCachePath(filepath.Join("hackernews", digestStateFilename)),
+		now:                     time.Now,
+		startDigestNotification: notifyDigestAvailable,
+		openDigestFile:          omnitray.OpenPath,
+		digestPath:              config.AppCachePath(filepath.Join("hackernews", digestHTMLFilename)),
 		releaseMemory: func() {
 			runtime.GC()
 			debug.FreeOSMemory()
@@ -143,23 +149,24 @@ func (p *Plugin) fetchLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			p.fetchOnce(ctx)
+			p.runDigestIfDue(ctx, p.now())
 		}
 	}
 }
 
 func (p *Plugin) fetchOnce(ctx context.Context) {
 	var (
-		stories []Story
-		err     error
+		ids []int
+		err error
 	)
-	if p.fetchFrontPage != nil {
-		stories, err = p.fetchFrontPage(ctx)
+	if p.fetchTopStories != nil {
+		ids, err = p.fetchTopStories(ctx)
 	} else {
-		stories, err = p.client.FrontPage(ctx)
+		ids, err = p.client.TopStoryIDs(ctx)
 	}
 	if err != nil {
 		if ctx.Err() == nil {
-			slog.Warn("Hacker News: front-page fetch failed", "error", err)
+			slog.Warn("Hacker News: top-stories fetch failed", "error", err)
 		}
 		return
 	}
@@ -169,9 +176,20 @@ func (p *Plugin) fetchOnce(ctx context.Context) {
 	if p.state.Stories == nil {
 		p.state.Stories = make(map[int]Story)
 	}
-	for _, story := range stories {
+	seenThisPoll := make(map[int]struct{}, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if _, duplicate := seenThisPoll[id]; duplicate {
+			continue
+		}
+		seenThisPoll[id] = struct{}{}
+		story := p.state.Stories[id]
+		story.ID = id
+		story.Count++
 		story.SeenAt = now
-		p.state.Stories[story.ID] = story
+		p.state.Stories[id] = story
 	}
 	for id, story := range p.state.Stories {
 		if story.SeenAt.Before(cutoff) {
@@ -234,6 +252,16 @@ func (p *Plugin) digestDue(now time.Time) bool {
 	return last.Before(boundary)
 }
 
+func (p *Plugin) fetchDetails(ctx context.Context, ids []int) ([]Story, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if p.fetchStoryDetails != nil {
+		return p.fetchStoryDetails(ctx, ids)
+	}
+	return p.client.Details(ctx, ids)
+}
+
 func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 	if !p.digestDue(now) {
 		return
@@ -249,8 +277,50 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 	top := topStories(p.state.Stories, cutoff, maxDigestStories)
 	p.mu.Unlock()
 
+	missingDetails := make([]int, 0, len(top))
+	for _, story := range top {
+		if story.Title == "" {
+			missingDetails = append(missingDetails, story.ID)
+		}
+	}
+	var detailErr error
+	if len(missingDetails) > 0 {
+		details, err := p.fetchDetails(ctx, missingDetails)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			detailErr = err
+			slog.Warn("Hacker News: story detail fetch failed", "error", err)
+		}
+		byID := make(map[int]Story, len(details))
+		for _, detail := range details {
+			if detail.Title != "" {
+				byID[detail.ID] = detail
+			}
+		}
+		for index := range top {
+			if detail, ok := byID[top[index].ID]; ok {
+				top[index].Title = detail.Title
+				top[index].URL = detail.URL
+			}
+		}
+	}
+	filtered := top[:0]
+	for _, story := range top {
+		if story.Title != "" {
+			filtered = append(filtered, story)
+		}
+	}
+	top = filtered
+
 	if len(top) == 0 {
 		if ctx.Err() != nil {
+			return
+		}
+		if detailErr != nil {
+			// Keep the counted stories so the next fetch poll or startup can
+			// retry the digest instead of losing the day's list.
 			return
 		}
 		slog.Info("Hacker News: no stories collected for digest")
@@ -258,19 +328,44 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 		return
 	}
 
-	text := formatDigest(top, digestAt)
-	if p.runDialog != nil {
-		if err := p.runDialog(ctx, text); err != nil {
+	if ctx.Err() != nil {
+		return
+	}
+	stories := append([]Story(nil), top...)
+	onOpen := func() {
+		if err := p.showDigest(ctx, stories, digestAt); err != nil {
+			slog.Warn("Hacker News: failed to open digest", "error", err)
+		}
+	}
+	if p.startDigestNotification != nil {
+		if err := p.startDigestNotification(ctx, onOpen); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			slog.Warn("Hacker News: digest dialog failed", "error", err)
+			slog.Warn("Hacker News: digest notification failed", "error", err)
 		}
 	}
 	if ctx.Err() != nil {
 		return
 	}
 	p.completeDigest(digestAt)
+}
+
+func (p *Plugin) showDigest(ctx context.Context, stories []Story, digestAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	path := p.digestPath
+	if path == "" {
+		path = config.AppCachePath(filepath.Join("hackernews", digestHTMLFilename))
+	}
+	if err := writeDigestHTML(path, stories, digestAt); err != nil {
+		return err
+	}
+	if p.openDigestFile != nil {
+		return p.openDigestFile(path)
+	}
+	return omnitray.OpenPath(path)
 }
 
 func (p *Plugin) completeDigest(digestAt time.Time) {
@@ -295,14 +390,14 @@ func (p *Plugin) completeDigest(digestAt time.Time) {
 func topStories(stories map[int]Story, cutoff time.Time, limit int) []Story {
 	ordered := make([]Story, 0, len(stories))
 	for _, story := range stories {
-		if story.Title == "" || story.SeenAt.Before(cutoff) {
+		if story.Count <= 0 || story.SeenAt.Before(cutoff) {
 			continue
 		}
 		ordered = append(ordered, story)
 	}
 	sort.Slice(ordered, func(i, j int) bool {
-		if ordered[i].Points != ordered[j].Points {
-			return ordered[i].Points > ordered[j].Points
+		if ordered[i].Count != ordered[j].Count {
+			return ordered[i].Count > ordered[j].Count
 		}
 		return ordered[i].ID < ordered[j].ID
 	})
@@ -310,15 +405,6 @@ func topStories(stories map[int]Story, cutoff time.Time, limit int) []Story {
 		ordered = ordered[:limit]
 	}
 	return ordered
-}
-
-func formatDigest(stories []Story, now time.Time) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Hacker News — top %d of the last 24h (%s)\n\n", len(stories), now.Local().Format("2006-01-02"))
-	for index, story := range stories {
-		fmt.Fprintf(&b, "%2d. %4d pts  %s\n", index+1, story.Points, story.Title)
-	}
-	return b.String()
 }
 
 func scheduledDigestOn(day time.Time) time.Time {

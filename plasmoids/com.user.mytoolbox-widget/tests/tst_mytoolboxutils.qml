@@ -244,6 +244,64 @@ TestCase {
         compare(Utils.twitchUrl(null), "")
     }
 
+    function test_normalizeRssNewsSortsByRecencyAndCapsAtSixty() {
+        const items = [
+            { title: "Older", url: "https://example.com/older", source: "A",
+              published: "2026-12-08T09:00:00Z" },
+            { title: "  Newest  ", url: " https://example.com/newest ", source: " B ",
+              published: "2026-12-08T12:00:00.123456789Z" },
+            { title: "   ", url: "https://example.com/blank" },
+            null,
+            "not-an-object"
+        ]
+        const news = Utils.normalizeRssNews(items)
+        compare(news.length, 2)
+        compare(news[0].title, "Newest")
+        compare(news[0].url, "https://example.com/newest")
+        compare(news[0].source, "B")
+        compare(news[1].title, "Older")
+
+        const many = []
+        for (let i = 0; i < 75; ++i) {
+            many.push({
+                title: "Story " + i,
+                url: "https://example.com/" + i,
+                published: new Date(Date.UTC(2026, 11, 8, 12, i)).toISOString()
+            })
+        }
+        const capped = Utils.normalizeRssNews(many)
+        compare(capped.length, 60)
+        compare(capped[0].title, "Story 74")
+        compare(capped[59].title, "Story 15")
+        compare(Utils.normalizeRssNews(null).length, 0)
+        compare(Utils.normalizeRssNews(undefined).length, 0)
+
+        // Equal timestamps tie-break by title; invalid dates sort last.
+        const ties = Utils.normalizeRssNews([
+            { title: "Zeta", url: "https://example.com/z", published: "2026-12-08T09:00:00Z" },
+            { title: "No date", url: "https://example.com/no-date", published: "not a date" },
+            { title: "Alpha", url: "https://example.com/a", published: "2026-12-08T09:00:00Z" },
+            { title: "Beta", url: "https://example.com/b", published: "2026-12-08T09:00:00Z" }
+        ])
+        compare(ties.length, 4)
+        compare(ties[0].title, "Alpha")
+        compare(ties[1].title, "Beta")
+        compare(ties[2].title, "Zeta")
+        compare(ties[3].title, "No date")
+        compare(ties[3].publishedMs, 0)
+    }
+
+    function test_rssNewsUrlOnlyAllowsHttpLinks() {
+        compare(Utils.rssNewsUrl({ url: "https://example.com/a" }), "https://example.com/a")
+        compare(Utils.rssNewsUrl({ url: " http://example.com/b " }), "http://example.com/b")
+        compare(Utils.rssNewsUrl({ url: "HTTPS://example.com/c" }), "HTTPS://example.com/c")
+        compare(Utils.rssNewsUrl({ url: "javascript:alert(1)" }), "")
+        compare(Utils.rssNewsUrl({ url: "file:///tmp/x" }), "")
+        compare(Utils.rssNewsUrl({ url: "ftp://example.com/x" }), "")
+        compare(Utils.rssNewsUrl({ url: "//example.com/x" }), "")
+        compare(Utils.rssNewsUrl(null), "")
+    }
+
     function test_l4d2ServerEntriesKeepExporterOrderAndHighlight() {
         const servers = Utils.normalizeL4D2Servers([
             { name: "Custom A", map: "uf1_rooftops", players: 18.9, highlight: true },

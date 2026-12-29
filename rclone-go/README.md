@@ -136,6 +136,26 @@ telegram:
 
 `mytoolbox telegram-filter` prints the current matches without sending messages or updating state.
 
+### RSS news plugin (`mytoolbox/rss`)
+Polls the configured RSS/Atom feeds and keeps only the newest 60 items in
+memory. The MyToolbox widget shows their titles newest-first below the rclone
+remotes section, and the tray menu's **See RSS feed** action opens a `kdialog`
+listing all retained items.
+
+```yaml
+rss:
+  enabled: true
+  polling_interval: 15m
+  sources:
+    - name: Example Feed
+      url: https://example.com/feed.xml
+    - https://example.org/atom.xml
+```
+
+`rss.enabled` defaults to true and the polling interval defaults to 15 minutes.
+Each source can be a URL string or a mapping with `name` and `url`; a mapping
+without `name` uses the feed title or host.
+
 ### Watcher state accessors (`omnitray-rclone-plugin/watcher`)
 - `withRemoteState(localPath, fn)`: runs `fn(*RemoteState)` while holding the watcher write lock.
 - `mutateDiskState(localPath, fn)`: read-modify-write of the persisted `RemoteDiskState` (no lock held).

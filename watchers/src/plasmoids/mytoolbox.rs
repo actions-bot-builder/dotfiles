@@ -259,6 +259,7 @@ fn normalize(main: Value, services: Value) -> Result<Value, String> {
         "remotes",
         "links",
         "twitch_streams",
+        "rss_news",
     ] {
         if main.get(key).is_some_and(|value| !value.is_array()) {
             return Err(format!("MyToolbox field '{key}' must be an array"));
@@ -285,6 +286,7 @@ fn normalize(main: Value, services: Value) -> Result<Value, String> {
     // instead of cloning them so the adapter keeps only one copy in memory.
     let links = take_array(&mut main, "links");
     let twitch_streams = take_array(&mut main, "twitch_streams");
+    let rss_news = take_array(&mut main, "rss_news");
     let dotfiles_error = take_string(&mut main, "dotfiles_error");
     let dotfiles_status = take_string(&mut main, "dotfiles_status");
     let dotfiles_last_sync = take_string(&mut main, "dotfiles_last_sync");
@@ -303,6 +305,7 @@ fn normalize(main: Value, services: Value) -> Result<Value, String> {
     data.insert("remotes".into(), Value::Array(remotes));
     data.insert("links".into(), Value::Array(links));
     data.insert("twitch_streams".into(), Value::Array(twitch_streams));
+    data.insert("rss_news".into(), Value::Array(rss_news));
     data.insert("failed_services".into(), Value::Array(failed_services));
     // Preserve every plugin-owned field unchanged; each plugin owns its schema
     // and formatting, and the shared adapter does not interpret it.
@@ -460,7 +463,8 @@ mod tests {
                 "l4d2_last_check":"2026-12-08T09:30:00Z",
                 "remotes":[{"name":"sync","latest_files":[{"path":"a.mkv","status":65}]}],
                 "links":[{"target":"a.mkv","remote":"example-remote:sync","url":"https://example.com/a"}],
-                "twitch_streams":[{"login":"streamer","name":"Streamer","title":"Live","avatar_url":"https://cdn/avatar.png"}]
+                "twitch_streams":[{"login":"streamer","name":"Streamer","title":"Live","avatar_url":"https://cdn/avatar.png"}],
+                "rss_news":[{"title":"Feed story","url":"https://example.com/story","source":"Example","published":"2026-12-08T09:45:00Z"}]
             }),
             json!({"failed_services":[{"name":"Watchers","since":1}]}),
         )
@@ -476,6 +480,8 @@ mod tests {
             data["twitch_streams"][0]["avatar_url"],
             "https://cdn/avatar.png"
         );
+        assert_eq!(data["rss_news"][0]["title"], "Feed story");
+        assert_eq!(data["rss_news"][0]["url"], "https://example.com/story");
         assert_eq!(data["dotfiles_status"], "Dirty");
         assert_eq!(data["dotfiles_last_sync"], "2026-12-08T09:00:00Z");
         assert_eq!(data["dotfiles_paused"], true);
@@ -543,6 +549,13 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("twitch_streams"));
+
+        let error = normalize(
+            json!({"rss_news": {"title": "Feed story"}}),
+            json!({"failed_services": []}),
+        )
+        .unwrap_err();
+        assert!(error.contains("rss_news"));
 
         let error = normalize(
             json!({"dotfiles_status": 3}),

@@ -26,6 +26,9 @@ const (
 
 	// DefaultL4D2PollingMinutes is used when l4d2.polling_minutes is omitted or zero.
 	DefaultL4D2PollingMinutes = 10
+
+	// DefaultRSSPollingInterval is used when rss.polling_interval is omitted or zero.
+	DefaultRSSPollingInterval = 15 * time.Minute
 )
 
 // BackupStrategy identifies how a backup job decides whether a source changed.
@@ -117,12 +120,34 @@ type AppConfig struct {
 	Updates             UpdatesConfig
 	GlobalNotifications GlobalNotificationsConfig
 	HackerNews          HackerNewsConfig
+	RSS                 RSSConfig
 	QuickActions        []QuickAction
 }
 
 // HackerNewsConfig holds the Hacker News plugin settings.
 type HackerNewsConfig struct {
 	Enabled bool `yaml:"enabled"`
+}
+
+// RSSConfig holds the generic RSS digest plugin settings.
+type RSSConfig struct {
+	Enabled         bool          `yaml:"enabled"`
+	PollingInterval time.Duration `yaml:"-"`
+	Sources         []RSSSource   `yaml:"sources"`
+}
+
+// RSSSource is one configured RSS or Atom feed.
+type RSSSource struct {
+	Name string `yaml:"name"`
+	URL  string `yaml:"url"`
+}
+
+// EffectivePollingInterval returns the configured interval or the default.
+func (c RSSConfig) EffectivePollingInterval() time.Duration {
+	if c.PollingInterval <= 0 {
+		return DefaultRSSPollingInterval
+	}
+	return c.PollingInterval
 }
 
 type BackupConfig struct {
@@ -336,6 +361,10 @@ func DefaultConfig() AppConfig {
 		},
 		HackerNews: HackerNewsConfig{
 			Enabled: true,
+		},
+		RSS: RSSConfig{
+			Enabled:         true,
+			PollingInterval: DefaultRSSPollingInterval,
 		},
 	}
 }

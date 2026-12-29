@@ -1,35 +1,110 @@
-// Launches kdialog to display the daily Hacker News digest.
+// Sends the Hacker News digest notification and renders its linked HTML digest.
 
 package hackernews
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"os"
+	"html"
+	"log/slog"
 	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/actions-bot-builder/dotfiles/rclone-go/omnitray"
 )
 
-const dialogTitle = "Hacker News Daily Digest"
+const (
+	digestTitle        = "Hacker News Daily Digest"
+	digestNotifyTitle  = "HackerNews digest available"
+	digestNotifyAction = "Open"
+	digestNotifyApp    = "MyToolbox"
+)
 
-func showKDialog(ctx context.Context, text string) error {
-	file, err := os.CreateTemp("", "hackernews-digest-*.txt")
-	if err != nil {
+// notifyDigestAvailable starts a normal-urgency notification with an Open
+// action and returns immediately. When the user selects Open, onOpen runs in a
+// goroutine after notify-send reports the selected action. The caller owns the
+// context deadline; cancellation terminates the waiting notify-send process.
+func notifyDigestAvailable(ctx context.Context, onOpen func()) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	path := file.Name()
-	defer func() {
-		_ = os.Remove(path)
+	cmd := exec.CommandContext(ctx, "notify-send",
+		"--urgency=normal",
+		"--app-name="+digestNotifyApp,
+		"--icon=dialog-information",
+		// Keep the Open action available after Plasma moves the toast to history.
+		"--hint=boolean:resident:true",
+		"--action="+digestNotifyAction+"="+digestNotifyAction,
+		"--wait",
+		digestNotifyTitle,
+	)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("notify-send: %w", err)
+	}
+	go func() {
+		err := cmd.Wait()
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			if detail := strings.TrimSpace(stderr.String()); detail != "" {
+				slog.Warn("Hacker News: digest notification failed", "error", err, "detail", detail)
+			} else {
+				slog.Warn("Hacker News: digest notification failed", "error", err)
+			}
+			return
+		}
+		if selectedDigestAction(stdout.String()) == digestNotifyAction && onOpen != nil {
+			onOpen()
+		}
 	}()
-	if _, err := file.WriteString(text); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, "kdialog", "--title", dialogTitle, "--textbox", path, "900", "600")
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("kdialog: %w", err)
-	}
 	return nil
+}
+
+func selectedDigestAction(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		if selected := strings.TrimSpace(line); selected == digestNotifyAction {
+			return selected
+		}
+	}
+	return ""
+}
+
+func writeDigestHTML(path string, stories []Story, digestAt time.Time) error {
+	if strings.TrimSpace(path) == "" {
+		return fmt.Errorf("hackernews digest path is empty")
+	}
+	return omnitray.WriteFileAtomic(path, []byte(renderDigestHTML(stories, digestAt)), 0o600)
+}
+
+func renderDigestHTML(stories []Story, digestAt time.Time) string {
+	var b strings.Builder
+	b.WriteString("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
+	b.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+	fmt.Fprintf(&b, "<title>%s</title>\n", html.EscapeString(digestTitle))
+	b.WriteString("<style>\n")
+	b.WriteString("body { font-family: system-ui, sans-serif; line-height: 1.55; max-width: 54rem; margin: 2rem auto; padding: 0 1rem; }\n")
+	b.WriteString("h1 { font-size: 1.35rem; }\n")
+	b.WriteString("ol { padding-left: 1.5rem; }\n")
+	b.WriteString("li { margin: 0.45rem 0; }\n")
+	b.WriteString("a { color: #0b57d0; }\n")
+	b.WriteString(".count { color: #666; font-size: 0.9em; }\n")
+	b.WriteString("</style>\n</head>\n<body>\n")
+	fmt.Fprintf(&b, "<h1>Hacker News — top %d of the last 24h (%s)</h1>\n",
+		len(stories), html.EscapeString(digestAt.Local().Format("2006-01-02")))
+	b.WriteString("<ol>\n")
+	for _, story := range stories {
+		fmt.Fprintf(&b, "<li><a href=\"%s\" target=\"_blank\" rel=\"noopener noreferrer\">%s</a> <span class=\"count\">%d×</span></li>\n",
+			html.EscapeString(story.LinkURL()), html.EscapeString(story.Title), story.Count)
+	}
+	b.WriteString("</ol>\n</body>\n</html>\n")
+	return b.String()
 }

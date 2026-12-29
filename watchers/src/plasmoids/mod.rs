@@ -44,7 +44,7 @@ fn daemon_once() -> Result<(), String> {
             serde_json::json!({
                 "remotes": [], "remote_errors": [], "dotfiles_error": "", "blocked": [],
                 "dotfiles_status": "", "dotfiles_last_sync": "", "dotfiles_paused": false,
-                "links": [], "twitch_streams": [],
+                "links": [], "twitch_streams": [], "rss_news": [],
                 "failed_services": []
             }),
         ),

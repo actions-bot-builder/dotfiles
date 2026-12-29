@@ -1,2 +1,2 @@
-// Package hackernews implements hourly Hacker News front-page fetching and the daily digest plugin.
+// Package hackernews counts Hacker News top-story appearances and builds the daily digest.
 package hackernews

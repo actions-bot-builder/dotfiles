@@ -22,6 +22,7 @@ import (
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/lansync"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/mediaserver"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/notifications"
+	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/rss"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/telegramfilter"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/twitch"
 	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/updates"
@@ -192,6 +193,7 @@ func main() {
 	builder = builder.WithPlugin(telegramfilter.NewPlugin(cfg))
 	builder = builder.WithPlugin(l4d2.NewL4D2Plugin(cfg))
 	builder = builder.WithPlugin(hackernews.NewPlugin(cfg))
+	builder = builder.WithPlugin(rss.NewPlugin(cfg))
 	builder = builder.WithPlugin(dotfilesPlugin)
 	builder = builder.WithPlugin(backup.NewBackupPlugin(cfg))
 	builder = builder.WithPlugin(updates.NewUpdatesPlugin(cfg))
