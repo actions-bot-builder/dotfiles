@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,7 +49,7 @@ func TestKdeColorSchemeMapsSemanticTokens(t *testing.T) {
 		"BackgroundAlternate=22,26,34", // surface.default #161a22
 		"BackgroundNormal=38,47,62",    // surface.button  #262f3e
 		"BackgroundNormal=42,52,68",    // surface.elevated #2a3444
-		"BackgroundNormal=51,70,108",   // surface.selection #33466c
+		"BackgroundNormal=62,84,129",   // surface.selection #3e5481
 		"ForegroundActive=148,180,234", // accent.primary #94b4ea
 		"ForegroundLink=184,212,240",   // text.accent    #b8d4f0
 		"ForegroundNormal=228,223,200", // text.primary   #e4dfc8
@@ -70,9 +71,74 @@ func TestKdeColorSchemeMapsSemanticTokens(t *testing.T) {
 	}
 
 	// Selection uses the accepted-fill role, not the focus ring's accent.
-	if !strings.Contains(scheme, "[Colors:Selection]\nBackgroundNormal=51,70,108\n") {
+	if !strings.Contains(scheme, "[Colors:Selection]\nBackgroundNormal=62,84,129\nBackgroundAlternate=58,79,122\n") {
 		t.Fatal("expected Colors:Selection to use surface.selection")
 	}
+}
+
+func TestSelectionAndDiskUsageColorsHaveVisibleContrast(t *testing.T) {
+	resolved := resolveRepositoryTokens(t)
+	tests := []struct {
+		name       string
+		foreground string
+		background string
+		minimum    float64
+	}{
+		{
+			name:       "active selection",
+			foreground: "semantic.color.surface.selection",
+			background: "semantic.color.surface.default",
+			minimum:    2.3,
+		},
+		{
+			name:       "inactive selection",
+			foreground: "semantic.color.surface.selection-inactive",
+			background: "semantic.color.surface.default",
+			minimum:    2,
+		},
+		{
+			name:       "disk usage",
+			foreground: "semantic.color.surface.disk-usage",
+			background: "semantic.color.surface.window",
+			minimum:    3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			foreground, err := zedSemanticColor(resolved, tt.foreground)
+			if err != nil {
+				t.Fatalf("resolve %s: %v", tt.foreground, err)
+			}
+			background, err := zedSemanticColor(resolved, tt.background)
+			if err != nil {
+				t.Fatalf("resolve %s: %v", tt.background, err)
+			}
+			ratio := colorContrastRatio(foreground, background)
+			if ratio < tt.minimum {
+				t.Fatalf("%s contrast %.2f:1 is below the required %.1f:1", tt.name, ratio, tt.minimum)
+			}
+		})
+	}
+}
+
+func colorContrastRatio(a, b ColorValue) float64 {
+	luminance := func(c ColorValue) float64 {
+		channel := func(value int) float64 {
+			normalized := float64(value) / 255
+			if normalized <= 0.04045 {
+				return normalized / 12.92
+			}
+			return math.Pow((normalized+0.055)/1.055, 2.4)
+		}
+		return 0.2126*channel(c.R) + 0.7152*channel(c.G) + 0.0722*channel(c.B)
+	}
+
+	l1, l2 := luminance(a), luminance(b)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
 }
 
 func TestKdeMetadataIsValidJsonAndMatchesFolderId(t *testing.T) {

@@ -49,7 +49,7 @@ QtObject {
     readonly property color colorSurfaceComboPopup: "#29364d"
     readonly property color colorSurfaceComboPopupBackground: "#1c2026"
     readonly property color colorSurfaceDefault: "#161a22"
-    readonly property color colorSurfaceDiskUsage: "#344565"
+    readonly property color colorSurfaceDiskUsage: "#6588bd"
     readonly property color colorSurfaceElevated: "#2a3444"
     readonly property color colorSurfaceError: "#65424a"
     readonly property color colorSurfaceFocused: "#2c3c59"
@@ -61,9 +61,9 @@ QtObject {
     readonly property color colorSurfaceRowHover: "#8c254a5e"
     readonly property color colorSurfaceRowHoverNeutral: "#2a3444"
     readonly property color colorSurfaceScrollbarTrack: "#11141a"
-    readonly property color colorSurfaceSelection: "#33466c"
-    readonly property color colorSurfaceSelectionHover: "#3e5481"
-    readonly property color colorSurfaceSelectionInactive: "#2f3d59"
+    readonly property color colorSurfaceSelection: "#3e5481"
+    readonly property color colorSurfaceSelectionHover: "#456091"
+    readonly property color colorSurfaceSelectionInactive: "#3a4f7a"
     readonly property color colorSurfaceSelectionToggledHover: "#456091"
     readonly property color colorSurfaceSuccess: "#303b3a"
     readonly property color colorSurfaceWarning: "#3c3a34"
@@ -261,7 +261,7 @@ QtObject {
     readonly property int popoverToastStackSpacing: 8
     readonly property int progressChunkGap: 2
     readonly property int progressChunkWidth: 7
-    readonly property color progressFillColor: "#33466c"
+    readonly property color progressFillColor: "#3e5481"
     readonly property color progressFrameColor: "#e4dfc8"
     readonly property int progressFrameWidth: 1
     readonly property int progressHeight: 22

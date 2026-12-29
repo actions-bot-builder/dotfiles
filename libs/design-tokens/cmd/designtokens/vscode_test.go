@@ -44,7 +44,7 @@ func TestVSCodeThemeMapsSemanticTokens(t *testing.T) {
 		"sideBar.background":         "#1c212b",
 		"editor.background":          "#161a22",
 		"editor.foreground":          "#e4dfc8",
-		"tab.activeBackground":       "#33466c",
+		"tab.activeBackground":       "#3e5481",
 		"tab.inactiveBackground":     "#161a22",
 		"focusBorder":                "#94b4ea",
 		"scrollbarSlider.background": "#3f4d6880",
