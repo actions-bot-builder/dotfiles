@@ -1,3 +1,5 @@
+importScripts("youtube_tracker_lib.js");
+
 const HOST_NAME = "com.dotfiles.watchers_media";
 const MUSIC_ORIGINS = new Set(["https://soundcloud.com", "https://open.spotify.com"]);
 const MUSIC_ACTION_LIMITS = {
@@ -699,6 +701,15 @@ function isPopupSender(sender) {
     sender.url.startsWith(chrome.runtime.getURL("popup.html"));
 }
 
+function isYouTubeContentSender(sender) {
+  if (sender?.id !== chrome.runtime.id || typeof sender.url !== "string") return false;
+  try {
+    return new URL(sender.url).origin === "https://www.youtube.com";
+  } catch {
+    return false;
+  }
+}
+
 function isDownloaderPageSender(sender) {
   try {
     const url = new URL(sender?.url || sender?.tab?.url || "");
@@ -1005,7 +1016,8 @@ function extractYtInitialData(html) {
 }
 
 const YT_SUBS_CACHE_KEY = "yt_subscriptions_cache_v2";
-const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
+const YT_TRACKER_STORAGE_KEY = WatchersYouTubeTracker.STORAGE_KEY;
+const YT_TRACKER_LEGACY_STORAGE_KEY = WatchersYouTubeTracker.LEGACY_STORAGE_KEY;
 const YT_UNREAD_STORAGE_KEY = "yt_subs_unread_v4";
 const YT_SUBS_REFRESH_ALARM = "watchers_youtube_subscriptions_refresh";
 const YT_SUBS_REFRESH_MINUTES = 10;
@@ -1014,6 +1026,7 @@ const YT_RELATIVE_AGE_TOLERANCE_MS = 60_000;
 const YT_NEW_VIDEO_MAX_AGE_MS = 20 * 60_000;
 let youtubeSubscriptionsFetchPromise = null;
 let youtubeBadgeUpdateChain = Promise.resolve();
+let youtubeTrackerOperationChain = Promise.resolve();
 
 function isYouTubeVideoId(value) {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{11}$/.test(value);
@@ -1033,20 +1046,85 @@ function normalizeYouTubeUnreadState(raw) {
 }
 
 function countUnacknowledgedYouTubeVideos(unreadState, trackerState) {
-  const tracker = trackerState && typeof trackerState === "object" && !Array.isArray(trackerState)
-    ? trackerState
-    : {};
+  const tracker = WatchersYouTubeTracker.normalize(trackerState);
   const seen = new Set();
   let count = 0;
   for (const id of Array.isArray(unreadState?.video_ids) ? unreadState.video_ids : []) {
     if (!isYouTubeVideoId(id) || seen.has(id)) continue;
     seen.add(id);
-    const entry = tracker[id];
-    const acknowledged = entry && typeof entry === "object" && !Array.isArray(entry) &&
-      Boolean(entry.ack || entry.seen);
-    if (!acknowledged) count += 1;
+    if (!WatchersYouTubeTracker.isAcknowledged(tracker, id)) count += 1;
   }
   return count;
+}
+
+async function loadYouTubeTracker() {
+  const stored = await chrome.storage.local.get([
+    YT_TRACKER_STORAGE_KEY,
+    YT_TRACKER_LEGACY_STORAGE_KEY
+  ]);
+  const current = stored?.[YT_TRACKER_STORAGE_KEY];
+  const legacy = stored?.[YT_TRACKER_LEGACY_STORAGE_KEY];
+  const normalized = legacy
+    ? WatchersYouTubeTracker.merge(current || WatchersYouTubeTracker.empty(), legacy)
+    : WatchersYouTubeTracker.normalize(current);
+  if ((Boolean(legacy) || (current && JSON.stringify(current) !== JSON.stringify(normalized))) &&
+      WatchersYouTubeTracker.canWrite(current) &&
+      WatchersYouTubeTracker.canWrite(legacy) &&
+      WatchersYouTubeTracker.canWrite(normalized)) {
+    await chrome.storage.local.set({ [YT_TRACKER_STORAGE_KEY]: normalized });
+    if (legacy) await chrome.storage.local.remove(YT_TRACKER_LEGACY_STORAGE_KEY);
+  }
+  return normalized;
+}
+
+async function saveYouTubeTracker(raw) {
+  if (!WatchersYouTubeTracker.canWrite(raw)) {
+    throw new Error("Tracker data has an unsupported or corrupt revision; refusing to overwrite it.");
+  }
+  const normalized = WatchersYouTubeTracker.normalize(raw);
+  await chrome.storage.local.set({ [YT_TRACKER_STORAGE_KEY]: normalized });
+  await chrome.storage.local.remove(YT_TRACKER_LEGACY_STORAGE_KEY);
+  return normalized;
+}
+
+function applyYouTubeTrackerOperation(message) {
+  const operation = youtubeTrackerOperationChain.then(async () => {
+    const current = await loadYouTubeTracker();
+    if (!message || typeof message.operation !== "string") {
+      throw new Error("Invalid tracker operation.");
+    }
+    if (message.operation === "get") return current;
+    if (!WatchersYouTubeTracker.canWrite(current)) {
+      throw new Error("Tracker data has an unsupported or corrupt revision; refusing to overwrite it.");
+    }
+    if (message.operation === "merge") {
+      if (!message.state || typeof message.state !== "object" || Array.isArray(message.state)) {
+        throw new Error("Invalid tracker state.");
+      }
+      if (!WatchersYouTubeTracker.canWrite(message.state)) {
+        throw new Error("Imported tracker data has an unsupported or corrupt revision.");
+      }
+      const merged = WatchersYouTubeTracker.merge(current, message.state);
+      return saveYouTubeTracker(merged);
+    }
+    if (message.operation === "ack" || message.operation === "seen") {
+      const next = WatchersYouTubeTracker.mark(current, message.videoId, message.operation);
+      return next ? saveYouTubeTracker(next) : current;
+    }
+    if (message.operation === "reset") {
+      const next = WatchersYouTubeTracker.reset(current, message.videoId);
+      return next ? saveYouTubeTracker(next) : current;
+    }
+    throw new Error("Unsupported tracker operation.");
+  });
+  youtubeTrackerOperationChain = operation.catch(() => {});
+  return operation;
+}
+
+function loadYouTubeTrackerForBadge() {
+  const load = youtubeTrackerOperationChain.then(() => loadYouTubeTracker());
+  youtubeTrackerOperationChain = load.catch(() => {});
+  return load;
 }
 
 async function updateYouTubeBadge() {
@@ -1059,11 +1137,7 @@ async function updateYouTubeBadge() {
       : [];
     const cachedIds = new Set(cachedVideos.map((video) => video?.videoId).filter(isYouTubeVideoId));
     const unreadIds = unreadState.video_ids.filter((id) => cachedIds.has(id));
-    let trackerState = null;
-    if (unreadIds.length) {
-      const trackerStored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
-      trackerState = trackerStored?.[YT_TRACKER_STORAGE_KEY];
-    }
+    const trackerState = await loadYouTubeTrackerForBadge();
     const count = countUnacknowledgedYouTubeVideos({ ...unreadState, video_ids: unreadIds }, trackerState);
     await chrome.action.setBadgeText({ text: count > 0 ? String(count) : "" });
     if (count > 0 && chrome.action.setBadgeBackgroundColor) {
@@ -1796,6 +1870,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     queueYouTubeBadgeUpdate().then(
       () => sendResponse({ ok: true }),
       (err) => sendResponse({ ok: false, error: err?.message || "Could not update the YouTube badge." })
+    );
+    return true;
+  }
+
+  if (msg?.type === "youtube_tracker_operation") {
+    if (!isYouTubeContentSender(sender) && !isPopupSender(sender)) {
+      sendResponse({ ok: false, error: "Tracker updates are only available from the Watchers popup or a YouTube tab." });
+      return;
+    }
+    applyYouTubeTrackerOperation(msg).then(
+      (state) => sendResponse({ ok: true, state }),
+      (err) => sendResponse({ ok: false, error: err?.message || "Could not update YouTube tracker state." })
     );
     return true;
   }

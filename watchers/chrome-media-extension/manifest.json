@@ -51,7 +51,7 @@
     },
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["youtube_tracker_sync.js"],
+      "js": ["youtube_tracker_lib.js", "youtube_tracker_sync.js"],
       "run_at": "document_idle"
     },
     {

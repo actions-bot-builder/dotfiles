@@ -42,7 +42,7 @@ USERSCRIPTS_BUILD_DIR := $(RELEASE_DIR)/userscripts
 USERSCRIPTS_ARCHIVE := $(RELEASE_DIR)/watchers-userscripts.zip
 RUST_FEATURES := $(if $(filter 1 true yes on,$(DEV)),--features dev-build,)
 
-.PHONY: all test test-extension build build-userscripts install install-completion link-spotify install-spotify spotify-libs spotify-setup spotify-apply spotify-doctor spotify-uninstall clean install-io-accounting
+.PHONY: all test test-extension build build-userscripts install install-completion link-spotify install-spotify spotify-libs youtube-tracker-lib spotify-setup spotify-apply spotify-doctor spotify-uninstall clean install-io-accounting
 
 all: test build
 
@@ -51,7 +51,7 @@ test:
 	$(MAKE) test-extension
 	cargo test
 
-test-extension:
+test-extension: youtube-tracker-lib
 	@find chrome-media-extension spotify -type f -name '*.js' -exec node --check {} \;
 	node --test --test-reporter=dot tests/*_test.cjs
 	@node --test --test-reporter=dot ../userscripts/tests/*.test.mjs
@@ -112,6 +112,12 @@ install-completion: build
 # watchers/tests/spotify_libs_test.cjs fails when the copies drift.
 spotify-libs:
 	@bash $(SPOTIFY_LIBS)
+
+# Vendor the canonical userscripts tracker library into the extension.
+youtube-tracker-lib:
+	@set -eu; source="../userscripts/libs/youtube-tracker.js"; target="chrome-media-extension/youtube_tracker_lib.js"; \
+	if cmp -s "$$source" "$$target"; then echo "YouTube tracker library: unchanged"; \
+	else cp "$$source" "$$target"; echo "YouTube tracker library: updated"; fi
 
 # Link the source files only. This target does not apply the patched Spotify
 # client; use install-spotify when the client needs setup or recovery.

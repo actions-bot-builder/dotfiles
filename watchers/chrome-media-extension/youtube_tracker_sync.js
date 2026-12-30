@@ -1,113 +1,89 @@
 (() => {
-  const STORAGE_KEY = "yt_subs_tracker_v2";
-  const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+  const Tracker = WatchersYouTubeTracker;
+  const STORAGE_KEY = Tracker.STORAGE_KEY;
+  const LEGACY_STORAGE_KEY = Tracker.LEGACY_STORAGE_KEY;
 
-  let syncing = false;
-
-  function sanitizeMap(raw) {
-    const out = {};
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
-    for (const [id, entry] of Object.entries(raw)) {
-      if (!VIDEO_ID_RE.test(id) || !entry || typeof entry !== "object" || Array.isArray(entry)) {
-        continue;
-      }
-      const clean = {};
-      if (Number.isFinite(entry.ack) && entry.ack > 0) clean.ack = entry.ack;
-      if (Number.isFinite(entry.seen) && entry.seen > 0) clean.seen = entry.seen;
-      if (clean.seen && !clean.ack) clean.ack = clean.seen;
-      if (clean.ack || clean.seen) out[id] = clean;
-    }
-    return out;
+  function readLocalState() {
+    const currentRaw = localStorage.getItem(STORAGE_KEY);
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    const current = currentRaw ? JSON.parse(currentRaw) : Tracker.empty();
+    const legacy = legacyRaw ? JSON.parse(legacyRaw) : null;
+    return legacy ? Tracker.merge(current, legacy) : Tracker.normalize(current);
   }
 
-  function mergeMaps(localMap, extMap) {
-    const merged = {};
-    let changedLocal = false;
-    let changedExt = false;
-    const ids = new Set([...Object.keys(localMap), ...Object.keys(extMap)]);
-    for (const id of ids) {
-      const a = localMap[id];
-      const b = extMap[id];
-      const next = {};
-      if (a?.ack && b?.ack) next.ack = Math.min(a.ack, b.ack);
-      else if (a?.ack || b?.ack) next.ack = a?.ack || b?.ack;
-      if (a?.seen && b?.seen) next.seen = Math.min(a.seen, b.seen);
-      else if (a?.seen || b?.seen) next.seen = a?.seen || b?.seen;
-      if (next.seen && !next.ack) next.ack = next.seen;
-      merged[id] = next;
-      if ((a?.ack || 0) !== (next.ack || 0) || (a?.seen || 0) !== (next.seen || 0)) {
-        changedLocal = true;
-      }
-      if ((b?.ack || 0) !== (next.ack || 0) || (b?.seen || 0) !== (next.seen || 0)) {
-        changedExt = true;
+  function writeLocalState(state) {
+    if (!Tracker.canWrite(state)) return false;
+    const currentRaw = localStorage.getItem(STORAGE_KEY);
+    if (currentRaw) {
+      try {
+        if (!Tracker.canWrite(JSON.parse(currentRaw))) return false;
+      } catch {
+        return false;
       }
     }
-    return { merged, changedLocal, changedExt };
+    const normalized = Tracker.normalize(state);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    return true;
   }
 
-  function readLocal() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return sanitizeMap(raw ? JSON.parse(raw) : {});
-    } catch {
-      return {};
-    }
+  async function sendOperation(operation, videoId, state) {
+    return chrome.runtime.sendMessage({
+      type: "youtube_tracker_operation",
+      operation,
+      videoId,
+      state
+    });
   }
 
   async function syncNow() {
-    if (syncing) return { ok: true, skipped: true };
-    syncing = true;
-    try {
-      const localMap = readLocal();
-      const stored = await chrome.storage.local.get(STORAGE_KEY);
-      const extMap = sanitizeMap(stored?.[STORAGE_KEY]);
-      const { merged, changedLocal, changedExt } = mergeMaps(localMap, extMap);
-      if (changedLocal) {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-        } catch {}
-      }
-      let finalMerged = merged;
-      let finalChangedLocal = changedLocal;
-      let finalChangedExt = changedExt;
-      if (changedExt) {
-        // Re-read storage before writing so ACKs saved from the popup between
-        // our first read and this write are merged instead of overwritten.
-        const latestStored = await chrome.storage.local.get(STORAGE_KEY);
-        const latestExtMap = sanitizeMap(latestStored?.[STORAGE_KEY]);
-        const final = mergeMaps(merged, latestExtMap);
-        finalMerged = final.merged;
-        finalChangedLocal = changedLocal || final.changedLocal;
-        finalChangedExt = final.changedExt;
-        if (final.changedLocal) {
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(final.merged));
-          } catch {}
-        }
-        if (final.changedExt) {
-          await chrome.storage.local.set({ [STORAGE_KEY]: final.merged });
-        }
-      }
-      return {
-        ok: true,
-        count: Object.keys(finalMerged).length,
-        changedLocal: finalChangedLocal,
-        changedExt: finalChangedExt
-      };
-    } finally {
-      syncing = false;
+    const state = readLocalState();
+    const result = await sendOperation("merge", null, state);
+    if (!result?.ok || !result.state) {
+      throw new Error(result?.error || "Could not synchronize YouTube tracker state.");
     }
+    writeLocalState(result.state);
+    Tracker.publishState(window, result.state);
+    return { ok: true, count: Object.keys(result.state.entries).length, state: result.state };
   }
 
-  // Only sync on explicit request from the popup so YouTube tab state is never
-  // silently imported or overwritten in the background.
-  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (msg?.type === "yt_tracker_pull") {
-      syncNow().then(
-        (result) => sendResponse(result),
-        (err) => sendResponse({ ok: false, error: err?.message || "Sync failed." })
-      );
-      return true;
+  Tracker.listenForPageRequests(window, async (message) => {
+    if (!["get", "merge", "ack", "seen"].includes(message.operation)) {
+      return { ok: false, error: "Unsupported tracker operation." };
     }
+    if (message.operation === "merge" &&
+        (!message.state || typeof message.state !== "object" || Array.isArray(message.state))) {
+      return { ok: false, error: "Invalid tracker state." };
+    }
+    const result = await sendOperation(message.operation, message.videoId, message.state);
+    if (result?.ok && result.state) {
+      writeLocalState(result.state);
+      Tracker.publishState(window, result.state);
+    }
+    return result;
+  });
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local" || !changes[STORAGE_KEY]?.newValue) return;
+    const state = Tracker.normalize(changes[STORAGE_KEY].newValue);
+    try {
+      writeLocalState(state);
+    } catch (error) {
+      console.warn("[Watchers] Could not update YouTube page tracker cache.", error);
+    }
+    Tracker.publishState(window, state);
+  });
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type !== "yt_tracker_pull") return;
+    syncNow().then(
+      sendResponse,
+      (error) => sendResponse({ ok: false, error: error?.message || "Tracker sync failed." })
+    );
+    return true;
+  });
+
+  syncNow().catch((error) => {
+    console.warn("[Watchers] Initial YouTube tracker sync failed.", error);
   });
 })();

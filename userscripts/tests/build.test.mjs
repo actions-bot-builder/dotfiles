@@ -28,7 +28,7 @@ test("the builder emits independent bundles in declared dependency order", async
     cp(join(root, name), join(sourceDirectory, name), { recursive: true })));
 
   const outputs = await build({ sourceDirectory, outputDirectory });
-  assert.equal(outputs.length, 3);
+  assert.equal(outputs.length, 4);
   for (const output of outputs) {
     const name = output.split("/").at(-1);
     assert.equal(await readFile(join(outputDirectory, "standalone", name), "utf8"), await readFile(output, "utf8"));

@@ -131,6 +131,8 @@ flowchart LR
     artifact_userscript_watchers_status(["Watchers Status<br/>userscript"]):::script
     component_userscripts -->|ships| artifact_userscript_watchers_status
     component_watchers_protocol -->|required by| artifact_userscript_watchers_status
+    artifact_userscript_youtube_subscriptions(["YouTube Subscriptions<br/>userscript"]):::script
+    component_userscripts -->|ships| artifact_userscript_youtube_subscriptions
     artifact_plasmoid_org_commonui_musicplayer_control(["Music Player Desktop Control<br/>Plasma widget"]):::artifact
     component_musicplayer -->|ships| artifact_plasmoid_org_commonui_musicplayer_control
     artifact_plasmoid_org_commonui_musicplayer_taskbar(["Music Player Taskbar<br/>Plasma widget"]):::artifact

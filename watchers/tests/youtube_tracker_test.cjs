@@ -7,143 +7,160 @@ const {
   extensionDir,
   eventHook,
   createStorageArea,
-  flush,
-  waitFor
+  flush
 } = require("./extension_harness.cjs");
 
 const trackerPath = join(extensionDir, "youtube_tracker_sync.js");
-const STORAGE_KEY = "yt_subs_tracker_v2";
+const libraryPath = join(extensionDir, "youtube_tracker_lib.js");
+const STORAGE_KEY = "yt_subs_tracker_v3";
+const LEGACY_KEY = "yt_subs_tracker_v2";
 
-test("the YouTube tracker only syncs on explicit yt_tracker_pull requests", async () => {
-  const localMap = new Map([
-    [STORAGE_KEY, JSON.stringify({
-      aaaaaaaaaaa: { seen: 200, ack: 300 },
-      "bad-id": { ack: 50 },
-      ccccccccccc: { seen: "not-a-timestamp" }
-    })]
-  ]);
-  const storage = createStorageArea({
-    [STORAGE_KEY]: {
-      aaaaaaaaaaa: { ack: 100 },
-      bbbbbbbbbbb: { seen: 500 }
+function loadTrackerBridge({ stored = {}, local = {} } = {}) {
+  const storage = createStorageArea(stored);
+  const localValues = new Map(Object.entries(local).map(([key, value]) => [key, JSON.stringify(value)]));
+  const localWrites = [];
+  const runtimeMessage = eventHook();
+  const windowListeners = new Set();
+  const windowObject = {
+    location: { origin: "https://www.youtube.com" },
+    addEventListener(type, callback) {
+      if (type === "message") windowListeners.add(callback);
+    },
+    removeEventListener(type, callback) {
+      if (type === "message") windowListeners.delete(callback);
+    },
+    postMessage(data, origin) {
+      if (origin !== this.location.origin) return;
+      queueMicrotask(() => {
+        for (const callback of [...windowListeners]) {
+          callback({ source: windowObject, origin, data });
+        }
+      });
+    }
+  };
+  let context;
+
+  async function sendMessage(message) {
+    if (message?.type !== "youtube_tracker_operation") {
+      return { ok: false, error: "Unexpected tracker message." };
+    }
+    const tracker = context.WatchersYouTubeTracker;
+    const current = tracker.normalize(storage.data[STORAGE_KEY]);
+    if (message.operation === "get") return { ok: true, state: current };
+    if (!tracker.canWrite(current)) return { ok: false, error: "Unsupported tracker revision." };
+    const next = message.operation === "merge"
+      ? tracker.merge(current, message.state)
+      : tracker.mark(current, message.videoId, message.operation);
+    const state = next || current;
+    await storage.local.set({ [STORAGE_KEY]: state });
+    return { ok: true, state };
+  }
+
+  context = {
+    window: windowObject,
+    URL,
+    console,
+    setTimeout,
+    clearTimeout,
+    localStorage: {
+      getItem: (key) => localValues.has(key) ? localValues.get(key) : null,
+      setItem: (key, value) => {
+        localWrites.push(JSON.parse(value));
+        localValues.set(key, String(value));
+      },
+      removeItem: (key) => localValues.delete(key)
+    },
+    chrome: {
+      storage: { local: storage.local, onChanged: storage.onChanged },
+      runtime: {
+        sendMessage,
+        onMessage: runtimeMessage
+      }
+    }
+  };
+
+  runInNewContext(readFileSync(libraryPath, "utf8"), context, { filename: libraryPath });
+  runInNewContext(readFileSync(trackerPath, "utf8"), context, { filename: trackerPath });
+  return {
+    context,
+    storage,
+    localValues,
+    localWrites,
+    runtimeMessage,
+    async request(operation, videoId) {
+      return context.WatchersYouTubeTracker
+        .createPageBridge(windowObject, windowObject.location.origin, 200)
+        .request(operation, videoId);
+    },
+    localState(key = STORAGE_KEY) {
+      return localValues.has(key) ? JSON.parse(localValues.get(key)) : null;
+    }
+  };
+}
+
+test("the YouTube page bridge auto-migrates legacy URL-keyed state into extension storage", async () => {
+  const seenAt = Date.now() - 500;
+  const ackAt = Date.now() - 400;
+  const bridge = loadTrackerBridge({
+    stored: {
+      [STORAGE_KEY]: {
+        data_revision: 1,
+        entries: { aaaaaaaaaaa: { ack: 100 } }
+      }
+    },
+    local: {
+      [LEGACY_KEY]: {
+        "https://www.youtube.com/watch?v=aaaaaaaaaaa": { seen: seenAt },
+        bbbbbbbbbbb: { ack: ackAt }
+      }
     }
   });
-  const runtimeMessage = eventHook();
-
-  const context = {
-    chrome: {
-      storage,
-      runtime: { onMessage: runtimeMessage }
-    },
-    localStorage: {
-      getItem: (key) => localMap.has(key) ? localMap.get(key) : null,
-      setItem: (key, value) => localMap.set(key, String(value)),
-      removeItem: (key) => localMap.delete(key)
-    },
-    console,
-    JSON,
-    Date,
-    Set,
-    Promise
-  };
-
-  runInNewContext(readFileSync(trackerPath, "utf8"), context, { filename: trackerPath });
-  await flush(6);
-  assert.equal(storage.data[STORAGE_KEY].bbbbbbbbbbb.seen, 500);
-  assert.equal(storage.data[STORAGE_KEY].aaaaaaaaaaa.seen, undefined, "must not auto-sync on page load");
-  assert.equal(JSON.parse(localMap.get(STORAGE_KEY)).bbbbbbbbbbb, undefined);
-
-  const firstResponse = await new Promise((resolve) => {
-    runtimeMessage.first()({ type: "yt_tracker_pull" }, {}, resolve);
-  });
-  assert.equal(firstResponse.ok, true);
+  await flush(8);
 
   const expected = {
-    aaaaaaaaaaa: { ack: 100, seen: 200 },
-    bbbbbbbbbbb: { ack: 500, seen: 500 }
+    data_revision: 1,
+    entries: {
+      aaaaaaaaaaa: { ack: 100, seen: seenAt },
+      bbbbbbbbbbb: { ack: ackAt }
+    }
   };
-  assert.deepEqual(JSON.parse(localMap.get(STORAGE_KEY)), expected);
-  assert.deepEqual(storage.data[STORAGE_KEY], expected);
-  assert.equal(Object.hasOwn(storage.data[STORAGE_KEY], "bad-id"), false);
-  assert.equal(Object.hasOwn(storage.data[STORAGE_KEY], "ccccccccccc"), false);
-
-  localMap.set(STORAGE_KEY, JSON.stringify({
-    ddddddddddd: { ack: 700, seen: 700 }
-  }));
-  const response = await new Promise((resolve) => {
-    runtimeMessage.first()({ type: "yt_tracker_pull" }, {}, resolve);
-  });
-  assert.equal(response.ok, true);
-  assert.deepEqual(storage.data[STORAGE_KEY].ddddddddddd, { ack: 700, seen: 700 });
-  assert.deepEqual(JSON.parse(localMap.get(STORAGE_KEY)), {
-    aaaaaaaaaaa: { ack: 100, seen: 200 },
-    bbbbbbbbbbb: { ack: 500, seen: 500 },
-    ddddddddddd: { ack: 700, seen: 700 }
-  });
-  await flush(2);
+  assert.deepEqual(bridge.storage.data[STORAGE_KEY], expected);
+  assert.deepEqual(bridge.localState(), expected);
+  assert.equal(bridge.localState(LEGACY_KEY), null);
 });
 
-test("the YouTube tracker preserves ACKs added while a sync write is in flight", async () => {
-  const localMap = new Map([
-    [STORAGE_KEY, JSON.stringify({ bbbbbbbbbbb: { ack: 200, seen: 200 } })]
-  ]);
-  const baseStorage = createStorageArea({});
-  let injected = false;
-  const storage = {
-    onChanged: baseStorage.onChanged,
-    local: {
-      get: async (keys) => {
-        const result = await baseStorage.local.get(keys);
-        if (!injected) {
-          injected = true;
-          await baseStorage.local.set({ [STORAGE_KEY]: { aaaaaaaaaaa: { ack: 100 } } });
-        }
-        return result;
-      },
-      set: (values) => baseStorage.local.set(values)
+test("userscript actions update canonical storage and popup changes flow back to the page", async () => {
+  const bridge = loadTrackerBridge();
+  await flush(8);
+
+  const response = await bridge.request("seen", "aaaaaaaaaaa");
+  assert.equal(response.ok, true);
+  const seen = bridge.storage.data[STORAGE_KEY].entries.aaaaaaaaaaa;
+  assert.ok(seen.seen > 0);
+  assert.equal(seen.ack, seen.seen);
+
+  await bridge.storage.local.set({
+    [STORAGE_KEY]: {
+      data_revision: 1,
+      entries: {
+        ...bridge.storage.data[STORAGE_KEY].entries,
+        bbbbbbbbbbb: { ack: 123 }
+      }
     }
-  };
-  const runtimeMessage = eventHook();
-  const context = {
-    chrome: {
-      storage,
-      runtime: { onMessage: runtimeMessage }
-    },
-    localStorage: {
-      getItem: (key) => localMap.has(key) ? localMap.get(key) : null,
-      setItem: (key, value) => localMap.set(key, String(value)),
-      removeItem: (key) => localMap.delete(key)
-    },
-    console,
-    JSON,
-    Date,
-    Set,
-    Promise
-  };
-
-  runInNewContext(readFileSync(trackerPath, "utf8"), context, { filename: trackerPath });
+  });
   await flush(4);
-  assert.equal(injected, false, "must not touch storage until explicitly pulled");
+  assert.deepEqual(bridge.localState(), bridge.storage.data[STORAGE_KEY]);
+});
 
-  const pullResult = await new Promise((resolve) => {
-    runtimeMessage.first()({ type: "yt_tracker_pull" }, {}, resolve);
-  });
-  assert.equal(pullResult.ok, true);
-  await waitFor(() =>
-    baseStorage.data[STORAGE_KEY]?.aaaaaaaaaaa?.ack === 100 &&
-    baseStorage.data[STORAGE_KEY]?.bbbbbbbbbbb?.ack === 200
-  );
-
-  const expected = {
-    aaaaaaaaaaa: { ack: 100 },
-    bbbbbbbbbbb: { ack: 200, seen: 200 }
-  };
-  await waitFor(() => {
-    const local = JSON.parse(localMap.get(STORAGE_KEY) || "{}");
-    return local.aaaaaaaaaaa?.ack === 100 &&
-      local.bbbbbbbbbbb?.ack === 200 && local.bbbbbbbbbbb?.seen === 200;
-  });
-  assert.deepEqual(JSON.parse(localMap.get(STORAGE_KEY)), expected);
-  assert.deepEqual(baseStorage.data[STORAGE_KEY], expected);
-  assert.equal(injected, true);
+test("a future or corrupt tracker revision is never overwritten by the page bridge", async () => {
+  for (const data_revision of [2, 1.5, true]) {
+    const bridge = loadTrackerBridge({
+      stored: { [STORAGE_KEY]: { data_revision, entries: { aaaaaaaaaaa: { ack: 100 } } } }
+    });
+    await flush(6);
+    const original = bridge.storage.data[STORAGE_KEY];
+    const response = await bridge.request("seen", "bbbbbbbbbbb");
+    assert.ok(response === null || response.ok === false);
+    assert.deepEqual(bridge.storage.data[STORAGE_KEY], original);
+  }
 });

@@ -34,6 +34,7 @@ include make/native-cpp-apps.mk
 	generate-cmake-sources check-cmake-sources generate-cpp-json-fields check-cpp-json-fields \
 	generate-release-automation check-release-automation generate-dependency-graph check-dependency-graph \
 	generate-contract-revision check-contract-revision generate-commonui-docs generate-commonui-parity generate-watchlistd \
+		generate-youtube-tracker-lib check-youtube-tracker-lib \
 	generate-pre-version generate-post-version generate-all check-generated \
 	run-commonui-installer install-commonui-installer install-commonui-sdk \
 	install-plasmoids install-dev-plasmoid-libs clean-dev \
@@ -349,6 +350,13 @@ generate-watchlistd:
 	@cd watchlistd && go generate ./...
 	@$(MAKE) -C watchlistd generate-watchlist-userscript-api
 
+generate-youtube-tracker-lib:
+	@$(MAKE) -C watchers youtube-tracker-lib
+
+check-youtube-tracker-lib:
+	@cmp -s userscripts/libs/youtube-tracker.js watchers/chrome-media-extension/youtube_tracker_lib.js || { \
+		echo "Chrome YouTube tracker library is stale; run: make generate-youtube-tracker-lib" >&2; exit 1; }
+
 # Run in deterministic order (safe under make -j) before set-version/planning.
 generate-pre-version:
 	@$(MAKE) --no-print-directory generate-tokens
@@ -357,6 +365,7 @@ generate-pre-version:
 	@$(MAKE) --no-print-directory generate-commonui-docs
 	@$(MAKE) --no-print-directory generate-commonui-parity
 	@$(MAKE) --no-print-directory generate-watchlistd
+	@$(MAKE) --no-print-directory generate-youtube-tracker-lib
 	@$(MAKE) --no-print-directory generate-cpp-json-fields
 	@$(MAKE) --no-print-directory generate-contract-revision
 	@$(MAKE) --no-print-directory generate-cmake-sources
@@ -376,6 +385,7 @@ check-generated: check-commonui-generated check-cmake-sources check-cpp-json-fie
 	@$(MAKE) -C libs/common-qt check-docs
 	@$(MAKE) -C libs/common-qt-qml check-parity-matrix
 	@$(MAKE) -C watchlistd verify-codegen
+	@$(MAKE) --no-print-directory check-youtube-tracker-lib
 
 test-ram-build-dirs:
 	@bash tests/shell/test-ram-build-dirs.sh

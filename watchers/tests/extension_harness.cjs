@@ -329,7 +329,17 @@ function createStorageArea(initial = {}) {
     onChanged.emit({ [key]: { oldValue, newValue: clone(value) } }, "local");
   }
 
-  return { local: { get, set }, onChanged, data, change };
+  async function remove(keys) {
+    const changes = {};
+    for (const key of Array.isArray(keys) ? keys : [keys]) {
+      if (!Object.hasOwn(data, key)) continue;
+      changes[key] = { oldValue: clone(data[key]), newValue: undefined };
+      delete data[key];
+    }
+    if (Object.keys(changes).length > 0) onChanged.emit(changes, "local");
+  }
+
+  return { local: { get, set, remove }, onChanged, data, change };
 }
 
 function createFakeTimers() {
@@ -464,6 +474,12 @@ async function loadBackgroundExtension({
   };
 
   const context = {
+    importScripts: (...files) => {
+      for (const file of files) {
+        const path = join(extensionDir, file);
+        runInNewContext(readFileSync(path, "utf8"), context, { filename: path });
+      }
+    },
     chrome,
     console: {
       warn: (...args) => logs.push(args.map(String).join(" ")),
@@ -521,7 +537,7 @@ async function loadBackgroundExtension({
       onAlarm.emit({ name });
     },
     setTracker(value) {
-      return storage.change("yt_subs_tracker_v2", value);
+      return storage.change("yt_subs_tracker_v3", context.WatchersYouTubeTracker.normalize(value));
     }
   };
 }

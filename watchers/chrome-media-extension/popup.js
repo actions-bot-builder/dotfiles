@@ -24,7 +24,8 @@ const rawPopoutTabId = popupParams.get("tabId");
 const popoutTabId = rawPopoutTabId !== null && /^\d+$/.test(rawPopoutTabId) ? Number(rawPopoutTabId) : null;
 if (isPopout) document.documentElement.classList.add("is-popout");
 
-const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
+const Tracker = WatchersYouTubeTracker;
+const YT_TRACKER_STORAGE_KEY = Tracker.STORAGE_KEY;
 const YT_HOVER_ACK_MS = 400;
 let ytStateMap = {};
 let ytStateLoadPromise = null;
@@ -426,17 +427,7 @@ function startYtHoverAck(videoId) {
 }
 
 function sanitizeYtStateMap(raw) {
-  const out = {};
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
-  for (const [id, entry] of Object.entries(raw)) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const clean = {};
-    if (Number.isFinite(entry.ack) && entry.ack > 0) clean.ack = entry.ack;
-    if (Number.isFinite(entry.seen) && entry.seen > 0) clean.seen = entry.seen;
-    if (clean.seen && !clean.ack) clean.ack = clean.seen;
-    if (clean.ack || clean.seen) out[id] = clean;
-  }
-  return out;
+  return Tracker.normalize(raw);
 }
 
 function updateYtCounts() {
@@ -465,13 +456,17 @@ function refreshYtCardStatuses() {
 
 function loadYtStateMap() {
   if (!ytStateLoadPromise) {
-    ytStateLoadPromise = chrome.storage.local
-      .get(YT_TRACKER_STORAGE_KEY)
-      .then((stored) => {
-        ytStateMap = sanitizeYtStateMap(stored?.[YT_TRACKER_STORAGE_KEY]);
+    ytStateLoadPromise = chrome.runtime
+      .sendMessage({ type: "youtube_tracker_operation", operation: "get" })
+      .then((response) => {
+        if (!response?.ok || !response.state) {
+          throw new Error(response?.error || "Could not load ACK/SEEN state.");
+        }
+        ytStateMap = sanitizeYtStateMap(response.state);
       })
-      .catch(() => {
-        ytStateMap = {};
+      .catch((error) => {
+        setYtStatus("Could not load ACK/SEEN state.", true);
+        throw error;
       });
   }
   return ytStateLoadPromise;
@@ -492,8 +487,8 @@ async function syncYtTrackerFromOpenTabs() {
       ),
       new Promise((resolve) => setTimeout(resolve, 400))
     ]);
-    const stored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
-    ytStateMap = sanitizeYtStateMap(stored?.[YT_TRACKER_STORAGE_KEY]);
+    ytStateLoadPromise = null;
+    await loadYtStateMap();
     refreshYtCardStatuses();
     setYtStatus("");
   } catch {
@@ -501,47 +496,61 @@ async function syncYtTrackerFromOpenTabs() {
   }
 }
 
-function saveYtStateMap() {
+function saveYtStateMap(operation, videoId) {
   ytSaveChain = ytSaveChain
     .catch(() => {})
-    .then(() => chrome.storage.local.set({ [YT_TRACKER_STORAGE_KEY]: { ...ytStateMap } }))
-    .then(() => chrome.runtime.sendMessage({ type: "youtube_badge_refresh" }))
-    .catch(() => {});
+    .then(() => chrome.runtime.sendMessage({
+      type: "youtube_tracker_operation",
+      operation,
+      videoId
+    }))
+    .then((response) => {
+      if (!response?.ok || !response.state) {
+        throw new Error(response?.error || "Could not save ACK/SEEN state.");
+      }
+      ytStateMap = Tracker.normalize(response.state);
+      refreshYtCardStatuses();
+      return chrome.runtime.sendMessage({ type: "youtube_badge_refresh" });
+    })
+    .catch((error) => {
+      setYtStatus("Could not save ACK/SEEN state.", true);
+      console.error("[Watchers] Could not save YouTube tracker state.", error);
+    });
   return ytSaveChain;
 }
 
 function getYtStatus(videoId) {
-  const entry = videoId ? ytStateMap[videoId] : null;
-  if (!entry) return "new";
-  if (entry.seen) return "seen";
-  if (entry.ack) return "ack";
-  return "new";
+  return Tracker.status(ytStateMap, videoId);
 }
 
 function markYtAcknowledged(videoId) {
-  if (!videoId) return null;
-  const entry = ytStateMap[videoId] || {};
-  if (entry.seen || entry.ack) return null;
-  entry.ack = Date.now();
-  ytStateMap[videoId] = entry;
-  return saveYtStateMap();
+  const next = Tracker.mark(ytStateMap, videoId, "ack");
+  if (!next) {
+    if (!Tracker.canWrite(ytStateMap)) setYtStatus("Tracker revision is newer or corrupt; refusing to overwrite it.", true);
+    return null;
+  }
+  ytStateMap = next;
+  return saveYtStateMap("ack", videoId);
 }
 
 function markYtSeen(videoId) {
-  if (!videoId) return null;
-  const entry = ytStateMap[videoId] || {};
-  if (entry.seen) return null;
-  const now = Date.now();
-  entry.seen = now;
-  if (!entry.ack) entry.ack = now;
-  ytStateMap[videoId] = entry;
-  return saveYtStateMap();
+  const next = Tracker.mark(ytStateMap, videoId, "seen");
+  if (!next) {
+    if (!Tracker.canWrite(ytStateMap)) setYtStatus("Tracker revision is newer or corrupt; refusing to overwrite it.", true);
+    return null;
+  }
+  ytStateMap = next;
+  return saveYtStateMap("seen", videoId);
 }
 
 function resetYtStatus(videoId) {
-  if (!videoId || !(videoId in ytStateMap)) return null;
-  delete ytStateMap[videoId];
-  return saveYtStateMap();
+  const next = Tracker.reset(ytStateMap, videoId);
+  if (!next) {
+    if (!Tracker.canWrite(ytStateMap)) setYtStatus("Tracker revision is newer or corrupt; refusing to overwrite it.", true);
+    return null;
+  }
+  ytStateMap = next;
+  return saveYtStateMap("reset", videoId);
 }
 
 function applyYtCardStatus(card, videoId) {

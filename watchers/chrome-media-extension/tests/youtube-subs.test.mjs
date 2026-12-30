@@ -6,6 +6,7 @@ import vm from "node:vm";
 const backgroundSource = readFileSync(new URL("../background.js", import.meta.url), "utf8");
 const popupSource = readFileSync(new URL("../popup.js", import.meta.url), "utf8");
 const syncSource = readFileSync(new URL("../youtube_tracker_sync.js", import.meta.url), "utf8");
+const trackerLibrarySource = readFileSync(new URL("../youtube_tracker_lib.js", import.meta.url), "utf8");
 
 function makeStorage(initial = {}) {
   const data = new Map(Object.entries(initial).map(([k, v]) => [k, structuredClone(v)]));
@@ -52,6 +53,7 @@ function makeStorage(initial = {}) {
 
 function loadBackground({ fetchImpl = async () => ({ ok: false, status: 500 }), storage = makeStorage() } = {}) {
   const context = vm.createContext({
+    importScripts: () => vm.runInContext(trackerLibrarySource, context, { filename: "youtube_tracker_lib.js" }),
     console,
     URL,
     URLSearchParams,
@@ -80,31 +82,78 @@ function loadBackground({ fetchImpl = async () => ({ ok: false, status: 500 }), 
 }
 
 function loadSync({ localInitial = null, storage = makeStorage() } = {}) {
-  let localValue = localInitial === null ? null : JSON.stringify(localInitial);
+  const localValues = new Map(
+    Object.entries(localInitial || {}).map(([key, value]) => [key, JSON.stringify(value)])
+  );
   const localWrites = [];
   let messageHandler = null;
-  const context = vm.createContext({
-    localStorage: {
-      getItem: () => localValue,
-      setItem: (_k, v) => {
-        localWrites.push(JSON.parse(v));
-        localValue = String(v);
-      }
+  const windowListeners = new Set();
+  const windowObject = {
+    location: { origin: "https://www.youtube.com" },
+    addEventListener(type, callback) {
+      if (type === "message") windowListeners.add(callback);
     },
+    removeEventListener(type, callback) {
+      if (type === "message") windowListeners.delete(callback);
+    },
+    postMessage(data, origin) {
+      if (origin !== this.location.origin) return;
+      queueMicrotask(() => {
+        for (const callback of [...windowListeners]) {
+          callback({ source: windowObject, origin, data });
+        }
+      });
+    },
+  };
+  const localStorage = {
+    getItem: (key) => localValues.has(key) ? localValues.get(key) : null,
+    setItem: (key, value) => {
+      localWrites.push(JSON.parse(value));
+      localValues.set(key, String(value));
+    },
+    removeItem: (key) => localValues.delete(key)
+  };
+  let context;
+  const contextRuntime = {
+    async sendMessage(message) {
+      if (message?.type !== "youtube_tracker_operation") return { ok: false, error: "Unexpected message" };
+      const tracker = context.WatchersYouTubeTracker;
+      const key = tracker.STORAGE_KEY;
+      const current = tracker.normalize(storage.data.has(key) ? storage.data.get(key) : undefined);
+      if (message.operation === "get") return { ok: true, state: current };
+      if (!tracker.canWrite(current)) return { ok: false, error: "Unsupported tracker revision." };
+      const next = message.operation === "merge"
+        ? tracker.merge(current, message.state)
+        : tracker.mark(current, message.videoId, message.operation);
+      const state = next || current;
+      await storage.api.set({ [key]: state });
+      return { ok: true, state };
+    },
+    onMessage: {
+      addListener(fn) { messageHandler = fn; }
+    }
+  };
+  context = vm.createContext({
+    localStorage,
+    window: windowObject,
+    URL,
+    setTimeout,
+    clearTimeout,
     chrome: {
       storage: { local: storage.api, onChanged: storage.onChanged },
-      runtime: {
-        onMessage: {
-          addListener(fn) { messageHandler = fn; }
-        }
-      }
+      runtime: contextRuntime
     }
   });
+  vm.runInContext(trackerLibrarySource, context, { filename: "youtube_tracker_lib.js" });
   vm.runInContext(syncSource, context, { filename: "youtube_tracker_sync.js" });
   return {
     storage,
     localWrites,
-    getLocal: () => (localValue ? JSON.parse(localValue) : null),
+    getLocal: (key = context.WatchersYouTubeTracker.STORAGE_KEY) =>
+      localValues.has(key) ? JSON.parse(localValues.get(key)) : null,
+    requestPageOperation: (operation, videoId) =>
+      context.WatchersYouTubeTracker.createPageBridge(windowObject, windowObject.location.origin, 200)
+        .request(operation, videoId),
     pull() {
       return new Promise((resolve) => {
         messageHandler({ type: "yt_tracker_pull" }, {}, resolve);
@@ -237,6 +286,28 @@ function loadPopup({ videos = [], tracker = {}, youtubeTabs = [], onMessage } = 
         async sendMessage(msg) {
           runtimeMessages.push(msg);
           if (onMessage) return onMessage(msg);
+          if (msg.type === "youtube_tracker_operation") {
+            const Tracker = context.WatchersYouTubeTracker;
+            const current = storage.data.has(Tracker.STORAGE_KEY)
+              ? Tracker.normalize(storage.data.get(Tracker.STORAGE_KEY))
+              : Tracker.empty();
+            const legacy = storage.data.get(Tracker.LEGACY_STORAGE_KEY);
+            const state = legacy ? Tracker.merge(current, legacy) : current;
+            if (msg.operation === "get") {
+              if (legacy) {
+                await storage.api.set({ [Tracker.STORAGE_KEY]: state });
+                await storage.api.remove(Tracker.LEGACY_STORAGE_KEY);
+              }
+              return { ok: true, state };
+            }
+            const next = msg.operation === "reset"
+              ? Tracker.reset(state, msg.videoId)
+              : Tracker.mark(state, msg.videoId, msg.operation);
+            const finalState = next || state;
+            await storage.api.set({ [Tracker.STORAGE_KEY]: finalState });
+            return { ok: true, state: finalState };
+          }
+          if (msg.type === "youtube_badge_refresh") return { ok: true };
           if (msg.type === "youtube_subscriptions_get") return { ok: true, videos };
           return { ok: false, error: "unhandled" };
         }
@@ -254,6 +325,7 @@ function loadPopup({ videos = [], tracker = {}, youtubeTabs = [], onMessage } = 
     }
   });
 
+  vm.runInContext(trackerLibrarySource, context, { filename: "youtube_tracker_lib.js" });
   vm.runInContext(popupSource, context, { filename: "popup.js" });
 
   const flushTimers = (ms = 500) => {
@@ -534,20 +606,66 @@ test("fetchYouTubeSubscriptions bypasses HTTP cache, errors instead of fake plac
   });
   const fetched = await bg.context.fetchYouTubeSubscriptions();
   assert.equal(fetched.length, 6);
-  assert.deepEqual(storage.data.get("yt_subs_tracker_v2"), {});
-  assert.equal(storage.writes.some((w) => w.key === "yt_subs_tracker_v2"), false);
+  assert.deepEqual(storage.data.get("yt_subs_tracker_v3"), { data_revision: 1, entries: {} });
+  assert.equal(storage.data.has("yt_subs_tracker_v2"), false);
+  assert.equal(storage.data.get("yt_subs_tracker_v3").entries.aaaaaaaaaaa, undefined);
 });
 
-test("youtube_tracker_sync never auto-writes on load and merges only on explicit yt_tracker_pull", async () => {
-  const storage = makeStorage({ yt_subs_tracker_v2: {} });
-  const sync = loadSync({ localInitial: { vid12345678: { ack: 500 } }, storage });
+test("the tracker automatically imports legacy local state and normalizes URL keys to video IDs", async () => {
+  const seenAt = Date.now() - 500;
+  const extensionSeenAt = Date.now() - 300;
+  const trackerKey = "yt_subs_tracker_v3";
+  const legacyKey = "yt_subs_tracker_v2";
+  const storage = makeStorage({
+    [trackerKey]: {
+      data_revision: 1,
+      entries: {
+        aaaaaaaaaaa: { ack: 100 },
+        bbbbbbbbbbb: { seen: extensionSeenAt }
+      }
+    }
+  });
+  const sync = loadSync({
+    localInitial: {
+      [legacyKey]: {
+        "https://www.youtube.com/watch?v=aaaaaaaaaaa": { ack: 300, seen: seenAt },
+        ccccccccccc: { seen: "not-a-timestamp" }
+      }
+    },
+    storage
+  });
   await settled();
-  assert.equal(storage.writes.length, 0);
-  assert.equal(sync.localWrites.length, 0);
+  await settled();
 
-  const res = await sync.pull();
-  assert.equal(res.ok, true);
-  assert.deepEqual(storage.data.get("yt_subs_tracker_v2"), { vid12345678: { ack: 500 } });
+  assert.deepEqual(storage.data.get(trackerKey), {
+    data_revision: 1,
+    entries: {
+      aaaaaaaaaaa: { ack: 100, seen: seenAt },
+      bbbbbbbbbbb: { seen: extensionSeenAt, ack: extensionSeenAt }
+    }
+  });
+  assert.deepEqual(sync.getLocal(), storage.data.get(trackerKey));
+  assert.equal(sync.getLocal(legacyKey), null, "legacy URL-keyed state is removed only after migration succeeds");
+  assert.deepEqual(sync.localWrites.at(-1), storage.data.get(trackerKey));
+});
+
+test("popup tracker updates are broadcast to the userscript page and page actions update central storage", async () => {
+  const trackerKey = "yt_subs_tracker_v3";
+  const storage = makeStorage();
+  const sync = loadSync({ storage });
+  await settled();
+  await settled();
+
+  await storage.api.set({
+    [trackerKey]: { data_revision: 1, entries: { aaaaaaaaaaa: { ack: 100 } } }
+  });
+  await settled();
+  assert.deepEqual(sync.getLocal(), storage.data.get(trackerKey));
+
+  const response = await sync.requestPageOperation("seen", "bbbbbbbbbbb");
+  assert.equal(response.ok, true);
+  assert.equal(storage.data.get(trackerKey).entries.bbbbbbbbbbb.seen > 0, true);
+  assert.equal(storage.data.get(trackerKey).entries.bbbbbbbbbbb.ack, storage.data.get(trackerKey).entries.bbbbbbbbbbb.seen);
 });
 
 test("popup does not auto-pull YouTube state or mass-ACK on open, scroll, or unmoved hover", async () => {
@@ -591,7 +709,7 @@ test("popup does not auto-pull YouTube state or mass-ACK on open, scroll, or unm
   await settled();
   await settled();
   assert.equal(c1.dataset.status, "new");
-  assert.equal(app.storage.data.get("yt_subs_tracker_v2").vid00000001, undefined);
+  assert.equal(app.storage.data.get("yt_subs_tracker_v3").entries.vid00000001, undefined);
 
   // Blur cancels pending hover-to-ACK.
   c1.dispatch("mouseenter");

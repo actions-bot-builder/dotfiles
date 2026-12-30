@@ -288,7 +288,7 @@ test("the service worker scrapes YouTube every 10 minutes, badges newly discover
 
   await extension.setTracker({
     bbbbbbbbbbb: { ack: 100 },
-    ccccccccccc: { seen: 200 }
+    ccccccccccc: { seen: Date.now() - 100 }
   });
   await waitFor(() => extension.badge.text === "4");
 });
@@ -342,7 +342,9 @@ test("the first feed scrape is a baseline and later uploads are badged without a
   assert.equal(extension.storage.data.yt_subs_tracker_v2, undefined);
 });
 
-test("feed scraping never rewrites yt_subs_tracker_v2 and badges only unacknowledged unread uploads", async () => {
+test("legacy ACK/SEEN state migrates once and still suppresses badges", async () => {
+  const seenB = Date.now() - 200;
+  const seenC = Date.now() - 100;
   const stream = [
     "aaaaaaaaaaa",
     "bbbbbbbbbbb",
@@ -372,9 +374,9 @@ test("feed scraping never rewrites yt_subs_tracker_v2 and badges only unacknowle
         updated_at_ms: 1
       },
       yt_subs_tracker_v2: {
-        aaaaaaaaaaa: { ack: 100 },
-        bbbbbbbbbbb: { seen: 200 },
-        ccccccccccc: { ack: 150, seen: 250 }
+        "https://www.youtube.com/watch?v=aaaaaaaaaaa": { ack: 100 },
+        bbbbbbbbbbb: { seen: seenB },
+        ccccccccccc: { ack: 150, seen: seenC }
       }
     },
     fetchImpl: async () => feedResponse(stream)
@@ -385,7 +387,7 @@ test("feed scraping never rewrites yt_subs_tracker_v2 and badges only unacknowle
   extension.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
     if (changes.yt_subscriptions_cache_v2) cacheWrites += 1;
-    if (changes.yt_subs_tracker_v2) trackerWrites += 1;
+    if (changes.yt_subs_tracker_v3) trackerWrites += 1;
   });
 
   assert.equal(extension.badge.text, "", "stale unread IDs outside the cached feed must not badge");
@@ -394,12 +396,16 @@ test("feed scraping never rewrites yt_subs_tracker_v2 and badges only unacknowle
   await waitFor(() => cacheWrites === 1);
   await waitFor(() => extension.badge.text === "3");
 
-  const tracker = extension.storage.data.yt_subs_tracker_v2;
+  const tracker = extension.storage.data.yt_subs_tracker_v3;
   assert.deepEqual(tracker, {
-    aaaaaaaaaaa: { ack: 100 },
-    bbbbbbbbbbb: { seen: 200 },
-    ccccccccccc: { ack: 150, seen: 250 }
+    data_revision: 1,
+    entries: {
+      aaaaaaaaaaa: { ack: 100 },
+      bbbbbbbbbbb: { seen: seenB, ack: seenB },
+      ccccccccccc: { ack: 150, seen: seenC }
+    }
   });
+  assert.equal(extension.storage.data.yt_subs_tracker_v2, undefined);
   assert.equal(trackerWrites, 0);
   assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, [
     "aaaaaaaaaaa",
@@ -417,13 +423,55 @@ test("feed scraping never rewrites yt_subs_tracker_v2 and badges only unacknowle
 
   await extension.setTracker({
     aaaaaaaaaaa: { ack: 100 },
-    bbbbbbbbbbb: { seen: 200 },
-    ccccccccccc: { ack: 150, seen: 250 },
+    bbbbbbbbbbb: { seen: seenB },
+    ccccccccccc: { ack: 150, seen: seenC },
     "11111111111": { ack: 300 },
     "22222222222": { ack: 300 },
     "33333333333": { ack: 300 }
   });
   await waitFor(() => extension.badge.text === "");
+});
+
+test("the YouTube page bridge owns tracker writes and refreshes the badge immediately", async () => {
+  const extension = await loadBackgroundExtension({
+    stored: {
+      yt_subscriptions_cache_v2: {
+        schema_version: 1,
+        videos: [{ ...OLD_VIDEO, videoId: "aaaaaaaaaaa" }],
+        updated_at_ms: Date.now()
+      },
+      yt_subs_unread_v4: {
+        schema_version: 1,
+        video_ids: ["aaaaaaaaaaa"],
+        updated_at_ms: Date.now()
+      }
+    }
+  });
+  await waitFor(() => extension.badge.text === "1");
+
+  const response = await new Promise((resolve) => {
+    extension.runtimeMessage.emit(
+      { type: "youtube_tracker_operation", operation: "seen", videoId: "aaaaaaaaaaa" },
+      { id: "watchers-test-id", url: "https://www.youtube.com/feed/subscriptions" },
+      resolve
+    );
+  });
+  assert.equal(response.ok, true);
+  assert.ok(response.state.entries.aaaaaaaaaaa.seen > 0);
+  assert.equal(response.state.entries.aaaaaaaaaaa.ack, response.state.entries.aaaaaaaaaaa.seen);
+  await waitFor(() => extension.badge.text === "");
+  assert.deepEqual(Object.keys(response.state.entries), ["aaaaaaaaaaa"]);
+
+  const before = clone(extension.storage.data.yt_subs_tracker_v3);
+  const rejected = await new Promise((resolve) => {
+    extension.runtimeMessage.emit(
+      { type: "youtube_tracker_operation", operation: "seen", videoId: "bbbbbbbbbbb" },
+      { id: "watchers-test-id", url: "https://example.com/" },
+      resolve
+    );
+  });
+  assert.equal(rejected.ok, false);
+  assert.deepEqual(extension.storage.data.yt_subs_tracker_v3, before);
 });
 
 test("a failed scrape preserves the last feed cache, unread badge, and tracker state", async () => {
@@ -449,7 +497,7 @@ test("a failed scrape preserves the last feed cache, unread badge, and tracker s
   await waitFor(() => extension.badge.text === "1");
   const previousCache = clone(extension.storage.data.yt_subscriptions_cache_v2);
   const previousUnread = clone(extension.storage.data.yt_subs_unread_v4);
-  const previousTracker = clone(extension.storage.data.yt_subs_tracker_v2);
+  const previousTracker = clone(extension.storage.data.yt_subs_tracker_v3);
 
   extension.emitAlarm(REFRESH_ALARM);
   await waitFor(() => extension.fetchCalls.length === 1);
@@ -457,7 +505,7 @@ test("a failed scrape preserves the last feed cache, unread badge, and tracker s
 
   assert.deepEqual(extension.storage.data.yt_subscriptions_cache_v2, previousCache);
   assert.deepEqual(extension.storage.data.yt_subs_unread_v4, previousUnread);
-  assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, previousTracker);
+  assert.deepEqual(extension.storage.data.yt_subs_tracker_v3, previousTracker);
   assert.equal(extension.badge.text, "1");
 });
 
@@ -586,7 +634,7 @@ test("opening the popup clears the YouTube badge without ACKing and later upload
   assert.equal(response.ok, true);
   await waitFor(() => extension.badge.text === "");
   assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, []);
-  assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, {}, "opening the popup must not ACK videos");
+  assert.deepEqual(extension.storage.data.yt_subs_tracker_v3, { data_revision: 1, entries: {} }, "opening the popup must not ACK videos");
 
   await requestSubscriptions(extension, true);
   assert.equal(extension.badge.text, "");
@@ -599,7 +647,7 @@ test("opening the popup clears the YouTube badge without ACKing and later upload
   await requestSubscriptions(extension, true);
   assert.equal(extension.badge.text, "1");
   assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, ["ccccccccccc"]);
-  assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, {});
+  assert.deepEqual(extension.storage.data.yt_subs_tracker_v3, { data_revision: 1, entries: {} });
 });
 
 test("feed rotations do not badge old, live, watching, or undated videos", async () => {
@@ -773,9 +821,12 @@ test("a popup badge refresh recomputes the count after all cached videos are ACK
   });
   await waitFor(() => extension.badge.text === "2");
 
-  extension.storage.data.yt_subs_tracker_v2 = {
-    aaaaaaaaaaa: { ack: 100 },
-    bbbbbbbbbbb: { ack: 100 }
+  extension.storage.data.yt_subs_tracker_v3 = {
+    data_revision: 1,
+    entries: {
+      aaaaaaaaaaa: { ack: 100 },
+      bbbbbbbbbbb: { ack: 100 }
+    }
   };
   const response = await sendPopupMessage(extension, { type: "youtube_badge_refresh" });
   assert.equal(response.ok, true);
@@ -790,7 +841,10 @@ test("the extension manifest wires YouTube permissions, tracking, and alarms", (
     entry.js?.includes("youtube_tracker_sync.js")
   );
   assert.ok(tracker);
+  assert.deepEqual(tracker.js, ["youtube_tracker_lib.js", "youtube_tracker_sync.js"]);
   assert.ok(tracker.matches.includes("https://www.youtube.com/*"));
+  const popupHtml = readFileSync(join(extensionDir, "popup.html"), "utf8");
+  assert.ok(popupHtml.indexOf("youtube_tracker_lib.js") < popupHtml.indexOf("popup.js"));
 });
 
 function requestSubscriptions(extension, force = false) {

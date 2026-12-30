@@ -14,6 +14,7 @@ const {
 
 const popupPath = join(extensionDir, "popup.js");
 const popupHtmlPath = join(extensionDir, "popup.html");
+const trackerLibraryPath = join(extensionDir, "youtube_tracker_lib.js");
 
 function video(videoId, title) {
   return {
@@ -46,6 +47,17 @@ async function loadPopup({ stored = {} } = {}) {
         messages.push(JSON.parse(JSON.stringify(message)));
         if (message.type === "youtube_popup_opened" || message.type === "youtube_badge_refresh") {
           return { ok: true };
+        }
+        if (message.type === "youtube_tracker_operation") {
+          const tracker = context.WatchersYouTubeTracker;
+          const current = tracker.normalize(storage.data[tracker.STORAGE_KEY]);
+          if (message.operation === "get") return { ok: true, state: current };
+          const next = message.operation === "reset"
+            ? tracker.reset(current, message.videoId)
+            : tracker.mark(current, message.videoId, message.operation);
+          const state = next || current;
+          await storage.change(tracker.STORAGE_KEY, state);
+          return { ok: true, state };
         }
         if (message.type === "youtube_subscriptions_get") return { ok: true, videos };
         if (message.type === "keyjump_config_get") {
@@ -100,6 +112,7 @@ async function loadPopup({ stored = {} } = {}) {
     Date
   };
 
+  runInNewContext(readFileSync(trackerLibraryPath, "utf8"), context, { filename: trackerLibraryPath });
   runInNewContext(readFileSync(popupPath, "utf8"), context, { filename: popupPath });
   await flush(10);
   const list = document.getElementById("yt-subs-list");
@@ -126,7 +139,7 @@ test("opening the popup dismisses the YouTube badge before and after loading sub
   assert.ok(types.indexOf("youtube_popup_opened") < subscriptionIndex);
   assert.ok(types.lastIndexOf("youtube_popup_opened") > subscriptionIndex);
   assert.deepEqual(popup.cards.map((card) => card.dataset.status), ["new", "new"]);
-  assert.equal(popup.storage.data.yt_subs_tracker_v2, undefined, "opening the popup must not ACK videos");
+  assert.equal(Object.keys(popup.storage.data.yt_subs_tracker_v3?.entries || {}).length, 0, "opening the popup must not ACK videos");
 });
 
 test("popup renders new subscriptions without marking them acknowledged", async () => {
@@ -147,7 +160,7 @@ test("hover ACK requires pointer movement over that card and cancels on leave/sc
   popup.timers.advance(600);
   await flush(4);
   assert.equal(first.dataset.status, "new");
-  assert.equal(popup.storage.data.yt_subs_tracker_v2, undefined);
+  assert.equal(popup.storage.data.yt_subs_tracker_v3, undefined);
 
   first.emit("mouseenter");
   first.emit("pointermove", { clientX: 12, clientY: 24 });
@@ -158,13 +171,13 @@ test("hover ACK requires pointer movement over that card and cancels on leave/sc
   popup.timers.advance(399);
   await flush(4);
   assert.equal(first.dataset.status, "new");
-  assert.equal(popup.storage.data.yt_subs_tracker_v2, undefined);
+  assert.equal(popup.storage.data.yt_subs_tracker_v3, undefined);
 
   popup.timers.advance(1);
   await waitFor(() => first.dataset.status === "ack");
   assert.equal(first.querySelector(":scope > .yt-badge").textContent, "ACK");
   assert.equal(popup.document.getElementById("yt-counts").textContent, "2 (1 new, 1 ack, 0 seen)");
-  await waitFor(() => popup.storage.data.yt_subs_tracker_v2?.aaaaaaaaaaa?.ack > 0);
+  await waitFor(() => popup.storage.data.yt_subs_tracker_v3?.entries?.aaaaaaaaaaa?.ack > 0);
 
   second.emit("mouseenter");
   second.emit("pointermove", { clientX: 24, clientY: 36 });
@@ -185,7 +198,7 @@ test("hover ACK requires pointer movement over that card and cancels on leave/sc
   popup.timers.advance(600);
   await flush(4);
   assert.equal(second.dataset.status, "new");
-  assert.equal(popup.storage.data.yt_subs_tracker_v2.bbbbbbbbbbb, undefined);
+  assert.equal(popup.storage.data.yt_subs_tracker_v3.entries.bbbbbbbbbbb, undefined);
 });
 
 test("clicking a new card marks it SEEN and opens the video", async () => {
@@ -200,8 +213,8 @@ test("clicking a new card marks it SEEN and opens the video", async () => {
   await flush(4);
 
   assert.equal(first.querySelector(":scope > .yt-badge").textContent, "SEEN");
-  assert.ok(popup.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.seen > 0);
-  assert.ok(popup.storage.data.yt_subs_tracker_v2.aaaaaaaaaaa.ack > 0);
+  assert.ok(popup.storage.data.yt_subs_tracker_v3.entries.aaaaaaaaaaa.seen > 0);
+  assert.ok(popup.storage.data.yt_subs_tracker_v3.entries.aaaaaaaaaaa.ack > 0);
   assert.deepEqual(popup.createdTabs, [{
     url: "https://www.youtube.com/watch?v=aaaaaaaaaaa",
     active: true
@@ -217,18 +230,18 @@ test("badge click resets a card to new and storage deletions are respected witho
     await flush(4);
     card.emit("mouseleave");
   }
-  await waitFor(() => Object.keys(popup.storage.data.yt_subs_tracker_v2 || {}).length === 2);
+  await waitFor(() => Object.keys(popup.storage.data.yt_subs_tracker_v3?.entries || {}).length === 2);
   assert.deepEqual(popup.cards.map((card) => card.dataset.status), ["ack", "ack"]);
 
   popup.cards[1].querySelector(":scope > .yt-badge").emit("click");
   await flush(4);
   assert.equal(popup.cards[1].dataset.status, "new");
-  assert.equal(popup.storage.data.yt_subs_tracker_v2.bbbbbbbbbbb, undefined);
+  assert.equal(popup.storage.data.yt_subs_tracker_v3.entries.bbbbbbbbbbb, undefined);
 
-  await popup.storage.change("yt_subs_tracker_v2", {});
+  await popup.storage.change("yt_subs_tracker_v3", { data_revision: 1, entries: {} });
   await flush(4);
   assert.deepEqual(popup.cards.map((card) => card.dataset.status), ["new", "new"]);
-  assert.deepEqual(popup.storage.data.yt_subs_tracker_v2, {});
+  assert.deepEqual(popup.storage.data.yt_subs_tracker_v3, { data_revision: 1, entries: {} });
 });
 
 test("ACKing all YouTube cards requests a badge update and reports zero new videos", async () => {
@@ -240,7 +253,7 @@ test("ACKing all YouTube cards requests a badge update and reports zero new vide
     await flush(4);
     card.emit("mouseleave");
   }
-  await waitFor(() => Object.keys(popup.storage.data.yt_subs_tracker_v2 || {}).length === 2);
+  await waitFor(() => Object.keys(popup.storage.data.yt_subs_tracker_v3?.entries || {}).length === 2);
   assert.deepEqual(popup.cards.map((card) => card.dataset.status), ["ack", "ack"]);
   assert.equal(popup.document.getElementById("yt-counts").textContent, "2 (0 new, 2 ack, 0 seen)");
   await waitFor(() =>
@@ -268,6 +281,12 @@ test("clicking refresh forces a refetch and ignores stale auto-refresh responses
         messages.push(JSON.parse(JSON.stringify(message)));
         if (message.type === "youtube_popup_opened" || message.type === "youtube_badge_refresh") {
           return Promise.resolve({ ok: true });
+        }
+        if (message.type === "youtube_tracker_operation") {
+          return Promise.resolve({
+            ok: true,
+            state: context.WatchersYouTubeTracker.normalize(storage.data.yt_subs_tracker_v3)
+          });
         }
         if (message.type === "youtube_subscriptions_get") {
           return new Promise((resolve) => {
@@ -314,6 +333,7 @@ test("clicking refresh forces a refetch and ignores stale auto-refresh responses
     Date
   };
 
+  runInNewContext(readFileSync(trackerLibraryPath, "utf8"), context, { filename: trackerLibraryPath });
   runInNewContext(readFileSync(popupPath, "utf8"), context, { filename: popupPath });
   await waitFor(() => pending.length === 1);
   assert.equal(pending[0].force, false);

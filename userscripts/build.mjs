@@ -13,7 +13,8 @@ const music = name => `modules/music-stream/${name}.js`;
 export const SCRIPT_DEPENDENCIES = Object.freeze({
   "imdb-watchlist.user.js": ["libs/core-utils.js", "libs/dom-utils.js", "libs/api-client.js", "libs/watchlist-api.js", "libs/ui-components.js"],
   "music-stream-saver.user.js": ["libs/dom-utils.js", ...["music-db", "music-sync", "spotidown", "spotify-dom", "track-matcher", "styles"].map(music)],
-  "watchers-status.user.js": ["libs/watchers-music.js"]
+  "watchers-status.user.js": ["libs/watchers-music.js"],
+  "youtube-subscriptions.user.js": ["libs/youtube-tracker.js"]
 });
 
 export async function discoverScripts(directory = join(root, "src")) {

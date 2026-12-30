@@ -12,6 +12,7 @@ EXPECTED = {
     "imdb-watchlist.user.js",
     "music-stream-saver.user.js",
     "watchers-status.user.js",
+    "youtube-subscriptions.user.js",
 }
 
 

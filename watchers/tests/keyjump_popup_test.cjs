@@ -74,6 +74,12 @@ test("the popup loads and saves each Key Jump option through Watchers", async ()
     runtime: {
       sendMessage: async (message) => {
         messages.push(copy(message));
+        if (message.type === "youtube_tracker_operation") {
+          return {
+            ok: true,
+            state: context.WatchersYouTubeTracker.normalize(undefined)
+          };
+        }
         if (message.type === "site_volume_get") return { ok: true, volume: null };
         if (message.type === "keyjump_config_get") return { ok: true, options: copy(settings) };
         if (message.type === "keyjump_config_set") {
@@ -115,6 +121,7 @@ test("the popup loads and saves each Key Jump option through Watchers", async ()
     clearTimeout
   };
 
+  runInNewContext(readFileSync(join(popupDir, "youtube_tracker_lib.js"), "utf8"), context);
   runInNewContext(readFileSync(join(popupDir, "popup.js"), "utf8"), context);
   await new Promise(setImmediate);
   await new Promise(setImmediate);

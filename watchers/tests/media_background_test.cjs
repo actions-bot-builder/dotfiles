@@ -5,6 +5,7 @@ const { test } = require("node:test");
 const { runInNewContext } = require("node:vm");
 
 const backgroundPath = join(__dirname, "..", "chrome-media-extension", "background.js");
+const trackerLibraryPath = join(__dirname, "..", "chrome-media-extension", "youtube_tracker_lib.js");
 
 function eventHook() {
   const listeners = [];
@@ -63,7 +64,8 @@ async function loadBackground() {
     alarms: { create() {}, onAlarm: eventHook() }
   };
 
-  runInNewContext(readFileSync(backgroundPath, "utf8"), {
+  const context = {
+    importScripts() {},
     chrome,
     URL,
     Date,
@@ -73,7 +75,9 @@ async function loadBackground() {
     TextEncoder,
     setTimeout,
     clearTimeout
-  });
+  };
+  runInNewContext(readFileSync(trackerLibraryPath, "utf8"), context, { filename: trackerLibraryPath });
+  runInNewContext(readFileSync(backgroundPath, "utf8"), context, { filename: backgroundPath });
 
   const configRequest = nativeMessages.find((message) => message.type === "keyjump_config_get");
   nativeMessage.emit({
