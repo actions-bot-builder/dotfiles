@@ -2452,6 +2452,18 @@ mod tests {
                 components.contains(&format!("export component {component} ")),
                 "missing shared component {component}"
             );
+        }
+        for component in [
+            "Button",
+            "Caption",
+            "Card",
+            "Divider",
+            "EmptyState",
+            "ListRow",
+            "PaneHeader",
+            "Tab",
+            "TabBar",
+        ] {
             assert!(
                 viewer.contains(&format!("    {component},")),
                 "mail viewer does not import {component}"
@@ -2488,8 +2500,19 @@ mod tests {
         assert!(viewer.contains("clear-search()"));
         assert!(viewer.contains("escape-pressed()"));
         assert!(viewer.contains("Key.Escape"));
+        assert!(viewer.contains("event.modifiers.control"));
+        assert!(viewer.contains("search-input.focus()"));
         assert!(viewer.contains("\"Search all mail...\""));
         assert!(viewer.contains("\"Search all accounts...\""));
+        assert!(!viewer.contains("SectionTitle {"));
+        assert!(!viewer.contains("Mail — All inboxes"));
+        assert!(!viewer.contains("text: \"Clear\""));
+        assert!(viewer.contains(
+            "// Gmail-style folder/category sidebar.\n                Rectangle {\n                    width: 120px;"
+        ));
+        assert!(viewer.contains(
+            "// Message list for the selected folder.\n                Rectangle {\n                    width: 360px;"
+        ));
         assert!(!viewer.contains("\"MORE\""));
         assert!(!viewer.contains("Badge {"));
         assert!(viewer.contains("\"Load more\""));
@@ -2707,6 +2730,52 @@ mod tests {
             merged.as_bytes(),
             search_empty.as_bytes(),
             "search state must differ from all inboxes state"
+        );
+
+        window.set_search_text("".into());
+        let window_handle = window.window();
+        let dispatch = |event| window_handle.dispatch_event(event);
+        dispatch(slint::platform::WindowEvent::KeyPressed { text: "q".into() });
+        dispatch(slint::platform::WindowEvent::KeyReleased { text: "q".into() });
+        assert_eq!(
+            window.get_search_text(),
+            "",
+            "typing before Ctrl+F must not edit the search field"
+        );
+
+        dispatch(slint::platform::WindowEvent::KeyPressed {
+            text: slint::platform::Key::Control.into(),
+        });
+        let ctrl_f = window_handle.dispatch_event_with_result(
+            slint::platform::WindowEvent::KeyPressed { text: "f".into() },
+        );
+        assert!(
+            matches!(
+                ctrl_f,
+                Ok(slint::platform::WindowEventDispatchResult::Accepted)
+            ),
+            "Ctrl+F handler did not accept the key event: {ctrl_f:?}"
+        );
+        dispatch(slint::platform::WindowEvent::KeyReleased { text: "f".into() });
+        dispatch(slint::platform::WindowEvent::KeyReleased {
+            text: slint::platform::Key::Control.into(),
+        });
+        let typed = window_handle.dispatch_event_with_result(
+            slint::platform::WindowEvent::KeyPressed { text: "x".into() },
+        );
+        assert!(
+            matches!(
+                typed,
+                Ok(slint::platform::WindowEventDispatchResult::Accepted)
+            ),
+            "search field did not accept typed text after Ctrl+F: {typed:?}"
+        );
+        dispatch(slint::platform::WindowEvent::KeyReleased { text: "x".into() });
+        slint::platform::update_timers_and_animations();
+        assert_eq!(
+            window.get_search_text(),
+            "x",
+            "Ctrl+F must focus the search field"
         );
     }
 

@@ -12,7 +12,6 @@ import {
     EmptyState,
     ListRow,
     PaneHeader,
-    SectionTitle,
     Tab,
     TabBar,
 } from "@common-qt-slint/components.slint";
@@ -114,6 +113,11 @@ export component MailViewerWindow inherits Window {
         focus-on-click: false;
 
         capture-key-pressed(event) => {
+            if (event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                && !event.repeat && (event.text == "f" || event.text == "F")) {
+                search-input.focus();
+                return accept;
+            }
             if (event.text == Key.Escape && !event.repeat) {
                 root.escape-pressed();
             }
@@ -126,103 +130,67 @@ export component MailViewerWindow inherits Window {
             padding: 0px;
             spacing: 0px;
 
-        // Header: account, address, cache/loading status and badge.
+        // Header: search bar and search button.
         Rectangle {
-            height: DesignTokens.space16 * 2 + DesignTokens.space24 + DesignTokens.space2;
+            height: DesignTokens.geometryControlHeightPx + DesignTokens.space6
+                + DesignTokens.space8 * 2 + DesignTokens.geometryBorderWidth;
             background: DesignTokens.colorSurfaceWindow;
 
             HorizontalLayout {
+                width: 100%;
+                height: 100%;
                 padding-left: DesignTokens.space16;
                 padding-right: DesignTokens.space16;
                 padding-top: DesignTokens.space8;
                 padding-bottom: DesignTokens.space8;
-                spacing: DesignTokens.space12;
-                alignment: start;
+                spacing: DesignTokens.space8;
 
-                VerticalLayout {
-                    spacing: DesignTokens.space2;
-                    alignment: center;
+                Rectangle {
                     horizontal-stretch: 1;
+                    height: DesignTokens.geometryControlHeightPx + DesignTokens.space6;
+                    background: DesignTokens.colorSurfaceInput;
+                    border-radius: DesignTokens.inputRadius;
+                    border-width: DesignTokens.geometryBorderWidth;
+                    border-color: search-input.has-focus
+                        ? DesignTokens.colorBorderActive : DesignTokens.colorBorderDefault;
+                    clip: true;
 
-                    SectionTitle {
-                        text: root.all-inboxes ? "Mail — All inboxes" : "Mail — " + root.account;
+                    if root.search-text == "" : Text {
+                        x: DesignTokens.inputPaddingHorizontal;
+                        y: 0px;
+                        width: parent.width - 2 * DesignTokens.inputPaddingHorizontal;
+                        height: parent.height;
+                        text: root.all-inboxes ? "Search all accounts..." : "Search all mail...";
+                        color: DesignTokens.colorTextDim;
+                        font-size: DesignTokens.fontSizeSm;
+                        vertical-alignment: center;
                         overflow: elide;
                     }
-                    Caption {
-                        text: root.email + "  ·  " + root.status-text;
-                        font-size: DesignTokens.fontSizeXs;
-                        overflow: elide;
+
+                    search-input := TextInput {
+                        x: DesignTokens.inputPaddingHorizontal;
+                        y: 0px;
+                        width: parent.width - 2 * DesignTokens.inputPaddingHorizontal;
+                        height: parent.height;
+                        text <=> root.search-text;
+                        color: DesignTokens.colorTextPrimary;
+                        selection-foreground-color: DesignTokens.colorTextPrimary;
+                        selection-background-color: DesignTokens.colorSurfaceSelection;
+                        font-size: DesignTokens.fontSizeSm;
+                        single-line: true;
+                        vertical-alignment: center;
+                        accessible-label: "Search mail";
+                        accepted => { root.search-submitted(root.search-text); }
                     }
                 }
 
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 0;
-
-                    HorizontalLayout {
-                        spacing: DesignTokens.space6;
-                        alignment: end;
-
-                        Rectangle {
-                            width: 240px;
-                            height: DesignTokens.geometryControlHeightPx + DesignTokens.space6;
-                            background: DesignTokens.colorSurfaceInput;
-                            border-radius: DesignTokens.inputRadius;
-                            border-width: DesignTokens.geometryBorderWidth;
-                            border-color: search-input.has-focus
-                                ? DesignTokens.colorBorderActive : DesignTokens.colorBorderDefault;
-                            clip: true;
-
-                            if root.search-text == "" : Text {
-                                x: DesignTokens.inputPaddingHorizontal;
-                                y: 0px;
-                                width: parent.width - 2 * DesignTokens.inputPaddingHorizontal;
-                                height: parent.height;
-                                text: root.all-inboxes ? "Search all accounts..." : "Search all mail...";
-                                color: DesignTokens.colorTextDim;
-                                font-size: DesignTokens.fontSizeSm;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            search-input := TextInput {
-                                x: DesignTokens.inputPaddingHorizontal;
-                                y: 0px;
-                                width: parent.width - 2 * DesignTokens.inputPaddingHorizontal;
-                                height: parent.height;
-                                text <=> root.search-text;
-                                color: DesignTokens.colorTextPrimary;
-                                selection-foreground-color: DesignTokens.colorTextPrimary;
-                                selection-background-color: DesignTokens.colorSurfaceSelection;
-                                font-size: DesignTokens.fontSizeSm;
-                                single-line: true;
-                                vertical-alignment: center;
-                                accessible-label: "Search mail";
-                                accepted => { root.search-submitted(root.search-text); }
-                            }
-                        }
-
-                        Button {
-                            width: 68px;
-                            height: DesignTokens.geometryControlHeightPx + DesignTokens.space6;
-                            text: "Search";
-                            compact: true;
-                            variant: "primary";
-                            clicked => { root.search-submitted(root.search-text); }
-                        }
-
-                        if root.search-active || root.search-text != "" : Button {
-                            width: 60px;
-                            height: DesignTokens.geometryControlHeightPx + DesignTokens.space6;
-                            text: "Clear";
-                            compact: true;
-                            variant: "muted";
-                            clicked => {
-                                root.search-text = "";
-                                root.clear-search();
-                            }
-                        }
-                    }
+                Button {
+                    width: 68px;
+                    height: DesignTokens.geometryControlHeightPx + DesignTokens.space6;
+                    text: "Search";
+                    compact: true;
+                    variant: "primary";
+                    clicked => { root.search-submitted(root.search-text); }
                 }
             }
 
@@ -275,7 +243,7 @@ export component MailViewerWindow inherits Window {
 
                 // Gmail-style folder/category sidebar.
                 Rectangle {
-                    width: 152px;
+                    width: 120px;
                     background: DesignTokens.colorSurfaceDefault;
 
                     VerticalLayout {
@@ -318,7 +286,7 @@ export component MailViewerWindow inherits Window {
 
                 // Message list for the selected folder.
                 Rectangle {
-                    width: 320px;
+                    width: 360px;
                     background: DesignTokens.colorSurfaceDefault;
 
                     VerticalLayout {
