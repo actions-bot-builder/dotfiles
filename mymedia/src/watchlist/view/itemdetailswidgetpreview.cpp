@@ -23,7 +23,32 @@
 #include <common-qt/widgets.h>
 #include <qnamespace.h>
 
+#include <cmath>
+
 using namespace ItemDetails;
+
+namespace {
+
+QString formatFrameTimestamp(double positionSeconds) {
+  const qint64 totalSeconds =
+      std::isfinite(positionSeconds) && positionSeconds > 0.0
+          ? static_cast<qint64>(std::floor(positionSeconds))
+          : 0;
+  const qint64 hours = totalSeconds / 3600;
+  const qint64 minutes = (totalSeconds % 3600) / 60;
+  const qint64 seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return QStringLiteral("%1:%2:%3")
+        .arg(hours, 2, 10, QLatin1Char('0'))
+        .arg(minutes, 2, 10, QLatin1Char('0'))
+        .arg(seconds, 2, 10, QLatin1Char('0'));
+  }
+  return QStringLiteral("%1:%2")
+      .arg(minutes, 2, 10, QLatin1Char('0'))
+      .arg(seconds, 2, 10, QLatin1Char('0'));
+}
+
+} // namespace
 
 
 void ItemDetailsWidget::resolveHistoryPath(const QString &recordedPath, const QString &localPath,
@@ -175,6 +200,10 @@ void ItemDetailsWidget::hideFramePathPopover() {
 }
 
 void ItemDetailsWidget::showFrameTextFallback() {
+  if (m_frameTimestampLabel) {
+    m_frameTimestampLabel->clear();
+    m_frameTimestampLabel->hide();
+  }
   const QString fileName = QFileInfo(m_historyPath).fileName();
   if (fileName.isEmpty()) {
     return;
@@ -248,6 +277,10 @@ void ItemDetailsWidget::showTorrentFramePreview(const QString &torrentFileName,
   if (!episodeCode.isEmpty()) {
     text += QLatin1Char(' ') + episodeCode;
   }
+  if (m_frameTimestampLabel) {
+    m_frameTimestampLabel->clear();
+    m_frameTimestampLabel->hide();
+  }
   m_frameLabel->setText(text);
   m_frameLabel->setCursor(Qt::PointingHandCursor);
   m_frameLabel->show();
@@ -289,6 +322,10 @@ void ItemDetailsWidget::updateFramePreview(const QString &historyPath, bool play
     m_framePosition = -1;
     m_frameSource = QPixmap();
     m_frameTextFallback = false;
+    if (m_frameTimestampLabel) {
+      m_frameTimestampLabel->clear();
+      m_frameTimestampLabel->hide();
+    }
     m_frameLabel->setPixmap(QPixmap());
     m_frameLabel->clear();
     m_frameLabel->setToolTip(QString());
@@ -322,6 +359,10 @@ void ItemDetailsWidget::updateFramePreview(const QString &historyPath, bool play
   m_frameTextFallback = false;
   m_frameLabel->setPixmap(QPixmap());
   m_frameLabel->setWordWrap(false);
+  if (m_frameTimestampLabel) {
+    m_frameTimestampLabel->clear();
+    m_frameTimestampLabel->hide();
+  }
   m_frameLabel->setText(QStringLiteral("Loading frame…"));
   m_frameLabel->setCursor(Qt::PointingHandCursor);
   m_frameLabel->show();
@@ -340,6 +381,32 @@ void ItemDetailsWidget::applyFramePixmap() {
   m_frameLabel->setText(QString());
   m_frameLabel->setPixmap(
       m_frameSource.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+  applyFrameTimestampBadge();
+}
+
+void ItemDetailsWidget::applyFrameTimestampBadge() {
+  if (!m_frameTimestampLabel || !m_frameLabel) {
+    return;
+  }
+  if (m_frameSource.isNull() || m_frameTextFallback || m_framePosition < 0.0) {
+    m_frameTimestampLabel->clear();
+    m_frameTimestampLabel->hide();
+    return;
+  }
+  const QRect room = m_frameLabel->contentsRect();
+  if (room.width() <= 0 || room.height() <= 0) {
+    m_frameTimestampLabel->hide();
+    return;
+  }
+  m_frameTimestampLabel->setText(formatFrameTimestamp(m_framePosition));
+  m_frameTimestampLabel->ensurePolished();
+  m_frameTimestampLabel->adjustSize();
+  const int inset = CommonUi::scalePx(10);
+  const int x = room.right() - m_frameTimestampLabel->width() - inset + 1;
+  const int y = room.bottom() - m_frameTimestampLabel->height() - inset + 1;
+  m_frameTimestampLabel->move(qMax(room.left(), x), qMax(room.top(), y));
+  m_frameTimestampLabel->raise();
+  m_frameTimestampLabel->show();
 }
 
 int ItemDetailsWidget::posterWidthForHeight(int height) const {

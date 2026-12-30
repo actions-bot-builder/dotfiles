@@ -43,6 +43,7 @@
 #include <common-qt/issue_log.h>
 #include <common-qt/issues_dialog.h>
 #include <common-qt/style_contract.h>
+#include <common-qt/theme.h>
 #include <common-qt/thumbnail_manager.h>
 #include <common-qt/widgets.h>
 
@@ -192,6 +193,8 @@ private slots:
   void historyFrameFallbackSurvivesModelRowRebuild();
   void historyFrameClickPlaysAFileWhoseFrameFailed();
   void historyFramePreviewRetriesWhenTheResumePositionIsEmpty();
+  void framePreviewShowsTimestampBadge_data();
+  void framePreviewShowsTimestampBadge();
   void deleteKeyInTreeKeepsWatchlistItem();
   void mediaTreePopupUsesShowTitlesForReleaseFolders();
   void escapeClosesMediaTreePopup();
@@ -4241,6 +4244,101 @@ void WatchlistCoreTest::nextEpisodeButtonPlaysSiblingAndHidesWhenUnavailable() {
   QVERIFY(nextBtn->isHidden());
   QVERIFY(!nextBtn->isEnabled());
   QVERIFY(details->nextEpisodePath().isEmpty());
+}
+
+void WatchlistCoreTest::framePreviewShowsTimestampBadge_data() {
+  QTest::addColumn<double>("positionSeconds");
+  QTest::addColumn<QString>("expectedText");
+
+  QTest::newRow("no-position") << -1.0 << QStringLiteral("00:00");
+  QTest::newRow("under-one-minute") << 5.9 << QStringLiteral("00:05");
+  QTest::newRow("mm-ss") << 1421.084 << QStringLiteral("23:41");
+  QTest::newRow("just-under-one-hour") << 3599.9 << QStringLiteral("59:59");
+  QTest::newRow("exact-one-hour") << 3600.0 << QStringLiteral("01:00:00");
+  QTest::newRow("hh-mm-ss") << 3725.4 << QStringLiteral("01:02:05");
+}
+
+void WatchlistCoreTest::framePreviewShowsTimestampBadge() {
+  QFETCH(double, positionSeconds);
+  QFETCH(QString, expectedText);
+
+  WidgetHarness h;
+  QVERIFY(h.ready());
+
+  const QString mediaDir = h.tempDir.filePath("Media");
+  const QString showDir = mediaDir + "/Timestamp Show";
+  const QString played = showDir + "/Timestamp Show S01E01.mkv";
+  QVERIFY(writeTestFile(played, "episode"));
+
+  const QString binDir = h.tempDir.filePath("bin");
+  QVERIFY(QDir().mkpath(binDir));
+  const QString ffmpeg = binDir + QStringLiteral("/ffmpeg");
+  QVERIFY(writeTestFile(
+      ffmpeg,
+      QByteArrayLiteral(
+          "#!/bin/sh\n"
+          "base64 -d <<'EOF'\n"
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+"
+          "M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\n"
+          "EOF\n")));
+  QFile ffmpegScript(ffmpeg);
+  QVERIFY(ffmpegScript.setPermissions(QFileDevice::ReadOwner |
+                                      QFileDevice::WriteOwner |
+                                      QFileDevice::ExeOwner));
+  const QByteArray previousPath = qgetenv("PATH");
+  const auto restorePath =
+      qScopeGuard([&previousPath]() { qputenv("PATH", previousPath); });
+  qputenv("PATH", binDir.toUtf8() + ':' + previousPath);
+
+  const std::optional<double> pos =
+      positionSeconds >= 0.0 ? std::optional<double>(positionSeconds) : std::nullopt;
+  MediaItem show =
+      withPlayback(makeShow("tt_frame_ts", "Timestamp Show", 1, 1),
+                   "2020-11-18T14:50:56Z", played, pos);
+  show.localPath = showDir;
+  TestSupport::emitShowsLoaded(*h.client, {show});
+  QCoreApplication::processEvents();
+  h.widget.refreshLocalRoots({mediaDir});
+  QCoreApplication::processEvents();
+  QCOMPARE(h.list->model()->rowCount(), 1);
+  h.list->setCurrentIndex(h.list->model()->index(0, 0));
+  h.widget.show();
+  QApplication::processEvents();
+
+  auto *frame = h.control<QLabel>("watchlistLastFrame");
+  auto *badge = h.widget.detailsWidget()->frameTimestampLabel();
+  QVERIFY(badge);
+  QCOMPARE(badge->parentWidget(), frame);
+  QVERIFY(badge->testAttribute(Qt::WA_TransparentForMouseEvents));
+  QVERIFY(badge->property(CommonUi::StyleProperties::Mono).toBool());
+  QVERIFY(badge->property(CommonUi::StyleProperties::Radius).toInt() > 0);
+  const QColor fill = badge->property(CommonUi::StyleProperties::Fill).value<QColor>();
+  QVERIFY(fill.isValid());
+  QCOMPARE(fill.alpha(), 255);
+  QCOMPARE(badge->property(CommonUi::StyleProperties::Border).value<QColor>(), fill);
+  QCOMPARE(badge->property(CommonUi::StyleProperties::BorderWidth).toInt(), 0);
+  QCOMPARE(badge->property(CommonUi::StyleProperties::Ink).value<QColor>(),
+           CommonUi::themeColor(CommonUi::ColorRole::SecondaryText));
+
+  QTRY_VERIFY_WITH_TIMEOUT(!frame->pixmap().isNull(), 5000);
+  QTRY_VERIFY_WITH_TIMEOUT(badge->isVisible(), 3000);
+  QCOMPARE(badge->text(), expectedText);
+  QVERIFY(frame->text().isEmpty());
+
+  const QRect room = frame->contentsRect();
+  const int inset = CommonUi::scalePx(10);
+  QCOMPARE(badge->geometry().right(), room.right() - inset);
+  QCOMPARE(badge->geometry().bottom(), room.bottom() - inset);
+
+  QSignalSpy playSpy(&h.widget, &WatchlistWidget::playLocalFileRequested);
+  QVERIFY(playSpy.isValid());
+  QTest::mouseClick(frame, Qt::LeftButton, Qt::NoModifier, badge->geometry().center());
+  QCOMPARE(playSpy.count(), 1);
+  QCOMPARE(playSpy.first().at(0).toString(), played);
+
+  h.list->setCurrentIndex(QModelIndex());
+  QApplication::processEvents();
+  QVERIFY(badge->isHidden());
 }
 
 QTEST_MAIN(WatchlistCoreTest)

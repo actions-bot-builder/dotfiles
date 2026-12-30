@@ -131,6 +131,8 @@ public:
   QPushButton *playlistsButton() const { return m_playlistsBtn; }
   /// Hover popover over the frame preview; exposed for tests.
   CommonUi::TextPopover *framePathPopover() const { return m_framePopover; }
+  /// Timestamp badge overlaid on the bottom-right of the frame preview; exposed for tests.
+  QLabel *frameTimestampLabel() const { return m_frameTimestampLabel; }
   /// Exposed for tests.
   QString frameStreamPath() const { return m_frameInput; }
 
@@ -255,6 +257,7 @@ private:
   /// rendered, so dot-separated release names are not clipped by word wrap.
   void showFrameTextFallback();
   void applyFramePixmap();
+  void applyFrameTimestampBadge();
   void resetActionButtons();
   /// Stores the sibling episode resolved for the current history, then lets
   /// the button reflect whether the selected title may still play it.
@@ -316,6 +319,7 @@ private:
   QPixmap m_posterSource;
   QPixmap m_posterDisplay;
   QLabel *m_frameLabel = nullptr;
+  QLabel *m_frameTimestampLabel = nullptr;
   QPixmap m_frameSource;
   bool m_frameTextFallback = false;
   CommonUi::AsyncVideoFrameExtractor *m_frameLoader = nullptr;

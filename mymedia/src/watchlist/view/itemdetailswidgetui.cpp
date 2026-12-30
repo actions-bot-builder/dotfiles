@@ -15,7 +15,9 @@
 #include "watchlist/model/watchlistmodel.h"
 #include <common-qt/async_video_frame_extractor.h>
 #include <common-qt/hover_action_controller.h>
+#include <common-qt/proxy_style.h>
 
+#include <QApplication>
 #include <QFileInfo>
 #include <common-qt/small_button.h>
 #include <common-qt/splitter.h>
@@ -146,6 +148,41 @@ void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
   m_frameHover->watch(m_frameLabel);
   m_frameLabel->hide();
   frameAndNotes->addWidget(m_frameLabel, 0);
+
+  m_frameTimestampLabel = new QLabel(m_frameLabel);
+  m_frameTimestampLabel->setObjectName(QStringLiteral("watchlistLastFrameTimestamp"));
+  m_frameTimestampLabel->setAlignment(Qt::AlignCenter);
+  m_frameTimestampLabel->setFrameShape(QFrame::NoFrame);
+  m_frameTimestampLabel->setAutoFillBackground(false);
+  m_frameTimestampLabel->setAttribute(Qt::WA_StyledBackground, true);
+  m_frameTimestampLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+  m_frameTimestampLabel->setTextInteractionFlags(Qt::NoTextInteraction);
+  CommonUi::setTextStyle(
+      m_frameTimestampLabel,
+      {CommonUi::ColorRole::SecondaryText, CommonUi::FontScale::Xs, false, true});
+  const auto applyTimestampStyle = [this]() {
+    if (!m_frameTimestampLabel) {
+      return;
+    }
+    const QColor bg = CommonUi::themeColor(CommonUi::ColorRole::WindowBackground);
+    // Pass the same opaque colour as the border with width 0 so drawPanelBackground
+    // paints one flat rounded fill without an inset shadow or border stroke.
+    CommonUi::setInstanceColors(m_frameTimestampLabel, bg, bg,
+                                CommonUi::themeColor(CommonUi::ColorRole::SecondaryText));
+    CommonUi::setInstanceBorderWidth(m_frameTimestampLabel, 0);
+    CommonUi::setInstanceRadius(m_frameTimestampLabel,
+                                qMax(0, CommonUi::currentThemeConfig().cornerRadiusPx - 1));
+    applyFrameTimestampBadge();
+  };
+  applyTimestampStyle();
+  if (auto *style = CommonUi::proxyStyle(qApp)) {
+    connect(style, &CommonUi::ProxyStyle::themeChanged, m_frameTimestampLabel,
+            applyTimestampStyle);
+  }
+  const int padX = CommonUi::scalePx(6);
+  const int padY = CommonUi::scalePx(2);
+  m_frameTimestampLabel->setContentsMargins(padX, padY, padX, padY);
+  m_frameTimestampLabel->hide();
 
   m_frameLoader = new CommonUi::AsyncVideoFrameExtractor(this);
   connect(m_frameLoader, &CommonUi::AsyncVideoFrameExtractor::frameReady, this,
