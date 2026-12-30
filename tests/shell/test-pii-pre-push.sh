@@ -18,6 +18,7 @@ printf '%s\n' "$*" >>"$NOTIFY_LOG"
 MOCK
 chmod +x "$MOCK_BIN/notify-send"
 export NOTIFY_LOG
+export PATH="$MOCK_BIN:$PATH"
 
 HOOK_OUTPUT=""
 HOOK_STATUS=0
@@ -211,7 +212,7 @@ test_git_push_runs_hook_and_blocks_leak() {
 	git -C "$TEST_REPO" config core.hooksPath "$APP_ROOT/.githooks"
 	git -C "$TEST_REPO" add .gitignore readme.txt
 	git -C "$TEST_REPO" commit -q -m clean
-	git -C "$TEST_REPO" push -q origin HEAD:main
+	PATH="$MOCK_BIN:$PATH" XDG_CACHE_HOME="$TEST_CACHE_HOME" git -C "$TEST_REPO" push -q origin HEAD:main
 
 	printf 'TestPerson appears here\n' >"$TEST_REPO/leaked.txt"
 	git -C "$TEST_REPO" add leaked.txt
