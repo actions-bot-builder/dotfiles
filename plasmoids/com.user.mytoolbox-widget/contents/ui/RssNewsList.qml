@@ -17,6 +17,8 @@ Item {
     property bool _ready: false
     property bool _layoutChanging: false
     property bool _visibleCheckPending: false
+    property bool _scrollActive: false
+    property bool _scrollChanged: false
 
     signal newsActivated(var item)
     signal newsViewed(var items)
@@ -95,8 +97,10 @@ Item {
         keyNavigationEnabled: false
 
         onContentYChanged: {
-            if (root._ready && !root._layoutChanging)
+            if (root._ready && root._scrollActive && !root._layoutChanging) {
+                root._scrollChanged = true
                 root.notifyViewedNewsAfterScroll()
+            }
         }
         onCountChanged: {
             if (root._ready)
@@ -106,13 +110,17 @@ Item {
             if (root._ready)
                 root.noteLayoutChange()
         }
-        onMovementEnded: {
-            if (root._ready)
-                root.notifyViewedNewsAfterScroll()
+        onMovementStarted: {
+            if (root._ready) {
+                root._scrollActive = true
+                root._scrollChanged = false
+            }
         }
-        onFlickEnded: {
-            if (root._ready)
+        onMovementEnded: {
+            if (root._ready && root._scrollActive && root._scrollChanged)
                 root.notifyViewedNewsAfterScroll()
+            root._scrollActive = false
+            root._scrollChanged = false
         }
 
         readonly property int scrollbarGutter: vbar.visible && vbar.size < 1.0

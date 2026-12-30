@@ -90,10 +90,20 @@ TestCase {
         verify(view !== null)
         view.positionViewAtIndex(11, ListView.Contain)
         wait(0)
-        tryVerify(function() { return spy.count > 0 }, 1000)
+        compare(spy.count, 0)
+        view.positionViewAtIndex(0, ListView.Beginning)
+        wait(0)
+
+        view.flick(0, -4000)
+        tryVerify(function() {
+            return view.contentY + view.height >= view.contentHeight - 1
+        }, 1000)
+        tryVerify(function() { return !view.moving }, 1000)
+        verify(spy.count > 0)
 
         const viewed = spy.signalArguments[spy.count - 1][0]
         verify(viewed.length > 0)
+        verify(viewed.length <= rssList.maxVisibleRows)
         verify(viewed.some(function(item) {
             return item.url === "https://example.test/scroll-11"
         }))
@@ -109,9 +119,10 @@ TestCase {
 
         // Scrolling back up also records the rows that become visible there.
         const previousCount = spy.count
-        view.positionViewAtIndex(0, ListView.Beginning)
-        wait(0)
-        tryVerify(function() { return spy.count > previousCount }, 1000)
+        view.flick(0, 4000)
+        tryVerify(function() { return view.contentY <= 0 }, 1000)
+        tryVerify(function() { return !view.moving }, 1000)
+        verify(spy.count > previousCount)
         const topViewed = spy.signalArguments[spy.count - 1][0]
         verify(topViewed.some(function(item) {
             return item.url === "https://example.test/scroll-0"
