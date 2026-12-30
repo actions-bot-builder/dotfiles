@@ -51,6 +51,8 @@ def test_rolling_release_requires_userscript_and_library_tests_before_publish():
     assert "github.event_name == 'push'" in publish["if"]
     assert "github.ref == 'refs/heads/main'" in publish["if"]
     assert publish["permissions"]["contents"] == "write"
+    assert publish["steps"][0]["uses"] == "actions/checkout@v7"
+    assert publish["steps"][0]["with"]["ref"] == "${{ github.sha }}"
     publish_script = next(
         step["run"]
         for step in publish["steps"]
