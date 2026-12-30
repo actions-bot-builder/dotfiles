@@ -458,6 +458,10 @@ def test_installer_bootstrap_tag_tracks_the_current_release_commit():
     assert bootstrap_script.index(retarget) < bootstrap_script.index(
         'gh release upload "$latest_tag"'
     )
+    assert (
+        'gh release edit "$latest_tag" --target "$GITHUB_SHA"'
+        in bootstrap_script
+    )
 
 
 def test_mytoolbox_release_build_uses_ci_branch_for_detached_checkout(tmp_path: Path):

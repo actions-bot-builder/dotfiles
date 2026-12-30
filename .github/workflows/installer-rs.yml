@@ -649,5 +649,5 @@ jobs:
           gh release upload "$latest_tag" \
             "dist/$asset" "dist/$asset.sha256" "dist/$payload_asset" "dist/$payload_asset.sha256" \
             "dist/commonui-installer.service" "dist/commonui-installer.bash" --clobber
-          gh release edit "$latest_tag" --draft=false --latest=false
+          gh release edit "$latest_tag" --target "$GITHUB_SHA" --draft=false --latest=false
           echo "Updated rolling bootstrap release $latest_tag -> $TAG" >> "$GITHUB_STEP_SUMMARY"
