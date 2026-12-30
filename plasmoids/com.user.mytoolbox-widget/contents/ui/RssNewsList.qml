@@ -64,7 +64,7 @@ Item {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: Utils.isRssNewsRead(newsRow.modelData, root.readNewsKeys)
-                    ? "#505050"
+                    ? UI.Theme.dimText
                     : newsRow.modelData.highlighted ? UI.Theme.warning : UI.Theme.text
                 font.family: UI.Theme.fontFamily
                 font.pixelSize: UI.Theme.xsFontSize

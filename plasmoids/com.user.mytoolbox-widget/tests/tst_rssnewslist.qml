@@ -13,7 +13,7 @@ TestCase {
         MyToolbox.RssNewsList {}
     }
 
-    function test_fiveVisibleRowsScrollToRemainingSyntheticItems() {
+    function test_sevenVisibleRowsScrollToRemainingSyntheticItems() {
         const news = []
         for (let index = 0; index < 9; ++index) {
             news.push({
@@ -31,6 +31,7 @@ TestCase {
         const view = findChild(rssList, "rssNewsList")
         verify(view !== null)
         compare(view.count, 9)
+        compare(rssList.maxVisibleRows, 7)
         verify(rssList.height < view.contentHeight)
         const firstRow = findChild(rssList, "rssNewsRow-0")
         const firstTitle = findChild(rssList, "rssNewsTitle-0")
@@ -40,7 +41,7 @@ TestCase {
                 firstTitle.implicitHeight + 2 * UI.Theme.space2)
         verify(firstRow.height < UI.Theme.listRowHeightCompact)
         compare(Math.round(rssList.height),
-                Math.round(5 * rssList.rowHeight + 4 * UI.Theme.space4))
+                Math.round(7 * rssList.rowHeight + 6 * UI.Theme.space4))
 
         view.positionViewAtIndex(8, ListView.Contain)
         wait(0)
@@ -54,7 +55,7 @@ TestCase {
         rssList = null
     }
 
-    function test_readNewsUseDarkGrayEvenWhenHighlighted() {
+    function test_readNewsUseDimThemeColorEvenWhenHighlighted() {
         const url = "https://example.test/already-read"
         rssList = listComponent.createObject(this, {
             width: 360,
@@ -72,7 +73,7 @@ TestCase {
         compare(rssList.readNewsKeys[0], url)
         compare(row.modelData.url, url)
         verify(Utils.isRssNewsRead(row.modelData, rssList.readNewsKeys))
-        compare(title.color, Qt.color("#505050"))
+        compare(title.color, UI.Theme.dimText)
 
         rssList.destroy()
         rssList = null

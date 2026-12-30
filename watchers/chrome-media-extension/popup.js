@@ -25,7 +25,7 @@ const popoutTabId = rawPopoutTabId !== null && /^\d+$/.test(rawPopoutTabId) ? Nu
 if (isPopout) document.documentElement.classList.add("is-popout");
 
 const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
-const YT_HOVER_ACK_MS = 500;
+const YT_HOVER_ACK_MS = 400;
 let ytStateMap = {};
 let ytStateLoadPromise = null;
 let ytSaveChain = Promise.resolve();

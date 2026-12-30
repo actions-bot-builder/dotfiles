@@ -1003,12 +1003,75 @@ function extractYtInitialData(html) {
 }
 
 const YT_SUBS_CACHE_KEY = "yt_subscriptions_cache_v2";
+const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
+const YT_UNREAD_STORAGE_KEY = "yt_subs_unread_v2";
 const YT_SUBS_REFRESH_ALARM = "watchers_youtube_subscriptions_refresh";
 const YT_SUBS_REFRESH_MINUTES = 10;
+const YT_BADGE_COLOR = "#CC0000";
 let youtubeSubscriptionsFetchPromise = null;
+let youtubeBadgeUpdateChain = Promise.resolve();
 
 function isYouTubeVideoId(value) {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{11}$/.test(value);
+}
+
+function normalizeYouTubeUnreadState(raw) {
+  if (Array.isArray(raw)) raw = { video_ids: raw };
+  if (!raw || typeof raw !== "object") return { schema_version: 1, video_ids: [] };
+  const videoIds = [];
+  const seen = new Set();
+  for (const id of Array.isArray(raw.video_ids) ? raw.video_ids : []) {
+    if (!isYouTubeVideoId(id) || seen.has(id)) continue;
+    seen.add(id);
+    videoIds.push(id);
+  }
+  return { ...raw, schema_version: 1, video_ids: videoIds };
+}
+
+async function readYouTubeUnreadState() {
+  const stored = await chrome.storage.local.get(YT_UNREAD_STORAGE_KEY);
+  return normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
+}
+
+function countUnacknowledgedYouTubeVideos(unreadState, trackerState) {
+  const tracker = trackerState && typeof trackerState === "object" && !Array.isArray(trackerState)
+    ? trackerState
+    : {};
+  const seen = new Set();
+  let count = 0;
+  for (const id of Array.isArray(unreadState?.video_ids) ? unreadState.video_ids : []) {
+    if (!isYouTubeVideoId(id) || seen.has(id)) continue;
+    seen.add(id);
+    const entry = tracker[id];
+    const acknowledged = entry && typeof entry === "object" && !Array.isArray(entry) &&
+      Boolean(entry.ack || entry.seen);
+    if (!acknowledged) count += 1;
+  }
+  return count;
+}
+
+async function updateYouTubeBadge() {
+  if (!chrome.action?.setBadgeText) return;
+  try {
+    const unreadState = await readYouTubeUnreadState();
+    let trackerState = null;
+    if (unreadState.video_ids.length) {
+      const stored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
+      trackerState = stored?.[YT_TRACKER_STORAGE_KEY];
+    }
+    const count = countUnacknowledgedYouTubeVideos(unreadState, trackerState);
+    await chrome.action.setBadgeText({ text: count > 0 ? String(count) : "" });
+    if (count > 0 && chrome.action.setBadgeBackgroundColor) {
+      await chrome.action.setBadgeBackgroundColor({ color: YT_BADGE_COLOR });
+    }
+  } catch (_err) {}
+}
+
+function queueYouTubeBadgeUpdate() {
+  youtubeBadgeUpdateChain = youtubeBadgeUpdateChain
+    .then(() => updateYouTubeBadge())
+    .catch(() => {});
+  return youtubeBadgeUpdateChain;
 }
 
 async function ensureYouTubeRefreshAlarm() {
@@ -1451,13 +1514,47 @@ async function fetchYouTubeSubscriptions(refreshId = latestYouTubeRefreshId) {
   if (refreshId !== latestYouTubeRefreshId) {
     return videos;
   }
+  const stored = await chrome.storage.local.get([YT_SUBS_CACHE_KEY, YT_UNREAD_STORAGE_KEY]);
+  if (refreshId !== latestYouTubeRefreshId) {
+    return videos;
+  }
+  const previousCache = stored?.[YT_SUBS_CACHE_KEY];
+  const previousVideos = Array.isArray(previousCache?.videos) ? previousCache.videos : null;
+  const previousIds = new Set(
+    (previousVideos || []).map((video) => video?.videoId).filter(isYouTubeVideoId)
+  );
+  const currentIds = [];
+  const currentIdSet = new Set();
+  for (const video of videos) {
+    if (!isYouTubeVideoId(video?.videoId) || currentIdSet.has(video.videoId)) continue;
+    currentIdSet.add(video.videoId);
+    currentIds.push(video.videoId);
+  }
+  const unread = normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
+  const unreadIds = new Set(unread.video_ids.filter((id) => currentIdSet.has(id)));
+  if (previousVideos && previousVideos.length > 0) {
+    for (const id of currentIds) {
+      if (!previousIds.has(id)) unreadIds.add(id);
+    }
+  }
+  const now = Date.now();
   await chrome.storage.local.set({
     [YT_SUBS_CACHE_KEY]: {
+      ...(previousCache && typeof previousCache === "object" && !Array.isArray(previousCache)
+        ? previousCache
+        : {}),
       schema_version: 1,
       videos,
-      updated_at_ms: Date.now()
+      updated_at_ms: now
+    },
+    [YT_UNREAD_STORAGE_KEY]: {
+      ...unread,
+      schema_version: 1,
+      video_ids: [...unreadIds],
+      updated_at_ms: now
     }
   });
+  await queueYouTubeBadgeUpdate();
   return videos;
 }
 
@@ -1824,6 +1921,12 @@ if (chrome.alarms) {
   });
 }
 
+chrome.storage.onChanged?.addListener((changes, areaName) => {
+  if (areaName === "local" && (changes?.[YT_TRACKER_STORAGE_KEY] || changes?.[YT_UNREAD_STORAGE_KEY])) {
+    void queueYouTubeBadgeUpdate();
+  }
+});
+
 chrome.runtime.onStartup.addListener(() => {
   connectNative();
   void refreshKeyjumpSettings();
@@ -1841,3 +1944,4 @@ chrome.runtime.onInstalled.addListener(() => {
 
 connectNative();
 void refreshKeyjumpSettings();
+void queueYouTubeBadgeUpdate();

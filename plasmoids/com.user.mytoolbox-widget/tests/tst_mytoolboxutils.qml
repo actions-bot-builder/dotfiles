@@ -307,25 +307,27 @@ TestCase {
         compare(Utils.rssNewsUrl(null), "")
     }
 
-    function test_rssReadKeysMarkOnlyTheFirstFiveAndPruneExpiredNews() {
+    function test_rssReadKeysMarkOnlyTheFirstSevenAndPruneExpiredNews() {
+        compare(Utils.RSS_MAX_VISIBLE_ROWS, 7)
+        compare(Utils.RSS_DESKTOP_PEEK_DELAY_MS, 5000)
         const news = []
-        for (let index = 0; index < 7; ++index) {
+        for (let index = 0; index < 9; ++index) {
             news.push({
                 title: "Synthetic fixture entry " + index,
                 url: "https://example.test/" + index
             })
         }
         const read = Utils.mergeRssReadNewsKeys([], news)
-        compare(read.length, 5)
+        compare(read.length, 7)
         compare(read[0], "https://example.test/0")
-        compare(read[4], "https://example.test/4")
-        compare(Utils.isRssNewsRead(news[4], read), true)
-        compare(Utils.isRssNewsRead(news[5], read), false)
+        compare(read[6], "https://example.test/6")
+        compare(Utils.isRssNewsRead(news[6], read), true)
+        compare(Utils.isRssNewsRead(news[7], read), false)
 
         const retained = Utils.pruneRssReadNewsKeys(read, news.slice(2))
-        compare(retained.length, 3)
+        compare(retained.length, 5)
         compare(retained[0], "https://example.test/2")
-        compare(retained[2], "https://example.test/4")
+        compare(retained[4], "https://example.test/6")
     }
 
     function test_l4d2ServerEntriesKeepExporterOrderAndHighlight() {

@@ -65,14 +65,26 @@ PlasmoidItem {
 
     readonly property string l4d2RelativeLastCheck: Utils.relativeTimestamp(l4d2LastCheckMs, l4d2Now)
 
-    onDesktopPeekActiveChanged: {
-        if (desktopPeekActive && rssReadStateReady)
-            markTopRssNewsRead()
+    Timer {
+        id: rssDesktopPeekTimer
+        interval: Utils.RSS_DESKTOP_PEEK_DELAY_MS
+        repeat: false
+        onTriggered: {
+            if (root.desktopPeekActive && root.rssReadStateReady)
+                root.markTopRssNewsRead()
+        }
     }
-    onRssNewsChanged: {
-        if (desktopPeekActive && rssReadStateReady)
-            markTopRssNewsRead()
+
+    function resetRssDesktopPeekTimer() {
+        if (root.desktopPeekActive && root.rssReadStateReady)
+            rssDesktopPeekTimer.restart()
+        else
+            rssDesktopPeekTimer.stop()
     }
+
+    onDesktopPeekActiveChanged: resetRssDesktopPeekTimer()
+    onRssReadStateReadyChanged: resetRssDesktopPeekTimer()
+    onRssNewsChanged: resetRssDesktopPeekTimer()
 
     function relativeTimestampDelay() {
         if (!l4d2LastCheckMs)
@@ -283,8 +295,7 @@ PlasmoidItem {
     Component.onCompleted: {
         loadRssReadState()
         applyStatus(statusSource.data)
-        if (root.desktopPeekActive)
-            markTopRssNewsRead()
+        resetRssDesktopPeekTimer()
     }
 
     // The data source watches the export, but a missed inotify event must not

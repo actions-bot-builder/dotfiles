@@ -139,7 +139,10 @@ function twitchUrl(login) {
 // The RSS plugin keeps at most 60 items; enforce the same bound and ordering in
 // the widget so a stale or hand-written status file cannot grow the panel.
 const RSS_MAX_ITEMS = 60;
-const RSS_MAX_VISIBLE_ROWS = 5;
+const RSS_MAX_VISIBLE_ROWS = 7;
+// Wait for a sustained show-desktop/peek before dimming headlines so a quick
+// Meta+D flick does not mark them read.
+const RSS_DESKTOP_PEEK_DELAY_MS = 5000;
 
 function normalizeRssNews(items) {
     const list = asList(items);
