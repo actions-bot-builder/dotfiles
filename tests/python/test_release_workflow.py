@@ -444,6 +444,22 @@ def test_installer_workflow_republishes_for_widget_changes():
     assert 'tar -C "$payload" -czf "$out/commonui-installer-payload.tar.gz" .' in build_script
 
 
+def test_installer_bootstrap_tag_tracks_the_current_release_commit():
+    workflow = yaml.safe_load(INSTALLER_WORKFLOW.read_text(encoding="utf-8"))
+    bootstrap_script = next(
+        step["run"]
+        for step in workflow["jobs"]["publish"]["steps"]
+        if step.get("name") == "Update rolling bootstrap release"
+    )
+
+    retarget = 'gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$latest_tag"'
+    assert retarget in bootstrap_script
+    assert '-f "sha=$GITHUB_SHA" -F force=true' in bootstrap_script
+    assert bootstrap_script.index(retarget) < bootstrap_script.index(
+        'gh release upload "$latest_tag"'
+    )
+
+
 def test_mytoolbox_release_build_uses_ci_branch_for_detached_checkout(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()

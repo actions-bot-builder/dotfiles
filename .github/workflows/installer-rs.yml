@@ -644,6 +644,8 @@ jobs:
                 gh release view "$latest_tag" >/dev/null 2>&1 || exit 1
               }
           fi
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$latest_tag" \
+            -f "sha=$GITHUB_SHA" -F force=true
           gh release upload "$latest_tag" \
             "dist/$asset" "dist/$asset.sha256" "dist/$payload_asset" "dist/$payload_asset.sha256" \
             "dist/commonui-installer.service" "dist/commonui-installer.bash" --clobber
