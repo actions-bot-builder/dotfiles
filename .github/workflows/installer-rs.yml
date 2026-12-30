@@ -197,6 +197,12 @@ jobs:
                   check=False,
               )
               if probe.returncode != 0:
+                  probe_err = (probe.stderr or "").strip()
+                  if not re.search(r"not found|HTTP 404", probe_err, re.IGNORECASE):
+                      detail = probe_err or f"gh exited with status {probe.returncode}"
+                      raise SystemExit(
+                          f"Could not inspect release {candidate_tag}: {detail}"
+                      )
                   missing += 1
                   if missing >= 2:
                       break
@@ -568,9 +574,15 @@ jobs:
           fi
 
           draft=""
-          if release_json=$(gh release view "$TAG" --json isDraft,targetCommitish,body 2>/dev/null); then
+          prerelease=""
+          if release_json=$(gh release view "$TAG" --json isDraft,targetCommitish,body,prerelease 2>/dev/null); then
             draft=$(jq -r '.isDraft' <<< "$release_json")
+            prerelease=$(jq -r '.prerelease // false' <<< "$release_json")
             release_body=$(jq -r '.body // ""' <<< "$release_json")
+            if [[ "$draft" == false && "$prerelease" == true ]]; then
+              echo "Recovering prerelease $TAG by finishing and promoting it as a stable release" >&2
+              draft=true
+            fi
             if [[ "$draft" == false ]]; then
               if [[ "$tag_exists" != true ]]; then
                 assert_current_main
@@ -642,7 +654,11 @@ jobs:
             "dist/commonui-installer.service" "dist/commonui-installer.bash" --clobber
           verify_binary_digest
           assert_current_main
-          gh_retry_not_found gh release edit "$TAG" --draft=false
+          if [[ "$prerelease" == true ]]; then
+            gh_retry_not_found gh release edit "$TAG" --draft=false --prerelease=false
+          else
+            gh_retry_not_found gh release edit "$TAG" --draft=false
+          fi
           echo "Published $TAG (sha256:$expected_sha256)" >> "$GITHUB_STEP_SUMMARY"
       - name: Update rolling bootstrap release
         if: steps.publish_installer_release.outputs.skip_release != 'true'

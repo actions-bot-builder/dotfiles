@@ -1622,6 +1622,7 @@ pub fn install_self_with_api_root(
 
     let payload_dir = data_home.join("commonui-installer");
     let payload_manifest = payload_dir.join("release-components.json");
+    let had_damaged_payload = payload_dir.exists() && installed_payload_issue(&payload_dir).is_some();
     let mut summary_ver = BUILD_VERSION.to_owned();
     let mut remote_err: Option<String> = None;
 
@@ -1677,9 +1678,18 @@ pub fn install_self_with_api_root(
     }
 
     if !payload_manifest.is_file() {
-        let detail = remote_err.unwrap_or_else(|| "no payload release archive found on GitHub".to_owned());
+        let detail = remote_err.take().unwrap_or_else(|| "no payload release archive found on GitHub".to_owned());
         return Err(format!(
             "could not install CommonUI Installer payload into {}: {detail}",
+            payload_dir.display()
+        ));
+    }
+    if had_damaged_payload
+        && let Some(issue) = installed_payload_issue(&payload_dir)
+    {
+        let detail = remote_err.take().unwrap_or(issue);
+        return Err(format!(
+            "could not repair CommonUI Installer payload in {}: {detail}",
             payload_dir.display()
         ));
     }

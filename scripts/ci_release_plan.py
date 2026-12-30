@@ -68,7 +68,7 @@ def recover_releases(plan, manifest, releases, release_tags=None):
         identifier = component["id"]
         tag = release_tag(component, manifest)
         release = by_tag.get(tag)
-        if release is not None and release.get("draft") is not True:
+        if release is not None and release.get("draft") is not True and release.get("prerelease") is not True:
             expected = expected_public_assets(component, manifest["cpu_targets"])
             actual = {
                 asset["name"] for asset in release.get("assets", [])

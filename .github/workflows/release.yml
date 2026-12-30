@@ -357,7 +357,7 @@ jobs:
             asset="commonui-sdk-${sdk_version}-1-x86_64.pkg.tar.zst"
             if release_json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$sdk_tag" 2>/dev/null) && \
               jq -e --arg expected "$asset" \
-                '.draft == false and (.assets | any(.[]; .name == $expected and ((.digest // "") | test("^sha256:[0-9a-f]{64}$"))))' \
+                '.draft == false and (.prerelease // false) == false and (.assets | any(.[]; .name == $expected and ((.digest // "") | test("^sha256:[0-9a-f]{64}$"))))' \
                 <<< "$release_json" >/dev/null; then
               :
             else
@@ -646,7 +646,14 @@ jobs:
               '.assets | any(.[]; .name == $expected and ((.digest // "") | test("^sha256:[0-9a-f]{64}$")))' \
               <<< "$release_json" >/dev/null
           }
-          if draft=$(gh release view "$SDK_TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+          prerelease=false
+          if release_state=$(gh release view "$SDK_TAG" --json isDraft,isPrerelease 2>/dev/null); then
+            draft=$(jq -r '.isDraft' <<< "$release_state")
+            prerelease=$(jq -r '.isPrerelease // false' <<< "$release_state")
+            if [[ "$draft" == false && "$prerelease" == true ]]; then
+              echo "Recovering prerelease CommonUI SDK $SDK_PKGVER release by republishing it as stable."
+              draft=true
+            fi
             if [[ "$draft" == false ]]; then
               if has_verified_asset; then
                 echo "CommonUI SDK $SDK_PKGVER package is already published with a verified digest on $SDK_TAG."
@@ -669,7 +676,11 @@ jobs:
           has_verified_asset
           assert_current_main
           if [[ "$draft" == true ]]; then
-            gh_retry_not_found gh release edit "$SDK_TAG" --draft=false
+            if [[ "$prerelease" == true ]]; then
+              gh_retry_not_found gh release edit "$SDK_TAG" --draft=false --prerelease=false
+            else
+              gh_retry_not_found gh release edit "$SDK_TAG" --draft=false
+            fi
           fi
           echo "Published the prebuilt CommonUI SDK $SDK_PKGVER package on $SDK_TAG."
 
@@ -1130,11 +1141,17 @@ jobs:
             [[ "$?" == 2 ]] || exit 1
           fi
           draft=""
+          prerelease=""
           target_commitish=""
-          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish,body); then
+          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish,body,prerelease); then
             draft=$(jq -r '.isDraft' <<< "$release_json")
+            prerelease=$(jq -r '.prerelease // false' <<< "$release_json")
             target_commitish=$(jq -r '.targetCommitish' <<< "$release_json")
             release_body=$(jq -r '.body // ""' <<< "$release_json")
+            if [[ "$draft" == false && "$prerelease" == true ]]; then
+              echo "Recovering prerelease $tag by finishing and promoting it as a stable release"
+              draft=true
+            fi
             if [[ "$draft" == false ]]; then
               if [[ "$tag_exists" != true ]]; then
                 assert_current_main
@@ -1211,7 +1228,11 @@ jobs:
           gh_retry_not_found gh release upload "$tag" release-assets/* --clobber
           verify_release_assets
           assert_current_main
-          gh_retry_not_found gh release edit "$tag" --draft=false
+          if [[ "$prerelease" == true ]]; then
+            gh_retry_not_found gh release edit "$tag" --draft=false --prerelease=false
+          else
+            gh_retry_not_found gh release edit "$tag" --draft=false
+          fi
           {
             echo "### $COMPONENT $version"
             echo "Published tag: \`$tag\`"

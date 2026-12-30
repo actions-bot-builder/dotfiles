@@ -726,7 +726,7 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     let same_bin_d = same_version_bin_digest.clone();
     let tar_d = good_tar_digest.clone();
     let evil_d = evil_tar_digest.clone();
-    let base = spawn_mock_server(32, move |path| {
+    let base = spawn_mock_server(48, move |path| {
         if path.starts_with("/repos/evil/apps/releases?") {
             (200, vec![], serde_json::to_vec(&json!([{
                 "tag_name": "commonui-installer-v0.1.9", "draft": false,
@@ -764,6 +764,20 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
             (200, vec![], same_bin_srv.clone())
         } else if path == "/repos/same/apps/releases/assets/21" {
             (200, vec![], tar_srv2.clone())
+        } else if path.starts_with("/repos/nopayload/apps/releases?") {
+            (200, vec![], serde_json::to_vec(&json!([{
+                "tag_name": format!("commonui-installer-v{}", commonui_installer::BUILD_VERSION),
+                "draft": false,
+                "prerelease": false,
+                "body": format!("Built from {}.", "e".repeat(40)),
+                "assets": [
+                    {
+                        "name": DEFAULT_ASSET_NAME,
+                        "id": 30,
+                        "digest": format!("sha256:{}", "9".repeat(64))
+                    }
+                ]
+            }])).unwrap())
         } else {
             (404, vec![], b"{}".to_vec())
         }
@@ -904,6 +918,40 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
             .unwrap()
             .trim(),
         "c".repeat(40)
+    );
+
+    // A damaged payload must not be reported as repaired when the remote release
+    // has no payload archive to restore it from.
+    let broken_data = tmp.0.join("broken-data");
+    let broken_cfg = tmp.0.join("broken-cfg");
+    let broken_bin = tmp.0.join("broken-bin");
+    fs::create_dir_all(&broken_bin).unwrap();
+    let broken_payload = broken_data.join("commonui-installer");
+    fs::create_dir_all(&broken_payload).unwrap();
+    fs::write(broken_payload.join("release-components.json"), "{}\n").unwrap();
+    assert!(
+        commonui_installer::self_update::installed_payload_issue(&broken_payload).is_some()
+    );
+    let err = install_self_with_api_root(
+        &client,
+        "nopayload/apps",
+        &broken_data,
+        &broken_cfg,
+        &broken_bin,
+        &base,
+        true,
+        DEFAULT_ASSET_NAME,
+        false,
+        false,
+        false,
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("could not repair CommonUI Installer payload"),
+        "{err}"
+    );
+    assert!(
+        commonui_installer::self_update::installed_payload_issue(&broken_payload).is_some()
     );
 
     // --force reinstalls the same-version binary as well as the payload.
