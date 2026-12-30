@@ -6,6 +6,7 @@
 use commonui_installer::github::GitHubClient;
 use commonui_installer::self_update::{
     DEFAULT_ASSET_NAME, DEFAULT_PAYLOAD_ASSET_NAME, install_self_with_api_root,
+    installed_payload_issue,
 };
 use commonui_installer::{BUILD_VERSION, sha256_hex};
 use serde_json::{Value, json};
@@ -603,7 +604,7 @@ fn ci_release_bootstrap_install_and_self_heal_lifecycle() {
     let release_url_path = format!("/repos/{REPO}/releases?");
     let binary_asset_path = format!("/repos/{REPO}/releases/assets/101");
     let payload_asset_path = format!("/repos/{REPO}/releases/assets/102");
-    let api_root = spawn_mock_server(3, move |path| {
+    let api_root = spawn_mock_server(6, move |path| {
         if path.starts_with(&release_url_path) {
             (200, release_json.to_string().into_bytes())
         } else if path == binary_asset_path {
@@ -1015,6 +1016,39 @@ fn ci_release_bootstrap_install_and_self_heal_lifecycle() {
 
     let stop = run_cli(&installed_exe, &data_home, &["stop"]);
     assert_success(&stop, "daemon stop");
+
+    // A same-size content change must be detected from payload-manifest.json
+    // digests and repaired by a non-force install_self run.
+    assert_eq!(installed_payload_issue(&payload_dir), None);
+    let app_release_path = payload_dir.join("scripts/app_release.py");
+    let original_app_release = fs::read(&app_release_path).unwrap();
+    let mut corrupted_app_release = original_app_release.clone();
+    corrupted_app_release[0] = b'!';
+    assert_eq!(corrupted_app_release.len(), original_app_release.len());
+    fs::write(&app_release_path, &corrupted_app_release).unwrap();
+    let payload_issue = installed_payload_issue(&payload_dir)
+        .expect("same-size payload modification should be detected");
+    assert!(
+        payload_issue.contains("app_release.py"),
+        "unexpected payload issue: {payload_issue}"
+    );
+    let healed = install_self_with_api_root(
+        &client,
+        REPO,
+        &data_home,
+        &config_home,
+        &fake_bin,
+        &api_root,
+        true,
+        DEFAULT_ASSET_NAME,
+        true,
+        false,
+        false,
+    )
+    .expect("non-force install_self should heal a damaged payload file");
+    assert!(healed.contains(BUILD_VERSION), "unexpected heal summary: {healed}");
+    assert_eq!(fs::read(&app_release_path).unwrap(), original_app_release);
+    assert_eq!(installed_payload_issue(&payload_dir), None);
 }
 
 fn dir_has_entries(path: &Path) -> bool {

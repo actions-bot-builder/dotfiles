@@ -623,6 +623,7 @@ fn create_payload_tarball(work_dir: &std::path::Path, rev: &str, with_symlink: b
     fs::create_dir_all(src.join("systemd/plasma-plasmashell.service.d")).unwrap();
     fs::create_dir_all(src.join("mime")).unwrap();
     fs::create_dir_all(src.join("completions")).unwrap();
+    fs::create_dir_all(src.join("plasmoids")).unwrap();
     fs::write(src.join("BUILD_REVISION"), format!("{rev}\n")).unwrap();
     fs::write(
         src.join("release-components.json"),
@@ -636,10 +637,33 @@ fn create_payload_tarball(work_dir: &std::path::Path, rev: &str, with_symlink: b
     )
     .unwrap();
     fs::write(src.join("commonui-sdk.required"), "0.0.31\n").unwrap();
+    let app_release = "#!/usr/bin/env python3\n# app release\n";
+    fs::write(src.join("scripts/app_release.py"), app_release).unwrap();
+    fs::write(
+        src.join("payload-manifest.json"),
+        json!({
+            "schema_version": 1,
+            "files": [{
+                "path": "scripts/app_release.py",
+                "sha256": sha256_hex(app_release.as_bytes()),
+                "size": app_release.len()
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(src.join("scripts/app_build.py"), "# app build\n").unwrap();
     fs::write(src.join("scripts/dotfiles_sync_gate.py"), "#!/usr/bin/env python3\n# gate\n").unwrap();
+    fs::write(src.join("scripts/setup_symlinks.py"), "#!/usr/bin/env python3\n# links\n").unwrap();
+    fs::write(src.join("scripts/check_commonui_sdk.py"), "# sdk probe\n").unwrap();
     fs::write(src.join("scripts/plasma_crash_guard.py"), "#!/usr/bin/env python3\n# guard\n").unwrap();
+    fs::write(src.join("scripts/ram-build-reaper.sh"), "#!/bin/sh\n# reaper\n").unwrap();
     fs::write(src.join("systemd/commonui-installer.service"), "[Service]\nExecStart=%h/.local/bin/commonui-installer daemon\n").unwrap();
     fs::write(src.join("systemd/watchlistd.service"), "[Service]\nExecStart=%h/.local/bin/watchlistd\n").unwrap();
+    fs::write(src.join("systemd/watchers.service"), "[Service]\nExecStart=%h/.local/bin/watchers\n").unwrap();
+    fs::write(src.join("systemd/mytoolbox.service"), "[Service]\nExecStart=%h/.local/bin/mytoolbox\n").unwrap();
+    fs::write(src.join("systemd/everything-search-hdd-indexer.service"), "[Service]\nExecStart=%h/.local/bin/everything-search-hdd-indexer\n").unwrap();
+    fs::write(src.join("systemd/everything-search-hdd-indexer.timer"), "[Timer]\nOnBootSec=5min\n").unwrap();
     fs::write(src.join("systemd/plasma-plasmashell.service.d/10-commonui-resilience.conf"), "[Unit]\nStartLimitIntervalSec=0\n").unwrap();
     fs::write(src.join("mime/audioeditor-mue.xml"), "<mime-info/>\n").unwrap();
     fs::write(src.join("completions/commonui-installer.bash"), "# completion\n").unwrap();
@@ -702,7 +726,7 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     let same_bin_d = same_version_bin_digest.clone();
     let tar_d = good_tar_digest.clone();
     let evil_d = evil_tar_digest.clone();
-    let base = spawn_mock_server(24, move |path| {
+    let base = spawn_mock_server(32, move |path| {
         if path.starts_with("/repos/evil/apps/releases?") {
             (200, vec![], serde_json::to_vec(&json!([{
                 "tag_name": "commonui-installer-v0.1.9", "draft": false,
@@ -818,6 +842,43 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     assert!(same_data.join("commonui-installer/release-components.json").is_file());
     assert!(same_bin.join("dotfiles-sync-gate").is_file());
     assert!(same_cfg.join("systemd/user/commonui-installer.service").is_file());
+    assert_eq!(
+        commonui_installer::self_update::installed_payload_issue(
+            &same_data.join("commonui-installer")
+        ),
+        None
+    );
+
+    // A damaged payload file forces a non-force install_self run to redownload
+    // and heal the payload even when the binary version and revision match.
+    let app_release_path = same_data.join("commonui-installer/scripts/app_release.py");
+    let original_app_release = fs::read(&app_release_path).unwrap();
+    let mut corrupted_app_release = original_app_release.clone();
+    corrupted_app_release[0] = b'!';
+    assert_eq!(corrupted_app_release.len(), original_app_release.len());
+    fs::write(&app_release_path, &corrupted_app_release).unwrap();
+    assert!(
+        commonui_installer::self_update::installed_payload_issue(
+            &same_data.join("commonui-installer")
+        )
+        .is_some_and(|issue| issue.contains("app_release.py"))
+    );
+    let healed = install_self_with_api_root(
+        &client,
+        "same/apps",
+        &same_data,
+        &same_cfg,
+        &same_bin,
+        &base,
+        true,
+        DEFAULT_ASSET_NAME,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(healed.contains(commonui_installer::BUILD_VERSION));
+    assert_eq!(fs::read(&app_release_path).unwrap(), original_app_release);
 
     fs::write(
         same_data.join("commonui-installer/BUILD_REVISION"),

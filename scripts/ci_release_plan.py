@@ -1,12 +1,62 @@
 """Build the release workflow's job outputs from the plan and GitHub inventory."""
 import argparse
 import json
+import re
+import sys
 from pathlib import Path
 
 from app_build import dependency_order, expected_public_assets, load_manifest, release_tag
 
+BUILT_FROM_RE = re.compile(r"Built from ([0-9a-f]{40})\.")
 
-def recover_releases(plan, manifest, releases):
+
+def parse_release_tags(path: Path) -> dict[str, str]:
+    """Map tag name to its peeled commit from `git ls-remote --tags` output."""
+    tags: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if len(fields) < 2:
+            continue
+        sha, ref = fields[0], fields[1]
+        if not ref.startswith("refs/tags/"):
+            continue
+        name = ref.removeprefix("refs/tags/")
+        if name.endswith("^{}"):
+            tags[name[:-3]] = sha
+        else:
+            tags.setdefault(name, sha)
+    return tags
+
+
+def release_tag_issue(release: dict, tag: str, release_tags: dict[str, str] | None) -> str | None:
+    if release_tags is None:
+        return None
+    if tag not in release_tags:
+        return f"git tag {tag} is missing"
+    body = release.get("body")
+    match = BUILT_FROM_RE.search(body) if isinstance(body, str) else None
+    if match:
+        expected_commit = match.group(1)
+        target = release_tags.get(tag)
+        if target and target != expected_commit:
+            return (
+                f"git tag {tag} points at {target}, but the release was built from "
+                f"{expected_commit}"
+            )
+    return None
+
+
+def _recover_component(plan, component, tag):
+    identifier = component["id"]
+    if identifier not in plan["build_components"]:
+        plan["build_components"].append(identifier)
+        plan["versions"][identifier] = component["version"]
+        plan["tags"][identifier] = tag
+    if component.get("test_target") and identifier not in plan["test_components"]:
+        plan["test_components"].append(identifier)
+
+
+def recover_releases(plan, manifest, releases, release_tags=None):
     by_tag = {
         release["tag_name"]: release
         for release in releases
@@ -29,13 +79,11 @@ def recover_releases(plan, manifest, releases):
                     f"published release {tag} has an incomplete or stale asset inventory. "
                     "Published releases are immutable"
                 )
-            continue
-        if identifier not in plan["build_components"]:
-            plan["build_components"].append(identifier)
-            plan["versions"][identifier] = component["version"]
-            plan["tags"][identifier] = tag
-        if component.get("test_target") and identifier not in plan["test_components"]:
-            plan["test_components"].append(identifier)
+            issue = release_tag_issue(release, tag, release_tags)
+            if issue is None:
+                continue
+            print(f"::warning::Recovering {tag}: {issue}", file=sys.stderr)
+        _recover_component(plan, component, tag)
 
 
 def print_outputs(base, plan, manifest):
@@ -136,12 +184,21 @@ def main():
     parser.add_argument("--base", required=True)
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--release-pages", type=Path)
+    parser.add_argument("--release-tags", type=Path)
     args = parser.parse_args()
     manifest = load_manifest()
     plan = json.loads(args.plan.read_text())
     if args.release_pages:
         pages = json.loads(args.release_pages.read_text())
-        recover_releases(plan, manifest, (release for page in pages for release in page))
+        release_tags = (
+            parse_release_tags(args.release_tags) if args.release_tags else None
+        )
+        recover_releases(
+            plan,
+            manifest,
+            (release for page in pages for release in page),
+            release_tags,
+        )
     print_outputs(args.base, plan, manifest)
 
 

@@ -242,6 +242,35 @@ jobs:
           make -C libs/design-tokens test
           make test-eventcalendar EVENTCALENDAR_PYTHON="$RUNNER_TEMP/eventcalendar-tests/bin/python"
 
+  release_contracts:
+    name: Release and shell contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Install release contract test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes jq
+          python3 -m venv "$RUNNER_TEMP/release-contract-python"
+          "$RUNNER_TEMP/release-contract-python/bin/python" -m pip install --disable-pip-version-check \
+            pytest pyyaml
+      - name: Run PII pre-push hook contracts
+        run: bash tests/shell/test-pii-pre-push.sh
+      - name: Run installer shell contracts
+        run: |
+          bash tests/shell/test-install-idempotency.sh
+          bash tests/shell/test-install-binary.sh
+          bash tests/shell/test-app-update.sh
+      - name: Run release workflow and install API contracts
+        run: |
+          "$RUNNER_TEMP/release-contract-python/bin/python" -m pytest -q \
+            tests/python/test_release_workflow.py \
+            tests/python/test_app_release_install_api.py \
+            tests/python/test_app_release_status.py \
+            tests/python/test_app_release_plan.py
+
   style_debugger_wails_fluidui_tests:
     name: Wails FluidUI tests (non-blocking)
     runs-on: ubuntu-latest
@@ -300,9 +329,24 @@ jobs:
           python3 scripts/app_build.py plan --base "$base" --format json > "$RUNNER_TEMP/app-release-plan.json"
           release_pages=()
           if [[ "$RECOVER_RELEASES" == true ]]; then
-            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              > "$RUNNER_TEMP/app-release-pages.json"
-            release_pages=(--release-pages "$RUNNER_TEMP/app-release-pages.json")
+            release_api_ok=false
+            for delay in 1 2 4 8 0; do
+              if gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                > "$RUNNER_TEMP/app-release-pages.json"; then
+                release_api_ok=true
+                break
+              fi
+              [[ "$delay" == 0 ]] || sleep "$delay"
+            done
+            if [[ "$release_api_ok" != true ]]; then
+              echo "Could not query GitHub releases for release planning" >&2
+              exit 1
+            fi
+            git ls-remote --tags origin > "$RUNNER_TEMP/app-release-tags.txt"
+            release_pages=(
+              --release-pages "$RUNNER_TEMP/app-release-pages.json"
+              --release-tags "$RUNNER_TEMP/app-release-tags.txt"
+            )
           fi
           python3 scripts/ci_release_plan.py --base "$base" \
             --plan "$RUNNER_TEMP/app-release-plan.json" "${release_pages[@]}" >> "$GITHUB_OUTPUT"
@@ -1067,9 +1111,18 @@ jobs:
               return 1
             fi
           }
+          assert_current_main() {
+            current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
+            if [[ -z "$current_main" || "$current_main" != "$GITHUB_SHA" ]]; then
+              echo "Refusing to publish stale build for $GITHUB_SHA; main is at ${current_main:-unavailable}" >&2
+              return 1
+            fi
+          }
           # A published release is immutable. Reuse it when its inventory is
           # complete, even when a full-release build runs from a newer commit.
           # Draft and new releases must still bind to this build's exact commit.
+          # A published release whose tag was deleted (for example after a PII
+          # history rewrite) is not reusable: republish it from this build.
           tag_exists=false
           if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null; then
             tag_exists=true
@@ -1078,26 +1131,37 @@ jobs:
           fi
           draft=""
           target_commitish=""
-          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish); then
+          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish,body); then
             draft=$(jq -r '.isDraft' <<< "$release_json")
             target_commitish=$(jq -r '.targetCommitish' <<< "$release_json")
+            release_body=$(jq -r '.body // ""' <<< "$release_json")
             if [[ "$draft" == false ]]; then
-              [[ "$tag_exists" == true ]] ||
-                { echo "$tag is published but has no matching git tag" >&2; exit 1; }
-              verify_release_assets
-              echo "$tag is already published with the complete asset inventory"
-              exit 0
+              if [[ "$tag_exists" != true ]]; then
+                assert_current_main
+                echo "Published release $tag has no matching git tag; healing by republishing at $GITHUB_SHA"
+                gh release delete "$tag" --yes
+                draft=""
+              else
+                git fetch --no-tags origin "refs/tags/$tag"
+                tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+                built_from=$(grep -oE 'Built from [0-9a-f]{40}\.' <<< "$release_body" | head -n 1 | awk '{print $3}' | tr -d '.' || true)
+                if [[ -n "$built_from" && "$tag_commit" != "$built_from" ]]; then
+                  assert_current_main
+                  echo "Published release $tag tag points at $tag_commit, expected $built_from; healing by republishing at $GITHUB_SHA"
+                  gh release delete "$tag" --yes --cleanup-tag
+                  draft=""
+                  tag_exists=false
+                else
+                  verify_release_assets
+                  echo "$tag is already published with the complete asset inventory"
+                  exit 0
+                fi
+              fi
+            elif [[ "$draft" != true ]]; then
+              echo "$tag has an unexpected draft state: $draft" >&2
+              exit 1
             fi
-            [[ "$draft" == true ]] ||
-              { echo "$tag has an unexpected draft state: $draft" >&2; exit 1; }
           fi
-          assert_current_main() {
-            current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
-            if [[ -z "$current_main" || "$current_main" != "$GITHUB_SHA" ]]; then
-              echo "Refusing to publish stale build for $GITHUB_SHA; main is at ${current_main:-unavailable}" >&2
-              return 1
-            fi
-          }
           assert_current_main
           if [[ "$draft" == true ]]; then
             if [[ "$tag_exists" == true ]]; then
@@ -1114,6 +1178,12 @@ jobs:
               gh release delete "$tag" --yes
               draft=""
             fi
+          fi
+          if [[ "$draft" == true && "$tag_exists" != true ]]; then
+            echo "Creating missing git tag $tag at $GITHUB_SHA before resuming the draft"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA"
+            tag_exists=true
           fi
           if [[ -z "$draft" ]]; then
             if [[ "$tag_exists" == true ]]; then

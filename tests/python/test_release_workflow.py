@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -37,9 +38,14 @@ def run_installer_plan(
     tmp_path: Path,
     releases_json: str,
     release_views: dict[str, dict] | None = None,
+    *,
+    event_name: str = "push",
+    git_tags: dict[str, str | dict[str, str]] | None = None,
+    known_commits: list[str] | None = None,
+    diff_clean: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
+    fake_bin.mkdir(parents=True, exist_ok=True)
     fake_commands = {
         "gh": """#!/usr/bin/env python3
 import json
@@ -57,7 +63,43 @@ elif sys.argv[1:3] == ["release", "view"]:
 else:
     raise SystemExit(f"unexpected gh command: {sys.argv[1:]}")
 """,
-        "git": "#!/bin/sh\nexit 2\n",
+        "git": """#!/usr/bin/env python3
+import json
+import os
+import sys
+args = sys.argv[1:]
+tags = json.loads(os.environ.get("FAKE_GIT_TAGS_JSON", "{}"))
+known = set(json.loads(os.environ.get("FAKE_GIT_KNOWN_COMMITS_JSON", "[]")))
+if args[:1] == ["ls-remote"]:
+    refs = [arg for arg in args[1:] if arg.startswith("refs/")]
+    found = False
+    for ref in refs:
+        if not ref.startswith("refs/tags/"):
+            continue
+        if ref.endswith("^{}"):
+            name = ref.removeprefix("refs/tags/").removesuffix("^{}")
+            entry = tags.get(name)
+            if isinstance(entry, dict) and entry.get("commit"):
+                print(f"{entry['commit']}\t{ref}")
+                found = True
+        else:
+            name = ref.removeprefix("refs/tags/")
+            entry = tags.get(name)
+            if entry is not None:
+                sha = entry.get("tag_object") if isinstance(entry, dict) else entry
+                if sha:
+                    print(f"{sha}\t{ref}")
+                    found = True
+    if found:
+        raise SystemExit(0)
+    raise SystemExit(2 if "--exit-code" in args else 0)
+if args[:2] == ["cat-file", "-e"] and len(args) >= 3:
+    commit = args[2].removesuffix("^{commit}")
+    raise SystemExit(0 if commit in known else 1)
+if args[:1] == ["diff"]:
+    raise SystemExit(0 if os.environ.get("FAKE_GIT_DIFF_CLEAN") == "1" else 1)
+raise SystemExit(f"unexpected git command: {args}")
+""",
     }
     for name, contents in fake_commands.items():
         executable = fake_bin / name
@@ -67,9 +109,12 @@ else:
     github_output.touch()
     environment = {
         **os.environ,
-        "EVENT_NAME": "push",
+        "EVENT_NAME": event_name,
         "FAKE_RELEASES_JSON": releases_json,
         "FAKE_RELEASE_VIEWS_JSON": json.dumps(release_views or {}),
+        "FAKE_GIT_TAGS_JSON": json.dumps(git_tags or {}),
+        "FAKE_GIT_KNOWN_COMMITS_JSON": json.dumps(known_commits or []),
+        "FAKE_GIT_DIFF_CLEAN": "1" if diff_clean else "0",
         "GITHUB_OUTPUT": str(github_output),
         "GITHUB_REPOSITORY": "actions-bot-builder/dotfiles",
         "GITHUB_SHA": RELEASE_SHA,
@@ -114,6 +159,7 @@ def run_publish_script(
     release_draft: bool = True,
     release_assets: list[str] | None = None,
     release_target: str = RELEASE_SHA,
+    release_body: str = "",
     tag_exists: bool = False,
     tag_commit: str = RELEASE_SHA,
     main_sha: str = RELEASE_SHA,
@@ -139,6 +185,7 @@ def run_publish_script(
         "release_draft": release_draft,
         "release_assets": release_assets or [],
         "release_target": release_target,
+        "release_body": release_body,
         "tag_exists": tag_exists,
         "tag_commit": tag_commit,
         "main_sha": main_sha,
@@ -209,6 +256,7 @@ if args[:2] == ["release", "view"]:
             print(json.dumps({
                 "isDraft": state["release_draft"],
                 "targetCommitish": state["release_target"],
+                "body": state["release_body"],
             }))
         else:
             print(str(state["release_draft"]).lower())
@@ -218,7 +266,33 @@ if args[:2] == ["release", "view"]:
         raise SystemExit(f"unexpected release view: {args}")
     raise SystemExit(0)
 
+if args[:1] == ["api"]:
+    record()
+    method = args[args.index("--method") + 1] if "--method" in args else ""
+    endpoint = args[args.index("--method") + 2] if "--method" in args else ""
+    values = {}
+    for index, arg in enumerate(args):
+        if arg == "-f" and index + 1 < len(args):
+            key, _, value = args[index + 1].partition("=")
+            values[key] = value
+    if method == "POST" and endpoint.endswith("/git/refs"):
+        ref = values.get("ref", "")
+        if not ref.startswith("refs/tags/"):
+            raise SystemExit(f"unexpected created ref: {ref}")
+        if state["tag_exists"]:
+            raise SystemExit(f"Reference already exists: {ref}")
+        state["tag_exists"] = True
+        state["tag_commit"] = values.get("sha", "")
+        state["created_tag_ref"] = ref
+        state["created_tag_sha"] = values.get("sha", "")
+        save()
+        raise SystemExit(0)
+    raise SystemExit(f"unexpected api command: {args}")
+
 if args[:2] == ["release", "create"]:
+    if "--verify-tag" in args and not state["tag_exists"]:
+        print("tag does not exist", file=sys.stderr)
+        raise SystemExit(1)
     record()
     state["release_exists"] = True
     state["release_draft"] = True
@@ -226,6 +300,8 @@ if args[:2] == ["release", "create"]:
     if "--target" in args:
         state["created_target"] = args[args.index("--target") + 1]
         state["release_target"] = state["created_target"]
+        state["tag_exists"] = True
+        state["tag_commit"] = state["created_target"]
     save()
     raise SystemExit(0)
 
@@ -342,6 +418,30 @@ def test_sdk_build_and_publish_are_not_gated_by_tests_or_smoke():
     assert "checks" not in publish_job["if"]
     assert "commonui_sdk_smoke" not in publish_job["if"]
     assert "needs.test.result" not in publish_job["if"]
+
+
+def test_release_contracts_job_blocks_and_runs_shell_and_release_contracts():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    job = workflow["jobs"]["release_contracts"]
+    assert "continue-on-error" not in job
+    steps = job["steps"]
+    shell_runs = [step.get("run", "") for step in steps]
+    combined = "\n".join(shell_runs)
+    for script in (
+        "tests/shell/test-pii-pre-push.sh",
+        "tests/shell/test-install-idempotency.sh",
+        "tests/shell/test-install-binary.sh",
+        "tests/shell/test-app-update.sh",
+    ):
+        assert script in combined
+    for test_file in (
+        "tests/python/test_release_workflow.py",
+        "tests/python/test_app_release_install_api.py",
+        "tests/python/test_app_release_status.py",
+        "tests/python/test_app_release_plan.py",
+    ):
+        assert test_file in combined
+    assert "jq" in combined
 
 
 def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
@@ -677,6 +777,71 @@ def test_ci_plan_outputs_and_published_inventory(tmp_path):
     assert "watchers" in json.loads(outputs["test_components"])
 
 
+def test_ci_plan_recovers_published_releases_with_missing_or_wrong_tags(tmp_path):
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps({
+        "build_components": [],
+        "test_components": [],
+        "versions": {},
+        "tags": {},
+    }))
+    manifest = json.loads((APP_ROOT / "release-components.json").read_text())
+    version = next(
+        c["version"] for c in manifest["components"] if c["id"] == "watchers"
+    )
+    tag = f"watchers-{version}"
+    built_from = "d" * 40
+    published = {
+        "tag_name": tag,
+        "draft": False,
+        "body": f"Built from {built_from}.\n",
+        "assets": [{"name": name} for name in sorted(WATCHERS_TEST_ASSETS)],
+    }
+    pages_path = tmp_path / "pages.json"
+    pages_path.write_text(json.dumps([[published]]))
+    tags_path = tmp_path / "tags.txt"
+
+    def run(tags_text: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+        tags_path.write_text(tags_text)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(APP_ROOT / "scripts/ci_release_plan.py"),
+                "--base", "INITIAL",
+                "--plan", str(plan_path),
+                "--release-pages", str(pages_path),
+                "--release-tags", str(tags_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
+        return result, outputs
+
+    missing, outputs = run("")
+    assert missing.returncode == 0, missing.stderr
+    assert "git tag " + tag + " is missing" in missing.stderr
+    assert "watchers" in json.loads(outputs["components"])
+    assert json.loads(outputs["tags"])["watchers"] == tag
+
+    wrong, outputs = run(f"{'e' * 40}\trefs/tags/{tag}\n")
+    assert wrong.returncode == 0, wrong.stderr
+    assert "points at " + "e" * 40 in wrong.stderr
+    assert "watchers" in json.loads(outputs["components"])
+
+    correct, outputs = run(f"{built_from}\trefs/tags/{tag}\n")
+    assert correct.returncode == 0, correct.stderr
+    assert "watchers" not in json.loads(outputs["components"])
+
+    annotated, outputs = run(
+        f"{'e' * 40}\trefs/tags/{tag}\n"
+        f"{built_from}\trefs/tags/{tag}^{{}}\n"
+    )
+    assert annotated.returncode == 0, annotated.stderr
+    assert "watchers" not in json.loads(outputs["components"])
+
+
 def test_sdk_validation_reacts_to_removed_media_source(tmp_path):
     workflow = yaml.safe_load(WORKFLOW.read_text())
     step = next(
@@ -756,6 +921,8 @@ def test_plan_falls_back_to_full_inventory_when_force_pushed_base_is_unavailable
         'python3 scripts/app_build.py plan --base "$base"'
     )
     assert 'scripts/ci_release_plan.py --base "$base"' in run
+    assert 'git ls-remote --tags origin > "$RUNNER_TEMP/app-release-tags.txt"' in run
+    assert '--release-tags "$RUNNER_TEMP/app-release-tags.txt"' in run
 
 
 def test_release_workflow_covers_all_commonui_sdk_recipe_dependencies():
@@ -1189,6 +1356,7 @@ def test_publisher_does_not_overwrite_a_published_release(tmp_path):
         release_exists=True,
         release_draft=False,
         release_assets=sorted(WATCHERS_TEST_ASSETS),
+        release_body=f"Built from {'b' * 40}.\n",
         tag_exists=True,
         tag_commit="b" * 40,
         main_sha="b" * 40,
@@ -1198,6 +1366,7 @@ def test_publisher_does_not_overwrite_a_published_release(tmp_path):
     assert "already published" in result.stdout
     assert not any(call[1:3] == ["release", "upload"] for call in state["calls"])
     assert not any(call[1:3] == ["release", "edit"] for call in state["calls"])
+    assert not any(call[1:3] == ["release", "delete"] for call in state["calls"])
 
 def test_publisher_rejects_a_published_release_with_incomplete_assets(tmp_path):
     result, state = run_publish_script(
@@ -1282,7 +1451,7 @@ def test_publisher_replaces_a_stale_untagged_draft_from_another_commit(tmp_path)
     assert state["created_target"] == RELEASE_SHA
     assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
 
-def test_publisher_resumes_an_untagged_draft_from_the_current_commit(tmp_path):
+def test_publisher_resumes_an_untagged_draft_and_creates_its_tag(tmp_path):
     result, state = run_publish_script(
         tmp_path,
         release_exists=True,
@@ -1294,6 +1463,21 @@ def test_publisher_resumes_an_untagged_draft_from_the_current_commit(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert state["release_draft"] is False
+    assert state["tag_exists"] is True
+    assert state["tag_commit"] == RELEASE_SHA
+    assert state["created_tag_ref"] == "refs/tags/watchers-v0.0.2"
+    assert state["created_tag_sha"] == RELEASE_SHA
+    assert [
+        "gh",
+        "api",
+        "--method",
+        "POST",
+        "repos/actions-bot-builder/dotfiles/git/refs",
+        "-f",
+        "ref=refs/tags/watchers-v0.0.2",
+        "-f",
+        f"sha={RELEASE_SHA}",
+    ] in state["calls"]
     assert not any(
         call[1:3] == ["release", "create"] for call in state["calls"]
     )
@@ -1307,7 +1491,7 @@ def test_publisher_resumes_an_untagged_draft_from_the_current_commit(tmp_path):
     ] in state["calls"]
     assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
 
-def test_publisher_rejects_a_published_release_without_a_matching_tag(tmp_path):
+def test_publisher_heals_a_published_release_without_a_matching_tag(tmp_path):
     result, state = run_publish_script(
         tmp_path,
         release_exists=True,
@@ -1316,11 +1500,38 @@ def test_publisher_rejects_a_published_release_without_a_matching_tag(tmp_path):
         tag_exists=False,
     )
 
-    assert result.returncode != 0
-    assert "is published but has no matching git tag" in result.stderr
-    assert not any(
-        call[1:3] == ["release", "upload"] for call in state["calls"]
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert state["tag_exists"] is True
+    assert state["tag_commit"] == RELEASE_SHA
+    assert ["gh", "release", "delete", "watchers-v0.0.2", "--yes"] in state["calls"]
+    assert [
+        "gh", "release", "delete", "watchers-v0.0.2", "--yes", "--cleanup-tag"
+    ] not in state["calls"]
+    assert state["created_target"] == RELEASE_SHA
+    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
+    assert any(call[1:3] == ["release", "edit"] for call in state["calls"])
+
+def test_publisher_heals_a_published_release_whose_tag_points_at_another_commit(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        release_assets=sorted(WATCHERS_TEST_ASSETS),
+        release_body=f"Built from {'b' * 40}.\n",
+        tag_exists=True,
+        tag_commit="c" * 40,
     )
+
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert state["tag_exists"] is True
+    assert state["tag_commit"] == RELEASE_SHA
+    assert [
+        "gh", "release", "delete", "watchers-v0.0.2", "--yes", "--cleanup-tag"
+    ] in state["calls"]
+    assert state["created_target"] == RELEASE_SHA
+    assert set(state["release_assets"]) == WATCHERS_TEST_ASSETS
 
 
 def test_installer_plan_recovers_releases_missing_from_the_release_list(tmp_path):
@@ -1382,6 +1593,530 @@ def test_installer_plan_does_not_skip_for_a_newer_release(tmp_path):
         "tag=commonui-installer-v0.1.2",
         "publish_required=true",
     ]
+
+
+def test_installer_plan_skips_push_when_head_matches_and_tag_exists(tmp_path):
+    releases = [[{
+        "tag_name": "commonui-installer-v0.1.0",
+        "draft": False,
+        "prerelease": False,
+        "body": f"Built from {RELEASE_SHA}.",
+    }]]
+    result, github_output = run_installer_plan(
+        tmp_path,
+        json.dumps(releases),
+        git_tags={"commonui-installer-v0.1.0": RELEASE_SHA},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert github_output.read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.0",
+        "tag=commonui-installer-v0.1.0",
+        "publish_required=false",
+    ]
+
+
+def test_installer_plan_rebuilds_when_head_matches_but_tag_is_missing_or_wrong(tmp_path):
+    releases = [[{
+        "tag_name": "commonui-installer-v0.1.0",
+        "draft": False,
+        "prerelease": False,
+        "body": f"Built from {RELEASE_SHA}.",
+    }]]
+    missing = run_installer_plan(
+        tmp_path,
+        json.dumps(releases),
+        git_tags={},
+    )
+    assert missing[0].returncode == 0, missing[0].stderr
+    assert missing[1].read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.0",
+        "tag=commonui-installer-v0.1.0",
+        "publish_required=true",
+    ]
+
+    wrong = run_installer_plan(
+        tmp_path / "wrong",
+        json.dumps(releases),
+        git_tags={"commonui-installer-v0.1.0": "b" * 40},
+    )
+    assert wrong[0].returncode == 0, wrong[0].stderr
+    assert "git tag points at" in wrong[0].stderr
+    assert wrong[1].read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.0",
+        "tag=commonui-installer-v0.1.0",
+        "publish_required=true",
+    ]
+
+    annotated = run_installer_plan(
+        tmp_path / "annotated",
+        json.dumps(releases),
+        git_tags={
+            "commonui-installer-v0.1.0": {
+                "tag_object": "c" * 40,
+                "commit": RELEASE_SHA,
+            }
+        },
+    )
+    assert annotated[0].returncode == 0, annotated[0].stderr
+    assert annotated[1].read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.0",
+        "tag=commonui-installer-v0.1.0",
+        "publish_required=false",
+    ]
+
+
+def test_installer_plan_publish_required_is_false_for_pull_requests(tmp_path):
+    releases = [[{
+        "tag_name": "commonui-installer-v0.1.0",
+        "draft": False,
+        "prerelease": False,
+        "body": f"Built from {RELEASE_SHA}.",
+    }]]
+    result, github_output = run_installer_plan(
+        tmp_path,
+        json.dumps(releases),
+        event_name="pull_request",
+        git_tags={},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert github_output.read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.0",
+        "tag=commonui-installer-v0.1.0",
+        "publish_required=false",
+    ]
+
+
+def test_installer_plan_reuses_unchanged_release_but_republishes_missing_tag(tmp_path):
+    releases = [[{
+        "tag_name": "commonui-installer-v0.1.0",
+        "draft": False,
+        "prerelease": False,
+        "body": f"Built from {'b' * 40}.",
+    }]]
+    with_tag = run_installer_plan(
+        tmp_path,
+        json.dumps(releases),
+        git_tags={"commonui-installer-v0.1.0": "b" * 40},
+        known_commits=["b" * 40],
+        diff_clean=True,
+    )
+    assert with_tag[0].returncode == 0, with_tag[0].stderr
+    assert with_tag[1].read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.0",
+        "tag=commonui-installer-v0.1.0",
+        "publish_required=false",
+    ]
+
+    without_tag = run_installer_plan(
+        tmp_path / "no-tag",
+        json.dumps(releases),
+        git_tags={},
+        known_commits=["b" * 40],
+        diff_clean=True,
+    )
+    assert without_tag[0].returncode == 0, without_tag[0].stderr
+    assert without_tag[1].read_text(encoding="utf-8").splitlines() == [
+        "version=0.1.0",
+        "tag=commonui-installer-v0.1.0",
+        "publish_required=true",
+    ]
+
+
+def run_installer_publish_step(
+    tmp_path: Path,
+    *,
+    rolling: bool = False,
+    release_exists: bool = False,
+    release_draft: bool = False,
+    release_target: str = RELEASE_SHA,
+    release_body: str = "",
+    release_assets: dict[str, str] | None = None,
+    tag_exists: bool = False,
+    tag_commit: str = RELEASE_SHA,
+    latest_tag_exists: bool = False,
+    latest_tag_commit: str = RELEASE_SHA,
+    latest_release_exists: bool = False,
+    main_sha: str = RELEASE_SHA,
+    diff_clean: bool = False,
+) -> tuple[subprocess.CompletedProcess[str], dict]:
+    workflow = yaml.safe_load(INSTALLER_WORKFLOW.read_text(encoding="utf-8"))
+    step_name = "Update rolling bootstrap release" if rolling else "Publish the versioned Rust daemon release"
+    script = next(
+        step["run"] for step in workflow["jobs"]["publish"]["steps"] if step.get("name") == step_name
+    )
+    tag = "commonui-installer-v0.1.0"
+    version = "0.1.0"
+    dist = tmp_path / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    asset = "commonui-installer-x86_64-unknown-linux-gnu"
+    payload_asset = "commonui-installer-payload.tar.gz"
+    files = {
+        asset: b"installer binary fixture",
+        payload_asset: b"payload archive fixture",
+        "commonui-installer.service": b"[Service]\n",
+        "commonui-installer.bash": b"# completion\n",
+    }
+    for name, contents in files.items():
+        (dist / name).write_bytes(contents)
+    for name in (asset, payload_asset):
+        digest = hashlib.sha256(files[name]).hexdigest()
+        (dist / f"{name}.sha256").write_text(f"{digest}  {name}\n", encoding="utf-8")
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir(exist_ok=True)
+    github_output = tmp_path / "github-output"
+    github_output.touch()
+    state_path = tmp_path / "installer-state.json"
+    state = {
+        "tag": tag,
+        "tag_exists": tag_exists,
+        "tag_commit": tag_commit,
+        "release_exists": release_exists,
+        "release_draft": release_draft,
+        "release_target": release_target,
+        "release_body": release_body,
+        "release_assets": release_assets or {},
+        "latest_tag_exists": latest_tag_exists,
+        "latest_tag_commit": latest_tag_commit,
+        "latest_release_exists": latest_release_exists,
+        "main_sha": main_sha,
+        "diff_clean": diff_clean,
+        "calls": [],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    fake_cli = r"""#!/usr/bin/env python3
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+state_path = Path(os.environ["INSTALLER_STATE"])
+state = json.loads(state_path.read_text(encoding="utf-8"))
+tool = Path(sys.argv[0]).name
+args = sys.argv[1:]
+
+def save():
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+def record():
+    state["calls"].append([tool, *args])
+    save()
+
+if tool == "git":
+    if args[:1] == ["ls-remote"]:
+        ref = args[-1]
+        if ref == "refs/heads/main":
+            print(f"{state['main_sha']}\t{ref}")
+            raise SystemExit(0)
+        when = state["tag"] if ref == f"refs/tags/{state['tag']}" else "commonui-installer-latest"
+        if ref == f"refs/tags/{when}":
+            exists = state["tag_exists"] if when == state["tag"] else state["latest_tag_exists"]
+            if exists:
+                commit = state["tag_commit"] if when == state["tag"] else state["latest_tag_commit"]
+                print(f"{commit}\t{ref}")
+                raise SystemExit(0)
+            raise SystemExit(2 if "--exit-code" in args else 0)
+    if args[:1] == ["fetch"]:
+        record()
+        raise SystemExit(0)
+    if args[:1] == ["rev-parse"]:
+        print(state["tag_commit"])
+        raise SystemExit(0)
+    if args[:1] == ["diff"]:
+        raise SystemExit(0 if state.get("diff_clean") else 1)
+    raise SystemExit(f"unexpected git command: {args}")
+
+if args[:1] == ["api"]:
+    method = args[args.index("--method") + 1]
+    endpoint = args[args.index("--method") + 2]
+    values = {}
+    for index, arg in enumerate(args):
+        if arg == "-f" and index + 1 < len(args):
+            key, _, value = args[index + 1].partition("=")
+            values[key] = value
+    if method == "POST" and endpoint.endswith("/git/refs"):
+        ref = values.get("ref", "")
+        sha = values.get("sha", "")
+        if ref == f"refs/tags/{state['tag']}":
+            if state["tag_exists"]:
+                print("Reference already exists", file=sys.stderr)
+                raise SystemExit(1)
+            state["tag_exists"] = True
+            state["tag_commit"] = sha
+        elif ref == "refs/tags/commonui-installer-latest":
+            if state["latest_tag_exists"]:
+                print("Reference already exists", file=sys.stderr)
+                raise SystemExit(1)
+            state["latest_tag_exists"] = True
+            state["latest_tag_commit"] = sha
+        else:
+            raise SystemExit(f"unexpected created ref: {ref}")
+        record()
+        raise SystemExit(0)
+    if method == "PATCH" and endpoint.endswith("/git/refs/tags/commonui-installer-latest"):
+        state["latest_tag_exists"] = True
+        state["latest_tag_commit"] = values.get("sha", "")
+        record()
+        raise SystemExit(0)
+    raise SystemExit(f"unexpected api command: {args}")
+
+if args[:2] == ["release", "view"]:
+    target = args[2] if len(args) > 2 else ""
+    if target == "commonui-installer-latest":
+        if not state["latest_release_exists"]:
+            print("release not found", file=sys.stderr)
+            raise SystemExit(1)
+        raise SystemExit(0)
+    if target != state["tag"] or not state["release_exists"]:
+        print("release not found", file=sys.stderr)
+        raise SystemExit(1)
+    if any("assets" in arg for arg in args):
+        assets = [
+            {"name": name, "digest": f"sha256:{digest}"}
+            for name, digest in sorted(state["release_assets"].items())
+        ]
+        print(json.dumps({"assets": assets}))
+    else:
+        print(json.dumps({
+            "isDraft": state["release_draft"],
+            "targetCommitish": state["release_target"],
+            "body": state["release_body"],
+        }))
+    raise SystemExit(0)
+
+if args[:2] == ["release", "create"]:
+    target = args[2]
+    if "--verify-tag" in args:
+        exists = state["tag_exists"] if target == state["tag"] else state["latest_tag_exists"]
+        if not exists:
+            print("tag does not exist", file=sys.stderr)
+            raise SystemExit(1)
+    if target == "commonui-installer-latest":
+        state["latest_release_exists"] = True
+    else:
+        if target != state["tag"]:
+            raise SystemExit(f"unexpected created release tag: {target}")
+        state["release_exists"] = True
+        state["release_draft"] = "--draft" in args
+        state["release_assets"] = {}
+        if "--target" in args:
+            state["release_target"] = args[args.index("--target") + 1]
+    record()
+    raise SystemExit(0)
+
+if args[:2] == ["release", "delete"]:
+    target = args[2]
+    if target != state["tag"]:
+        raise SystemExit(f"unexpected deleted release: {target}")
+    state["release_exists"] = False
+    state["release_assets"] = {}
+    if "--cleanup-tag" in args:
+        state["tag_exists"] = False
+    record()
+    raise SystemExit(0)
+
+if args[:2] == ["release", "upload"]:
+    target = args[2]
+    for path in args[3:]:
+        if path.startswith("--"):
+            break
+        file_path = Path(path)
+        digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+        if target == state["tag"]:
+            state["release_assets"][file_path.name] = digest
+    record()
+    raise SystemExit(0)
+
+if args[:2] == ["release", "edit"]:
+    target = args[2]
+    if target == state["tag"] and "--draft=false" in args:
+        state["release_draft"] = False
+    record()
+    raise SystemExit(0)
+
+raise SystemExit(f"unexpected gh command: {args}")
+"""
+    for name in ("git", "gh"):
+        executable = fake_bin / name
+        executable.write_text(fake_cli, encoding="utf-8")
+        executable.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+        "INSTALLER_STATE": str(state_path),
+        "VERSION": version,
+        "TAG": tag,
+        "GITHUB_SHA": RELEASE_SHA,
+        "GITHUB_REPOSITORY": "actions-bot-builder/dotfiles",
+        "GITHUB_OUTPUT": str(github_output),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+        "RUNNER_TEMP": str(runner_temp),
+    }
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["github_output"] = github_output.read_text(encoding="utf-8")
+    return result, state
+
+
+def test_installer_publish_reuses_a_verified_published_release(tmp_path):
+    assets = {
+        "commonui-installer-x86_64-unknown-linux-gnu": hashlib.sha256(
+            b"installer binary fixture"
+        ).hexdigest(),
+        "commonui-installer-payload.tar.gz": hashlib.sha256(
+            b"payload archive fixture"
+        ).hexdigest(),
+    }
+    result, state = run_installer_publish_step(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        release_body=f"Built from {RELEASE_SHA}.\n",
+        release_assets=assets,
+        tag_exists=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "already published" in result.stdout
+    assert not any(
+        call[:3] in (["gh", "release", "upload"], ["gh", "release", "delete"], ["gh", "release", "create"], ["gh", "release", "edit"])
+        or call[:2] == ["gh", "api"]
+        for call in state["calls"]
+    )
+
+
+def test_installer_publish_skips_stale_build_when_main_moved_without_logic_changes(tmp_path):
+    result, state = run_installer_publish_step(
+        tmp_path,
+        main_sha="b" * 40,
+        diff_clean=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "skip_release=true" in state["github_output"]
+    assert not any(call[0] == "gh" for call in state["calls"])
+
+
+def test_installer_publish_heals_a_published_release_without_a_tag(tmp_path):
+    result, state = run_installer_publish_step(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        tag_exists=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["tag_exists"] is True
+    assert state["tag_commit"] == RELEASE_SHA
+    assert state["release_draft"] is False
+    assert ["gh", "release", "delete", "commonui-installer-v0.1.0", "--yes"] in state["calls"]
+    assert any(
+        call[:2] == ["gh", "api"] and call[4].endswith("/git/refs")
+        for call in state["calls"]
+    )
+    assert any(
+        call[:3] == ["gh", "release", "create"] and "--verify-tag" in call
+        for call in state["calls"]
+    )
+    assert "commonui-installer-x86_64-unknown-linux-gnu" in state["release_assets"]
+    assert "commonui-installer-payload.tar.gz" in state["release_assets"]
+
+
+def test_installer_publish_heals_a_published_release_with_wrong_tag_target(tmp_path):
+    result, state = run_installer_publish_step(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        release_body=f"Built from {'b' * 40}.\n",
+        tag_exists=True,
+        tag_commit="c" * 40,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert state["tag_exists"] is True
+    assert state["tag_commit"] == RELEASE_SHA
+    assert [
+        "gh", "release", "delete", "commonui-installer-v0.1.0", "--yes", "--cleanup-tag"
+    ] in state["calls"]
+    assert state["release_assets"].keys() >= {
+        "commonui-installer-x86_64-unknown-linux-gnu",
+        "commonui-installer-payload.tar.gz",
+    }
+
+
+def test_installer_publish_resumes_an_untagged_draft_by_creating_the_tag(tmp_path):
+    result, state = run_installer_publish_step(
+        tmp_path,
+        release_exists=True,
+        release_draft=True,
+        release_target=RELEASE_SHA,
+        tag_exists=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["release_draft"] is False
+    assert state["tag_exists"] is True
+    assert state["tag_commit"] == RELEASE_SHA
+    assert not any(call[:3] == ["gh", "release", "create"] for call in state["calls"])
+    assert any(
+        call[:2] == ["gh", "api"] and call[4].endswith("/git/refs")
+        for call in state["calls"]
+    )
+
+
+def test_installer_rolling_release_creates_missing_tag_before_release(tmp_path):
+    result, state = run_installer_publish_step(
+        tmp_path,
+        rolling=True,
+        latest_tag_exists=False,
+        latest_release_exists=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["latest_tag_exists"] is True
+    assert state["latest_tag_commit"] == RELEASE_SHA
+    assert state["latest_release_exists"] is True
+    assert any(
+        call[:2] == ["gh", "api"] and call[4].endswith("/git/refs")
+        for call in state["calls"]
+    )
+    assert not any(call[:2] == ["gh", "api"] and call[3] == "PATCH" for call in state["calls"])
+    create = next(call for call in state["calls"] if call[:3] == ["gh", "release", "create"])
+    assert "--verify-tag" in create
+    assert any(call[:3] == ["gh", "release", "upload"] for call in state["calls"])
+
+
+def test_installer_rolling_release_retargets_an_existing_tag(tmp_path):
+    result, state = run_installer_publish_step(
+        tmp_path,
+        rolling=True,
+        latest_tag_exists=True,
+        latest_tag_commit="b" * 40,
+        latest_release_exists=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert state["latest_tag_commit"] == RELEASE_SHA
+    assert any(
+        call[:2] == ["gh", "api"] and call[3] == "PATCH" for call in state["calls"]
+    )
+    assert not any(
+        call[:2] == ["gh", "api"] and call[3] == "POST" for call in state["calls"]
+    )
+    assert not any(call[:3] == ["gh", "release", "create"] for call in state["calls"])
+    assert any(call[:3] == ["gh", "release", "upload"] for call in state["calls"])
 
 
 def test_installer_publish_creates_missing_release_tag():
@@ -1520,9 +2255,8 @@ def test_published_release_reruns_verify_the_complete_asset_inventory():
     tag_check = publisher.index('if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then')
     assert tag_fetch < tag_commit < tag_check
     assert "assert_current_main" in publisher
-    assert publisher.index('if [[ "$draft" == false ]]; then') < publisher.index(
-        "assert_current_main"
-    )
+    draft_check = publisher.index('if [[ "$draft" == false ]]; then')
+    assert draft_check < publisher.index("assert_current_main\n", draft_check)
     assert publisher.rindex("assert_current_main") < publisher.index(
         'gh release edit "$tag" --draft=false'
     )
@@ -1539,7 +2273,9 @@ def test_release_api_creates_new_tag_at_the_built_commit():
 
     assert 'gh release create "$tag" --draft --target "$GITHUB_SHA"' in publisher
     assert 'git push origin "$GITHUB_SHA:refs/tags/$tag"' not in publisher
-    assert 'echo "$tag is published but has no matching git tag"' in publisher
+    assert 'Published release $tag has no matching git tag; healing by republishing' in publisher
+    assert 'Published release $tag tag points at $tag_commit, expected $built_from' in publisher
+    assert 'gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs"' in publisher
     assert 'Removing stale untagged draft $tag from' in publisher
     assert 'git fetch --no-tags origin "refs/tags/$tag"' in publisher
     assert "tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')" in publisher

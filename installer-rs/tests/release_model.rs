@@ -1,8 +1,9 @@
 use commonui_installer::config::DEFAULT_REPO;
 use commonui_installer::manifest::{
     app_status, decode_active_release_job_versions, decode_active_release_run_ids,
-    decode_github_manifest_response, decode_github_release_test_statuses,
-    decode_github_release_versions, decode_github_releases_response, decode_latest_release_run,
+    decode_github_manifest_response, decode_github_release_asset_digests,
+    decode_github_release_test_statuses, decode_github_release_versions,
+    decode_github_releases_response, decode_latest_release_run,
     detect_cpu_target, expected_release_assets, github_next_page_url,
     github_next_page_url_with_base, github_releases_url,
     pending_release_message, release_run_failure_message, validate_manifest_shape,
@@ -226,6 +227,68 @@ fn release_inventory_fallback_and_test_statuses() {
     let comp = &manifest["components"][0];
     assert!(pending_release_message(comp, Some("v0.0.3"), "intel13", true).unwrap().contains("Release build in progress"));
     assert_eq!(app_status(comp, None, "intel13", DEFAULT_REPO, None), "Not installed");
+}
+
+#[test]
+fn release_inventory_skips_prereleases() {
+    let manifest = fixture_manifest(json!([{
+        "id": "app-a",
+        "version": "v0.0.2",
+        "release": true,
+        "install": "binary",
+        "artifact": "{app}/app-a"
+    }]));
+    let releases = serde_json::to_vec(&json!([
+        {
+            "tag_name": "app-a-v0.0.1",
+            "draft": false,
+            "assets": [{"name": "app-a-native-app-a"}]
+        },
+        {
+            "tag_name": "app-a-v0.0.2",
+            "draft": false,
+            "prerelease": true,
+            "assets": [{"name": "app-a-native-app-a"}]
+        }
+    ]))
+    .unwrap();
+    let versions = decode_github_release_versions(&releases, &manifest).unwrap();
+    assert_eq!(versions["app-a"]["native"], "v0.0.1");
+
+    // Asset digests and CI test status records from prerelease entries must be
+    // ignored too, so a prerelease cannot masquerade as the shipped build.
+    let prerelease_only = serde_json::to_vec(&json!([{
+        "tag_name": "app-a-v0.0.2",
+        "draft": false,
+        "prerelease": true,
+        "body": format!("<!-- commonui-ci-tests: {} -->", json!({
+            "schema_version": 1,
+            "component": "app-a",
+            "version": "v0.0.2",
+            "result": "success",
+            "url": "https://github.com/owner/apps/actions/runs/456"
+        })),
+        "assets": [{
+            "name": "app-a-native-app-a",
+            "state": "uploaded",
+            "digest": format!("sha256:{}", "c".repeat(64))
+        }]
+    }]))
+    .unwrap();
+    let prerelease_versions = BTreeMap::from([(
+        "app-a".to_owned(),
+        BTreeMap::from([("native".to_owned(), "v0.0.2".to_owned())]),
+    )]);
+    let digests = decode_github_release_asset_digests(
+        &prerelease_only,
+        &manifest,
+        "native",
+        &prerelease_versions,
+    )
+    .unwrap();
+    assert!(digests.is_empty());
+    let statuses = decode_github_release_test_statuses(&prerelease_only, &manifest, "owner/apps").unwrap();
+    assert!(statuses.is_empty());
 }
 
 #[test]

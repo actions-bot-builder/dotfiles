@@ -1645,6 +1645,7 @@ pub fn install_self_with_api_root(
         Ok(UpdateOutcome::UpToDate) => {
             let need_payload = force
                 || !payload_manifest.is_file()
+                || installed_payload_issue(&payload_dir).is_some()
                 || (!BUILD_REVISION.is_empty()
                     && installed_revision(&payload_dir).as_deref() != Some(BUILD_REVISION));
             if need_payload {

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -176,20 +177,30 @@ def cache_file_path() -> Path:
     return base / CACHE_DIR_NAME / SEEN_TAGS_NAME
 
 
-def load_seen_tags() -> set[tuple[str, str]]:
+def query_fingerprint(queries: list[str]) -> str:
+    canonical = json.dumps(
+        sorted(queries), ensure_ascii=False, separators=(",", ":")
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def load_seen_tags(fingerprint: str) -> set[tuple[str, str]]:
     try:
         lines = cache_file_path().read_text(encoding="utf-8").splitlines()
     except OSError:
         return set()
     seen: set[tuple[str, str]] = set()
     for line in lines:
-        ref, separator, oid = line.partition("\t")
-        if separator and ref.startswith("refs/tags/") and oid:
+        ref, separator, rest = line.partition("\t")
+        if not separator or not ref.startswith("refs/tags/"):
+            continue
+        oid, fingerprint_separator, cached_fingerprint = rest.partition("\t")
+        if fingerprint_separator and oid and cached_fingerprint == fingerprint:
             seen.add((ref, oid))
     return seen
 
 
-def save_seen_tags(entries: set[tuple[str, str]]) -> None:
+def save_seen_tags(entries: set[tuple[str, str]], fingerprint: str) -> None:
     path = cache_file_path()
     temporary = ""
     try:
@@ -197,7 +208,7 @@ def save_seen_tags(entries: set[tuple[str, str]]) -> None:
         fd, temporary = tempfile.mkstemp(prefix=".seen-tags.", dir=path.parent, text=True)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             for ref, oid in sorted(entries):
-                handle.write(f"{ref}\t{oid}\n")
+                handle.write(f"{ref}\t{oid}\t{fingerprint}\n")
         os.replace(temporary, path)
     except OSError:
         if temporary:
@@ -205,6 +216,25 @@ def save_seen_tags(entries: set[tuple[str, str]]) -> None:
                 os.unlink(temporary)
             except OSError:
                 pass
+
+
+def read_push_updates() -> list[tuple[str, str, str, str]]:
+    """Read the ref updates git passes to pre-push hooks on stdin."""
+    try:
+        if sys.stdin.isatty():
+            return []
+        raw = sys.stdin.read()
+    except (OSError, ValueError):
+        return []
+    updates: list[tuple[str, str, str, str]] = []
+    for line in raw.splitlines():
+        fields = line.split()
+        if len(fields) != 4:
+            continue
+        local_ref, local_oid, remote_ref, remote_oid = fields
+        if local_oid and remote_ref:
+            updates.append((local_ref, local_oid, remote_ref, remote_oid))
+    return updates
 
 
 def refs_for_commit(root: Path, commit: str) -> list[str]:
@@ -217,17 +247,25 @@ def refs_for_commit(root: Path, commit: str) -> list[str]:
     return [line for line in result.stdout.splitlines() if line]
 
 
+def resolve_commit(root: Path, oid: str) -> str:
+    result = run_git(root, ["rev-parse", "--verify", "--quiet", f"{oid}^{{commit}}"])
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
 def scan_history(
     root: Path,
     branches: list[tuple[str, str]],
     head_commit: str,
     uncached_tags: list[tuple[str, str, str]],
     queries: list[str],
+    extra_commits: list[str] | None = None,
 ) -> tuple[list[str], str]:
     source_refs = [ref for ref, _ in branches]
     if head_commit:
         source_refs.append("HEAD")
     source_refs.extend(ref for ref, _, _ in uncached_tags)
+    extra_commits = list(dict.fromkeys(extra_commits or []))
+    source_refs.extend(extra_commits)
     source_refs = list(dict.fromkeys(source_refs))
     if not source_refs:
         return [], ""
@@ -246,6 +284,7 @@ def scan_history(
     if head_commit:
         commits.add(head_commit)
     commits.update(peeled for _, _, peeled in uncached_tags)
+    commits.update(extra_commits)
     if not commits:
         return [], ""
 
@@ -321,7 +360,28 @@ def main() -> int:
     if tag_error:
         return fail("Git tag scan failed", tag_error)
 
-    seen_tags = load_seen_tags()
+    push_updates = read_push_updates()
+    deleted_tag_names = {
+        remote_ref.removeprefix("refs/tags/")
+        for _local_ref, local_oid, remote_ref, _remote_oid in push_updates
+        if remote_ref.startswith("refs/tags/") and local_oid.strip("0") == ""
+    }
+    if deleted_tag_names:
+        tags = [
+            tag
+            for tag in tags
+            if tag[0] not in {f"refs/tags/{name}" for name in deleted_tag_names}
+        ]
+    extra_commits: list[str] = []
+    for _local_ref, local_oid, _remote_ref, _remote_oid in push_updates:
+        if local_oid.strip("0") == "":
+            continue
+        commit = resolve_commit(root, local_oid)
+        if commit:
+            extra_commits.append(commit)
+
+    fingerprint = query_fingerprint(queries)
+    seen_tags = load_seen_tags(fingerprint)
     uncached_tags = [
         tag for tag in tags if (tag[0], tag[1]) not in seen_tags
     ]
@@ -329,7 +389,7 @@ def main() -> int:
     head_commit = head_result.stdout.strip() if head_result.returncode == 0 else ""
 
     details_lines, history_error = scan_history(
-        root, branches, head_commit, uncached_tags, queries
+        root, branches, head_commit, uncached_tags, queries, extra_commits
     )
     if history_error:
         return fail("Git history scan failed", history_error)
@@ -345,7 +405,8 @@ def main() -> int:
 
     if uncached_tags:
         save_seen_tags(
-            seen_tags | {(ref, tag_object) for ref, tag_object, _ in uncached_tags}
+            seen_tags | {(ref, tag_object) for ref, tag_object, _ in uncached_tags},
+            fingerprint,
         )
     return 0
 

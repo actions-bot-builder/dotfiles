@@ -199,6 +199,17 @@ define reconcile_user_unit
 	echo "  systemd $$unit:$${changed:- unchanged}"
 endef
 
+# Restart an active user unit after an install that systemd cannot observe as a
+# unit-file change (for example, installing Plasma widgets).
+#
+#   $(call restart_active_user_unit,<unit>)
+#
+define restart_active_user_unit
+	@if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet $(1) 2>/dev/null; then \
+		systemctl --user restart $(1); \
+	fi
+endef
+
 # A batch install with SUPERBUILD_PREBUILT=1 (see make/superbuild.mk) installs
 # every launcher and then refreshes the database once: repeated
 # update-desktop-database runs over the same directory added nothing. A

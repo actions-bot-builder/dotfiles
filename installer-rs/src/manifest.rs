@@ -888,7 +888,9 @@ pub fn decode_github_release_versions(
     let mut by_tag: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for release in list {
         let Some(obj) = release.as_object() else { continue };
-        if obj.get("draft").and_then(Value::as_bool) == Some(true) {
+        if obj.get("draft").and_then(Value::as_bool) == Some(true)
+            || obj.get("prerelease").and_then(Value::as_bool) == Some(true)
+        {
             continue;
         }
         let Some(tag) = obj.get("tag_name").and_then(Value::as_str) else {
@@ -972,6 +974,7 @@ pub fn decode_github_release_asset_digests(
                 continue;
             };
             if obj.get("draft").and_then(Value::as_bool) == Some(true)
+                || obj.get("prerelease").and_then(Value::as_bool) == Some(true)
                 || obj.get("tag_name").and_then(Value::as_str) != Some(tag.as_str())
             {
                 continue;
@@ -1045,7 +1048,9 @@ pub fn decode_github_release_test_statuses_by_version(
     let mut by_tag: BTreeMap<String, &str> = BTreeMap::new();
     for release in list {
         let Some(obj) = release.as_object() else { continue };
-        if obj.get("draft").and_then(Value::as_bool) == Some(true) {
+        if obj.get("draft").and_then(Value::as_bool) == Some(true)
+            || obj.get("prerelease").and_then(Value::as_bool) == Some(true)
+        {
             continue;
         }
         if let (Some(tag), Some(body)) = (

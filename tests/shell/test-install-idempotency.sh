@@ -243,13 +243,16 @@ fake-stack-key" "$out" || return 1
 
 test_install_recipes_never_restart_units_unconditionally() {
 	# A new app that restarts its unit in the install recipe reintroduces the
-	# restarts this suite exists to prevent. Only the shared helper may name the
+	# restarts this suite exists to prevent. Only the shared helpers may name the
 	# verb, and every unit install has to reconcile through it.
 	local offenders
 	offenders="$(git -C "$APPS_ROOT" grep -n -e 'systemctl --user restart' -- \
 		Makefile ':(glob)**/Makefile' ':(glob)**/*.mk' 2>/dev/null \
 		| grep -vF 'make/ram-build.mk:' || true)"
 	assert_equals "" "$offenders" || return 1
+
+	assert_contains "$(cat "$APPS_ROOT/make/ram-build.mk")" \
+		'define restart_active_user_unit' "active-unit restart helper exists" || return 1
 
 	local reconciled
 	reconciled="$(git -C "$APPS_ROOT" grep -l -e 'reconcile_user_unit' -- \

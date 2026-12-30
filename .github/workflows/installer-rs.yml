@@ -218,11 +218,54 @@ jobs:
               latest_sha = sha_match.group(1) if sha_match else None
 
           publish_required = event_name == "push"
+          latest_tag_exists = False
+          if latest_ver is not None:
+              latest_tag = (
+                  f"commonui-installer-v{latest_ver[0]}.{latest_ver[1]}.{latest_ver[2]}"
+              )
+              tag_ref = f"refs/tags/{latest_tag}"
+              tag_check = subprocess.run(
+                  ["git", "ls-remote", "--exit-code", "origin", tag_ref, f"{tag_ref}^{{}}"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if tag_check.returncode == 0:
+                  tag_target = ""
+                  tag_lines = [
+                      line.split() for line in tag_check.stdout.splitlines() if line.strip()
+                  ]
+                  for fields in tag_lines:
+                      if len(fields) >= 2 and fields[1] == f"{tag_ref}^{{}}":
+                          tag_target = fields[0]
+                          break
+                  if not tag_target:
+                      for fields in tag_lines:
+                          if len(fields) >= 2 and fields[1] == tag_ref:
+                              tag_target = fields[0]
+                              break
+                  if not tag_target:
+                      print(
+                          f"::warning::Git tag {latest_tag} resolved without a commit target",
+                          file=sys.stderr,
+                      )
+                  elif latest_sha and tag_target != latest_sha:
+                      print(
+                          f"::warning::Recovering {latest_tag}: git tag points at "
+                          f"{tag_target}, but the release was built from {latest_sha}",
+                          file=sys.stderr,
+                      )
+                  else:
+                      latest_tag_exists = True
+              elif tag_check.returncode != 2:
+                  raise SystemExit(
+                      f"Could not check whether git tag {latest_tag} exists"
+                  )
           if latest_ver is None:
               next_ver = base_tuple
           elif latest_sha == head_sha:
               next_ver = latest_ver
-              publish_required = False
+              publish_required = event_name == "push" and not latest_tag_exists
           else:
               changed = True
               if latest_sha:
@@ -241,7 +284,7 @@ jobs:
                           changed = False
               if not changed:
                   next_ver = latest_ver
-                  publish_required = False
+                  publish_required = event_name == "push" and not latest_tag_exists
               elif base_tuple > latest_ver:
                   next_ver = base_tuple
               elif base_tuple[:2] == latest_ver[:2]:
@@ -525,29 +568,51 @@ jobs:
           fi
 
           draft=""
-          if release_json=$(gh release view "$TAG" --json isDraft,targetCommitish 2>/dev/null); then
+          if release_json=$(gh release view "$TAG" --json isDraft,targetCommitish,body 2>/dev/null); then
             draft=$(jq -r '.isDraft' <<< "$release_json")
+            release_body=$(jq -r '.body // ""' <<< "$release_json")
             if [[ "$draft" == false ]]; then
-              [[ "$tag_exists" == true ]] || { echo "$TAG is published without a git tag" >&2; exit 1; }
-              verify_binary_digest
-              echo "$TAG is already published with the verified asset digest"
-              exit 0
-            fi
-            assert_current_main
-            if [[ "$tag_exists" == true ]]; then
-              git fetch --no-tags origin "refs/tags/$TAG"
-              tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
-              if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
-                gh release delete "$TAG" --yes --cleanup-tag
-                draft=""
-                tag_exists=false
-              fi
-            else
-              target_commitish=$(jq -r '.targetCommitish' <<< "$release_json")
-              if [[ "$target_commitish" != "$GITHUB_SHA" ]]; then
+              if [[ "$tag_exists" != true ]]; then
+                assert_current_main
+                echo "Published $TAG has no matching git tag; healing by republishing at $GITHUB_SHA" >&2
                 gh release delete "$TAG" --yes
                 draft=""
+              else
+                git fetch --no-tags origin "refs/tags/$TAG"
+                tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+                built_from=$(grep -oE 'Built from [0-9a-f]{40}\.' <<< "$release_body" | head -n 1 | awk '{print $3}' | tr -d '.' || true)
+                if [[ -n "$built_from" && "$tag_commit" != "$built_from" ]]; then
+                  assert_current_main
+                  echo "Published $TAG tag points at $tag_commit, expected $built_from; healing by republishing at $GITHUB_SHA" >&2
+                  gh release delete "$TAG" --yes --cleanup-tag
+                  draft=""
+                  tag_exists=false
+                else
+                  verify_binary_digest
+                  echo "$TAG is already published with the verified asset digest"
+                  exit 0
+                fi
               fi
+            elif [[ "$draft" == true ]]; then
+              assert_current_main
+              if [[ "$tag_exists" == true ]]; then
+                git fetch --no-tags origin "refs/tags/$TAG"
+                tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+                if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+                  gh release delete "$TAG" --yes --cleanup-tag
+                  draft=""
+                  tag_exists=false
+                fi
+              else
+                target_commitish=$(jq -r '.targetCommitish' <<< "$release_json")
+                if [[ "$target_commitish" != "$GITHUB_SHA" ]]; then
+                  gh release delete "$TAG" --yes
+                  draft=""
+                fi
+              fi
+            else
+              echo "$TAG has an unexpected draft state: $draft" >&2
+              exit 1
             fi
           fi
 
@@ -643,15 +708,30 @@ jobs:
             exit 0
           fi
           latest_tag="commonui-installer-latest"
-          if ! gh release view "$latest_tag" >/dev/null 2>&1; then
-            gh release create "$latest_tag" --latest=false --target "$GITHUB_SHA" \
-              --title "CommonUI Installer (latest)" \
-              --notes "Rolling bootstrap release for the newest commonui-installer-vX.Y.Z build. See $TAG." || {
-                gh release view "$latest_tag" >/dev/null 2>&1 || exit 1
-              }
+          if git ls-remote --exit-code origin "refs/tags/$latest_tag" >/dev/null; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$latest_tag" \
+              -f "sha=$GITHUB_SHA" -F force=true
+          else
+            status=$?
+            [[ "$status" == 2 ]] || exit "$status"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$latest_tag" -f "sha=$GITHUB_SHA"
           fi
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$latest_tag" \
-            -f "sha=$GITHUB_SHA" -F force=true
+          if ! gh release view "$latest_tag" >/dev/null 2>&1; then
+            gh release create "$latest_tag" --verify-tag --latest=false \
+              --title "CommonUI Installer (latest)" \
+              --notes "Rolling bootstrap release for the newest commonui-installer-vX.Y.Z build. See $TAG." || true
+          fi
+          for delay in 1 2 4 8 16; do
+            if gh release view "$latest_tag" >/dev/null 2>&1; then
+              break
+            fi
+            sleep "$delay"
+          done
+          gh release view "$latest_tag" >/dev/null 2>&1 || {
+            echo "Rolling bootstrap release $latest_tag did not become available" >&2
+            exit 1
+          }
           gh release upload "$latest_tag" \
             "dist/$asset" "dist/$asset.sha256" "dist/$payload_asset" "dist/$payload_asset.sha256" \
             "dist/commonui-installer.service" "dist/commonui-installer.bash" --clobber
