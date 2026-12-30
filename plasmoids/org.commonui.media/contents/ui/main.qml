@@ -20,9 +20,9 @@ PlasmoidItem {
     property string selectedPlayerId: ""
     property string volumeSliderPlayerId: ""
 
-    // On the desktop, only stream and animate video previews while the user is
-    // showing the desktop (Peek at Desktop / Meta+D); freeze on the last frame
-    // once windows are visible again.
+    // On the desktop, only update items and video previews while the user is
+    // showing the desktop (Peek at Desktop / Meta+D); freeze the card list and
+    // frames once windows are visible again.
     readonly property bool livePreviewActive: Plasmoid.formFactor === PlasmaCore.Types.Planar
         ? Boolean(KWindowSystem.showingDesktop) : root.expanded
 
@@ -67,6 +67,15 @@ PlasmoidItem {
         onRowsMoved: root.syncSelection()
         onRowsRemoved: root.syncSelection()
         onRowsInserted: root.syncSelection()
+    }
+
+    // Older commonui-sdk builds do not expose updatesEnabled yet; guard the
+    // binding so mixed SDK/widget versions still load.
+    Binding {
+        target: hub
+        property: "updatesEnabled"
+        value: root.livePreviewActive
+        when: "updatesEnabled" in hub
     }
 
     compactRepresentation: MouseArea {

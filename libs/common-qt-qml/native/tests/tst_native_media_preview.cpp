@@ -85,6 +85,7 @@ class NativeMediaPreviewTest final : public QObject {
 private slots:
     void paintsRapidlyUpdatedFramesWithoutBlankIntervals();
     void staticPreviewKeepsFirstCapturedFrame();
+    void frozenHubDefersItemsAndFramesUntilResumed();
     void squareArtworkUsesBlurredBackdropWithoutCropping();
 };
 
@@ -239,6 +240,88 @@ void NativeMediaPreviewTest::squareArtworkUsesBlurredBackdropWithoutCropping() {
     QVERIFY(topCenter.green() > 150);
     QVERIFY(center.blue() > 150);
     QVERIFY(sideWing.blue() > 80);
+}
+
+void NativeMediaPreviewTest::frozenHubDefersItemsAndFramesUntilResumed() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    EnvironmentGuard socketGuard("WATCHERS_MEDIA_SOCK");
+    EnvironmentGuard dbusGuard("DBUS_SESSION_BUS_ADDRESS");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/commonui-preview-test-no-dbus");
+
+    QLocalServer server;
+    QVERIFY(server.listen(directory.filePath(QStringLiteral("frozen.sock"))));
+    qputenv("WATCHERS_MEDIA_SOCK", server.fullServerName().toUtf8());
+
+    NativeMediaHub hub;
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 3000);
+    QLocalSocket *socket = server.nextPendingConnection();
+    QVERIFY(socket);
+
+    NativeMediaPreview preview;
+    preview.setWidth(64);
+    preview.setHeight(36);
+    preview.setHub(&hub);
+    preview.setPlayerId(QStringLiteral("video"));
+
+    QSignalSpy countSpy(&hub, &NativeMediaHub::countChanged);
+    QSignalSpy previewSpy(&hub, &NativeMediaHub::previewChanged);
+    QSignalSpy connectionSpy(&hub, &NativeMediaHub::connectionChanged);
+    QSignalSpy playbackSpy(&hub, &NativeMediaHub::playbackSummaryChanged);
+
+    hub.setUpdatesEnabled(false);
+    preview.setLivePreview(false);
+
+    sendState(socket, {browserPlayer(QStringLiteral("video"), frameDataUrl(QColor(Qt::red)))});
+    QTest::qWait(150);
+    QCOMPARE(hub.rowCount(), 0);
+    QVERIFY(!preview.hasImage());
+    QCOMPARE(countSpy.count(), 0);
+    QCOMPARE(previewSpy.count(), 0);
+    QCOMPARE(connectionSpy.count(), 0);
+    QCOMPARE(playbackSpy.count(), 0);
+
+    hub.setUpdatesEnabled(true);
+    preview.setLivePreview(true);
+    QTRY_COMPARE_WITH_TIMEOUT(hub.rowCount(), 1, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(preview.hasImage(), 3000);
+    QVERIFY(paintedCenterColor(preview).red() > 150);
+
+    hub.setUpdatesEnabled(false);
+    preview.setLivePreview(false);
+    previewSpy.clear();
+    countSpy.clear();
+
+    QJsonObject renamed = browserPlayer(QStringLiteral("video"), frameDataUrl(QColor(Qt::green)));
+    renamed.insert(QStringLiteral("title"), QStringLiteral("Updated title"));
+    sendState(socket, {renamed, browserPlayer(QStringLiteral("second"), frameDataUrl(QColor(Qt::blue)))});
+    QTest::qWait(150);
+    QCOMPARE(hub.rowCount(), 1);
+    QCOMPARE(hub.playerAt(0).value(QStringLiteral("title")).toString(),
+             QStringLiteral("Test video"));
+    QCOMPARE(countSpy.count(), 0);
+    QCOMPARE(previewSpy.count(), 0);
+    QVERIFY(paintedCenterColor(preview).red() > 150);
+    QVERIFY(paintedCenterColor(preview).green() < 100);
+
+    // Removing players while frozen must not make the visible card disappear.
+    sendState(socket, {});
+    QTest::qWait(150);
+    QCOMPARE(hub.rowCount(), 1);
+    QCOMPARE(countSpy.count(), 0);
+
+    // Re-enabling updates applies the latest snapshot and frame immediately.
+    sendState(socket, {renamed, browserPlayer(QStringLiteral("second"), frameDataUrl(QColor(Qt::blue)))});
+    QTest::qWait(100);
+    QCOMPARE(hub.rowCount(), 1);
+
+    hub.setUpdatesEnabled(true);
+    preview.setLivePreview(true);
+    QTRY_COMPARE_WITH_TIMEOUT(hub.rowCount(), 2, 3000);
+    QCOMPARE(hub.playerAt(0).value(QStringLiteral("title")).toString(),
+             QStringLiteral("Updated title"));
+    QTRY_VERIFY_WITH_TIMEOUT(paintedCenterColor(preview).green() > 150, 3000);
+    QVERIFY(paintedCenterColor(preview).red() < 100);
 }
 
 QTEST_MAIN(NativeMediaPreviewTest)

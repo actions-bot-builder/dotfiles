@@ -20,6 +20,7 @@ class NativeMediaHub : public QAbstractListModel {
     Q_PROPERTY(bool daemonConnected READ daemonConnected NOTIFY connectionChanged)
     Q_PROPERTY(bool bridgeConnected READ bridgeConnected NOTIFY connectionChanged)
     Q_PROPERTY(bool streaming READ streaming WRITE setStreaming NOTIFY streamingChanged)
+    Q_PROPERTY(bool updatesEnabled READ updatesEnabled WRITE setUpdatesEnabled NOTIFY updatesEnabledChanged)
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(bool anyPlaying READ anyPlaying NOTIFY playbackSummaryChanged)
     Q_PROPERTY(int playingCount READ playingCount NOTIFY playbackSummaryChanged)
@@ -61,6 +62,8 @@ public:
     bool bridgeConnected() const { return m_bridgeConnected; }
     bool streaming() const { return m_streaming; }
     void setStreaming(bool streaming);
+    bool updatesEnabled() const { return m_updatesEnabled; }
+    void setUpdatesEnabled(bool enabled);
     bool anyPlaying() const { return m_anyPlaying; }
     int playingCount() const { return m_playingCount; }
 
@@ -78,6 +81,7 @@ public:
 signals:
     void connectionChanged();
     void streamingChanged();
+    void updatesEnabledChanged();
     void countChanged();
     void playbackSummaryChanged();
     void previewChanged(const QString &playerId);
@@ -93,6 +97,8 @@ private:
     bool m_daemonConnected = false;
     bool m_bridgeConnected = false;
     bool m_streaming = false;
+    bool m_updatesEnabled = true;
+    bool m_pendingSync = false;
     bool m_anyPlaying = false;
     int m_playingCount = 0;
     int m_reportedCount = 0;

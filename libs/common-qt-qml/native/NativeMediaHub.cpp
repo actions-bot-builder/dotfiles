@@ -112,6 +112,17 @@ void NativeMediaHub::setStreaming(bool streaming) {
     emit streamingChanged();
 }
 
+void NativeMediaHub::setUpdatesEnabled(bool enabled) {
+    if (m_updatesEnabled == enabled) {
+        return;
+    }
+    m_updatesEnabled = enabled;
+    emit updatesEnabledChanged();
+    if (m_updatesEnabled && m_pendingSync) {
+        syncFromClient();
+    }
+}
+
 QVariantMap NativeMediaHub::playerAt(int index) const {
     if (index < 0 || index >= m_rows.size()) {
         return {};
@@ -175,6 +186,12 @@ void NativeMediaHub::focusPlayer(const QString &playerId) {
 }
 
 void NativeMediaHub::syncFromClient() {
+    if (!m_updatesEnabled) {
+        m_pendingSync = true;
+        return;
+    }
+    m_pendingSync = false;
+
     const bool nextDaemon = m_client.isDaemonConnected();
     const bool nextBridge = m_client.isBridgeConnected();
     const bool daemonReconnected = !m_daemonConnected && nextDaemon;
