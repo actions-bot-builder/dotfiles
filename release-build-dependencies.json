@@ -274,7 +274,7 @@
     },
     "mytoolbox": {
       "groups": ["go", "integration"],
-      "runtime": "Go tray app; DBus/GLib integration; README"
+      "runtime": "Go tray app; DBus/GLib integration; its Plasma widget uses QtWebEngine for Twitch embeds; README"
     },
     "dolphin-omnitray-rclone-plugin": {
       "groups": ["base", "qt", "kde", "integration"],

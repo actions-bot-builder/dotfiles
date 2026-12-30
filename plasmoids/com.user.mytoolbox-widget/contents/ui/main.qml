@@ -16,6 +16,12 @@ PlasmoidItem {
         id: jsonStore
     }
 
+    // Opened from a live stream row; the WebEngine view loads lazily when the
+    // video-only window is first shown.
+    TwitchPlayerWindow {
+        id: twitchPlayerWindow
+    }
+
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: fullRepresentation
 
@@ -215,6 +221,13 @@ PlasmoidItem {
         statusSource.refresh()
     }
 
+    function playTwitchStream(stream) {
+        const login = String((stream && stream.login) || "").trim()
+        if (login.length === 0)
+            return
+        twitchPlayerWindow.openStream(login)
+    }
+
     function loadRssReadState() {
         const loaded = jsonStore.loadConfig(root.rssReadStatePath, { read_news: [] })
         if (!loaded || !loaded.value || (!loaded.ok && loaded.exists)) {
@@ -406,8 +419,9 @@ PlasmoidItem {
     }
 
     // One avatar for both accordion states: the collapsed row and the expanded
-    // list. Collapsed, a click belongs to the row that expands the card, so
-    // only `interactive` avatars open the channel.
+    // list. Collapsed, a click belongs to the row that expands the card; in the
+    // expanded list the whole row opens the video player, so the avatar keeps
+    // only its hover tooltip and never owns a separate click.
     component StreamAvatar: Item {
         id: avatar
 
@@ -453,8 +467,12 @@ PlasmoidItem {
             onClicked: avatar.activated()
         }
 
+        HoverHandler {
+            id: avatarTooltipHover
+        }
+
         UI.ToolTip {
-            active: avatarArea.hovered && avatar.tooltipText.length > 0
+            active: avatarTooltipHover.hovered && avatar.tooltipText.length > 0
             delay: 1000
             text: avatar.tooltipText
         }
@@ -807,7 +825,8 @@ PlasmoidItem {
                     }
                 }
 
-                // Each avatar opens its channel; hovering shows what is playing.
+                // Hovering an avatar shows what is playing; clicking a stream
+                // row opens the video-only Twitch player window.
                 UI.Card {
                     Layout.fillWidth: true
                     visible: root.twitchStreams.length > 0
@@ -897,61 +916,67 @@ PlasmoidItem {
                             Repeater {
                                 model: root.twitchExpanded ? root.twitchStreams : null
 
-                                delegate: RowLayout {
+                                // The whole row opens the video-only Twitch
+                                // player; the avatar keeps only its tooltip.
+                                delegate: UI.ListRow {
                                     id: streamRow
                                     required property int index
                                     required property var modelData
+                                    objectName: "twitchStreamRow-" + index
                                     Layout.fillWidth: true
-                                    spacing: UI.Theme.space8
+                                    implicitHeight: streamContent.implicitHeight
+                                    radius: UI.Theme.xsRadius
+                                    onClicked: root.playTwitchStream(streamRow.modelData)
 
                                     readonly property string login: String(modelData.login || "")
                                     readonly property string title: String(modelData.title || "")
                                     readonly property string category: String(modelData.category || "")
 
-                                    StreamAvatar {
-                                        Layout.alignment: Qt.AlignVCenter
-                                        index: streamRow.index
-                                        modelData: streamRow.modelData
-                                        interactive: true
-                                        tooltipText: streamRow.title
-                                        onActivated: {
-                                            const url = Utils.twitchUrl(streamRow.login)
-                                            if (url.length > 0)
-                                                Qt.openUrlExternally(url)
-                                        }
-                                    }
+                                    RowLayout {
+                                        id: streamContent
+                                        anchors.fill: parent
+                                        spacing: UI.Theme.space8
 
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: UI.Theme.space2
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: streamRow.title
-                                            textFormat: Text.PlainText
-                                            wrapMode: Text.NoWrap
-                                            elide: Text.ElideRight
-                                            color: UI.Theme.text
-                                            font.family: UI.Theme.fontFamily
-                                            font.pixelSize: UI.Theme.smallFontSize
-                                            verticalAlignment: Text.AlignVCenter
+                                        StreamAvatar {
+                                            Layout.alignment: Qt.AlignVCenter
+                                            index: streamRow.index
+                                            modelData: streamRow.modelData
+                                            interactive: false
+                                            tooltipText: streamRow.title
                                         }
 
-                                        Text {
+                                        ColumnLayout {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
-                                            visible: streamRow.category.length > 0
-                                            text: streamRow.category
-                                            textFormat: Text.PlainText
-                                            wrapMode: Text.NoWrap
-                                            elide: Text.ElideRight
-                                            color: UI.Theme.muted
-                                            font.family: UI.Theme.fontFamily
-                                            font.pixelSize: UI.Theme.xxsFontSize
-                                            verticalAlignment: Text.AlignVCenter
+                                            Layout.alignment: Qt.AlignVCenter
+                                            spacing: UI.Theme.space2
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: streamRow.title
+                                                textFormat: Text.PlainText
+                                                wrapMode: Text.NoWrap
+                                                elide: Text.ElideRight
+                                                color: UI.Theme.text
+                                                font.family: UI.Theme.fontFamily
+                                                font.pixelSize: UI.Theme.smallFontSize
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                visible: streamRow.category.length > 0
+                                                text: streamRow.category
+                                                textFormat: Text.PlainText
+                                                wrapMode: Text.NoWrap
+                                                elide: Text.ElideRight
+                                                color: UI.Theme.muted
+                                                font.family: UI.Theme.fontFamily
+                                                font.pixelSize: UI.Theme.xxsFontSize
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
                                         }
                                     }
                                 }

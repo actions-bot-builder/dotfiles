@@ -91,7 +91,7 @@ and installation details beyond this package matrix.
 | `style-debugger-wails-fluidui` | `go`, `wails-fluidui` | GTK native renderer; no WebKitGTK |
 | `watchlistd` | `go`, `python`, `integration` | Go service; `mymedia` consumes its API; README |
 | `watchers` | `rust`, `web`, `integration` | Rust daemon and Plasma integrations; README |
-| `mytoolbox` | `go`, `integration` | Go tray app; DBus/GLib integration; README |
+| `mytoolbox` | `go`, `integration` | Go tray app; DBus/GLib integration; its Plasma widget uses QtWebEngine for Twitch embeds; README |
 | `dolphin-omnitray-rclone-plugin` | `base`, `qt`, `kde`, `integration` | Dolphin/KIO plugin; requires a compatible Dolphin session; README |
 | `userscripts` | `go`, `web`, `integration` | Go regenerates the OpenAPI client library before Node bundles; install bundles with the app instructions |
 | `yek-prompt` | `base`, `qt`, `kde`, `integration` | Qt and KF6 Syntax Highlighting; README |
