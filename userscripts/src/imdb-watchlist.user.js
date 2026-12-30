@@ -4,6 +4,11 @@
 // @version      2.5.2
 // @downloadURL  https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/imdb-watchlist.user.js
 // @updateURL    https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/imdb-watchlist.user.js
+// @bundle-dependency libs/core-utils.js
+// @bundle-dependency libs/dom-utils.js
+// @bundle-dependency libs/api-client.js
+// @bundle-dependency libs/watchlist-api.js
+// @bundle-dependency libs/ui-components.js
 // @description  IMDb Watchlist, Ignore, Hide, and MyMedia actions backed by watchlistd
 // @match        https://*.imdb.com/*
 // @grant        GM_xmlhttpRequest

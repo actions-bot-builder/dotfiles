@@ -4,6 +4,7 @@
 // @version      6.1.0
 // @downloadURL  https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/youtube-subscriptions.user.js
 // @updateURL    https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/youtube-subscriptions.user.js
+// @bundle-dependency libs/youtube-tracker.js
 // @description  Generic, redesign-resilient grid for YouTube Subscriptions keeping native hover previews, uniform cards, author links, relative-time sorting, 500ms hover-to-ack, and click-to-seen.
 // @match        https://www.youtube.com/*
 // @run-at       document-idle

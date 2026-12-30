@@ -52,7 +52,7 @@ help:
 		'$(APP_MAKE) build APP=<component>[,...] [CPU=native|intel13|intel11|amd5700u] [DEV=1]' \
 		'$(APP_MAKE) run APP=<executable-app> [CPU=...] [DEV=1] [ARGS="--help"]' \
 		'$(APP_MAKE) test [APP=<component>[,...]] [CPU=...]' \
-		'$(APP_MAKE) test-userscripts  # userscript, tracker, and Watchers browser-library regressions' \
+		'$(APP_MAKE) test-userscripts  # userscript, tracker, Watchers browser, and updater regressions' \
 		'./dev_run --list  # list components runnable as development builds' \
 		'./dev_run <target> [ARGS]  # run a DEV=1 build without installing' \
 		'./install-dev --list  # list selective development install targets' \
@@ -171,6 +171,8 @@ test-userscripts:
 	@$(MAKE) --no-print-directory test APP=userscripts
 	@$(MAKE) --no-print-directory check-youtube-tracker-lib
 	@$(MAKE) --no-print-directory -C watchers test-extension
+	@$(MAKE) --no-print-directory -C watchers test-userscripts
+	@$(PYTHON) tests/python/test_bundle_userscripts.py
 
 version:
 	@set -eu; \

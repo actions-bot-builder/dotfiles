@@ -2751,6 +2751,7 @@ def test_workflows_use_current_node24_action_releases():
         "actions/upload-artifact": 7,
         "actions/download-artifact": 8,
         "actions/setup-python": 7,
+        "actions-rust-lang/setup-rust-toolchain": 1,
         "docker/setup-buildx-action": 4,
         "docker/login-action": 4,
         "docker/build-push-action": 7,

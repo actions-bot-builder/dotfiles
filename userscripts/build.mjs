@@ -7,16 +7,6 @@ const root = dirname(fileURLToPath(import.meta.url));
 const HEADER = /^\/\/ ==UserScript==[\s\S]*?^\/\/ ==\/UserScript==/m;
 const VERSION = /^(\/\/[^\S\r\n]*@version[^\S\r\n]+)(\d+(?:\.\d+){0,3})(?=[^\S\r\n]*\r?$)/m;
 
-const music = name => `modules/music-stream/${name}.js`;
-
-// Every app-owned entry has an explicit, ordered dependency list.
-export const SCRIPT_DEPENDENCIES = Object.freeze({
-  "imdb-watchlist.user.js": ["libs/core-utils.js", "libs/dom-utils.js", "libs/api-client.js", "libs/watchlist-api.js", "libs/ui-components.js"],
-  "music-stream-saver.user.js": ["libs/dom-utils.js", ...["music-db", "music-sync", "spotidown", "spotify-dom", "track-matcher", "styles"].map(music)],
-  "watchers-status.user.js": ["libs/watchers-music.js"],
-  "youtube-subscriptions.user.js": ["libs/youtube-tracker.js"]
-});
-
 export async function discoverScripts(directory = join(root, "src")) {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = [];
@@ -24,7 +14,7 @@ export async function discoverScripts(directory = join(root, "src")) {
     if (entry.isDirectory()) {
       const nested = await discoverScripts(join(directory, entry.name));
       files.push(...nested.map(file => join(entry.name, file)));
-    } else if (entry.isFile() && /\.(?:user|userscript)\.js$/.test(entry.name)) {
+    } else if (entry.isFile() && /\.user\.js$/.test(entry.name)) {
       files.push(entry.name);
     }
   }
@@ -33,6 +23,28 @@ export async function discoverScripts(directory = join(root, "src")) {
 
 export function splitHeader(source) {
   return source.match(HEADER)?.[0] ?? null;
+}
+
+export function scriptDependencies(source) {
+  const header = splitHeader(source);
+  if (!header) return [];
+
+  const dependencies = [...header.matchAll(/^\/\/\s*@bundle-dependency\s+(\S+)\s*$/gm)]
+    .map(([, dependency]) => dependency);
+  const seen = new Set();
+  for (const dependency of dependencies) {
+    if (
+      !dependency.endsWith(".js") ||
+      dependency.startsWith("/") ||
+      dependency.includes("\\") ||
+      dependency.split("/").some(part => !part || part === "." || part === "..")
+    ) {
+      throw new Error(`Invalid userscript bundle dependency: ${dependency}`);
+    }
+    if (seen.has(dependency)) throw new Error(`Duplicate userscript bundle dependency: ${dependency}`);
+    seen.add(dependency);
+  }
+  return dependencies;
 }
 
 export function renderStandalone(header, libraries, source) {
@@ -137,17 +149,18 @@ export async function build({
   for (const source of sources) {
     const name = basename(source);
     if (byName.has(name)) throw new Error(`Duplicate userscript filename ${name}`);
-    if (!SCRIPT_DEPENDENCIES[name]) throw new Error(`No dependency list for ${name}`);
-    byName.set(name, join("src", source));
+    const sourceFile = join("src", source);
+    const sourceText = await readFile(join(sourceDirectory, sourceFile), "utf8");
+    byName.set(name, {
+      sourceFile,
+      dependencies: scriptDependencies(sourceText)
+    });
   }
-  if (byName.size !== Object.keys(SCRIPT_DEPENDENCIES).length) {
-    const missing = Object.keys(SCRIPT_DEPENDENCIES).filter(name => !byName.has(name));
-    throw new Error(`Configured userscript sources are missing: ${missing.join(", ")}`);
-  }
-  const entries = [...byName].map(([name, sourceFile]) => ({
+  if (!byName.size) throw new Error(`No .user.js scripts found under ${join(sourceDirectory, "src")}`);
+  const entries = [...byName].map(([name, { sourceFile, dependencies }]) => ({
     name,
     sourceFile,
-    dependencies: SCRIPT_DEPENDENCIES[name]
+    dependencies
   }));
   const outputs = await buildEntries({
     entries,

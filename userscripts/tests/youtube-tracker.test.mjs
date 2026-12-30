@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../libs/youtube-tracker.js", import.meta.url), "utf8");
@@ -82,7 +83,8 @@ test("future and corrupt revisions preserve unknown data and refuse mutations", 
   }
 });
 
-test("the browser build lists the canonical tracker library as a userscript dependency", async () => {
-  const { SCRIPT_DEPENDENCIES } = await import("../build.mjs");
-  assert.deepEqual(SCRIPT_DEPENDENCIES["youtube-subscriptions.user.js"], ["libs/youtube-tracker.js"]);
+test("the browser build declares the canonical tracker library as a userscript dependency", async () => {
+  const { scriptDependencies } = await import("../build.mjs");
+  const source = await readFile(new URL("../src/youtube-subscriptions.user.js", import.meta.url), "utf8");
+  assert.deepEqual(scriptDependencies(source), ["libs/youtube-tracker.js"]);
 });

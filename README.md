@@ -121,18 +121,6 @@ flowchart LR
     artifact_plasmoid_org_kde_plasma_eventcalendarfork(["Event Calendar<br/>Plasma widget"]):::artifact
     commonui_installer -->|installs| artifact_plasmoid_org_kde_plasma_eventcalendarfork
     component_commonui_sdk -->|required by| artifact_plasmoid_org_kde_plasma_eventcalendarfork
-    artifact_userscript_imdb_watchlist(["IMDb Watchlist<br/>userscript"]):::script
-    component_userscripts -->|ships| artifact_userscript_imdb_watchlist
-    component_watchlist_api -->|required by| artifact_userscript_imdb_watchlist
-    component_mymedia -->|required by| artifact_userscript_imdb_watchlist
-    artifact_userscript_music_stream_saver(["Music Stream Saver<br/>userscript"]):::script
-    component_userscripts -->|ships| artifact_userscript_music_stream_saver
-    component_watchers_protocol -->|required by| artifact_userscript_music_stream_saver
-    artifact_userscript_watchers_status(["Watchers Status<br/>userscript"]):::script
-    component_userscripts -->|ships| artifact_userscript_watchers_status
-    component_watchers_protocol -->|required by| artifact_userscript_watchers_status
-    artifact_userscript_youtube_subscriptions(["YouTube Subscriptions<br/>userscript"]):::script
-    component_userscripts -->|ships| artifact_userscript_youtube_subscriptions
     artifact_plasmoid_org_commonui_musicplayer_control(["Music Player Desktop Control<br/>Plasma widget"]):::artifact
     component_musicplayer -->|ships| artifact_plasmoid_org_commonui_musicplayer_control
     artifact_plasmoid_org_commonui_musicplayer_taskbar(["Music Player Taskbar<br/>Plasma widget"]):::artifact
@@ -203,6 +191,7 @@ flowchart LR
     component_commonui_sdk -->|required by| component_mytoolbox
     component_watchers_protocol -->|required by| component_userscripts
     component_watchlist_api -->|required by| component_userscripts
+    component_mymedia -->|required by| component_userscripts
     component_common_qt -->|required by| component_yek_prompt
     component_dotfiles_qt -->|required by| component_yek_prompt
     component_common_qt -->|required by| component_zettelkasten_app
@@ -503,10 +492,9 @@ verifies the snapshot inventory. To target a specific component, run
 transitive dependent that publishes an artifact; it runs the same pre- and
 post-version codegen steps automatically and prints any remaining
 `what-to-release` suggestions. Pass `SKIP_GEN=1` to either target to skip
-codegen when you only want to bump versions. You can also pass an owned
-artifact ID, such as `make version APP=userscript-imdb-watchlist` or a bundled
-Plasma plugin ID such as `make version APP=org.commonui.musicplayer-control`;
-the command bumps its release owner and that owner's dependents. Run
+codegen when you only want to bump versions. You can also pass a bundled Plasma
+plugin ID such as `make version APP=org.commonui.musicplayer-control`; the
+command bumps its release owner and that owner's dependents. Run
 `make version` without `APP` to list every component accepted by `APP=` with
 its current version.
 Version bumps always advance within `v0.0.N`; manual `VERSION=` overrides are

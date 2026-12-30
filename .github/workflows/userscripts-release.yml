@@ -9,11 +9,17 @@ on:
       - "release-components.json"
       - "scripts/app_build.py"
       - "tests/python/test_release_workflow.py"
+      - "tests/python/test_bundle_userscripts.py"
       - "tests/python/test_userscripts_release_workflow.py"
       - "userscripts/**"
       - "watchers/Makefile"
+      - "watchers/Cargo.toml"
+      - "watchers/Cargo.lock"
       - "watchers/chrome-media-extension/**"
       - "watchers/scripts/bundle_userscripts.py"
+      - "watchers/src/main.rs"
+      - "watchers/src/userscripts.rs"
+      - "watchers/src/userscripts_update.rs"
       - "watchers/spotify/**"
       - "watchers/tests/**"
       - "watchlistd/**"
@@ -26,11 +32,17 @@ on:
       - "release-components.json"
       - "scripts/app_build.py"
       - "tests/python/test_release_workflow.py"
+      - "tests/python/test_bundle_userscripts.py"
       - "tests/python/test_userscripts_release_workflow.py"
       - "userscripts/**"
       - "watchers/Makefile"
+      - "watchers/Cargo.toml"
+      - "watchers/Cargo.lock"
       - "watchers/chrome-media-extension/**"
       - "watchers/scripts/bundle_userscripts.py"
+      - "watchers/src/main.rs"
+      - "watchers/src/userscripts.rs"
+      - "watchers/src/userscripts_update.rs"
       - "watchers/spotify/**"
       - "watchers/tests/**"
       - "watchlistd/**"
@@ -47,6 +59,8 @@ jobs:
   test_build:
     name: Test and build userscripts
     runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_JOBS: 6
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,6 +72,14 @@ jobs:
         with:
           go-version-file: watchlistd/go.mod
           cache: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: Install Watchers Rust test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libpulse-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev \
+            libudev-dev pkg-config
       - name: Verify the vendored tracker library
         run: make check-youtube-tracker-lib
       - name: Test userscripts and browser libraries
@@ -71,19 +93,20 @@ jobs:
           source="$APP_ARTIFACTS_ROOT/native/userscripts"
           output="$RUNNER_TEMP/userscripts-release"
           mkdir -p "$output"
-          count=0
-          for artifact in "$source"/userscripts-native-*.user.js; do
-            [[ -f "$artifact" ]] || continue
-            name="${artifact##*/userscripts-native-}"
-            cp "$artifact" "$output/$name"
-            count=$((count + 1))
-          done
-          [[ "$count" -eq 4 ]] || {
-            echo "Expected four userscript bundles, found $count in $source" >&2
+          archive="$source/userscripts-native-userscripts.zip"
+          [[ -f "$archive" ]] || {
+            echo "Userscript release archive is missing: $archive" >&2
             exit 1
           }
           python3 watchers/scripts/bundle_userscripts.py \
-            --source "$output" --output "$output/userscripts.zip"
+            --source "$archive" \
+            --output "$output" \
+            --extract-archive
+          python3 watchers/scripts/bundle_userscripts.py \
+            --source "$output" \
+            --output "$output/userscripts.zip" \
+            --manifest-output "$output/userscripts-manifest.json" \
+            --source-commit "$GITHUB_SHA"
       - uses: actions/upload-artifact@v7
         with:
           name: userscripts-release
@@ -123,7 +146,8 @@ jobs:
               --title "$title" --notes-file "$RUNNER_TEMP/userscripts-release-notes.md"
           fi
 
-          gh release upload "$tag" "$ASSET_DIR"/*.user.js "$ASSET_DIR/userscripts.zip" --clobber
+          gh release upload "$tag" "$ASSET_DIR"/*.user.js "$ASSET_DIR/userscripts.zip" \
+            "$ASSET_DIR/userscripts-manifest.json" --clobber
 
           expected="$(find "$ASSET_DIR" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)"
           existing="$(gh release view "$tag" --json assets --jq '.assets[].name')"

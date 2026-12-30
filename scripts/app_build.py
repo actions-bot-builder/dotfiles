@@ -221,6 +221,24 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                         raise ValueError(
                             f"{identifier} {field_name} must be a safe artifact path"
                         )
+        artifact_packaging = component.get("artifact_packaging")
+        if artifact_packaging is not None:
+            if artifact_packaging != "userscripts-zip":
+                raise ValueError(
+                    f"{identifier} has unsupported artifact_packaging {artifact_packaging!r}"
+                )
+            if (
+                language != "javascript"
+                or not component.get("release")
+                or component.get("artifacts") is not None
+                or not isinstance(component.get("artifact"), str)
+                or not component["artifact"].startswith("{app}/dist/")
+                or not component["artifact"].endswith(".zip")
+            ):
+                raise ValueError(
+                    f"{identifier} userscripts-zip packaging needs one JavaScript ZIP artifact "
+                    "under {app}/dist"
+                )
         install_mode = component.get("install")
         if install_mode not in (None, "binary", "plugin"):
             raise ValueError(f"{identifier} install must be 'binary' or 'plugin' when present")
@@ -691,6 +709,7 @@ def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str,
         "version_file_format",
         "artifact",
         "artifacts",
+        "artifact_packaging",
         "run_artifact",
         "install",
         "plugin_files",
@@ -1631,6 +1650,29 @@ def stage_runtime_assets(
     return staged
 
 
+def package_userscripts_artifact(
+    source_directory: Path,
+    archive_path: Path,
+    *,
+    env: dict[str, str] | None = None,
+) -> None:
+    """Package every discovered userscript bundle as one release artifact."""
+    packager = APPS_ROOT / "watchers/scripts/bundle_userscripts.py"
+    subprocess.run(
+        [
+            sys.executable,
+            str(packager),
+            "--source",
+            str(source_directory),
+            "--output",
+            str(archive_path),
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+    )
+
+
 def build_component(
     identifier: str,
     cpu: str,
@@ -1688,9 +1730,14 @@ def build_component(
         command = ["node", str(app_dir / "build.mjs"), str(userscripts_output)]
         env["WATCHLIST_OPENAPI_SPEC"] = str(APPS_ROOT / "watchlistd/openapi.yaml")
         env["USERSCRIPT_DEPENDENCY_DIRECTORY"] = str(generated_dependencies)
-        artifact_values = component.get("artifacts", [])
+        artifact_values = component.get("artifacts") or [component.get("artifact")]
         artifact_root = userscripts_build_root
         subprocess.run(command, cwd=REPO_ROOT, env=env, check=True)
+        if component.get("artifact_packaging") == "userscripts-zip":
+            archive_path = Path(
+                artifact_values[0].replace("{app}", str(userscripts_build_root))
+            )
+            package_userscripts_artifact(userscripts_output, archive_path, env=env)
     else:
         if not os.environ.get("CI") and not _ram_build_disabled():
             env["RAM_BUILD_ROOT"] = str(_ram_build_root())

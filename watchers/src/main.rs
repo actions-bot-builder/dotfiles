@@ -29,6 +29,7 @@ mod plasmoids;
 mod sync_guard;
 mod taskbar;
 mod userscripts;
+mod userscripts_update;
 
 pub(crate) fn trim_process_heap() {
     rust_common::fs_util::trim_process_heap();

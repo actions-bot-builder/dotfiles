@@ -42,7 +42,7 @@ USERSCRIPTS_BUILD_DIR := $(RELEASE_DIR)/userscripts
 USERSCRIPTS_ARCHIVE := $(RELEASE_DIR)/watchers-userscripts.zip
 RUST_FEATURES := $(if $(filter 1 true yes on,$(DEV)),--features dev-build,)
 
-.PHONY: all test test-extension build build-userscripts install install-completion link-spotify install-spotify spotify-libs youtube-tracker-lib spotify-setup spotify-apply spotify-doctor spotify-uninstall clean install-io-accounting
+.PHONY: all test test-extension test-userscripts build build-userscripts install install-completion link-spotify install-spotify spotify-libs youtube-tracker-lib spotify-setup spotify-apply spotify-doctor spotify-uninstall clean install-io-accounting
 
 all: test build
 
@@ -55,6 +55,9 @@ test-extension: youtube-tracker-lib
 	@find chrome-media-extension spotify -type f -name '*.js' -exec node --check {} \;
 	node --test --test-reporter=dot tests/*_test.cjs
 	@node --test --test-reporter=dot ../userscripts/tests/*.test.mjs
+
+test-userscripts:
+	cargo test --locked userscripts
 
 build: build-userscripts
 	cargo build --release $(RUST_FEATURES) --bin $(BIN)

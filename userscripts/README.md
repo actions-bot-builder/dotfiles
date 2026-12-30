@@ -1,8 +1,7 @@
 # Browser userscripts
 
-This directory is the source of truth for IMDb Watchlist, Spotify/SoundCloud
-Music Stream Saver, Watchers Status, and the YouTube subscriptions tracker. It
-owns their source, shared libraries, bundle dependency map and Node tests.
+This directory is the source of truth for browser userscripts. It owns their
+source, shared libraries, per-script bundle dependency metadata, and Node tests.
 Generated bundles are build outputs and are not source inputs.
 
 ## Build and test
@@ -26,23 +25,39 @@ For source-only edits, run `node userscripts/build.mjs [output-dir]` and
 
 ## Watchers delivery
 
-`make -C watchers build-userscripts` builds all four standalone scripts and
-packages them into the Watchers release ZIP. The Watchers daemon serves files
-over loopback at `http://127.0.0.1:8788/`; this is a static HTTP endpoint, not
-WebDAV. It checks `WATCHERS_USERSCRIPTS_DIR`, then
-`$DOTFILES_SYNC_REPO/userscripts`, then
+`make -C watchers build-userscripts` discovers every `src/**/*.user.js` script,
+embeds the dependencies declared by its `@bundle-dependency` header entries,
+and packages the resulting bundles into the Watchers release ZIP. The Watchers
+daemon serves files over loopback at `http://127.0.0.1:8788/`; this is a static HTTP endpoint, not
+WebDAV. At startup and at the configured interval it fetches the published
+`userscripts-manifest.json`, verifies the SHA-256 hashes of every script listed
+in the manifest, and atomically switches its host-local cache to the complete
+verified bundle.
+The cache lives under `$XDG_CACHE_HOME/watchers/userscripts` (defaulting to
+`~/.cache/watchers/userscripts`) and is not part of `DOTFILES_SYNC_REPO`.
+
+The daemon serves that verified cache first, then checks
+`WATCHERS_USERSCRIPTS_DIR`, `$DOTFILES_SYNC_REPO/userscripts`, and
 `$XDG_DATA_HOME/watchers/userscripts` (defaulting to
-`~/.local/share/watchers/userscripts`). The installer points the first location
-at the installed release bundles, so the daemon does not build scripts itself.
+`~/.local/share/watchers/userscripts`). If a remote refresh fails, it logs the
+failure and keeps serving the last verified cache; before the first successful
+refresh, it can still serve the configured local bundles. The installer points
+`WATCHERS_USERSCRIPTS_DIR` at installed release bundles for that fallback.
+
+There is no local script-name allowlist or per-host userscript config. The
+published release manifest is authoritative: the updater validates its asset
+names and checksums, then refreshes the complete listed set. Adding or removing
+a script in the release changes the served set without rebuilding Watchers.
 
 The current release workflow publishes versioned component releases; its
 component-test job is non-blocking. Separately,
-`.github/workflows/userscripts-release.yml` tests the userscripts and their
-Watchers browser libraries, builds all four bundles, and updates the rolling
-`userscripts-latest` GitHub Release only when those checks succeed. The script
-headers point to that release for updates, so Violentmonkey can fetch new
-versions without requiring the `DOTFILES_SYNC_REPO` checkout. Existing
-installations may need a one-time update/reinstall to pick up those URLs.
+`.github/workflows/userscripts-release.yml` tests the userscripts, their
+Watchers browser libraries, and the local updater; it builds all discovered
+bundles and their dynamic checksum manifest, then updates the rolling `userscripts-latest`
+GitHub Release only when those checks succeed. The local Watchers endpoint
+refreshes from that release, and script headers point to it for Violentmonkey
+updates too. Neither path requires the `DOTFILES_SYNC_REPO` checkout. Existing
+installations may need a one-time update/reinstall to pick up the GitHub URLs.
 Browser tracker ACK/SEEN state stays in browser-local storage and is not
 published with script bundles.
 

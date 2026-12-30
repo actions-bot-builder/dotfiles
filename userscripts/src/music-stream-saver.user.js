@@ -4,6 +4,13 @@
 // @version      5.17
 // @downloadURL  https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/music-stream-saver.user.js
 // @updateURL    https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/music-stream-saver.user.js
+// @bundle-dependency libs/dom-utils.js
+// @bundle-dependency modules/music-stream/music-db.js
+// @bundle-dependency modules/music-stream/music-sync.js
+// @bundle-dependency modules/music-stream/spotidown.js
+// @bundle-dependency modules/music-stream/spotify-dom.js
+// @bundle-dependency modules/music-stream/track-matcher.js
+// @bundle-dependency modules/music-stream/styles.js
 // @match        https://soundcloud.com/*
 // @match        https://open.spotify.com/*
 // @match        https://spotidown.app/*

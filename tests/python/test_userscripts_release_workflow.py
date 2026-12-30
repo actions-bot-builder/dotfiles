@@ -21,6 +21,9 @@ def test_release_workflow_runs_for_userscript_and_library_changes():
         assert "userscripts/**" in paths
         assert "watchers/chrome-media-extension/**" in paths
         assert "watchers/tests/**" in paths
+        assert "watchers/src/userscripts_update.rs" in paths
+        assert "watchers/Cargo.lock" in paths
+        assert "tests/python/test_bundle_userscripts.py" in paths
         assert "tests/python/test_userscripts_release_workflow.py" in paths
 
 
@@ -30,6 +33,14 @@ def test_rolling_release_requires_userscript_and_library_tests_before_publish():
 
     test_build = jobs["test_build"]
     assert not test_build.get("continue-on-error", False)
+    assert any(
+        step.get("uses") == "actions-rust-lang/setup-rust-toolchain@v1"
+        for step in test_build["steps"]
+    )
+    assert any(
+        step.get("name") == "Install Watchers Rust test dependencies"
+        for step in test_build["steps"]
+    )
     run_steps = [
         step.get("run", "")
         for step in test_build["steps"]
@@ -45,6 +56,8 @@ def test_rolling_release_requires_userscript_and_library_tests_before_publish():
     assert "test APP=userscripts" in test_target
     assert "check-youtube-tracker-lib" in test_target
     assert "-C watchers test-extension" in test_target
+    assert "-C watchers test-userscripts" in test_target
+    assert "test_bundle_userscripts.py" in test_target
 
     publish = jobs["publish"]
     assert publish["needs"] == ["test_build"]
@@ -60,12 +73,27 @@ def test_rolling_release_requires_userscript_and_library_tests_before_publish():
     )
     assert 'tag="userscripts-latest"' in publish_script
     assert "gh release upload" in publish_script
+    assert "userscripts-manifest.json" in publish_script
+    assert publish_script.index("userscripts.zip") < publish_script.index(
+        "userscripts-manifest.json"
+    )
+    build_script = next(
+        step["run"]
+        for step in test_build["steps"]
+        if step.get("name") == "Build standalone userscripts"
+    )
+    assert "--manifest-output" in build_script
 
 
 def test_versioned_userscripts_release_is_blocked_by_the_same_required_tests():
     jobs = load_workflow(RELEASE_WORKFLOW)["jobs"]
     gate = jobs["userscripts_release_gate"]
     assert not gate.get("continue-on-error", False)
+    assert gate["env"]["CARGO_BUILD_JOBS"] == 6
+    assert any(
+        step.get("uses") == "actions-rust-lang/setup-rust-toolchain@v1"
+        for step in gate["steps"]
+    )
     assert any(
         step.get("run") == "make test-userscripts"
         for step in gate["steps"]
@@ -77,16 +105,39 @@ def test_versioned_userscripts_release_is_blocked_by_the_same_required_tests():
 
 
 def test_all_scripts_use_the_rolling_release_for_update_and_download_urls():
-    scripts = (
-        "imdb-watchlist.user.js",
-        "music-stream-saver.user.js",
-        "watchers-status.user.js",
-        "youtube-subscriptions.user.js",
-    )
+    scripts = sorted((ROOT / "userscripts/src").rglob("*.user.js"))
     base = "https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest"
+    assert scripts
 
-    for name in scripts:
-        source = (ROOT / "userscripts/src" / name).read_text(encoding="utf-8")
-        url = f"{base}/{name}"
+    for path in scripts:
+        source = path.read_text(encoding="utf-8")
+        url = f"{base}/{path.name}"
         assert f"// @downloadURL  {url}" in source
         assert f"// @updateURL    {url}" in source
+
+
+def test_release_packaging_does_not_pin_a_script_count_or_name_registry():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    bundler = (ROOT / "watchers/scripts/bundle_userscripts.py").read_text(
+        encoding="utf-8"
+    )
+    updater = (ROOT / "watchers/src/userscripts_update.rs").read_text(
+        encoding="utf-8"
+    )
+    assert "--extract-archive" in workflow
+    assert "EXPECTED =" not in bundler
+    assert "SCRIPT_NAMES" not in updater
+
+
+def test_versioned_userscript_release_uses_a_dynamic_archive_artifact():
+    manifest = load_workflow(ROOT / "release-components.json")
+    component = next(
+        item for item in manifest["components"] if item["id"] == "userscripts"
+    )
+    assert component["artifact"] == "{app}/dist/userscripts.zip"
+    assert component["artifact_packaging"] == "userscripts-zip"
+    assert "artifacts" not in component
+    assert not any(
+        node.get("kind") == "userscript"
+        for node in manifest.get("dependency_nodes", [])
+    )

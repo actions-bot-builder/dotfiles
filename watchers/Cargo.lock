@@ -4706,6 +4706,7 @@ dependencies = [
  "jsonc-parser",
  "libc",
  "libpulse-binding",
+ "ring",
  "rusqlite",
  "rust-common",
  "rustls",

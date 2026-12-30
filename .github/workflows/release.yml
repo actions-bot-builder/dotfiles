@@ -1039,6 +1039,8 @@ jobs:
           contains(needs.plan.outputs.components, '"userscripts"') }}
     name: Required userscript library tests
     runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_JOBS: 6
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1046,6 +1048,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: Install Watchers Rust test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libpulse-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev \
+            libudev-dev pkg-config
       - name: Test userscripts and browser libraries
         run: make test-userscripts
 

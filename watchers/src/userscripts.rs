@@ -23,6 +23,10 @@ pub fn run() -> i32 {
         return 1;
     };
     let home = PathBuf::from(home);
+    let cache_dir = crate::userscripts_update::cache_dir(&home);
+    if let Err(err) = crate::userscripts_update::start(cache_dir) {
+        eprintln!("watchers userscripts: could not start latest bundle sync: {err}");
+    }
     let bundles = bundle_dirs(&home);
     // One writer: the API server and the MPRIS recorder share this store.
     let music_store = Arc::new(loop {
@@ -66,17 +70,38 @@ pub fn run() -> i32 {
 }
 
 fn bundle_dirs(home: &Path) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    if let Some(path) = env::var_os("WATCHERS_USERSCRIPTS_DIR").filter(|path| !path.is_empty()) {
-        paths.push(PathBuf::from(path));
+    let cache_dir = crate::userscripts_update::cache_dir(home);
+    let installed = env::var_os("WATCHERS_USERSCRIPTS_DIR")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    let sync_root = env::var_os("DOTFILES_SYNC_REPO")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    let data_home = env::var_os("XDG_DATA_HOME")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    bundle_dirs_from(home, &cache_dir, installed, sync_root, data_home)
+}
+
+fn bundle_dirs_from(
+    home: &Path,
+    cache_dir: &Path,
+    installed: Option<PathBuf>,
+    sync_root: Option<PathBuf>,
+    data_home: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut paths = vec![cache_dir.join("current")];
+    if let Some(path) = installed {
+        paths.push(path);
     }
-    if let Some(sync_root) = env::var_os("DOTFILES_SYNC_REPO").filter(|path| !path.is_empty()) {
-        paths.push(PathBuf::from(sync_root).join("userscripts"));
+    if let Some(path) = sync_root {
+        paths.push(path.join("userscripts"));
     }
-    paths.push(env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"))
-        .join("watchers/userscripts"));
+    paths.push(
+        data_home
+            .unwrap_or_else(|| home.join(".local/share"))
+            .join("watchers/userscripts"),
+    );
     let mut unique = Vec::with_capacity(paths.len());
     for path in paths {
         if !unique.contains(&path) {
@@ -475,6 +500,151 @@ mod tests {
         contents.clear();
         file.read_to_string(&mut contents).unwrap();
         assert_eq!(contents, "private override");
+    }
+
+    #[test]
+    fn verified_remote_cache_precedes_installed_and_synced_bundles() {
+        let home = Path::new("/home/test-user");
+        let cache = Path::new("/cache/watchers/userscripts");
+        let installed = PathBuf::from("/installed/userscripts");
+        let sync = PathBuf::from("/synced/repo");
+        let data_home = PathBuf::from("/data");
+
+        let directories = bundle_dirs_from(
+            home,
+            cache,
+            Some(installed.clone()),
+            Some(sync.clone()),
+            Some(data_home.clone()),
+        );
+
+        assert_eq!(
+            directories,
+            vec![
+                cache.join("current"),
+                installed,
+                sync.join("userscripts"),
+                data_home.join("watchers/userscripts"),
+            ]
+        );
+    }
+
+    #[test]
+    fn serves_latest_verified_release_bundle_over_loopback() {
+        let dir = test_dir("watchers-userscripts-latest");
+        let (release_url, release_server) = start_release_fixture(&"a".repeat(40), "latest", false);
+        let cache_dir = dir.0.join("cache/watchers/userscripts");
+        crate::userscripts_update::sync_latest_from(&cache_dir, &release_url).unwrap();
+        release_server.join().unwrap();
+
+        let current = cache_dir.join("current");
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let host = addr.to_string();
+        let mut client = TcpStream::connect(addr).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        write!(
+            client,
+            "GET /future-tool.user.js HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let request = server
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+            .unwrap();
+        respond(request, &current, &host).unwrap();
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+
+        assert!(response.starts_with("HTTP/1.1 200"));
+        assert!(response.contains("Cache-Control: no-store"));
+        assert!(response.contains("// @version latest\n"));
+    }
+
+    #[test]
+    fn failed_refresh_keeps_serving_the_last_verified_release() {
+        let dir = test_dir("watchers-userscripts-stale-safe");
+        let cache_dir = dir.0.join("cache/watchers/userscripts");
+        let (release_url, release_server) =
+            start_release_fixture(&"a".repeat(40), "verified", false);
+        crate::userscripts_update::sync_latest_from(&cache_dir, &release_url).unwrap();
+        release_server.join().unwrap();
+        let previous = fs::read_link(cache_dir.join("current")).unwrap();
+
+        let (release_url, release_server) =
+            start_release_fixture(&"b".repeat(40), "unverified", true);
+        assert!(crate::userscripts_update::sync_latest_from(&cache_dir, &release_url).is_err());
+        release_server.join().unwrap();
+        assert_eq!(fs::read_link(cache_dir.join("current")).unwrap(), previous);
+
+        let mut file =
+            open_bundle_from_dirs("future-tool.user.js", &[cache_dir.join("current")]).unwrap();
+        let mut body = String::new();
+        file.read_to_string(&mut body).unwrap();
+        assert!(body.contains("// @version verified\n"));
+    }
+
+    fn start_release_fixture(
+        source_commit: &str,
+        version: &str,
+        corrupt_first_asset: bool,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        let assets = ["sample.user.js", "future-tool.user.js"]
+            .into_iter()
+            .map(|name| {
+                (
+                    name.to_owned(),
+                    format!("// ==UserScript==\n// @version {version}\n// ==/UserScript==\n")
+                        .into_bytes(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let manifest_assets = assets.clone();
+        let manifest = crate::userscripts_update::test_manifest(source_commit, &manifest_assets);
+        let mut asset_paths = assets
+            .iter()
+            .map(|(name, _)| format!("/{name}"))
+            .collect::<Vec<_>>();
+        asset_paths.sort();
+        let mut files = assets
+            .into_iter()
+            .map(|(name, contents)| (format!("/{name}"), contents))
+            .chain(std::iter::once((
+                "/userscripts-manifest.json".to_owned(),
+                manifest,
+            )))
+            .collect::<std::collections::HashMap<_, _>>();
+        if corrupt_first_asset {
+            files.insert(
+                "/future-tool.user.js".to_owned(),
+                b"// ==UserScript==\n// @version wrong\n// ==/UserScript==\n".to_vec(),
+            );
+        }
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let address = server.server_addr().to_ip().unwrap();
+        let url = format!("http://{address}");
+        let thread = std::thread::spawn(move || {
+            for path in std::iter::once("/userscripts-manifest.json".to_owned()).chain(asset_paths)
+            {
+                let request = server
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(request.url(), path.as_str());
+                request
+                    .respond(
+                        Response::from_data(files.get(&path).unwrap().clone())
+                            .with_header(header("Cache-Control", "no-store")),
+                    )
+                    .unwrap();
+                if corrupt_first_asset && path == "/future-tool.user.js" {
+                    return;
+                }
+            }
+        });
+        (url, thread)
     }
 
     #[derive(Default)]

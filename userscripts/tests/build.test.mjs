@@ -4,16 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { build, buildEntries, discoverScripts, SCRIPT_DEPENDENCIES, splitHeader, versionStandalone } from "../build.mjs";
+import { build, buildEntries, discoverScripts, scriptDependencies, splitHeader, versionStandalone } from "../build.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const source = path => readFile(join(root, path), "utf8");
 
 test("each app-owned userscript has an explicit, resolvable dependency list", async () => {
   const scripts = await discoverScripts();
-  assert.deepEqual(scripts.map(path => path.split("/").at(-1)).sort(), Object.keys(SCRIPT_DEPENDENCIES).sort());
-  for (const [file, dependencies] of Object.entries(SCRIPT_DEPENDENCIES)) {
-    assert.ok((await source(`src/${file}`)).includes("@version"), `${file} needs a source version`);
+  assert.ok(scripts.length > 0);
+  for (const file of scripts) {
+    const text = await source(`src/${file}`);
+    const dependencies = scriptDependencies(text);
+    assert.ok(text.includes("@version"), `${file} needs a source version`);
     for (const dependency of dependencies) await source(dependency);
   }
 });
@@ -26,13 +28,20 @@ test("the builder emits independent bundles in declared dependency order", async
   await mkdir(sourceDirectory, { recursive: true });
   await Promise.all(["src", "libs", "modules"].map(name =>
     cp(join(root, name), join(sourceDirectory, name), { recursive: true })));
+  await writeFile(join(sourceDirectory, "libs", "new-feature.js"), "new-feature-dependency();");
+  await writeFile(
+    join(sourceDirectory, "src", "new-feature.user.js"),
+    "// ==UserScript==\n// @version 1.0.0\n// @bundle-dependency libs/new-feature.js\n// ==/UserScript==\nnew-feature();"
+  );
 
   const outputs = await build({ sourceDirectory, outputDirectory });
-  assert.equal(outputs.length, 4);
+  assert.equal(outputs.length, (await discoverScripts(join(sourceDirectory, "src"))).length);
   for (const output of outputs) {
     const name = output.split("/").at(-1);
     assert.equal(await readFile(join(outputDirectory, "standalone", name), "utf8"), await readFile(output, "utf8"));
   }
+  const newFeature = await readFile(join(outputDirectory, "new-feature.user.js"), "utf8");
+  assert.ok(newFeature.indexOf("new-feature-dependency") < newFeature.indexOf("new-feature();"));
   const output = outputs.find(path => path.endsWith("imdb-watchlist.user.js"));
   const before = await readFile(output, "utf8");
   const infoBefore = await stat(output);
@@ -118,6 +127,14 @@ test("bundle versions reject missing and overlong source versions", () => {
     const bundle = `// ==UserScript==\n${version}// ==/UserScript==\nrun();`;
     assert.throws(() => versionStandalone(bundle, null), /numeric @version with up to three components/);
   }
+});
+
+test("bundle dependency metadata rejects traversal and duplicate dependencies", () => {
+  const header = dependencies => `// ==UserScript==\n${dependencies}\n// ==/UserScript==`;
+  assert.throws(() => scriptDependencies(header("// @bundle-dependency ../private.js")), /Invalid/);
+  assert.throws(() => scriptDependencies(header(
+    "// @bundle-dependency libs/shared.js\n// @bundle-dependency libs/shared.js"
+  )), /Duplicate/);
 });
 
 test("bundle version advances for changed output and remains stable on rebuild", () => {
