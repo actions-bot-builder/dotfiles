@@ -158,6 +158,9 @@ void RuleBuilderWidget::setupUi() {
   operatorDelegate->setValueRole(Qt::DisplayRole);
   m_conditionsTable->setItemDelegateForColumn(1, operatorDelegate);
 
+  // Edits are driven by the shared click handler; Qt's default triggers would
+  // also open editors on double-click or any key press.
+  m_conditionsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   CommonUi::openCellEditorOnClick(m_conditionsTable, {0, 1});
   connect(m_conditionsTable, &QTableWidget::itemChanged, this,
           &RuleBuilderWidget::onConditionItemChanged);

@@ -10,8 +10,10 @@
 #include <common-qt/table_widget.h>
 
 #include <common-qt/widgets.h>
+#include <QComboBox>
 #include <QFile>
 #include <QJsonDocument>
+#include <QMouseEvent>
 #include <QSignalSpy>
 #include <QtTest>
 
@@ -46,6 +48,7 @@ private slots:
   void testRuleBuilderPreservesEveryCondition();
   void testRuleBuilderKeepsNegativePriority();
   void testRuleBuilderFieldOrderAndValueEditors();
+  void testRuleBuilderConditionsHoverDoesNotEdit();
   void testRuleBuilderResizableTableAndPrecedenceDrag();
   void testRuleBuilderDiffPreview();
   void testApplyAndSaveReviewDialog_data();
@@ -1676,6 +1679,82 @@ void RulesTest::testRuleBuilderFieldOrderAndValueEditors() {
   const WatchlistRule saved = engine.rules().value(0);
   QCOMPARE(saved.conditions.value(0).field, QStringLiteral("is_watched"));
   QVERIFY(!saved.conditions.value(0).value.toBool());
+}
+
+void RulesTest::testRuleBuilderConditionsHoverDoesNotEdit() {
+  RuleEngine &engine = RuleEngine::instance();
+  WatchlistRule rule;
+  rule.id = "hover_edit_guard";
+  rule.name = "Hover edit guard";
+  rule.priority = 4;
+  rule.conditions = {{"type", "equals", QStringLiteral("tv")},
+                     {"is_watched", "equals", true}};
+  engine.setRules({rule});
+  const auto restoreEngine = qScopeGuard([&engine]() { engine.resetToDefaults(); });
+
+  RuleBuilderWidget widget;
+  widget.resize(900, 600);
+  widget.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&widget));
+
+  auto *table = widget.findChild<QTableWidget *>();
+  QVERIFY(table);
+  QCOMPARE(table->rowCount(), 2);
+  QVERIFY2(table->editTriggers() == QAbstractItemView::NoEditTriggers,
+           "the rules table must not keep Qt's default edit triggers");
+
+  // Field and Operator are editable item cells painted by ComboBoxDelegate;
+  // Value holds persistent cell widgets.
+  auto *valueEdit = qobject_cast<QLineEdit *>(table->cellWidget(0, 2));
+  QVERIFY(valueEdit);
+  auto *valueCheck = qobject_cast<QCheckBox *>(table->cellWidget(1, 2));
+  QVERIFY(valueCheck);
+  valueEdit->setFocus();
+  valueEdit->setCursorPosition(1);
+  QCOMPARE(valueEdit->cursorPosition(), 1);
+
+  const auto hoverWidget = [](QWidget *widget, const QPoint &position) {
+    QMouseEvent move(QEvent::MouseMove, QPointF(position),
+                     QPointF(widget->mapToGlobal(position)), Qt::NoButton,
+                     Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(widget, &move);
+  };
+
+  // Hovering over editable cells only shows the pointing hand; no editor is
+  // created and the persistent value editors are left untouched.
+  for (int column : {0, 1}) {
+    const QPoint cell = table->visualRect(table->model()->index(0, column)).center();
+    hoverWidget(table->viewport(), cell);
+    QCoreApplication::processEvents();
+    QCOMPARE(table->viewport()->cursor().shape(), Qt::PointingHandCursor);
+    QVERIFY2(!table->viewport()->findChild<QComboBox *>(),
+             "hovering an editable cell opened a combo editor");
+    QCOMPARE(table->cellWidget(0, 2), valueEdit);
+    QCOMPARE(table->cellWidget(1, 2), valueCheck);
+    QCOMPARE(valueEdit->cursorPosition(), 1);
+    QVERIFY(!valueEdit->hasSelectedText());
+  }
+
+  hoverWidget(valueEdit, valueEdit->rect().center());
+  QCoreApplication::processEvents();
+  QCOMPARE(table->cellWidget(0, 2), valueEdit);
+  QCOMPARE(valueEdit->cursorPosition(), 1);
+
+  // Typing while the table has focus must not fall through to Qt's own
+  // AnyKeyPressed trigger and open an editor that owns the text cursor.
+  table->setCurrentCell(0, 0);
+  QTest::keyClick(table, Qt::Key_A);
+  QCoreApplication::processEvents();
+  QVERIFY2(!table->viewport()->findChild<QComboBox *>(),
+           "typing in the rules table opened a combo editor by default");
+  QCOMPARE(table->cellWidget(0, 2), valueEdit);
+  QCOMPARE(valueEdit->cursorPosition(), 1);
+
+  // Leave the value editor before the widget is destroyed; closing a top-level
+  // widget from its destructor would emit editingFinished too late for the
+  // builder's member state.
+  valueEdit->clearFocus();
+  QCoreApplication::processEvents();
 }
 
 void RulesTest::testRuleBuilderResizableTableAndPrecedenceDrag() {

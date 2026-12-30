@@ -28,7 +28,9 @@ void paintRowHoverOverlay(QTableView *view, int row);
 
 /// Starts the cell's in-place editor on a single click and, when that editor is
 /// a combo box, opens its dropdown too, so a dropdown cell behaves like a menu
-/// button. `columns` empty means every editable column.
+/// button. `columns` empty means every editable column. Disables Qt's built-in
+/// edit triggers so hovering, double-clicking, or typing cannot open an editor
+/// independently of the click handler.
 void openCellEditorOnClick(QTableWidget *table, const QList<int> &columns);
 
 /// Reorder drop phantom: tinted row rect with dashed accent border and optional label.

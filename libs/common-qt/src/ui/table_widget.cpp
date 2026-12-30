@@ -148,6 +148,10 @@ void openCellEditorOnClick(QTableWidget *table, const QList<int> &columns) {
   if (!table) {
     return;
   }
+  // This helper owns editing: a real cell click is the only trigger. Qt's
+  // default triggers (double-click, any key) would otherwise open a second
+  // editor behind it and move the text cursor arbitrarily.
+  table->setEditTriggers(QAbstractItemView::NoEditTriggers);
   if (QWidget *viewport = table->viewport()) {
     viewport->setMouseTracking(true);
     auto *filter = findEditableCellCursorFilter(table);

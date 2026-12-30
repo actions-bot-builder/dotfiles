@@ -129,6 +129,7 @@ private slots:
   void copyShortcutCopiesSelectedCells();
   void copyFallsBackToCurrentCell();
   void openCellEditorOnClickUsesPointingHandCursor();
+  void openCellEditorOnClickDisablesQtEditTriggers();
   void cellTextElidesAtTheLastFittingCharacter();
   void contentSizedColumnPaintsItsFullText();
   void contentSizedHeaderPaintsItsFullLabel_data();
@@ -460,6 +461,43 @@ void TableWidgetTest::openCellEditorOnClickUsesPointingHandCursor() {
   QEvent leave(QEvent::Leave);
   QCoreApplication::sendEvent(table.viewport(), &leave);
   QCOMPARE(table.viewport()->cursor().shape(), Qt::ArrowCursor);
+}
+
+void TableWidgetTest::openCellEditorOnClickDisablesQtEditTriggers() {
+  CommonUi::TableWidget table(1, 2);
+  auto *editable = new QTableWidgetItem(QStringLiteral("USB"));
+  editable->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
+  table.setItem(0, 1, editable);
+  table.setRowHeight(0, 24);
+
+  // Leave the table with QTableWidget's default edit triggers on; the helper
+  // must own editing so nothing opens behind its click handler.
+  QVERIFY(table.editTriggers() != QAbstractItemView::NoEditTriggers);
+  CommonUi::openCellEditorOnClick(&table, {1});
+  QVERIFY(table.editTriggers() == QAbstractItemView::NoEditTriggers);
+
+  table.resize(360, 160);
+  table.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&table));
+  const QPoint cellCenter = table.visualRect(table.model()->index(0, 1)).center();
+
+  // Hover only changes the cursor; it never opens an editor.
+  QMouseEvent hover(QEvent::MouseMove, QPointF(cellCenter),
+                    QPointF(table.viewport()->mapToGlobal(cellCenter)),
+                    Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(table.viewport(), &hover);
+  QCOMPARE(table.viewport()->cursor().shape(), Qt::PointingHandCursor);
+  QVERIFY(table.viewport()->findChildren<QLineEdit *>().isEmpty());
+
+  // Selecting the editable cell and typing must not open Qt's editor either.
+  table.setCurrentCell(0, 1);
+  QTest::keyClick(&table, Qt::Key_A);
+  QApplication::processEvents();
+  QVERIFY(table.viewport()->findChildren<QLineEdit *>().isEmpty());
+
+  // A real click still starts the editor as documented.
+  QTest::mouseClick(table.viewport(), Qt::LeftButton, Qt::NoModifier, cellCenter);
+  QTRY_VERIFY(table.viewport()->findChild<QLineEdit *>() != nullptr);
 }
 
 void TableWidgetTest::cellTextElidesAtTheLastFittingCharacter() {
