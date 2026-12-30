@@ -458,6 +458,14 @@ def test_installer_bootstrap_tag_tracks_the_current_release_commit():
     assert bootstrap_script.index(retarget) < bootstrap_script.index(
         'gh release upload "$latest_tag"'
     )
+    stale_skip = (
+        'echo "main moved to $current_main without changing installer-rs or payload '
+        'files; skipping stale bootstrap release update"'
+    )
+    assert stale_skip in bootstrap_script
+    assert bootstrap_script.index(stale_skip) < bootstrap_script.index(
+        'latest_tag="commonui-installer-latest"'
+    )
     assert (
         'gh release edit "$latest_tag" --target "$GITHUB_SHA"'
         in bootstrap_script
@@ -1378,14 +1386,31 @@ def test_installer_plan_does_not_skip_for_a_newer_release(tmp_path):
 
 def test_installer_publish_creates_missing_release_tag():
     workflow = yaml.safe_load(INSTALLER_WORKFLOW.read_text(encoding="utf-8"))
-    publish_script = next(
-        step["run"]
+    publish_step = next(
+        step
         for step in workflow["jobs"]["publish"]["steps"]
         if step.get("name") == "Publish the versioned Rust daemon release"
     )
+    publish_script = publish_step["run"]
+    rolling_step = next(
+        step
+        for step in workflow["jobs"]["publish"]["steps"]
+        if step.get("name") == "Update rolling bootstrap release"
+    )
 
+    assert publish_step["id"] == "publish_installer_release"
     assert 'gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs"' in publish_script
     assert 'gh release create "$TAG" --verify-tag --draft' in publish_script
+    assert 'echo "skip_release=true" >> "$GITHUB_OUTPUT"' in publish_script
+    assert publish_script.index("assert_current_main\ntag_exists=false") < publish_script.index(
+        'gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs"'
+    )
+    assert publish_script.index('echo "skip_release=true"') < publish_script.index(
+        'gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs"'
+    )
+    assert rolling_step["if"] == (
+        "steps.publish_installer_release.outputs.skip_release != 'true'"
+    )
 
 
 def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path):

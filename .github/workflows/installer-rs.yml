@@ -400,6 +400,7 @@ jobs:
           name: commonui-installer-rs
           path: dist
       - name: Publish the versioned Rust daemon release
+        id: publish_installer_release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -462,8 +463,9 @@ jobs:
             fi
             git fetch --no-tags origin main >/dev/null
             if git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- "${logic_paths[@]}"; then
-              echo "main moved to $current_main without changing installer-rs or payload files; continuing publish" >&2
-              return 0
+              echo "main moved to $current_main without changing installer-rs or payload files; skipping this stale publish" >&2
+              echo "skip_release=true" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
             echo "Refusing to publish stale installer build for $GITHUB_SHA; main is at $current_main" >&2
             exit 1
@@ -514,6 +516,7 @@ jobs:
             return 1
           }
 
+          assert_current_main
           tag_exists=false
           if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null; then
             tag_exists=true
@@ -577,6 +580,7 @@ jobs:
           gh_retry_not_found gh release edit "$TAG" --draft=false
           echo "Published $TAG (sha256:$expected_sha256)" >> "$GITHUB_STEP_SUMMARY"
       - name: Update rolling bootstrap release
+        if: steps.publish_installer_release.outputs.skip_release != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -635,6 +639,8 @@ jobs:
               echo "Refusing to update bootstrap release from stale build for $GITHUB_SHA; main is at $current_main" >&2
               exit 1
             fi
+            echo "main moved to $current_main without changing installer-rs or payload files; skipping stale bootstrap release update" >&2
+            exit 0
           fi
           latest_tag="commonui-installer-latest"
           if ! gh release view "$latest_tag" >/dev/null 2>&1; then
