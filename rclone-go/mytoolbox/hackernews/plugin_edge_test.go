@@ -38,35 +38,35 @@ func TestDigestScheduleEdges(t *testing.T) {
 		wantOffsetNxt int
 	}{
 		{
-			name:       "just-before-1400",
-			now:        time.Date(2026, 12, 28, 13, 59, 59, 999_999_999, utc),
-			wantNext:   time.Date(2026, 12, 28, 14, 0, 0, 0, utc),
-			wantLatest: time.Date(2026, 12, 27, 14, 0, 0, 0, utc),
+			name:       "just-before-0800",
+			now:        time.Date(2026, 12, 28, 7, 59, 59, 999_999_999, utc),
+			wantNext:   time.Date(2026, 12, 28, 8, 0, 0, 0, utc),
+			wantLatest: time.Date(2026, 12, 27, 8, 0, 0, 0, utc),
 			wantDur:    time.Nanosecond,
 		},
 		{
-			name:          "exactly-1400",
-			now:           time.Date(2026, 12, 28, 14, 0, 0, 0, utc),
-			wantNext:      time.Date(2026, 12, 29, 14, 0, 0, 0, utc),
-			wantLatest:    time.Date(2026, 12, 28, 14, 0, 0, 0, utc),
+			name:          "exactly-0800",
+			now:           time.Date(2026, 12, 28, 8, 0, 0, 0, utc),
+			wantNext:      time.Date(2026, 12, 29, 8, 0, 0, 0, utc),
+			wantLatest:    time.Date(2026, 12, 28, 8, 0, 0, 0, utc),
 			wantDur:       24 * time.Hour,
 			checkOffset:   true,
 			wantOffsetNow: 0,
 			wantOffsetNxt: 0,
 		},
 		{
-			name:       "just-after-1400",
-			now:        time.Date(2026, 12, 28, 14, 0, 0, 1, utc),
-			wantNext:   time.Date(2026, 12, 29, 14, 0, 0, 0, utc),
-			wantLatest: time.Date(2026, 12, 28, 14, 0, 0, 0, utc),
+			name:       "just-after-0800",
+			now:        time.Date(2026, 12, 28, 8, 0, 0, 1, utc),
+			wantNext:   time.Date(2026, 12, 29, 8, 0, 0, 0, utc),
+			wantLatest: time.Date(2026, 12, 28, 8, 0, 0, 0, utc),
 			wantDur:    24*time.Hour - time.Nanosecond,
 		},
 		{
 			name:          "spring-forward-before-digest",
 			now:           time.Date(2026, 3, 8, 0, 23, 0, 0, newYork),
-			wantNext:      time.Date(2026, 3, 8, 14, 0, 0, 0, newYork),
-			wantLatest:    time.Date(2026, 3, 7, 14, 0, 0, 0, newYork),
-			wantDur:       12*time.Hour + 37*time.Minute,
+			wantNext:      time.Date(2026, 3, 8, 8, 0, 0, 0, newYork),
+			wantLatest:    time.Date(2026, 3, 7, 8, 0, 0, 0, newYork),
+			wantDur:       6*time.Hour + 37*time.Minute,
 			checkOffset:   true,
 			wantOffsetNow: -5 * 3600,
 			wantOffsetNxt: -4 * 3600,
@@ -74,9 +74,9 @@ func TestDigestScheduleEdges(t *testing.T) {
 		{
 			name:          "fall-back-before-digest",
 			now:           time.Date(2026, 11, 1, 0, 23, 0, 0, newYork),
-			wantNext:      time.Date(2026, 11, 1, 14, 0, 0, 0, newYork),
-			wantLatest:    time.Date(2026, 10, 31, 14, 0, 0, 0, newYork),
-			wantDur:       14*time.Hour + 37*time.Minute,
+			wantNext:      time.Date(2026, 11, 1, 8, 0, 0, 0, newYork),
+			wantLatest:    time.Date(2026, 10, 31, 8, 0, 0, 0, newYork),
+			wantDur:       8*time.Hour + 37*time.Minute,
 			checkOffset:   true,
 			wantOffsetNow: -4 * 3600,
 			wantOffsetNxt: -5 * 3600,
@@ -105,7 +105,7 @@ func TestDigestScheduleEdges(t *testing.T) {
 }
 
 func TestDigestDueBoundary(t *testing.T) {
-	now := time.Date(2026, 12, 28, 14, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name         string
 		lastDigestAt time.Time
@@ -133,7 +133,7 @@ func TestDigestWindowBoundary(t *testing.T) {
 	h := newTestHarness(t, now)
 	p := h.plugin
 	p.state = DigestState{
-		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC),
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.UTC),
 		Stories: map[int]Story{
 			1: {ID: 1, Title: "At cutoff", Count: 100, SeenAt: cutoff},
 			2: {ID: 2, Title: "One nanosecond too old", Count: 1000, SeenAt: cutoff.Add(-time.Nanosecond)},
@@ -172,7 +172,7 @@ func TestDigestWithNoStoriesSkipsNotificationAndAdvances(t *testing.T) {
 	h := newTestHarness(t, now)
 	p := h.plugin
 	p.state = DigestState{
-		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC),
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.UTC),
 		Stories: map[int]Story{
 			99: {ID: 99, Title: "Expired", Count: 500, SeenAt: now.Add(-digestWindow - time.Second)},
 		},
@@ -280,12 +280,12 @@ func TestRunDigestAcrossDSTTransitionsHeadless(t *testing.T) {
 		{
 			name:         "spring-forward",
 			start:        time.Date(2026, 3, 8, 0, 23, 0, 0, newYork),
-			wantBoundary: time.Date(2026, 3, 8, 14, 0, 0, 0, newYork),
+			wantBoundary: time.Date(2026, 3, 8, 8, 0, 0, 0, newYork),
 		},
 		{
 			name:         "fall-back",
 			start:        time.Date(2026, 11, 1, 0, 23, 0, 0, newYork),
-			wantBoundary: time.Date(2026, 11, 1, 14, 0, 0, 0, newYork),
+			wantBoundary: time.Date(2026, 11, 1, 8, 0, 0, 0, newYork),
 		},
 	}
 	for _, tc := range cases {
@@ -387,10 +387,10 @@ func TestRestartPreservesStateAndDoesNotRepeatDigestHeadless(t *testing.T) {
 	cfg := &config.AppConfig{HackerNews: config.HackerNewsConfig{Enabled: true}}
 	statePath := config.AppCachePath(filepath.Join("hackernews", digestStateFilename))
 
-	baselineAt := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
-	fetchAt := time.Date(2026, 12, 28, 13, 0, 0, 0, time.UTC)
-	digestAt := time.Date(2026, 12, 28, 14, 0, 0, 0, time.UTC)
-	restartAt := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	baselineAt := time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)
+	fetchAt := time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC)
+	digestAt := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)
+	restartAt := time.Date(2026, 12, 28, 11, 0, 0, 0, time.UTC)
 
 	p1 := NewPlugin(cfg)
 	cb1 := attachRestartCallbacks(p1, baselineAt)
@@ -544,7 +544,7 @@ func TestPluginNeverOverwritesFutureOrMalformedStateHeadless(t *testing.T) {
 			name: "future-revision",
 			original: `{
   "data_revision": 3,
-  "last_digest_at": "2026-12-27T14:00:00Z",
+  "last_digest_at": "2026-12-27T08:00:00Z",
   "stories": {
     "42": {"title": "Future", "count": 10, "seen_at": "2026-12-27T13:00:00Z"}
   },

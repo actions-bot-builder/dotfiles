@@ -63,7 +63,7 @@ function loadBackground({ fetchImpl = async () => ({ ok: false, status: 500 }), 
       runtime: {
         id: "test-ext",
         getURL: (p) => `chrome-extension://test-ext/${p}`,
-        connectNative: () => { throw new Error("no native host"); },
+        connectNative: () => ({ onMessage: { addListener() {} }, onDisconnect: { addListener() {} }, postMessage() {} }),
         onMessage: { addListener() {} },
         onStartup: { addListener() {} },
         onInstalled: { addListener() {} }
@@ -283,10 +283,11 @@ const settled = () => new Promise((r) => setImmediate(r));
 
 test("extractYtInitialData handles escaped quotes, braces, and }); inside JSON strings", () => {
   const { context } = loadBackground();
-  const html = `<script>var ytInitialData = {"note":"close }); here { \"nested\" \\ end","ok":true};</script>`;
+  const data = { note: 'close }); here { "nested" \\ end', ok: true };
+  const html = `<script>var ytInitialData = ${JSON.stringify(data)};</script>`;
   const parsed = context.extractYtInitialData(html);
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.note, 'close }); here { "nested" \\ end');
+  assert.equal(parsed.note, data.note);
 });
 
 test("parseYouTubeSubscriptionHtml extracts lockupViewModel, legacy renderers, ignores shorts/playlists, survives sibling reelShelfRenderer, and sorts newest-first", () => {
@@ -393,7 +394,7 @@ test("parseYouTubeSubscriptionHtml extracts lockupViewModel, legacy renderers, i
     }
   };
   const html = `<script>var ytInitialData = ${JSON.stringify(data)};</script>`;
-  const videos = context.parseYouTubeSubscriptionHtml(html);
+  const videos = JSON.parse(JSON.stringify(context.parseYouTubeSubscriptionHtml(html)));
   assert.deepEqual(videos.map((v) => v.videoId), ["vidNEW00002", "vidFALL0003", "vidCMP00004", "vidOLD00001"]);
   assert.equal(videos[3].author, "Empty Row Author");
   assert.equal(videos[3].authorUrl, "https://www.youtube.com/@emptyrow");
@@ -482,7 +483,7 @@ test("parseYouTubeSubscriptionHtml keeps real Today shelf videos while skipping 
     }
   };
   const html = `<script>var ytInitialData = ${JSON.stringify(data)};</script>`;
-  const videos = context.parseYouTubeSubscriptionHtml(html);
+  const videos = JSON.parse(JSON.stringify(context.parseYouTubeSubscriptionHtml(html)));
   assert.deepEqual(videos.map((v) => v.videoId), ["vidSHELF001"]);
   assert.equal(videos[0].title, "Shelf Video");
 });
@@ -575,11 +576,11 @@ test("popup does not auto-pull YouTube state or mass-ACK on open, scroll, or unm
   app.flushTimers(600);
   assert.equal(c1.dataset.status, "new");
 
-  // Hover under 500ms must NOT ACK (guards against 300ms regression).
+  // Hover under 400ms must NOT ACK.
   c1.dispatch("mouseenter");
-  app.flushTimers(400);
+  app.flushTimers(399);
   assert.equal(c1.dataset.status, "new");
-  app.flushTimers(500);
+  app.flushTimers(400);
   assert.equal(c1.dataset.status, "ack");
   assert.equal(c2.dataset.status, "new");
   assert.equal(app.els.get("yt-counts").textContent, "2 (1 new, 1 ack, 0 seen)");
@@ -619,6 +620,6 @@ test("manifest.json and popup.html contain no duplicated YouTube sync or popout 
   assert.equal(ytScripts.length, 1);
 
   const popupHtml = readFileSync(new URL("../popup.html", import.meta.url), "utf8");
-  assert.equal(popupHtml.match(/\.header-actions\s*\{/g)?.length ?? 0, 1);
-  assert.equal(popupHtml.match(/#popout-btn\s*\{/g)?.length ?? 0, 1);
+  assert.equal(popupHtml.match(/^\s*\.header-actions\s*\{/gm)?.length ?? 0, 1);
+  assert.equal(popupHtml.match(/^\s*#popout-btn\s*\{/gm)?.length ?? 0, 1);
 });

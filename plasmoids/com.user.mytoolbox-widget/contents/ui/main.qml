@@ -75,6 +75,15 @@ PlasmoidItem {
         }
     }
 
+    // A flick can reveal many rows at once; coalesce the atomic read-state
+    // writes until scrolling settles.
+    Timer {
+        id: rssReadSaveTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.saveRssReadState()
+    }
+
     function resetRssDesktopPeekTimer() {
         if (root.desktopPeekActive && root.rssReadStateReady)
             rssDesktopPeekTimer.restart()
@@ -238,6 +247,7 @@ PlasmoidItem {
     function saveRssReadState() {
         if (!root.rssReadStateWritable)
             return
+        rssReadSaveTimer.stop()
         const current = { read_news: root.rssReadNewsKeys.slice(-Utils.RSS_MAX_ITEMS) }
         const saved = jsonStore.saveConfig(
             root.rssReadStatePath, current, root.rssReadStateBaseline, 1)
@@ -258,6 +268,17 @@ PlasmoidItem {
             return
         root.rssReadNewsKeys = next
         saveRssReadState()
+    }
+
+    function markViewedRssNewsRead(items) {
+        if (!root.rssReadStateReady)
+            return
+        const next = Utils.mergeRssViewedNewsKeys(root.rssReadNewsKeys, items)
+        if (JSON.stringify(next) === JSON.stringify(root.rssReadNewsKeys))
+            return
+        root.rssReadNewsKeys = next
+        if (root.rssReadStateWritable)
+            rssReadSaveTimer.restart()
     }
 
     function pruneRssReadState() {
@@ -1458,6 +1479,9 @@ PlasmoidItem {
                             Layout.fillWidth: true
                             news: root.rssNews
                             readNewsKeys: root.rssReadNewsKeys
+                            onNewsViewed: function(items) {
+                                root.markViewedRssNewsRead(items)
+                            }
                             onNewsActivated: function(item) {
                                 const url = Utils.rssNewsUrl(item)
                                 if (url.length > 0)

@@ -13,6 +13,11 @@ TestCase {
         MyToolbox.RssNewsList {}
     }
 
+    Component {
+        id: signalSpyComponent
+        SignalSpy {}
+    }
+
     function test_sevenVisibleRowsScrollToRemainingSyntheticItems() {
         const news = []
         for (let index = 0; index < 9; ++index) {
@@ -50,6 +55,67 @@ TestCase {
         verify(lastTitle !== null)
         compare(lastTitle.text, "Synthetic fixture entry 8")
         compare(lastTitle.color, UI.Theme.warning)
+
+        rssList.destroy()
+        rssList = null
+    }
+
+    function test_scrollingMarksVisibleRowsReadWithoutTouchingOffscreenItems() {
+        const news = []
+        for (let index = 0; index < 12; ++index) {
+            news.push({
+                title: "Synthetic scroll fixture " + index,
+                url: "https://example.test/scroll-" + index
+            })
+        }
+
+        rssList = listComponent.createObject(this, { width: 360, news: news })
+        verify(rssList !== null)
+        const spy = createTemporaryObject(signalSpyComponent, this, {
+            target: rssList,
+            signalName: "newsViewed"
+        })
+        verify(spy !== null && spy.valid)
+        rssList.height = rssList.implicitHeight
+        wait(0)
+        // Merely rendering the list must not mark anything read before the
+        // sustained desktop-peek timer or an actual scroll occurs.
+        compare(spy.count, 0)
+
+        rssList.newsViewed.connect(function(items) {
+            rssList.readNewsKeys = Utils.mergeRssViewedNewsKeys(rssList.readNewsKeys, items)
+        })
+
+        const view = findChild(rssList, "rssNewsList")
+        verify(view !== null)
+        view.positionViewAtIndex(11, ListView.Contain)
+        wait(0)
+        tryVerify(function() { return spy.count > 0 }, 1000)
+
+        const viewed = spy.signalArguments[spy.count - 1][0]
+        verify(viewed.length > 0)
+        verify(viewed.some(function(item) {
+            return item.url === "https://example.test/scroll-11"
+        }))
+        verify(!viewed.some(function(item) {
+            return item.url === "https://example.test/scroll-0"
+        }))
+        tryVerify(function() {
+            return Utils.isRssNewsRead(news[11], rssList.readNewsKeys)
+        }, 1000)
+        const lastTitle = findChild(rssList, "rssNewsTitle-11")
+        verify(lastTitle !== null)
+        compare(lastTitle.color, UI.Theme.dimText)
+
+        // Scrolling back up also records the rows that become visible there.
+        const previousCount = spy.count
+        view.positionViewAtIndex(0, ListView.Beginning)
+        wait(0)
+        tryVerify(function() { return spy.count > previousCount }, 1000)
+        const topViewed = spy.signalArguments[spy.count - 1][0]
+        verify(topViewed.some(function(item) {
+            return item.url === "https://example.test/scroll-0"
+        }))
 
         rssList.destroy()
         rssList = null

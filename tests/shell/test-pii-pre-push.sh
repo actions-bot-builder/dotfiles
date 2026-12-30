@@ -22,23 +22,35 @@ export NOTIFY_LOG
 HOOK_OUTPUT=""
 HOOK_STATUS=0
 TEST_REPO=""
+TEST_CACHE_HOME=""
+TEST_SEEN_TAGS_FILE=""
 
 new_repo() {
 	local name="$1"
 	TEST_REPO="$TEST_ROOT/$name"
-	mkdir -p "$TEST_REPO"
+	TEST_CACHE_HOME="$TEST_ROOT/cache-$name"
+	TEST_SEEN_TAGS_FILE="$TEST_CACHE_HOME/dotfiles-pii-pre-push/seen-tags"
+	mkdir -p "$TEST_REPO" "$TEST_CACHE_HOME"
 	git -C "$TEST_REPO" init -q
+	git -C "$TEST_REPO" config user.email test@example.com
+	git -C "$TEST_REPO" config user.name test
 	printf '.pii-check.json\nignored.txt\n' >"$TEST_REPO/.gitignore"
 	printf '{"queries": ["TestPerson", "second-person"]}\n' >"$TEST_REPO/.pii-check.json"
 	printf 'hello\n' >"$TEST_REPO/readme.txt"
 	: >"$NOTIFY_LOG"
 }
 
+commit_all() {
+	local message="$1"
+	git -C "$TEST_REPO" add -A
+	git -C "$TEST_REPO" commit -q -m "$message"
+}
+
 run_hook() {
 	set +e
 	HOOK_OUTPUT="$(
 		cd "$TEST_REPO"
-		PATH="$MOCK_BIN:$PATH" "$HOOK" origin https://example.invalid/repo.git 2>&1
+		PATH="$MOCK_BIN:$PATH" XDG_CACHE_HOME="$TEST_CACHE_HOME" "$HOOK" origin https://example.invalid/repo.git 2>&1
 	)"
 	HOOK_STATUS=$?
 	set -e
@@ -90,12 +102,111 @@ test_blocks_invalid_config_and_notifies() {
 	assert_contains "$(cat "$NOTIFY_LOG")" "-u critical" "critical notification urgency" || return 1
 }
 
+test_checks_pii_in_other_branch_history() {
+	new_repo branch-history
+	commit_all "clean baseline"
+	local base_branch
+	base_branch="$(git -C "$TEST_REPO" symbolic-ref --short HEAD)"
+	git -C "$TEST_REPO" checkout -q -b leaky
+	printf 'TestPerson leaked in branch history\n' >"$TEST_REPO/branch-leak.txt"
+	commit_all "add branch leak"
+	git -C "$TEST_REPO" rm -q branch-leak.txt
+	commit_all "remove branch leak"
+	git -C "$TEST_REPO" checkout -q "$base_branch"
+
+	run_hook
+	[[ "$HOOK_STATUS" != 0 ]] || { echo "expected branch history leak to block push"; return 1; }
+	assert_contains "$HOOK_OUTPUT" "leaky" "stderr output names offending branch" || return 1
+	assert_contains "$HOOK_OUTPUT" "branch-leak.txt" "stderr output includes branch match file" || return 1
+	assert_contains "$(cat "$NOTIFY_LOG")" "-u critical" "critical notification urgency" || return 1
+}
+
+test_checks_pii_in_tag_history() {
+	new_repo tag-history
+	commit_all "clean baseline"
+	local base_branch
+	base_branch="$(git -C "$TEST_REPO" symbolic-ref --short HEAD)"
+	git -C "$TEST_REPO" checkout -q -b leaky-source
+	printf 'TestPerson leaked under tag\n' >"$TEST_REPO/tag-leak.txt"
+	commit_all "add tag leak"
+	git -C "$TEST_REPO" tag leaky-tag
+	git -C "$TEST_REPO" checkout -q "$base_branch"
+	git -C "$TEST_REPO" branch -q -D leaky-source
+
+	run_hook
+	[[ "$HOOK_STATUS" != 0 ]] || { echo "expected tagged history leak to block push"; return 1; }
+	assert_contains "$HOOK_OUTPUT" "leaky-tag" "stderr output names offending tag" || return 1
+	assert_contains "$HOOK_OUTPUT" "tag-leak.txt" "stderr output includes tag match file" || return 1
+	assert_contains "$(cat "$NOTIFY_LOG")" "-u critical" "critical notification urgency" || return 1
+}
+
+test_caches_seen_clean_tags_in_xdg_cache() {
+	new_repo tag-cache
+	commit_all "clean baseline"
+	git -C "$TEST_REPO" tag seen-tag
+
+	run_hook
+	assert_equals 0 "$HOOK_STATUS" "clean tagged repository passes" || return 1
+	assert_file_exists "$TEST_SEEN_TAGS_FILE"
+	assert_contains "$(cat "$TEST_SEEN_TAGS_FILE")" "refs/tags/seen-tag" "cache records tag ref" || return 1
+	assert_contains "$(cat "$TEST_SEEN_TAGS_FILE")" "$(git -C "$TEST_REPO" rev-parse seen-tag)" "cache records tag target" || return 1
+}
+
+test_skips_tags_already_cached() {
+	new_repo tag-skip
+	commit_all "clean baseline"
+	local base_branch leak_oid
+	base_branch="$(git -C "$TEST_REPO" symbolic-ref --short HEAD)"
+	git -C "$TEST_REPO" checkout -q -b leaky-source
+	printf 'TestPerson leaked in cached tag\n' >"$TEST_REPO/cached-leak.txt"
+	commit_all "add cached tag leak"
+	leak_oid="$(git -C "$TEST_REPO" rev-parse HEAD)"
+	git -C "$TEST_REPO" tag cached-tag
+	git -C "$TEST_REPO" checkout -q "$base_branch"
+	git -C "$TEST_REPO" branch -q -D leaky-source
+
+	run_hook
+	[[ "$HOOK_STATUS" != 0 ]] || { echo "expected uncached tag leak to block push"; return 1; }
+
+	mkdir -p "$(dirname "$TEST_SEEN_TAGS_FILE")"
+	printf 'refs/tags/cached-tag\t%s\n' "$leak_oid" >"$TEST_SEEN_TAGS_FILE"
+	: >"$NOTIFY_LOG"
+	run_hook
+	assert_equals 0 "$HOOK_STATUS" "cached tag is skipped" || return 1
+	[[ ! -s "$NOTIFY_LOG" ]] || { echo "unexpected notification for cached tag:"; cat "$NOTIFY_LOG" >&2; return 1; }
+}
+
+test_rechecks_cached_tag_when_it_moves() {
+	new_repo tag-move
+	commit_all "clean baseline"
+	git -C "$TEST_REPO" tag moving-tag
+	run_hook
+	assert_equals 0 "$HOOK_STATUS" "clean tag is cached" || return 1
+
+	local base_branch leak_oid
+	base_branch="$(git -C "$TEST_REPO" symbolic-ref --short HEAD)"
+	git -C "$TEST_REPO" checkout -q -b leaky-source
+	printf 'TestPerson moved under tag\n' >"$TEST_REPO/moved-leak.txt"
+	commit_all "add moved tag leak"
+	leak_oid="$(git -C "$TEST_REPO" rev-parse HEAD)"
+	git -C "$TEST_REPO" tag -f moving-tag
+	git -C "$TEST_REPO" checkout -q "$base_branch"
+	git -C "$TEST_REPO" branch -q -D leaky-source
+
+	run_hook
+	[[ "$HOOK_STATUS" != 0 ]] || { echo "expected moved tag with PII to block push"; return 1; }
+	assert_contains "$HOOK_OUTPUT" "moving-tag" "stderr output names moved tag" || return 1
+	assert_contains "$HOOK_OUTPUT" "moved-leak.txt" "stderr output includes moved tag match file" || return 1
+	if grep -Fq "$leak_oid" "$TEST_SEEN_TAGS_FILE"; then
+		echo "bad tag target was written to cache" >&2
+		return 1
+	fi
+}
+
 test_git_push_runs_hook_and_blocks_leak() {
 	new_repo push
 	local remote="$TEST_ROOT/remote.git"
 	git init --bare -q "$remote"
-	git -C "$TEST_REPO" config user.email test@example.com
-	git -C "$TEST_REPO" config user.name test
 	git -C "$TEST_REPO" remote add origin "$remote"
 	git -C "$TEST_REPO" config core.hooksPath "$APP_ROOT/.githooks"
 	git -C "$TEST_REPO" add .gitignore readme.txt
@@ -108,7 +219,7 @@ test_git_push_runs_hook_and_blocks_leak() {
 	: >"$NOTIFY_LOG"
 	set +e
 	local push_output
-	push_output="$(cd "$TEST_REPO" && GIT_TERMINAL_PROMPT=0 PATH="$MOCK_BIN:$PATH" git push origin HEAD:main 2>&1)"
+	push_output="$(cd "$TEST_REPO" && GIT_TERMINAL_PROMPT=0 PATH="$MOCK_BIN:$PATH" XDG_CACHE_HOME="$TEST_CACHE_HOME" git push origin HEAD:main 2>&1)"
 	local push_status=$?
 	set -e
 	[[ "$push_status" != 0 ]] || { echo "expected git push to be blocked"; return 1; }

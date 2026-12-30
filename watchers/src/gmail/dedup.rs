@@ -1,11 +1,13 @@
 //! Deduplicate desktop mail notifications against recent KDE Connect phone notifications.
 //!
-//! On KDE Plasma (CachyOS), `kdeconnectd` exposes incoming Android notifications on the
-//! session bus (`org.kde.kdeconnect`). This module listens for `notificationPosted`,
-//! `notificationUpdated`, `notificationRemoved`, and `ready` signals from KDE Connect,
-//! stores lightweight fingerprints (`subject` + first 20 normalized characters of body) for
-//! 5 minutes, and suppresses duplicate `notify-send` alerts when the same mail was already
-//! notified by KDE Connect.
+//! On KDE Plasma, `kdeconnectd` exposes incoming Android notifications on the session
+//! bus (`org.kde.kdeconnect`). This module listens for `notificationPosted`,
+//! `notificationUpdated`, `notificationRemoved`, `allNotificationsRemoved`, and `ready`
+//! signals from KDE Connect, stores lightweight fingerprints (`subject` + first 20
+//! normalized characters of body) for 10 minutes, and suppresses duplicate `notify-send`
+//! alerts when the same mail was already notified by KDE Connect. Dismissing a KDE Connect
+//! notification or erasing it from Plasma's notification history does not drop its stored
+//! fingerprint.
 
 use super::debug_log;
 use super::store::Mail;
@@ -20,7 +22,7 @@ use zbus::message::Type;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 use zbus::{block_on, Connection, MatchRule, Message, MessageStream};
 
-const DEDUP_WINDOW: Duration = Duration::from_secs(5 * 60);
+const DEDUP_WINDOW: Duration = Duration::from_secs(10 * 60);
 const MAX_ENTRIES: usize = 256;
 const MAX_KNOWN_PATHS: usize = 512;
 const MAX_BODY_CHARS: usize = 20;
@@ -39,10 +41,10 @@ static KDECONNECT_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static RECENT: OnceLock<Mutex<Deduplicator>> = OnceLock::new();
 static BLOCKING_BUS: OnceLock<Mutex<Option<zbus::blocking::Connection>>> = OnceLock::new();
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MailFingerprint {
-    pub subject_hash: u64,
-    pub body_prefix_hash: u64,
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MailFingerprint {
+    subject: String,
+    body_prefix: String,
 }
 
 #[derive(Clone, Debug)]
@@ -160,16 +162,28 @@ impl Deduplicator {
         )
     }
 
+    /// Forget that a notification path was already swept, without dropping its
+    /// fingerprint: mail can arrive after the KDE Connect notification was
+    /// dismissed or erased from Plasma's notification history.
     pub fn remove_key(&mut self, key: &str) {
         self.known_paths.remove(key);
+    }
+
+    /// KDE Connect clears its active notifications (for example on reconnect or
+    /// plugin reset), so active paths may be reused. Recorded fingerprints stay.
+    pub fn clear_known_paths(&mut self) {
+        self.known_paths.clear();
     }
 
     pub fn is_duplicate(&mut self, mail: &Mail, now: Instant) -> bool {
         self.prune(now);
         let target = mail_fingerprint(mail);
-        self.entries
-            .iter()
-            .any(|entry| entry.fingerprints.contains(&target))
+        self.entries.iter().any(|entry| {
+            entry
+                .fingerprints
+                .iter()
+                .any(|candidate| candidate.matches(&target))
+        })
     }
 }
 
@@ -250,45 +264,58 @@ pub fn normalize_body_prefix_20(value: &str) -> String {
     out
 }
 
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf29ce484222325_u64;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
-}
-
-pub fn fingerprint_parts(subject: &str, body: &str) -> MailFingerprint {
-    let norm_subject = normalize_subject(subject);
-    let norm_body = normalize_body_prefix_20(body);
-    MailFingerprint {
-        subject_hash: fnv1a_64(norm_subject.as_bytes()),
-        body_prefix_hash: fnv1a_64(norm_body.as_bytes()),
+impl MailFingerprint {
+    fn matches(&self, target: &MailFingerprint) -> bool {
+        if self.subject != target.subject {
+            return false;
+        }
+        // A notification collapsed to its subject has no body to compare, and a
+        // short Gmail snippet may be a prefix of the full mail body.
+        self.body_prefix.is_empty()
+            || target.body_prefix.is_empty()
+            || shared_prefix(&self.body_prefix, &target.body_prefix)
     }
 }
 
-pub fn mail_fingerprint(mail: &Mail) -> MailFingerprint {
+fn shared_prefix(a: &str, b: &str) -> bool {
+    let mut left = a.chars();
+    let mut right = b.chars();
+    loop {
+        match (left.next(), right.next()) {
+            (Some(x), Some(y)) if x == y => continue,
+            (None, _) | (_, None) => return true,
+            _ => return false,
+        }
+    }
+}
+
+fn mail_fingerprint(mail: &Mail) -> MailFingerprint {
     let subject = if mail.subject.trim().is_empty() {
         "(no subject)"
     } else {
         mail.subject.as_str()
     };
-    fingerprint_parts(subject, &mail.body)
+    MailFingerprint {
+        subject: normalize_subject(subject),
+        body_prefix: normalize_body_prefix_20(&mail.body),
+    }
 }
 
 fn push_unique_fingerprint(candidates: &mut Vec<MailFingerprint>, subject: &str, body: &str) {
-    let norm_subj = normalize_subject(subject);
-    if norm_subj.is_empty() {
+    let subject = normalize_subject(subject);
+    if subject.is_empty() {
         return;
     }
-    let fp = fingerprint_parts(&norm_subj, body);
-    if !candidates.contains(&fp) {
-        candidates.push(fp);
+    let fingerprint = MailFingerprint {
+        subject,
+        body_prefix: normalize_body_prefix_20(body),
+    };
+    if !candidates.contains(&fingerprint) {
+        candidates.push(fingerprint);
     }
 }
 
-pub fn extract_kdeconnect_fingerprints(
+fn extract_kdeconnect_fingerprints(
     title: &str,
     text: &str,
     ticker: &str,
@@ -306,22 +333,28 @@ pub fn extract_kdeconnect_fingerprints(
         push_unique_fingerprint(&mut candidates, lines[0], &rest);
     } else if lines.len() == 1 {
         let single = lines[0];
-        for sep in [" \u{2014} ", " \u{00b7} ", " - "] {
+        for sep in [" \u{2014} ", " \u{2013} ", " \u{00b7} ", " - "] {
             if let Some((left, right)) = single.split_once(sep) {
                 push_unique_fingerprint(&mut candidates, left, right);
             }
         }
-        // Empty-body emails when collapsed to subject-only text.
+        // Collapsed Gmail notifications often carry only the subject line.
         push_unique_fingerprint(&mut candidates, single, "");
     }
 
     // Fallback for notifications where title = subject and text = body.
     if !title.trim().is_empty() {
         push_unique_fingerprint(&mut candidates, title, text);
+        // Some notifications combine sender and subject in the title.
+        for sep in [" \u{2014} ", " \u{2013} ", " \u{00b7} ", " - "] {
+            if let Some((_sender, subject)) = title.split_once(sep) {
+                push_unique_fingerprint(&mut candidates, subject, text);
+            }
+        }
     }
 
-    // Fallback if ticker carries "Sender: Subject" or multiline text.
-    if candidates.is_empty() && !ticker.trim().is_empty() {
+    // Ticker often carries "Sender: Subject" when text only has the snippet.
+    if !ticker.trim().is_empty() {
         let ticker_lines: Vec<&str> = ticker
             .lines()
             .map(str::trim)
@@ -330,6 +363,10 @@ pub fn extract_kdeconnect_fingerprints(
         if ticker_lines.len() >= 2 {
             let rest = ticker_lines[1..].join(" ");
             push_unique_fingerprint(&mut candidates, ticker_lines[0], &rest);
+        } else if let Some((_sender, subject)) = ticker_lines[0].split_once(": ") {
+            push_unique_fingerprint(&mut candidates, subject, text);
+        } else {
+            push_unique_fingerprint(&mut candidates, ticker_lines[0], "");
         }
     }
 
@@ -384,6 +421,7 @@ enum BusEvent {
     Posted(Option<zbus::Result<Message>>),
     Updated(Option<zbus::Result<Message>>),
     Removed(Option<zbus::Result<Message>>),
+    AllRemoved(Option<zbus::Result<Message>>),
     Ready(Option<zbus::Result<Message>>),
     NameOwner(Option<zbus::Result<Message>>),
     Visibility(Option<zbus::Result<Message>>),
@@ -394,7 +432,25 @@ async fn watch_kdeconnect_async(debug: bool) -> Result<(), Box<dyn std::error::E
         .method_timeout(DBUS_TIMEOUT)
         .build()
         .await?;
+    watch_kdeconnect_with(
+        connection,
+        &KDECONNECT_NAMES,
+        recent_store(),
+        &KDECONNECT_PRESENT,
+        &KDECONNECT_INITIALIZED,
+        debug,
+    )
+    .await
+}
 
+async fn watch_kdeconnect_with(
+    connection: Connection,
+    names: &[&str],
+    store: &Mutex<Deduplicator>,
+    present: &AtomicBool,
+    initialized: &AtomicBool,
+    debug: bool,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut posted = MessageStream::for_match_rule(
         MatchRule::builder()
             .msg_type(Type::Signal)
@@ -423,6 +479,16 @@ async fn watch_kdeconnect_async(debug: bool) -> Result<(), Box<dyn std::error::E
             .build(),
         &connection,
         Some(32),
+    )
+    .await?;
+    let mut all_removed = MessageStream::for_match_rule(
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .interface(NOTIFS_IFACE)?
+            .member("allNotificationsRemoved")?
+            .build(),
+        &connection,
+        Some(8),
     )
     .await?;
     let mut ready = MessageStream::for_match_rule(
@@ -458,11 +524,11 @@ async fn watch_kdeconnect_async(debug: bool) -> Result<(), Box<dyn std::error::E
     )
     .await?;
 
-    let active_dest = resolve_kdeconnect_async(&connection).await;
-    KDECONNECT_PRESENT.store(active_dest.is_some(), Ordering::Relaxed);
-    KDECONNECT_INITIALIZED.store(true, Ordering::Relaxed);
-    if let Some(dest) = active_dest.as_deref() {
-        let _ = sweep_active_async(&connection, dest, debug).await;
+    let active_dest = resolve_kdeconnect_async(&connection, names).await;
+    present.store(active_dest.is_some(), Ordering::Relaxed);
+    initialized.store(true, Ordering::Relaxed);
+    if let Some(dest) = active_dest {
+        let _ = sweep_active_async(&connection, dest, store, debug).await;
     }
 
     loop {
@@ -473,10 +539,13 @@ async fn watch_kdeconnect_async(debug: bool) -> Result<(), Box<dyn std::error::E
                 future::or(
                     async { BusEvent::Removed(removed.next().await) },
                     future::or(
-                        async { BusEvent::Ready(ready.next().await) },
+                        async { BusEvent::AllRemoved(all_removed.next().await) },
                         future::or(
-                            async { BusEvent::NameOwner(name_owner.next().await) },
-                            async { BusEvent::Visibility(visibility.next().await) },
+                            async { BusEvent::Ready(ready.next().await) },
+                            future::or(
+                                async { BusEvent::NameOwner(name_owner.next().await) },
+                                async { BusEvent::Visibility(visibility.next().await) },
+                            ),
                         ),
                     ),
                 ),
@@ -487,20 +556,29 @@ async fn watch_kdeconnect_async(debug: bool) -> Result<(), Box<dyn std::error::E
         match event {
             BusEvent::Posted(Some(Ok(msg))) | BusEvent::Updated(Some(Ok(msg))) => {
                 if let Some(notif_path) = notification_path_from_signal(&msg) {
-                    if let Some(dest) = resolve_kdeconnect_async(&connection).await {
-                        KDECONNECT_PRESENT.store(true, Ordering::Relaxed);
-                        let _ = fetch_and_record_async(&connection, dest, &notif_path, false, debug)
-                            .await;
+                    if let Some(dest) = resolve_kdeconnect_async(&connection, names).await {
+                        present.store(true, Ordering::Relaxed);
+                        let _ = fetch_and_record_async(
+                            &connection,
+                            dest,
+                            &notif_path,
+                            false,
+                            store,
+                            debug,
+                        )
+                        .await;
                     }
                 }
             }
             BusEvent::Removed(Some(Ok(msg))) => {
                 if let Some(notif_path) = notification_path_from_signal(&msg) {
-                    let mut guard = recent_store()
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let mut guard = store.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                     guard.remove_key(&notif_path);
                 }
+            }
+            BusEvent::AllRemoved(Some(Ok(_))) => {
+                let mut guard = store.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                guard.clear_known_paths();
             }
             BusEvent::Ready(Some(Ok(msg))) => {
                 let path = {
@@ -508,9 +586,11 @@ async fn watch_kdeconnect_async(debug: bool) -> Result<(), Box<dyn std::error::E
                     header.path().map(|path| path.as_str().to_string())
                 };
                 if let Some(path) = path {
-                    if let Some(dest) = resolve_kdeconnect_async(&connection).await {
-                        KDECONNECT_PRESENT.store(true, Ordering::Relaxed);
-                        let _ = fetch_and_record_async(&connection, dest, &path, false, debug).await;
+                    if let Some(dest) = resolve_kdeconnect_async(&connection, names).await {
+                        present.store(true, Ordering::Relaxed);
+                        let _ =
+                            fetch_and_record_async(&connection, dest, &path, false, store, debug)
+                                .await;
                     }
                 }
             }
@@ -518,24 +598,30 @@ async fn watch_kdeconnect_async(debug: bool) -> Result<(), Box<dyn std::error::E
                 if let Ok((name, _old_owner, new_owner)) =
                     msg.body().deserialize::<(String, String, String)>()
                 {
-                    if KDECONNECT_NAMES.contains(&name.as_str()) {
-                        let present = !new_owner.is_empty();
-                        KDECONNECT_PRESENT.store(present, Ordering::Relaxed);
-                        if present {
-                            let _ = sweep_active_async(&connection, &name, debug).await;
+                    if names.contains(&name.as_str()) {
+                        let now_present = !new_owner.is_empty();
+                        present.store(now_present, Ordering::Relaxed);
+                        if now_present {
+                            {
+                                let mut guard =
+                                    store.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                                guard.clear_known_paths();
+                            }
+                            let _ = sweep_active_async(&connection, &name, store, debug).await;
                         }
                     }
                 }
             }
             BusEvent::Visibility(Some(Ok(_))) => {
-                if let Some(dest) = resolve_kdeconnect_async(&connection).await {
-                    KDECONNECT_PRESENT.store(true, Ordering::Relaxed);
-                    let _ = sweep_active_async(&connection, dest, debug).await;
+                if let Some(dest) = resolve_kdeconnect_async(&connection, names).await {
+                    present.store(true, Ordering::Relaxed);
+                    let _ = sweep_active_async(&connection, dest, store, debug).await;
                 }
             }
             BusEvent::Posted(Some(Err(err)))
             | BusEvent::Updated(Some(Err(err)))
             | BusEvent::Removed(Some(Err(err)))
+            | BusEvent::AllRemoved(Some(Err(err)))
             | BusEvent::Ready(Some(Err(err)))
             | BusEvent::NameOwner(Some(Err(err)))
             | BusEvent::Visibility(Some(Err(err))) => {
@@ -544,6 +630,7 @@ async fn watch_kdeconnect_async(debug: bool) -> Result<(), Box<dyn std::error::E
             BusEvent::Posted(None)
             | BusEvent::Updated(None)
             | BusEvent::Removed(None)
+            | BusEvent::AllRemoved(None)
             | BusEvent::Ready(None)
             | BusEvent::NameOwner(None)
             | BusEvent::Visibility(None) => {
@@ -565,8 +652,11 @@ fn notification_path_from_signal(msg: &Message) -> Option<String> {
     OwnedObjectPath::try_from(full.as_str()).ok().map(|_| full)
 }
 
-async fn resolve_kdeconnect_async(connection: &Connection) -> Option<&'static str> {
-    for name in KDECONNECT_NAMES {
+async fn resolve_kdeconnect_async<'a>(
+    connection: &Connection,
+    names: &'a [&'a str],
+) -> Option<&'a str> {
+    for &name in names {
         let Ok(reply) = connection
             .call_method(
                 Some("org.freedesktop.DBus"),
@@ -589,6 +679,7 @@ async fn resolve_kdeconnect_async(connection: &Connection) -> Option<&'static st
 async fn sweep_active_async(
     connection: &Connection,
     dest: &str,
+    store: &Mutex<Deduplicator>,
     debug: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let reply = connection
@@ -619,7 +710,7 @@ async fn sweep_active_async(
         for id in ids {
             let full = format!("{notifs_path}/{id}");
             if OwnedObjectPath::try_from(full.as_str()).is_ok() {
-                let _ = fetch_and_record_async(connection, dest, &full, true, debug).await;
+                let _ = fetch_and_record_async(connection, dest, &full, true, store, debug).await;
             }
         }
     }
@@ -631,12 +722,11 @@ async fn fetch_and_record_async(
     dest: &str,
     notif_path: &str,
     only_if_unseen: bool,
+    store: &Mutex<Deduplicator>,
     debug: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if only_if_unseen {
-        let mut guard = recent_store()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = store.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let now = Instant::now();
         guard.prune(now);
         if guard.known_paths.contains_key(notif_path) {
@@ -653,7 +743,7 @@ async fn fetch_and_record_async(
         )
         .await?;
     let props: HashMap<String, OwnedValue> = reply.body().deserialize()?;
-    record_properties(notif_path, &props, only_if_unseen, debug);
+    record_properties(notif_path, &props, only_if_unseen, store, debug);
     Ok(())
 }
 
@@ -737,7 +827,7 @@ fn sync_active_blocking(debug: bool) {
                 &(NOTIF_IFACE,),
             ) {
                 if let Ok(props) = reply.body().deserialize::<HashMap<String, OwnedValue>>() {
-                    record_properties(&full, &props, true, debug);
+                    record_properties(&full, &props, true, recent_store(), debug);
                 }
             }
         }
@@ -748,6 +838,7 @@ fn record_properties(
     notif_path: &str,
     props: &HashMap<String, OwnedValue>,
     only_if_unseen: bool,
+    store: &Mutex<Deduplicator>,
     debug: bool,
 ) {
     let app_name = prop_string(props, "appName");
@@ -758,9 +849,7 @@ fn record_properties(
 
     let now = Instant::now();
     let recorded = {
-        let mut guard = recent_store()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = store.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if only_if_unseen {
             guard.record_active_if_unseen(
                 notif_path,
@@ -807,9 +896,16 @@ fn prop_bool(props: &HashMap<String, OwnedValue>, key: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_body_prefix_20, Deduplicator, DEDUP_WINDOW};
+    use super::{normalize_body_prefix_20, watch_kdeconnect_with, Deduplicator, DEDUP_WINDOW};
     use crate::gmail::store::Mail;
+    use async_io::Timer;
+    use futures_lite::future;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
+    use zbus::interface;
 
     fn sample_mail(subject: &str, body: &str) -> Mail {
         Mail {
@@ -885,7 +981,7 @@ mod tests {
     }
 
     #[test]
-    fn expires_entries_after_five_minutes_and_ignores_silent_or_other_apps() {
+    fn expires_entries_after_ten_minutes_and_ignores_silent_or_other_apps() {
         let mut dedup = Deduplicator::new(DEDUP_WINDOW);
         let t0 = Instant::now();
 
@@ -920,8 +1016,85 @@ mod tests {
             false,
             t0,
         ));
-        assert!(dedup.is_duplicate(&mail, t0 + Duration::from_secs(299)));
-        assert!(!dedup.is_duplicate(&mail, t0 + Duration::from_secs(301)));
+        assert!(dedup.is_duplicate(&mail, t0 + Duration::from_secs(599)));
+        assert!(!dedup.is_duplicate(&mail, t0 + Duration::from_secs(601)));
+    }
+
+    #[test]
+    fn dismissal_and_history_clear_keep_fingerprints_for_ten_minutes() {
+        let mut dedup = Deduplicator::new(DEDUP_WINDOW);
+        let t0 = Instant::now();
+        let key = "/modules/kdeconnect/devices/dev1/notifications/8";
+        assert!(dedup.record_kdeconnect_notification(
+            Some(key),
+            "Gmail",
+            "Alice",
+            "Invoice ready\nHi, your December invoice",
+            "",
+            false,
+            t0,
+        ));
+        let mail = sample_mail("Invoice ready", "Hi, your December invoice");
+
+        // User swipes the KDE Connect notification away or clears Plasma history.
+        dedup.remove_key(key);
+        dedup.clear_known_paths();
+        assert!(dedup.is_duplicate(&mail, t0 + Duration::from_secs(30)));
+        assert!(dedup.is_duplicate(&mail, t0 + Duration::from_secs(599)));
+        assert!(!dedup.is_duplicate(&mail, t0 + Duration::from_secs(601)));
+    }
+
+    #[test]
+    fn collapsed_subject_only_and_short_body_notifications_match_mail() {
+        let mut dedup = Deduplicator::new(DEDUP_WINDOW);
+        let t0 = Instant::now();
+        assert!(dedup.record_kdeconnect_notification(
+            Some("/modules/kdeconnect/devices/dev1/notifications/9"),
+            "Gmail",
+            "Alice",
+            "Invoice ready",
+            "",
+            false,
+            t0,
+        ));
+        assert!(dedup.is_duplicate(
+            &sample_mail("Invoice ready", "Hi, your December invoice is attached."),
+            t0 + Duration::from_secs(30),
+        ));
+
+        let mut short_body = Deduplicator::new(DEDUP_WINDOW);
+        assert!(short_body.record_kdeconnect_notification(
+            Some("/modules/kdeconnect/devices/dev1/notifications/10"),
+            "Gmail",
+            "Alice",
+            "Invoice ready\nHi",
+            "",
+            false,
+            t0,
+        ));
+        assert!(short_body.is_duplicate(
+            &sample_mail("Invoice ready", "Hi, your December invoice is attached."),
+            t0 + Duration::from_secs(30),
+        ));
+    }
+
+    #[test]
+    fn ticker_sender_subject_matches_when_text_is_only_a_snippet() {
+        let mut dedup = Deduplicator::new(DEDUP_WINDOW);
+        let t0 = Instant::now();
+        assert!(dedup.record_kdeconnect_notification(
+            Some("/modules/kdeconnect/devices/dev1/notifications/11"),
+            "Gmail",
+            "Alice",
+            "Hi, your December invoice is attached below.",
+            "Alice: Invoice ready",
+            false,
+            t0,
+        ));
+        assert!(dedup.is_duplicate(
+            &sample_mail("Invoice ready", "Hi, your December invoice is attached below."),
+            t0 + Duration::from_secs(30),
+        ));
     }
 
     #[test]
@@ -940,7 +1113,7 @@ mod tests {
             false,
             t0,
         ));
-        let after_expiry = t0 + Duration::from_secs(301);
+        let after_expiry = t0 + Duration::from_secs(601);
         assert!(!dedup.is_duplicate(&mail, after_expiry));
         assert!(!dedup.record_active_if_unseen(
             key,
@@ -961,5 +1134,258 @@ mod tests {
             "hello world! more te"
         );
         assert_eq!(normalize_body_prefix_20("  Short  "), "short");
+    }
+
+    struct PrivateBus {
+        child: Child,
+        address: String,
+    }
+
+    impl PrivateBus {
+        fn start() -> Option<Self> {
+            let mut child = Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--print-address=1"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()?;
+            let stdout = child.stdout.take()?;
+            let mut line = String::new();
+            BufReader::new(stdout).read_line(&mut line).ok()?;
+            let address = line.trim().to_string();
+            if address.is_empty() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Some(Self { child, address })
+        }
+    }
+
+    impl Drop for PrivateBus {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    struct MockDaemon;
+
+    #[interface(name = "org.kde.kdeconnect.daemon")]
+    impl MockDaemon {
+        #[zbus(name = "devices")]
+        fn devices(&self, _only_reachable: bool, _only_paired: bool) -> Vec<String> {
+            vec!["dev1".to_string()]
+        }
+    }
+
+    struct MockNotifications;
+
+    #[interface(name = "org.kde.kdeconnect.device.notifications")]
+    impl MockNotifications {
+        #[zbus(name = "activeNotifications")]
+        fn active_notifications(&self) -> Vec<String> {
+            vec!["2".to_string()]
+        }
+    }
+
+    struct MockNotification {
+        app_name: &'static str,
+        title: &'static str,
+        text: &'static str,
+        ticker: &'static str,
+        silent: bool,
+    }
+
+    #[interface(name = "org.kde.kdeconnect.device.notifications.notification")]
+    impl MockNotification {
+        #[zbus(property, name = "appName")]
+        fn app_name(&self) -> String {
+            self.app_name.to_string()
+        }
+
+        #[zbus(property, name = "title")]
+        fn title(&self) -> String {
+            self.title.to_string()
+        }
+
+        #[zbus(property, name = "text")]
+        fn text(&self) -> String {
+            self.text.to_string()
+        }
+
+        #[zbus(property, name = "ticker")]
+        fn ticker(&self) -> String {
+            self.ticker.to_string()
+        }
+
+        #[zbus(property, name = "silent")]
+        fn silent(&self) -> bool {
+            self.silent
+        }
+    }
+
+    async fn wait_for<F: FnMut() -> bool>(mut condition: F, what: &str) {
+        for _ in 0..200 {
+            if condition() {
+                return;
+            }
+            Timer::after(Duration::from_millis(25)).await;
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    #[test]
+    fn kdeconnect_listener_records_active_and_posted_notifications_and_keeps_them_after_dismissal() {
+        let Some(bus) = PrivateBus::start() else {
+            eprintln!("skipping KDE Connect D-Bus listener test: dbus-daemon unavailable");
+            return;
+        };
+        let store = Mutex::new(Deduplicator::default());
+        let present = AtomicBool::new(false);
+        let initialized = AtomicBool::new(false);
+        let notifications_path = "/modules/kdeconnect/devices/dev1/notifications";
+
+        zbus::block_on(async {
+            let mock = zbus::connection::Builder::address(bus.address.as_str())
+                .expect("parse private bus address")
+                .name("org.kde.kdeconnect")
+                .expect("claim mock KDE Connect name")
+                .serve_at("/modules/kdeconnect", MockDaemon)
+                .expect("serve mock daemon")
+                .serve_at(notifications_path, MockNotifications)
+                .expect("serve mock notifications")
+                .serve_at(
+                    "/modules/kdeconnect/devices/dev1/notifications/1",
+                    MockNotification {
+                        app_name: "Gmail",
+                        title: "Alice Smith",
+                        text: "Invoice ready\nHi, your December invoice is attached below.",
+                        ticker: "Alice Smith: Invoice ready",
+                        silent: false,
+                    },
+                )
+                .expect("serve posted notification")
+                .serve_at(
+                    "/modules/kdeconnect/devices/dev1/notifications/2",
+                    MockNotification {
+                        app_name: "Gmail",
+                        title: "Bob",
+                        text: "Weekly digest\nHello from the weekly digest.",
+                        ticker: "",
+                        silent: false,
+                    },
+                )
+                .expect("serve active notification")
+                .build()
+                .await
+                .expect("connect mock service");
+            let listener_connection = zbus::connection::Builder::address(bus.address.as_str())
+                .expect("parse private bus address")
+                .method_timeout(Duration::from_millis(500))
+                .build()
+                .await
+                .expect("connect listener");
+            let listener = watch_kdeconnect_with(
+                listener_connection,
+                &["org.kde.kdeconnect"],
+                &store,
+                &present,
+                &initialized,
+                false,
+            );
+            let active_mail = sample_mail("Weekly digest", "Hello from the weekly digest.");
+            let posted_mail = sample_mail(
+                "Invoice ready",
+                "Hi, your December invoice is attached below.",
+            );
+            let drive = async {
+                wait_for(|| initialized.load(Ordering::Relaxed), "listener initialization").await;
+                wait_for(
+                    || {
+                        store
+                            .lock()
+                            .unwrap()
+                            .is_duplicate(&active_mail, Instant::now())
+                    },
+                    "active notification sweep",
+                )
+                .await;
+                mock.emit_signal(
+                    None::<()>,
+                    notifications_path,
+                    "org.kde.kdeconnect.device.notifications",
+                    "notificationPosted",
+                    &("1",),
+                )
+                .await
+                .expect("emit notificationPosted");
+                wait_for(
+                    || {
+                        store
+                            .lock()
+                            .unwrap()
+                            .is_duplicate(&posted_mail, Instant::now())
+                    },
+                    "posted notification recording",
+                )
+                .await;
+
+                mock.emit_signal(
+                    None::<()>,
+                    notifications_path,
+                    "org.kde.kdeconnect.device.notifications",
+                    "notificationRemoved",
+                    &("1",),
+                )
+                .await
+                .expect("emit notificationRemoved");
+                wait_for(
+                    || {
+                        !store
+                            .lock()
+                            .unwrap()
+                            .known_paths
+                            .contains_key("/modules/kdeconnect/devices/dev1/notifications/1")
+                    },
+                    "notification removal",
+                )
+                .await;
+                assert!(
+                    store
+                        .lock()
+                        .unwrap()
+                        .is_duplicate(&posted_mail, Instant::now()),
+                    "dismissed notification must stay deduplicated"
+                );
+                mock.emit_signal(
+                    None::<()>,
+                    notifications_path,
+                    "org.kde.kdeconnect.device.notifications",
+                    "allNotificationsRemoved",
+                    &(),
+                )
+                .await
+                .expect("emit allNotificationsRemoved");
+                Timer::after(Duration::from_millis(100)).await;
+                assert!(
+                    store
+                        .lock()
+                        .unwrap()
+                        .is_duplicate(&posted_mail, Instant::now()),
+                    "cleared notification history must stay deduplicated"
+                );
+            };
+            future::or(
+                async {
+                    if let Err(err) = listener.await {
+                        panic!("KDE Connect listener exited: {err}");
+                    }
+                    panic!("KDE Connect listener ended unexpectedly");
+                },
+                drive,
+            )
+            .await;
+        });
     }
 }

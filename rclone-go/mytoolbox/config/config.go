@@ -25,7 +25,7 @@ const (
 	DefaultTelegramFilterPollingInterval = 2 * time.Minute
 
 	// DefaultL4D2PollingMinutes is used when l4d2.polling_minutes is omitted or zero.
-	DefaultL4D2PollingMinutes = 10
+	DefaultL4D2PollingMinutes = 5
 
 	// DefaultRSSPollingInterval is used when rss.polling_interval is omitted or zero.
 	DefaultRSSPollingInterval = 15 * time.Minute

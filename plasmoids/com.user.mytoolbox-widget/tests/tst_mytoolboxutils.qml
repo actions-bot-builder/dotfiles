@@ -330,6 +330,37 @@ TestCase {
         compare(retained[4], "https://example.test/6")
     }
 
+    function test_rssViewedKeysMergeOnlyScrolledItemsAndPreserveExisting() {
+        const viewed = [
+            { url: "https://example.test/4" },
+            { url: " https://example.test/5 " },
+            { url: "javascript:alert(1)" },
+            { url: "https://example.test/4" },
+            { url: "https://example.test/6" }
+        ]
+        const read = Utils.mergeRssViewedNewsKeys(
+            ["https://example.test/0", "https://example.test/4"], viewed)
+        compare(read.length, 4)
+        compare(read[0], "https://example.test/0")
+        compare(read[1], "https://example.test/4")
+        compare(read[2], "https://example.test/5")
+        compare(read[3], "https://example.test/6")
+        verify(Utils.isRssNewsRead({ url: "https://example.test/6" }, read))
+        verify(!Utils.isRssNewsRead({ url: "https://example.test/3" }, read))
+
+        const existing = []
+        for (let index = 0; index < 60; ++index)
+            existing.push("https://example.test/" + index)
+        const capped = Utils.mergeRssViewedNewsKeys(existing,
+            [{ url: "https://example.test/60" }])
+        compare(capped.length, 60)
+        compare(capped[0], "https://example.test/1")
+        compare(capped[59], "https://example.test/60")
+
+        compare(Utils.mergeRssViewedNewsKeys([], []).length, 0)
+        compare(Utils.mergeRssViewedNewsKeys([], null).length, 0)
+    }
+
     function test_l4d2ServerEntriesKeepExporterOrderAndHighlight() {
         const servers = Utils.normalizeL4D2Servers([
             { name: "Custom A", map: "uf1_rooftops", players: 18.9, highlight: true },

@@ -45,7 +45,6 @@ Rectangle {
     signal closeRequested()
 
     readonly property bool cardHovered: bodyHover.hovered || volHover.hovered || closeBtn.hovered || sliderHover.hovered
-    readonly property bool squareArt: isMpris && !isMpv
     readonly property string stateLabel: MediaUtils.stateLabel(live, playing)
     readonly property color stateColor: live && playing
                                         ? UI.Theme.danger
@@ -100,7 +99,7 @@ Rectangle {
         }
     }
 
-    // Thumbnail slot (144x81); non-mpv MPRIS players right-align an 81x81 square.
+    // Unified 144x81 thumbnail slot; narrower art centers uncropped over a blurred backdrop.
     Item {
         id: thumbSlot
         x: 8
@@ -110,9 +109,7 @@ Rectangle {
 
         Rectangle {
             id: previewFrame
-            x: root.squareArt ? thumbSlot.width - thumbSlot.height : 0
-            width: root.squareArt ? thumbSlot.height : thumbSlot.width
-            height: thumbSlot.height
+            anchors.fill: parent
             radius: 4
             color: UI.Theme.surface
             border.width: 1

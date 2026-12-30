@@ -123,7 +123,7 @@ test("popup renders new subscriptions without marking them acknowledged", async 
   assert.ok(popup.messages.some((message) => message.type === "youtube_subscriptions_get"));
 });
 
-test("hovering a card acknowledges it after 500ms only after real pointer movement and cancels on leave/scroll/blur", async () => {
+test("hovering a card acknowledges it after 400ms only after real pointer movement and cancels on leave/scroll/blur", async () => {
   const popup = await loadPopup();
   const [first, second] = popup.cards;
 
@@ -137,9 +137,9 @@ test("hovering a card acknowledges it after 500ms only after real pointer moveme
   first.emit("mouseenter");
   await flush(2);
   assert.equal(popup.timers.pendingCount(), 1);
-  assert.deepEqual(popup.timers.pendingDelays(), [500]);
+  assert.deepEqual(popup.timers.pendingDelays(), [400]);
 
-  popup.timers.advance(499);
+  popup.timers.advance(399);
   await flush(4);
   assert.equal(first.dataset.status, "new");
   assert.equal(popup.storage.data.yt_subs_tracker_v2, undefined);
@@ -151,7 +151,7 @@ test("hovering a card acknowledges it after 500ms only after real pointer moveme
   await waitFor(() => popup.storage.data.yt_subs_tracker_v2?.aaaaaaaaaaa?.ack > 0);
 
   second.emit("mouseenter");
-  assert.deepEqual(popup.timers.pendingDelays(), [500]);
+  assert.deepEqual(popup.timers.pendingDelays(), [400]);
   second.emit("mouseleave");
   assert.equal(popup.timers.pendingCount(), 0);
 

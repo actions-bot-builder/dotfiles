@@ -56,6 +56,9 @@ private:
     QString m_playerId;
     mutable QMutex m_imageMutex;
     QImage m_image;
+    QImage m_backdrop;
+    qint64 m_backdropImageKey = 0;
+    qreal m_backdropTargetRatio = 0.0;
     bool m_livePreview = true;
     qreal m_cornerRadius = 0.0;
 };

@@ -104,7 +104,7 @@ func newTestHarness(t *testing.T, now time.Time) *testPluginHarness {
 func newSynctestHarness(t *testing.T) *testPluginHarness {
 	t.Helper()
 	h := newTestHarness(t, time.Time{})
-	// Shift off the half hour so 30-minute fetches do not race the 14:00 digest.
+	// Shift off the half hour so 30-minute fetches do not race the 08:00 digest.
 	h.plugin.now = func() time.Time {
 		return time.Now().UTC().Add(37 * time.Minute)
 	}
@@ -151,11 +151,12 @@ func (h *testPluginHarness) releases() int {
 }
 
 func TestDigestCatchesUpAtStartupNotifiesAndOpensLinkedDigest(t *testing.T) {
-	now := time.Date(2026, 12, 28, 15, 0, 0, 0, time.Local)
+	// Waking or starting at 11:00 must still show today's 08:00 digest-ready notification.
+	now := time.Date(2026, 12, 28, 11, 0, 0, 0, time.Local)
 	h := newTestHarness(t, now)
 	p := h.plugin
 	p.state = DigestState{
-		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.Local),
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local),
 		Stories: map[int]Story{
 			1: {ID: 1, Title: "Too old", Count: 999, SeenAt: now.Add(-25 * time.Hour)},
 			2: {ID: 2, Title: "Big story", URL: "https://example.com/big-story", Count: 5, SeenAt: now.Add(-2 * time.Hour)},
@@ -241,7 +242,7 @@ func TestDigestFetchesMissingStoryDetailsAndUsesCounts(t *testing.T) {
 		}, nil
 	}
 	p.state = DigestState{
-		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.Local),
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local),
 		Stories: map[int]Story{
 			10: {ID: 10, Count: 2, SeenAt: now.Add(-time.Hour)},
 			20: {ID: 20, Count: 9, SeenAt: now.Add(-time.Hour)},
@@ -276,7 +277,7 @@ func TestDigestDetailFailureKeepsStateForRetry(t *testing.T) {
 	now := time.Date(2026, 12, 28, 15, 0, 0, 0, time.Local)
 	h := newTestHarness(t, now)
 	p := h.plugin
-	last := time.Date(2026, 12, 27, 14, 0, 0, 0, time.Local)
+	last := time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local)
 	p.fetchStoryDetails = func(context.Context, []int) ([]Story, error) {
 		return nil, errors.New("api unavailable")
 	}
@@ -309,12 +310,12 @@ func TestDigestDetailFailureKeepsStateForRetry(t *testing.T) {
 	}
 }
 
-func TestDigestWaitsFor1400AndNotifiesAtBoundary(t *testing.T) {
-	now := time.Date(2026, 12, 28, 13, 59, 0, 0, time.Local)
+func TestDigestWaitsFor0800AndNotifiesAtBoundary(t *testing.T) {
+	now := time.Date(2026, 12, 28, 7, 59, 0, 0, time.Local)
 	h := newTestHarness(t, now)
 	p := h.plugin
 	p.state = DigestState{
-		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.Local),
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local),
 		Stories: map[int]Story{
 			1: {ID: 1, Title: "Story", Count: 3, SeenAt: now.Add(-time.Hour)},
 		},
@@ -322,27 +323,27 @@ func TestDigestWaitsFor1400AndNotifiesAtBoundary(t *testing.T) {
 
 	p.runDigestIfDue(context.Background(), now)
 	if got := h.notificationCount(); got != 0 {
-		t.Fatalf("digest ran before 14:00: %d notification calls", got)
+		t.Fatalf("digest ran before 08:00: %d notification calls", got)
 	}
 
-	boundary := time.Date(2026, 12, 28, 14, 0, 0, 0, time.Local)
+	boundary := time.Date(2026, 12, 28, 8, 0, 0, 0, time.Local)
 	h.setNow(boundary)
 	p.runDigestIfDue(context.Background(), boundary)
 	if got := h.notificationCount(); got != 1 {
-		t.Fatalf("digest did not notify at 14:00: %d notification calls", got)
+		t.Fatalf("digest did not notify at 08:00: %d notification calls", got)
 	}
 	if got := len(h.openedFiles()); got != 0 {
 		t.Fatalf("digest opened before Open was clicked: %d", got)
 	}
 
-	if got, want := nextDigestTime(boundary), time.Date(2026, 12, 29, 14, 0, 0, 0, time.Local); !got.Equal(want) {
-		t.Fatalf("nextDigestTime(14:00) = %v, want %v", got, want)
+	if got, want := nextDigestTime(boundary), time.Date(2026, 12, 29, 8, 0, 0, 0, time.Local); !got.Equal(want) {
+		t.Fatalf("nextDigestTime(08:00) = %v, want %v", got, want)
 	}
 	if got, want := nextDigestTime(now), boundary; !got.Equal(want) {
-		t.Fatalf("nextDigestTime(13:59) = %v, want %v", got, want)
+		t.Fatalf("nextDigestTime(07:59) = %v, want %v", got, want)
 	}
-	if got, want := latestScheduledDigest(now), time.Date(2026, 12, 27, 14, 0, 0, 0, time.Local); !got.Equal(want) {
-		t.Fatalf("latestScheduledDigest(13:59) = %v, want %v", got, want)
+	if got, want := latestScheduledDigest(now), time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local); !got.Equal(want) {
+		t.Fatalf("latestScheduledDigest(07:59) = %v, want %v", got, want)
 	}
 }
 
@@ -385,7 +386,7 @@ func TestDigestShowsTopSixtyByCount(t *testing.T) {
 		}
 	}
 	p.state = DigestState{
-		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.Local),
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local),
 		Stories:      stories,
 	}
 
@@ -423,7 +424,7 @@ func TestDigestNotificationErrorStillResetsState(t *testing.T) {
 	h.notificationErr = errors.New("notify-send missing")
 	p := h.plugin
 	p.state = DigestState{
-		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.Local),
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local),
 		Stories: map[int]Story{
 			1: {ID: 1, Title: "Story", Count: 4, SeenAt: now.Add(-time.Hour)},
 		},
@@ -455,7 +456,7 @@ func TestDigestCancellationKeepsStateForNextStartup(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onNotification = func(context.Context) { cancel() }
 	h.notificationErr = context.Canceled
-	originalLast := time.Date(2026, 12, 27, 14, 0, 0, 0, time.Local)
+	originalLast := time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local)
 	p.state = DigestState{
 		LastDigestAt: originalLast,
 		Stories: map[int]Story{
@@ -524,7 +525,7 @@ func TestPluginFetchesTopStoriesFromJSONEndpointAndBuildsDigest(t *testing.T) {
 	p.fetchTopStories = nil
 	p.fetchStoryDetails = nil
 	p.state = DigestState{
-		LastDigestAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC),
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.UTC),
 		Stories: map[int]Story{
 			10: {ID: 10, Count: 1, SeenAt: now.Add(-time.Hour)},
 		},
@@ -686,7 +687,7 @@ func TestRunFetchesEveryThirtyMinutesHeadless(t *testing.T) {
 	})
 }
 
-func TestRunNotifiesDigestAt1400WithoutOpeningHeadless(t *testing.T) {
+func TestRunNotifiesDigestAt0800WithoutOpeningHeadless(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newSynctestHarness(t)
 		p := h.plugin
@@ -713,16 +714,16 @@ func TestRunNotifiesDigestAt1400WithoutOpeningHeadless(t *testing.T) {
 		time.Sleep(boundary.Sub(p.now()) - time.Second)
 		synctest.Wait()
 		if got := h.notificationCount(); got != 0 {
-			t.Fatalf("digest notified before 14:00: %d", got)
+			t.Fatalf("digest notified before 08:00: %d", got)
 		}
 
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
 		if got := h.notificationCount(); got != 1 {
-			t.Fatalf("digest notifications at 14:00 = %d, want 1", got)
+			t.Fatalf("digest notifications at 08:00 = %d, want 1", got)
 		}
 		if got := len(h.openedFiles()); got != 0 {
-			t.Fatalf("digest opened automatically at 14:00: %d", got)
+			t.Fatalf("digest opened automatically at 08:00: %d", got)
 		}
 		if got := h.releases(); got != 1 {
 			t.Fatalf("release calls = %d, want 1", got)
@@ -815,6 +816,55 @@ func TestRunCatchesUpMissedDigestAtStartupHeadless(t *testing.T) {
 		}
 		if !strings.Contains(string(data), `href="https://news.ycombinator.com/item?id=1"`) || !strings.Contains(string(data), ">Missed digest story</a>") {
 			t.Fatalf("startup digest missing linked story:\n%s", data)
+		}
+	})
+}
+
+func TestRunCatchesUpAfterWakingPastDigestHourHeadless(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newSynctestHarness(t)
+		p := h.plugin
+		wall := atomic.Int64{}
+		wall.Store(time.Date(2026, 12, 28, 7, 0, 0, 0, time.Local).UnixNano())
+		p.now = func() time.Time { return time.Unix(0, wall.Load()).In(time.Local) }
+		p.state = DigestState{
+			LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local),
+			Stories: map[int]Story{
+				1: {ID: 1, Title: "Wake story", Count: 2, SeenAt: time.Date(2026, 12, 28, 6, 0, 0, 0, time.Local)},
+			},
+		}
+		p.fetchTopStories = func(context.Context) ([]int, error) { return nil, nil }
+		p.fetchStoryDetails = func(context.Context, []int) ([]Story, error) { return nil, nil }
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			p.Run(ctx, func() {})
+		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
+		synctest.Wait()
+
+		if got := h.notificationCount(); got != 0 {
+			t.Fatalf("digest notified before digest hour: %d", got)
+		}
+		// The machine sleeps through 08:00 and wakes at 11:00.
+		wall.Store(time.Date(2026, 12, 28, 11, 0, 0, 0, time.Local).UnixNano())
+		time.Sleep(time.Minute + time.Second)
+		synctest.Wait()
+		if got := h.notificationCount(); got != 1 {
+			t.Fatalf("digest after waking at 11:00 notifications = %d, want 1", got)
+		}
+		if got := len(h.openedFiles()); got != 0 {
+			t.Fatalf("digest opened automatically after waking: %d", got)
+		}
+		p.mu.Lock()
+		lastDigest := p.state.LastDigestAt
+		p.mu.Unlock()
+		if !lastDigest.Equal(time.Date(2026, 12, 28, 11, 0, 0, 0, time.Local)) {
+			t.Fatalf("LastDigestAt = %v, want 11:00 completion", lastDigest)
 		}
 	})
 }

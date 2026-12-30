@@ -11,132 +11,132 @@ func MapDisplayName(mapName string) string {
 	}
 	switch strings.ToLower(trimmed) {
 	case "c1m1_hotel":
-		return "Dead Center (Hotel)"
+		return "Dead Center (1/4)"
 	case "c1m2_streets":
-		return "Dead Center (Streets)"
+		return "Dead Center (2/4)"
 	case "c1m3_mall":
-		return "Dead Center (Mall)"
+		return "Dead Center (3/4)"
 	case "c1m4_atrium":
-		return "Dead Center (Atrium)"
+		return "Dead Center (4/4)"
 
 	case "c2m1_highway":
-		return "Dark Carnival (Highway)"
+		return "Dark Carnival (1/5)"
 	case "c2m2_fairgrounds":
-		return "Dark Carnival (Fairgrounds)"
+		return "Dark Carnival (2/5)"
 	case "c2m3_coaster":
-		return "Dark Carnival (Coaster)"
+		return "Dark Carnival (3/5)"
 	case "c2m4_barns":
-		return "Dark Carnival (Barns)"
+		return "Dark Carnival (4/5)"
 	case "c2m5_concert":
-		return "Dark Carnival (Concert)"
+		return "Dark Carnival (5/5)"
 
 	case "c3m1_plankcountry":
-		return "Swamp Fever (Plank Country)"
+		return "Swamp Fever (1/4)"
 	case "c3m2_swamp":
-		return "Swamp Fever (Swamp)"
+		return "Swamp Fever (2/4)"
 	case "c3m3_shantytown":
-		return "Swamp Fever (Shantytown)"
+		return "Swamp Fever (3/4)"
 	case "c3m4_plantation":
-		return "Swamp Fever (Plantation)"
+		return "Swamp Fever (4/4)"
 
 	case "c4m1_milltown_a":
-		return "Hard Rain (Milltown)"
+		return "Hard Rain (1/5)"
 	case "c4m2_sugarmill_a":
-		return "Hard Rain (Sugar Mill)"
+		return "Hard Rain (2/5)"
 	case "c4m3_sugarmill_b":
-		return "Hard Rain (Mill Escape)"
+		return "Hard Rain (3/5)"
 	case "c4m4_milltown_b":
-		return "Hard Rain (Return to Town)"
+		return "Hard Rain (4/5)"
 	case "c4m5_milltown_escape":
-		return "Hard Rain (Town Escape)"
+		return "Hard Rain (5/5)"
 
 	case "c5m1_waterfront":
-		return "The Parish (Waterfront)"
+		return "The Parish (1/5)"
 	case "c5m2_park":
-		return "The Parish (Park)"
+		return "The Parish (2/5)"
 	case "c5m3_cemetery":
-		return "The Parish (Cemetery)"
+		return "The Parish (3/5)"
 	case "c5m4_quarter":
-		return "The Parish (Quarter)"
+		return "The Parish (4/5)"
 	case "c5m5_bridge":
-		return "The Parish (Bridge)"
+		return "The Parish (5/5)"
 
 	case "c6m1_riverbank":
-		return "The Passing (Riverbank)"
+		return "The Passing (1/3)"
 	case "c6m2_bedlam":
-		return "The Passing (Underground)"
+		return "The Passing (2/3)"
 	case "c6m3_port":
-		return "The Passing (Port)"
+		return "The Passing (3/3)"
 
 	case "c7m1_docks":
-		return "The Sacrifice (Docks)"
+		return "The Sacrifice (1/3)"
 	case "c7m2_barge":
-		return "The Sacrifice (Barge)"
+		return "The Sacrifice (2/3)"
 	case "c7m3_port":
-		return "The Sacrifice (Port)"
+		return "The Sacrifice (3/3)"
 
 	case "c8m1_apartment":
-		return "No Mercy (Apartments)"
+		return "No Mercy (1/5)"
 	case "c8m2_subway":
-		return "No Mercy (Subway)"
+		return "No Mercy (2/5)"
 	case "c8m3_sewers":
-		return "No Mercy (Sewers)"
+		return "No Mercy (3/5)"
 	case "c8m4_interior":
-		return "No Mercy (Hospital)"
+		return "No Mercy (4/5)"
 	case "c8m5_rooftop":
-		return "No Mercy (Rooftop)"
+		return "No Mercy (5/5)"
 
 	case "c9m1_alleys":
-		return "Crash Course (Alleys)"
+		return "Crash Course (1/2)"
 	case "c9m2_lots":
-		return "Crash Course (Truck Depot)"
+		return "Crash Course (2/2)"
 
 	case "c10m1_caves":
-		return "Death Toll (Turnpike)"
+		return "Death Toll (1/5)"
 	case "c10m2_drainage":
-		return "Death Toll (Drains)"
+		return "Death Toll (2/5)"
 	case "c10m3_ranchhouse":
-		return "Death Toll (Church)"
+		return "Death Toll (3/5)"
 	case "c10m4_mainstreet":
-		return "Death Toll (Town)"
+		return "Death Toll (4/5)"
 	case "c10m5_houseboat":
-		return "Death Toll (Boathouse)"
+		return "Death Toll (5/5)"
 
 	case "c11m1_greenhouse":
-		return "Dead Air (Greenhouse)"
+		return "Dead Air (1/5)"
 	case "c11m2_offices":
-		return "Dead Air (Crane)"
+		return "Dead Air (2/5)"
 	case "c11m3_garage":
-		return "Dead Air (Construction Site)"
+		return "Dead Air (3/5)"
 	case "c11m4_terminal":
-		return "Dead Air (Terminal)"
+		return "Dead Air (4/5)"
 	case "c11m5_runway":
-		return "Dead Air (Runway)"
+		return "Dead Air (5/5)"
 
 	case "c12m1_hilltop":
-		return "Blood Harvest (Woods)"
+		return "Blood Harvest (1/5)"
 	case "c12m2_traintunnel":
-		return "Blood Harvest (Tunnel)"
+		return "Blood Harvest (2/5)"
 	case "c12m3_bridge":
-		return "Blood Harvest (Bridge)"
+		return "Blood Harvest (3/5)"
 	case "c12m4_barn":
-		return "Blood Harvest (Train Station)"
+		return "Blood Harvest (4/5)"
 	case "c12m5_cornfield":
-		return "Blood Harvest (Farmhouse)"
+		return "Blood Harvest (5/5)"
 
 	case "c13m1_alpinecreek":
-		return "Cold Stream (Alpine Creek)"
+		return "Cold Stream (1/4)"
 	case "c13m2_southpinestream":
-		return "Cold Stream (South Pine Stream)"
+		return "Cold Stream (2/4)"
 	case "c13m3_memorialbridge":
-		return "Cold Stream (Memorial Bridge)"
+		return "Cold Stream (3/4)"
 	case "c13m4_cutthroatcreek":
-		return "Cold Stream (Cut-throat Creek)"
+		return "Cold Stream (4/4)"
 
 	case "c14m1_junkyard":
-		return "The Last Stand (Junkyard)"
+		return "The Last Stand (1/2)"
 	case "c14m2_lighthouse":
-		return "The Last Stand (Lighthouse)"
+		return "The Last Stand (2/2)"
 
 	default:
 		return trimmed

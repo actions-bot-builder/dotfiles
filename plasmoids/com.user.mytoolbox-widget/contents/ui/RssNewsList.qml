@@ -14,7 +14,64 @@ Item {
     readonly property int maxVisibleRows: Utils.RSS_MAX_VISIBLE_ROWS
     readonly property int rowHeight: Math.ceil(titleMetrics.height) + 2 * UI.Theme.space2
 
+    property bool _ready: false
+    property bool _layoutChanging: false
+    property bool _visibleCheckPending: false
+
     signal newsActivated(var item)
+    signal newsViewed(var items)
+
+    function noteLayoutChange() {
+        root._layoutChanging = true
+        Qt.callLater(function() {
+            root._layoutChanging = false
+        })
+    }
+
+    // ListView delegates live in content coordinates. Any delegate overlapping
+    // the viewport after a scroll counts as visible to the user.
+    function visibleNewsItems() {
+        const items = []
+        if (!newsList || newsList.count <= 0 || newsList.height <= 0
+                || newsList.contentHeight <= 0)
+            return items
+        const top = newsList.contentY
+        const bottom = top + newsList.height
+        for (let index = 0; index < newsList.count; ++index) {
+            const delegate = newsList.itemAtIndex(index)
+            if (!delegate || delegate.height <= 0)
+                continue
+            const rowTop = delegate.y
+            const rowBottom = rowTop + delegate.height
+            if (rowBottom <= top || rowTop >= bottom)
+                continue
+            const item = delegate.modelData !== undefined
+                ? delegate.modelData : root.news[index]
+            if (item)
+                items.push(item)
+        }
+        return items
+    }
+
+    function notifyViewedNewsAfterScroll() {
+        if (root._visibleCheckPending)
+            return
+        root._visibleCheckPending = true
+        Qt.callLater(function() {
+            root._visibleCheckPending = false
+            if (!root._ready)
+                return
+            const items = root.visibleNewsItems()
+            if (items.length > 0)
+                root.newsViewed(items)
+        })
+    }
+
+    Component.onCompleted: root._ready = true
+    onNewsChanged: {
+        if (root._ready)
+            root.noteLayoutChange()
+    }
 
     implicitHeight: Math.min(newsList.contentHeight,
         maxVisibleRows * rowHeight + (maxVisibleRows - 1) * newsList.spacing)
@@ -36,6 +93,27 @@ Item {
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationEnabled: false
+
+        onContentYChanged: {
+            if (root._ready && !root._layoutChanging)
+                root.notifyViewedNewsAfterScroll()
+        }
+        onCountChanged: {
+            if (root._ready)
+                root.noteLayoutChange()
+        }
+        onHeightChanged: {
+            if (root._ready)
+                root.noteLayoutChange()
+        }
+        onMovementEnded: {
+            if (root._ready)
+                root.notifyViewedNewsAfterScroll()
+        }
+        onFlickEnded: {
+            if (root._ready)
+                root.notifyViewedNewsAfterScroll()
+        }
 
         readonly property int scrollbarGutter: vbar.visible && vbar.size < 1.0
             ? vbar.width + UI.Theme.space4 : 0

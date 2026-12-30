@@ -180,6 +180,14 @@ function rssNewsUrl(item) {
 }
 
 function mergeRssReadNewsKeys(readKeys, news) {
+    const items = asList(news);
+    return mergeRssViewedNewsKeys(readKeys, items.slice(0, RSS_MAX_VISIBLE_ROWS));
+}
+
+// Scrolling can reveal items anywhere in the feed, unlike desktop peek which
+// only marks the first screen. Preserve existing read keys and append the rows
+// that actually scrolled into view.
+function mergeRssViewedNewsKeys(readKeys, viewedNews) {
     const result = [];
     const seen = Object.create(null);
     const existing = asList(readKeys);
@@ -191,9 +199,9 @@ function mergeRssReadNewsKeys(readKeys, news) {
         result.push(key);
     }
 
-    const items = asList(news);
-    for (let i = 0; i < Math.min(RSS_MAX_VISIBLE_ROWS, items.length); ++i) {
-        const key = rssNewsUrl(items[i]);
+    const viewed = asList(viewedNews);
+    for (let i = 0; i < viewed.length; ++i) {
+        const key = rssNewsUrl(viewed[i]);
         if (!key || seen[key])
             continue;
         seen[key] = true;

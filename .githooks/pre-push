@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Pre-push hook blocking pushes with PII matches in non-ignored repo files."""
+"""Pre-push hook blocking pushes with PII matches in the tree or git history."""
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 CONFIG_NAME = ".pii-check.json"
@@ -14,6 +16,8 @@ NOTIFY_TITLE = "PII check failed"
 NOTIFY_APP = "dotfiles-pii-check"
 MAX_NOTIFY_LINES = 15
 MAX_NOTIFY_CHARS = 1800
+CACHE_DIR_NAME = "dotfiles-pii-pre-push"
+SEEN_TAGS_NAME = "seen-tags"
 
 
 def notify(body: str) -> None:
@@ -61,6 +65,17 @@ def repository_root() -> Path:
     if not root:
         raise ValueError("git returned an empty repository root")
     return Path(root)
+
+
+def run_git(root: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=root,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
 
 
 def load_queries(config_path: Path) -> tuple[list[str] | None, str]:
@@ -118,6 +133,161 @@ def scan(root: Path, queries: list[str]) -> tuple[int, str, str]:
     return result.returncode, result.stdout, result.stderr
 
 
+def list_branches(root: Path) -> tuple[list[tuple[str, str]], str]:
+    result = run_git(
+        root,
+        ["for-each-ref", "--format=%(refname)%09%(objectname)", "refs/heads"],
+    )
+    if result.returncode != 0:
+        return [], result.stderr.strip() or "git for-each-ref failed for branches"
+    branches: list[tuple[str, str]] = []
+    for line in result.stdout.splitlines():
+        ref, separator, oid = line.partition("\t")
+        if separator and ref and oid:
+            branches.append((ref, oid))
+    return branches, ""
+
+
+def list_tags(root: Path) -> tuple[list[tuple[str, str, str]], str]:
+    result = run_git(
+        root,
+        [
+            "for-each-ref",
+            "--format=%(refname)%09%(objectname)%09%(*objectname)",
+            "refs/tags",
+        ],
+    )
+    if result.returncode != 0:
+        return [], result.stderr.strip() or "git for-each-ref failed for tags"
+    tags: list[tuple[str, str, str]] = []
+    for line in result.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            continue
+        ref, tag_object = parts[0], parts[1]
+        peeled = parts[2] if len(parts) > 2 and parts[2] else tag_object
+        tags.append((ref, tag_object, peeled))
+    return tags, ""
+
+
+def cache_file_path() -> Path:
+    configured = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(configured).expanduser() if configured else Path.home() / ".cache"
+    return base / CACHE_DIR_NAME / SEEN_TAGS_NAME
+
+
+def load_seen_tags() -> set[tuple[str, str]]:
+    try:
+        lines = cache_file_path().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set()
+    seen: set[tuple[str, str]] = set()
+    for line in lines:
+        ref, separator, oid = line.partition("\t")
+        if separator and ref.startswith("refs/tags/") and oid:
+            seen.add((ref, oid))
+    return seen
+
+
+def save_seen_tags(entries: set[tuple[str, str]]) -> None:
+    path = cache_file_path()
+    temporary = ""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".seen-tags.", dir=path.parent, text=True)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            for ref, oid in sorted(entries):
+                handle.write(f"{ref}\t{oid}\n")
+        os.replace(temporary, path)
+    except OSError:
+        if temporary:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def refs_for_commit(root: Path, commit: str) -> list[str]:
+    result = run_git(
+        root,
+        ["for-each-ref", "--contains", commit, "--format=%(refname)", "refs/heads", "refs/tags"],
+    )
+    if result.returncode != 0:
+        return []
+    return [line for line in result.stdout.splitlines() if line]
+
+
+def scan_history(
+    root: Path,
+    branches: list[tuple[str, str]],
+    head_commit: str,
+    uncached_tags: list[tuple[str, str, str]],
+    queries: list[str],
+) -> tuple[list[str], str]:
+    source_refs = [ref for ref, _ in branches]
+    if head_commit:
+        source_refs.append("HEAD")
+    source_refs.extend(ref for ref, _, _ in uncached_tags)
+    source_refs = list(dict.fromkeys(source_refs))
+    if not source_refs:
+        return [], ""
+
+    pattern = "(" + "|".join(queries) + ")"
+    log_result = run_git(
+        root,
+        ["log", "--format=%H", "-i", f"-G{pattern}", *source_refs, "--"],
+    )
+    if log_result.returncode != 0:
+        error = log_result.stderr.strip() or f"git log exited with status {log_result.returncode}"
+        return [], f"Could not scan git history: {error}"
+
+    commits = {line.strip() for line in log_result.stdout.splitlines() if line.strip()}
+    commits.update(oid for _, oid in branches)
+    if head_commit:
+        commits.add(head_commit)
+    commits.update(peeled for _, _, peeled in uncached_tags)
+    if not commits:
+        return [], ""
+
+    command = [
+        "grep",
+        "-I",
+        "-i",
+        "-n",
+        "--no-heading",
+        "--full-name",
+        "--color=never",
+        "-E",
+    ]
+    for query in queries:
+        command.extend(["-e", query])
+    command.extend(sorted(commits))
+    command.append("--")
+    grep_result = run_git(root, command)
+    if grep_result.returncode == 1:
+        return [], ""
+    if grep_result.returncode != 0:
+        error = grep_result.stderr.strip() or f"git grep exited with status {grep_result.returncode}"
+        return [], f"Could not scan git history: {error}"
+
+    refs_cache: dict[str, str] = {}
+    details: list[str] = []
+    for line in grep_result.stdout.splitlines():
+        commit, separator, rest = line.partition(":")
+        if not separator:
+            continue
+        if commit not in refs_cache:
+            refs = refs_for_commit(root, commit)
+            if len(refs) > 4:
+                refs_label = ", ".join(refs[:4]) + f" (+{len(refs) - 4} more)"
+            else:
+                refs_label = ", ".join(refs)
+            refs_cache[commit] = refs_label
+        label = f"{refs_cache[commit]} ({commit[:12]})" if refs_cache[commit] else commit[:12]
+        details.append(f"{label}: {rest}")
+    return details, ""
+
+
 def main() -> int:
     try:
         root = repository_root()
@@ -140,11 +310,44 @@ def main() -> int:
         if len(lines) > MAX_NOTIFY_LINES:
             details += f"\n... and {len(lines) - MAX_NOTIFY_LINES} more match(es)"
         return fail(f"Found {len(lines)} match(es) for {CONFIG_NAME} queries", details)
-    if status == 1:
-        return 0
+    if status != 1:
+        error = stderr.strip() or f"ripgrep exited with status {status}"
+        return fail("Ripgrep scan failed", error)
 
-    error = stderr.strip() or f"ripgrep exited with status {status}"
-    return fail("Ripgrep scan failed", error)
+    branches, branch_error = list_branches(root)
+    if branch_error:
+        return fail("Git branch scan failed", branch_error)
+    tags, tag_error = list_tags(root)
+    if tag_error:
+        return fail("Git tag scan failed", tag_error)
+
+    seen_tags = load_seen_tags()
+    uncached_tags = [
+        tag for tag in tags if (tag[0], tag[1]) not in seen_tags
+    ]
+    head_result = run_git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+    head_commit = head_result.stdout.strip() if head_result.returncode == 0 else ""
+
+    details_lines, history_error = scan_history(
+        root, branches, head_commit, uncached_tags, queries
+    )
+    if history_error:
+        return fail("Git history scan failed", history_error)
+    if details_lines:
+        shown = details_lines[:MAX_NOTIFY_LINES]
+        details = "\n".join(shown)
+        if len(details_lines) > MAX_NOTIFY_LINES:
+            details += f"\n... and {len(details_lines) - MAX_NOTIFY_LINES} more match(es)"
+        return fail(
+            f"Found {len(details_lines)} match(es) for {CONFIG_NAME} queries in git history",
+            details,
+        )
+
+    if uncached_tags:
+        save_seen_tags(
+            seen_tags | {(ref, tag_object) for ref, tag_object, _ in uncached_tags}
+        )
+    return 0
 
 
 if __name__ == "__main__":

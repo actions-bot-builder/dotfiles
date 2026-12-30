@@ -325,18 +325,40 @@ fn run_account(config: GmailConfig, debug: bool) -> ! {
 }
 
 fn dispatch_notification(config: &GmailConfig, mail: Mail, debug: bool) {
+    dispatch_notification_filtered(
+        config,
+        mail,
+        &mut |mail| {
+            let duplicate = dedup::is_duplicate_of_kdeconnect(mail, debug);
+            if duplicate {
+                debug_log(
+                    debug,
+                    format_args!(
+                        "mail[{}]: suppressed toast for {:?} (already notified via KDE Connect within 10m)",
+                        config.account, mail.subject
+                    ),
+                );
+            }
+            duplicate
+        },
+        &mut notify::notify_mail_async,
+    );
+}
+
+fn dispatch_notification_filtered<D, F>(
+    config: &GmailConfig,
+    mail: Mail,
+    is_duplicate: &mut D,
+    notify: &mut F,
+) where
+    D: FnMut(&Mail) -> bool,
+    F: FnMut(String, Mail),
+{
     dispatch_notification_with(config, mail, &mut |account, mail| {
-        if dedup::is_duplicate_of_kdeconnect(&mail, debug) {
-            debug_log(
-                debug,
-                format_args!(
-                    "mail[{account}]: suppressed toast for {:?} (already notified via KDE Connect within 5m)",
-                    mail.subject
-                ),
-            );
+        if is_duplicate(&mail) {
             return;
         }
-        notify::notify_mail_async(account, mail);
+        notify(account, mail);
     });
 }
 
@@ -589,9 +611,11 @@ mod tests {
     use super::imap::{ImapClient, MailboxInfo};
     use super::store::{Mail, MailStore, SyncState};
     use super::{
-        authenticate_connection, dispatch_notification_with, find_account, parse_command,
-        reconcile_mailbox, sync_new_mail, usage_text, Command,
+        authenticate_connection, dispatch_notification_filtered, dispatch_notification_with,
+        find_account, parse_command, reconcile_mailbox, sync_new_mail, usage_text, Command,
     };
+    use crate::gmail::dedup::Deduplicator;
+    use std::time::{Duration, Instant};
     use crate::gmail::config::GmailConfig;
     use std::fs;
     use std::path::PathBuf;
@@ -880,6 +904,47 @@ mod tests {
             });
             assert!(notified.is_empty(), "must not notify for {mailbox}");
         }
+    }
+
+    #[test]
+    fn duplicate_kdeconnect_notification_suppresses_mail_toast() {
+        let config = test_config();
+        let times = Instant::now();
+        let mut dedup = Deduplicator::default();
+        assert!(dedup.record_kdeconnect_notification(
+            Some("/modules/kdeconnect/devices/dev1/notifications/1"),
+            "Gmail",
+            "Alice",
+            "Invoice ready\nHi, your December invoice",
+            "",
+            false,
+            times,
+        ));
+        let mail = Mail {
+            id: "42-1".to_string(),
+            subject: "Invoice ready".to_string(),
+            body: "Hi, your December invoice".to_string(),
+            ..Mail::default()
+        };
+        let mut toasted = Vec::new();
+        dispatch_notification_filtered(
+            &config,
+            mail.clone(),
+            &mut |mail| dedup.is_duplicate(mail, times + Duration::from_secs(30)),
+            &mut |account, mail| toasted.push((account, mail.subject)),
+        );
+        assert!(toasted.is_empty(), "duplicate mail must not toast");
+
+        dispatch_notification_filtered(
+            &config,
+            mail,
+            &mut |mail| dedup.is_duplicate(mail, times + Duration::from_secs(601)),
+            &mut |account, mail| toasted.push((account, mail.subject)),
+        );
+        assert_eq!(
+            toasted,
+            vec![("user".to_string(), "Invoice ready".to_string())]
+        );
     }
 
     #[test]

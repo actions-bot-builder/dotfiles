@@ -170,7 +170,7 @@ func TestParseExtremeStatus(t *testing.T) {
 	if len(servers) != 2 {
 		t.Fatalf("got %d servers, want 2", len(servers))
 	}
-	if got := servers[0]; got.Name != "Example 12vs12" || got.MapName != "Dark Carnival (Barns)" || got.PlayerCount != 18 || got.IP != "192.0.2.10" || got.Port != 27015 || got.IsMatch {
+	if got := servers[0]; got.Name != "Example 12vs12" || got.MapName != "Dark Carnival (4/5)" || got.PlayerCount != 18 || got.IP != "192.0.2.10" || got.Port != 27015 || got.IsMatch {
 		t.Errorf("unexpected parsed server: %+v", got)
 	}
 	if got := servers[1]; got.Name != "Example 8vs8" || got.MapName != "custom_campaign" || got.PlayerCount != 20 || got.IP != "192.0.2.11" || got.Port != 27015 || !got.IsMatch {
@@ -224,13 +224,13 @@ func TestScraperPublishesOfficialAndCustomMaps(t *testing.T) {
 	if got := all[servers[0].URL]; got.MapName != "uf1_rooftops" || got.PlayerCount != 18 || !got.IsMatch {
 		t.Errorf("custom map server missing expected fields: %+v", got)
 	}
-	if got := all[servers[1].URL]; got.MapName != "Dead Center (Hotel)" || got.PlayerCount != 18 || got.IsMatch {
+	if got := all[servers[1].URL]; got.MapName != "Dead Center (1/4)" || got.PlayerCount != 18 || got.IsMatch {
 		t.Errorf("official map server missing mapped data: %+v", got)
 	}
-	if got := all[servers[2].URL]; got.MapName != "Cold Stream (Alpine Creek)" || got.PlayerCount != 18 || !got.IsMatch {
+	if got := all[servers[2].URL]; got.MapName != "Cold Stream (1/4)" || got.PlayerCount != 18 || !got.IsMatch {
 		t.Errorf("Cold Stream server should map display name while matching custom filter: %+v", got)
 	}
-	if got := all["steam://connect/192.0.2.10:27015"]; got.Name != "Example" || got.MapName != "Dark Carnival (Barns)" || got.PlayerCount != 18 || got.IsMatch {
+	if got := all["steam://connect/192.0.2.10:27015"]; got.Name != "Example" || got.MapName != "Dark Carnival (4/5)" || got.PlayerCount != 18 || got.IsMatch {
 		t.Errorf("eXtreme JSON server missing normalized data: %+v", got)
 	}
 	if len(s.MatchedServers()) != 2 {

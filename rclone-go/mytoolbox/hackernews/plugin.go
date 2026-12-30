@@ -21,16 +21,17 @@ import (
 )
 
 const (
-	pluginID           = "hackernews"
-	fetchInterval      = 30 * time.Minute
-	digestHour         = 14
-	digestWindow       = 24 * time.Hour
-	maxDigestStories   = 60
-	digestHTMLFilename = "digest.html"
+	pluginID            = "hackernews"
+	fetchInterval       = 30 * time.Minute
+	digestHour          = 8
+	digestWindow        = 24 * time.Hour
+	digestCheckInterval = time.Minute
+	maxDigestStories    = 60
+	digestHTMLFilename  = "digest.html"
 )
 
 // Plugin counts Hacker News top-list appearances every 30 minutes and notifies
-// about the daily digest at 14:00.
+// about the daily digest at 08:00, catching up later if it was missed.
 type Plugin struct {
 	pluginapi.BasePlugin
 
@@ -225,7 +226,13 @@ func (p *Plugin) digestLoop(ctx context.Context) {
 	for {
 		now := p.now()
 		next := nextDigestTime(now)
-		timer := time.NewTimer(next.Sub(now))
+		// Capped re-checks so waking the machine or a clock jump past the
+		// digest hour still shows the ready notification promptly.
+		delay := next.Sub(now)
+		if delay > digestCheckInterval {
+			delay = digestCheckInterval
+		}
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			if !timer.Stop() {

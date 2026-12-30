@@ -1028,11 +1028,6 @@ function normalizeYouTubeUnreadState(raw) {
   return { ...raw, schema_version: 1, video_ids: videoIds };
 }
 
-async function readYouTubeUnreadState() {
-  const stored = await chrome.storage.local.get(YT_UNREAD_STORAGE_KEY);
-  return normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
-}
-
 function countUnacknowledgedYouTubeVideos(unreadState, trackerState) {
   const tracker = trackerState && typeof trackerState === "object" && !Array.isArray(trackerState)
     ? trackerState
@@ -1053,13 +1048,22 @@ function countUnacknowledgedYouTubeVideos(unreadState, trackerState) {
 async function updateYouTubeBadge() {
   if (!chrome.action?.setBadgeText) return;
   try {
-    const unreadState = await readYouTubeUnreadState();
-    let trackerState = null;
-    if (unreadState.video_ids.length) {
-      const stored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
-      trackerState = stored?.[YT_TRACKER_STORAGE_KEY];
+    const stored = await chrome.storage.local.get([YT_SUBS_CACHE_KEY, YT_UNREAD_STORAGE_KEY]);
+    const unreadState = normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
+    const cachedVideos = Array.isArray(stored?.[YT_SUBS_CACHE_KEY]?.videos)
+      ? stored[YT_SUBS_CACHE_KEY].videos
+      : [];
+    let unreadIds = unreadState.video_ids;
+    if (cachedVideos.length > 0) {
+      const cachedIds = new Set(cachedVideos.map((video) => video?.videoId).filter(isYouTubeVideoId));
+      unreadIds = unreadIds.filter((id) => cachedIds.has(id));
     }
-    const count = countUnacknowledgedYouTubeVideos(unreadState, trackerState);
+    let trackerState = null;
+    if (unreadIds.length) {
+      const trackerStored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
+      trackerState = trackerStored?.[YT_TRACKER_STORAGE_KEY];
+    }
+    const count = countUnacknowledgedYouTubeVideos({ ...unreadState, video_ids: unreadIds }, trackerState);
     await chrome.action.setBadgeText({ text: count > 0 ? String(count) : "" });
     if (count > 0 && chrome.action.setBadgeBackgroundColor) {
       await chrome.action.setBadgeBackgroundColor({ color: YT_BADGE_COLOR });
@@ -1112,8 +1116,8 @@ function refreshYouTubeSubscriptionsInBackground() {
 
 function normalizeYouTubeUrl(rawUrl) {
   if (typeof rawUrl !== "string" || !rawUrl) return "";
-  if (rawUrl.startsWith("/")) return `https://www.youtube.com${rawUrl}`;
   if (rawUrl.startsWith("//")) return `https:${rawUrl}`;
+  if (rawUrl.startsWith("/")) return `https://www.youtube.com${rawUrl}`;
   return /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
 }
 

@@ -85,6 +85,7 @@ class NativeMediaPreviewTest final : public QObject {
 private slots:
     void paintsRapidlyUpdatedFramesWithoutBlankIntervals();
     void staticPreviewKeepsFirstCapturedFrame();
+    void squareArtworkUsesBlurredBackdropWithoutCropping();
 };
 
 void NativeMediaPreviewTest::paintsRapidlyUpdatedFramesWithoutBlankIntervals() {
@@ -180,6 +181,64 @@ void NativeMediaPreviewTest::staticPreviewKeepsFirstCapturedFrame() {
     preview.setLivePreview(true);
     QTRY_VERIFY_WITH_TIMEOUT(paintedCenterColor(preview).green() > 150, 3000);
     QVERIFY(paintedCenterColor(preview).red() < 100);
+}
+
+void NativeMediaPreviewTest::squareArtworkUsesBlurredBackdropWithoutCropping() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    EnvironmentGuard socketGuard("WATCHERS_MEDIA_SOCK");
+    EnvironmentGuard dbusGuard("DBUS_SESSION_BUS_ADDRESS");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/commonui-preview-test-no-dbus");
+
+    QLocalServer server;
+    QVERIFY(server.listen(directory.filePath(QStringLiteral("backdrop.sock"))));
+    qputenv("WATCHERS_MEDIA_SOCK", server.fullServerName().toUtf8());
+
+    QImage art(32, 32, QImage::Format_RGB32);
+    art.fill(QColor(Qt::blue));
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 32; ++x) {
+            art.setPixelColor(x, y, QColor(Qt::green));
+            art.setPixelColor(x, 31 - y, QColor(Qt::green));
+        }
+    }
+    QByteArray png;
+    QBuffer buffer(&png);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(art.save(&buffer, "PNG"));
+    const QString dataUrl = QStringLiteral("data:image/png;base64,") +
+                            QString::fromLatin1(png.toBase64());
+
+    NativeMediaHub hub;
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 3000);
+    QLocalSocket *socket = server.nextPendingConnection();
+    QVERIFY(socket);
+
+    NativeMediaPreview preview;
+    preview.setWidth(144);
+    preview.setHeight(81);
+    preview.setHub(&hub);
+    preview.setPlayerId(QStringLiteral("album"));
+
+    sendState(socket, {browserPlayer(QStringLiteral("album"), dataUrl)});
+    QTRY_VERIFY_WITH_TIMEOUT(preview.hasImage(), 3000);
+
+    const auto render = [&preview]() {
+        QImage target(preview.width(), preview.height(), QImage::Format_ARGB32_Premultiplied);
+        target.fill(Qt::black);
+        QPainter painter(&target);
+        preview.paint(&painter);
+        painter.end();
+        return target;
+    };
+
+    const QImage withBackdrop = render();
+    const QColor topCenter = withBackdrop.pixelColor(withBackdrop.width() / 2, 2);
+    const QColor center = withBackdrop.pixelColor(withBackdrop.width() / 2, withBackdrop.height() / 2);
+    const QColor sideWing = withBackdrop.pixelColor(4, withBackdrop.height() / 2);
+    QVERIFY(topCenter.green() > 150);
+    QVERIFY(center.blue() > 150);
+    QVERIFY(sideWing.blue() > 80);
 }
 
 QTEST_MAIN(NativeMediaPreviewTest)

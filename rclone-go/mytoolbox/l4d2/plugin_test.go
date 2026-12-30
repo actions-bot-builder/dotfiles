@@ -158,11 +158,11 @@ func TestWidgetDataPublishesServerMapAndOnlinePlayerCount(t *testing.T) {
 	p.mu.Lock()
 	p.state.enabled = true
 	p.state.servers = map[string]Server{
-		"regular-z":  {Name: "Zulu Regular", MapName: "Dead Center (Hotel)", PlayerCount: 7},
-		"regular-a":  {Name: "Alpha Regular", MapName: "Dark Carnival (Barns)", PlayerCount: 4},
+		"regular-z":  {Name: "Zulu Regular", MapName: "Dead Center (1/4)", PlayerCount: 7},
+		"regular-a":  {Name: "Alpha Regular", MapName: "Dark Carnival (4/5)", PlayerCount: 4},
 		"custom-z":   {Name: "Zulu Custom", MapName: "uf2_map", PlayerCount: 12, IP: "192.0.2.12", Port: 27015, Highlight: true},
 		"custom-a":   {Name: "Alpha Custom", MapName: "uf10_map", PlayerCount: 9, IP: "192.0.2.11", Port: 27016, Highlight: true},
-		"featured-z": {Name: "CORE-SS Zulu", MapName: "Cold Stream (Alpine Creek)", PlayerCount: 10, IP: "192.0.2.13", Port: 27017, Highlight: true},
+		"featured-z": {Name: "CORE-SS Zulu", MapName: "Cold Stream (1/4)", PlayerCount: 10, IP: "192.0.2.13", Port: 27017, Highlight: true},
 	}
 	p.mu.Unlock()
 
@@ -247,7 +247,7 @@ func TestL4D2PluginExposesMappedAndCustomMapsFromScraper(t *testing.T) {
 		}
 	}
 	if len(actionLabels) != 2 ||
-		!strings.Contains(actionLabels[0], "Official Host: Dead Center (Hotel) (7 online)") ||
+		!strings.Contains(actionLabels[0], "Official Host: Dead Center (1/4) (7 online)") ||
 		!strings.Contains(actionLabels[1], "Custom Host: uf1_rooftops (12 online)") {
 		t.Fatalf("unexpected menu server labels: %#v", actionLabels)
 	}
@@ -257,7 +257,7 @@ func TestL4D2PluginExposesMappedAndCustomMapsFromScraper(t *testing.T) {
 		t.Fatalf("unexpected widget entries: %#v", p.WidgetData()[widgetKeyL4D2])
 	}
 	if entries[0]["map"] != "uf1_rooftops" || entries[0]["highlight"] != true ||
-		entries[1]["map"] != "Dead Center (Hotel)" || entries[1]["highlight"] != false {
+		entries[1]["map"] != "Dead Center (1/4)" || entries[1]["highlight"] != false {
 		t.Fatalf("unexpected widget maps: %#v", entries)
 	}
 	if entries[0]["ip"] != "192.0.2.11" || entries[0]["port"] != 27015 ||
