@@ -12,6 +12,7 @@ const {
 
 const REFRESH_ALARM = "watchers_youtube_subscriptions_refresh";
 const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const POPUP_SENDER = {
   id: "watchers-test-id",
@@ -169,7 +170,7 @@ test("the service worker scrapes YouTube every 10 minutes, badges newly discover
     title: "Modern lockup upload",
     author: "Channel One",
     authorUrl: "/@channelone",
-    time: "2 hours ago",
+    time: "5 minutes ago",
     duration: "10:15"
   });
   const legacy = legacyVideo({
@@ -177,7 +178,7 @@ test("the service worker scrapes YouTube every 10 minutes, badges newly discover
     title: "Legacy upload",
     author: "Channel Two",
     authorUrl: "/@channeltwo",
-    time: "3 days ago",
+    time: "5 minutes ago",
     duration: "4:20"
   });
   const extraVideos = [
@@ -189,7 +190,8 @@ test("the service worker scrapes YouTube every 10 minutes, badges newly discover
     videoId,
     title: `Upload ${index + 3}`,
     author: `Channel ${index + 3}`,
-    authorUrl: `/@channel${index + 3}`
+    authorUrl: `/@channel${index + 3}`,
+    time: "5 minutes ago"
   }));
   const short = legacyVideo({
     videoId: "ddddddddddd",
@@ -254,7 +256,7 @@ test("the service worker scrapes YouTube every 10 minutes, badges newly discover
         author: "Channel One",
         authorUrl: "https://www.youtube.com/@channelone",
         thumbnailUrl: "https://i.ytimg.com/vi/bbbbbbbbbbb/hqdefault.jpg",
-        time: "2 hours ago",
+        time: "5 minutes ago",
         duration: "10:15",
         videoUrl: "https://www.youtube.com/watch?v=bbbbbbbbbbb"
       },
@@ -264,14 +266,14 @@ test("the service worker scrapes YouTube every 10 minutes, badges newly discover
         author: "Channel Two",
         authorUrl: "https://www.youtube.com/@channeltwo",
         thumbnailUrl: "https://i.ytimg.com/vi/ccccccccccc/mqdefault.jpg",
-        time: "3 days ago",
+        time: "5 minutes ago",
         duration: "4:20",
         videoUrl: "https://www.youtube.com/watch?v=ccccccccccc"
       }
     ]
   );
-  assert.equal(extension.storage.data.yt_subs_unread_v3.schema_version, 1);
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, [
+  assert.equal(extension.storage.data.yt_subs_unread_v4.schema_version, 1);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, [
     "bbbbbbbbbbb",
     "ccccccccccc",
     "11111111111",
@@ -323,10 +325,10 @@ test("the first feed scrape is a baseline and later uploads are badged without a
   await waitFor(() =>
     extension.fetchCalls.length === 1 &&
     Boolean(extension.storage.data.yt_subscriptions_cache_v2) &&
-    Array.isArray(extension.storage.data.yt_subs_unread_v3?.video_ids)
+    Array.isArray(extension.storage.data.yt_subs_unread_v4?.video_ids)
   );
   assert.equal(extension.badge.text, "", "the first scrape seeds the feed without badging old videos");
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, []);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, []);
   assert.equal(extension.storage.data.yt_subs_tracker_v2, undefined);
 
   stream = [{ videoRenderer: first }, { videoRenderer: second }];
@@ -336,7 +338,7 @@ test("the first feed scrape is a baseline and later uploads are badged without a
     extension.storage.data.yt_subscriptions_cache_v2.videos.length === 2 &&
     extension.badge.text === "1"
   );
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, ["bbbbbbbbbbb"]);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, ["bbbbbbbbbbb"]);
   assert.equal(extension.storage.data.yt_subs_tracker_v2, undefined);
 });
 
@@ -353,7 +355,8 @@ test("feed scraping never rewrites yt_subs_tracker_v2 and badges only unacknowle
       videoId,
       title: `Upload ${index + 1}`,
       author: `Channel ${index + 1}`,
-      authorUrl: `/@channel${index + 1}`
+      authorUrl: `/@channel${index + 1}`,
+      time: "5 minutes ago"
     })
   }));
   const extension = await loadBackgroundExtension({
@@ -363,7 +366,7 @@ test("feed scraping never rewrites yt_subs_tracker_v2 and badges only unacknowle
         videos: [OLD_VIDEO],
         updated_at_ms: Date.now() - 4 * DAY_MS
       },
-      yt_subs_unread_v3: {
+      yt_subs_unread_v4: {
         schema_version: 1,
         video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb", "ddddddddddd"],
         updated_at_ms: 1
@@ -398,7 +401,7 @@ test("feed scraping never rewrites yt_subs_tracker_v2 and badges only unacknowle
     ccccccccccc: { ack: 150, seen: 250 }
   });
   assert.equal(trackerWrites, 0);
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, [
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, [
     "aaaaaaaaaaa",
     "bbbbbbbbbbb",
     "ccccccccccc",
@@ -431,7 +434,7 @@ test("a failed scrape preserves the last feed cache, unread badge, and tracker s
         videos: [OLD_VIDEO, { ...OLD_VIDEO, videoId: "bbbbbbbbbbb", title: "Unread upload" }],
         updated_at_ms: 1
       },
-      yt_subs_unread_v3: {
+      yt_subs_unread_v4: {
         schema_version: 1,
         video_ids: ["bbbbbbbbbbb"],
         updated_at_ms: 1
@@ -445,7 +448,7 @@ test("a failed scrape preserves the last feed cache, unread badge, and tracker s
 
   await waitFor(() => extension.badge.text === "1");
   const previousCache = clone(extension.storage.data.yt_subscriptions_cache_v2);
-  const previousUnread = clone(extension.storage.data.yt_subs_unread_v3);
+  const previousUnread = clone(extension.storage.data.yt_subs_unread_v4);
   const previousTracker = clone(extension.storage.data.yt_subs_tracker_v2);
 
   extension.emitAlarm(REFRESH_ALARM);
@@ -453,7 +456,7 @@ test("a failed scrape preserves the last feed cache, unread badge, and tracker s
   await waitFor(() => extension.logs.some((line) => line.includes("YouTube subscriptions refresh failed")));
 
   assert.deepEqual(extension.storage.data.yt_subscriptions_cache_v2, previousCache);
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3, previousUnread);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4, previousUnread);
   assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, previousTracker);
   assert.equal(extension.badge.text, "1");
 });
@@ -468,7 +471,7 @@ test("temporary Spotify badge restores the current YouTube unread count", async 
         videos: [{ videoId: "bbbbbbbbbbb" }],
         updated_at_ms: 1
       },
-      yt_subs_unread_v3: {
+      yt_subs_unread_v4: {
         schema_version: 1,
         video_ids: ["bbbbbbbbbbb"],
         updated_at_ms: 1
@@ -494,7 +497,7 @@ test("temporary Spotify badge restores the current YouTube unread count", async 
 test("stale unread IDs do not show a badge when no cached feed exists", async () => {
   const extension = await loadBackgroundExtension({
     stored: {
-      yt_subs_unread_v3: {
+      yt_subs_unread_v4: {
         schema_version: 1,
         video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb"],
         updated_at_ms: 1
@@ -505,7 +508,7 @@ test("stale unread IDs do not show a badge when no cached feed exists", async ()
   assert.equal(extension.badge.text, "", "unread IDs without cached videos must not badge");
 });
 
-test("legacy v2 unread IDs are ignored instead of restoring stale badge alerts", async () => {
+test("legacy unread IDs are ignored instead of restoring stale badge alerts", async () => {
   let stream = [{ videoRenderer: legacyVideo({
     ...OLD_VIDEO,
     title: "Existing upload",
@@ -525,7 +528,8 @@ test("legacy v2 unread IDs are ignored instead of restoring stale badge alerts",
         videos: [OLD_VIDEO],
         updated_at_ms: Date.now() - 10 * MINUTE_MS
       },
-      yt_subs_unread_v2: legacyUnread
+      yt_subs_unread_v2: legacyUnread,
+      yt_subs_unread_v3: legacyUnread
     },
     fetchImpl: async () => feedResponse(stream)
   });
@@ -533,9 +537,10 @@ test("legacy v2 unread IDs are ignored instead of restoring stale badge alerts",
   await waitFor(() => extension.badge.textHistory.length > 0);
   assert.equal(extension.badge.text, "");
   assert.deepEqual(extension.storage.data.yt_subs_unread_v2, legacyUnread);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v3, legacyUnread);
 
   await requestSubscriptions(extension, true);
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, []);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, []);
   assert.equal(extension.badge.text, "");
 
   stream = [...stream, { videoRenderer: legacyVideo({
@@ -547,7 +552,7 @@ test("legacy v2 unread IDs are ignored instead of restoring stale badge alerts",
     time: "just now"
   }) }];
   await requestSubscriptions(extension, true);
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, ["fresh000001"]);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, ["fresh000001"]);
   assert.equal(extension.badge.text, "1");
 });
 
@@ -566,7 +571,7 @@ test("opening the popup clears the YouTube badge without ACKing and later upload
         ],
         updated_at_ms: Date.now() - 10 * MINUTE_MS
       },
-      yt_subs_unread_v3: {
+      yt_subs_unread_v4: {
         schema_version: 1,
         video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb"],
         updated_at_ms: 1
@@ -580,12 +585,12 @@ test("opening the popup clears the YouTube badge without ACKing and later upload
   const response = await sendPopupMessage(extension, { type: "youtube_popup_opened" });
   assert.equal(response.ok, true);
   await waitFor(() => extension.badge.text === "");
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, []);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, []);
   assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, {}, "opening the popup must not ACK videos");
 
   await requestSubscriptions(extension, true);
   assert.equal(extension.badge.text, "");
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, []);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, []);
 
   stream = [
     ...stream,
@@ -593,7 +598,7 @@ test("opening the popup clears the YouTube badge without ACKing and later upload
   ];
   await requestSubscriptions(extension, true);
   assert.equal(extension.badge.text, "1");
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, ["ccccccccccc"]);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, ["ccccccccccc"]);
   assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, {});
 });
 
@@ -617,7 +622,52 @@ test("feed rotations do not badge old, live, watching, or undated videos", async
 
   await requestSubscriptions(extension, true);
 
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, ["fresh000001"]);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, ["fresh000001"]);
+  assert.equal(extension.badge.text, "1");
+});
+
+test("a two-hour polling gap does not badge hour-old feed entries", async () => {
+  const extension = await loadBackgroundExtension({
+    stored: {
+      yt_subscriptions_cache_v2: {
+        schema_version: 1,
+        videos: [OLD_VIDEO],
+        updated_at_ms: Date.now() - 2 * HOUR_MS
+      }
+    },
+    fetchImpl: async () => feedResponse([
+      { videoRenderer: legacyVideo({ videoId: "oldvid00001", title: "Rotated upload", author: "Channel", authorUrl: "/@channel", time: "59 minutes ago" }) },
+      { videoRenderer: legacyVideo({ videoId: "oldvid00002", title: "Another rotated upload", author: "Channel", authorUrl: "/@channel", time: "1 hour ago" }) }
+    ])
+  });
+
+  await requestSubscriptions(extension, true);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, []);
+  assert.equal(extension.badge.text, "");
+});
+
+test("a recently published upload still badges after a long polling gap", async () => {
+  const extension = await loadBackgroundExtension({
+    stored: {
+      yt_subscriptions_cache_v2: {
+        schema_version: 1,
+        videos: [OLD_VIDEO],
+        updated_at_ms: Date.now() - 2 * HOUR_MS
+      }
+    },
+    fetchImpl: async () => feedResponse([{
+      videoRenderer: legacyVideo({
+        videoId: "fresh000001",
+        title: "Recent upload",
+        author: "Channel",
+        authorUrl: "/@channel",
+        time: "5 minutes ago"
+      })
+    }])
+  });
+
+  await requestSubscriptions(extension, true);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, ["fresh000001"]);
   assert.equal(extension.badge.text, "1");
 });
 
@@ -676,7 +726,7 @@ test("a rotated old video does not become new again after it leaves and re-enter
   await requestSubscriptions(extension, true);
   assert.ok(extension.storage.data.yt_subscriptions_cache_v2.videos.some((video) => video.videoId === "oldvid00001"));
 
-  assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, []);
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, []);
   assert.equal(extension.badge.text, "");
 });
 
@@ -698,7 +748,7 @@ test("missing or future cache timestamps cannot make feed churn look like new up
     });
 
     await requestSubscriptions(extension, true);
-    assert.deepEqual(extension.storage.data.yt_subs_unread_v3.video_ids, []);
+    assert.deepEqual(extension.storage.data.yt_subs_unread_v4.video_ids, []);
     assert.equal(extension.badge.text, "");
   }
 });
@@ -714,7 +764,7 @@ test("a popup badge refresh recomputes the count after all cached videos are ACK
         ],
         updated_at_ms: 1
       },
-      yt_subs_unread_v3: {
+      yt_subs_unread_v4: {
         schema_version: 1,
         video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb"],
         updated_at_ms: 1

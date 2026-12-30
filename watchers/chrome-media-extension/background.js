@@ -1006,11 +1006,12 @@ function extractYtInitialData(html) {
 
 const YT_SUBS_CACHE_KEY = "yt_subscriptions_cache_v2";
 const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
-const YT_UNREAD_STORAGE_KEY = "yt_subs_unread_v3";
+const YT_UNREAD_STORAGE_KEY = "yt_subs_unread_v4";
 const YT_SUBS_REFRESH_ALARM = "watchers_youtube_subscriptions_refresh";
 const YT_SUBS_REFRESH_MINUTES = 10;
 const YT_BADGE_COLOR = "#CC0000";
 const YT_RELATIVE_AGE_TOLERANCE_MS = 60_000;
+const YT_NEW_VIDEO_MAX_AGE_MS = 20 * 60_000;
 let youtubeSubscriptionsFetchPromise = null;
 let youtubeBadgeUpdateChain = Promise.resolve();
 
@@ -1450,7 +1451,10 @@ function isYouTubeVideoNewSince(video, previousCheckMs, nowMs) {
     : 0;
   const oldestPossibleAgeMs = ageMs + unitMs;
   const elapsedMs = nowMs - previousCheckMs;
-  return oldestPossibleAgeMs <= elapsedMs + YT_RELATIVE_AGE_TOLERANCE_MS;
+  return oldestPossibleAgeMs <= Math.min(
+    elapsedMs + YT_RELATIVE_AGE_TOLERANCE_MS,
+    YT_NEW_VIDEO_MAX_AGE_MS
+  );
 }
 
 function extractSelectedTabContent(data) {
