@@ -193,7 +193,7 @@ fn recent_store() -> &'static Mutex<Deduplicator> {
 
 pub fn is_gmail_app(app_name: &str) -> bool {
     let lower = app_name.trim().to_ascii_lowercase();
-    lower == "gmail" || lower == "com.google.android.gm"
+    lower.contains("gmail") || lower == "com.google.android.gm"
 }
 
 fn is_invisible_format_char(ch: char) -> bool {
@@ -1021,6 +1021,15 @@ mod tests {
     }
 
     #[test]
+    fn identifies_gmail_app_names_case_insensitively_by_substring() {
+        assert!(super::is_gmail_app("Gmail"));
+        assert!(super::is_gmail_app("  Android Gmail notifications "));
+        assert!(super::is_gmail_app("com.google.android.gm"));
+        assert!(!super::is_gmail_app("Google Mail"));
+        assert!(!super::is_gmail_app("WhatsApp"));
+    }
+
+    #[test]
     fn dismissal_and_history_clear_keep_fingerprints_for_ten_minutes() {
         let mut dedup = Deduplicator::new(DEDUP_WINDOW);
         let t0 = Instant::now();
@@ -1258,7 +1267,7 @@ mod tests {
                 .serve_at(
                     "/modules/kdeconnect/devices/dev1/notifications/1",
                     MockNotification {
-                        app_name: "Gmail",
+                        app_name: "Android GmAiL notification",
                         title: "Alice Smith",
                         text: "Invoice ready\nHi, your December invoice is attached below.",
                         ticker: "Alice Smith: Invoice ready",
