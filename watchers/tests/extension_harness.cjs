@@ -386,7 +386,8 @@ async function loadBackgroundExtension({
   stored = {},
   fetchImpl = null,
   existingAlarms = [],
-  keyjumpOptions = DEFAULT_KEYJUMP_OPTIONS
+  keyjumpOptions = DEFAULT_KEYJUMP_OPTIONS,
+  timers = null
 } = {}) {
   const storage = createStorageArea(stored);
   const nativeMessages = [];
@@ -476,8 +477,8 @@ async function loadBackgroundExtension({
     Set,
     Promise,
     TextEncoder,
-    setTimeout,
-    clearTimeout,
+    setTimeout: timers?.setTimeout || setTimeout,
+    clearTimeout: timers?.clearTimeout || clearTimeout,
     fetch: async (...args) => {
       fetchCalls.push({ url: args[0], options: clone(args[1] || {}) });
       if (!fetchImpl) throw new Error("Unexpected fetch in extension test");

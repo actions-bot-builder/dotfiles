@@ -7,6 +7,7 @@ import org.kde.plasma.core as PlasmaCore
 import Watchers.Native 1.0 as Native
 
 import CommonUi 1.0 as UI
+import "../../../common/twitch" as Twitch
 import "MytoolboxUtils.js" as Utils
 
 PlasmoidItem {
@@ -16,9 +17,9 @@ PlasmoidItem {
         id: jsonStore
     }
 
-    // Opened from a live stream row; the WebEngine view loads lazily when the
-    // video-only window is first shown.
-    TwitchPlayerWindow {
+    // Shared Twitch player opened from a live stream row; the WebEngine view
+    // loads lazily when the video-only window is first shown.
+    Twitch.PlayerWindow {
         id: twitchPlayerWindow
     }
 

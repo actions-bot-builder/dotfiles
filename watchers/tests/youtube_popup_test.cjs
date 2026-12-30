@@ -123,18 +123,19 @@ test("popup renders new subscriptions without marking them acknowledged", async 
   assert.ok(popup.messages.some((message) => message.type === "youtube_subscriptions_get"));
 });
 
-test("hovering a card acknowledges it after 400ms only after real pointer movement and cancels on leave/scroll/blur", async () => {
+test("hover ACK requires pointer movement over that card and cancels on leave/scroll/blur", async () => {
   const popup = await loadPopup();
   const [first, second] = popup.cards;
 
+  popup.list.emit("pointermove", { clientX: 12, clientY: 24 });
   first.emit("mouseenter");
   popup.timers.advance(600);
   await flush(4);
   assert.equal(first.dataset.status, "new");
   assert.equal(popup.storage.data.yt_subs_tracker_v2, undefined);
 
-  popup.list.emit("pointermove", { clientX: 12, clientY: 24 });
   first.emit("mouseenter");
+  first.emit("pointermove", { clientX: 12, clientY: 24 });
   await flush(2);
   assert.equal(popup.timers.pendingCount(), 1);
   assert.deepEqual(popup.timers.pendingDelays(), [400]);
@@ -151,15 +152,18 @@ test("hovering a card acknowledges it after 400ms only after real pointer moveme
   await waitFor(() => popup.storage.data.yt_subs_tracker_v2?.aaaaaaaaaaa?.ack > 0);
 
   second.emit("mouseenter");
+  second.emit("pointermove", { clientX: 24, clientY: 36 });
   assert.deepEqual(popup.timers.pendingDelays(), [400]);
   second.emit("mouseleave");
   assert.equal(popup.timers.pendingCount(), 0);
 
   second.emit("mouseenter");
+  second.emit("pointermove", { clientX: 24, clientY: 36 });
   popup.list.emit("scroll");
   assert.equal(popup.timers.pendingCount(), 0);
 
   second.emit("mouseenter");
+  second.emit("pointermove", { clientX: 24, clientY: 36 });
   popup.window.emit("blur");
   assert.equal(popup.timers.pendingCount(), 0);
 
@@ -191,9 +195,9 @@ test("clicking a new card marks it SEEN and opens the video", async () => {
 
 test("badge click resets a card to new and storage deletions are respected without resurrection", async () => {
   const popup = await loadPopup();
-  popup.list.emit("pointermove", { clientX: 5, clientY: 5 });
   for (const card of popup.cards) {
     card.emit("mouseenter");
+    card.emit("pointermove", { clientX: 5, clientY: 5 });
     popup.timers.advance(500);
     await flush(4);
     card.emit("mouseleave");

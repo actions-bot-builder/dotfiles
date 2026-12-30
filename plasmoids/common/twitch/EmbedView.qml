@@ -1,11 +1,10 @@
 import QtQuick
 import QtWebEngine
 
-import "MytoolboxUtils.js" as Utils
+import "TwitchUtils.js" as Utils
 
-// The video-only Twitch player page. The window that owns this view enforces
-// the minimum 400x300 embed size and unloads the view when closed so playback
-// stops.
+// Internal video-only Twitch player page. PlayerWindow enforces the minimum
+// 400x300 embed size and unloads this view when closed so playback stops.
 WebEngineView {
     id: root
 

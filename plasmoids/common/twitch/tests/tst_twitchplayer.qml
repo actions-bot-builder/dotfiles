@@ -1,8 +1,8 @@
 import QtQuick
 import QtTest
 
-import "../contents/ui" as MyToolbox
-import "../contents/ui/MytoolboxUtils.js" as Utils
+import ".." as Twitch
+import "../TwitchUtils.js" as Utils
 
 TestCase {
     id: testCase
@@ -11,7 +11,7 @@ TestCase {
 
     Component {
         id: playerComponent
-        MyToolbox.TwitchPlayerWindow {}
+        Twitch.PlayerWindow {}
     }
 
     function test_windowMeetsEmbedMinimumSizeAndBuildsTheLiveUrl() {
@@ -37,5 +37,17 @@ TestCase {
         compare(player.openStream("   "), false)
         compare(player.login, "")
         compare(player.visible, false)
+    }
+
+    function test_embedLoaderStaysInactiveUntilTheWindowIsShown() {
+        const player = createTemporaryObject(playerComponent, testCase, {
+            login: "some_streamer"
+        })
+        verify(player !== null)
+        const loader = findChild(player, "twitchEmbedLoader")
+        verify(loader !== null)
+        compare(player.visible, false)
+        compare(loader.active, false)
+        compare(loader.status, Loader.Null)
     }
 }

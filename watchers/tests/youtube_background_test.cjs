@@ -5,6 +5,7 @@ const { test } = require("node:test");
 const {
   extensionDir,
   loadBackgroundExtension,
+  createFakeTimers,
   waitFor,
   clone
 } = require("./extension_harness.cjs");
@@ -442,6 +443,39 @@ test("a failed scrape preserves the last feed cache, unread badge, and tracker s
   assert.deepEqual(extension.storage.data.yt_subs_unread_v2, previousUnread);
   assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, previousTracker);
   assert.equal(extension.badge.text, "1");
+});
+
+test("temporary Spotify badge restores the current YouTube unread count", async () => {
+  const timers = createFakeTimers();
+  const extension = await loadBackgroundExtension({
+    timers,
+    stored: {
+      yt_subscriptions_cache_v2: {
+        schema_version: 1,
+        videos: [{ videoId: "bbbbbbbbbbb" }],
+        updated_at_ms: 1
+      },
+      yt_subs_unread_v2: {
+        schema_version: 1,
+        video_ids: ["bbbbbbbbbbb"],
+        updated_at_ms: 1
+      }
+    }
+  });
+  await waitFor(() => extension.badge.text === "1");
+
+  const response = await new Promise((resolve) => {
+    extension.runtimeMessage.emit(
+      { type: "spotify_download", clipboardText: "https://open.spotify.com/track/0123456789ab" },
+      POPUP_SENDER,
+      resolve
+    );
+  });
+  assert.equal(response.ok, true);
+  assert.equal(extension.badge.text, "DL");
+
+  timers.advance(3000);
+  await waitFor(() => extension.badge.text === "1");
 });
 
 test("the extension manifest wires YouTube permissions, tracking, and alarms", () => {

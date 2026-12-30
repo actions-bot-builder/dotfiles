@@ -508,6 +508,67 @@ mod tests {
     }
 
     #[test]
+    fn preserves_twitch_streams_and_embed_metadata_in_producer_order() {
+        let streams = json!([
+            {
+                "login": "second_channel",
+                "name": "Second Channel",
+                "title": "Late night synthwave",
+                "category": "Music & DJs",
+                "avatar_url": "https://cdn.example/second.png"
+            },
+            {
+                "login": "first_channel",
+                "name": "First Channel",
+                "title": "Speedrun practice",
+                "category": "Games & Demos",
+                "avatar_url": "https://cdn.example/first.png"
+            }
+        ]);
+        let data = normalize(
+            json!({
+                "twitch_streams": streams.clone(),
+                "future_plugin_field": {"login": "untouched"}
+            }),
+            json!({"failed_services": []}),
+        )
+        .unwrap();
+
+        // Live channels reach the plasmoid unchanged so clicking a row can use
+        // the exact login, title, category, and avatar fields the producer sent.
+        assert_eq!(data["twitch_streams"], streams);
+        assert_eq!(data["twitch_streams"][0]["login"], "second_channel");
+        assert_eq!(data["twitch_streams"][1]["category"], "Games & Demos");
+        assert_eq!(data["future_plugin_field"]["login"], "untouched");
+    }
+
+    #[test]
+    fn reads_twitch_streams_from_disk_and_defaults_missing_list_to_empty() {
+        let directory = TempDir::new();
+        let streams = json!([
+            {
+                "login": "disk_channel",
+                "name": "Disk Channel",
+                "title": "Live on disk",
+                "category": "Science & Technology",
+                "avatar_url": "https://cdn.example/disk.png"
+            }
+        ]);
+        fs::write(
+            directory.0.join(MAIN_FILE),
+            json!({"twitch_streams": streams.clone()}).to_string(),
+        )
+        .unwrap();
+
+        let data = read_combined(&directory.0).unwrap();
+        assert_eq!(data["twitch_streams"], streams);
+        assert_eq!(data["failed_services"], json!([]));
+
+        let empty = normalize(json!({"remote_errors": []}), json!({})).unwrap();
+        assert_eq!(empty["twitch_streams"], json!([]));
+    }
+
+    #[test]
     fn rejects_symlinked_upstream_status_files() {
         let directory = std::env::temp_dir().join(format!(
             "watchers-mytoolbox-test-{}-{}",

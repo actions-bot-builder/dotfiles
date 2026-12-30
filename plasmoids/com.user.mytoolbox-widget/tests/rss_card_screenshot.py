@@ -32,6 +32,7 @@ from pathlib import Path
 
 APP_ROOT = Path(__file__).resolve().parents[3]
 PACKAGE_DIR = APP_ROOT / "plasmoids" / "com.user.mytoolbox-widget"
+COMMON_TWITCH_DIR = APP_ROOT / "plasmoids" / "common" / "twitch"
 SNAPSHOT_PATH = Path(__file__).resolve().parent / "snapshots" / "rss-card.png"
 
 SCREEN_SIZE = "500x1000x24"
@@ -199,8 +200,14 @@ def _write_fixture(runtime_dir: Path) -> None:
 
 
 def _prepare_package(root: Path) -> Path:
-    package = root / "package"
+    plasmoids_dir = root / "plasmoids"
+    package = plasmoids_dir / "com.user.mytoolbox-widget"
     shutil.copytree(PACKAGE_DIR, package)
+    shutil.copytree(
+        COMMON_TWITCH_DIR,
+        plasmoids_dir / "common" / "twitch",
+        ignore=shutil.ignore_patterns("tests", "__pycache__"),
+    )
     main_qml = package / "contents" / "ui" / "main.qml"
     source = main_qml.read_text(encoding="utf-8")
     source, width_count = re.subn(

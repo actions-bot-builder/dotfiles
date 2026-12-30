@@ -139,6 +139,8 @@ flowchart LR
     component_musicplayer -->|ships| artifact_bundle_musicplayer_common
     artifact_plasmoid_com_user_mytoolbox_widget(["MyToolbox Status<br/>Plasma widget"]):::artifact
     component_mytoolbox -->|ships| artifact_plasmoid_com_user_mytoolbox_widget
+    artifact_bundle_mytoolbox_common(["mytoolbox shared widget assets<br/>runtime"]):::artifact
+    component_mytoolbox -->|ships| artifact_bundle_mytoolbox_common
     component_design_tokens -->|required by| component_common_qt
     component_common_qt -->|required by| component_dotfiles_qt
     component_common_qt -->|required by| component_common_qt_qml

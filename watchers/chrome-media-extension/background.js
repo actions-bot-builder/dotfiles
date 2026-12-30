@@ -725,7 +725,9 @@ async function addClipboardItem(text) {
 function flashBadge(text, color) {
   chrome.action.setBadgeText({ text });
   chrome.action.setBadgeBackgroundColor({ color });
-  setTimeout(() => chrome.action.setBadgeText({ text: "" }), 3000);
+  setTimeout(() => {
+    void queueYouTubeBadgeUpdate();
+  }, 3000);
 }
 
 function findSpotifyTrackUrl(history) {

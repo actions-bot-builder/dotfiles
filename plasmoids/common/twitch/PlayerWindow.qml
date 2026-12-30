@@ -3,11 +3,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 
-import "MytoolboxUtils.js" as Utils
+import "TwitchUtils.js" as Utils
 
-// Video-only Twitch playback window opened by clicking a live stream row.
-// The WebEngine view is loaded lazily and unloaded when the window closes so
-// audio stops; only the embedded player fills the window.
+// Video-only Twitch playback window shared by Plasma widgets. Import this
+// directory as a module, instantiate PlayerWindow, and call openStream(login).
+// The WebEngine view loads lazily and unloads when the window closes so audio
+// stops; only the embedded player fills the window.
 Window {
     id: root
 
@@ -44,7 +45,7 @@ Window {
     Component {
         id: embedComponent
 
-        TwitchEmbedView {
+        EmbedView {
             login: root.login
             autoplay: root.autoplay
             muted: root.muted

@@ -570,14 +570,15 @@ test("popup does not auto-pull YouTube state or mass-ACK on open, scroll, or unm
   assert.equal(c1.dataset.status, "new");
 
   // Real pointermove + hover canceled by scroll must not ACK.
-  app.els.get("yt-subs-list").dispatch("pointermove", { clientX: 10, clientY: 10 });
   c1.dispatch("mouseenter");
+  c1.dispatch("pointermove", { clientX: 10, clientY: 10 });
   app.els.get("yt-subs-list").dispatch("scroll");
   app.flushTimers(600);
   assert.equal(c1.dataset.status, "new");
 
   // Hover under 400ms must NOT ACK.
   c1.dispatch("mouseenter");
+  c1.dispatch("pointermove", { clientX: 10, clientY: 10 });
   app.flushTimers(399);
   assert.equal(c1.dataset.status, "new");
   app.flushTimers(400);
