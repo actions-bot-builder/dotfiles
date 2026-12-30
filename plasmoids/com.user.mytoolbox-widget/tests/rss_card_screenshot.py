@@ -37,9 +37,9 @@ SNAPSHOT_PATH = Path(__file__).resolve().parent / "snapshots" / "rss-card.png"
 SCREEN_SIZE = "500x1000x24"
 VIEWER_WINDOW = "460x900"
 VIEWPORT_WIDTH = 420
-VIEWPORT_HEIGHT = 360
+VIEWPORT_HEIGHT = 396
 # Interior of the opaque panel, inset vertically past the rounded corners. The
-# panel starts at the viewer window's origin (0, 0) and is 420x360.
+# panel starts at the viewer window's origin (0, 0) and is 420x396.
 CROP = (0, 8, VIEWPORT_WIDTH, VIEWPORT_HEIGHT - 16)
 CHANNEL_TOLERANCE = 24
 PIXEL_BUDGET_PERCENT = 3.0

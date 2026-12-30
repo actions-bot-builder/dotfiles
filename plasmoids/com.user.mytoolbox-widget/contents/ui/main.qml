@@ -34,6 +34,8 @@ PlasmoidItem {
     property var links: []
     property var twitchStreams: []
     property var rssNews: []
+    property string rssSearchText: ""
+    readonly property var filteredRssNews: Utils.filterRssNews(root.rssNews, root.rssSearchText)
     property var rssReadNewsKeys: []
     property var rssReadStateBaseline: ({})
     property bool rssReadStateReady: false
@@ -1475,9 +1477,23 @@ PlasmoidItem {
 
                         }
 
+                        UI.SearchField {
+                            id: rssFilterField
+                            objectName: "rssFilterField"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            compact: true
+                            font.pixelSize: UI.Theme.smFontSize
+                            placeholderText: qsTr("Filter RSS news")
+                            Accessible.name: qsTr("Filter RSS news")
+                            text: root.rssSearchText
+                            onSearchQueued: (query) => root.rssSearchText = query
+                        }
+
                         RssNewsList {
                             Layout.fillWidth: true
-                            news: root.rssNews
+                            visible: root.filteredRssNews.length > 0
+                            news: root.filteredRssNews
                             readNewsKeys: root.rssReadNewsKeys
                             onNewsViewed: function(items) {
                                 root.markViewedRssNewsRead(items)
@@ -1487,6 +1503,18 @@ PlasmoidItem {
                                 if (url.length > 0)
                                     Qt.openUrlExternally(url)
                             }
+                        }
+
+                        Text {
+                            objectName: "rssFilterEmptyText"
+                            Layout.fillWidth: true
+                            visible: root.filteredRssNews.length === 0
+                            text: "No RSS news match that filter"
+                            textFormat: Text.PlainText
+                            color: UI.Theme.muted
+                            font.family: UI.Theme.fontFamily
+                            font.pixelSize: UI.Theme.xsFontSize
+                            font.italic: true
                         }
                     }
                 }

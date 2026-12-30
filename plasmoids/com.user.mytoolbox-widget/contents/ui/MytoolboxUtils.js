@@ -237,6 +237,20 @@ function isRssNewsRead(item, readKeys) {
     return key.length > 0 && asList(readKeys).indexOf(key) >= 0;
 }
 
+function filterRssNews(items, searchText) {
+    const list = asList(items);
+    const query = String(searchText || "").trim().toLowerCase();
+    if (!query)
+        return list;
+    return list.filter(function(item) {
+        if (!item || typeof item !== "object")
+            return false;
+        const title = String(item.title || "").toLowerCase();
+        const source = String(item.source || "").toLowerCase();
+        return title.indexOf(query) >= 0 || source.indexOf(query) >= 0;
+    });
+}
+
 function normalizeL4D2Servers(servers) {
     if (!Array.isArray(servers))
         throw new Error("Expected an L4D2 server array");

@@ -361,6 +361,31 @@ TestCase {
         compare(Utils.mergeRssViewedNewsKeys([], null).length, 0)
     }
 
+    function test_filterRssNewsMatchesTitleAndSourceCaseInsensitively() {
+        const items = [
+            { title: "Kernel 6.14 Release", source: "LWN", url: "https://example.test/1" },
+            { title: "Qt Quick Layout Tips", source: "Example Feed", url: "https://example.test/2" },
+            null
+        ]
+        compare(Utils.filterRssNews(null, "kernel").length, 0)
+        compare(Utils.filterRssNews(items, "").length, 3)
+        compare(Utils.filterRssNews(items, "   ").length, 3)
+        compare(Utils.filterRssNews(items, "KERNEL").length, 1)
+        compare(Utils.filterRssNews(items, "kernel")[0].url, "https://example.test/1")
+        compare(Utils.filterRssNews(items, "example feed").length, 1)
+        compare(Utils.filterRssNews(items, "example feed")[0].url, "https://example.test/2")
+        compare(Utils.filterRssNews(items, "missing").length, 0)
+
+        const wrapped = {
+            length: 2,
+            0: items[0],
+            1: items[1]
+        }
+        compare(Array.isArray(wrapped), false)
+        compare(Utils.filterRssNews(wrapped, "layout").length, 1)
+        compare(Utils.filterRssNews(wrapped, "layout")[0].url, "https://example.test/2")
+    }
+
     function test_l4d2ServerEntriesKeepExporterOrderAndHighlight() {
         const servers = Utils.normalizeL4D2Servers([
             { name: "Custom A", map: "uf1_rooftops", players: 18.9, highlight: true },
