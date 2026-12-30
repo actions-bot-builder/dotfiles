@@ -266,7 +266,6 @@ test-eventcalendar-qml:
 # Import the CommonUi QML module from this checkout for local widget tests.
 test-plasmoids:
 	@set -eu; \
-	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/common/twitch/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.user.devices-bottlenecks-alerts/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/com.weather-widget/tests -o -,txt; \
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.diskusage/tests -o -,txt; \
@@ -275,7 +274,7 @@ test-plasmoids:
 	QT_QPA_PLATFORM=offscreen qmltestrunner -import libs/common-qt-qml -input plasmoids/org.commonui.psssnapshot/tests -o -,txt; \
 	if command -v plasmoidviewer >/dev/null 2>&1 && command -v xvfb-run >/dev/null 2>&1; then \
 		$(PYTHON) plasmoids/com.user.mytoolbox-widget/tests/rss_card_screenshot.py; \
-		$(PYTHON) plasmoids/com.user.mytoolbox-widget/tests/twitch_player_regression.py; \
+		$(PYTHON) plasmoids/com.user.mytoolbox-widget/tests/twitch_row_regression.py; \
 	else \
 		echo "Skipping live MyToolbox regression tests (needs plasmoidviewer and xvfb-run)"; \
 	fi

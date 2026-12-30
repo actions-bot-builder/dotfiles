@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Live Plasma regression test for clicking a MyToolbox Twitch stream row.
+"""Live Plasma regression test for opening a MyToolbox Twitch stream URL.
 
 Runs the real widget package in ``plasmoidviewer`` on an isolated Xvfb display
 with a synthetic ``watchers-<uid>/mytoolbox.json`` export containing two live
-streams. A test-only copy swaps the WebEngine leaf for a stub so the test stays
-offline and does not require QtWebEngine, while the production row delegate,
-click wiring, the shared ``plasmoids/common/twitch/PlayerWindow.qml``, and embed
-URL helpers are exercised.
+streams. The test captures the external URL opener so the real row click path
+is exercised without launching a browser.
 """
 
 from __future__ import annotations
@@ -24,12 +22,11 @@ from pathlib import Path
 
 APP_ROOT = Path(__file__).resolve().parents[3]
 PACKAGE_DIR = APP_ROOT / "plasmoids" / "com.user.mytoolbox-widget"
-COMMON_TWITCH_DIR = APP_ROOT / "plasmoids" / "common" / "twitch"
 SCREEN_SIZE = "500x1000x24"
 VIEWER_WINDOW = "460x900"
 VIEWPORT_WIDTH = 420
 VIEWPORT_HEIGHT = 396
-RESULT_PLACEHOLDER = "__TWITCH_PLAYER_RESULT_PATH__"
+RESULT_PLACEHOLDER = "__TWITCH_ROW_RESULT_PATH__"
 VIEWER_TIMEOUT_SECONDS = 30
 
 STREAMS = [
@@ -50,33 +47,11 @@ STREAMS = [
 ]
 CLICKED_INDEX = 1
 CLICKED_STREAM = STREAMS[CLICKED_INDEX]
-EXPECTED_EMBED_URL = (
-    "https://player.twitch.tv/?channel=beta_streamer"
-    "&parent=localhost&autoplay=true"
-)
-
-STUB_EMBED_VIEW = """\
-import QtQuick
-import "TwitchUtils.js" as Utils
-
-Item {
-    id: stub
-
-    property string login: ""
-    property bool autoplay: true
-    property bool muted: false
-
-    readonly property string embedUrl: Utils.twitchEmbedUrl(stub.login,
-        stub.muted ? { autoplay: stub.autoplay, muted: true }
-                   : { autoplay: stub.autoplay })
-    readonly property string embedHtml: Utils.twitchEmbedHtml(stub.embedUrl)
-
-    objectName: "twitchEmbedViewStub"
-    function loadEmbed() {}
-}
-"""
+EXPECTED_URL = "https://www.twitch.tv/beta_streamer"
 
 PROBE_BLOCK = """\
+
+    property string __twitchRegressionOpenedUrl: ""
 
     function __twitchRegressionFind(item, wanted, depth) {
         if (!item || (depth || 0) > 40)
@@ -102,19 +77,17 @@ PROBE_BLOCK = """\
         interval: 100
         repeat: true
         running: true
-        property int phase: 0
         property int attempts: 0
-        property var rowInfo: ({})
 
         function finish(payload) {
-            jsonStore.saveConfig(__TWITCH_PLAYER_RESULT_PATH__,
+            jsonStore.saveConfig(__TWITCH_ROW_RESULT_PATH__,
                 { result: JSON.stringify(payload) }, ({}), 1)
             __twitchRegressionProbe.stop()
             Qt.quit()
         }
 
         function fail(reason) {
-            jsonStore.saveConfig(__TWITCH_PLAYER_RESULT_PATH__,
+            jsonStore.saveConfig(__TWITCH_ROW_RESULT_PATH__,
                 { error: String(reason) }, ({}), 1)
             __twitchRegressionProbe.stop()
             Qt.quit()
@@ -122,49 +95,25 @@ PROBE_BLOCK = """\
 
         onTriggered: {
             if (attempts++ > 120) {
-                fail("timed out during phase " + phase)
+                fail("timed out waiting for Twitch stream row")
                 return
             }
-            if (phase === 0) {
-                const row = __twitchRegressionFind(root, "twitchStreamRow-1")
-                if (!row)
-                    return
-                rowInfo = {
+            const row = __twitchRegressionFind(root, "twitchStreamRow-1")
+            if (!row)
+                return
+            root.twitchUrlOpener = function(url) {
+                root.__twitchRegressionOpenedUrl = String(url)
+                return true
+            }
+            row.clicked()
+            finish({
+                row: {
                     login: String(row.login || ""),
                     title: String(row.title || ""),
                     category: String(row.category || "")
-                }
-                phase = 1
-                attempts = 0
-                row.clicked()
-                return
-            }
-            if (phase === 1) {
-                if (!twitchPlayerWindow.visible)
-                    return
-                const loader = __twitchRegressionFind(
-                    twitchPlayerWindow.contentItem, "twitchEmbedLoader")
-                if (!loader || !loader.item)
-                    return
-                finish({
-                    row: rowInfo,
-                    window: {
-                        visible: twitchPlayerWindow.visible,
-                        width: twitchPlayerWindow.width,
-                        height: twitchPlayerWindow.height,
-                        minimumWidth: twitchPlayerWindow.minimumWidth,
-                        minimumHeight: twitchPlayerWindow.minimumHeight,
-                        login: twitchPlayerWindow.login,
-                        embedUrl: twitchPlayerWindow.embedUrl
-                    },
-                    loaderActive: loader.active,
-                    embed: {
-                        objectName: String(loader.item.objectName || ""),
-                        login: String(loader.item.login || ""),
-                        embedUrl: String(loader.item.embedUrl || "")
-                    }
-                })
-            }
+                },
+                openedUrl: root.__twitchRegressionOpenedUrl
+            })
         }
     }
 """
@@ -260,15 +209,8 @@ def _write_fixture(runtime_dir: Path) -> None:
 
 
 def _prepare_package(root: Path, result_path: Path) -> Path:
-    plasmoids_dir = root / "plasmoids"
-    package = plasmoids_dir / "com.user.mytoolbox-widget"
+    package = root / "plasmoids" / "com.user.mytoolbox-widget"
     shutil.copytree(PACKAGE_DIR, package)
-    common_twitch = plasmoids_dir / "common" / "twitch"
-    shutil.copytree(
-        COMMON_TWITCH_DIR,
-        common_twitch,
-        ignore=shutil.ignore_patterns("tests", "__pycache__"),
-    )
     main_qml = package / "contents" / "ui" / "main.qml"
     source = main_qml.read_text(encoding="utf-8")
     source, width_count = re.subn(
@@ -294,7 +236,6 @@ def _prepare_package(root: Path, result_path: Path) -> Path:
     )
     source = source[:end] + probe + "\n" + source[end:]
     main_qml.write_text(source, encoding="utf-8")
-    (common_twitch / "EmbedView.qml").write_text(STUB_EMBED_VIEW, encoding="utf-8")
     return package
 
 
@@ -413,56 +354,25 @@ def _validate(payload: dict) -> None:
             f"clicked row data {payload.get('row')!r}, expected {expected_row!r}"
         )
 
-    window = payload.get("window") or {}
-    if window.get("visible") is not True:
-        raise AssertionError(f"Twitch player window did not become visible: {window!r}")
-    if window.get("width", 0) < 400 or window.get("height", 0) < 300:
+    if payload.get("openedUrl") != EXPECTED_URL:
         raise AssertionError(
-            f"Twitch player window {window.get('width')}x{window.get('height')} "
-            "is smaller than 400x300"
-        )
-    if window.get("minimumWidth", 0) < 400 or window.get("minimumHeight", 0) < 300:
-        raise AssertionError(
-            f"Twitch player minimum size {window.get('minimumWidth')}x"
-            f"{window.get('minimumHeight')} is smaller than 400x300"
-        )
-    if window.get("login") != CLICKED_STREAM["login"]:
-        raise AssertionError(
-            f"player opened {window.get('login')!r}, expected {CLICKED_STREAM['login']!r}"
-        )
-    if window.get("embedUrl") != EXPECTED_EMBED_URL:
-        raise AssertionError(
-            f"player embed URL {window.get('embedUrl')!r}, expected {EXPECTED_EMBED_URL!r}"
-        )
-
-    embed = payload.get("embed") or {}
-    if payload.get("loaderActive") is not True:
-        raise AssertionError("Twitch embed loader was not active after opening")
-    if embed.get("objectName") != "twitchEmbedViewStub":
-        raise AssertionError(f"unexpected embed view: {embed!r}")
-    if embed.get("login") != CLICKED_STREAM["login"]:
-        raise AssertionError(
-            f"embed view login {embed.get('login')!r}, expected {CLICKED_STREAM['login']!r}"
-        )
-    if embed.get("embedUrl") != EXPECTED_EMBED_URL:
-        raise AssertionError(
-            f"embed view URL {embed.get('embedUrl')!r}, expected {EXPECTED_EMBED_URL!r}"
+            f"row opened {payload.get('openedUrl')!r}, expected {EXPECTED_URL!r}"
         )
 
 
 def main() -> int:
     missing = _missing_prerequisite()
     if missing:
-        print(f"skip: live MyToolbox Twitch player regression test ({missing})")
+        print(f"skip: live MyToolbox Twitch row regression test ({missing})")
         return 0
 
     with tempfile.TemporaryDirectory(prefix="mytoolbox-twitch-test-") as temporary:
         root = Path(temporary)
-        result_path = root / "config" / "twitch-player-result.json"
+        result_path = root / "config" / "twitch-row-result.json"
         package = _prepare_package(root, result_path)
         payload, output = _run_viewer(package, root, result_path)
         if payload is None:
-            print("FAIL: plasmoidviewer produced no Twitch player result", file=sys.stderr)
+            print("FAIL: plasmoidviewer produced no Twitch row result", file=sys.stderr)
             if output.strip():
                 print(output, file=sys.stderr)
             return 1
@@ -475,9 +385,8 @@ def main() -> int:
             print(f"FAIL: {error}", file=sys.stderr)
             return 1
         print(
-            "ok: MyToolbox Twitch row click opened the video-only player for "
-            f"{CLICKED_STREAM['login']} at {payload['window']['width']}x"
-            f"{payload['window']['height']}"
+            "ok: MyToolbox Twitch row click opened "
+            f"{payload['openedUrl']}"
         )
         return 0
 

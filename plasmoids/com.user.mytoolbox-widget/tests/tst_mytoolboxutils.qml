@@ -456,4 +456,11 @@ TestCase {
         // A missing gap still spaces them by their own diameter.
         compare(Utils.avatarRowStep(3, 500, 25, undefined), 25)
     }
+
+    function test_twitchUrlAcceptsOnlyAChannelLogin() {
+        compare(Utils.twitchUrl("some_streamer"), "https://www.twitch.tv/some_streamer")
+        compare(Utils.twitchUrl("  "), "")
+        compare(Utils.twitchUrl("name/path"), "")
+        compare(Utils.twitchUrl(null), "")
+    }
 }

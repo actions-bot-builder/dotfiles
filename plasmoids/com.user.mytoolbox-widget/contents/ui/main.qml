@@ -7,7 +7,6 @@ import org.kde.plasma.core as PlasmaCore
 import Watchers.Native 1.0 as Native
 
 import CommonUi 1.0 as UI
-import "../../../common/twitch" as Twitch
 import "MytoolboxUtils.js" as Utils
 
 PlasmoidItem {
@@ -15,12 +14,6 @@ PlasmoidItem {
 
     Native.NativeJsonStore {
         id: jsonStore
-    }
-
-    // Shared Twitch player opened from a live stream row; the WebEngine view
-    // loads lazily when the video-only window is first shown.
-    Twitch.PlayerWindow {
-        id: twitchPlayerWindow
     }
 
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
@@ -222,11 +215,15 @@ PlasmoidItem {
         statusSource.refresh()
     }
 
-    function playTwitchStream(stream) {
-        const login = String((stream && stream.login) || "").trim()
-        if (login.length === 0)
-            return
-        twitchPlayerWindow.openStream(login)
+    property var twitchUrlOpener: function(url) {
+        return Qt.openUrlExternally(url)
+    }
+
+    function openTwitchStream(stream) {
+        const url = Utils.twitchUrl(stream && stream.login)
+        if (url.length === 0)
+            return false
+        return root.twitchUrlOpener(url)
     }
 
     function loadRssReadState() {
@@ -420,9 +417,7 @@ PlasmoidItem {
     }
 
     // One avatar for both accordion states: the collapsed row and the expanded
-    // list. Collapsed, a click belongs to the row that expands the card; in the
-    // expanded list the whole row opens the video player, so the avatar keeps
-    // only its hover tooltip and never owns a separate click.
+    // list. The avatar keeps its hover tooltip; the expanded row owns the click.
     component StreamAvatar: Item {
         id: avatar
 
@@ -827,7 +822,7 @@ PlasmoidItem {
                 }
 
                 // Hovering an avatar shows what is playing; clicking a stream
-                // row opens the video-only Twitch player window.
+                // row opens the streamer page in the browser.
                 UI.Card {
                     Layout.fillWidth: true
                     visible: root.twitchStreams.length > 0
@@ -917,8 +912,8 @@ PlasmoidItem {
                             Repeater {
                                 model: root.twitchExpanded ? root.twitchStreams : null
 
-                                // The whole row opens the video-only Twitch
-                                // player; the avatar keeps only its tooltip.
+                                // The whole row opens the streamer page; the
+                                // avatar keeps only its tooltip.
                                 delegate: UI.ListRow {
                                     id: streamRow
                                     required property int index
@@ -927,7 +922,7 @@ PlasmoidItem {
                                     Layout.fillWidth: true
                                     implicitHeight: streamContent.implicitHeight
                                     radius: UI.Theme.xsRadius
-                                    onClicked: root.playTwitchStream(streamRow.modelData)
+                                    onClicked: root.openTwitchStream(streamRow.modelData)
 
                                     readonly property string login: String(modelData.login || "")
                                     readonly property string title: String(modelData.title || "")

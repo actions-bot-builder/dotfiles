@@ -333,6 +333,13 @@ function avatarRowStep(count, availableWidth, diameter, gap) {
     return Math.max(0, Math.min(natural, fitted));
 }
 
+function twitchUrl(login) {
+    const name = String(login || "").trim();
+    return /^[a-zA-Z0-9_]{1,25}$/.test(name)
+        ? "https://www.twitch.tv/" + name
+        : "";
+}
+
 // FileStatus serializes as a byte, so accept both the letter and its code.
 function fileStatusCode(status) {
     const code = String(status);
