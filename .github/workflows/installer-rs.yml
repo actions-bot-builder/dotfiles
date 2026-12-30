@@ -575,7 +575,9 @@ jobs:
 
           draft=""
           prerelease=""
-          if release_json=$(gh release view "$TAG" --json isDraft,targetCommitish,body,prerelease 2>/dev/null); then
+          view_err=$(mktemp)
+          if release_json=$(gh release view "$TAG" --json isDraft,targetCommitish,body,prerelease 2>"$view_err"); then
+            rm -f "$view_err"
             draft=$(jq -r '.isDraft' <<< "$release_json")
             prerelease=$(jq -r '.prerelease // false' <<< "$release_json")
             release_body=$(jq -r '.body // ""' <<< "$release_json")
@@ -626,6 +628,15 @@ jobs:
               echo "$TAG has an unexpected draft state: $draft" >&2
               exit 1
             fi
+          else
+            view_status=$?
+            if ! grep -qiE "release not found|HTTP 404" "$view_err"; then
+              cat "$view_err" >&2
+              rm -f "$view_err"
+              echo "Could not inspect installer release $TAG" >&2
+              exit 1
+            fi
+            rm -f "$view_err"
           fi
 
           assert_current_main
@@ -724,6 +735,27 @@ jobs:
             exit 0
           fi
           latest_tag="commonui-installer-latest"
+          rolling_release_exists() {
+            local err_file status
+            err_file=$(mktemp)
+            if gh release view "$latest_tag" >/dev/null 2>"$err_file"; then
+              rm -f "$err_file"
+              return 0
+            fi
+            status=$?
+            if grep -qiE "release not found|HTTP 404" "$err_file"; then
+              rm -f "$err_file"
+              return 1
+            fi
+            cat "$err_file" >&2
+            rm -f "$err_file"
+            echo "Could not inspect rolling bootstrap release $latest_tag" >&2
+            exit 1
+          }
+          latest_release_exists=false
+          if rolling_release_exists; then
+            latest_release_exists=true
+          fi
           if git ls-remote --exit-code origin "refs/tags/$latest_tag" >/dev/null; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$latest_tag" \
               -f "sha=$GITHUB_SHA" -F force=true
@@ -733,23 +765,23 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
               -f "ref=refs/tags/$latest_tag" -f "sha=$GITHUB_SHA"
           fi
-          if ! gh release view "$latest_tag" >/dev/null 2>&1; then
+          if [[ "$latest_release_exists" != true ]]; then
             gh release create "$latest_tag" --verify-tag --latest=false \
               --title "CommonUI Installer (latest)" \
               --notes "Rolling bootstrap release for the newest commonui-installer-vX.Y.Z build. See $TAG." || true
           fi
           for delay in 1 2 4 8 16; do
-            if gh release view "$latest_tag" >/dev/null 2>&1; then
+            if rolling_release_exists; then
               break
             fi
             sleep "$delay"
           done
-          gh release view "$latest_tag" >/dev/null 2>&1 || {
+          rolling_release_exists || {
             echo "Rolling bootstrap release $latest_tag did not become available" >&2
             exit 1
           }
           gh release upload "$latest_tag" \
             "dist/$asset" "dist/$asset.sha256" "dist/$payload_asset" "dist/$payload_asset.sha256" \
             "dist/commonui-installer.service" "dist/commonui-installer.bash" --clobber
-          gh release edit "$latest_tag" --target "$GITHUB_SHA" --draft=false --latest=false
+          gh release edit "$latest_tag" --target "$GITHUB_SHA" --draft=false --prerelease=false --latest=false
           echo "Updated rolling bootstrap release $latest_tag -> $TAG" >> "$GITHUB_STEP_SUMMARY"

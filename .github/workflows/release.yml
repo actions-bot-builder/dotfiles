@@ -1143,7 +1143,9 @@ jobs:
           draft=""
           prerelease=""
           target_commitish=""
-          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish,body,prerelease); then
+          view_err=$(mktemp)
+          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish,body,prerelease 2>"$view_err"); then
+            rm -f "$view_err"
             draft=$(jq -r '.isDraft' <<< "$release_json")
             prerelease=$(jq -r '.prerelease // false' <<< "$release_json")
             target_commitish=$(jq -r '.targetCommitish' <<< "$release_json")
@@ -1178,6 +1180,14 @@ jobs:
               echo "$tag has an unexpected draft state: $draft" >&2
               exit 1
             fi
+          else
+            if ! grep -qiE "release not found|HTTP 404" "$view_err"; then
+              cat "$view_err" >&2
+              rm -f "$view_err"
+              echo "Could not inspect release $tag" >&2
+              exit 1
+            fi
+            rm -f "$view_err"
           fi
           assert_current_main
           if [[ "$draft" == true ]]; then
@@ -1303,19 +1313,37 @@ jobs:
               print(outcomes.get(component, "failure"))
           PY
           )"
-          if ! git fetch --no-tags origin "refs/tags/$tag" >/dev/null 2>&1; then
-            echo "Skipping test-status update for $tag; no published release tag exists."
-            exit 0
+          fetch_err=$(mktemp)
+          if ! git fetch --no-tags origin "refs/tags/$tag" >/dev/null 2>"$fetch_err"; then
+            if grep -qiE "couldn't find remote ref|remote ref does not exist|no such ref" "$fetch_err"; then
+              rm -f "$fetch_err"
+              echo "Skipping test-status update for $tag; no published release tag exists."
+              exit 0
+            fi
+            cat "$fetch_err" >&2
+            rm -f "$fetch_err"
+            echo "Could not fetch release tag $tag for the test-status update." >&2
+            exit 1
           fi
+          rm -f "$fetch_err"
           tag_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
           if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
             echo "Skipping test-status update for $tag; release commit $tag_commit differs from tested commit $GITHUB_SHA."
             exit 0
           fi
-          if ! gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/release-notes.md" 2>/dev/null; then
-            echo "Skipping test-status update for $tag; no published release exists."
-            exit 0
+          notes_err=$(mktemp)
+          if ! gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/release-notes.md" 2>"$notes_err"; then
+            if grep -qiE "release not found|HTTP 404" "$notes_err"; then
+              rm -f "$notes_err"
+              echo "Skipping test-status update for $tag; no published release exists."
+              exit 0
+            fi
+            cat "$notes_err" >&2
+            rm -f "$notes_err"
+            echo "Could not read release notes for $tag to update the test status." >&2
+            exit 1
           fi
+          rm -f "$notes_err"
           python3 scripts/app_release_status.py \
             --repo "$GITHUB_REPOSITORY" --component "$COMPONENT" \
             --version "$version" --result "$result" --url "$TEST_URL" \

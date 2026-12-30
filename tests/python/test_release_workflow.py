@@ -164,6 +164,7 @@ def run_publish_script(
     release_exists: bool = False,
     release_draft: bool = True,
     release_prerelease: bool = False,
+    release_view_error: str | None = None,
     release_assets: list[str] | None = None,
     release_target: str = RELEASE_SHA,
     release_body: str = "",
@@ -191,6 +192,7 @@ def run_publish_script(
         "release_exists": release_exists,
         "release_draft": release_draft,
         "release_prerelease": release_prerelease,
+        "release_view_error": release_view_error,
         "release_assets": release_assets or [],
         "release_target": release_target,
         "release_body": release_body,
@@ -253,6 +255,9 @@ if tool == "git":
 if args[:2] == ["release", "view"]:
     if not state["release_exists"]:
         print("release not found", file=sys.stderr)
+        raise SystemExit(1)
+    if state.get("release_view_error"):
+        print(state["release_view_error"], file=sys.stderr)
         raise SystemExit(1)
     if state.get("created_in_run") and state.get("draft_lag_views", 0) > 0:
         state["draft_lag_views"] -= 1
@@ -1179,7 +1184,13 @@ state_path = Path(os.environ["STATUS_STATE"])
 state = json.loads(state_path.read_text())
 args = sys.argv[1:]
 if args[:1] == ["fetch"]:
-    raise SystemExit(0 if state.get("tag_exists", True) else 128)
+    if state.get("fetch_error"):
+        print(state["fetch_error"], file=sys.stderr)
+        raise SystemExit(128)
+    if not state.get("tag_exists", True):
+        print(f"fatal: couldn't find remote ref {args[-1]}", file=sys.stderr)
+        raise SystemExit(128)
+    raise SystemExit(0)
 if args[:1] == ["rev-parse"]:
     print(state["tag_commit"])
     raise SystemExit(0)
@@ -1198,7 +1209,11 @@ args = sys.argv[1:]
 state["gh_calls"].append(args)
 state_path.write_text(json.dumps(state))
 if args[:2] == ["release", "view"]:
+    if state.get("release_view_error"):
+        print(state["release_view_error"], file=sys.stderr)
+        raise SystemExit(1)
     if not state.get("release_exists", True):
+        print("release not found", file=sys.stderr)
         raise SystemExit(1)
     print("Built from " + os.environ["TAG_COMMIT"] + ".")
 elif args[:2] == ["release", "edit"]:
@@ -1334,6 +1349,60 @@ state_path.write_text(json.dumps(state))
     assert "updated_notes" not in state
 
     state_path.write_text(
+        json.dumps(
+            {
+                "tag_commit": tested_sha,
+                "tag_exists": True,
+                "fetch_error": "fatal: unable to access 'https://github.com/actions-bot-builder/dotfiles.git/': Could not resolve host: github.com",
+                "gh_calls": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    fetch_failed = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=current_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert fetch_failed.returncode != 0
+    assert "Could not fetch release tag app-a-v0.0.5" in fetch_failed.stderr
+    assert "Could not resolve host" in fetch_failed.stderr
+    assert state["gh_calls"] == []
+    assert "updated_notes" not in state
+
+    state_path.write_text(
+        json.dumps(
+            {
+                "tag_commit": tested_sha,
+                "release_exists": True,
+                "release_view_error": "HTTP 403: API rate limit exceeded",
+                "gh_calls": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    view_failed = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=current_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert view_failed.returncode != 0
+    assert "Could not read release notes for app-a-v0.0.5" in view_failed.stderr
+    assert "API rate limit exceeded" in view_failed.stderr
+    assert [call[:3] for call in state["gh_calls"]] == [
+        ["release", "view", "app-a-v0.0.5"]
+    ]
+    assert "updated_notes" not in state
+
+    state_path.write_text(
         json.dumps({"tag_commit": tested_sha, "gh_calls": []}), encoding="utf-8"
     )
     skipped_result = subprocess.run(
@@ -1369,6 +1438,30 @@ def test_publisher_rejects_missing_staged_cpu_before_github_calls(tmp_path):
     assert result.returncode != 0
     assert "watchers-native-watchers" in result.stderr
     assert state["calls"] == []
+
+def test_publisher_fails_on_lookup_errors_without_creating_tag(tmp_path):
+    result, state = run_publish_script(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        tag_exists=False,
+        release_view_error="HTTP 403: API rate limit exceeded",
+    )
+
+    assert result.returncode != 0
+    assert "Could not inspect release watchers-v0.0.2" in result.stderr
+    assert "API rate limit exceeded" in result.stderr
+    assert state["tag_exists"] is False
+    assert not any(
+        call[1:3] in (
+            ["release", "create"],
+            ["release", "upload"],
+            ["release", "delete"],
+            ["release", "edit"],
+        )
+        or call[:2] == ["gh", "api"]
+        for call in state["calls"]
+    )
 
 def test_publisher_does_not_overwrite_a_published_release(tmp_path):
     result, state = run_publish_script(
@@ -1795,6 +1888,8 @@ def run_installer_publish_step(
     release_exists: bool = False,
     release_draft: bool = False,
     release_prerelease: bool = False,
+    release_view_error: str | None = None,
+    latest_release_view_error: str | None = None,
     release_target: str = RELEASE_SHA,
     release_body: str = "",
     release_assets: dict[str, str] | None = None,
@@ -1840,6 +1935,8 @@ def run_installer_publish_step(
         "release_exists": release_exists,
         "release_draft": release_draft,
         "release_prerelease": release_prerelease,
+        "release_view_error": release_view_error,
+        "latest_release_view_error": latest_release_view_error,
         "release_target": release_target,
         "release_body": release_body,
         "release_assets": release_assets or {},
@@ -1933,12 +2030,18 @@ if args[:1] == ["api"]:
 if args[:2] == ["release", "view"]:
     target = args[2] if len(args) > 2 else ""
     if target == "commonui-installer-latest":
+        if state.get("latest_release_view_error"):
+            print(state["latest_release_view_error"], file=sys.stderr)
+            raise SystemExit(1)
         if not state["latest_release_exists"]:
             print("release not found", file=sys.stderr)
             raise SystemExit(1)
         raise SystemExit(0)
     if target != state["tag"] or not state["release_exists"]:
         print("release not found", file=sys.stderr)
+        raise SystemExit(1)
+    if state.get("release_view_error"):
+        print(state["release_view_error"], file=sys.stderr)
         raise SystemExit(1)
     if any("assets" in arg for arg in args):
         assets = [
@@ -2249,6 +2352,31 @@ def test_installer_publish_promotes_a_prerelease_release(tmp_path):
     assert any(call[1:3] == ["release", "upload"] for call in state["calls"])
 
 
+def test_installer_publish_fails_on_release_view_errors_without_creating_tag(tmp_path):
+    result, state = run_installer_publish_step(
+        tmp_path,
+        release_exists=True,
+        release_draft=False,
+        tag_exists=False,
+        release_view_error="HTTP 403: API rate limit exceeded",
+    )
+
+    assert result.returncode != 0
+    assert "Could not inspect installer release commonui-installer-v0.1.0" in result.stderr
+    assert "API rate limit exceeded" in result.stderr
+    assert state["tag_exists"] is False
+    assert not any(call[:2] == ["gh", "api"] for call in state["calls"])
+    assert not any(
+        call[:3] in (
+            ["gh", "release", "upload"],
+            ["gh", "release", "delete"],
+            ["gh", "release", "create"],
+            ["gh", "release", "edit"],
+        )
+        for call in state["calls"]
+    )
+
+
 def test_installer_publish_skips_stale_build_when_main_moved_without_logic_changes(tmp_path):
     result, state = run_installer_publish_step(
         tmp_path,
@@ -2370,6 +2498,32 @@ def test_installer_rolling_release_retargets_an_existing_tag(tmp_path):
     )
     assert not any(call[:3] == ["gh", "release", "create"] for call in state["calls"])
     assert any(call[:3] == ["gh", "release", "upload"] for call in state["calls"])
+
+
+def test_installer_rolling_release_fails_on_view_errors_without_retagging(tmp_path):
+    result, state = run_installer_publish_step(
+        tmp_path,
+        rolling=True,
+        latest_tag_exists=True,
+        latest_tag_commit="b" * 40,
+        latest_release_exists=True,
+        latest_release_view_error="HTTP 403: API rate limit exceeded",
+    )
+
+    assert result.returncode != 0
+    assert "Could not inspect rolling bootstrap release commonui-installer-latest" in result.stderr
+    assert "API rate limit exceeded" in result.stderr
+    assert state["latest_tag_commit"] == "b" * 40
+    assert not any(call[:2] == ["gh", "api"] for call in state["calls"])
+    assert not any(
+        call[:3] in (
+            ["gh", "release", "upload"],
+            ["gh", "release", "delete"],
+            ["gh", "release", "create"],
+            ["gh", "release", "edit"],
+        )
+        for call in state["calls"]
+    )
 
 
 def test_installer_publish_creates_missing_release_tag():
