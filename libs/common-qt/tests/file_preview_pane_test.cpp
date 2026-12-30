@@ -31,6 +31,7 @@ private slots:
   void showsAlbumArtBesideTheWaveform();
   void longAudioUsesSeekSlider();
   void showsShortSizesForFolderEntries();
+  void sortsDirectoryEntriesByNameAndSize();
   void showsTransportStreamSharedExtensionAsVideo();
   void showsTypeScriptSharedExtensionAsText_data();
   void showsTypeScriptSharedExtensionAsText();
@@ -496,6 +497,94 @@ void FilePreviewPaneTest::showsShortSizesForFolderEntries() {
   folderItem->setExpanded(true);
   QTRY_VERIFY_WITH_TIMEOUT(folderItem->childCount() == 1, 5000);
   QCOMPARE(folderItem->child(0)->text(1), QStringLiteral("1.0 KiB"));
+}
+
+void FilePreviewPaneTest::sortsDirectoryEntriesByNameAndSize() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("alpha")));
+  QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("zeta")));
+
+  const auto writeBytes = [](const QString &path, int size) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+      return false;
+    }
+    return file.write(QByteArray(size, 'x')) == size;
+  };
+  QVERIFY(writeBytes(dir.filePath(QStringLiteral("alpha/big.bin")), 2048));
+  QVERIFY(writeBytes(dir.filePath(QStringLiteral("zeta/tiny.bin")), 10));
+  QVERIFY(writeBytes(dir.filePath(QStringLiteral("beta.txt")), 100));
+  QVERIFY(writeBytes(dir.filePath(QStringLiteral("gamma.txt")), 5000));
+
+  CommonUi::FilePreviewPane pane;
+  pane.resize(400, 320);
+  pane.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&pane));
+  pane.showDirectory(dir.path());
+
+  auto *tree = pane.directoryTree();
+  QVERIFY(tree);
+  auto *header = tree->header();
+  QVERIFY(header);
+  QVERIFY(header->sectionsClickable());
+  QVERIFY(header->isSortIndicatorShown());
+
+  auto *rootItem = tree->topLevelItem(0);
+  QVERIFY(rootItem);
+  const auto childNames = [rootItem]() {
+    QStringList names;
+    for (int row = 0; row < rootItem->childCount(); ++row) {
+      names.append(rootItem->child(row)->text(0));
+    }
+    return names;
+  };
+  const auto sizeOf = [rootItem](const QString &name) {
+    for (int row = 0; row < rootItem->childCount(); ++row) {
+      if (rootItem->child(row)->text(0) == name) {
+        return rootItem->child(row)->text(1);
+      }
+    }
+    return QString();
+  };
+  const auto clickSection = [header](int section) {
+    const int x = header->sectionViewportPosition(section) + header->sectionSize(section) / 2;
+    QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      QPoint(x, header->height() / 2));
+    QApplication::processEvents();
+  };
+
+  QCOMPARE(header->sortIndicatorSection(), 0);
+  QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+  QCOMPARE(childNames(), (QStringList{QStringLiteral("alpha"), QStringLiteral("zeta"),
+                                      QStringLiteral("beta.txt"), QStringLiteral("gamma.txt")}));
+
+  QTRY_COMPARE_WITH_TIMEOUT(sizeOf(QStringLiteral("alpha")), QStringLiteral("2.0 KiB"), 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(sizeOf(QStringLiteral("zeta")), QStringLiteral("10 B"), 5000);
+
+  clickSection(0);
+  QCOMPARE(header->sortIndicatorSection(), 0);
+  QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+  QCOMPARE(childNames(), (QStringList{QStringLiteral("zeta"), QStringLiteral("alpha"),
+                                      QStringLiteral("gamma.txt"), QStringLiteral("beta.txt")}));
+
+  clickSection(1);
+  QCOMPARE(header->sortIndicatorSection(), 1);
+  QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+  QCOMPARE(childNames(), (QStringList{QStringLiteral("gamma.txt"), QStringLiteral("alpha"),
+                                      QStringLiteral("beta.txt"), QStringLiteral("zeta")}));
+
+  clickSection(1);
+  QCOMPARE(header->sortIndicatorSection(), 1);
+  QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+  QCOMPARE(childNames(), (QStringList{QStringLiteral("zeta"), QStringLiteral("beta.txt"),
+                                      QStringLiteral("alpha"), QStringLiteral("gamma.txt")}));
+
+  clickSection(0);
+  QCOMPARE(header->sortIndicatorSection(), 0);
+  QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+  QCOMPARE(childNames(), (QStringList{QStringLiteral("alpha"), QStringLiteral("zeta"),
+                                      QStringLiteral("beta.txt"), QStringLiteral("gamma.txt")}));
 }
 
 // `.ts`/`.mts` are TypeScript extensions as well as MPEG transport stream

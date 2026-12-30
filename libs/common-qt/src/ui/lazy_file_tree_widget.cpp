@@ -41,6 +41,48 @@ qint64 directorySize(const QString &root, const std::atomic_bool &cancelled) {
   return total;
 }
 
+class FileTreeItem final : public QTreeWidgetItem {
+public:
+  using QTreeWidgetItem::QTreeWidgetItem;
+
+  void setSizeBytes(qint64 bytes) { m_sizeBytes = bytes; }
+
+  bool operator<(const QTreeWidgetItem &other) const override {
+    const QTreeWidget *tree = treeWidget();
+    const int column = tree ? tree->sortColumn() : 0;
+    const Qt::SortOrder order =
+        (tree && tree->header()) ? tree->header()->sortIndicatorOrder() : Qt::AscendingOrder;
+
+    if (column == 1) {
+      const auto *otherItem = dynamic_cast<const FileTreeItem *>(&other);
+      const qint64 lhsSize = m_sizeBytes;
+      const qint64 rhsSize = otherItem ? otherItem->m_sizeBytes : -1;
+      const bool lhsKnown = lhsSize >= 0;
+      const bool rhsKnown = rhsSize >= 0;
+      if (lhsKnown != rhsKnown) {
+        // Keep pending directory sizes after known sizes in both directions.
+        return order == Qt::AscendingOrder ? lhsKnown : rhsKnown;
+      }
+      if (lhsKnown && lhsSize != rhsSize) {
+        return lhsSize < rhsSize;
+      }
+      const int nameCmp = text(0).compare(other.text(0), Qt::CaseInsensitive);
+      return order == Qt::AscendingOrder ? nameCmp < 0 : nameCmp > 0;
+    }
+
+    const bool lhsIsDir = data(0, LazyFileTreeWidget::IsDirRole).toBool();
+    const bool rhsIsDir = other.data(0, LazyFileTreeWidget::IsDirRole).toBool();
+    if (lhsIsDir != rhsIsDir) {
+      // Keep directories grouped before files in both Name sort directions.
+      return order == Qt::AscendingOrder ? lhsIsDir : rhsIsDir;
+    }
+    return text(0).compare(other.text(0), Qt::CaseInsensitive) < 0;
+  }
+
+private:
+  qint64 m_sizeBytes = -1;
+};
+
 } // namespace
 
 LazyFileTreeWidget::LazyFileTreeWidget(QWidget *parent) : QTreeWidget(parent) {
@@ -87,6 +129,31 @@ LazyFileTreeWidget::LazyFileTreeWidget(QWidget *parent) : QTreeWidget(parent) {
       emit contextMenuRequested(path, viewport()->mapToGlobal(pos));
     }
   });
+  // QHeaderView already flips the sort indicator on click when the indicator
+  // is shown and sections are clickable, so react to sortIndicatorChanged
+  // instead of toggling a second time in sectionClicked.
+  const auto lastSortSection = std::make_shared<int>(0);
+  connect(header(), &QHeaderView::sortIndicatorChanged, this,
+          [this, lastSortSection](int column, Qt::SortOrder order) {
+            if (column != 0 && column != 1) {
+              return;
+            }
+            const bool sectionChanged = (*lastSortSection != column);
+            *lastSortSection = column;
+            if (!m_sizesVisible) {
+              return;
+            }
+            if (sectionChanged) {
+              const Qt::SortOrder preferredOrder =
+                  (column == 1) ? Qt::DescendingOrder : Qt::AscendingOrder;
+              if (order != preferredOrder) {
+                order = preferredOrder;
+                const QSignalBlocker blocker(header());
+                header()->setSortIndicator(column, order);
+              }
+            }
+            sortItems(column, order);
+          });
 }
 
 LazyFileTreeWidget::~LazyFileTreeWidget() {
@@ -112,12 +179,19 @@ void LazyFileTreeWidget::setSizesVisible(bool visible) {
     header()->setSectionResizeMode(0, QHeaderView::Stretch);
     header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     header()->setStretchLastSection(false);
+    header()->setSectionsClickable(true);
+    header()->setSortIndicatorShown(true);
+    header()->setSortIndicator(0, Qt::AscendingOrder);
   } else {
+    header()->setSortIndicatorShown(false);
+    header()->setSectionsClickable(false);
+    header()->setSortIndicator(0, Qt::AscendingOrder);
     setHeaderHidden(true);
     setColumnCount(1);
   }
   m_populating = false;
   requestSizes();
+  sortItems(header()->sortIndicatorSection(), header()->sortIndicatorOrder());
 }
 
 void LazyFileTreeWidget::requestSizes() {
@@ -184,6 +258,14 @@ void LazyFileTreeWidget::requestSize(QTreeWidgetItem *item) {
           QTreeWidgetItem *row = self->itemForPath(path);
           if (row) {
             self->applySize(row, bytes);
+            if (self->m_sizesVisible && self->header()->sortIndicatorSection() == 1) {
+              const Qt::SortOrder order = self->header()->sortIndicatorOrder();
+              if (QTreeWidgetItem *parent = row->parent()) {
+                parent->sortChildren(1, order);
+              } else {
+                self->sortItems(1, order);
+              }
+            }
           }
         }},
         Qt::QueuedConnection);
@@ -193,6 +275,9 @@ void LazyFileTreeWidget::requestSize(QTreeWidgetItem *item) {
 void LazyFileTreeWidget::applySize(QTreeWidgetItem *item, qint64 bytes) {
   if (!m_sizesVisible || !item) {
     return;
+  }
+  if (auto *fileItem = dynamic_cast<FileTreeItem *>(item)) {
+    fileItem->setSizeBytes(bytes);
   }
   item->setText(1, Text::compactSize(bytes));
   item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
@@ -222,7 +307,7 @@ void LazyFileTreeWidget::refresh() {
   for (const QString &root : m_rootPaths) {
     const QFileInfo info(root);
     const QString name = info.fileName().isEmpty() ? root : info.fileName();
-    auto *rootItem = new QTreeWidgetItem(this);
+    auto *rootItem = new FileTreeItem(this);
     rootItem->setText(0, name);
     rootItem->setData(0, PathRole, root);
     rootItem->setData(0, IsDirRole, true);
@@ -237,6 +322,9 @@ void LazyFileTreeWidget::refresh() {
   restoreExpandedPaths(expanded);
   applyRowStyles();
   requestSizes();
+  if (m_sizesVisible) {
+    sortItems(header()->sortIndicatorSection(), header()->sortIndicatorOrder());
+  }
   if (!current.isEmpty()) {
     focusPath(current, true);
   }
@@ -473,7 +561,7 @@ void LazyFileTreeWidget::populate(QTreeWidgetItem *parent, const QString &dirPat
       continue;
     }
 
-    auto *item = new QTreeWidgetItem(parent);
+    auto *item = new FileTreeItem(parent);
     item->setText(0, m_labeler ? m_labeler(entry.path, entry.isDir) : entry.name);
     item->setData(0, PathRole, entry.path);
     item->setData(0, IsDirRole, entry.isDir);
@@ -483,7 +571,7 @@ void LazyFileTreeWidget::populate(QTreeWidgetItem *parent, const QString &dirPat
     if (entry.isDir) {
       // One placeholder so the disclosure indicator appears; expanding
       // replaces it with the real listing.
-      auto *placeholder = new QTreeWidgetItem(item);
+      auto *placeholder = new FileTreeItem(item);
       placeholder->setData(0, PathRole, QString());
       placeholder->setFlags(Qt::ItemIsEnabled);
     }
@@ -495,6 +583,9 @@ void LazyFileTreeWidget::populate(QTreeWidgetItem *parent, const QString &dirPat
   }
   // Rows this expansion revealed get their size as soon as they exist.
   requestSizes();
+  if (m_sizesVisible) {
+    parent->sortChildren(header()->sortIndicatorSection(), header()->sortIndicatorOrder());
+  }
 }
 
 void LazyFileTreeWidget::ensureLoaded(QTreeWidgetItem *item) {
