@@ -18,27 +18,29 @@ import (
 )
 
 const (
-	digestStateRevision uint64 = 2
+	digestStateRevision uint64 = 3
 	digestStateFilename        = "digest-state.json"
 )
 
 const (
-	dataRevisionField = "data_revision"
-	lastDigestField   = "last_digest_at"
-	storiesField      = "stories"
-	storyTitleField   = "title"
-	storyURLField     = "url"
-	storyCountField   = "count"
-	storyPointsField  = "points" // Legacy revision 1 field; dropped on rewrite.
-	storySeenAtField  = "seen_at"
+	dataRevisionField  = "data_revision"
+	lastDigestField    = "last_digest_at"
+	storiesField       = "stories"
+	digestHistoryField = "digest_history"
+	storyTitleField    = "title"
+	storyURLField      = "url"
+	storyCountField    = "count"
+	storyPointsField   = "points" // Legacy revision 1 field; dropped on rewrite.
+	storySeenAtField   = "seen_at"
 )
 
 var errDigestStateReadOnly = errors.New("hackernews digest state is read-only")
 
 // DigestState is the persisted rolling story-count window and last digest time.
 type DigestState struct {
-	LastDigestAt time.Time
-	Stories      map[int]Story
+	LastDigestAt  time.Time
+	Stories       map[int]Story
+	DigestHistory map[int]time.Time
 }
 
 type digestStateDocument struct {
@@ -134,7 +136,37 @@ func readDigestStateDocument(path string) (*digestStateDocument, error) {
 			doc.stories[rawID] = fields
 		}
 	}
+	if rawHistory, ok := top[digestHistoryField]; ok {
+		if err := validateDigestHistory(rawHistory, path); err != nil {
+			return nil, err
+		}
+	}
 	return doc, nil
+}
+
+func validateDigestHistory(raw json.RawMessage, path string) error {
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return fmt.Errorf("decode digest_history in %s: expected JSON object", path)
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &entries); err != nil {
+		return fmt.Errorf("decode digest_history in %s: %w", path, err)
+	}
+	for rawID, rawAt := range entries {
+		id, err := strconv.Atoi(rawID)
+		if err != nil || id <= 0 {
+			return fmt.Errorf("decode digest history id %q in %s: expected positive integer", rawID, path)
+		}
+		var at time.Time
+		if err := json.Unmarshal(rawAt, &at); err != nil {
+			return fmt.Errorf("decode digest history %q in %s: %w", rawID, path, err)
+		}
+	}
+	return nil
 }
 
 func validateStoryFields(fields map[string]json.RawMessage, path, rawID string) error {
@@ -175,7 +207,10 @@ func validateStoryFields(fields map[string]json.RawMessage, path, rawID string) 
 // needs to be rewritten. Unsupported or corrupt revisions load known fields
 // read-only so callers never overwrite or downgrade them.
 func loadDigestState(path string) (DigestState, bool, error) {
-	state := DigestState{Stories: make(map[int]Story)}
+	state := DigestState{
+		Stories:       make(map[int]Story),
+		DigestHistory: make(map[int]time.Time),
+	}
 	if path == "" {
 		return state, false, nil
 	}
@@ -213,10 +248,20 @@ func loadDigestState(path string) (DigestState, bool, error) {
 		// Legacy revision 1 tracked story points without occurrence counts.
 		// Each retained story already appeared at least once, so migrate it to
 		// one appearance while keeping its title, URL, and seen time.
-		if story.Count == 0 && doc.revision < digestStateRevision {
+		if story.Count == 0 && doc.revision < 2 {
 			story.Count = 1
 		}
 		state.Stories[id] = story
+	}
+	if rawHistory := doc.top[digestHistoryField]; rawHistory != nil && !bytes.Equal(bytes.TrimSpace(rawHistory), []byte("null")) {
+		var entries map[string]time.Time
+		if err := json.Unmarshal(rawHistory, &entries); err != nil {
+			return state, false, fmt.Errorf("decode digest_history in %s: %w", path, err)
+		}
+		for rawID, at := range entries {
+			id, _ := strconv.Atoi(rawID)
+			state.DigestHistory[id] = at.UTC()
+		}
 	}
 	needsRewrite := doc.readOnly == nil && doc.revision < digestStateRevision
 	if doc.readOnly != nil {
@@ -325,5 +370,17 @@ func saveDigestState(path string, state DigestState) error {
 		return fmt.Errorf("marshal stories: %w", err)
 	}
 	top[storiesField] = encodedStories
+	historyEntries := make(map[string]time.Time, len(state.DigestHistory))
+	for id, at := range state.DigestHistory {
+		if id <= 0 || at.IsZero() {
+			continue
+		}
+		historyEntries[strconv.Itoa(id)] = at.UTC()
+	}
+	encodedHistory, err := json.Marshal(historyEntries)
+	if err != nil {
+		return fmt.Errorf("marshal digest_history: %w", err)
+	}
+	top[digestHistoryField] = encodedHistory
 	return omnitray.WriteJSONFile(path, top, 0o600)
 }

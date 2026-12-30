@@ -29,6 +29,15 @@ func assertDigestStateEqual(t *testing.T, got, want DigestState) {
 			t.Fatalf("story %d = %+v, want %+v", id, gotStory, wantStory)
 		}
 	}
+	if len(got.DigestHistory) != len(want.DigestHistory) {
+		t.Fatalf("digest history count = %d, want %d", len(got.DigestHistory), len(want.DigestHistory))
+	}
+	for id, wantAt := range want.DigestHistory {
+		gotAt, ok := got.DigestHistory[id]
+		if !ok || !gotAt.Equal(wantAt) {
+			t.Fatalf("digest history %d = %v, want %v", id, gotAt, wantAt)
+		}
+	}
 }
 
 func TestDigestStateRoundTripAndIdempotentSave(t *testing.T) {
@@ -39,6 +48,10 @@ func TestDigestStateRoundTripAndIdempotentSave(t *testing.T) {
 		Stories: map[int]Story{
 			42: {ID: 42, Title: "First story", URL: "https://example.com/first", Count: 7, SeenAt: now},
 			7:  {ID: 7, Count: 2, SeenAt: now.Add(-time.Hour)},
+		},
+		DigestHistory: map[int]time.Time{
+			42: now.Add(-24 * time.Hour),
+			9:  now.Add(-2 * time.Hour),
 		},
 	}
 	if err := saveDigestState(path, want); err != nil {
@@ -67,8 +80,15 @@ func TestDigestStateRoundTripAndIdempotentSave(t *testing.T) {
 	if err := json.Unmarshal(first, &document); err != nil {
 		t.Fatal(err)
 	}
-	if string(document[dataRevisionField]) != "2" {
-		t.Fatalf("data_revision = %s, want 2", document[dataRevisionField])
+	if string(document[dataRevisionField]) != "3" {
+		t.Fatalf("data_revision = %s, want 3", document[dataRevisionField])
+	}
+	var historyDocument map[string]time.Time
+	if err := json.Unmarshal(document[digestHistoryField], &historyDocument); err != nil {
+		t.Fatal(err)
+	}
+	if !historyDocument["42"].Equal(now.Add(-24*time.Hour)) || !historyDocument["9"].Equal(now.Add(-2*time.Hour)) {
+		t.Fatalf("digest_history = %#v", historyDocument)
 	}
 	var storiesDocument struct {
 		Stories map[string]map[string]any `json:"stories"`
@@ -104,10 +124,12 @@ func TestDigestStateMigratesLegacyRevisions(t *testing.T) {
 	cases := []struct {
 		name         string
 		revisionLine string
+		wantCount    int
 	}{
-		{name: "unversioned", revisionLine: ""},
-		{name: "revision-zero", revisionLine: `"data_revision": 0,` + "\n"},
-		{name: "revision-one", revisionLine: `"data_revision": 1,` + "\n"},
+		{name: "unversioned", revisionLine: "", wantCount: 1},
+		{name: "revision-zero", revisionLine: `"data_revision": 0,` + "\n", wantCount: 1},
+		{name: "revision-one", revisionLine: `"data_revision": 1,` + "\n", wantCount: 1},
+		{name: "revision-two", revisionLine: `"data_revision": 2,` + "\n", wantCount: 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,8 +155,11 @@ func TestDigestStateMigratesLegacyRevisions(t *testing.T) {
 			if !needsRewrite {
 				t.Fatal("legacy revision must request a rewrite to stamp the current revision")
 			}
-			if len(state.Stories) != 1 || state.Stories[42].Title != "Legacy story" || state.Stories[42].Count != 1 {
+			if len(state.Stories) != 1 || state.Stories[42].Title != "Legacy story" || state.Stories[42].Count != tc.wantCount {
 				t.Fatalf("loaded stories = %+v", state.Stories)
+			}
+			if len(state.DigestHistory) != 0 {
+				t.Fatalf("legacy digest history = %+v, want empty", state.DigestHistory)
 			}
 			if err := saveDigestState(path, state); err != nil {
 				t.Fatal(err)
@@ -147,8 +172,8 @@ func TestDigestStateMigratesLegacyRevisions(t *testing.T) {
 			if err := json.Unmarshal(data, &document); err != nil {
 				t.Fatal(err)
 			}
-			if string(document[dataRevisionField]) != "2" {
-				t.Fatalf("data_revision = %s, want 2", document[dataRevisionField])
+			if string(document[dataRevisionField]) != "3" {
+				t.Fatalf("data_revision = %s, want 3", document[dataRevisionField])
 			}
 			var migrated map[string]any
 			if err := json.Unmarshal(data, &migrated); err != nil {
@@ -164,8 +189,8 @@ func TestDigestStateMigratesLegacyRevisions(t *testing.T) {
 			if _, ok := stories["42"]["points"]; ok {
 				t.Fatal("migrated story kept legacy points field")
 			}
-			if stories["42"]["count"] != float64(1) {
-				t.Fatalf("migrated count = %#v, want 1", stories["42"]["count"])
+			if stories["42"]["count"] != float64(tc.wantCount) {
+				t.Fatalf("migrated count = %#v, want %d", stories["42"]["count"], tc.wantCount)
 			}
 			if !reflect.DeepEqual(stories["42"]["future_story_field"],
 				map[string]any{"nested": []any{float64(1), float64(2), float64(3)}}) {
@@ -186,7 +211,7 @@ func TestDigestStateMigratesLegacyRevisions(t *testing.T) {
 func TestDigestStatePreservesUnknownKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "digest-state.json")
 	original := `{
-  "data_revision": 2,
+  "data_revision": 3,
   "future_top_level": {"keep": true},
   "last_digest_at": "2026-12-27T14:00:00Z",
   "stories": {
@@ -252,7 +277,7 @@ func TestDigestStateRefusesHigherAndCorruptRevisions(t *testing.T) {
 		name     string
 		revision string
 	}{
-		{name: "newer-revision", revision: `"data_revision": 3,`},
+		{name: "newer-revision", revision: `"data_revision": 4,`},
 		{name: "negative", revision: `"data_revision": -1,`},
 		{name: "fractional", revision: `"data_revision": 1.5,`},
 		{name: "boolean", revision: `"data_revision": true,`},
@@ -311,7 +336,10 @@ func TestDigestStatePreservesMalformedJSONOnWrite(t *testing.T) {
 		{name: "invalid-last-digest", original: `{"data_revision": 2, "last_digest_at": "not-a-date"}`},
 		{name: "invalid-story-count", original: `{"data_revision": 2, "stories": {"42": {"count": "many"}}}`},
 		{name: "invalid-story-points", original: `{"data_revision": 1, "stories": {"42": {"points": "lots"}}}`},
-		{name: "invalid-story-url", original: `{"data_revision": 2, "stories": {"42": {"url": 123}}}`},
+		{name: "invalid-story-url", original: `{"data_revision": 3, "stories": {"42": {"url": 123}}}`},
+		{name: "invalid-digest-history-shape", original: `{"data_revision": 3, "digest_history": []}`},
+		{name: "invalid-digest-history-id", original: `{"data_revision": 3, "digest_history": {"abc": "2026-12-27T13:00:00Z"}}`},
+		{name: "invalid-digest-history-time", original: `{"data_revision": 3, "digest_history": {"42": "not-a-date"}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

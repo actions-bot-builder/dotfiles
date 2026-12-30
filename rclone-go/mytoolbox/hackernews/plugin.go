@@ -44,6 +44,7 @@ type Plugin struct {
 	startDigestNotification func(context.Context, func()) error
 	openDigestFile          func(string) error
 	digestPath              string
+	historyPath             string
 	releaseMemory           func()
 
 	mu            sync.Mutex
@@ -60,6 +61,7 @@ func NewPlugin(cfg *config.AppConfig) *Plugin {
 		startDigestNotification: notifyDigestAvailable,
 		openDigestFile:          omnitray.OpenPath,
 		digestPath:              config.AppCachePath(filepath.Join("hackernews", digestHTMLFilename)),
+		historyPath:             config.AppCachePath(filepath.Join("hackernews", digestHistoryFilename)),
 		releaseMemory: func() {
 			runtime.GC()
 			debug.FreeOSMemory()
@@ -207,11 +209,15 @@ func (p *Plugin) persistState() {
 	}
 	p.mu.Lock()
 	snapshot := DigestState{
-		LastDigestAt: p.state.LastDigestAt,
-		Stories:      make(map[int]Story, len(p.state.Stories)),
+		LastDigestAt:  p.state.LastDigestAt,
+		Stories:       make(map[int]Story, len(p.state.Stories)),
+		DigestHistory: make(map[int]time.Time, len(p.state.DigestHistory)),
 	}
 	for id, story := range p.state.Stories {
 		snapshot.Stories[id] = story
+	}
+	for id, at := range p.state.DigestHistory {
+		snapshot.DigestHistory[id] = at
 	}
 	p.mu.Unlock()
 	if err := saveDigestState(p.statePath, snapshot); err != nil {
@@ -282,7 +288,21 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 		}
 	}
 	top := topStories(p.state.Stories, cutoff, maxDigestStories)
+	storedHistory := make(map[int]time.Time, len(p.state.DigestHistory))
+	for id, at := range p.state.DigestHistory {
+		storedHistory[id] = at
+	}
 	p.mu.Unlock()
+
+	history := readDigestHistory(p.digestHistoryPath(), storedHistory, digestAt)
+	filteredTop := top[:0]
+	for _, story := range top {
+		if _, seen := history[story.ID]; seen {
+			continue
+		}
+		filteredTop = append(filteredTop, story)
+	}
+	top = filteredTop
 
 	missingDetails := make([]int, 0, len(top))
 	for _, story := range top {
@@ -331,7 +351,7 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 			return
 		}
 		slog.Info("Hacker News: no stories collected for digest")
-		p.completeDigest(digestAt)
+		p.completeDigest(digestAt, nil, history)
 		return
 	}
 
@@ -355,7 +375,7 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 	if ctx.Err() != nil {
 		return
 	}
-	p.completeDigest(digestAt)
+	p.completeDigest(digestAt, stories, history)
 }
 
 func (p *Plugin) showDigest(ctx context.Context, stories []Story, digestAt time.Time) error {
@@ -375,8 +395,31 @@ func (p *Plugin) showDigest(ctx context.Context, stories []Story, digestAt time.
 	return omnitray.OpenPath(path)
 }
 
-func (p *Plugin) completeDigest(digestAt time.Time) {
+func (p *Plugin) digestHistoryPath() string {
+	if p.historyPath != "" {
+		return p.historyPath
+	}
+	if p.statePath != "" {
+		return filepath.Join(filepath.Dir(p.statePath), digestHistoryFilename)
+	}
+	return config.AppCachePath(filepath.Join("hackernews", digestHistoryFilename))
+}
+
+func (p *Plugin) completeDigest(digestAt time.Time, stories []Story, history map[int]time.Time) {
 	completedAt := p.now().UTC()
+	historyCutoff := digestAt.UTC().Add(-digestHistoryWindow)
+	nextHistory := make(map[int]time.Time, len(history)+len(stories))
+	for id, at := range history {
+		if id <= 0 || at.IsZero() || at.UTC().Before(historyCutoff) {
+			continue
+		}
+		nextHistory[id] = at.UTC()
+	}
+	for _, story := range stories {
+		if story.ID > 0 {
+			nextHistory[story.ID] = digestAt.UTC()
+		}
+	}
 	p.mu.Lock()
 	for id, story := range p.state.Stories {
 		if !story.SeenAt.After(digestAt) {
@@ -387,8 +430,13 @@ func (p *Plugin) completeDigest(digestAt time.Time) {
 		p.state.Stories = nil
 	}
 	p.state.LastDigestAt = completedAt
+	p.state.DigestHistory = nextHistory
 	p.mu.Unlock()
 	p.persistState()
+	historyPath := p.digestHistoryPath()
+	if err := writeDigestHistory(historyPath, nextHistory); err != nil {
+		slog.Warn("Hacker News: failed to save digest history", "path", historyPath, "error", err)
+	}
 	if p.releaseMemory != nil {
 		p.releaseMemory()
 	}

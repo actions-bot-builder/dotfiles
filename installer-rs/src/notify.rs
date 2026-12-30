@@ -288,20 +288,49 @@ impl Drop for ResetPlasmashellNotifyOnDrop {
     }
 }
 
+fn plasmashell_restart_notify_lock_path() -> PathBuf {
+    crate::config::xdg_cache_home()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join(crate::config::CONFIG_DIRECTORY)
+        .join("plasmashell-restart-notify.lock")
+}
+
 pub fn spawn_plasmashell_restart_notification() -> bool {
     let (Some(notify_send), Some(systemctl)) = (which("notify-send"), which("systemctl")) else {
         return false;
     };
+    spawn_plasmashell_restart_notification_with(
+        &notify_send,
+        &systemctl,
+        &plasmashell_restart_notify_lock_path(),
+    )
+}
+
+fn spawn_plasmashell_restart_notification_with(
+    notify_send: &Path,
+    systemctl: &Path,
+    lock_path: &Path,
+) -> bool {
     if PLASMASHELL_RESTART_NOTIFY_ACTIVE
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
         return true;
     }
-    let argv = plasmashell_restart_notify_argv(
-        &notify_send.to_string_lossy(),
-        PLASMASHELL_RESTART_BODY,
-    );
+    let lock =
+        match FileLock::try_acquire_exclusive(lock_path, "plasmashell restart notification lock") {
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+                return true;
+            }
+            Err(_) => {
+                PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+                return false;
+            }
+        };
+    let argv =
+        plasmashell_restart_notify_argv(&notify_send.to_string_lossy(), PLASMASHELL_RESTART_BODY);
     let script = r#"ctl="$1"; key="$2"; shift 2; action="$("$@")" || exit $?; if [ "$action" = "$key" ]; then exec "$ctl" --user restart plasma-plasmashell.service; fi"#;
     let mut command = Command::new("/bin/sh");
     command
@@ -321,10 +350,95 @@ pub fn spawn_plasmashell_restart_notification() -> bool {
         .name("plasmashell-restart-notify".to_owned())
         .spawn(move || {
             let _reset = ResetPlasmashellNotifyOnDrop;
+            let _lock = lock;
             let _ = child.wait();
         });
     if waiter.is_err() {
         PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    fn write_executable(path: &Path, script: &str) {
+        fs::write(path, script).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn plasmashell_restart_notification_is_deduplicated_across_processes() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "commonui-notify-dedup-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let notify_log = dir.join("notify.log");
+        let restart_log = dir.join("restart.log");
+        let notify = dir.join("notify-send");
+        let systemctl = dir.join("systemctl");
+        write_executable(
+            &notify,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf 'Restart\\n'\n",
+                notify_log.display()
+            ),
+        );
+        write_executable(
+            &systemctl,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
+                restart_log.display()
+            ),
+        );
+        let lock_path = dir.join("plasmashell-restart-notify.lock");
+
+        let held = FileLock::try_acquire_exclusive(&lock_path, "test lock")
+            .unwrap()
+            .expect("held lock");
+        assert!(spawn_plasmashell_restart_notification_with(
+            &notify, &systemctl, &lock_path
+        ));
+        assert!(
+            !notify_log.exists(),
+            "deduplicated notification must not spawn notify-send"
+        );
+        drop(held);
+
+        assert!(spawn_plasmashell_restart_notification_with(
+            &notify, &systemctl, &lock_path
+        ));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let notified = fs::read_to_string(&notify_log)
+                .is_ok_and(|text| text.contains(PLASMASHELL_RESTART_BODY));
+            let restarted = fs::read_to_string(&restart_log)
+                .is_ok_and(|text| text.contains("--user restart plasma-plasmashell.service"));
+            if notified && restarted {
+                break;
+            }
+            if Instant::now() >= deadline {
+                panic!(
+                    "notification/restart did not run: notify={:?} restart={:?}",
+                    fs::read_to_string(&notify_log).ok(),
+                    fs::read_to_string(&restart_log).ok()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        while FileLock::is_locked(&lock_path, "test lock").unwrap_or(false)
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
 }

@@ -543,7 +543,7 @@ func TestPluginNeverOverwritesFutureOrMalformedStateHeadless(t *testing.T) {
 		{
 			name: "future-revision",
 			original: `{
-  "data_revision": 3,
+  "data_revision": 4,
   "last_digest_at": "2026-12-27T08:00:00Z",
   "stories": {
     "42": {"title": "Future", "count": 10, "seen_at": "2026-12-27T13:00:00Z"}
