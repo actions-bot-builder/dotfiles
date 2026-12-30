@@ -410,16 +410,18 @@ func TestRestartPreservesStateAndDoesNotRepeatDigestHeadless(t *testing.T) {
 	if !saved.LastDigestAt.Equal(baselineAt) || saved.Stories[7].Count != 2 {
 		t.Fatalf("persisted state before restart = %+v", saved)
 	}
-	// Keep a title for the digest without network in the restart path.
-	saved.Stories[7] = Story{ID: 7, Title: "Before restart", Count: 2, SeenAt: fetchAt}
+	saved.Stories[7] = Story{ID: 7, Count: 2, SeenAt: fetchAt}
 	if err := saveDigestState(statePath, saved); err != nil {
 		t.Fatal(err)
 	}
 
 	p2 := NewPlugin(cfg)
 	cb2 := attachRestartCallbacks(p2, digestAt)
-	if p2.state.Stories[7].Title != "Before restart" || p2.state.Stories[7].Count != 2 {
-		t.Fatalf("restarted plugin did not load stories: %+v", p2.state.Stories)
+	p2.fetchStoryDetails = func(context.Context, []int) ([]Story, error) {
+		return []Story{{ID: 7, Title: "Before restart", PubDate: digestAt.Add(-2 * time.Hour)}}, nil
+	}
+	if p2.state.Stories[7].Count != 2 || p2.state.Stories[7].Title != "" {
+		t.Fatalf("restarted plugin did not load compact story state: %+v", p2.state.Stories)
 	}
 	p2.runDigestIfDue(context.Background(), digestAt)
 	if cb2.notifications != 1 {
@@ -445,8 +447,8 @@ func TestRestartPreservesStateAndDoesNotRepeatDigestHeadless(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(htmlData), ">Before restart</a>") {
-		t.Fatalf("restart digest HTML missing story:\n%s", htmlData)
+	if !strings.Contains(string(htmlData), ">Before restart</a>") || !strings.Contains(string(htmlData), "2h ago") {
+		t.Fatalf("restart digest HTML missing story or relative time:\n%s", htmlData)
 	}
 
 	p3 := NewPlugin(cfg)
@@ -543,7 +545,7 @@ func TestPluginNeverOverwritesFutureOrMalformedStateHeadless(t *testing.T) {
 		{
 			name: "future-revision",
 			original: `{
-  "data_revision": 4,
+  "data_revision": 5,
   "last_digest_at": "2026-12-27T08:00:00Z",
   "stories": {
     "42": {"title": "Future", "count": 10, "seen_at": "2026-12-27T13:00:00Z"}

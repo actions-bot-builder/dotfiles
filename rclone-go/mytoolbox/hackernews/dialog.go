@@ -9,6 +9,7 @@ import (
 	"html"
 	"log/slog"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 
@@ -85,7 +86,49 @@ func writeDigestHTML(path string, stories []Story, digestAt time.Time) error {
 	return omnitray.WriteFileAtomic(path, []byte(renderDigestHTML(stories, digestAt)), 0o600)
 }
 
+func storyRecency(story Story) time.Time {
+	if !story.PubDate.IsZero() {
+		return story.PubDate
+	}
+	return story.SeenAt
+}
+
+func sortDigestStories(stories []Story) {
+	sort.SliceStable(stories, func(i, j int) bool {
+		if stories[i].Count != stories[j].Count {
+			return stories[i].Count > stories[j].Count
+		}
+		recencyI, recencyJ := storyRecency(stories[i]), storyRecency(stories[j])
+		if !recencyI.Equal(recencyJ) {
+			return recencyI.After(recencyJ)
+		}
+		return stories[i].ID < stories[j].ID
+	})
+}
+
+func formatRelativeTime(at, now time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	age := now.Sub(at)
+	if age < 0 {
+		age = 0
+	}
+	if age < time.Minute {
+		return "just now"
+	}
+	if age < time.Hour {
+		return fmt.Sprintf("%dm ago", int(age/time.Minute))
+	}
+	return fmt.Sprintf("%dh ago", int(age/time.Hour))
+}
+
 func renderDigestHTML(stories []Story, digestAt time.Time) string {
+	stories = append([]Story(nil), stories...)
+	sortDigestStories(stories)
 	var b strings.Builder
 	b.WriteString("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
 	b.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
@@ -99,14 +142,22 @@ func renderDigestHTML(stories []Story, digestAt time.Time) string {
 	b.WriteString("li { margin: 0.45rem 0; }\n")
 	b.WriteString("a { color: #8ab4f8; }\n")
 	b.WriteString("a:visited { color: #c9a7eb; }\n")
-	b.WriteString(".count { color: #a0a7b4; font-size: 0.9em; }\n")
+	b.WriteString(".pubdate { color: #a0a7b4; font-size: 0.9em; }\n")
 	b.WriteString("</style>\n</head>\n<body>\n")
 	fmt.Fprintf(&b, "<h1>Hacker News — top %d of the last 24h (%s)</h1>\n",
 		len(stories), html.EscapeString(digestAt.Local().Format("2006-01-02")))
 	b.WriteString("<ol>\n")
 	for _, story := range stories {
-		fmt.Fprintf(&b, "<li><a href=\"%s\" target=\"_blank\" rel=\"noopener noreferrer\">%s</a> <span class=\"count\">%d×</span></li>\n",
-			html.EscapeString(story.LinkURL()), html.EscapeString(story.Title), story.Count)
+		fmt.Fprintf(&b, "<li><a href=\"%s\" target=\"_blank\" rel=\"noopener noreferrer\">%s</a>",
+			html.EscapeString(story.CommentURL()), html.EscapeString(story.Title))
+		published := story.PubDate
+		if published.IsZero() {
+			published = story.SeenAt
+		}
+		if relative := formatRelativeTime(published, digestAt); relative != "" {
+			fmt.Fprintf(&b, " <span class=\"pubdate\">%s</span>", html.EscapeString(relative))
+		}
+		b.WriteString("</li>\n")
 	}
 	b.WriteString("</ol>\n</body>\n</html>\n")
 	return b.String()

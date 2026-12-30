@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -21,13 +20,16 @@ const (
 	hackerNewsUserAgent  = "mytoolbox-hackernews"
 )
 
-// Story is a top-list item with its occurrence count and optional metadata.
+// Story is a top-list item with its occurrence count and transient metadata.
+// URL is retained only for source compatibility; links in the digest always
+// point to the Hacker News comments page and URLs are never persisted.
 type Story struct {
-	ID     int
-	Title  string
-	URL    string
-	Count  int
-	SeenAt time.Time
+	ID      int
+	Title   string
+	URL     string
+	Count   int
+	SeenAt  time.Time
+	PubDate time.Time
 }
 
 // CommentURL returns the Hacker News comments page for the story ID.
@@ -35,14 +37,8 @@ func (s Story) CommentURL() string {
 	return fmt.Sprintf("https://news.ycombinator.com/item?id=%d", s.ID)
 }
 
-// LinkURL returns the story's external URL, falling back to its Hacker News
-// comments page for self posts or unusable URLs.
+// LinkURL returns the Hacker News comments page for the story ID.
 func (s Story) LinkURL() string {
-	candidate := strings.TrimSpace(s.URL)
-	if parsed, err := url.Parse(candidate); err == nil && parsed.Host != "" &&
-		(parsed.Scheme == "http" || parsed.Scheme == "https") {
-		return candidate
-	}
 	return s.CommentURL()
 }
 
@@ -66,8 +62,31 @@ type itemResponse struct {
 	ID      int    `json:"id"`
 	Title   string `json:"title"`
 	URL     string `json:"url"`
+	Time    int64  `json:"time"`
+	PubDate string `json:"pubDate"`
 	Deleted bool   `json:"deleted"`
 	Dead    bool   `json:"dead"`
+}
+
+func parseItemPubDate(item itemResponse) time.Time {
+	if raw := strings.TrimSpace(item.PubDate); raw != "" {
+		for _, layout := range []string{
+			time.RFC1123Z,
+			time.RFC1123,
+			time.RFC822Z,
+			time.RFC822,
+			time.RFC3339,
+			"Mon, 2 Jan 2006 15:04:05 -0700",
+		} {
+			if parsed, err := time.Parse(layout, raw); err == nil {
+				return parsed.UTC()
+			}
+		}
+	}
+	if item.Time > 0 {
+		return time.Unix(item.Time, 0).UTC()
+	}
+	return time.Time{}
 }
 
 // TopStoryIDs fetches the current ordered list of top-story IDs.
@@ -144,5 +163,5 @@ func (c *Client) fetchItem(ctx context.Context, base string, id int) (Story, boo
 	if item.Deleted || item.Dead || title == "" {
 		return Story{}, false, nil
 	}
-	return Story{ID: id, Title: title, URL: strings.TrimSpace(item.URL)}, true, nil
+	return Story{ID: id, Title: title, PubDate: parseItemPubDate(item)}, true, nil
 }

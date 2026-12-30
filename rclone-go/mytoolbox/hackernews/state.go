@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	digestStateRevision uint64 = 3
+	digestStateRevision uint64 = 4
 	digestStateFilename        = "digest-state.json"
 )
 
@@ -231,23 +231,12 @@ func loadDigestState(path string) (DigestState, bool, error) {
 	for rawID, fields := range doc.stories {
 		id, _ := strconv.Atoi(rawID)
 		story := Story{ID: id}
-		if raw, ok := fields[storyTitleField]; ok {
-			_ = json.Unmarshal(raw, &story.Title)
-		}
-		if raw, ok := fields[storyURLField]; ok {
-			_ = json.Unmarshal(raw, &story.URL)
-		}
 		if raw, ok := fields[storyCountField]; ok {
 			_ = json.Unmarshal(raw, &story.Count)
 		}
-		if raw, ok := fields[storySeenAtField]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			var seenAt time.Time
-			_ = json.Unmarshal(raw, &seenAt)
-			story.SeenAt = seenAt.UTC()
-		}
 		// Legacy revision 1 tracked story points without occurrence counts.
 		// Each retained story already appeared at least once, so migrate it to
-		// one appearance while keeping its title, URL, and seen time.
+		// one appearance.
 		if story.Count == 0 && doc.revision < 2 {
 			story.Count = 1
 		}
@@ -271,7 +260,9 @@ func loadDigestState(path string) (DigestState, bool, error) {
 }
 
 // saveDigestState writes the current revision atomically while preserving
-// unknown top-level keys and unknown fields inside retained story objects.
+// unknown top-level keys and unknown fields inside retained story objects. Only
+// the story ID (map key) and count are stored; links and other metadata are
+// dropped from known fields.
 func saveDigestState(path string, state DigestState) error {
 	if path == "" {
 		return nil
@@ -306,40 +297,17 @@ func saveDigestState(path string, state DigestState) error {
 		if fields == nil {
 			fields = make(map[string]json.RawMessage)
 		}
-		// Revision 2 stores occurrence counts instead of points.
+		// Current revision stores occurrence counts only. Remove legacy story
+		// metadata/links while preserving unknown fields for forward compatibility.
 		delete(fields, storyPointsField)
-		if story.Title == "" {
-			delete(fields, storyTitleField)
-		} else {
-			title, err := json.Marshal(story.Title)
-			if err != nil {
-				return fmt.Errorf("marshal story %d title: %w", id, err)
-			}
-			fields[storyTitleField] = title
-		}
-		if story.URL == "" {
-			delete(fields, storyURLField)
-		} else {
-			storyURL, err := json.Marshal(story.URL)
-			if err != nil {
-				return fmt.Errorf("marshal story %d url: %w", id, err)
-			}
-			fields[storyURLField] = storyURL
-		}
+		delete(fields, storyTitleField)
+		delete(fields, storyURLField)
+		delete(fields, storySeenAtField)
 		count, err := json.Marshal(story.Count)
 		if err != nil {
 			return fmt.Errorf("marshal story %d count: %w", id, err)
 		}
 		fields[storyCountField] = count
-		if story.SeenAt.IsZero() {
-			delete(fields, storySeenAtField)
-		} else {
-			seenAt, err := json.Marshal(story.SeenAt.UTC())
-			if err != nil {
-				return fmt.Errorf("marshal story %d seen_at: %w", id, err)
-			}
-			fields[storySeenAtField] = seenAt
-		}
 		encoded, err := json.Marshal(fields)
 		if err != nil {
 			return fmt.Errorf("marshal story %d: %w", id, err)

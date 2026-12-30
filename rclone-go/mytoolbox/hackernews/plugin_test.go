@@ -212,20 +212,26 @@ func TestDigestCatchesUpAtStartupNotifiesAndOpensLinkedDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(data)
-	if !strings.Contains(html, `<a href="https://example.com/big-story"`) || !strings.Contains(html, ">Big story</a>") {
-		t.Fatalf("digest HTML missing external story link:\n%s", html)
+	if !strings.Contains(html, `<a href="https://news.ycombinator.com/item?id=2"`) || !strings.Contains(html, ">Big story</a>") {
+		t.Fatalf("digest HTML missing comments link for story 2:\n%s", html)
+	}
+	if strings.Contains(html, "https://example.com") {
+		t.Fatalf("digest HTML used stored external story URL:\n%s", html)
 	}
 	if !strings.Contains(html, `href="https://news.ycombinator.com/item?id=3"`) || !strings.Contains(html, ">Small story</a>") {
-		t.Fatalf("digest HTML missing fallback comments link:\n%s", html)
+		t.Fatalf("digest HTML missing comments link for story 3:\n%s", html)
 	}
 	if strings.Index(html, "Big story") > strings.Index(html, "Small story") {
 		t.Fatalf("digest is not sorted by count:\n%s", html)
 	}
-	if strings.Contains(html, "Too old") || strings.Contains(html, "999×") {
-		t.Fatalf("digest included an old story:\n%s", html)
+	if strings.Contains(html, "Too old") || strings.Contains(html, "×") {
+		t.Fatalf("digest included an old story or occurrence count:\n%s", html)
 	}
-	if strings.Contains(html, ">4</a>") || strings.Contains(html, "1000×") {
+	if strings.Contains(html, "item?id=4") {
 		t.Fatalf("digest included a blank-title story:\n%s", html)
+	}
+	if !strings.Contains(html, "2h ago") || !strings.Contains(html, "23h ago") {
+		t.Fatalf("digest missing relative publication times:\n%s", html)
 	}
 }
 
@@ -237,8 +243,8 @@ func TestDigestFetchesMissingStoryDetailsAndUsesCounts(t *testing.T) {
 	p.fetchStoryDetails = func(_ context.Context, ids []int) ([]Story, error) {
 		requested = append(requested, ids...)
 		return []Story{
-			{ID: 20, Title: "Frequent", URL: "https://example.com/frequent"},
-			{ID: 10, Title: "Rare"},
+			{ID: 20, Title: "Frequent", URL: "https://example.com/frequent", PubDate: now.Add(-3 * time.Hour)},
+			{ID: 10, Title: "Rare", PubDate: now.Add(-24 * time.Hour)},
 		}, nil
 	}
 	p.state = DigestState{
@@ -262,14 +268,20 @@ func TestDigestFetchesMissingStoryDetailsAndUsesCounts(t *testing.T) {
 	if strings.Index(html, "Frequent") > strings.Index(html, "Rare") {
 		t.Fatalf("digest is not sorted by count:\n%s", html)
 	}
-	if !strings.Contains(html, `href="https://example.com/frequent"`) || !strings.Contains(html, ">Frequent</a>") {
-		t.Fatalf("digest missing fetched story metadata:\n%s", html)
+	if strings.Contains(html, "https://example.com") {
+		t.Fatalf("digest used fetched external story URL:\n%s", html)
+	}
+	if !strings.Contains(html, `href="https://news.ycombinator.com/item?id=20"`) || !strings.Contains(html, ">Frequent</a>") {
+		t.Fatalf("digest missing comments link for fetched story metadata:\n%s", html)
 	}
 	if !strings.Contains(html, `href="https://news.ycombinator.com/item?id=10"`) || !strings.Contains(html, ">Rare</a>") {
-		t.Fatalf("digest missing fetched story fallback link:\n%s", html)
+		t.Fatalf("digest missing comments link for rare story:\n%s", html)
 	}
-	if !strings.Contains(html, "9×") || !strings.Contains(html, "2×") {
-		t.Fatalf("digest missing occurrence counts:\n%s", html)
+	if !strings.Contains(html, "3h ago") || !strings.Contains(html, "24h ago") {
+		t.Fatalf("digest missing relative pubDates:\n%s", html)
+	}
+	if strings.Contains(html, "×") || strings.Contains(html, ">9<") || strings.Contains(html, ">2<") {
+		t.Fatalf("digest displayed occurrence counts:\n%s", html)
 	}
 }
 
@@ -499,8 +511,8 @@ func TestFetchOnceCountsTopStoryAppearancesAndPrunesOldStories(t *testing.T) {
 		t.Fatalf("stories after fetch = %d, want 2: %+v", len(p.state.Stories), p.state.Stories)
 	}
 	story1 := p.state.Stories[1]
-	if story1.Title != "Old title" || story1.URL != "https://example.com/old" || story1.Count != 3 || !story1.SeenAt.Equal(now) {
-		t.Fatalf("story 1 = %+v", story1)
+	if story1.Title != "" || story1.URL != "" || story1.Count != 3 || !story1.SeenAt.Equal(now) {
+		t.Fatalf("story 1 = %+v, want only count and transient seen time", story1)
 	}
 	if _, ok := p.state.Stories[99]; ok {
 		t.Fatal("expired story was not pruned")
@@ -557,6 +569,7 @@ func TestPluginFetchesTopStoriesFromJSONEndpointAndBuildsDigest(t *testing.T) {
 			"id":    id,
 			"title": fmt.Sprintf("Story %d", id),
 			"url":   fmt.Sprintf("https://example.com/%d", id),
+			"time":  now.Add(-time.Duration(id/10) * time.Hour).Unix(),
 		})
 	}))
 	defer server.Close()
@@ -591,14 +604,23 @@ func TestPluginFetchesTopStoriesFromJSONEndpointAndBuildsDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(data)
-	for _, want := range []string{">Story 10</a>", ">Story 20</a>", ">Story 30</a>", "3×", "2×"} {
+	for _, want := range []string{
+		">Story 10</a>", ">Story 20</a>", ">Story 30</a>",
+		`href="https://news.ycombinator.com/item?id=10"`,
+		`href="https://news.ycombinator.com/item?id=20"`,
+		`href="https://news.ycombinator.com/item?id=30"`,
+		"1h ago", "2h ago", "3h ago",
+	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("digest HTML missing %q:\n%s", want, html)
 		}
 	}
+	if strings.Contains(html, "×") || strings.Contains(html, "https://example.com") {
+		t.Fatalf("digest HTML kept counts or external links:\n%s", html)
+	}
 	if !(strings.Index(html, "Story 10") < strings.Index(html, "Story 20") &&
 		strings.Index(html, "Story 20") < strings.Index(html, "Story 30")) {
-		t.Fatalf("digest is not sorted by count then ID:\n%s", html)
+		t.Fatalf("digest is not sorted by count then recency:\n%s", html)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -751,8 +773,11 @@ func TestRunNotifiesDigestAt0800WithoutOpeningHeadless(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(data), `<a href="https://example.com/headless"`) || !strings.Contains(string(data), ">Headless story</a>") {
-			t.Fatalf("opened digest missing linked story:\n%s", data)
+		if !strings.Contains(string(data), `<a href="https://news.ycombinator.com/item?id=1"`) || !strings.Contains(string(data), ">Headless story</a>") {
+			t.Fatalf("opened digest missing comments link:\n%s", data)
+		}
+		if strings.Contains(string(data), "https://example.com") {
+			t.Fatalf("opened digest used external link:\n%s", data)
 		}
 
 		time.Sleep(time.Hour)
@@ -941,32 +966,81 @@ func TestSelectedDigestAction(t *testing.T) {
 	}
 }
 
-func TestRenderDigestHTMLLinksEscapesAndFallsBack(t *testing.T) {
+func TestRenderDigestHTMLLinksUseCommentsAndRelativePubDates(t *testing.T) {
 	now := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
 	stories := []Story{
-		{ID: 1, Title: "A & B <script>", URL: "https://example.com/a?x=1&y=2", Count: 10},
-		{ID: 2, Title: "Self post", URL: "javascript:alert(1)", Count: 5},
-		{ID: 3, Title: "No URL", URL: "", Count: 3},
+		{ID: 1, Title: "A & B <script>", URL: "https://example.com/a?x=1&y=2", Count: 10, PubDate: now.Add(-time.Hour)},
+		{ID: 2, Title: "Self post", URL: "javascript:alert(1)", Count: 5, PubDate: now.Add(-24 * time.Hour)},
+		{ID: 3, Title: "No URL", URL: "", Count: 3, PubDate: now.Add(-90 * time.Minute)},
 	}
 	output := renderDigestHTML(stories, now)
-	if !strings.Contains(output, `href="https://example.com/a?x=1&amp;y=2"`) {
-		t.Fatalf("HTML missing escaped story URL:\n%s", output)
+	for _, want := range []string{
+		`href="https://news.ycombinator.com/item?id=1"`,
+		`href="https://news.ycombinator.com/item?id=2"`,
+		`href="https://news.ycombinator.com/item?id=3"`,
+		"1h ago", "24h ago",
+	} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("HTML missing %q:\n%s", want, output)
+		}
 	}
 	if !strings.Contains(output, ">A &amp; B &lt;script&gt;</a>") {
 		t.Fatalf("HTML did not escape story title:\n%s", output)
 	}
-	if strings.Contains(output, "javascript:") {
-		t.Fatalf("HTML kept unsafe story URL:\n%s", output)
-	}
-	if !strings.Contains(output, `href="https://news.ycombinator.com/item?id=2"`) ||
-		!strings.Contains(output, `href="https://news.ycombinator.com/item?id=3"`) {
-		t.Fatalf("HTML missing fallback comment links:\n%s", output)
+	if strings.Contains(output, "https://example.com") || strings.Contains(output, "javascript:") {
+		t.Fatalf("HTML used an external story URL:\n%s", output)
 	}
 	if count := strings.Count(output, "<li><a href="); count != len(stories) {
 		t.Fatalf("HTML story links = %d, want %d", count, len(stories))
 	}
-	if !strings.Contains(output, "10×") || !strings.Contains(output, "5×") || !strings.Contains(output, "3×") {
-		t.Fatalf("HTML missing occurrence counts:\n%s", output)
+	if strings.Contains(output, "×") || strings.Contains(output, ".count") {
+		t.Fatalf("HTML displayed occurrence counts:\n%s", output)
+	}
+}
+
+func TestRenderDigestHTMLSortsByCountThenNewestPubDate(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	stories := []Story{
+		{ID: 1, Title: "Old high", Count: 5, PubDate: now.Add(-48 * time.Hour)},
+		{ID: 2, Title: "New high", Count: 5, PubDate: now.Add(-time.Hour)},
+		{ID: 3, Title: "Fewer", Count: 4, PubDate: now.Add(-time.Minute)},
+		{ID: 4, Title: "Most", Count: 9, PubDate: now.Add(-24 * time.Hour)},
+	}
+	output := renderDigestHTML(stories, now)
+	order := []string{"Most", "New high", "Old high", "Fewer"}
+	previous := -1
+	for _, title := range order {
+		index := strings.Index(output, ">"+title+"</a>")
+		if index < 0 {
+			t.Fatalf("HTML missing %q:\n%s", title, output)
+		}
+		if index <= previous {
+			t.Fatalf("digest order wrong at %q:\n%s", title, output)
+		}
+		previous = index
+	}
+}
+
+func TestFormatRelativeTime(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		at   time.Time
+		want string
+	}{
+		{name: "missing", at: time.Time{}, want: ""},
+		{name: "just-now", at: now.Add(-30 * time.Second), want: "just now"},
+		{name: "minutes", at: now.Add(-5 * time.Minute), want: "5m ago"},
+		{name: "one-hour", at: now.Add(-time.Hour), want: "1h ago"},
+		{name: "one-day", at: now.Add(-24 * time.Hour), want: "24h ago"},
+		{name: "future", at: now.Add(time.Hour), want: "just now"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatRelativeTime(tc.at, now); got != tc.want {
+				t.Fatalf("formatRelativeTime(%v) = %q, want %q", tc.at, got, tc.want)
+			}
+		})
 	}
 }
 

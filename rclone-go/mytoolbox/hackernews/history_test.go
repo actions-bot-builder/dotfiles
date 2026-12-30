@@ -7,7 +7,60 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/actions-bot-builder/dotfiles/rclone-go/mytoolbox/config"
 )
+
+func TestNewPluginRemovesDigestHistoryIDsAndFetchDoesNotReadd(t *testing.T) {
+	now := time.Now().UTC()
+	isolateTestEnvironment(t)
+	statePath := config.AppCachePath(filepath.Join("hackernews", digestStateFilename))
+	historyPath := config.AppCachePath(filepath.Join("hackernews", digestHistoryFilename))
+	if err := saveDigestState(statePath, DigestState{
+		LastDigestAt: now.Add(-time.Hour),
+		Stories: map[int]Story{
+			1: {ID: 1, Count: 4},
+			2: {ID: 2, Count: 3},
+			3: {ID: 3, Count: 1},
+		},
+		DigestHistory: map[int]time.Time{1: now, 2: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeDigestHistory(historyPath, map[int]time.Time{1: now, 2: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	p := NewPlugin(&config.AppConfig{HackerNews: config.HackerNewsConfig{Enabled: true}})
+	if len(p.state.Stories) != 1 || p.state.Stories[3].Count != 1 {
+		t.Fatalf("state stories at construction = %+v, want only ID 3", p.state.Stories)
+	}
+	if _, ok := p.state.Stories[1]; ok {
+		t.Fatal("cached digest ID 1 stayed in the stories dictionary")
+	}
+	if _, ok := p.state.Stories[2]; ok {
+		t.Fatal("cached digest ID 2 stayed in the stories dictionary")
+	}
+	persisted, needsRewrite, err := loadDigestState(statePath)
+	if err != nil || needsRewrite {
+		t.Fatalf("loadDigestState() = (%+v, %v, %v)", persisted, needsRewrite, err)
+	}
+	if len(persisted.Stories) != 1 || persisted.Stories[3].Count != 1 {
+		t.Fatalf("persisted stories after construction prune = %+v", persisted.Stories)
+	}
+
+	p.fetchTopStories = func(context.Context) ([]int, error) { return []int{1, 2, 3}, nil }
+	p.fetchOnce(context.Background())
+	if len(p.state.Stories) != 1 || p.state.Stories[3].Count != 2 {
+		t.Fatalf("stories after fetch = %+v, want only cached-excluded ID 3 at count 2", p.state.Stories)
+	}
+	if _, ok := p.state.Stories[1]; ok {
+		t.Fatal("fetch re-added cached digest ID 1 to the stories dictionary")
+	}
+	if _, ok := p.state.Stories[2]; ok {
+		t.Fatal("fetch re-added cached digest ID 2 to the stories dictionary")
+	}
+}
 
 func TestDigestHistoryTextCacheFormatAndExpiry(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)

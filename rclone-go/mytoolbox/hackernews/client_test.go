@@ -129,6 +129,12 @@ func TestClientDetailsFetchesOnlyRequestedIDsAndSkipsUnusableItems(t *testing.T)
 		if id != 5 {
 			item["url"] = fmt.Sprintf(" https://example.com/story-%d ", id)
 		}
+		if id == 1 {
+			item["time"] = int64(1798600000)
+		}
+		if id == 2 {
+			item["pubDate"] = "Wed, 30 Dec 2026 06:35:19 +0000"
+		}
 		switch id {
 		case 4:
 			item["deleted"] = true
@@ -152,19 +158,23 @@ func TestClientDetailsFetchesOnlyRequestedIDsAndSkipsUnusableItems(t *testing.T)
 		t.Fatalf("Details() returned %d stories, want 3: %+v", len(stories), stories)
 	}
 	wantTitles := map[int]string{1: "Story 1", 2: "Story 2", 5: "Story 5"}
+	wantPubDates := map[int]time.Time{
+		1: time.Unix(1798600000, 0).UTC(),
+		2: time.Date(2026, 12, 30, 6, 35, 19, 0, time.UTC),
+	}
 	for _, story := range stories {
 		if wantTitles[story.ID] != story.Title {
 			t.Fatalf("story %d title = %q, want %q", story.ID, story.Title, wantTitles[story.ID])
 		}
-		if story.ID != 5 && story.URL == "" {
-			t.Fatalf("story %d URL is empty", story.ID)
+		if story.URL != "" {
+			t.Fatalf("story %d stored URL locally: %q", story.ID, story.URL)
 		}
-		wantURL := fmt.Sprintf("https://example.com/story-%d", story.ID)
-		if story.ID == 5 {
-			wantURL = story.CommentURL()
-		}
+		wantURL := fmt.Sprintf("https://news.ycombinator.com/item?id=%d", story.ID)
 		if got := story.LinkURL(); got != wantURL {
 			t.Fatalf("story %d link URL = %q, want %q", story.ID, got, wantURL)
+		}
+		if want, ok := wantPubDates[story.ID]; ok && !story.PubDate.Equal(want) {
+			t.Fatalf("story %d pubDate = %v, want %v", story.ID, story.PubDate, want)
 		}
 	}
 	mu.Lock()
@@ -198,30 +208,43 @@ func TestClientDetailsEmptyListMakesNoRequests(t *testing.T) {
 	}
 }
 
-func TestStoryLinkURLFallsBackForUnsafeURLs(t *testing.T) {
+func TestStoryLinkURLAlwaysUsesCommentsPage(t *testing.T) {
 	cases := []struct {
 		name string
 		url  string
-		want string
 	}{
-		{name: "https", url: "https://example.com/a", want: "https://example.com/a"},
-		{name: "http-trimmed", url: " http://example.com/b ", want: "http://example.com/b"},
-		{name: "empty", url: "", want: "https://news.ycombinator.com/item?id=9"},
-		{name: "javascript", url: "javascript:alert(1)", want: "https://news.ycombinator.com/item?id=9"},
-		{name: "relative", url: "relative/path", want: "https://news.ycombinator.com/item?id=9"},
-		{name: "protocol-relative", url: "//example.com/c", want: "https://news.ycombinator.com/item?id=9"},
-		{name: "ftp", url: "ftp://example.com/file", want: "https://news.ycombinator.com/item?id=9"},
-		{name: "missing-host", url: "https://", want: "https://news.ycombinator.com/item?id=9"},
+		{name: "https", url: "https://example.com/a"},
+		{name: "http-trimmed", url: " http://example.com/b "},
+		{name: "empty", url: ""},
+		{name: "javascript", url: "javascript:alert(1)"},
+		{name: "relative", url: "relative/path"},
+		{name: "protocol-relative", url: "//example.com/c"},
+		{name: "ftp", url: "ftp://example.com/file"},
+		{name: "missing-host", url: "https://"},
 	}
+	want := "https://news.ycombinator.com/item?id=9"
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			story := Story{ID: 9, URL: tc.url}
-			if got := story.LinkURL(); got != tc.want {
-				t.Fatalf("LinkURL(%q) = %q, want %q", tc.url, got, tc.want)
+			if got := story.LinkURL(); got != want {
+				t.Fatalf("LinkURL(%q) = %q, want %q", tc.url, got, want)
 			}
 		})
 	}
-	if got := strings.TrimSpace((Story{ID: 9}).CommentURL()); got != "https://news.ycombinator.com/item?id=9" {
+	if got := strings.TrimSpace((Story{ID: 9}).CommentURL()); got != want {
 		t.Fatalf("CommentURL() = %q", got)
+	}
+}
+
+func TestParseItemPubDateSupportsUnixAndRFC1123Z(t *testing.T) {
+	want := time.Date(2026, 12, 30, 6, 35, 19, 0, time.UTC)
+	if got := parseItemPubDate(itemResponse{PubDate: "Wed, 30 Dec 2026 06:35:19 +0000"}); !got.Equal(want) {
+		t.Fatalf("RFC1123Z pubDate = %v, want %v", got, want)
+	}
+	if got := parseItemPubDate(itemResponse{Time: want.Unix()}); !got.Equal(want) {
+		t.Fatalf("unix time pubDate = %v, want %v", got, want)
+	}
+	if got := parseItemPubDate(itemResponse{}); !got.IsZero() {
+		t.Fatalf("missing pubDate = %v, want zero", got)
 	}
 }

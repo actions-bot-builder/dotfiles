@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -93,16 +92,44 @@ func (p *Plugin) loadState() {
 	if p.state.Stories == nil {
 		p.state.Stories = make(map[int]Story)
 	}
+	pruned := p.removeDigestHistoryFromStories(p.now().UTC())
 	if err != nil {
 		p.stateReadOnly.Store(true)
 		slog.Warn("Hacker News: refusing to overwrite unreadable digest state", "path", p.statePath, "error", err)
 		return
 	}
-	if needsRewrite {
+	if needsRewrite || pruned {
 		if saveErr := saveDigestState(p.statePath, p.state); saveErr != nil {
 			slog.Warn("Hacker News: failed to migrate digest state", "path", p.statePath, "error", saveErr)
 		}
 	}
+}
+
+func (p *Plugin) historyAt(now time.Time) map[int]time.Time {
+	p.mu.Lock()
+	stored := make(map[int]time.Time, len(p.state.DigestHistory))
+	for id, at := range p.state.DigestHistory {
+		stored[id] = at
+	}
+	p.mu.Unlock()
+	return readDigestHistory(p.digestHistoryPath(), stored, now)
+}
+
+func (p *Plugin) removeDigestHistoryFromStories(now time.Time) bool {
+	history := p.historyAt(now)
+	if len(history) == 0 {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	removed := false
+	for id := range history {
+		if _, ok := p.state.Stories[id]; ok {
+			delete(p.state.Stories, id)
+			removed = true
+		}
+	}
+	return removed
 }
 
 func (p *Plugin) Run(ctx context.Context, update func()) {
@@ -175,13 +202,20 @@ func (p *Plugin) fetchOnce(ctx context.Context) {
 	}
 	now := p.now().UTC()
 	cutoff := now.Add(-digestWindow)
+	history := p.historyAt(now)
 	p.mu.Lock()
 	if p.state.Stories == nil {
 		p.state.Stories = make(map[int]Story)
 	}
+	for id := range history {
+		delete(p.state.Stories, id)
+	}
 	seenThisPoll := make(map[int]struct{}, len(ids))
 	for _, id := range ids {
 		if id <= 0 {
+			continue
+		}
+		if _, seen := history[id]; seen {
 			continue
 		}
 		if _, duplicate := seenThisPoll[id]; duplicate {
@@ -190,12 +224,15 @@ func (p *Plugin) fetchOnce(ctx context.Context) {
 		seenThisPoll[id] = struct{}{}
 		story := p.state.Stories[id]
 		story.ID = id
+		story.Title = ""
+		story.URL = ""
+		story.PubDate = time.Time{}
 		story.Count++
 		story.SeenAt = now
 		p.state.Stories[id] = story
 	}
 	for id, story := range p.state.Stories {
-		if story.SeenAt.Before(cutoff) {
+		if !story.SeenAt.IsZero() && story.SeenAt.Before(cutoff) {
 			delete(p.state.Stories, id)
 		}
 	}
@@ -281,20 +318,19 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 	}
 	digestAt := now.UTC()
 	cutoff := digestAt.Add(-digestWindow)
+	history := p.historyAt(digestAt)
 	p.mu.Lock()
+	for id := range history {
+		delete(p.state.Stories, id)
+	}
 	for id, story := range p.state.Stories {
-		if story.SeenAt.Before(cutoff) {
+		if !story.SeenAt.IsZero() && story.SeenAt.Before(cutoff) {
 			delete(p.state.Stories, id)
 		}
 	}
-	top := topStories(p.state.Stories, cutoff, maxDigestStories)
-	storedHistory := make(map[int]time.Time, len(p.state.DigestHistory))
-	for id, at := range p.state.DigestHistory {
-		storedHistory[id] = at
-	}
+	top := topStories(p.state.Stories, cutoff, 0)
 	p.mu.Unlock()
 
-	history := readDigestHistory(p.digestHistoryPath(), storedHistory, digestAt)
 	filteredTop := top[:0]
 	for _, story := range top {
 		if _, seen := history[story.ID]; seen {
@@ -329,7 +365,7 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 		for index := range top {
 			if detail, ok := byID[top[index].ID]; ok {
 				top[index].Title = detail.Title
-				top[index].URL = detail.URL
+				top[index].PubDate = detail.PubDate
 			}
 		}
 	}
@@ -340,6 +376,10 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 		}
 	}
 	top = filtered
+	sortDigestStories(top)
+	if len(top) > maxDigestStories {
+		top = top[:maxDigestStories]
+	}
 
 	if len(top) == 0 {
 		if ctx.Err() != nil {
@@ -445,17 +485,12 @@ func (p *Plugin) completeDigest(digestAt time.Time, stories []Story, history map
 func topStories(stories map[int]Story, cutoff time.Time, limit int) []Story {
 	ordered := make([]Story, 0, len(stories))
 	for _, story := range stories {
-		if story.Count <= 0 || story.SeenAt.Before(cutoff) {
+		if story.Count <= 0 || (!story.SeenAt.IsZero() && story.SeenAt.Before(cutoff)) {
 			continue
 		}
 		ordered = append(ordered, story)
 	}
-	sort.Slice(ordered, func(i, j int) bool {
-		if ordered[i].Count != ordered[j].Count {
-			return ordered[i].Count > ordered[j].Count
-		}
-		return ordered[i].ID < ordered[j].ID
-	})
+	sortDigestStories(ordered)
 	if limit > 0 && len(ordered) > limit {
 		ordered = ordered[:limit]
 	}
