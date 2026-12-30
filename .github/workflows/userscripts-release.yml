@@ -1,0 +1,135 @@
+name: Userscripts release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/userscripts-release.yml"
+      - "Makefile"
+      - "release-components.json"
+      - "scripts/app_build.py"
+      - "tests/python/test_release_workflow.py"
+      - "tests/python/test_userscripts_release_workflow.py"
+      - "userscripts/**"
+      - "watchers/Makefile"
+      - "watchers/chrome-media-extension/**"
+      - "watchers/scripts/bundle_userscripts.py"
+      - "watchers/spotify/**"
+      - "watchers/tests/**"
+      - "watchlistd/**"
+      - "mymedia/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/userscripts-release.yml"
+      - "Makefile"
+      - "release-components.json"
+      - "scripts/app_build.py"
+      - "tests/python/test_release_workflow.py"
+      - "tests/python/test_userscripts_release_workflow.py"
+      - "userscripts/**"
+      - "watchers/Makefile"
+      - "watchers/chrome-media-extension/**"
+      - "watchers/scripts/bundle_userscripts.py"
+      - "watchers/spotify/**"
+      - "watchers/tests/**"
+      - "watchlistd/**"
+      - "mymedia/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: userscripts-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test_build:
+    name: Test and build userscripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: watchlistd/go.mod
+          cache: false
+      - name: Verify the vendored tracker library
+        run: make check-youtube-tracker-lib
+      - name: Test userscripts and browser libraries
+        run: make test-userscripts
+      - name: Build standalone userscripts
+        env:
+          APP_ARTIFACTS_ROOT: ${{ runner.temp }}/userscripts-artifacts
+        run: |
+          set -euo pipefail
+          make build APP=userscripts CPU=native
+          source="$APP_ARTIFACTS_ROOT/native/userscripts"
+          output="$RUNNER_TEMP/userscripts-release"
+          mkdir -p "$output"
+          count=0
+          for artifact in "$source"/userscripts-native-*.user.js; do
+            [[ -f "$artifact" ]] || continue
+            name="${artifact##*/userscripts-native-}"
+            cp "$artifact" "$output/$name"
+            count=$((count + 1))
+          done
+          [[ "$count" -eq 4 ]] || {
+            echo "Expected four userscript bundles, found $count in $source" >&2
+            exit 1
+          }
+          python3 watchers/scripts/bundle_userscripts.py \
+            --source "$output" --output "$output/userscripts.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: userscripts-release
+          path: ${{ runner.temp }}/userscripts-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish latest passing userscripts
+    needs: [test_build]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: userscripts-release
+          path: ${{ runner.temp }}/userscripts-release
+      - name: Update the rolling userscripts release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_DIR: ${{ runner.temp }}/userscripts-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="userscripts-latest"
+          title="Userscripts - latest passing main build"
+          printf 'Latest passing userscript bundles.\n\nSource commit: %s\n' "$GITHUB_SHA" \
+            > "$RUNNER_TEMP/userscripts-release-notes.md"
+
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" \
+              --title "$title" --notes-file "$RUNNER_TEMP/userscripts-release-notes.md"
+          fi
+
+          gh release upload "$tag" "$ASSET_DIR"/*.user.js "$ASSET_DIR/userscripts.zip" --clobber
+
+          expected="$(find "$ASSET_DIR" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)"
+          existing="$(gh release view "$tag" --json assets --jq '.assets[].name')"
+          while IFS= read -r asset; do
+            [[ -n "$asset" ]] || continue
+            if ! grep -Fxq -- "$asset" <<< "$expected"; then
+              gh release delete-asset "$tag" "$asset" --yes
+            fi
+          done <<< "$existing"
+
+          gh release edit "$tag" --draft=false --latest=false --title "$title" \
+            --notes-file "$RUNNER_TEMP/userscripts-release-notes.md"

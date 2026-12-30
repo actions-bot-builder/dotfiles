@@ -1032,8 +1032,25 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  userscripts_release_gate:
+    needs: [plan]
+    if: >-
+      ${{ github.event_name == 'push' &&
+          contains(needs.plan.outputs.components, '"userscripts"') }}
+    name: Required userscript library tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Test userscripts and browser libraries
+        run: make test-userscripts
+
   publish:
-    needs: [plan, build, publish_commonui_sdk_package]
+    needs: [plan, build, publish_commonui_sdk_package, userscripts_release_gate]
     name: Publish ${{ matrix.release_label }}
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
@@ -1041,6 +1058,8 @@ jobs:
           (needs.plan.outputs.sdk_package_required != 'true' ||
            needs.publish_commonui_sdk_package.result == 'success') &&
           needs.plan.result == 'success' &&
+          (matrix.component != 'userscripts' ||
+           needs.userscripts_release_gate.result == 'success') &&
           needs.plan.outputs.components != '[]' }}
     runs-on: ubuntu-latest
     permissions:
@@ -1066,9 +1085,14 @@ jobs:
           VERSIONS: ${{ needs.plan.outputs.versions }}
           TAGS: ${{ needs.plan.outputs.tags }}
           CPU_TARGETS: ${{ needs.plan.outputs.cpus }}
+          USERSCRIPTS_TEST_RESULT: ${{ needs.userscripts_release_gate.result }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$COMPONENT" == "userscripts" && "$USERSCRIPTS_TEST_RESULT" != "success" ]]; then
+            echo "Userscript and browser-library tests did not pass; refusing to publish." >&2
+            exit 1
+          fi
           version=$(python3 -c 'import json,os; print(json.loads(os.environ["VERSIONS"])[os.environ["COMPONENT"]])')
           tag=$(python3 -c 'import json,os; print(json.loads(os.environ["TAGS"])[os.environ["COMPONENT"]])')
           mkdir -p release-assets

@@ -36,12 +36,15 @@ WebDAV. It checks `WATCHERS_USERSCRIPTS_DIR`, then
 at the installed release bundles, so the daemon does not build scripts itself.
 
 The current release workflow publishes versioned component releases; its
-component-test job is non-blocking. It does not yet publish a new stable
-userscript URL after every passing userscript test run. That needs a blocking
-userscript test/build job followed by publication to a stable public endpoint,
-plus a local updater or remote URL so a machine can retrieve that bundle
-without updating the `DOTFILES_SYNC_REPO` checkout. Browser tracker ACK/SEEN
-state stays in browser-local storage and is not published with script bundles.
+component-test job is non-blocking. Separately,
+`.github/workflows/userscripts-release.yml` tests the userscripts and their
+Watchers browser libraries, builds all four bundles, and updates the rolling
+`userscripts-latest` GitHub Release only when those checks succeed. The script
+headers point to that release for updates, so Violentmonkey can fetch new
+versions without requiring the `DOTFILES_SYNC_REPO` checkout. Existing
+installations may need a one-time update/reinstall to pick up those URLs.
+Browser tracker ACK/SEEN state stays in browser-local storage and is not
+published with script bundles.
 
 ## Watchers and Spicetify
 

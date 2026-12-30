@@ -2,6 +2,8 @@
 // @name         SoundCloud & Spotify Feed Filter (Cross-Platform Sync)
 // @namespace    http://tampermonkey.net/
 // @version      5.17
+// @downloadURL  https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/music-stream-saver.user.js
+// @updateURL    https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/music-stream-saver.user.js
 // @match        https://soundcloud.com/*
 // @match        https://open.spotify.com/*
 // @match        https://spotidown.app/*

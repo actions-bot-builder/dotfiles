@@ -2,6 +2,8 @@
 // @name         Watchers Music Status
 // @namespace    https://github.com/actions-bot-builder/dotfiles
 // @version      1.0.0
+// @downloadURL  https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/watchers-status.user.js
+// @updateURL    https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/watchers-status.user.js
 // @description  Shows the local Watchers listening database state on the Spotify web player.
 // @match        https://open.spotify.com/*
 // @grant        GM_xmlhttpRequest

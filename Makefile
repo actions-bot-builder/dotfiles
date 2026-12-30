@@ -30,7 +30,7 @@ include make/ram-build.mk
 include make/native-cpp-apps.mk
 
 .DEFAULT_GOAL := help
-.PHONY: help list build run test version version-auto release-plan release-build release-test install-release download-release generate-tokens generate-repo-map check-repo-map what-to-release \
+.PHONY: help list build run test test-userscripts version version-auto release-plan release-build release-test install-release download-release generate-tokens generate-repo-map check-repo-map what-to-release \
 	generate-cmake-sources check-cmake-sources generate-cpp-json-fields check-cpp-json-fields \
 	generate-release-automation check-release-automation generate-dependency-graph check-dependency-graph \
 	generate-contract-revision check-contract-revision generate-commonui-docs generate-commonui-parity generate-watchlistd \
@@ -52,6 +52,7 @@ help:
 		'$(APP_MAKE) build APP=<component>[,...] [CPU=native|intel13|intel11|amd5700u] [DEV=1]' \
 		'$(APP_MAKE) run APP=<executable-app> [CPU=...] [DEV=1] [ARGS="--help"]' \
 		'$(APP_MAKE) test [APP=<component>[,...]] [CPU=...]' \
+		'$(APP_MAKE) test-userscripts  # userscript, tracker, and Watchers browser-library regressions' \
 		'./dev_run --list  # list components runnable as development builds' \
 		'./dev_run <target> [ARGS]  # run a DEV=1 build without installing' \
 		'./install-dev --list  # list selective development install targets' \
@@ -165,6 +166,11 @@ test:
 	else \
 		$(PYTHON) $(APP_TOOL) test-all --cpu "$(CPU)"; \
 	fi
+
+test-userscripts:
+	@$(MAKE) --no-print-directory test APP=userscripts
+	@$(MAKE) --no-print-directory check-youtube-tracker-lib
+	@$(MAKE) --no-print-directory -C watchers test-extension
 
 version:
 	@set -eu; \

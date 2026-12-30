@@ -2,6 +2,8 @@
 // @name         IMDb Shared Watchlist Quick Actions
 // @namespace    http://tampermonkey.net/
 // @version      2.5.2
+// @downloadURL  https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/imdb-watchlist.user.js
+// @updateURL    https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest/imdb-watchlist.user.js
 // @description  IMDb Watchlist, Ignore, Hide, and MyMedia actions backed by watchlistd
 // @match        https://*.imdb.com/*
 // @grant        GM_xmlhttpRequest

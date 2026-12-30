@@ -1032,11 +1032,13 @@ def test_source_only_version_changes_still_run_their_selected_tests():
         "plan",
         "build",
         "publish_commonui_sdk_package",
+        "userscripts_release_gate",
     ]
     assert jobs["publish"]["strategy"]["fail-fast"] is False
     assert "!cancelled()" in jobs["publish"]["if"]
     assert "needs.plan.outputs.sdk_package_required != 'true'" in jobs["publish"]["if"]
     assert "needs.publish_commonui_sdk_package.result == 'success'" in jobs["publish"]["if"]
+    assert "needs.userscripts_release_gate.result == 'success'" in jobs["publish"]["if"]
     assert "test" not in jobs["publish"]["needs"]
     assert "needs.test.result" not in jobs["publish"]["if"]
     assert "needs.checks.result" not in jobs["publish"]["if"]
@@ -2745,6 +2747,7 @@ def test_workflows_use_current_node24_action_releases():
         "actions/checkout": 7,
         "actions/cache": 6,
         "actions/setup-go": 7,
+        "actions/setup-node": 7,
         "actions/upload-artifact": 7,
         "actions/download-artifact": 8,
         "actions/setup-python": 7,
