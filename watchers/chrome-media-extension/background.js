@@ -1055,11 +1055,8 @@ async function updateYouTubeBadge() {
     const cachedVideos = Array.isArray(stored?.[YT_SUBS_CACHE_KEY]?.videos)
       ? stored[YT_SUBS_CACHE_KEY].videos
       : [];
-    let unreadIds = unreadState.video_ids;
-    if (cachedVideos.length > 0) {
-      const cachedIds = new Set(cachedVideos.map((video) => video?.videoId).filter(isYouTubeVideoId));
-      unreadIds = unreadIds.filter((id) => cachedIds.has(id));
-    }
+    const cachedIds = new Set(cachedVideos.map((video) => video?.videoId).filter(isYouTubeVideoId));
+    const unreadIds = unreadState.video_ids.filter((id) => cachedIds.has(id));
     let trackerState = null;
     if (unreadIds.length) {
       const trackerStored = await chrome.storage.local.get(YT_TRACKER_STORAGE_KEY);
@@ -1078,6 +1075,22 @@ function queueYouTubeBadgeUpdate() {
     .then(() => updateYouTubeBadge())
     .catch(() => {});
   return youtubeBadgeUpdateChain;
+}
+
+async function clearYouTubeBadgeForPopup() {
+  const stored = await chrome.storage.local.get(YT_UNREAD_STORAGE_KEY);
+  const unread = normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
+  if (unread.video_ids.length > 0) {
+    await chrome.storage.local.set({
+      [YT_UNREAD_STORAGE_KEY]: {
+        ...unread,
+        schema_version: 1,
+        video_ids: [],
+        updated_at_ms: Date.now()
+      }
+    });
+  }
+  await queueYouTubeBadgeUpdate();
 }
 
 async function ensureYouTubeRefreshAlarm() {
@@ -1728,6 +1741,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const tabId = sender.tab.id;
     setTimeout(() => chrome.tabs.remove(tabId).catch(() => {}), 4000);
     return;
+  }
+
+  if (msg?.type === "youtube_popup_opened") {
+    if (!isPopupSender(sender)) {
+      sendResponse({ ok: false, error: "YouTube badge clearing is only available in the Watchers popup." });
+      return;
+    }
+    clearYouTubeBadgeForPopup().then(
+      () => sendResponse({ ok: true }),
+      (err) => sendResponse({ ok: false, error: err?.message || "Could not clear the YouTube badge." })
+    );
+    return true;
+  }
+
+  if (msg?.type === "youtube_badge_refresh") {
+    if (!isPopupSender(sender)) {
+      sendResponse({ ok: false, error: "YouTube badge updates are only available in the Watchers popup." });
+      return;
+    }
+    queueYouTubeBadgeUpdate().then(
+      () => sendResponse({ ok: true }),
+      (err) => sendResponse({ ok: false, error: err?.message || "Could not update the YouTube badge." })
+    );
+    return true;
   }
 
   if (msg?.type === "youtube_subscriptions_get") {

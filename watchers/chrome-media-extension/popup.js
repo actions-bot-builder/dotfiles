@@ -505,6 +505,7 @@ function saveYtStateMap() {
   ytSaveChain = ytSaveChain
     .catch(() => {})
     .then(() => chrome.storage.local.set({ [YT_TRACKER_STORAGE_KEY]: { ...ytStateMap } }))
+    .then(() => chrome.runtime.sendMessage({ type: "youtube_badge_refresh" }))
     .catch(() => {});
   return ytSaveChain;
 }
@@ -716,6 +717,18 @@ function renderYtSubscriptions(videos) {
   updateYtCounts();
 }
 
+async function notifyYouTubePopupOpened() {
+  try {
+    await chrome.runtime.sendMessage({ type: "youtube_popup_opened" });
+  } catch (_err) {}
+}
+
+async function initializeYouTubePopup() {
+  await notifyYouTubePopupOpened();
+  await loadYtSubscriptions(false);
+  await notifyYouTubePopupOpened();
+}
+
 async function loadYtSubscriptions(force = false) {
   const gen = ++ytLoadGen;
   if (ytRefreshBtn) ytRefreshBtn.classList.add("spinning");
@@ -814,4 +827,4 @@ if (popoutBtn) {
 
 void initialize();
 void initializeKeyjumpSettings();
-void loadYtSubscriptions(false);
+void initializeYouTubePopup();

@@ -44,6 +44,9 @@ async function loadPopup({ stored = {} } = {}) {
       getURL: (path) => `chrome-extension://watchers-test-id/${path}`,
       sendMessage: async (message) => {
         messages.push(JSON.parse(JSON.stringify(message)));
+        if (message.type === "youtube_popup_opened" || message.type === "youtube_badge_refresh") {
+          return { ok: true };
+        }
         if (message.type === "youtube_subscriptions_get") return { ok: true, videos };
         if (message.type === "keyjump_config_get") {
           return {
@@ -113,6 +116,18 @@ async function loadPopup({ stored = {} } = {}) {
     cards: list.children
   };
 }
+
+test("opening the popup dismisses the YouTube badge before and after loading subscriptions", async () => {
+  const popup = await loadPopup();
+  const types = popup.messages.map((message) => message.type);
+  const subscriptionIndex = types.indexOf("youtube_subscriptions_get");
+  assert.ok(subscriptionIndex !== -1);
+  assert.ok(types.indexOf("youtube_popup_opened") !== -1);
+  assert.ok(types.indexOf("youtube_popup_opened") < subscriptionIndex);
+  assert.ok(types.lastIndexOf("youtube_popup_opened") > subscriptionIndex);
+  assert.deepEqual(popup.cards.map((card) => card.dataset.status), ["new", "new"]);
+  assert.equal(popup.storage.data.yt_subs_tracker_v2, undefined, "opening the popup must not ACK videos");
+});
 
 test("popup renders new subscriptions without marking them acknowledged", async () => {
   const popup = await loadPopup();
@@ -216,6 +231,23 @@ test("badge click resets a card to new and storage deletions are respected witho
   assert.deepEqual(popup.storage.data.yt_subs_tracker_v2, {});
 });
 
+test("ACKing all YouTube cards requests a badge update and reports zero new videos", async () => {
+  const popup = await loadPopup();
+  for (const card of popup.cards) {
+    card.emit("mouseenter");
+    card.emit("pointermove", { clientX: 5, clientY: 5 });
+    popup.timers.advance(400);
+    await flush(4);
+    card.emit("mouseleave");
+  }
+  await waitFor(() => Object.keys(popup.storage.data.yt_subs_tracker_v2 || {}).length === 2);
+  assert.deepEqual(popup.cards.map((card) => card.dataset.status), ["ack", "ack"]);
+  assert.equal(popup.document.getElementById("yt-counts").textContent, "2 (0 new, 2 ack, 0 seen)");
+  await waitFor(() =>
+    popup.messages.filter((message) => message.type === "youtube_badge_refresh").length >= 2
+  );
+});
+
 test("clicking refresh forces a refetch and ignores stale auto-refresh responses", async () => {
   const html = readFileSync(popupHtmlPath, "utf8");
   const document = new MockDocument(html);
@@ -234,6 +266,9 @@ test("clicking refresh forces a refetch and ignores stale auto-refresh responses
       getURL: (path) => `chrome-extension://watchers-test-id/${path}`,
       sendMessage: (message) => {
         messages.push(JSON.parse(JSON.stringify(message)));
+        if (message.type === "youtube_popup_opened" || message.type === "youtube_badge_refresh") {
+          return Promise.resolve({ ok: true });
+        }
         if (message.type === "youtube_subscriptions_get") {
           return new Promise((resolve) => {
             pending.push({ force: message.force, resolve });

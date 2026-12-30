@@ -11,6 +11,16 @@ const {
 } = require("./extension_harness.cjs");
 
 const REFRESH_ALARM = "watchers_youtube_subscriptions_refresh";
+const POPUP_SENDER = {
+  id: "watchers-test-id",
+  url: "chrome-extension://watchers-test-id/popup.html"
+};
+
+function sendPopupMessage(extension, message) {
+  return new Promise((resolve) => {
+    extension.runtimeMessage.emit(message, POPUP_SENDER, resolve);
+  });
+}
 
 function lockupVideo({
   videoId,
@@ -478,6 +488,100 @@ test("temporary Spotify badge restores the current YouTube unread count", async 
   await waitFor(() => extension.badge.text === "1");
 });
 
+test("stale unread IDs do not show a badge when no cached feed exists", async () => {
+  const extension = await loadBackgroundExtension({
+    stored: {
+      yt_subs_unread_v2: {
+        schema_version: 1,
+        video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb"],
+        updated_at_ms: 1
+      }
+    }
+  });
+  await waitFor(() => extension.badge.textHistory.length > 0);
+  assert.equal(extension.badge.text, "", "unread IDs without cached videos must not badge");
+});
+
+test("opening the popup clears the YouTube badge without ACKing and later uploads still badge", async () => {
+  let stream = [
+    { videoRenderer: legacyVideo({ ...OLD_VIDEO, videoId: "aaaaaaaaaaa", title: "Older upload", author: "Old Channel", authorUrl: "https://www.youtube.com/@oldchannel" }) },
+    { videoRenderer: legacyVideo({ ...OLD_VIDEO, videoId: "bbbbbbbbbbb", title: "Unread upload", author: "Old Channel", authorUrl: "https://www.youtube.com/@oldchannel" }) }
+  ];
+  const extension = await loadBackgroundExtension({
+    stored: {
+      yt_subscriptions_cache_v2: {
+        schema_version: 1,
+        videos: [
+          { ...OLD_VIDEO },
+          { ...OLD_VIDEO, videoId: "bbbbbbbbbbb", title: "Unread upload" }
+        ],
+        updated_at_ms: 1
+      },
+      yt_subs_unread_v2: {
+        schema_version: 1,
+        video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb"],
+        updated_at_ms: 1
+      },
+      yt_subs_tracker_v2: {}
+    },
+    fetchImpl: async () => feedResponse(stream)
+  });
+  await waitFor(() => extension.badge.text === "2");
+
+  const response = await sendPopupMessage(extension, { type: "youtube_popup_opened" });
+  assert.equal(response.ok, true);
+  await waitFor(() => extension.badge.text === "");
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v2.video_ids, []);
+  assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, {}, "opening the popup must not ACK videos");
+
+  extension.emitAlarm(REFRESH_ALARM);
+  await waitFor(() =>
+    extension.fetchCalls.length === 1 &&
+    extension.storage.data.yt_subscriptions_cache_v2.updated_at_ms > 1 &&
+    extension.storage.data.yt_subs_unread_v2.updated_at_ms > 1
+  );
+  assert.equal(extension.badge.text, "");
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v2.video_ids, []);
+
+  stream = [
+    ...stream,
+    { videoRenderer: legacyVideo({ ...OLD_VIDEO, videoId: "ccccccccccc", title: "Future upload", author: "Old Channel", authorUrl: "https://www.youtube.com/@oldchannel" }) }
+  ];
+  extension.emitAlarm(REFRESH_ALARM);
+  await waitFor(() => extension.fetchCalls.length === 2 && extension.badge.text === "1");
+  assert.deepEqual(extension.storage.data.yt_subs_unread_v2.video_ids, ["ccccccccccc"]);
+  assert.deepEqual(extension.storage.data.yt_subs_tracker_v2, {});
+});
+
+test("a popup badge refresh recomputes the count after all cached videos are ACKed", async () => {
+  const extension = await loadBackgroundExtension({
+    stored: {
+      yt_subscriptions_cache_v2: {
+        schema_version: 1,
+        videos: [
+          { videoId: "aaaaaaaaaaa" },
+          { videoId: "bbbbbbbbbbb" }
+        ],
+        updated_at_ms: 1
+      },
+      yt_subs_unread_v2: {
+        schema_version: 1,
+        video_ids: ["aaaaaaaaaaa", "bbbbbbbbbbb"],
+        updated_at_ms: 1
+      }
+    }
+  });
+  await waitFor(() => extension.badge.text === "2");
+
+  extension.storage.data.yt_subs_tracker_v2 = {
+    aaaaaaaaaaa: { ack: 100 },
+    bbbbbbbbbbb: { ack: 100 }
+  };
+  const response = await sendPopupMessage(extension, { type: "youtube_badge_refresh" });
+  assert.equal(response.ok, true);
+  assert.equal(extension.badge.text, "", "ACKing every cached video must clear the badge");
+});
+
 test("the extension manifest wires YouTube permissions, tracking, and alarms", () => {
   const manifest = JSON.parse(readFileSync(join(extensionDir, "manifest.json"), "utf8"));
   assert.ok(manifest.permissions.includes("alarms"));
@@ -489,19 +593,8 @@ test("the extension manifest wires YouTube permissions, tracking, and alarms", (
   assert.ok(tracker.matches.includes("https://www.youtube.com/*"));
 });
 
-const POPUP_SENDER = {
-  id: "watchers-test-id",
-  url: "chrome-extension://watchers-test-id/popup.html"
-};
-
 function requestSubscriptions(extension, force = false) {
-  return new Promise((resolve) => {
-    extension.runtimeMessage.emit(
-      { type: "youtube_subscriptions_get", force },
-      POPUP_SENDER,
-      resolve
-    );
-  });
+  return sendPopupMessage(extension, { type: "youtube_subscriptions_get", force });
 }
 
 test("YouTube scraper bypasses HTTP cache, skips non-feed shelves and unselected tabs, and sorts newest first", async () => {
