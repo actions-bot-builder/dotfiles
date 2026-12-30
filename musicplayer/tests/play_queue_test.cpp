@@ -145,6 +145,7 @@ private slots:
   void testMinimizedStartupStateIsSetBeforeTheFirstShow();
   void testPlasmoidCommandsAreExportedDBusSlots();
   void testPlasmoidTrackSnapshotMirrorsTheSortedTable();
+  void testPlasmoidArtworkAndPlayingRowDoNotRebroadcastTracks();
   void testPlaylistSelectionFollowsPlaylistOrder();
   void testRestoredSessionFollowsPlaylistOrder();
   void testPlayResumesRestoredTrackOutsideSelectedPlaylist();
@@ -308,6 +309,23 @@ void PlayQueueTest::testPlasmoidTrackSnapshotMirrorsTheSortedTable() {
   QCOMPARE(status.value(QStringLiteral("sortOrder")).toInt(),
            static_cast<int>(Qt::DescendingOrder));
   QCOMPARE(status.value(QStringLiteral("viewPlaylistName")).toString(), QString());
+}
+
+void PlayQueueTest::testPlasmoidArtworkAndPlayingRowDoNotRebroadcastTracks() {
+  MainWindow window;
+  QCoreApplication::processEvents();
+
+  QSignalSpy tracksSpy(&window, &MainWindow::plasmoidTracksChanged);
+  QSignalSpy artSpy(&window, &MainWindow::plasmoidArtworkReady);
+
+  window.requestPlasmoidArtwork(m_songA);
+  QTRY_COMPARE_WITH_TIMEOUT(artSpy.count(), 1, 5000);
+  QTest::qWait(50);
+  QCOMPARE(tracksSpy.count(), 0);
+
+  window.m_libraryModel->setPlayingFilePath(m_songB);
+  QTest::qWait(50);
+  QCOMPARE(tracksSpy.count(), 0);
 }
 
 void PlayQueueTest::testStartupDoesNotQueueSpotifyArtistSearches() {

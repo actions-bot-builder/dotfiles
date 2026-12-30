@@ -26,6 +26,18 @@ TestCase {
         signalName: "playerStartRequested"
     }
 
+    SignalSpy {
+        id: tracksChangedSpy
+        target: bridge
+        signalName: "tracksChanged"
+    }
+
+    SignalSpy {
+        id: artworkUpdatedSpy
+        target: bridge
+        signalName: "artworkUpdated"
+    }
+
     function initTestCase() {
         bridge.commandRunner = function(cmd) {
             launchedCommands.push(String(cmd))
@@ -66,8 +78,38 @@ TestCase {
         compare(bridge.tracks.length, 1)
         compare(bridge.tracks[0].t, "Signal Track")
 
+        const tracksRef = bridge.tracks
+        tracksChangedSpy.clear()
+        artworkUpdatedSpy.clear()
+
         watcher.dbusplasmoidArtworkReady("/music/signal.flac", "file:///cover.jpg")
         compare(bridge.tracks[0].art, "file:///cover.jpg")
+        compare(bridge.artworkFor("/music/signal.flac"), "file:///cover.jpg")
+        verify(bridge.hasResolvedArtwork("/music/signal.flac"))
+        verify(bridge.tracks === tracksRef)
+        compare(tracksChangedSpy.count, 0)
+        compare(artworkUpdatedSpy.count, 1)
+
+        watcher.dbusplasmoidArtworkReady("/music/noart.flac", "")
+        verify(bridge.hasResolvedArtwork("/music/noart.flac"))
+        compare(bridge.artworkFor("/music/noart.flac"), "")
+        compare(tracksChangedSpy.count, 0)
+    }
+
+    function test_tracksPayloadDifferingOnlyInArtUpdatesWithoutResetting() {
+        bridge.applyTracks([
+            { r: 0, t: "One", a: "A", d: "1:00", p: "/music/one.flac" }
+        ])
+        const tracksRef = bridge.tracks
+        tracksChangedSpy.clear()
+
+        bridge.applyTracks([
+            { r: 0, t: "One", a: "A", d: "1:00", p: "/music/one.flac", art: "file:///one.png" }
+        ])
+        compare(tracksChangedSpy.count, 0)
+        verify(bridge.tracks === tracksRef)
+        compare(bridge.tracks[0].art, "file:///one.png")
+        compare(bridge.artworkFor("/music/one.flac"), "file:///one.png")
     }
 
     function test_dbusOwnerChangeClearsPlayerWhenServiceStops() {

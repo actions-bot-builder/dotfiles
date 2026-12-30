@@ -274,7 +274,21 @@ MainWindow::MainWindow(QWidget *parent)
   connect(m_proxyModel, &QAbstractItemModel::rowsRemoved, this, [this]() {
     if (m_plasmoidTracksTimer) m_plasmoidTracksTimer->start();
   });
-  connect(m_proxyModel, &QAbstractItemModel::dataChanged, this, [this]() {
+  connect(m_proxyModel, &QAbstractItemModel::dataChanged, this,
+          [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+    if (!roles.isEmpty()) {
+      bool onlyPlayingHighlight = true;
+      for (int role : roles) {
+        if (role != Qt::BackgroundRole && role != Qt::FontRole &&
+            role != TrackModel::IsPlayingRole) {
+          onlyPlayingHighlight = false;
+          break;
+        }
+      }
+      if (onlyPlayingHighlight) {
+        return;
+      }
+    }
     if (m_plasmoidTracksTimer) m_plasmoidTracksTimer->start();
   });
 

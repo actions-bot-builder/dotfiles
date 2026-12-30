@@ -129,7 +129,6 @@ void MainWindow::requestPlasmoidArtwork(const QString &filePath) {
           m_plasmoidArtworkResolved.insert(cacheKey);
           m_plasmoidTrackArtwork.insert(cacheKey, artworkUrl);
           emit plasmoidArtworkReady(filePath, artworkUrl);
-          if (m_plasmoidTracksTimer) m_plasmoidTracksTimer->start();
         },
         Qt::QueuedConnection);
   }));

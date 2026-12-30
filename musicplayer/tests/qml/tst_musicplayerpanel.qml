@@ -276,7 +276,6 @@ TestCase {
         const tracks = findChild(panel, "trackList")
         verify(tracks)
         tryVerify(function() { return tracks.count === 30 && tracks.height > 0 })
-        tryVerify(function() { return !panel._syncingTrackRows })
         // Scroll to row 15 with real wheel input; the test must not seed the
         // panel's saved scroll position itself, or it would hide the reset.
         mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
@@ -301,7 +300,6 @@ TestCase {
         // list keeps its scroll position across the model replacement.
         const previousContentY = tracks.contentY
         verify(previousContentY > 0)
-        compare(panel.trackListScrollPosition, previousContentY)
         mock.tracks = mock.tracks.map((track, index) =>
             Object.assign({}, track, { "t": track.t + " updated" }))
         compare(panel.selectedTrackPath, "/tmp/song.mp3")
@@ -310,6 +308,8 @@ TestCase {
         compare(tracks.itemAtIndex(15).selected, true)
         compare(tracks.itemAtIndex(0).selected, false)
 
+        tracks.contentY = 0
+        wait(50)
         mock.tracks = previousTracks
         mock.searchQuery = previousSearch
     }
@@ -317,6 +317,8 @@ TestCase {
     function test_trackListScrollSurvivesRowUpdates() {
         const previousTracks = mock.tracks
         const previousSearch = mock.searchQuery
+        const previousPlaylist = mock.playlistName
+        const previousPlaylists = mock.playlists
         const rows = Array.from({ length: 100 }, (_, index) => ({
             "t": "Track " + index,
             "a": "Artist",
@@ -325,42 +327,72 @@ TestCase {
             "r": index
         }))
         mock.searchQuery = ""
+        mock.playlistName = ""
+        mock.playlists = Array.from({ length: 30 }, (_, index) => "Mix " + index)
         mock.tracks = rows
         try {
             const panel = makePanel()
             const tracks = findChild(panel, "trackList")
-            verify(tracks)
+            const playlists = findChild(panel, "playlistList")
+            const scrollBar = findChild(panel, "trackScrollBar")
+            verify(tracks && playlists && scrollBar)
             tryVerify(function() { return tracks.count === 100 && tracks.height > 0 })
-            tryVerify(function() { return !panel._syncingTrackRows })
+            tryVerify(function() { return playlists.count === 30 && playlists.height > 0 })
+            verify(scrollBar.interactive)
+            verify(scrollBar.size < 1.0)
+            verify(scrollBar.minimumSize > 0)
+
+            mouseWheel(playlists, playlists.width / 2, playlists.height / 2, 0, -120)
+            tryVerify(function() { return playlists.contentY > 0 }, 2000)
 
             // Wheel/trackpad scrolling updates contentY continuously. A row
-            // payload update arriving mid-scroll (artwork responses do that)
-            // must not snap the list back to the top.
+            // payload update arriving mid-scroll must not snap back to the top.
             mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
             mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
             tryVerify(function() { return tracks.contentY > 0 }, 2000)
             const beforeUpdate = tracks.contentY
             mock.tracks = rows.map((track, index) =>
                 Object.assign({}, track, { "b": "Album " + index }))
+            verify(tracks.contentY >= beforeUpdate - 1,
+                   "track list jumped synchronously to " + tracks.contentY + " from " + beforeUpdate)
             wait(50)
             verify(tracks.contentY >= beforeUpdate - 1,
                    "track list jumped to " + tracks.contentY + " from " + beforeUpdate)
 
-            // A scrollbar drag or programmatic scroll moves contentY without
-            // ending a flick; the next row update must retain that offset.
+            // A scrollbar drag must stay active and keep its position across
+            // track updates without breaking the drag or resetting to zero.
+            tracks.contentY = 0
+            wait(50)
+            mousePress(scrollBar, scrollBar.width / 2, 10)
+            mouseMove(scrollBar, scrollBar.width / 2, scrollBar.height / 2)
+            verify(scrollBar.pressed)
+            const draggedY = tracks.contentY
+            verify(draggedY > 300)
+            mock.tracks = mock.tracks.map((track, index) =>
+                Object.assign({}, track, { "b": "Dragged Album " + index }))
+            verify(scrollBar.pressed)
+            compare(tracks.contentY, draggedY)
+            mouseMove(scrollBar, scrollBar.width / 2, scrollBar.height * 0.75)
+            verify(tracks.contentY > draggedY)
+            mouseRelease(scrollBar, scrollBar.width / 2, scrollBar.height * 0.75)
+
+            // Programmatic scroll and tail additions retain contentY synchronously.
             tracks.contentY = 420
             wait(50)
             compare(tracks.contentY, 420)
             const updatedRows = mock.tracks
             mock.tracks = updatedRows.map((track, index) =>
                 Object.assign({}, track, { "b": "Second Album " + index }))
-            tryCompare(tracks, "contentY", 420, 2000)
+            compare(tracks.contentY, 420)
+            mock.tracks = mock.tracks.concat([
+                { "t": "Track 100", "a": "Artist", "d": "1:00", "p": "/tmp/scroll-100.mp3", "r": 100 }
+            ])
+            compare(tracks.count, 101)
+            compare(tracks.contentY, 420)
 
-            // Rapid artwork arrivals while the user keeps scrolling must not
-            // reset the view between updates.
+            // Rapid row updates while scrolling must not reset the view.
             tracks.contentY = 0
             wait(50)
-            tryVerify(function() { return !panel._syncingTrackRows })
             mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120)
             tryVerify(function() { return tracks.contentY > 0 }, 2000)
             let latest = mock.tracks
@@ -373,9 +405,14 @@ TestCase {
             wait(100)
             verify(tracks.contentY > 0,
                    "repeated row updates reset the track list scroll to the top")
+
+            mock.playlistName = "Mix"
+            compare(tracks.contentY, 0)
         } finally {
             mock.tracks = previousTracks
             mock.searchQuery = previousSearch
+            mock.playlistName = previousPlaylist
+            mock.playlists = previousPlaylists
         }
     }
 
@@ -517,6 +554,7 @@ TestCase {
         // Once the app publishes its filtered result, the panel follows it.
         mock.tracks = [rows[0]]
         compare(tracks.count, 1)
+        tryVerify(function() { return tracks.itemAtIndex(0) !== null })
         compare(tracks.itemAtIndex(0).modelData.t, "Canonical Song")
 
         mock.tracks = previous

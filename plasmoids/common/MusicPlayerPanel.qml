@@ -25,13 +25,10 @@ UI.Panel {
     property string searchText: ""
     property var recentSearches: []
     property string selectedTrackPath: ""
-    property real trackListScrollPosition: 0
-    // Rows shown by the track ListView. Kept separate from player.tracks so an
-    // incoming payload can be applied after remembering the current scroll
-    // position instead of letting the model reset erase it first.
+    // Rows shown by the track ListView, already filtered and sorted by the app.
     property var trackRows: []
-    property bool _syncingTrackRows: false
-    property int _trackRowsRevision: 0
+    property string _lastPlaylistName: ""
+    property string _lastSearchQuery: ""
     readonly property int sortColumn: player ? Number(player.sortColumn) : -1
     readonly property int sortOrder: player ? Number(player.sortOrder) : Qt.AscendingOrder
 
@@ -110,47 +107,90 @@ UI.Panel {
         text: "DATE"
     }
 
-    // Replacing a JS-array ListView model resets its scroll offset to zero.
-    // Restore the saved position after the view has processed the updated
-    // tracks; clamp when filtering or removing rows shortened the content.
-    function restoreTrackListScroll() {
-        const revision = root._trackRowsRevision
-        Qt.callLater(() => Qt.callLater(() => {
-            if (!root || !trackList || revision !== root._trackRowsRevision)
-                return
-            trackList.contentY = Math.min(root.trackListScrollPosition,
-                                          Math.max(0, trackList.contentHeight - trackList.height))
-            root._syncingTrackRows = false
-        }))
+    // Keep an incremental model so payload updates preserve the ListView's
+    // current scroll position and any active scrollbar drag.
+    ListModel {
+        id: trackListModel
+    }
+
+    function syncTrackListModel(targetCount) {
+        const currentCount = trackListModel.count
+        if (targetCount <= 0) {
+            trackListModel.clear()
+            return
+        }
+        if (targetCount < currentCount) {
+            trackListModel.remove(targetCount, currentCount - targetCount)
+        } else if (targetCount > currentCount) {
+            const batch = []
+            for (let i = currentCount; i < targetCount; ++i)
+                batch.push({ "_row": i })
+            trackListModel.append(batch)
+        }
+    }
+
+    function scrollListByWheel(list, wheel) {
+        const pixelDelta = Number(wheel.pixelDelta.y) || 0
+        const angleDelta = Number(wheel.angleDelta.y) || 0
+        const delta = pixelDelta !== 0
+            ? pixelDelta
+            : angleDelta * UI.Theme.listRowHeightCompact * 3 / 120
+        if (delta === 0)
+            return
+        list.contentY = Math.max(0, Math.min(list.contentHeight - list.height,
+                                             list.contentY - delta))
+        wheel.accepted = true
     }
 
     function syncTrackListRows() {
         const rows = root.player && root.player.tracks ? root.player.tracks : []
         if (rows === trackRows)
             return
-        if (!root._syncingTrackRows && trackList)
-            root.trackListScrollPosition = trackList.contentY
-        root._syncingTrackRows = true
         root.trackRows = rows
-        root._trackRowsRevision += 1
-        root.restoreTrackListScroll()
+        root.syncTrackListModel(rows.length)
     }
 
     Connections {
         target: root.player
+        ignoreUnknownSignals: true
         function onSearchQueryChanged() {
-            root.searchText = String(root.player.searchQuery || "")
+            const nextQuery = String(root.player.searchQuery || "")
+            root.searchText = nextQuery
+            if (nextQuery !== root._lastSearchQuery) {
+                root._lastSearchQuery = nextQuery
+                if (trackList) {
+                    trackList.cancelFlick()
+                    trackList.contentY = 0
+                }
+            }
+        }
+        function onPlaylistNameChanged() {
+            const nextPlaylist = String(root.player.playlistName || "")
+            if (nextPlaylist !== root._lastPlaylistName) {
+                root._lastPlaylistName = nextPlaylist
+                if (trackList) {
+                    trackList.cancelFlick()
+                    trackList.contentY = 0
+                }
+            }
         }
         function onTracksChanged() {
             root.syncTrackListRows()
         }
     }
 
-    onPlayerChanged: syncTrackListRows()
+    onPlayerChanged: {
+        _lastPlaylistName = String(root.player ? (root.player.playlistName || "") : "")
+        _lastSearchQuery = String(root.player ? (root.player.searchQuery || "") : "")
+        syncTrackListRows()
+    }
 
     Component.onCompleted: {
-        if (root.player)
-            searchText = String(root.player.searchQuery || "")
+        if (root.player) {
+            _lastPlaylistName = String(root.player.playlistName || "")
+            _lastSearchQuery = String(root.player.searchQuery || "")
+            searchText = _lastSearchQuery
+        }
         root.syncTrackListRows()
     }
 
@@ -405,6 +445,13 @@ UI.Panel {
             text: root.searchText
             onSearchQueued: (query) => {
                 root.searchText = query
+                if (query !== root._lastSearchQuery) {
+                    root._lastSearchQuery = query
+                    if (trackList) {
+                        trackList.cancelFlick()
+                        trackList.contentY = 0
+                    }
+                }
                 if (root.player && root.player.setSearchQuery)
                     root.player.setSearchQuery(query)
             }
@@ -468,9 +515,26 @@ UI.Panel {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        interactive: true
                         model: root.player ? root.player.playlists : []
 
-                        QQC.ScrollBar.vertical: UI.ScrollBar { }
+                        HoverHandler {
+                            id: playlistListHover
+                        }
+
+                        QQC.ScrollBar.vertical: UI.ScrollBar {
+                            id: playlistScroll
+                            interactive: true
+                            areaHovered: playlistListHover.hovered
+                            minimumSize: playlistList.height > 0
+                                ? Math.min(0.5, UI.Tokens.scrollbarHandleMinLength / playlistList.height)
+                                : 0
+                        }
+
+                        WheelHandler {
+                            onWheel: (wheel) => root.scrollListByWheel(playlistList, wheel)
+                        }
 
                         // The shared row supplies the selection and hover fills,
                         // so this list cannot drift from the other lists.
@@ -484,7 +548,8 @@ UI.Panel {
 
                             objectName: "playlistRow_" + index
 
-                            width: playlistList.width
+                            width: playlistList.width - (playlistScroll.visible && playlistScroll.size < 1.0
+                                                         ? playlistScroll.width : 0)
                             height: UI.Theme.listRowHeightCompact - 4
                             radius: UI.Theme.xsRadius
                             selected: isCurrent
@@ -681,23 +746,32 @@ UI.Panel {
                         Layout.minimumWidth: 0
                         Layout.minimumHeight: 0
                         clip: true
-                        model: root.sortedRows
+                        boundsBehavior: Flickable.StopAtBounds
+                        interactive: true
+                        model: trackListModel
                         currentIndex: -1
-                        // Track every position change, not only movementEnded:
-                        // wheel scrolling and scrollbar drags update contentY
-                        // without ending a flick, and artwork/payload updates
-                        // must restore from the latest user position.
-                        onContentYChanged: {
-                            if (!root._syncingTrackRows)
-                                root.trackListScrollPosition = contentY
+
+                        HoverHandler {
+                            id: trackListHover
+                        }
+
+                        WheelHandler {
+                            onWheel: (wheel) => root.scrollListByWheel(trackList, wheel)
                         }
 
                         QQC.ScrollBar.vertical: UI.ScrollBar {
                             id: trackScroll
+                            objectName: "trackScrollBar"
+                            interactive: true
+                            areaHovered: trackListHover.hovered
+                            minimumSize: trackList.height > 0
+                                ? Math.min(0.5, UI.Tokens.scrollbarHandleMinLength / trackList.height)
+                                : 0
                         }
 
                         footer: UI.Label {
                             width: trackList.width
+                            height: visible ? implicitHeight : 0
                             visible: !root.filteredRows.length
                             text: root.player && root.player.isPlayerActive
                                 ? (root.player.tracks.length
@@ -711,8 +785,38 @@ UI.Panel {
 
                         delegate: UI.ListRow {
                             id: trackRow
-                            required property var modelData
                             required property int index
+
+                            readonly property var modelData:
+                                (index >= 0 && index < root.sortedRows.length)
+                                ? root.sortedRows[index] : ({})
+                            readonly property string trackPath: String(trackRow.modelData.p || "")
+                            readonly property string resolvedArtUrl: {
+                                const rowArt = String(trackRow.modelData.art || "")
+                                if (rowArt.length > 0)
+                                    return rowArt
+                                if (root.player && root.player.artworkFor) {
+                                    const rev = root.player.artworkRevision
+                                    const cached = root.player.artworkFor(trackRow.trackPath, rev)
+                                    if (cached.length > 0)
+                                        return cached
+                                }
+                                return trackRow.isCurrentTrack && root.player
+                                       ? String(root.player.artUrl || "") : ""
+                            }
+                            property string _requestedArtPath: ""
+
+                            function requestRowArtwork() {
+                                if (!root.player || trackPath.length === 0
+                                        || trackPath === _requestedArtPath)
+                                    return
+                                _requestedArtPath = trackPath
+                                if (!trackRow.modelData.art
+                                        && !(root.player.hasResolvedArtwork
+                                             && root.player.hasResolvedArtwork(trackPath))) {
+                                    root.player.requestArtwork(trackPath)
+                                }
+                            }
 
                             readonly property bool isCurrentTrack:
                                 PlayerUtils.isCurrentTrack(trackRow.modelData,
@@ -765,9 +869,15 @@ UI.Panel {
                                 onDoubleClicked: playTrack()
                             }
 
-                            Component.onCompleted: {
-                                if (root.player && !trackRow.modelData.art)
-                                    root.player.requestArtwork(trackRow.modelData.p)
+                            onTrackPathChanged: requestRowArtwork()
+                            Component.onCompleted: requestRowArtwork()
+
+                            Connections {
+                                target: root
+                                function onPlayerChanged() {
+                                    trackRow._requestedArtPath = ""
+                                    trackRow.requestRowArtwork()
+                                }
                             }
 
                             RowLayout {
@@ -795,14 +905,12 @@ UI.Panel {
                                         anchors.fill: parent
                                         anchors.margins: artFrame.border.width
                                         source: PlayerUtils.artworkSource(
-                                                    trackRow.modelData.art || (trackRow.isCurrentTrack
-                                                                      ? (root.player ? root.player.artUrl : "")
-                                                                      : ""),
+                                                    trackRow.resolvedArtUrl,
                                                     true, root.noCoverSource)
                                         fillMode: Image.PreserveAspectCrop
                                         sourceSize.width: Math.max(1, Math.round(23 * Screen.devicePixelRatio))
                                         sourceSize.height: Math.max(1, Math.round(23 * Screen.devicePixelRatio))
-                                        asynchronous: false
+                                        asynchronous: true
                                         visible: status === Image.Ready
                                         layer.enabled: visible
                                         layer.effect: MultiEffect {

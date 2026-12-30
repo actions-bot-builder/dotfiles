@@ -33,6 +33,9 @@ Item {
 
     property var tracks: []
     property var playlists: []
+    property var artworkByPath: ({})
+    property var _resolvedArtworkPaths: ({})
+    property int artworkRevision: 0
 
     property bool bridgeEnabled: true
     /// Tests assign a recorder here so bridge behavior can be checked without
@@ -53,6 +56,7 @@ Item {
     property double pendingUntil: 0
 
     signal playerStartRequested(bool startPlaying)
+    signal artworkUpdated(string filePath, string artUrl)
 
     function clampPosition(ms) {
         const value = Math.max(0, Number(ms) || 0)
@@ -115,6 +119,11 @@ Item {
                 tracks = []
             if (playlists.length > 0)
                 playlists = []
+            if (Object.keys(artworkByPath).length > 0 || Object.keys(_resolvedArtworkPaths).length > 0) {
+                artworkByPath = ({})
+                _resolvedArtworkPaths = ({})
+                artworkRevision += 1
+            }
             return
         }
         const wasActive = isPlayerActive
@@ -219,12 +228,23 @@ Item {
         })
     }
 
+    function artworkFor(filePath) {
+        const path = String(filePath || "")
+        return path.length > 0 ? (artworkByPath[path] || "") : ""
+    }
+
+    function hasResolvedArtwork(filePath) {
+        const path = String(filePath || "")
+        return path.length > 0 && _resolvedArtworkPaths[path] === true
+    }
+
     function requestArtwork(filePath) {
-        if (!bridgeEnabled || !String(filePath))
+        const path = String(filePath || "")
+        if (!bridgeEnabled || path.length === 0 || hasResolvedArtwork(path))
             return
         const reply = DBus.SessionBus.asyncCall(playerMessage(
             "org.dotfiles.musicplayer", "/org/dotfiles/musicplayer",
-            "org.dotfiles.musicplayer", "requestPlasmoidArtwork", [String(filePath)]))
+            "org.dotfiles.musicplayer", "requestPlasmoidArtwork", [path]))
         reply.finished.connect(function() {
             if (reply.isError)
                 console.warn("Musicplayer artwork request failed:", reply.error.message)
@@ -268,14 +288,107 @@ Item {
         return reply
     }
 
+    function sameLinkArray(left, right) {
+        const leftLen = left && typeof left.length === "number" ? left.length : 0
+        const rightLen = right && typeof right.length === "number" ? right.length : 0
+        if (leftLen !== rightLen)
+            return false
+        for (let i = 0; i < leftLen; ++i) {
+            const a = left[i] || ({})
+            const b = right[i] || ({})
+            if (a.n !== b.n || a.u !== b.u || a.i !== b.i)
+                return false
+        }
+        return true
+    }
+
+    function sameTrackRow(left, right) {
+        if (left === right)
+            return true
+        if (!left || !right)
+            return false
+        const leftKeys = Object.keys(left)
+        const rightKeys = Object.keys(right)
+        for (let i = 0; i < leftKeys.length; ++i) {
+            const key = leftKeys[i]
+            if (key === "art")
+                continue
+            if (key === "l") {
+                if (!sameLinkArray(left.l, right.l))
+                    return false
+            } else if (left[key] !== right[key]) {
+                return false
+            }
+        }
+        for (let i = 0; i < rightKeys.length; ++i) {
+            const key = rightKeys[i]
+            if (key === "art" || key === "l")
+                continue
+            if (!Object.prototype.hasOwnProperty.call(left, key) && right[key] !== undefined)
+                return false
+        }
+        return sameLinkArray(left.l, right.l)
+    }
+
+    function sameTracksContent(left, right) {
+        if (left.length !== right.length)
+            return false
+        for (let i = 0; i < left.length; ++i) {
+            if (!sameTrackRow(left[i], right[i]))
+                return false
+        }
+        return true
+    }
+
+    function syncArtworkFromRows(rows, targetRows) {
+        let nextArt = null
+        let nextResolved = null
+        const updatedPaths = []
+        for (let i = 0; i < rows.length; ++i) {
+            const row = rows[i]
+            const path = String((row && row.p) || "")
+            if (path.length === 0)
+                continue
+            const rowArt = String((row && row.art) || "")
+            if (rowArt.length > 0) {
+                if (_resolvedArtworkPaths[path] !== true) {
+                    if (!nextResolved)
+                        nextResolved = Object.assign({}, _resolvedArtworkPaths)
+                    nextResolved[path] = true
+                }
+                if ((artworkByPath[path] || "") !== rowArt) {
+                    if (!nextArt)
+                        nextArt = Object.assign({}, artworkByPath)
+                    nextArt[path] = rowArt
+                    updatedPaths.push([path, rowArt])
+                }
+                if (targetRows && i < targetRows.length && targetRows[i] && targetRows[i].art !== rowArt)
+                    targetRows[i].art = rowArt
+            } else if (targetRows && i < targetRows.length && targetRows[i] && !targetRows[i].art && artworkByPath[path]) {
+                targetRows[i].art = artworkByPath[path]
+            }
+        }
+        if (nextResolved)
+            _resolvedArtworkPaths = nextResolved
+        if (nextArt) {
+            artworkByPath = nextArt
+            artworkRevision += 1
+            for (let i = 0; i < updatedPaths.length; ++i)
+                artworkUpdated(updatedPaths[i][0], updatedPaths[i][1])
+        }
+    }
+
     function applyTracks(value) {
         const rows = Array.isArray(value) ? value : []
         // An empty result is the common "file missing" case; do not reset the
         // ListView model while it is already empty.
         if (rows.length === 0 && tracks.length === 0)
             return
-        if (JSON.stringify(rows) === JSON.stringify(tracks))
+        if (sameTracksContent(rows, tracks)) {
+            syncArtworkFromRows(rows, tracks)
             return
+        }
+        syncArtworkFromRows(rows, rows)
         tracks = rows
     }
 
@@ -475,19 +588,28 @@ Item {
         }
 
         function dbusplasmoidArtworkReady(filePath, artUrl) {
+            const path = String(filePath || "")
             const url = String(artUrl || "")
+            if (path.length === 0)
+                return
+            if (bridge._resolvedArtworkPaths[path] !== true) {
+                const nextResolved = Object.assign({}, bridge._resolvedArtworkPaths)
+                nextResolved[path] = true
+                bridge._resolvedArtworkPaths = nextResolved
+            }
+            if ((bridge.artworkByPath[path] || "") !== url) {
+                const nextArt = Object.assign({}, bridge.artworkByPath)
+                nextArt[path] = url
+                bridge.artworkByPath = nextArt
+                bridge.artworkRevision += 1
+                bridge.artworkUpdated(path, url)
+            }
             if (!url)
                 return
-            const next = bridge.tracks.slice()
-            let changed = false
-            for (let i = 0; i < next.length; ++i) {
-                if (String(next[i].p || "") === String(filePath) && next[i].art !== url) {
-                    next[i] = Object.assign({}, next[i], { art: url })
-                    changed = true
-                }
+            for (let i = 0; i < bridge.tracks.length; ++i) {
+                if (String(bridge.tracks[i].p || "") === path && bridge.tracks[i].art !== url)
+                    bridge.tracks[i].art = url
             }
-            if (changed)
-                bridge.applyTracks(next)
         }
     }
 
