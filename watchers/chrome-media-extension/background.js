@@ -1006,10 +1006,11 @@ function extractYtInitialData(html) {
 
 const YT_SUBS_CACHE_KEY = "yt_subscriptions_cache_v2";
 const YT_TRACKER_STORAGE_KEY = "yt_subs_tracker_v2";
-const YT_UNREAD_STORAGE_KEY = "yt_subs_unread_v2";
+const YT_UNREAD_STORAGE_KEY = "yt_subs_unread_v3";
 const YT_SUBS_REFRESH_ALARM = "watchers_youtube_subscriptions_refresh";
 const YT_SUBS_REFRESH_MINUTES = 10;
 const YT_BADGE_COLOR = "#CC0000";
+const YT_RELATIVE_AGE_TOLERANCE_MS = 60_000;
 let youtubeSubscriptionsFetchPromise = null;
 let youtubeBadgeUpdateChain = Promise.resolve();
 
@@ -1434,6 +1435,24 @@ function sortYouTubeVideosByAge(videos) {
     .map(({ video }) => video);
 }
 
+function isYouTubeVideoNewSince(video, previousCheckMs, nowMs) {
+  if (!Number.isFinite(previousCheckMs) || previousCheckMs <= 0 ||
+      previousCheckMs > nowMs || !Number.isFinite(nowMs)) return false;
+  const label = typeof video?.time === "string" ? video.time.trim() : "";
+  if (!label || /\b(?:live|watching)\b/i.test(label)) return false;
+
+  const ageMs = parseYouTubeRelativeAgeMs(label);
+  if (!Number.isFinite(ageMs)) return false;
+
+  const unitMatch = label.match(/(\d+)\s*([a-z\u00c0-\u017f]+)/i);
+  const unitMs = unitMatch
+    ? YT_RELATIVE_UNITS_MS[unitMatch[2].toLowerCase()] || 0
+    : 0;
+  const oldestPossibleAgeMs = ageMs + unitMs;
+  const elapsedMs = nowMs - previousCheckMs;
+  return oldestPossibleAgeMs <= elapsedMs + YT_RELATIVE_AGE_TOLERANCE_MS;
+}
+
 function extractSelectedTabContent(data) {
   const tabs = data?.contents?.twoColumnBrowseResultsRenderer?.tabs;
   if (!Array.isArray(tabs) || tabs.length === 0) return data;
@@ -1539,21 +1558,31 @@ async function fetchYouTubeSubscriptions(refreshId = latestYouTubeRefreshId) {
   }
   const previousCache = stored?.[YT_SUBS_CACHE_KEY];
   const previousVideos = Array.isArray(previousCache?.videos) ? previousCache.videos : null;
+  const previousCheckMs = typeof previousCache?.updated_at_ms === "number"
+    ? previousCache.updated_at_ms
+    : 0;
   const previousIds = new Set(
     (previousVideos || []).map((video) => video?.videoId).filter(isYouTubeVideoId)
   );
   const currentIds = [];
   const currentIdSet = new Set();
+  const currentVideosById = new Map();
   for (const video of videos) {
     if (!isYouTubeVideoId(video?.videoId) || currentIdSet.has(video.videoId)) continue;
     currentIdSet.add(video.videoId);
     currentIds.push(video.videoId);
+    currentVideosById.set(video.videoId, video);
   }
   const unread = normalizeYouTubeUnreadState(stored?.[YT_UNREAD_STORAGE_KEY]);
   const unreadIds = new Set(unread.video_ids.filter((id) => currentIdSet.has(id)));
   if (previousVideos && previousVideos.length > 0) {
+    const now = Date.now();
     for (const id of currentIds) {
-      if (!previousIds.has(id)) unreadIds.add(id);
+      if (!previousIds.has(id)) {
+        if (isYouTubeVideoNewSince(currentVideosById.get(id), previousCheckMs, now)) {
+          unreadIds.add(id);
+        }
+      }
     }
   }
   const now = Date.now();
