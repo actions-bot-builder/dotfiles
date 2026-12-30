@@ -1053,7 +1053,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            libpulse-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libfontconfig1-dev libpulse-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libx11-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev \
             libudev-dev pkg-config
       - name: Test userscripts and browser libraries
