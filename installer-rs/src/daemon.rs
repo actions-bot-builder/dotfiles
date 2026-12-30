@@ -36,7 +36,7 @@ use crate::self_update::{
     perform_self_update_with_api_root, reconcile_payload_assets, reexec_self,
     required_sdk_version_for_roots, resolve_sdk_release, resolve_self_binary_path,
     sdk_health_issue_for_requirement, sdk_health_issue_is_repairable, sdk_runtime_present,
-    sdk_version_is_older,
+    sdk_version_is_older, sdk_version_meets_requirement,
 };
 use crate::systemd::{
     reconcile_user_services, repair_failed_user_services, restart_services_for_installs,
@@ -199,6 +199,7 @@ struct DaemonState {
     sdk_verified_at: Option<Instant>,
     file_digest_cache: BTreeMap<PathBuf, FileStatDigest>,
     sdk_repair_retry_at: Option<Instant>,
+    sdk_repair_error: Option<String>,
     last_not_writable_version: String,
 }
 
@@ -549,8 +550,25 @@ fn refresh_desktop(opts: &DaemonOptions, state: &DaemonState, launcher_exe: &Pat
     }
 }
 
-fn notify_plasmashell_restart(opts: &DaemonOptions, log: &InstallerLog) {
+fn notify_plasmashell_restart(opts: &DaemonOptions, manifest: &Value, log: &InstallerLog) {
     if opts.isolated_data_home {
+        return;
+    }
+    let roots = plasmoid_source_roots(&opts.apps_root, &opts.data_home, Some(manifest));
+    let required = required_sdk_version_for_roots(&opts.apps_root, &roots);
+    let installed = required.as_ref().and_then(|_| installed_sdk_version());
+    if !sdk_version_meets_requirement(installed.as_deref(), required.as_deref()) {
+        let detail = match (installed.as_deref(), required.as_deref()) {
+            (None, Some(required)) => format!("commonui-sdk >= {required} is not installed"),
+            (Some(installed), Some(required)) => {
+                format!("commonui-sdk {installed} is older than required {required}")
+            }
+            _ => "the installed CommonUI SDK version could not be verified".to_owned(),
+        };
+        log.write(
+            "INFO",
+            &format!("Deferred Plasma Shell restart notification: {detail}"),
+        );
         return;
     }
     if spawn_plasmashell_restart_notification() {
@@ -652,13 +670,13 @@ fn heal_plasmoids(
             }
             log.write("INFO", &res.message);
             if should_restart {
-                notify_plasmashell_restart(opts, log);
+                notify_plasmashell_restart(opts, manifest, log);
             }
             res.message
         }
         Err(err) => {
             if sdk_repaired {
-                notify_plasmashell_restart(opts, log);
+                notify_plasmashell_restart(opts, manifest, log);
             }
             log.write("ERROR", &format!("Plasma widget setup failed: {err}"));
             format!("Plasma widgets failed: {err}")
@@ -750,15 +768,10 @@ fn ensure_sdk_healthy(
     log: &InstallerLog,
     force_probe: bool,
 ) -> SdkCheckOutcome {
-    if opts.isolated_data_home
-        || BUILD_REVISION.is_empty()
-        || state
-            .sdk_repair_retry_at
-            .is_some_and(|t| Instant::now() < t)
-    {
+    if opts.isolated_data_home || BUILD_REVISION.is_empty() {
         return SdkCheckOutcome::Unchanged;
     }
-    let source_roots = 
+    let source_roots =
         plasmoid_source_roots(&opts.apps_root, &opts.data_home, Some(&state.manifest));
     let required = required_sdk_version_for_roots(&opts.apps_root, &source_roots);
     let installed = installed_sdk_version();
@@ -775,13 +788,6 @@ fn ensure_sdk_healthy(
     } else {
         None
     };
-    if issue.is_none() {
-        state.verified_sdk_key = Some(sdk_key);
-        state.sdk_verified_at = Some(Instant::now());
-    } else {
-        state.verified_sdk_key = None;
-        state.sdk_verified_at = None;
-    }
     if issue.is_none()
         && let Some(latest) = state.latest_sdk_release.as_ref()
         && let Some(installed) = installed.as_ref()
@@ -793,12 +799,30 @@ fn ensure_sdk_healthy(
         ));
     }
     let Some(issue) = issue else {
-        return SdkCheckOutcome::Unchanged;
+        let recovered = state.sdk_repair_error.is_some();
+        state.verified_sdk_key = Some(sdk_key);
+        state.sdk_verified_at = Some(Instant::now());
+        state.sdk_repair_retry_at = None;
+        state.sdk_repair_error = None;
+        return if recovered {
+            SdkCheckOutcome::Repaired
+        } else {
+            SdkCheckOutcome::Unchanged
+        };
     };
+    state.verified_sdk_key = None;
+    state.sdk_verified_at = None;
+    if state
+        .sdk_repair_retry_at
+        .is_some_and(|retry_at| Instant::now() < retry_at)
+    {
+        return SdkCheckOutcome::Failed;
+    }
     log.write("WARNING", &format!("CommonUI SDK health issue: {issue}"));
     if !sdk_health_issue_is_repairable(&issue) {
         state.sdk_repair_retry_at =
             Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
+        state.sdk_repair_error = Some(issue);
         return SdkCheckOutcome::Failed;
     }
     let required_for_repair = required.as_deref().unwrap_or("0.0.0");
@@ -839,12 +863,14 @@ fn ensure_sdk_healthy(
             state.sdk_verified_at = Some(Instant::now());
             state.latest_sdk_release = Some(release);
             state.sdk_repair_retry_at = None;
+            state.sdk_repair_error = None;
             SdkCheckOutcome::Repaired
         }
         Err(err) => {
             log.write("WARNING", &format!("CommonUI SDK repair failed: {err}"));
             let delay = sdk_repair_retry_delay(&err, !state.active_release_run_ids.is_empty());
             state.sdk_repair_retry_at = Some(Instant::now() + delay);
+            state.sdk_repair_error = Some(err);
             SdkCheckOutcome::Failed
         }
     }
@@ -1047,6 +1073,11 @@ fn local_self_heal(
             parts.push(widget_msg);
         }
     }
+    if let Some(message) = sdk_repair_failure_message(state)
+        && !parts.iter().any(|part| part.contains(&message))
+    {
+        parts.push(message);
+    }
     if !opts.isolated_data_home {
         match repair_failed_user_services() {
             Ok(message) if !message.is_empty() => {
@@ -1113,11 +1144,14 @@ fn run_queue_and_post_steps(
         Ok(s) => s,
         Err(err) => {
             if sdk_repaired {
-                notify_plasmashell_restart(opts, log);
+                notify_plasmashell_restart(opts, &state.manifest, log);
             }
             log.write("ERROR", &err);
-            state.last_error = err.clone();
-            return err;
+            let message = sdk_repair_failure_message(state)
+                .map(|sdk_error| format!("{err}; {sdk_error}"))
+                .unwrap_or(err);
+            state.last_error = message.clone();
+            return message;
         }
     };
     let retry_at = Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS);
@@ -1161,15 +1195,25 @@ fn run_queue_and_post_steps(
             has_bundle,
             sdk_repaired,
         ));
+        if let Some(message) = sdk_repair_failure_message(state) {
+            parts.push(message);
+        }
         sdk_repaired = false;
     }
     if sdk_repaired {
-        notify_plasmashell_restart(opts, log);
+        notify_plasmashell_restart(opts, &state.manifest, log);
     }
     let text = parts.join(" ");
     state.last_status = text.clone();
     log.write("INFO", &text);
     text
+}
+
+fn sdk_repair_failure_message(state: &DaemonState) -> Option<String> {
+    state
+        .sdk_repair_error
+        .as_ref()
+        .map(|error| format!("CommonUI SDK installation failed: {error}"))
 }
 
 fn poll_releases(
@@ -1480,6 +1524,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         sdk_verified_at: None,
         file_digest_cache: BTreeMap::new(),
         sdk_repair_retry_at: None,
+        sdk_repair_error: None,
         last_not_writable_version: String::new(),
     };
     if !opts.apps_root.join(".git").exists() {
@@ -2097,6 +2142,28 @@ mod tests {
         assert!(should_restart_plasmashell(true, false));
         assert!(should_restart_plasmashell(false, true));
         assert!(!should_restart_plasmashell(false, false));
+    }
+
+    #[test]
+    fn sdk_restart_gate_requires_the_installed_package_to_meet_the_widget_version() {
+        assert!(sdk_version_meets_requirement(None, None));
+        assert!(!sdk_version_meets_requirement(None, Some("0.0.52")));
+        assert!(!sdk_version_meets_requirement(
+            Some("0.0.51"),
+            Some("0.0.52")
+        ));
+        assert!(sdk_version_meets_requirement(
+            Some("0.0.52"),
+            Some("0.0.52")
+        ));
+        assert!(sdk_version_meets_requirement(
+            Some("0.0.53"),
+            Some("0.0.52")
+        ));
+        assert!(!sdk_version_meets_requirement(
+            Some("unknown"),
+            Some("0.0.52")
+        ));
     }
 
     #[test]

@@ -851,6 +851,21 @@ pub fn sdk_version_is_older(installed_version: &str, latest_version: &str) -> bo
     }
 }
 
+pub fn sdk_version_meets_requirement(
+    installed_version: Option<&str>,
+    required_version: Option<&str>,
+) -> bool {
+    let Some(required_version) = required_version else {
+        return true;
+    };
+    let Some(required) = parse_semver(required_version) else {
+        return false;
+    };
+    installed_version
+        .and_then(parse_semver)
+        .is_some_and(|installed| installed >= required)
+}
+
 pub fn sdk_health_issue_is_repairable(issue: &str) -> bool {
     let lower = issue.to_ascii_lowercase();
     !lower.contains("shadow") && !lower.contains("move the conflicting")
@@ -975,7 +990,12 @@ pub fn repair_sdk_package(client: &GitHubClient, version: &str, data_home: &Path
         false,
     )?;
     install_sdk_release(client, &release, data_home)?;
-    crate::notify::spawn_plasmashell_restart_notification();
+    let installed = installed_sdk_version();
+    if !sdk_version_meets_requirement(installed.as_deref(), Some(version)) {
+        return Err(format!(
+            "CommonUI SDK {version} was installed but its package version check failed"
+        ));
+    }
     Ok(())
 }
 

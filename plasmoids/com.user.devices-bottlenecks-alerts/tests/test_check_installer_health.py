@@ -105,6 +105,7 @@ class CheckInstallerHealthTests(unittest.TestCase):
         for failure_status in (
             "Self-heal attempted mymedia; still damaged: mymedia.",
             "Plasma widgets blocked: setup error",
+            "CommonUI SDK installation failed: authorization was denied",
             "Installer update 0.1.5 is available, but /usr/bin/commonui-installer is not user-writable",
             "Installed. Could not restart: watchers.service.",
         ):
