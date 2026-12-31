@@ -448,6 +448,67 @@ jobs:
         with:
           name: commonui-installer-rs
           path: dist
+      - name: Wait for required CommonUI SDK release
+        timeout-minutes: 35
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_WAIT_TIMEOUT_SECONDS: "1800"
+          SDK_WAIT_INTERVAL_SECONDS: "30"
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_version="$(tr -d ' \t\r\n' < commonui-sdk/VERSION)"
+          if [[ ! "$sdk_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Invalid commonui-sdk/VERSION: $sdk_version" >&2
+            exit 1
+          fi
+          sdk_tag="commonui-sdk-v${sdk_version}"
+          sdk_asset="commonui-sdk-${sdk_version}-1-x86_64.pkg.tar.zst"
+          timeout_seconds="${SDK_WAIT_TIMEOUT_SECONDS:-1800}"
+          interval_seconds="${SDK_WAIT_INTERVAL_SECONDS:-30}"
+          deadline=$(( $(date +%s) + timeout_seconds ))
+          last_reason="not checked yet"
+
+          while true; do
+            current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
+            if [[ -z "$current_main" ]]; then
+              echo "Refusing to wait for $sdk_tag; main is unavailable" >&2
+              exit 1
+            fi
+            if [[ "$current_main" != "$GITHUB_SHA" ]]; then
+              echo "main moved to $current_main while waiting for $sdk_tag; deferring to publish staleness check" >&2
+              exit 0
+            fi
+
+            view_err=$(mktemp)
+            if release_json=$(gh release view "$sdk_tag" --json isDraft,isPrerelease,assets 2>"$view_err"); then
+              rm -f "$view_err"
+              if jq -e --arg asset "$sdk_asset" \
+                '(.isDraft == false) and ((.isPrerelease // false) == false) and (.assets | any(.[]; .name == $asset and ((.state // "uploaded") == "uploaded") and ((.digest // "") | test("^sha256:[0-9a-f]{64}$"))))' \
+                <<< "$release_json" >/dev/null; then
+                echo "Verified published CommonUI SDK release $sdk_tag ($sdk_asset)."
+                exit 0
+              fi
+              last_reason="release $sdk_tag is draft, prerelease, or missing verified asset $sdk_asset"
+            else
+              if grep -qiE "release not found|HTTP 404" "$view_err"; then
+                rm -f "$view_err"
+                last_reason="release $sdk_tag is not published yet"
+              else
+                cat "$view_err" >&2
+                rm -f "$view_err"
+                echo "Could not inspect required CommonUI SDK release $sdk_tag" >&2
+                exit 1
+              fi
+            fi
+
+            if (( $(date +%s) >= deadline )); then
+              echo "Timed out waiting for required CommonUI SDK release $sdk_tag ($last_reason)" >&2
+              exit 1
+            fi
+            echo "Waiting for $sdk_tag: $last_reason"
+            sleep "$interval_seconds"
+          done
       - name: Publish the versioned Rust daemon release
         id: publish_installer_release
         env:

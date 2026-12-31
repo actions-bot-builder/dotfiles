@@ -2555,15 +2555,23 @@ def test_installer_rolling_release_fails_on_view_errors_without_retagging(tmp_pa
 
 def test_installer_publish_creates_missing_release_tag():
     workflow = yaml.safe_load(INSTALLER_WORKFLOW.read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["publish"]["steps"]
+    step_names = [step.get("name") for step in steps]
+    assert step_names.index("Wait for required CommonUI SDK release") < step_names.index(
+        "Publish the versioned Rust daemon release"
+    )
+    assert step_names.index("Publish the versioned Rust daemon release") < step_names.index(
+        "Update rolling bootstrap release"
+    )
     publish_step = next(
         step
-        for step in workflow["jobs"]["publish"]["steps"]
+        for step in steps
         if step.get("name") == "Publish the versioned Rust daemon release"
     )
     publish_script = publish_step["run"]
     rolling_step = next(
         step
-        for step in workflow["jobs"]["publish"]["steps"]
+        for step in steps
         if step.get("name") == "Update rolling bootstrap release"
     )
 
@@ -2580,6 +2588,183 @@ def test_installer_publish_creates_missing_release_tag():
     assert rolling_step["if"] == (
         "steps.publish_installer_release.outputs.skip_release != 'true'"
     )
+
+
+def run_installer_sdk_wait_step(
+    tmp_path: Path,
+    *,
+    sdk_version: str = "0.0.57",
+    responses: list[dict],
+    main_sha: str = RELEASE_SHA,
+    timeout_seconds: int = 1,
+    interval_seconds: int = 0,
+) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+    workflow = yaml.safe_load(INSTALLER_WORKFLOW.read_text(encoding="utf-8"))
+    script = next(
+        step["run"]
+        for step in workflow["jobs"]["publish"]["steps"]
+        if step.get("name") == "Wait for required CommonUI SDK release"
+    )
+    sdk_dir = tmp_path / "commonui-sdk"
+    sdk_dir.mkdir(parents=True, exist_ok=True)
+    (sdk_dir / "VERSION").write_text(f"{sdk_version}\n", encoding="utf-8")
+
+    state_path = tmp_path / "sdk-wait-state.json"
+    state_path.write_text(
+        json.dumps({"responses": responses, "main_sha": main_sha, "calls": []}),
+        encoding="utf-8",
+    )
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    fake_cli = r"""#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+state_path = Path(os.environ["SDK_WAIT_STATE"])
+state = json.loads(state_path.read_text(encoding="utf-8"))
+tool = Path(sys.argv[0]).name
+args = sys.argv[1:]
+state["calls"].append([tool, *args])
+
+if tool == "git" and args[:1] == ["ls-remote"]:
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    print(f"{state['main_sha']}\t{args[-1]}")
+    raise SystemExit(0)
+
+if tool == "gh" and args[:2] == ["release", "view"]:
+    responses = state["responses"]
+    entry = responses.pop(0) if len(responses) > 1 else responses[0]
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    if "stderr" in entry:
+        print(entry["stderr"], file=sys.stderr)
+    if "stdout" in entry:
+        print(json.dumps(entry["stdout"]))
+    raise SystemExit(entry.get("code", 0))
+
+state_path.write_text(json.dumps(state), encoding="utf-8")
+print(f"unexpected call: {tool} {args}", file=sys.stderr)
+raise SystemExit(99)
+"""
+    for tool in ("gh", "git"):
+        path = fake_bin / tool
+        path.write_text(fake_cli, encoding="utf-8")
+        path.chmod(0o755)
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "PATH": f"{fake_bin}:{env['PATH']}",
+            "SDK_WAIT_STATE": str(state_path),
+            "GITHUB_SHA": RELEASE_SHA,
+            "SDK_WAIT_TIMEOUT_SECONDS": str(timeout_seconds),
+            "SDK_WAIT_INTERVAL_SECONDS": str(interval_seconds),
+        }
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    calls = json.loads(state_path.read_text(encoding="utf-8"))["calls"]
+    return result, calls
+
+
+def _sdk_release_payload(
+    version: str = "0.0.57",
+    *,
+    draft: bool = False,
+    prerelease: bool = False,
+    state: str = "uploaded",
+    digest: str = "sha256:" + "a" * 64,
+) -> dict:
+    return {
+        "isDraft": draft,
+        "isPrerelease": prerelease,
+        "assets": [
+            {
+                "name": f"commonui-sdk-{version}-1-x86_64.pkg.tar.zst",
+                "state": state,
+                "digest": digest,
+            }
+        ],
+    }
+
+
+def test_installer_wait_for_sdk_succeeds_immediately_when_published(tmp_path):
+    result, calls = run_installer_sdk_wait_step(
+        tmp_path,
+        responses=[{"stdout": _sdk_release_payload()}],
+        timeout_seconds=0,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Verified published CommonUI SDK release commonui-sdk-v0.0.57" in result.stdout
+    assert [
+        call for call in calls if call[:3] == ["gh", "release", "view"]
+    ] == [["gh", "release", "view", "commonui-sdk-v0.0.57", "--json", "isDraft,isPrerelease,assets"]]
+
+
+def test_installer_wait_for_sdk_polls_until_release_is_stable_with_verified_asset(tmp_path):
+    result, calls = run_installer_sdk_wait_step(
+        tmp_path,
+        responses=[
+            {"code": 1, "stderr": "release not found"},
+            {"stdout": _sdk_release_payload(draft=True)},
+            {"stdout": _sdk_release_payload(prerelease=True)},
+            {"stdout": _sdk_release_payload(digest="")},
+            {"stdout": _sdk_release_payload(state="starter")},
+            {"stdout": _sdk_release_payload()},
+        ],
+        timeout_seconds=5,
+        interval_seconds=0,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert sum(1 for call in calls if call[:3] == ["gh", "release", "view"]) == 6
+    assert "Verified published CommonUI SDK release commonui-sdk-v0.0.57" in result.stdout
+
+
+def test_installer_wait_for_sdk_times_out_when_sdk_release_unavailable(tmp_path):
+    result, _ = run_installer_sdk_wait_step(
+        tmp_path,
+        responses=[{"code": 1, "stderr": "HTTP 404: Not Found"}],
+        timeout_seconds=0,
+    )
+
+    assert result.returncode != 0
+    assert "Timed out waiting for required CommonUI SDK release commonui-sdk-v0.0.57" in result.stderr
+    assert "not published yet" in result.stderr
+
+
+def test_installer_wait_for_sdk_fails_immediately_on_non_404_errors(tmp_path):
+    result, calls = run_installer_sdk_wait_step(
+        tmp_path,
+        responses=[{"code": 1, "stderr": "HTTP 403: API rate limit exceeded"}],
+        timeout_seconds=5,
+    )
+
+    assert result.returncode != 0
+    assert "Could not inspect required CommonUI SDK release commonui-sdk-v0.0.57" in result.stderr
+    assert "API rate limit exceeded" in result.stderr
+    assert sum(1 for call in calls if call[:3] == ["gh", "release", "view"]) == 1
+
+
+def test_installer_wait_for_sdk_exits_early_when_main_advances(tmp_path):
+    result, calls = run_installer_sdk_wait_step(
+        tmp_path,
+        responses=[{"code": 1, "stderr": "release not found"}],
+        main_sha="b" * 40,
+        timeout_seconds=5,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "deferring to publish staleness check" in result.stderr
+    assert not any(call[0] == "gh" for call in calls)
 
 
 def test_publisher_creates_and_publishes_a_draft_only_for_current_main(tmp_path):
