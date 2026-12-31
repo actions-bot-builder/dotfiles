@@ -150,6 +150,7 @@ bool hasEditableCellCursorFilter(const QTableWidget *table) {
 struct HoverPreviewColumn {
   int column = -1;
   QRect rect;
+  bool expanded = false;
 };
 
 int textHorizontalInset(const QTableView *view, const QRect &cellRect, const QString &text,
@@ -222,49 +223,57 @@ protected:
     if (rowHasHoverHighlight(view, m_row)) {
       painter.fillRect(rect(), rowHoverColor());
     }
-    for (const HoverPreviewColumn &column : std::as_const(m_columns)) {
-      const QModelIndex index = view->model()->index(m_row, column.column);
-      if (!index.isValid()) {
-        continue;
-      }
-      QStyleOptionViewItem option;
-      option.initFrom(view);
-      option.widget = view;
-      option.rect = column.rect;
-      const QVariant fontValue = index.data(Qt::FontRole);
-      if (fontValue.canConvert<QFont>()) {
-        option.font = fontValue.value<QFont>();
-      }
-      if (option.font.family().isEmpty()) {
-        option.font = view->font();
-      }
-      option.text = index.data(Qt::DisplayRole).toString();
-      option.textElideMode = Qt::ElideNone;
-      const QVariant alignValue = index.data(Qt::TextAlignmentRole);
-      option.displayAlignment = alignValue.isValid()
-          ? static_cast<Qt::Alignment>(alignValue.toInt())
-          : (Qt::AlignLeft | Qt::AlignVCenter);
-      option.features = QStyleOptionViewItem::HasDisplay;
-      if (index.data(Qt::DecorationRole).isValid()) {
-        option.features |= QStyleOptionViewItem::HasDecoration;
-      }
-      option.state = QStyle::State_Enabled | QStyle::State_Active;
-      const QVariant foreground = index.data(Qt::ForegroundRole);
-      if (foreground.canConvert<QBrush>()) {
-        const QBrush brush = foreground.value<QBrush>();
-        option.palette.setBrush(QPalette::Text, brush);
-        option.palette.setBrush(QPalette::WindowText, brush);
-        option.palette.setBrush(QPalette::HighlightedText, brush);
-      }
-      if (view->selectionModel() && view->selectionModel()->isSelected(index)) {
-        option.state |= QStyle::State_Selected;
-      }
-      QAbstractItemDelegate *delegate = view->itemDelegateForColumn(column.column);
-      if (!delegate) {
-        delegate = view->itemDelegate();
-      }
-      if (delegate) {
-        delegate->paint(&painter, option, index);
+    for (const bool expanded : {false, true}) {
+      for (const HoverPreviewColumn &column : std::as_const(m_columns)) {
+        if (column.expanded != expanded) {
+          continue;
+        }
+        const QModelIndex index = view->model()->index(m_row, column.column);
+        if (!index.isValid()) {
+          continue;
+        }
+        QStyleOptionViewItem option;
+        option.initFrom(view);
+        option.widget = view;
+        option.rect = column.rect;
+        const QVariant fontValue = index.data(Qt::FontRole);
+        if (fontValue.canConvert<QFont>()) {
+          option.font = fontValue.value<QFont>();
+        }
+        if (option.font.family().isEmpty()) {
+          option.font = view->font();
+        }
+        option.text = index.data(Qt::DisplayRole).toString();
+        option.textElideMode = Qt::ElideNone;
+        const QVariant alignValue = index.data(Qt::TextAlignmentRole);
+        option.displayAlignment =
+            alignValue.isValid()
+                ? static_cast<Qt::Alignment>(alignValue.toInt())
+                : (Qt::AlignLeft | Qt::AlignVCenter);
+        option.features = QStyleOptionViewItem::HasDisplay;
+        if (index.data(Qt::DecorationRole).isValid()) {
+          option.features |= QStyleOptionViewItem::HasDecoration;
+        }
+        option.state = QStyle::State_Enabled | QStyle::State_Active;
+        const QVariant foreground = index.data(Qt::ForegroundRole);
+        if (foreground.canConvert<QBrush>()) {
+          const QBrush brush = foreground.value<QBrush>();
+          option.palette.setBrush(QPalette::Text, brush);
+          option.palette.setBrush(QPalette::WindowText, brush);
+          option.palette.setBrush(QPalette::HighlightedText, brush);
+        }
+        if (view->selectionModel() &&
+            view->selectionModel()->isSelected(index)) {
+          option.state |= QStyle::State_Selected;
+        }
+        QAbstractItemDelegate *delegate =
+            view->itemDelegateForColumn(column.column);
+        if (!delegate) {
+          delegate = view->itemDelegate();
+        }
+        if (delegate) {
+          delegate->paint(&painter, option, index);
+        }
       }
     }
     painter.restore();
@@ -398,7 +407,7 @@ private:
     const QHeaderView *header = view->horizontalHeader();
     const int columnCount = model->columnCount();
     bool anyCutOff = false;
-    int totalWidth = 0;
+    int rightmost = 0;
     for (int visual = 0; visual < header->count(); ++visual) {
       const int column = header->logicalIndex(visual);
       if (column < 0 || column >= columnCount || view->isColumnHidden(column)) {
@@ -448,15 +457,17 @@ private:
       }
       HoverPreviewColumn entry;
       entry.column = column;
-      entry.rect = QRect(totalWidth, 0, expandedWidth, view->rowHeight(row));
+      entry.rect =
+          QRect(cellRect.left(), 0, expandedWidth, view->rowHeight(row));
+      entry.expanded = expandedWidth > cellRect.width();
       columns->append(entry);
-      totalWidth += expandedWidth;
+      rightmost = std::max(rightmost, cellRect.left() + expandedWidth);
     }
-    if (!anyCutOff || totalWidth <= 0) {
+    if (!anyCutOff || rightmost <= 0) {
       return false;
     }
     const int height = view->rowHeight(row);
-    *size = QSize(std::max(totalWidth, view->viewport()->width()), height);
+    *size = QSize(std::max(rightmost, view->viewport()->width()), height);
     return true;
   }
 

@@ -22,6 +22,7 @@
 #include <QScrollBar>
 #include <QStyle>
 #include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QTableView>
 #include <QTimer>
 #include <QWindow>
@@ -111,6 +112,25 @@ public:
   using CommonUi::TableWidget::startDrag;
 };
 
+class RecordingItemDelegate final : public QStyledItemDelegate {
+public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+  mutable QRect recordedRect;
+  mutable QList<int> paintedColumns;
+
+  void paint(QPainter *painter, const QStyleOptionViewItem &option,
+             const QModelIndex &index) const override {
+    if (index.row() == 0) {
+      paintedColumns.append(index.column());
+    }
+    if (index.row() == 0 && index.column() == 1) {
+      recordedRect = option.rect;
+    }
+    QStyledItemDelegate::paint(painter, option, index);
+  }
+};
+
 } // namespace
 
 class TableWidgetTest : public QObject {
@@ -182,6 +202,8 @@ void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly
   fx.table.setColumnWidth(0, 60);
   fx.table.setColumnWidth(1, 80);
   fx.table.resize(420, 200);
+  auto *delegate = new RecordingItemDelegate(&fx.table);
+  fx.table.setItemDelegate(delegate);
   const QString longText = QStringLiteral("a very long track title that cannot possibly fit");
   fx.table.item(0, 0)->setText(longText);
   fx.table.item(1, 0)->setText(longText);
@@ -206,6 +228,13 @@ void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly
   QVERIFY(preview->isVisible());
   QCOMPARE(preview->height(), fx.table.rowHeight(0));
   QVERIFY(preview->width() > QFontMetrics(fx.table.font()).horizontalAdvance(longText));
+  delegate->recordedRect = {};
+  delegate->paintedColumns.clear();
+  preview->grab();
+  QCOMPARE(delegate->recordedRect.left(),
+           fx.table.visualRect(fx.table.model()->index(0, 1)).left());
+  QVERIFY(!delegate->paintedColumns.isEmpty());
+  QCOMPARE(delegate->paintedColumns.last(), 0);
   const int firstRowY = preview->mapToGlobal(QPoint(0, 0)).y();
 
   // Switching to another cut-off row moves the same preview immediately.

@@ -162,7 +162,7 @@
 | [`syntax_highlighter.h`](api/syntax_highlighter.md) | code | 50 | Wrapper over KSyntaxHighlighting that owns its Repository and picks a definition. |
 | [`tab_widget.h`](api/tab_widget.md) | ui | 110 | Pane tabs join their page without a selected-tab accent stripe. The bar also supports optional close buttons inset from each tab's edge and a new-tab button … |
 | [`table_action_column.h`](api/table_action_column.md) | ui | 47 | One button in a table's action column. |
-| [`table_widget.h`](api/table_widget.md) | ui | 170 | Translucent highlight band over the row under the mouse. |
+| [`table_widget.h`](api/table_widget.md) | ui | 171 | Translucent highlight band over the row under the mouse. |
 | [`tag_chip_editor.h`](api/tag_chip_editor.md) | ui | 94 | Row of removable tag chips with an optional "add" affordance. Suggestions mode: fixed list, the add button opens TagPopupBox (watchlist/ add-show/bookmark … |
 | [`tag_names.h`](api/tag_names.md) | core | 14 | Shared tag normalization and stable case-insensitive sorting for media labels. |
 | [`tag_popup.h`](api/tag_popup.md) | ui | 73 | Lets subclasses replace the default selected-first item order. Called from the base constructor, so only base-initialised state is visible. |
