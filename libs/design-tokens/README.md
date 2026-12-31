@@ -60,11 +60,13 @@ generated copy to a symlink.
 
 `--winc-out` defaults to `generated/winc/commonui-kanagawa-wave.json`. It is a
 Winc v0.4.0 custom theme file using the `winc-night` base, generated and
-checked with the other outputs. Run `make install-design-tokens` to link it into
-`~/.config/winc/themes/commonui-kanagawa-wave.json`; the setup command refuses
-to replace a different custom file and upgrades an identical generated copy to
-a symlink. In Winc, choose **CommonUI Kanagawa Wave** as the theme (or set
-`"darkTheme": "commonui-kanagawa-wave"` in `~/.config/winc/config.json`).
+checked with the other outputs. Run `make install-design-tokens` to copy it to
+`~/.config/winc/themes/commonui-kanagawa-wave.json`; Winc ignores symlinked
+theme files, so this file is a regular copy tracked by a hidden generated-content
+hash. The setup command refuses to overwrite a customized file and updates an
+unmodified generated copy when the theme changes. In Winc, choose **CommonUI
+Kanagawa Wave** as the theme (or set `"darkTheme": "commonui-kanagawa-wave"` in
+`~/.config/winc/config.json`).
 
 The generated C++ theme role table and QML `ThemePalette.qml` use the same
 `theme-roles.json` role list. QML controls read the same role values, component

@@ -9,8 +9,9 @@ This standalone app-tree helper performs these actions:
 * link metadata-only Plasma widgets into
   ``$XDG_DATA_HOME/plasma/plasmoids/<package>`` and repair writable
   ``plasmoids/common-ui`` links to ``libs/common-qt-qml/CommonUi``;
-* link generated CommonUI KDE schemes, Zed theme, and Winc theme into their
-  XDG data/config directories without changing which desktop theme is active;
+* link generated CommonUI KDE schemes and Zed theme into their XDG
+  data/config directories, and copy the generated Winc theme (Winc ignores
+  symlinked theme files), without changing which desktop theme is active;
 * migrate legacy Musicplayer widget IDs in Plasma's applet config;
 * remove dead symlinks in the managed runtime directories that pointed into
   this checkout.
@@ -20,8 +21,9 @@ Guards:
 * installation is planned before anything is changed, so a conflict leaves all
   managed links untouched;
 * existing custom regular files and directories are never overwritten or
-  deleted; the generated Zed and Winc themes may replace a regular file only
-  when its contents already match the generated theme exactly;
+  deleted; the generated Zed theme may replace a regular file only when its
+  contents already match the generated theme exactly, and the generated Winc
+  copy is updated only when it still matches its managed content hash;
 * symlinks pointing outside this checkout are treated as conflicts unless
   they are matching plasmoid links from a CommonUI checkout or links owned by
   the installer, or ``--replace-foreign-links`` is passed;
@@ -37,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -86,6 +89,7 @@ class LinkSpec:
     destination: Path
     relative_target: bool = False
     replace_identical_file: bool = False
+    copy_file: bool = False
 
 
 @dataclass(frozen=True)
@@ -475,7 +479,7 @@ def build_link_specs(
                     kind="winc-theme",
                     source=winc_theme,
                     destination=config_home / "winc" / "themes" / winc_theme.name,
-                    replace_identical_file=True,
+                    copy_file=True,
                 ),
             )
 
@@ -487,6 +491,14 @@ def _expected_target(spec: LinkSpec) -> str:
     if spec.relative_target:
         return os.path.relpath(source, os.path.abspath(spec.destination.parent))
     return source
+
+
+def _managed_copy_marker(destination: Path) -> Path:
+    return destination.with_name(f".{destination.name}.commonui-sha256")
+
+
+def _sha256_hex(contents: bytes) -> str:
+    return hashlib.sha256(contents).hexdigest()
 
 
 def _plasmoid_metadata_id(package_dir: Path) -> str | None:
@@ -698,6 +710,64 @@ def apply_link_specs(
         expected = _expected_target(spec)
         destination = Path(spec.destination)
 
+        if spec.copy_file:
+            marker = _managed_copy_marker(destination)
+            if destination.is_symlink():
+                current = os.readlink(destination)
+                current_target = Path(current)
+                if not current_target.is_absolute():
+                    current_target = destination.parent / current_target
+                if (
+                    destination.resolve(strict=False) == source.resolve()
+                    or any(_is_within(current_target, root) for root in allowed_roots)
+                    or replace_foreign
+                    or any(_is_within(destination, root) for root in legacy_roots)
+                ):
+                    plans.append((spec, "copy", expected))
+                else:
+                    record_conflict(
+                        spec,
+                        f"foreign symlink at {destination} -> {current} "
+                        "(use --replace-foreign-links to replace it)",
+                    )
+            elif os.path.lexists(destination):
+                if not destination.is_file():
+                    kind = "directory" if destination.is_dir() else "non-regular file"
+                    record_conflict(
+                        spec,
+                        f"existing {kind} at {destination}; refusing to overwrite",
+                    )
+                else:
+                    try:
+                        existing_bytes = destination.read_bytes()
+                        source_bytes = source.read_bytes()
+                        marker_matches = (
+                            marker.is_file()
+                            and marker.read_text(encoding="ascii").strip()
+                            == _sha256_hex(existing_bytes)
+                        )
+                    except (OSError, UnicodeError):
+                        record_conflict(
+                            spec,
+                            f"existing unreadable file at {destination}; refusing to overwrite",
+                        )
+                    else:
+                        if existing_bytes == source_bytes:
+                            if marker_matches:
+                                plans.append((spec, "unchanged", expected))
+                            else:
+                                plans.append((spec, "adopt-copy", expected))
+                        elif marker_matches:
+                            plans.append((spec, "update-copy", expected))
+                        else:
+                            record_conflict(
+                                spec,
+                                f"existing regular file at {destination}; refusing to overwrite",
+                            )
+            else:
+                plans.append((spec, "copy", expected))
+            continue
+
         if destination.is_symlink():
             current = os.readlink(destination)
             same_target = current == expected or destination.resolve(strict=False) == source.resolve()
@@ -753,6 +823,7 @@ def apply_link_specs(
 
     outcomes: list[LinkOutcome] = list(conflict_outcomes)
     rollback: list[tuple[Path, tuple[str, str | Path | None], Path | None]] = []
+    copy_actions = {"copy", "update-copy", "adopt-copy"}
     try:
         for spec, action, target in plans:
             if action == "unchanged":
@@ -764,16 +835,53 @@ def apply_link_specs(
                     "relink": "would-relink",
                     "relink-identical": "would-relink-identical-copy",
                     "replace-plasmoid-directory": "would-migrate",
+                    "copy": "would-copy",
+                    "update-copy": "would-update-generated-copy",
+                    "adopt-copy": "would-adopt-generated-copy",
                 }[action]
                 detail = ""
             else:
                 snapshot = _snapshot_link_destination(spec.destination)
+                marker = (
+                    _managed_copy_marker(spec.destination)
+                    if action in copy_actions
+                    else None
+                )
+                marker_snapshot = (
+                    _snapshot_link_destination(marker) if marker is not None else None
+                )
                 migration_backup: Path | None = None
                 try:
                     if action == "replace-plasmoid-directory":
                         migration_backup = _replace_installed_plasmoid_directory(spec, target)
                         status = "migrated"
                         detail = f"preserved the previous widget files at {migration_backup}"
+                    elif action in copy_actions:
+                        assert marker is not None
+                        spec.destination.parent.mkdir(parents=True, exist_ok=True)
+                        source_bytes = spec.source.read_bytes()
+                        if action == "copy":
+                            _atomic_write_bytes(
+                                spec.destination,
+                                source_bytes,
+                                spec.source.stat().st_mode & 0o777,
+                            )
+                            status = "copied"
+                        elif action == "update-copy":
+                            _atomic_write_bytes(
+                                spec.destination,
+                                source_bytes,
+                                spec.source.stat().st_mode & 0o777,
+                            )
+                            status = "updated-generated-copy"
+                        else:
+                            status = "adopted-generated-copy"
+                        _atomic_write_bytes(
+                            marker,
+                            (_sha256_hex(source_bytes) + "\n").encode("ascii"),
+                            0o644,
+                        )
+                        detail = ""
                     else:
                         _atomic_symlink(
                             target,
@@ -789,8 +897,12 @@ def apply_link_specs(
                     # earlier links; preserving the snapshot here also gives the
                     # caller one consistent place to report rollback failures.
                     rollback.append((spec.destination, snapshot, migration_backup))
+                    if marker is not None and marker_snapshot is not None:
+                        rollback.append((marker, marker_snapshot, None))
                     raise
                 rollback.append((spec.destination, snapshot, migration_backup))
+                if marker is not None and marker_snapshot is not None:
+                    rollback.append((marker, marker_snapshot, None))
             outcomes.append(
                 LinkOutcome(spec.kind, spec.source, spec.destination, status, detail)
             )
@@ -1355,6 +1467,12 @@ def _summary_line(outcome: LinkOutcome) -> str:
         "would-relink": "would relink",
         "relinked-identical-copy": "linked generated copy",
         "would-relink-identical-copy": "would link identical generated copy",
+        "copied": "copied",
+        "would-copy": "would copy",
+        "updated-generated-copy": "updated generated copy",
+        "would-update-generated-copy": "would update generated copy",
+        "adopted-generated-copy": "adopted generated copy",
+        "would-adopt-generated-copy": "would adopt generated copy",
         "removed": "removed stale",
         "would-remove": "would remove stale",
         "migrated": "migrated",

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -1064,7 +1065,7 @@ def test_generated_kde_zed_and_winc_themes_link_into_xdg_locations(tmp_path: Pat
         apps, data_home=data, config_home=config, kinds=("themes",)
     )
 
-    expected = (
+    linked = (
         (outputs["color"], data / "color-schemes" / outputs["color"].name),
         (
             outputs["desktop"],
@@ -1072,19 +1073,76 @@ def test_generated_kde_zed_and_winc_themes_link_into_xdg_locations(tmp_path: Pat
         ),
         (outputs["konsole"], data / "konsole" / outputs["konsole"].name),
         (outputs["zed"], existing_zed_copy),
-        (outputs["winc"], existing_winc_copy),
     )
-    for source, destination in expected:
+    for source, destination in linked:
         assert destination.is_symlink()
         assert destination.resolve() == source.resolve()
+    assert not existing_winc_copy.is_symlink()
+    assert existing_winc_copy.read_bytes() == outputs["winc"].read_bytes()
     assert sum(
         outcome.status == "relinked-identical-copy" for outcome in report.outcomes
-    ) == 2
+    ) == 1
+    assert any(
+        outcome.kind == "winc-theme" and outcome.status == "adopted-generated-copy"
+        for outcome in report.outcomes
+    )
 
     second = setup.setup_symlinks(
         apps, data_home=data, config_home=config, kinds=("themes",)
     )
     assert all(outcome.status == "unchanged" for outcome in second.outcomes)
+
+
+def test_winc_theme_replaces_managed_symlink_with_regular_copy(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    outputs = create_theme_outputs(apps)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    destination = config / "winc" / "themes" / outputs["winc"].name
+    destination.parent.mkdir(parents=True)
+    destination.symlink_to(outputs["winc"])
+
+    report = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, kinds=("themes",)
+    )
+
+    assert not destination.is_symlink()
+    assert destination.is_file()
+    assert destination.read_bytes() == outputs["winc"].read_bytes()
+    assert any(
+        outcome.kind == "winc-theme" and outcome.status == "copied"
+        for outcome in report.outcomes
+    )
+    marker = destination.with_name(f".{destination.name}.commonui-sha256")
+    assert marker.read_text(encoding="ascii").strip() == hashlib.sha256(
+        outputs["winc"].read_bytes()
+    ).hexdigest()
+
+
+def test_winc_generated_copy_updates_only_when_unmodified(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    outputs = create_theme_outputs(apps)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    destination = config / "winc" / "themes" / outputs["winc"].name
+
+    setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("themes",))
+    outputs["winc"].write_text('{"name":"CommonUI Updated"}\n', encoding="utf-8")
+    report = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, kinds=("themes",)
+    )
+
+    assert destination.read_bytes() == outputs["winc"].read_bytes()
+    assert any(
+        outcome.kind == "winc-theme"
+        and outcome.status == "updated-generated-copy"
+        for outcome in report.outcomes
+    )
+
+    destination.write_text('{"name":"Customized copy"}\n', encoding="utf-8")
+    with pytest.raises(setup.SetupSymlinkError, match="existing regular file"):
+        setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("themes",))
+    assert destination.read_text(encoding="utf-8") == '{"name":"Customized copy"}\n'
 
 def test_different_zed_theme_prevents_all_generated_theme_links(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
