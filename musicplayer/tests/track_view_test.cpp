@@ -673,6 +673,30 @@ void TrackViewTest::hoveringCutOffTextShowsExpandedRowPreviewAndHidesInstantly()
   QVERIFY(preview->isVisible());
   QVERIFY(preview->width() > fx.table.columnWidth(TrackModel::ColTitle));
   QCOMPARE(preview->height(), fx.table.rowHeight(0));
+  QCOMPARE(fx.table.hoveredRow(), 0);
+
+  // A top-level preview window under the pointer makes the viewport emit
+  // Leave and immediately clears both the preview and the hovered row.
+  QVERIFY(!preview->isWindow());
+  QImage expected(1, 1, QImage::Format_ARGB32_Premultiplied);
+  expected.fill(Qt::transparent);
+  {
+    QPainter painter(&expected);
+    painter.fillRect(expected.rect(), CommonUi::themeColor(CommonUi::ColorRole::Surface));
+    painter.fillRect(expected.rect(), CommonUi::rowHoverColor());
+  }
+  const QColor hoveredBackground = expected.pixelColor(0, 0);
+  const QImage previewImage = preview->grab().toImage();
+  int hoveredPixels = 0;
+  for (int y = 0; y < previewImage.height(); ++y) {
+    for (int x = 0; x < previewImage.width(); ++x) {
+      if (previewImage.pixelColor(x, y) == hoveredBackground) {
+        ++hoveredPixels;
+      }
+    }
+  }
+  QVERIFY2(hoveredPixels > previewImage.width() * 4,
+           "the expanded track row lost the hovered row background");
 
   moveAt(1, TrackModel::ColTitle);
   QVERIFY(!preview->isVisible());

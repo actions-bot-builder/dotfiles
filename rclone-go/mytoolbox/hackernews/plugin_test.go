@@ -618,8 +618,10 @@ func TestPluginFetchesTopStoriesFromJSONEndpointAndBuildsDigest(t *testing.T) {
 	if strings.Contains(html, "×") || strings.Contains(html, "https://example.com") {
 		t.Fatalf("digest HTML kept counts or external links:\n%s", html)
 	}
-	if !(strings.Index(html, "Story 10") < strings.Index(html, "Story 20") &&
-		strings.Index(html, "Story 20") < strings.Index(html, "Story 30")) {
+	i10 := strings.Index(html, "Story 10")
+	i20 := strings.Index(html, "Story 20")
+	i30 := strings.Index(html, "Story 30")
+	if i10 >= i20 || i20 >= i30 {
 		t.Fatalf("digest is not sorted by count then recency:\n%s", html)
 	}
 	mu.Lock()

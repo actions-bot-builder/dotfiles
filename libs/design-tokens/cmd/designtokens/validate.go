@@ -90,19 +90,19 @@ func compileZedThemeSchema(path string, schemaID string) (*jsonschema.Schema, er
 	// remains an unmodified upstream file.
 	root, ok := doc.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("Zed theme schema must be a JSON object")
+		return nil, fmt.Errorf("zed theme schema must be a JSON object")
 	}
 	definitions, ok := root["definitions"].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("Zed theme schema has no definitions object")
+		return nil, fmt.Errorf("zed theme schema has no definitions object")
 	}
 	themeStyle, ok := definitions["ThemeStyleContent"].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("Zed theme schema has no ThemeStyleContent definition")
+		return nil, fmt.Errorf("zed theme schema has no ThemeStyleContent definition")
 	}
 	properties, ok := themeStyle["properties"].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("Zed theme schema has no ThemeStyleContent properties object")
+		return nil, fmt.Errorf("zed theme schema has no ThemeStyleContent properties object")
 	}
 	properties["element.selection_background"] = map[string]any{
 		"$ref": "#/definitions/NullableColor",

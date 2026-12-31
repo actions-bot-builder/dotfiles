@@ -170,7 +170,7 @@ func RenderWebCSS(resolved *ResolvedDocument) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("css token %q: %w", path, err)
 		}
-		buf.WriteString(fmt.Sprintf("    %s: %s;\n", cssVarName(path), value))
+		fmt.Fprintf(&buf, "    %s: %s;\n", cssVarName(path), value)
 	}
 
 	buf.WriteString("}\n")
@@ -231,7 +231,7 @@ func RenderWebTS(resolved *ResolvedDocument) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("ts token %q: %w", path, err)
 		}
-		buf.WriteString(fmt.Sprintf("  %q: %s,\n", path, value))
+		fmt.Fprintf(&buf, "  %q: %s,\n", path, value)
 	}
 
 	buf.WriteString("} as const;\n\n")
@@ -364,7 +364,7 @@ func RenderWebDTS(resolved *ResolvedDocument) string {
 			if i == len(paths)-1 && name == names[len(names)-1] {
 				terminator = ";"
 			}
-			buf.WriteString(fmt.Sprintf("  | %q%s\n", name, terminator))
+			fmt.Fprintf(&buf, "  | %q%s\n", name, terminator)
 		}
 	}
 	return buf.String()

@@ -106,10 +106,10 @@ func (s *SettingsService) Save(next Session) error {
 		return fmt.Errorf("create temporary settings file: %w", err)
 	}
 	tempName := temp.Name()
-	defer os.Remove(tempName)
+	defer func() { _ = os.Remove(tempName) }()
 
 	if _, err := temp.Write(payload); err != nil {
-		temp.Close()
+		_ = temp.Close()
 		return fmt.Errorf("write temporary settings file: %w", err)
 	}
 	if err := temp.Close(); err != nil {

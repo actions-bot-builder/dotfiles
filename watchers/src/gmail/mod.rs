@@ -913,10 +913,12 @@ mod tests {
         let mut dedup = Deduplicator::default();
         assert!(dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/1"),
-            "Gmail",
-            "Alice",
-            "Invoice ready\nHi, your December invoice",
-            "",
+            crate::gmail::dedup::NotificationFields {
+                app_name: "Gmail",
+                title: "Alice",
+                text: "Invoice ready\nHi, your December invoice",
+                ticker: "",
+            },
             false,
             times,
         ));

@@ -240,17 +240,16 @@ impl DeviceState {
         for battery in batteries {
             let key = battery.model.to_ascii_lowercase();
             if battery.battery_type == "mouse" && (battery.percentage as f64) >= threshold {
-                if !self.last_mouse_notifications.contains_key(&key) {
+                if let std::collections::hash_map::Entry::Vacant(entry) =
+                    self.last_mouse_notifications.entry(key)
+                {
                     if !suppress {
                         notifications.push(battery.percentage);
                     }
-                    self.last_mouse_notifications.insert(
-                        key,
-                        json!({
-                            "timestamp": iso_timestamp(now_seconds()),
-                            "percentage": battery.percentage,
-                        }),
-                    );
+                    entry.insert(json!({
+                        "timestamp": iso_timestamp(now_seconds()),
+                        "percentage": battery.percentage,
+                    }));
                 }
             } else if battery.battery_type == "mouse"
                 && (battery.percentage as f64) < threshold - 3.0

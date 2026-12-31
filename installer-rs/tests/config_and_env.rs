@@ -134,8 +134,8 @@ fn dotenv_presence_and_override_semantics_never_leak_values() {
     proc_env.insert("OMDB_API_KEY".to_owned(), String::new());
     proc_env.insert("GH_TOKEN".to_owned(), "process-token".to_owned());
     let merged = environment_presence(&proc_env, Some(&env_file));
-    assert_eq!(merged["OMDB_API_KEY"], false);
-    assert_eq!(merged["GH_TOKEN"], true);
+    assert!(!merged["OMDB_API_KEY"]);
+    assert!(merged["GH_TOKEN"]);
 
     let secret = tmp.0.join("outside");
     fs::write(&secret, "OMDB_API_KEY=secret\n").unwrap();

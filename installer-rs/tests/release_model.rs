@@ -535,7 +535,7 @@ fn systemd_restart_waits_for_activation_and_reports_only_final_failures() {
             "install_requires": []
         }]
     });
-    assert!(SYSTEMCTL_RESTART_TIMEOUT_SECS >= 480);
+    const { assert!(SYSTEMCTL_RESTART_TIMEOUT_SECS >= 480); }
 
     // A transitioning unit is already being restarted; do not issue another
     // restart or turn the in-progress state into a warning.

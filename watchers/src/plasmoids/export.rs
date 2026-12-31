@@ -37,6 +37,14 @@ struct PublisherState {
     cache: HashMap<String, Envelope>,
 }
 
+struct PublishUpdate {
+    status: Status,
+    error: Option<String>,
+    data: Value,
+    timestamp: u64,
+    touch_heartbeat: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Publisher {
     directory: PathBuf,
@@ -65,7 +73,17 @@ impl Publisher {
         data: Value,
     ) -> Result<Envelope, String> {
         let mut guard = self.lock()?;
-        self.publish_at(&mut guard, source, status, error, data, now_ms(), false)
+        self.publish_at(
+            &mut guard,
+            source,
+            PublishUpdate {
+                status,
+                error,
+                data,
+                timestamp: now_ms(),
+                touch_heartbeat: false,
+            },
+        )
     }
 
     /// Create an initial export only when no file exists; restarts never replace the last valid
@@ -76,7 +94,17 @@ impl Publisher {
         match fs::symlink_metadata(&path) {
             Ok(_) => Ok(()),
             Err(err) if err.kind() == io::ErrorKind::NotFound => self
-                .publish_at(&mut guard, source, Status::Initializing, None, data, now_ms(), false)
+                .publish_at(
+                    &mut guard,
+                    source,
+                    PublishUpdate {
+                        status: Status::Initializing,
+                        error: None,
+                        data,
+                        timestamp: now_ms(),
+                        touch_heartbeat: false,
+                    },
+                )
                 .map(|_| ()),
             Err(err) => Err(format!("could not inspect {}: {err}", path.display())),
         }
@@ -86,7 +114,17 @@ impl Publisher {
     /// this path: their freshness is represented by the shared status heartbeat instead.
     pub fn heartbeat(&self, data: Value) -> Result<Envelope, String> {
         let mut guard = self.lock()?;
-        self.publish_at(&mut guard, "status", Status::Ok, None, data, now_ms(), true)
+        self.publish_at(
+            &mut guard,
+            "status",
+            PublishUpdate {
+                status: Status::Ok,
+                error: None,
+                data,
+                timestamp: now_ms(),
+                touch_heartbeat: true,
+            },
+        )
     }
 
     pub fn fail(&self, source: &str, error: impl Into<String>) -> Result<Envelope, String> {
@@ -95,11 +133,13 @@ impl Publisher {
         self.publish_at(
             &mut guard,
             source,
-            Status::Error,
-            Some(error.into()),
-            previous.data,
-            now_ms(),
-            false,
+            PublishUpdate {
+                status: Status::Error,
+                error: Some(error.into()),
+                data: previous.data,
+                timestamp: now_ms(),
+                touch_heartbeat: false,
+            },
         )
     }
 
@@ -142,12 +182,15 @@ impl Publisher {
         &self,
         state: &mut PublisherState,
         source: &str,
-        status: Status,
-        error: Option<String>,
-        data: Value,
-        timestamp: u64,
-        touch_heartbeat: bool,
+        update: PublishUpdate,
     ) -> Result<Envelope, String> {
+        let PublishUpdate {
+            status,
+            error,
+            data,
+            timestamp,
+            touch_heartbeat,
+        } = update;
         let path = self.path(source)?;
         let previous = self.previous_envelope(state, source)?;
         let is_success = matches!(status, Status::Ok | Status::Degraded);

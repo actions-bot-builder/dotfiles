@@ -579,17 +579,32 @@ pub fn atomic_replace_executable(target: &Path, staged: &Path) -> Result<(), Str
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub struct SelfUpdateRequest<'a> {
+    pub repo: &'a str,
+    pub data_home: &'a Path,
+    pub target_exe: &'a Path,
+    pub asset_name: &'a str,
+    pub current_version: &'a str,
+    pub api_root: &'a str,
+    pub allow_any_link_host: bool,
+    pub force: bool,
+}
+
 pub fn perform_self_update_with_api_root(
     client: &GitHubClient,
-    repo: &str,
-    data_home: &Path,
-    target_exe: &Path,
-    asset_name: &str,
-    current_version: &str,
-    api_root: &str,
-    allow_any_link_host: bool,
-    force: bool,
+    request: SelfUpdateRequest<'_>,
 ) -> Result<UpdateOutcome, String> {
+    let SelfUpdateRequest {
+        repo,
+        data_home,
+        target_exe,
+        asset_name,
+        current_version,
+        api_root,
+        allow_any_link_host,
+        force,
+    } = request;
     let lock_path = data_home.join(CONFIG_DIRECTORY).join("self-update.lock");
     let _lock = FileLock::acquire_exclusive(&lock_path, "self-update lock")?;
     let Some(release) = check_for_self_update_with_api_root(
@@ -633,16 +648,30 @@ pub fn perform_self_update_with_api_root(
     Ok(UpdateOutcome::Updated(release))
 }
 
+#[derive(Clone, Copy)]
+pub struct SelfUpdateOverride<'a> {
+    pub repo: &'a str,
+    pub data_home: &'a Path,
+    pub target_exe: &'a Path,
+    pub asset_name: &'a str,
+    pub current_version: &'a str,
+    pub releases_url_override: Option<&'a str>,
+    pub force: bool,
+}
+
 pub fn perform_self_update(
     client: &GitHubClient,
-    repo: &str,
-    data_home: &Path,
-    target_exe: &Path,
-    asset_name: &str,
-    current_version: &str,
-    releases_url_override: Option<&str>,
-    force: bool,
+    request: SelfUpdateOverride<'_>,
 ) -> Result<UpdateOutcome, String> {
+    let SelfUpdateOverride {
+        repo,
+        data_home,
+        target_exe,
+        asset_name,
+        current_version,
+        releases_url_override,
+        force,
+    } = request;
     if let Some(url) = releases_url_override {
         let lock_path = data_home.join(CONFIG_DIRECTORY).join("self-update.lock");
         let _lock = FileLock::acquire_exclusive(&lock_path, "self-update lock")?;
@@ -670,7 +699,19 @@ pub fn perform_self_update(
         }
         return Ok(UpdateOutcome::Updated(release));
     }
-    perform_self_update_with_api_root(client, repo, data_home, target_exe, asset_name, current_version, DEFAULT_GITHUB_API_ROOT, false, force)
+    perform_self_update_with_api_root(
+        client,
+        SelfUpdateRequest {
+            repo,
+            data_home,
+            target_exe,
+            asset_name,
+            current_version,
+            api_root: DEFAULT_GITHUB_API_ROOT,
+            allow_any_link_host: false,
+            force,
+        },
+    )
 }
 
 pub fn reexec_self(target_exe: &Path, args: &[String]) -> String {
@@ -1800,19 +1841,36 @@ fn installed_revision(payload_dir: &Path) -> Option<String> {
         .map(|revision| revision.trim().to_owned())
 }
 
+#[derive(Clone, Copy)]
+pub struct InstallSelfRequest<'a> {
+    pub repo: &'a str,
+    pub data_home: &'a Path,
+    pub config_home: &'a Path,
+    pub install_dir: &'a Path,
+    pub api_root: &'a str,
+    pub allow_any_link_host: bool,
+    pub asset_name: &'a str,
+    pub isolated_data_home: bool,
+    pub run_systemd: bool,
+    pub force: bool,
+}
+
 pub fn install_self_with_api_root(
     client: &GitHubClient,
-    repo: &str,
-    data_home: &Path,
-    config_home: &Path,
-    install_dir: &Path,
-    api_root: &str,
-    allow_any_link_host: bool,
-    asset_name: &str,
-    isolated_data_home: bool,
-    run_systemd: bool,
-    force: bool,
+    request: InstallSelfRequest<'_>,
 ) -> Result<String, String> {
+    let InstallSelfRequest {
+        repo,
+        data_home,
+        config_home,
+        install_dir,
+        api_root,
+        allow_any_link_host,
+        asset_name,
+        isolated_data_home,
+        run_systemd,
+        force,
+    } = request;
     if !data_home.is_absolute() || !install_dir.is_absolute() || !config_home.is_absolute() {
         return Err("install-self paths must be absolute".to_owned());
     }
@@ -1840,14 +1898,16 @@ pub fn install_self_with_api_root(
 
     match perform_self_update_with_api_root(
         client,
-        repo,
-        data_home,
-        &target_exe,
-        asset_name,
-        BUILD_VERSION,
-        api_root,
-        allow_any_link_host,
-        force,
+        SelfUpdateRequest {
+            repo,
+            data_home,
+            target_exe: &target_exe,
+            asset_name,
+            current_version: BUILD_VERSION,
+            api_root,
+            allow_any_link_host,
+            force,
+        },
     ) {
         Ok(UpdateOutcome::Updated(rel)) => {
             summary_ver = rel.version_str;
@@ -1939,27 +1999,39 @@ pub fn install_self_with_api_root(
     ))
 }
 
+#[derive(Clone, Copy)]
+pub struct InstallSelfOptions {
+    pub isolated_data_home: bool,
+    pub run_systemd: bool,
+    pub force: bool,
+}
+
 pub fn install_self(
     client: &GitHubClient,
     repo: &str,
     data_home: &Path,
     config_home: &Path,
     install_dir: &Path,
-    isolated_data_home: bool,
-    run_systemd: bool,
-    force: bool,
+    options: InstallSelfOptions,
 ) -> Result<String, String> {
-    install_self_with_api_root(
-        client,
-        repo,
-        data_home,
-        config_home,
-        install_dir,
-        DEFAULT_GITHUB_API_ROOT,
-        false,
-        DEFAULT_ASSET_NAME,
+    let InstallSelfOptions {
         isolated_data_home,
         run_systemd,
         force,
+    } = options;
+    install_self_with_api_root(
+        client,
+        InstallSelfRequest {
+            repo,
+            data_home,
+            config_home,
+            install_dir,
+            api_root: DEFAULT_GITHUB_API_ROOT,
+            allow_any_link_host: false,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home,
+            run_systemd,
+            force,
+        },
     )
 }

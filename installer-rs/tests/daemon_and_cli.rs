@@ -1,5 +1,5 @@
 use commonui_installer::config::DEFAULT_REPO;
-use commonui_installer::daemon::{outdated_installed_ids, sync_all_ids};
+use commonui_installer::daemon::{OutdatedInstalledQuery, outdated_installed_ids, sync_all_ids};
 use commonui_installer::default_apps_root_with;
 use commonui_installer::manifest::{DevBuildInfo, InstalledEntry};
 use serde_json::json;
@@ -68,12 +68,30 @@ fn auto_update_selection_skips_dev_builds_other_repos_uninstalled_and_backed_off
     let backoff = BTreeMap::from([(("backed-off".to_owned(), "v0.0.5".to_owned()), now + Duration::from_secs(600))]);
 
     assert_eq!(
-        outdated_installed_ids(&manifest, &installed, &devs, &avail, "intel13", DEFAULT_REPO, &backoff, now),
+        outdated_installed_ids(OutdatedInstalledQuery {
+            manifest: &manifest,
+            installed: &installed,
+            dev_builds: &devs,
+            available_versions: &avail,
+            selected_cpu: "intel13",
+            repo: DEFAULT_REPO,
+            failed_backoff: &backoff,
+            now,
+        }),
         vec!["outdated-app"]
     );
     // After cooldown expires, backed-off app becomes eligible again.
     assert_eq!(
-        outdated_installed_ids(&manifest, &installed, &devs, &avail, "intel13", DEFAULT_REPO, &backoff, now + Duration::from_secs(601)),
+        outdated_installed_ids(OutdatedInstalledQuery {
+            manifest: &manifest,
+            installed: &installed,
+            dev_builds: &devs,
+            available_versions: &avail,
+            selected_cpu: "intel13",
+            repo: DEFAULT_REPO,
+            failed_backoff: &backoff,
+            now: now + Duration::from_secs(601),
+        }),
         vec!["backed-off", "outdated-app"]
     );
     // sync all includes missing new-app and outdated apps, still skipping dev-app & current-app.

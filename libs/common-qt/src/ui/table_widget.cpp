@@ -168,16 +168,29 @@ int textHorizontalInset(const QTableView *view, const QRect &cellRect, const QSt
   return qMax(0, cellRect.width() - width);
 }
 
+bool rowHasHoverHighlight(const QTableView *view, int row) {
+  if (!view || !view->model() || !view->selectionModel()) {
+    return false;
+  }
+  const QModelIndex first = view->model()->index(row, 0);
+  if (!first.isValid()) {
+    return false;
+  }
+  if (const auto *table = qobject_cast<const TableWidget *>(view)) {
+    return table->hoverRowHighlight();
+  }
+  return !view->selectionModel()->isSelected(first);
+}
+
 class RowHoverPreview final : public QWidget {
 public:
-  explicit RowHoverPreview(QTableView *view)
-      : QWidget(view, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus),
-        m_view(view) {
+  explicit RowHoverPreview(QTableView *view) : QWidget(view), m_view(view) {
     setObjectName(QStringLiteral("commonUiRowHoverPreview"));
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_NoSystemBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_TransparentForMouseEvents);
+    setFocusPolicy(Qt::NoFocus);
   }
 
   void setContent(int row, const QList<HoverPreviewColumn> &columns, const QSize &size) {
@@ -200,12 +213,15 @@ protected:
     painter.fillRect(rect(), Qt::transparent);
     painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
     const qreal radius = scalePx(4);
-    paintInsetSurface(&painter, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
-                      themeColor(ColorRole::Surface), radius);
+    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    paintInsetSurface(&painter, bounds, themeColor(ColorRole::Surface), radius);
     QPainterPath clip;
-    clip.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+    clip.addRoundedRect(bounds, radius, radius);
     painter.save();
     painter.setClipPath(clip, Qt::IntersectClip);
+    if (rowHasHoverHighlight(view, m_row)) {
+      painter.fillRect(rect(), rowHoverColor());
+    }
     for (const HoverPreviewColumn &column : std::as_const(m_columns)) {
       const QModelIndex index = view->model()->index(m_row, column.column);
       if (!index.isValid()) {
@@ -360,8 +376,10 @@ private:
     m_currentRow = row;
     m_preview->setContent(row, columns, previewSize);
     const int top = view->rowViewportPosition(row);
-    const QPoint globalTopLeft = view->viewport()->mapToGlobal(QPoint(0, top));
-    m_preview->move(globalTopLeft);
+    // A child overlay, not a tooltip window: a top-level window under the
+    // pointer makes the viewport emit Leave, which clears the hovered row and
+    // hides the preview on its first frame.
+    m_preview->move(view->viewport()->mapTo(view, QPoint(0, top)));
     if (!m_preview->isVisible()) {
       m_preview->show();
     }

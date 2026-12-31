@@ -150,7 +150,7 @@ func RenderCpp(resolved *ResolvedDocument) string {
 				panic(err)
 			}
 			ident := toPascalCase(name)
-			buf.WriteString(fmt.Sprintf("inline constexpr char %s[] = %q;\n", ident, c.Hex))
+			fmt.Fprintf(&buf, "inline constexpr char %s[] = %q;\n", ident, c.Hex)
 		}
 	}
 	buf.WriteString("} // namespace Palette\n\n")
@@ -195,8 +195,8 @@ func RenderCpp(resolved *ResolvedDocument) string {
 			for _, item := range arr {
 				quoted = append(quoted, fmt.Sprintf("%q", fmt.Sprint(item)))
 			}
-			buf.WriteString(fmt.Sprintf("inline constexpr const char *%s[] = {%s};\n", ident, strings.Join(quoted, ", ")))
-			buf.WriteString(fmt.Sprintf("inline constexpr int %sCount = %d;\n", ident, len(arr)))
+			fmt.Fprintf(&buf, "inline constexpr const char *%s[] = {%s};\n", ident, strings.Join(quoted, ", "))
+			fmt.Fprintf(&buf, "inline constexpr int %sCount = %d;\n", ident, len(arr))
 		}
 	}
 	buf.WriteString("} // namespace FontFamily\n\n")
@@ -235,11 +235,11 @@ func RenderCpp(resolved *ResolvedDocument) string {
 			}
 			ident := toPascalCase(name)
 			if c.HasAlpha {
-				buf.WriteString(fmt.Sprintf("inline constexpr char %sHex[] = %q;\n", ident, c.Hex))
-				buf.WriteString(fmt.Sprintf("inline constexpr int %sAlpha = %d;\n", ident, c.Alpha))
-				buf.WriteString(fmt.Sprintf("inline constexpr char %sArgbHex[] = %q;\n", ident, c.ArgbHex))
+				fmt.Fprintf(&buf, "inline constexpr char %sHex[] = %q;\n", ident, c.Hex)
+				fmt.Fprintf(&buf, "inline constexpr int %sAlpha = %d;\n", ident, c.Alpha)
+				fmt.Fprintf(&buf, "inline constexpr char %sArgbHex[] = %q;\n", ident, c.ArgbHex)
 			} else {
-				buf.WriteString(fmt.Sprintf("inline constexpr char %s[] = %q;\n", ident, c.Hex))
+				fmt.Fprintf(&buf, "inline constexpr char %s[] = %q;\n", ident, c.Hex)
 			}
 		}
 	}
@@ -275,7 +275,7 @@ func RenderCpp(resolved *ResolvedDocument) string {
 	components := collectComponentGroups(resolved)
 	for _, comp := range sortedComponentNames(components) {
 		ns := toPascalCase(comp)
-		buf.WriteString(fmt.Sprintf("namespace %s {\n", ns))
+		fmt.Fprintf(&buf, "namespace %s {\n", ns)
 		for _, tok := range components[comp] {
 			field := strings.TrimPrefix(tok.Path, "component."+comp+".")
 			ident := toPascalCase(field)
@@ -286,11 +286,11 @@ func RenderCpp(resolved *ResolvedDocument) string {
 					panic(err)
 				}
 				if c.HasAlpha {
-					buf.WriteString(fmt.Sprintf("inline constexpr char %sHex[] = %q;\n", ident, c.Hex))
-					buf.WriteString(fmt.Sprintf("inline constexpr int %sAlpha = %d;\n", ident, c.Alpha))
-					buf.WriteString(fmt.Sprintf("inline constexpr char %sArgbHex[] = %q;\n", ident, c.ArgbHex))
+					fmt.Fprintf(&buf, "inline constexpr char %sHex[] = %q;\n", ident, c.Hex)
+					fmt.Fprintf(&buf, "inline constexpr int %sAlpha = %d;\n", ident, c.Alpha)
+					fmt.Fprintf(&buf, "inline constexpr char %sArgbHex[] = %q;\n", ident, c.ArgbHex)
 				} else {
-					buf.WriteString(fmt.Sprintf("inline constexpr char %s[] = %q;\n", ident, c.Hex))
+					fmt.Fprintf(&buf, "inline constexpr char %s[] = %q;\n", ident, c.Hex)
 				}
 			case "dimension":
 				num, _, err := extractDimension(tok.Value)
@@ -312,7 +312,7 @@ func RenderCpp(resolved *ResolvedDocument) string {
 				buf.WriteString(cppNumericDecl(ident+"Ms", num) + "\n")
 			}
 		}
-		buf.WriteString(fmt.Sprintf("} // namespace %s\n\n", ns))
+		fmt.Fprintf(&buf, "} // namespace %s\n\n", ns)
 	}
 
 	buf.WriteString("} // namespace CommonUi::DesignTokens\n")
@@ -335,7 +335,7 @@ func RenderQml(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    readonly property color color%s: %q\n", toPascalCase(name), c.ArgbHex))
+			fmt.Fprintf(&buf, "    readonly property color color%s: %q\n", toPascalCase(name), c.ArgbHex)
 		}
 	}
 	buf.WriteString("\n")
@@ -348,7 +348,7 @@ func RenderQml(resolved *ResolvedDocument) string {
 			for _, item := range arr {
 				quoted = append(quoted, fmt.Sprintf("%q", fmt.Sprint(item)))
 			}
-			buf.WriteString(fmt.Sprintf("    readonly property var fontFamily%s: [%s]\n", toPascalCase(name), strings.Join(quoted, ", ")))
+			fmt.Fprintf(&buf, "    readonly property var fontFamily%s: [%s]\n", toPascalCase(name), strings.Join(quoted, ", "))
 		}
 	}
 	for _, p := range paths {
@@ -422,7 +422,7 @@ func RenderQml(resolved *ResolvedDocument) string {
 				if err != nil {
 					panic(err)
 				}
-				buf.WriteString(fmt.Sprintf("    readonly property color %s: %q\n", propName, c.ArgbHex))
+				fmt.Fprintf(&buf, "    readonly property color %s: %q\n", propName, c.ArgbHex)
 			case "dimension":
 				num, _, err := extractDimension(tok.Value)
 				if err != nil {
@@ -466,7 +466,7 @@ func RenderSlint(resolved *ResolvedDocument) string {
 			panic(fmt.Sprintf("slint token %s collides (%s vs %s)", name, previous, value))
 		}
 		declared[name] = value
-		buf.WriteString(fmt.Sprintf("    out property <%s> %s: %s;\n", typ, name, value))
+		fmt.Fprintf(&buf, "    out property <%s> %s: %s;\n", typ, name, value)
 	}
 	slintColor := func(c ColorValue) string {
 		if c.HasAlpha {
@@ -628,12 +628,12 @@ func RenderPython(resolved *ResolvedDocument) string {
 	}
 
 	buf.WriteString("METRIC_DEFAULTS: dict[str, int] = {\n")
-	buf.WriteString(fmt.Sprintf("    \"base_font_px\": %d,\n", geomInt("semantic.geometry.base-font-px")))
-	buf.WriteString(fmt.Sprintf("    \"hint_indent_px\": %d,\n", geomInt("semantic.geometry.hint-indent-px")))
-	buf.WriteString(fmt.Sprintf("    \"corner_radius_px\": %d,\n", geomInt("semantic.geometry.corner-radius-px")))
-	buf.WriteString(fmt.Sprintf("    \"control_height_px\": %d,\n", geomInt("semantic.geometry.control-height-px")))
-	buf.WriteString(fmt.Sprintf("    \"table_row_height_px\": %d,\n", geomInt("semantic.geometry.table-row-height-px")))
-	buf.WriteString(fmt.Sprintf("    \"code_font_px\": %d,\n", geomInt("semantic.geometry.code-font-px")))
+	fmt.Fprintf(&buf, "    \"base_font_px\": %d,\n", geomInt("semantic.geometry.base-font-px"))
+	fmt.Fprintf(&buf, "    \"hint_indent_px\": %d,\n", geomInt("semantic.geometry.hint-indent-px"))
+	fmt.Fprintf(&buf, "    \"corner_radius_px\": %d,\n", geomInt("semantic.geometry.corner-radius-px"))
+	fmt.Fprintf(&buf, "    \"control_height_px\": %d,\n", geomInt("semantic.geometry.control-height-px"))
+	fmt.Fprintf(&buf, "    \"table_row_height_px\": %d,\n", geomInt("semantic.geometry.table-row-height-px"))
+	fmt.Fprintf(&buf, "    \"code_font_px\": %d,\n", geomInt("semantic.geometry.code-font-px"))
 	buf.WriteString("}\n\n")
 
 	paths := sortedTokenPaths(resolved)
@@ -645,7 +645,7 @@ func RenderPython(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    %q: %q,\n", name, c.Hex))
+			fmt.Fprintf(&buf, "    %q: %q,\n", name, c.Hex)
 		}
 	}
 	buf.WriteString("}\n\n")
@@ -657,7 +657,7 @@ func RenderPython(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    %q: %q,\n", name, c.ArgbHex))
+			fmt.Fprintf(&buf, "    %q: %q,\n", name, c.ArgbHex)
 		}
 	}
 	buf.WriteString("}\n\n")
@@ -669,7 +669,7 @@ func RenderPython(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    %q: %s,\n", name, num.Raw))
+			fmt.Fprintf(&buf, "    %q: %s,\n", name, num.Raw)
 		}
 	}
 	buf.WriteString("}\n\n")
@@ -681,7 +681,7 @@ func RenderPython(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    %q: %s,\n", name, num.Raw))
+			fmt.Fprintf(&buf, "    %q: %s,\n", name, num.Raw)
 		}
 	}
 	buf.WriteString("}\n")
@@ -703,7 +703,7 @@ func RenderRust(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    pub const %s: &str = %q;\n", toUpperSnake(name), c.Hex))
+			fmt.Fprintf(&buf, "    pub const %s: &str = %q;\n", toUpperSnake(name), c.Hex)
 		}
 	}
 	buf.WriteString("}\n\n")
@@ -716,9 +716,9 @@ func RenderRust(resolved *ResolvedDocument) string {
 				panic(err)
 			}
 			ident := toUpperSnake(name)
-			buf.WriteString(fmt.Sprintf("    pub const %s: &str = %q;\n", ident, c.ArgbHex))
-			buf.WriteString(fmt.Sprintf("    pub const %s_RGBA: (u8, u8, u8, u8) = (%d, %d, %d, %d);\n",
-				ident, c.R, c.G, c.B, c.Alpha))
+			fmt.Fprintf(&buf, "    pub const %s: &str = %q;\n", ident, c.ArgbHex)
+			fmt.Fprintf(&buf, "    pub const %s_RGBA: (u8, u8, u8, u8) = (%d, %d, %d, %d);\n",
+				ident, c.R, c.G, c.B, c.Alpha)
 		}
 	}
 	buf.WriteString("}\n\n")
@@ -730,7 +730,7 @@ func RenderRust(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    pub const SPACE_%s: f32 = %s;\n", toUpperSnake(name), formatFloatLiteral(num.Raw)))
+			fmt.Fprintf(&buf, "    pub const SPACE_%s: f32 = %s;\n", toUpperSnake(name), formatFloatLiteral(num.Raw))
 		}
 	}
 	buf.WriteString("}\n\n")
@@ -742,7 +742,7 @@ func RenderRust(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    pub const %s: f32 = %s;\n", toUpperSnake(name), formatFloatLiteral(num.Raw)))
+			fmt.Fprintf(&buf, "    pub const %s: f32 = %s;\n", toUpperSnake(name), formatFloatLiteral(num.Raw))
 		}
 	}
 	buf.WriteString("}\n\n")
@@ -754,7 +754,7 @@ func RenderRust(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    pub const STEP_%s: f32 = %s;\n", toUpperSnake(name), formatFloatLiteral(num.Raw)))
+			fmt.Fprintf(&buf, "    pub const STEP_%s: f32 = %s;\n", toUpperSnake(name), formatFloatLiteral(num.Raw))
 		}
 	}
 	buf.WriteString("}\n\n")
@@ -766,7 +766,7 @@ func RenderRust(resolved *ResolvedDocument) string {
 			if err != nil {
 				panic(err)
 			}
-			buf.WriteString(fmt.Sprintf("    pub const DURATION_%s_MS: u64 = %d;\n", toUpperSnake(name), num.Int))
+			fmt.Fprintf(&buf, "    pub const DURATION_%s_MS: u64 = %d;\n", toUpperSnake(name), num.Int)
 		}
 	}
 	buf.WriteString("}\n")

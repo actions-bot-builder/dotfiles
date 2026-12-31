@@ -94,13 +94,15 @@ where
     Ok((manifest, bytes))
 }
 
+pub type LoginUpdateCheck = (BTreeMap<String, String>, Vec<UpdateItem>, Vec<NewAppItem>);
+
 pub fn login_update_check_result(
     manifest: &Value,
     releases_payload: &[u8],
     installed: &BTreeMap<String, InstalledEntry>,
     selected_cpu: &str,
     known_apps: Option<&BTreeMap<String, String>>,
-) -> Result<(BTreeMap<String, String>, Vec<UpdateItem>, Vec<NewAppItem>), String> {
+) -> Result<LoginUpdateCheck, String> {
     let versions = decode_github_release_versions(releases_payload, manifest)?;
     let mut available = BTreeMap::new();
     for (id, cpus) in versions {

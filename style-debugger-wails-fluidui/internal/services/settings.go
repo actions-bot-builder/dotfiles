@@ -208,14 +208,14 @@ func writeSettingsAtomically(path string, payload []byte) error {
 		return fmt.Errorf("create temporary settings file: %w", err)
 	}
 	tempName := temp.Name()
-	defer os.Remove(tempName)
+	defer func() { _ = os.Remove(tempName) }()
 
 	if _, err := io.Copy(temp, bytes.NewReader(payload)); err != nil {
-		temp.Close()
+		_ = temp.Close()
 		return fmt.Errorf("write temporary settings file: %w", err)
 	}
 	if err := temp.Sync(); err != nil {
-		temp.Close()
+		_ = temp.Close()
 		return fmt.Errorf("sync temporary settings file: %w", err)
 	}
 	if err := temp.Close(); err != nil {
@@ -228,7 +228,7 @@ func writeSettingsAtomically(path string, payload []byte) error {
 	if err != nil {
 		return fmt.Errorf("open settings directory for sync: %w", err)
 	}
-	defer directory.Close()
+	defer func() { _ = directory.Close() }()
 	if err := directory.Sync(); err != nil {
 		return fmt.Errorf("sync settings directory: %w", err)
 	}

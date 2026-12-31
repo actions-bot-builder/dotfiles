@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/style-debugger-wails-fluidui/internal/tokens"
@@ -242,7 +241,7 @@ func radioRow(label, value string, selected *fluidui.Property[string]) fluidui.E
 }
 
 func segmentedItem(label, value string, selected *fluidui.Property[string]) fluidui.Element {
-	return fluidui.NewButton(fmt.Sprintf("%s", label), fluidui.ButtonProps{
+	return fluidui.NewButton(label, fluidui.ButtonProps{
 		Variant: fluidui.Secondary,
 		OnClick: func() { selected.Set(value) },
 	})

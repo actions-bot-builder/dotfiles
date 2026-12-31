@@ -64,7 +64,6 @@ impl InstallerLog {
 
     fn open_regular_append(&self) -> io::Result<fs::File> {
         let file = OpenOptions::new()
-            .write(true)
             .append(true)
             .create(true)
             .mode(0o600)

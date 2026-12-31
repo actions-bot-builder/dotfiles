@@ -175,16 +175,28 @@ fn read_fingerprints(data_home: &Path) -> (BTreeMap<String, String>, bool) {
     (out, writable)
 }
 
-fn run_setup_symlinks_json(
-    apps_root: &Path,
-    source_roots: &[PathBuf],
-    data_home: &Path,
-    config_home: &Path,
-    replace_foreign_roots: &[PathBuf],
+struct SetupSymlinksRequest<'a> {
+    apps_root: &'a Path,
+    source_roots: &'a [PathBuf],
+    data_home: &'a Path,
+    config_home: &'a Path,
+    replace_foreign_roots: &'a [PathBuf],
     dry_run: bool,
     report_conflicts: bool,
     check_sdk: bool,
-) -> Result<Value, String> {
+}
+
+fn run_setup_symlinks_json(request: SetupSymlinksRequest<'_>) -> Result<Value, String> {
+    let SetupSymlinksRequest {
+        apps_root,
+        source_roots,
+        data_home,
+        config_home,
+        replace_foreign_roots,
+        dry_run,
+        report_conflicts,
+        check_sdk,
+    } = request;
     let script = apps_root.join("scripts/setup_symlinks.py");
     if !script.is_file() {
         return Err("setup-symlinks helper is missing from the app checkout".to_owned());
@@ -307,7 +319,16 @@ pub fn inspect_plasmoids(
         }
     }
     let (prev_fp, fp_writable) = read_fingerprints(data_home);
-    let res = run_setup_symlinks_json(apps_root, &roots, data_home, config_home, replace_foreign_roots, true, true, false)?;
+    let res = run_setup_symlinks_json(SetupSymlinksRequest {
+        apps_root,
+        source_roots: &roots,
+        data_home,
+        config_home,
+        replace_foreign_roots,
+        dry_run: true,
+        report_conflicts: true,
+        check_sdk: false,
+    })?;
     if res.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err(res.get("error").and_then(Value::as_str).unwrap_or("plasmoid inspection failed").to_owned());
     }
@@ -616,7 +637,16 @@ pub fn setup_plasmoids(
     } else {
         unlink_broken_plasmoid_links(&roots, data_home)
     };
-    let mut res = run_setup_symlinks_json(apps_root, &roots, data_home, config_home, replace_foreign_roots, dry_run, false, !dry_run)?;
+    let mut res = run_setup_symlinks_json(SetupSymlinksRequest {
+        apps_root,
+        source_roots: &roots,
+        data_home,
+        config_home,
+        replace_foreign_roots,
+        dry_run,
+        report_conflicts: false,
+        check_sdk: !dry_run,
+    })?;
     let mut shadow_healed = Vec::new();
     if res.get("ok").and_then(Value::as_bool) != Some(true) && !dry_run {
         let err = res
@@ -629,16 +659,16 @@ pub fn setup_plasmoids(
                 .map_err(|quarantine_err| {
                     format!("{err}; could not repair conflicting QML modules: {quarantine_err}")
                 })?;
-            res = run_setup_symlinks_json(
+            res = run_setup_symlinks_json(SetupSymlinksRequest {
                 apps_root,
-                &roots,
+                source_roots: &roots,
                 data_home,
                 config_home,
                 replace_foreign_roots,
                 dry_run,
-                false,
-                !dry_run,
-            )?;
+                report_conflicts: false,
+                check_sdk: !dry_run,
+            })?;
         }
     }
     if res.get("ok").and_then(Value::as_bool) != Some(true) {

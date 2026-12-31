@@ -54,6 +54,14 @@ struct RecordedEntry {
     seen_at: Instant,
 }
 
+#[derive(Clone, Copy)]
+pub struct NotificationFields<'a> {
+    pub app_name: &'a str,
+    pub title: &'a str,
+    pub text: &'a str,
+    pub ticker: &'a str,
+}
+
 pub struct Deduplicator {
     window: Duration,
     entries: Vec<RecordedEntry>,
@@ -104,13 +112,16 @@ impl Deduplicator {
     pub fn record_kdeconnect_notification(
         &mut self,
         key: Option<&str>,
-        app_name: &str,
-        title: &str,
-        text: &str,
-        ticker: &str,
+        fields: NotificationFields<'_>,
         silent: bool,
         now: Instant,
     ) -> bool {
+        let NotificationFields {
+            app_name,
+            title,
+            text,
+            ticker,
+        } = fields;
         self.prune(now);
         if silent || !is_gmail_app(app_name) {
             return false;
@@ -139,10 +150,7 @@ impl Deduplicator {
     pub fn record_active_if_unseen(
         &mut self,
         key: &str,
-        app_name: &str,
-        title: &str,
-        text: &str,
-        ticker: &str,
+        fields: NotificationFields<'_>,
         silent: bool,
         now: Instant,
     ) -> bool {
@@ -151,15 +159,7 @@ impl Deduplicator {
             return false;
         }
         self.known_paths.insert(key.to_string(), now);
-        self.record_kdeconnect_notification(
-            Some(key),
-            app_name,
-            title,
-            text,
-            ticker,
-            silent,
-            now,
-        )
+        self.record_kdeconnect_notification(Some(key), fields, silent, now)
     }
 
     /// Forget that a notification path was already swept, without dropping its
@@ -853,20 +853,24 @@ fn record_properties(
         if only_if_unseen {
             guard.record_active_if_unseen(
                 notif_path,
-                &app_name,
-                &title,
-                &text,
-                &ticker,
+                NotificationFields {
+                    app_name: &app_name,
+                    title: &title,
+                    text: &text,
+                    ticker: &ticker,
+                },
                 silent,
                 now,
             )
         } else {
             guard.record_kdeconnect_notification(
                 Some(notif_path),
-                &app_name,
-                &title,
-                &text,
-                &ticker,
+                NotificationFields {
+                    app_name: &app_name,
+                    title: &title,
+                    text: &text,
+                    ticker: &ticker,
+                },
                 silent,
                 now,
             )
@@ -896,7 +900,10 @@ fn prop_bool(props: &HashMap<String, OwnedValue>, key: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_body_prefix_20, watch_kdeconnect_with, Deduplicator, DEDUP_WINDOW};
+    use super::{
+        normalize_body_prefix_20, watch_kdeconnect_with, Deduplicator, NotificationFields,
+        DEDUP_WINDOW,
+    };
     use crate::gmail::store::Mail;
     use async_io::Timer;
     use futures_lite::future;
@@ -927,10 +934,12 @@ mod tests {
 
         assert!(dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/1"),
-            "Gmail",
-            "Alice Smith",
-            "Invoice ready\nHi, your December invoice is attached below.",
-            "Alice Smith: Invoice ready",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Alice Smith",
+                text: "Invoice ready\nHi, your December invoice is attached below.",
+                ticker: "Alice Smith: Invoice ready",
+            },
             false,
             t0,
         ));
@@ -949,10 +958,12 @@ mod tests {
         let t0 = Instant::now();
         assert!(dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/2"),
-            "Gmail",
-            "Security alert",
-            "A new sign-in was detected on your account.",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Security alert",
+                text: "A new sign-in was detected on your account.",
+                ticker: "",
+            },
             false,
             t0,
         ));
@@ -967,10 +978,12 @@ mod tests {
         let t0 = Instant::now();
         dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/3"),
-            "Gmail",
-            "Order update",
-            "Order update\nOrder #101 has shipped today.",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Order update",
+                text: "Order update\nOrder #101 has shipped today.",
+                ticker: "",
+            },
             false,
             t0,
         );
@@ -987,19 +1000,23 @@ mod tests {
 
         assert!(!dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/4"),
-            "WhatsApp",
-            "Alice",
-            "Invoice ready\nHi, your December invoice",
-            "",
+            NotificationFields {
+                app_name: "WhatsApp",
+                title: "Alice",
+                text: "Invoice ready\nHi, your December invoice",
+                ticker: "",
+            },
             false,
             t0,
         ));
         assert!(!dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/5"),
-            "Gmail",
-            "Alice",
-            "Invoice ready\nHi, your December invoice",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Alice",
+                text: "Invoice ready\nHi, your December invoice",
+                ticker: "",
+            },
             true,
             t0,
         ));
@@ -1009,10 +1026,12 @@ mod tests {
 
         assert!(dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/6"),
-            "Gmail",
-            "Alice",
-            "Invoice ready\nHi, your December invoice",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Alice",
+                text: "Invoice ready\nHi, your December invoice",
+                ticker: "",
+            },
             false,
             t0,
         ));
@@ -1036,10 +1055,12 @@ mod tests {
         let key = "/modules/kdeconnect/devices/dev1/notifications/8";
         assert!(dedup.record_kdeconnect_notification(
             Some(key),
-            "Gmail",
-            "Alice",
-            "Invoice ready\nHi, your December invoice",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Alice",
+                text: "Invoice ready\nHi, your December invoice",
+                ticker: "",
+            },
             false,
             t0,
         ));
@@ -1059,10 +1080,12 @@ mod tests {
         let t0 = Instant::now();
         assert!(dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/9"),
-            "Gmail",
-            "Alice",
-            "Invoice ready",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Alice",
+                text: "Invoice ready",
+                ticker: "",
+            },
             false,
             t0,
         ));
@@ -1074,10 +1097,12 @@ mod tests {
         let mut short_body = Deduplicator::new(DEDUP_WINDOW);
         assert!(short_body.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/10"),
-            "Gmail",
-            "Alice",
-            "Invoice ready\nHi",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Alice",
+                text: "Invoice ready\nHi",
+                ticker: "",
+            },
             false,
             t0,
         ));
@@ -1093,10 +1118,12 @@ mod tests {
         let t0 = Instant::now();
         assert!(dedup.record_kdeconnect_notification(
             Some("/modules/kdeconnect/devices/dev1/notifications/11"),
-            "Gmail",
-            "Alice",
-            "Hi, your December invoice is attached below.",
-            "Alice: Invoice ready",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Alice",
+                text: "Hi, your December invoice is attached below.",
+                ticker: "Alice: Invoice ready",
+            },
             false,
             t0,
         ));
@@ -1115,10 +1142,12 @@ mod tests {
 
         assert!(dedup.record_active_if_unseen(
             key,
-            "Gmail",
-            "Digest",
-            "Daily digest\nFirst twenty chars!!",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Digest",
+                text: "Daily digest\nFirst twenty chars!!",
+                ticker: "",
+            },
             false,
             t0,
         ));
@@ -1126,10 +1155,12 @@ mod tests {
         assert!(!dedup.is_duplicate(&mail, after_expiry));
         assert!(!dedup.record_active_if_unseen(
             key,
-            "Gmail",
-            "Digest",
-            "Daily digest\nFirst twenty chars!!",
-            "",
+            NotificationFields {
+                app_name: "Gmail",
+                title: "Digest",
+                text: "Daily digest\nFirst twenty chars!!",
+                ticker: "",
+            },
             false,
             after_expiry,
         ));

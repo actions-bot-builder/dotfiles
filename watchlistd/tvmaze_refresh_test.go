@@ -32,7 +32,7 @@ func TestRefreshShowTVMazePopulatesMetadata(t *testing.T) {
 				"_embedded": {
 					"seasons": [
 						{"number": 1, "premiereDate": "2020-01-01"},
-						{"number": 2, "premiereDate": "2026-12-31"}
+						{"number": 2, "premiereDate": "2099-12-31"}
 					]
 				}
 			}`)
@@ -50,7 +50,7 @@ func TestRefreshShowTVMazePopulatesMetadata(t *testing.T) {
 	require.Equal(t, []string{"DRAMA", "COMEDY"}, *show.Tags)
 	require.Equal(t, uint32(1), *show.TotalUnits)
 	require.Equal(t, uint32(2), *show.NextReleaseUnit)
-	require.Equal(t, "2026-12-31", *show.NextReleaseDate)
+	require.Equal(t, "2099-12-31", *show.NextReleaseDate)
 	require.NotNil(t, show.LastCheckedAt)
 }
 

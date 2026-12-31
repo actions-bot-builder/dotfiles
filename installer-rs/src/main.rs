@@ -349,16 +349,18 @@ fn main() {
             );
             match install_self_with_api_root(
                 &client,
-                &repo,
-                &data_home,
-                &cfg_home,
-                &install_dir,
-                &github_api_base,
-                false,
-                DEFAULT_ASSET_NAME,
-                isolated_data_home,
-                !no_systemd,
-                force,
+                commonui_installer::self_update::InstallSelfRequest {
+                    repo: &repo,
+                    data_home: &data_home,
+                    config_home: &cfg_home,
+                    install_dir: &install_dir,
+                    api_root: &github_api_base,
+                    allow_any_link_host: false,
+                    asset_name: DEFAULT_ASSET_NAME,
+                    isolated_data_home,
+                    run_systemd: !no_systemd,
+                    force,
+                },
             ) {
                 Ok(msg) => { println!("{msg}"); 0 }
                 Err(err) => { eprintln!("commonui-installer: {err}"); 1 }
@@ -544,14 +546,16 @@ fn main() {
                     let exe = resolve_self_binary_path().unwrap_or_else(|e| { eprintln!("commonui-installer: {e}"); std::process::exit(1); });
                     match perform_self_update_with_api_root(
                         &client,
-                        &repo,
-                        &data_home,
-                        &exe,
-                        DEFAULT_ASSET_NAME,
-                        BUILD_VERSION,
-                        &github_api_base,
-                        false,
-                        force,
+                        commonui_installer::self_update::SelfUpdateRequest {
+                            repo: &repo,
+                            data_home: &data_home,
+                            target_exe: &exe,
+                            asset_name: DEFAULT_ASSET_NAME,
+                            current_version: BUILD_VERSION,
+                            api_root: &github_api_base,
+                            allow_any_link_host: false,
+                            force,
+                        },
                     ) {
                         Ok(UpdateOutcome::UpToDate) => { println!("Already up to date ({BUILD_VERSION})."); 0 }
                         Ok(UpdateOutcome::NotWritable(rel)) => { eprintln!("Update {} is available, but {} is not writable.", rel.version_str, exe.display()); 1 }

@@ -4,7 +4,10 @@ use crate::config::{
 };
 use crate::desktop::sync_desktop_entries_report;
 use crate::github::GitHubClient;
-use crate::health::{FileStatDigest, inspect_installed_app, inspect_installed_apps_cached, prepare_app_repair};
+use crate::health::{
+    FileStatDigest, InstalledAppsInspection, inspect_installed_app, inspect_installed_apps_cached,
+    prepare_app_repair,
+};
 use crate::installer::{ReleaseBackend, format_queue_summary, run_install_queue};
 use crate::ipc::{IpcEndpoints, SingleInstance};
 use crate::logging::InstallerLog;
@@ -419,16 +422,28 @@ pub fn fetch_updates_report_with_api_base(
     Ok(report)
 }
 
-pub fn outdated_installed_ids(
-    manifest: &Value,
-    installed: &BTreeMap<String, InstalledEntry>,
-    dev_builds: &BTreeMap<String, DevBuildInfo>,
-    available_versions: &BTreeMap<String, BTreeMap<String, String>>,
-    selected_cpu: &str,
-    repo: &str,
-    failed_backoff: &BTreeMap<(String, String), Instant>,
-    now: Instant,
-) -> Vec<String> {
+pub struct OutdatedInstalledQuery<'a> {
+    pub manifest: &'a Value,
+    pub installed: &'a BTreeMap<String, InstalledEntry>,
+    pub dev_builds: &'a BTreeMap<String, DevBuildInfo>,
+    pub available_versions: &'a BTreeMap<String, BTreeMap<String, String>>,
+    pub selected_cpu: &'a str,
+    pub repo: &'a str,
+    pub failed_backoff: &'a BTreeMap<(String, String), Instant>,
+    pub now: Instant,
+}
+
+pub fn outdated_installed_ids(query: OutdatedInstalledQuery<'_>) -> Vec<String> {
+    let OutdatedInstalledQuery {
+        manifest,
+        installed,
+        dev_builds,
+        available_versions,
+        selected_cpu,
+        repo,
+        failed_backoff,
+        now,
+    } = query;
     if available_versions.is_empty() || selected_cpu.is_empty() {
         return Vec::new();
     }
@@ -1004,14 +1019,16 @@ fn local_self_heal(
     let dev_builds: BTreeSet<String> = read_development_builds(&opts.install_dir).keys().cloned().collect();
     let components = component_index(&state.manifest);
     let issues = inspect_installed_apps_cached(
-        &state.manifest,
-        &state.installed,
-        &dev_builds,
-        &state.selected_cpu,
-        &opts.repo,
-        &opts.install_dir,
-        &opts.data_home,
-        &state.asset_digests,
+        InstalledAppsInspection {
+            manifest: &state.manifest,
+            installed: &state.installed,
+            dev_builds: &dev_builds,
+            cpu: &state.selected_cpu,
+            repo: &opts.repo,
+            install_dir: &opts.install_dir,
+            data_home: &opts.data_home,
+            asset_digests: &state.asset_digests,
+        },
         Some(&mut state.file_digest_cache),
     );
     let now = Instant::now();
@@ -1066,9 +1083,11 @@ fn local_self_heal(
             client,
             opts,
             state,
-            &damaged,
-            true,
-            sdk_repaired,
+            QueueRun {
+                app_ids: &damaged,
+                setup_widgets: true,
+                sdk_repaired,
+            },
             launcher_exe,
             log,
         );
@@ -1169,16 +1188,25 @@ fn local_self_heal(
     }
 }
 
+struct QueueRun<'a> {
+    app_ids: &'a [String],
+    setup_widgets: bool,
+    sdk_repaired: bool,
+}
+
 fn run_queue_and_post_steps(
     client: Option<&GitHubClient>,
     opts: &DaemonOptions,
     state: &mut DaemonState,
-    app_ids: &[String],
-    setup_widgets: bool,
-    mut sdk_repaired: bool,
+    run: QueueRun<'_>,
     launcher_exe: &Path,
     log: &InstallerLog,
 ) -> String {
+    let QueueRun {
+        app_ids,
+        setup_widgets,
+        mut sdk_repaired,
+    } = run;
     let queued_has_bundle = app_ids.iter().any(|id| {
         component_index(&state.manifest)
             .get(id)
@@ -1467,16 +1495,16 @@ fn poll_releases(
 
     // Silently auto-update outdated installed release apps in the background (no toasts).
     let dev_builds = read_development_builds(&opts.install_dir);
-    let outdated = outdated_installed_ids(
-        &state.manifest,
-        &state.installed,
-        &dev_builds,
-        &state.available_versions,
-        &state.selected_cpu,
-        &opts.repo,
-        &state.failed_backoff,
-        Instant::now(),
-    );
+    let outdated = outdated_installed_ids(OutdatedInstalledQuery {
+        manifest: &state.manifest,
+        installed: &state.installed,
+        dev_builds: &dev_builds,
+        available_versions: &state.available_versions,
+        selected_cpu: &state.selected_cpu,
+        repo: &opts.repo,
+        failed_backoff: &state.failed_backoff,
+        now: Instant::now(),
+    });
     if !outdated.is_empty() {
         log.write(
             "INFO",
@@ -1486,9 +1514,11 @@ fn poll_releases(
             Some(client),
             opts,
             state,
-            &outdated,
-            false,
-            sdk_repaired,
+            QueueRun {
+                app_ids: &outdated,
+                setup_widgets: false,
+                sdk_repaired,
+            },
             launcher_exe,
             log,
         );
@@ -1680,14 +1710,16 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 sync_status(&state, &status_worker, true, "self-update");
                 match perform_self_update_with_api_root(
                     &client,
-                    &opts_worker.repo,
-                    &opts_worker.data_home,
-                    &launcher_exe_worker,
-                    DEFAULT_ASSET_NAME,
-                    BUILD_VERSION,
-                    &opts_worker.github_api_base,
-                    false,
-                    force,
+                    crate::self_update::SelfUpdateRequest {
+                        repo: &opts_worker.repo,
+                        data_home: &opts_worker.data_home,
+                        target_exe: &launcher_exe_worker,
+                        asset_name: DEFAULT_ASSET_NAME,
+                        current_version: BUILD_VERSION,
+                        api_root: &opts_worker.github_api_base,
+                        allow_any_link_host: false,
+                        force,
+                    },
                 ) {
                     Ok(UpdateOutcome::UpToDate) => {
                         state.latest_self_update = None;
@@ -1856,9 +1888,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                                 (!opts_worker.skip_release_check).then_some(&client),
                                 &opts_worker,
                                 &mut state,
-                                &ids,
-                                true,
-                                false,
+                                QueueRun {
+                                    app_ids: &ids,
+                                    setup_widgets: true,
+                                    sdk_repaired: false,
+                                },
                                 &launcher_exe_worker,
                                 &log_worker,
                             );
@@ -1890,16 +1924,16 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             read_installed_state(&installed_state_path(&opts_worker.data_home))
                                 .unwrap_or_default();
                         let dev_builds = read_development_builds(&opts_worker.install_dir);
-                        let ids = outdated_installed_ids(
-                            &state.manifest,
-                            &state.installed,
-                            &dev_builds,
-                            &state.available_versions,
-                            &state.selected_cpu,
-                            &opts_worker.repo,
-                            &state.failed_backoff,
-                            Instant::now(),
-                        );
+                        let ids = outdated_installed_ids(OutdatedInstalledQuery {
+                            manifest: &state.manifest,
+                            installed: &state.installed,
+                            dev_builds: &dev_builds,
+                            available_versions: &state.available_versions,
+                            selected_cpu: &state.selected_cpu,
+                            repo: &opts_worker.repo,
+                            failed_backoff: &state.failed_backoff,
+                            now: Instant::now(),
+                        });
                         if ids.is_empty() {
                             state.last_status = "No outdated installed apps.".to_owned();
                             log_worker.write("INFO", &state.last_status);
@@ -1908,9 +1942,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                                 (!opts_worker.skip_release_check).then_some(&client),
                                 &opts_worker,
                                 &mut state,
-                                &ids,
-                                true,
-                                false,
+                                QueueRun {
+                                    app_ids: &ids,
+                                    setup_widgets: true,
+                                    sdk_repaired: false,
+                                },
                                 &launcher_exe_worker,
                                 &log_worker,
                             );
@@ -1942,9 +1978,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             (!opts_worker.skip_release_check).then_some(&client),
                             &opts_worker,
                             &mut state,
-                            &[app_id],
-                            false,
-                            false,
+                            QueueRun {
+                                app_ids: &[app_id],
+                                setup_widgets: false,
+                                sdk_repaired: false,
+                            },
                             &launcher_exe_worker,
                             &log_worker,
                         );
@@ -1985,9 +2023,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                             (!opts_worker.skip_release_check).then_some(&client),
                             &opts_worker,
                             &mut state,
-                            &ids,
-                            true,
-                            false,
+                            QueueRun {
+                                app_ids: &ids,
+                                setup_widgets: true,
+                                sdk_repaired: false,
+                            },
                             &launcher_exe_worker,
                             &log_worker,
                         );

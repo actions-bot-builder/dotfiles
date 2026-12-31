@@ -190,7 +190,7 @@ fn login_update_check_seeds_detects_updates_new_apps_and_preserves_future_state(
         if url.contains("contents/release-components.json") {
             Ok((m2.clone(), String::new()))
         } else {
-            Ok((b"[]".to_vec(), format!("<https://api.github.com/repos/owner/apps/releases?per_page=100&page=1>; rel=\"next\"")))
+            Ok((b"[]".to_vec(), "<https://api.github.com/repos/owner/apps/releases?per_page=100&page=1>; rel=\"next\"".to_string()))
         }
     });
     assert!(repeated.unwrap_err().contains("repeated release page"));

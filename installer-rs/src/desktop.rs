@@ -439,16 +439,26 @@ fn binary_name_for(component: &Value, executable: &str) -> Result<String, String
     Err(format!("cannot match desktop command for {id} to a release binary"))
 }
 
-pub fn write_app_wrapper_if_changed(
-    path: &Path,
-    launcher_exe: &Path,
-    app_id: &str,
-    binary: &Path,
-    data_home: &Path,
-    runtime_env: &[(String, PathBuf)],
-    desktop_env: &[String],
-    require_sync: bool,
-) -> Result<bool, String> {
+pub struct AppWrapper<'a> {
+    pub launcher_exe: &'a Path,
+    pub app_id: &'a str,
+    pub binary: &'a Path,
+    pub data_home: &'a Path,
+    pub runtime_env: &'a [(String, PathBuf)],
+    pub desktop_env: &'a [String],
+    pub require_sync: bool,
+}
+
+pub fn write_app_wrapper_if_changed(path: &Path, wrapper: AppWrapper<'_>) -> Result<bool, String> {
+    let AppWrapper {
+        launcher_exe,
+        app_id,
+        binary,
+        data_home,
+        runtime_env,
+        desktop_env,
+        require_sync,
+    } = wrapper;
     let mut cmd = vec![launcher_exe.to_string_lossy().into_owned(), "launch-app".to_owned()];
     if require_sync {
         cmd.push("--require-sync".to_owned());
@@ -475,27 +485,8 @@ pub fn write_app_wrapper_if_changed(
         .map_err(|e| format!("could not write wrapper {}: {e}", path.display()))
 }
 
-pub fn write_app_wrapper(
-    path: &Path,
-    launcher_exe: &Path,
-    app_id: &str,
-    binary: &Path,
-    data_home: &Path,
-    runtime_env: &[(String, PathBuf)],
-    desktop_env: &[String],
-    require_sync: bool,
-) -> Result<(), String> {
-    write_app_wrapper_if_changed(
-        path,
-        launcher_exe,
-        app_id,
-        binary,
-        data_home,
-        runtime_env,
-        desktop_env,
-        require_sync,
-    )
-    .map(|_| ())
+pub fn write_app_wrapper(path: &Path, wrapper: AppWrapper<'_>) -> Result<(), String> {
+    write_app_wrapper_if_changed(path, wrapper).map(|_| ())
 }
 
 fn read_icon_registry(path: &Path) -> (BTreeSet<String>, bool) {
@@ -660,13 +651,15 @@ pub fn sync_desktop_entries_report(
                 let rt_env = runtime_environment(component, data_home)?;
                 let wrapper_changed = write_app_wrapper_if_changed(
                     &wrapper,
-                    launcher_exe,
-                    app_id,
-                    &binary,
-                    data_home,
-                    &rt_env,
-                    &desktop_env,
-                    component_requires_sync_repo(component) || template_uses_gate,
+                    AppWrapper {
+                        launcher_exe,
+                        app_id,
+                        binary: &binary,
+                        data_home,
+                        runtime_env: &rt_env,
+                        desktop_env: &desktop_env,
+                        require_sync: component_requires_sync_repo(component) || template_uses_gate,
+                    },
                 )?;
                 let desktop_changed = rust_common::fs_util::atomic_write_replace_if_changed(&desktop_output, rendered.as_bytes(), 0o755)
                     .map_err(|e| e.to_string())?;

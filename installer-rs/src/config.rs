@@ -658,8 +658,7 @@ pub fn validate_sudo_password(password: &str) -> (bool, String) {
             let last = stderr
                 .lines()
                 .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .last()
+                .rfind(|l| !l.is_empty())
                 .unwrap_or("sudo rejected the password");
             (false, last.to_owned())
         }

@@ -227,6 +227,38 @@ void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly
   fx.table.setHoverRowHighlight(false);
   moveAtRow(0);
   QVERIFY(preview->isVisible());
+
+  // The preview must be an internal overlay rather than a tooltip window:
+  // showing a top-level window under the pointer makes the viewport emit
+  // Leave, which hides the preview after a single frame and clears the hover
+  // highlight.
+  QVERIFY(!preview->isWindow());
+  QCOMPARE(preview->parentWidget(), &fx.table);
+
+  // With hover highlighting enabled the overlay keeps the row's hover band,
+  // instead of covering it with the plain surface colour.
+  fx.table.setHoverRowHighlight(true);
+  moveAtRow(0);
+  QVERIFY(preview->isVisible());
+  QImage expected(1, 1, QImage::Format_ARGB32_Premultiplied);
+  expected.fill(Qt::transparent);
+  {
+    QPainter painter(&expected);
+    painter.fillRect(expected.rect(), CommonUi::themeColor(CommonUi::ColorRole::Surface));
+    painter.fillRect(expected.rect(), CommonUi::rowHoverColor());
+  }
+  const QColor hoveredBackground = expected.pixelColor(0, 0);
+  const QImage previewImage = preview->grab().toImage();
+  int hoveredPixels = 0;
+  for (int y = 0; y < previewImage.height(); ++y) {
+    for (int x = 0; x < previewImage.width(); ++x) {
+      if (previewImage.pixelColor(x, y) == hoveredBackground) {
+        ++hoveredPixels;
+      }
+    }
+  }
+  QVERIFY2(hoveredPixels > previewImage.width() * 4,
+           "the expanded row preview lost the hovered row background");
 }
 
 void TableWidgetTest::cellWidgetHoverTracksItsRow() {

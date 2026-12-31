@@ -550,14 +550,16 @@ fn self_update_payload_replacement_updates_changed_widget_and_notifies() {
     client.set_token(None);
     let outcome = perform_self_update_with_api_root(
         &client,
-        REPO,
-        &env.data_home,
-        &target_exe,
-        DEFAULT_ASSET_NAME,
-        "0.1.0",
-        &base,
-        true,
-        false,
+        commonui_installer::self_update::SelfUpdateRequest {
+            repo: REPO,
+            data_home: &env.data_home,
+            target_exe: &target_exe,
+            asset_name: DEFAULT_ASSET_NAME,
+            current_version: "0.1.0",
+            api_root: &base,
+            allow_any_link_host: true,
+            force: false,
+        },
     )
     .unwrap();
     match outcome {

@@ -69,7 +69,7 @@ func RenderThemeAliasesCpp(aliases []ThemeAlias) string {
 	output.WriteString("#pragma once\n\n#include <array>\n#include <string_view>\n\n")
 	output.WriteString("namespace CommonUi::StylePrivate {\n")
 	output.WriteString("struct ThemeAlias { std::string_view token; std::string_view target; };\n")
-	output.WriteString(fmt.Sprintf("inline constexpr std::array<ThemeAlias, %d> kThemeAliases{{\n", len(aliases)))
+	fmt.Fprintf(&output, "inline constexpr std::array<ThemeAlias, %d> kThemeAliases{{\n", len(aliases))
 	for _, alias := range aliases {
 		fmt.Fprintf(&output, "    {\"%s\", \"%s\"},\n", alias.Alias, alias.Target)
 	}

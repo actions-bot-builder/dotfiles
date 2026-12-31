@@ -650,17 +650,31 @@ pub fn inspect_installed_app(
     )
 }
 
+pub struct InstalledAppsInspection<'a> {
+    pub manifest: &'a Value,
+    pub installed: &'a BTreeMap<String, InstalledEntry>,
+    pub dev_builds: &'a BTreeSet<String>,
+    pub cpu: &'a str,
+    pub repo: &'a str,
+    pub install_dir: &'a Path,
+    pub data_home: &'a Path,
+    pub asset_digests: &'a BTreeMap<String, crate::manifest::ReleaseAssetDigestSet>,
+}
+
 pub fn inspect_installed_apps_cached(
-    manifest: &Value,
-    installed: &BTreeMap<String, InstalledEntry>,
-    dev_builds: &BTreeSet<String>,
-    cpu: &str,
-    repo: &str,
-    install_dir: &Path,
-    data_home: &Path,
-    asset_digests: &BTreeMap<String, crate::manifest::ReleaseAssetDigestSet>,
+    inspection: InstalledAppsInspection<'_>,
     mut digest_cache: Option<&mut BTreeMap<PathBuf, FileStatDigest>>,
 ) -> Vec<InstalledAppHealth> {
+    let InstalledAppsInspection {
+        manifest,
+        installed,
+        dev_builds,
+        cpu,
+        repo,
+        install_dir,
+        data_home,
+        asset_digests,
+    } = inspection;
     let components = component_index(manifest);
     let mut issues = Vec::new();
     for component in installable_components(manifest) {
@@ -701,27 +715,8 @@ pub fn inspect_installed_apps_cached(
     issues
 }
 
-pub fn inspect_installed_apps(
-    manifest: &Value,
-    installed: &BTreeMap<String, InstalledEntry>,
-    dev_builds: &BTreeSet<String>,
-    cpu: &str,
-    repo: &str,
-    install_dir: &Path,
-    data_home: &Path,
-    asset_digests: &BTreeMap<String, crate::manifest::ReleaseAssetDigestSet>,
-) -> Vec<InstalledAppHealth> {
-    inspect_installed_apps_cached(
-        manifest,
-        installed,
-        dev_builds,
-        cpu,
-        repo,
-        install_dir,
-        data_home,
-        asset_digests,
-        None,
-    )
+pub fn inspect_installed_apps(inspection: InstalledAppsInspection<'_>) -> Vec<InstalledAppHealth> {
+    inspect_installed_apps_cached(inspection, None)
 }
 
 fn quarantine_root(data_home: &Path) -> Result<PathBuf, String> {

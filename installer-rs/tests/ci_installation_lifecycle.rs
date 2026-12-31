@@ -620,16 +620,18 @@ fn ci_release_bootstrap_install_and_self_heal_lifecycle() {
     client.set_token(None);
     let install_summary = install_self_with_api_root(
         &client,
-        REPO,
-        &data_home,
-        &config_home,
-        &fake_bin,
-        &api_root,
-        true,
-        DEFAULT_ASSET_NAME,
-        true,
-        false,
-        true,
+        commonui_installer::self_update::InstallSelfRequest {
+            repo: REPO,
+            data_home: &data_home,
+            config_home: &config_home,
+            install_dir: &fake_bin,
+            api_root: &api_root,
+            allow_any_link_host: true,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home: true,
+            run_systemd: false,
+            force: true,
+        },
     )
     .expect("CI-style installer self bootstrap should succeed");
     assert!(
@@ -909,7 +911,7 @@ fn ci_release_bootstrap_install_and_self_heal_lifecycle() {
                 && data_home.join("applications/mymedia.desktop").metadata().map(|m| m.len() > 0).unwrap_or(false)
                 && is_regular_with(
                     &data_home.join("commonui-apps-launcher/wrappers/mymedia-mymedia"),
-                    fs::read(&data_home.join("commonui-apps-launcher/wrappers/mymedia-mymedia"))
+                    fs::read(data_home.join("commonui-apps-launcher/wrappers/mymedia-mymedia"))
                         .unwrap_or_default()
                         .as_slice(),
                     0o755,
@@ -1034,16 +1036,18 @@ fn ci_release_bootstrap_install_and_self_heal_lifecycle() {
     );
     let healed = install_self_with_api_root(
         &client,
-        REPO,
-        &data_home,
-        &config_home,
-        &fake_bin,
-        &api_root,
-        true,
-        DEFAULT_ASSET_NAME,
-        true,
-        false,
-        false,
+        commonui_installer::self_update::InstallSelfRequest {
+            repo: REPO,
+            data_home: &data_home,
+            config_home: &config_home,
+            install_dir: &fake_bin,
+            api_root: &api_root,
+            allow_any_link_host: true,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home: true,
+            run_systemd: false,
+            force: false,
+        },
     )
     .expect("non-force install_self should heal a damaged payload file");
     assert!(healed.contains(BUILD_VERSION), "unexpected heal summary: {healed}");

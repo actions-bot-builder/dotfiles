@@ -124,7 +124,7 @@ func ParseHexColor(text string) (string, bool) {
 
 // ToHex formats c as lowercase #rrggbb or #rrggbbaa when translucent.
 func ToHex(c color.NRGBA) string {
-	if c.A >= 255 {
+	if c.A == 255 {
 		return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 	}
 	return fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A)

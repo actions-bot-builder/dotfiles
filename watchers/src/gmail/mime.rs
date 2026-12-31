@@ -25,12 +25,12 @@ pub fn parse_mail(raw: &[u8], max_body_bytes: usize) -> ParsedMail {
     let (header_bytes, body_bytes) = split_header_body(raw);
     let headers = parse_headers(header_bytes);
     let subject = header_value(&headers, "subject")
-        .map(|value| decode_encoded_words(value))
+        .map(decode_encoded_words)
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "(no subject)".to_string());
     let from = header_value(&headers, "from")
-        .map(|value| decode_encoded_words(value))
+        .map(decode_encoded_words)
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "(unknown sender)".to_string());

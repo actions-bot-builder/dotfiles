@@ -1188,17 +1188,27 @@ fn refresh_view(
     apply_selection(window, &mails, selected_idx);
 }
 
+#[derive(Clone, Copy)]
+struct ViewTarget {
+    all_inboxes: bool,
+    account_index: usize,
+    folder: Folder,
+}
+
 fn request_view(
     window: &MailViewerWindow,
     state: &Rc<RefCell<ViewerState>>,
     model: &Rc<VecModel<MailEntry>>,
     sender: &Sender<FetchOutcome>,
-    all_inboxes: bool,
-    account_index: usize,
-    folder: Folder,
+    target: ViewTarget,
     cache_root: &Path,
     debug: bool,
 ) {
+    let ViewTarget {
+        all_inboxes,
+        account_index,
+        folder,
+    } = target;
     let (generation, targets, target_mail_id, target_account_index) = {
         let mut borrowed = state.borrow_mut();
         let targets: Vec<(usize, GmailConfig)> = if all_inboxes {
@@ -1330,9 +1340,11 @@ fn clear_search(
             state,
             model,
             sender,
-            all_inboxes,
-            account_index,
-            folder,
+            ViewTarget {
+                all_inboxes,
+                account_index,
+                folder,
+            },
             cache_root,
             debug,
         );
@@ -1816,9 +1828,11 @@ pub fn run(
                 &state_rc,
                 &model_rc,
                 &select_sender,
-                false,
-                index,
-                Folder::Inbox,
+                ViewTarget {
+                    all_inboxes: false,
+                    account_index: index,
+                    folder: Folder::Inbox,
+                },
                 &select_cache_root,
                 debug,
             );
@@ -1838,9 +1852,11 @@ pub fn run(
                 &state_rc,
                 &model_rc,
                 &all_sender,
-                true,
-                0,
-                Folder::Inbox,
+                ViewTarget {
+                    all_inboxes: true,
+                    account_index: 0,
+                    folder: Folder::Inbox,
+                },
                 &all_cache_root,
                 debug,
             );
@@ -1870,9 +1886,11 @@ pub fn run(
                 &state_rc,
                 &model_rc,
                 &select_sender,
-                all_inboxes,
-                account_index,
-                folder,
+                ViewTarget {
+                    all_inboxes,
+                    account_index,
+                    folder,
+                },
                 &select_cache_root,
                 debug,
             );
@@ -2048,9 +2066,11 @@ pub fn run(
         &state,
         &model,
         &sender,
-        startup.all_inboxes,
-        startup.account_index,
-        startup.folder,
+        ViewTarget {
+            all_inboxes: startup.all_inboxes,
+            account_index: startup.account_index,
+            folder: startup.folder,
+        },
         &cache_root_owned,
         debug,
     );
@@ -2488,8 +2508,8 @@ mod tests {
         assert!(viewer.contains("select-account(index)"));
         assert!(viewer.contains("for acc[index] in root.accounts : Tab"));
         assert!(viewer.contains("TabBar {"));
-        assert!(viewer.contains("for acc[index] in root.accounts : Button") == false);
-        assert!(viewer.contains("for folder[index] in root.folders : Button") == false);
+        assert!(!viewer.contains("for acc[index] in root.accounts : Button"));
+        assert!(!viewer.contains("for folder[index] in root.folders : Button"));
         assert!(viewer.contains("in-out property <bool> all-inboxes: true;"));
         assert!(viewer.contains("\"All inboxes\""));
         assert!(viewer.contains("select-all-inboxes()"));

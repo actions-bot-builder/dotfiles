@@ -139,6 +139,7 @@ fn acquire_update_lock(cache_root: &Path) -> Result<Option<File>, String> {
     let lock = OpenOptions::new()
         .write(true)
         .create(true)
+        .truncate(false)
         .mode(0o600)
         .open(cache_root.join(".update.lock"))
         .map_err(|error| format!("could not open userscript update lock: {error}"))?;

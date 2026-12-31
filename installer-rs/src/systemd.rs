@@ -208,8 +208,7 @@ fn service_state(output: &str) -> String {
     output
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .last()
+        .rfind(|l| !l.is_empty())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default()
 }

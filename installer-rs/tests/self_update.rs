@@ -213,7 +213,7 @@ fn commonui_sdk_requirement_aggregates_roots_and_selects_latest_release() {
     fs::create_dir_all(dev.join("commonui-sdk")).unwrap();
     fs::write(dev.join("commonui-sdk/VERSION"), "0.0.30\n").unwrap();
     assert_eq!(
-        required_sdk_version_for_roots(&dev, &[dev.clone()]),
+        required_sdk_version_for_roots(&dev, std::slice::from_ref(&dev)),
         Some("0.0.30".to_owned())
     );
 
@@ -503,17 +503,53 @@ fn perform_self_update_end_to_end_verifies_sha256_version_and_atomicity() {
     client.set_token(None);
 
     // Tampered SHA-256 must fail and leave old binary intact.
-    let err = perform_self_update_with_api_root(&client, "tamper/apps", &data, &target, DEFAULT_ASSET_NAME, "0.1.0", &base, true, false).unwrap_err();
+    let err = perform_self_update_with_api_root(
+        &client,
+        commonui_installer::self_update::SelfUpdateRequest {
+            repo: "tamper/apps",
+            data_home: &data,
+            target_exe: &target,
+            asset_name: DEFAULT_ASSET_NAME,
+            current_version: "0.1.0",
+            api_root: &base,
+            allow_any_link_host: true,
+            force: false,
+        },
+    ).unwrap_err();
     assert!(err.contains("SHA-256 mismatch"), "{err}");
     assert_eq!(fs::read(&target).unwrap(), old_bin);
 
     // Substring version mismatch ("0.1.40" != "0.1.4") must fail and leave old binary intact.
-    let err2 = perform_self_update_with_api_root(&client, "badver/apps", &data, &target, DEFAULT_ASSET_NAME, "0.1.0", &base, true, false).unwrap_err();
+    let err2 = perform_self_update_with_api_root(
+        &client,
+        commonui_installer::self_update::SelfUpdateRequest {
+            repo: "badver/apps",
+            data_home: &data,
+            target_exe: &target,
+            asset_name: DEFAULT_ASSET_NAME,
+            current_version: "0.1.0",
+            api_root: &base,
+            allow_any_link_host: true,
+            force: false,
+        },
+    ).unwrap_err();
     assert!(err2.contains("unexpected version"), "{err2}");
     assert_eq!(fs::read(&target).unwrap(), old_bin);
 
     // Happy path replaces binary atomically with no leftover backup file.
-    let outcome = perform_self_update_with_api_root(&client, "owner/apps", &data, &target, DEFAULT_ASSET_NAME, "0.1.0", &base, true, false).unwrap();
+    let outcome = perform_self_update_with_api_root(
+        &client,
+        commonui_installer::self_update::SelfUpdateRequest {
+            repo: "owner/apps",
+            data_home: &data,
+            target_exe: &target,
+            asset_name: DEFAULT_ASSET_NAME,
+            current_version: "0.1.0",
+            api_root: &base,
+            allow_any_link_host: true,
+            force: false,
+        },
+    ).unwrap();
     match outcome {
         UpdateOutcome::Updated(rel) => assert_eq!(rel.version_str, "0.1.4"),
         other => panic!("expected Updated, got {other:?}"),
@@ -525,7 +561,19 @@ fn perform_self_update_end_to_end_verifies_sha256_version_and_atomicity() {
     }));
 
     // Re-checking at the new version reports UpToDate.
-    let outcome2 = perform_self_update_with_api_root(&client, "owner/apps", &data, &target, DEFAULT_ASSET_NAME, "0.1.4", &base, true, false).unwrap();
+    let outcome2 = perform_self_update_with_api_root(
+        &client,
+        commonui_installer::self_update::SelfUpdateRequest {
+            repo: "owner/apps",
+            data_home: &data,
+            target_exe: &target,
+            asset_name: DEFAULT_ASSET_NAME,
+            current_version: "0.1.4",
+            api_root: &base,
+            allow_any_link_host: true,
+            force: false,
+        },
+    ).unwrap();
     assert_eq!(outcome2, UpdateOutcome::UpToDate);
 }
 
@@ -860,7 +908,17 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
 
     // Symlink inside payload tarball must fail BEFORE swapping the binary.
     let err = perform_self_update_with_api_root(
-        &client, "evil/apps", &data, &target, DEFAULT_ASSET_NAME, "0.1.0", &base, true, false,
+        &client,
+        commonui_installer::self_update::SelfUpdateRequest {
+            repo: "evil/apps",
+            data_home: &data,
+            target_exe: &target,
+            asset_name: DEFAULT_ASSET_NAME,
+            current_version: "0.1.0",
+            api_root: &base,
+            allow_any_link_host: true,
+            force: false,
+        },
     )
     .unwrap_err();
     assert!(err.contains("unsupported entry type"), "{err}");
@@ -868,7 +926,17 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
 
     // Valid self-update installs BOTH the binary and the payload tree.
     let out = perform_self_update_with_api_root(
-        &client, "owner/apps", &data, &target, DEFAULT_ASSET_NAME, "0.1.0", &base, true, false,
+        &client,
+        commonui_installer::self_update::SelfUpdateRequest {
+            repo: "owner/apps",
+            data_home: &data,
+            target_exe: &target,
+            asset_name: DEFAULT_ASSET_NAME,
+            current_version: "0.1.0",
+            api_root: &base,
+            allow_any_link_host: true,
+            force: false,
+        },
     )
     .unwrap();
     match out {
@@ -906,7 +974,19 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     fs::write(fresh_bin.join("commonui-installer"), &old_bin).unwrap();
     fs::set_permissions(fresh_bin.join("commonui-installer"), fs::Permissions::from_mode(0o755)).unwrap();
     let msg = install_self_with_api_root(
-        &client, "owner/apps", &fresh_data, &fresh_cfg, &fresh_bin, &base, true, DEFAULT_ASSET_NAME, false, false, false,
+        &client,
+        commonui_installer::self_update::InstallSelfRequest {
+            repo: "owner/apps",
+            data_home: &fresh_data,
+            config_home: &fresh_cfg,
+            install_dir: &fresh_bin,
+            api_root: &base,
+            allow_any_link_host: true,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home: false,
+            run_systemd: false,
+            force: false,
+        },
     )
     .unwrap();
     assert!(msg.contains("0.1.9"));
@@ -921,7 +1001,19 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     let same_bin = tmp.0.join("same-bin");
     fs::create_dir_all(&same_bin).unwrap();
     let same_msg = install_self_with_api_root(
-        &client, "same/apps", &same_data, &same_cfg, &same_bin, &base, true, DEFAULT_ASSET_NAME, false, false, false,
+        &client,
+        commonui_installer::self_update::InstallSelfRequest {
+            repo: "same/apps",
+            data_home: &same_data,
+            config_home: &same_cfg,
+            install_dir: &same_bin,
+            api_root: &base,
+            allow_any_link_host: true,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home: false,
+            run_systemd: false,
+            force: false,
+        },
     )
     .unwrap();
     assert!(same_msg.contains(commonui_installer::BUILD_VERSION));
@@ -951,16 +1043,18 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     );
     let healed = install_self_with_api_root(
         &client,
-        "same/apps",
-        &same_data,
-        &same_cfg,
-        &same_bin,
-        &base,
-        true,
-        DEFAULT_ASSET_NAME,
-        false,
-        false,
-        false,
+        commonui_installer::self_update::InstallSelfRequest {
+            repo: "same/apps",
+            data_home: &same_data,
+            config_home: &same_cfg,
+            install_dir: &same_bin,
+            api_root: &base,
+            allow_any_link_host: true,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home: false,
+            run_systemd: false,
+            force: false,
+        },
     )
     .unwrap();
     assert!(healed.contains(commonui_installer::BUILD_VERSION));
@@ -973,16 +1067,18 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     .unwrap();
     install_self_with_api_root(
         &client,
-        "same/apps",
-        &same_data,
-        &same_cfg,
-        &same_bin,
-        &base,
-        true,
-        DEFAULT_ASSET_NAME,
-        false,
-        false,
-        false,
+        commonui_installer::self_update::InstallSelfRequest {
+            repo: "same/apps",
+            data_home: &same_data,
+            config_home: &same_cfg,
+            install_dir: &same_bin,
+            api_root: &base,
+            allow_any_link_host: true,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home: false,
+            run_systemd: false,
+            force: false,
+        },
     )
     .unwrap();
     assert_eq!(
@@ -1006,16 +1102,18 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     );
     let err = install_self_with_api_root(
         &client,
-        "nopayload/apps",
-        &broken_data,
-        &broken_cfg,
-        &broken_bin,
-        &base,
-        true,
-        DEFAULT_ASSET_NAME,
-        false,
-        false,
-        false,
+        commonui_installer::self_update::InstallSelfRequest {
+            repo: "nopayload/apps",
+            data_home: &broken_data,
+            config_home: &broken_cfg,
+            install_dir: &broken_bin,
+            api_root: &base,
+            allow_any_link_host: true,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home: false,
+            run_systemd: false,
+            force: false,
+        },
     )
     .unwrap_err();
     assert!(
@@ -1029,16 +1127,18 @@ fn self_update_updates_payload_and_install_self_works_without_repo() {
     // --force reinstalls the same-version binary as well as the payload.
     let forced = install_self_with_api_root(
         &client,
-        "same/apps",
-        &same_data,
-        &same_cfg,
-        &same_bin,
-        &base,
-        true,
-        DEFAULT_ASSET_NAME,
-        false,
-        false,
-        true,
+        commonui_installer::self_update::InstallSelfRequest {
+            repo: "same/apps",
+            data_home: &same_data,
+            config_home: &same_cfg,
+            install_dir: &same_bin,
+            api_root: &base,
+            allow_any_link_host: true,
+            asset_name: DEFAULT_ASSET_NAME,
+            isolated_data_home: false,
+            run_systemd: false,
+            force: true,
+        },
     )
     .unwrap();
     assert!(forced.contains(commonui_installer::BUILD_VERSION));

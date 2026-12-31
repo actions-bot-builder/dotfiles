@@ -12,6 +12,11 @@ use std::time::{Duration, Instant, SystemTime};
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
+const UDISKS2_DEST: &str = "org.freedesktop.UDisks2";
+const UDISKS2_MANAGER_PATH: &str = "/org/freedesktop/UDisks2/Manager";
+const UDISKS2_MANAGER_IFACE: &str = "org.freedesktop.UDisks2.Manager";
+const UDISKS2_BLOCK_DEVICES_PREFIX: &str = "/org/freedesktop/UDisks2/block_devices/";
+
 const UNRESTRICTED_FS: &[&str] = &[
     "ramfs",
     "proc",
@@ -226,13 +231,35 @@ impl DiskCollector {
         let mounts_text = fs::read_to_string("/proc/self/mountinfo")
             .map_err(|err| format!("could not read /proc/self/mountinfo: {err}"))?;
         let mounts = parse_mountinfo(&mounts_text, &self.fstab_mounts);
-        Ok(build_snapshot(
+        if unknown_block_mounts(&mounts, &self.nodes) {
+            self.nodes =
+                read_block_nodes(Path::new("/sys/class/block"), Path::new("/run/udev/data"))?;
+        }
+        let present_block_devices = present_block_device_names();
+        if let Some(present) = &present_block_devices {
+            let cached = self
+                .nodes
+                .iter()
+                .map(|node| node.name.as_str())
+                .collect::<HashSet<_>>();
+            if cached.iter().any(|name| !present.contains(*name))
+                || present.iter().any(|name| !cached.contains(name.as_str()))
+            {
+                self.nodes =
+                    read_block_nodes(Path::new("/sys/class/block"), Path::new("/run/udev/data"))?;
+            }
+        }
+        let mut snapshot = build_snapshot(
             &mounts,
             &self.fstab,
             &self.nodes,
             &self.failed_mounts,
             configured_external_ids,
-        ))
+        );
+        if let Some(present) = &present_block_devices {
+            retain_present_block_rows(&mut snapshot, present);
+        }
+        Ok(snapshot)
     }
 }
 
@@ -285,6 +312,7 @@ fn parse_mountinfo(text: &str, fstab_mounts: &HashSet<String>) -> Vec<Mount> {
             }
             let mount_point = normalize_path(&unescape(left[4]));
             let fs_type = right[0].to_ascii_lowercase();
+            let source = unescape(right[1]);
             let super_options = right
                 .get(2)
                 .copied()
@@ -298,7 +326,7 @@ fn parse_mountinfo(text: &str, fstab_mounts: &HashSet<String>) -> Vec<Mount> {
                 || (!fstab_mounts.contains(&mount_point)
                     && (IGNORED_FS.contains(&fs_type.as_str())
                         || NETWORK_FS.contains(&fs_type.as_str())
-                        || fs_type.starts_with("fuse.")))
+                        || (fs_type.starts_with("fuse.") && !source.starts_with("/dev/"))))
             {
                 return None;
             }
@@ -307,7 +335,7 @@ fn parse_mountinfo(text: &str, fstab_mounts: &HashSet<String>) -> Vec<Mount> {
                 mount_point,
                 major_minor: left[2].to_string(),
                 fs_type,
-                source: unescape(right[1]),
+                source,
             })
         })
         .collect()
@@ -526,6 +554,91 @@ fn systemd_mount_property(connection: &Connection, path: &str, property: &str) -
         .ok()?;
     let value: OwnedValue = reply.body().deserialize().ok()?;
     String::try_from(value).ok()
+}
+
+fn present_block_device_names() -> Option<HashSet<String>> {
+    udisks2_block_device_names().or_else(sysfs_block_device_names)
+}
+
+fn udisks2_block_device_names() -> Option<HashSet<String>> {
+    let connection = crate::dbus::system()?;
+    let options = HashMap::<String, OwnedValue>::new();
+    let reply = match connection.call_method(
+        Some(UDISKS2_DEST),
+        UDISKS2_MANAGER_PATH,
+        Some(UDISKS2_MANAGER_IFACE),
+        "GetBlockDevices",
+        &(options,),
+    ) {
+        Ok(reply) => reply,
+        Err(zbus::Error::InputOutput(_)) => {
+            crate::dbus::clear_system();
+            return None;
+        }
+        Err(_) => return None,
+    };
+    let objects = reply.body().deserialize::<Vec<OwnedObjectPath>>().ok()?;
+    Some(block_device_names_from_paths(
+        objects.iter().map(|path| path.as_str()),
+    ))
+}
+
+fn sysfs_block_device_names() -> Option<HashSet<String>> {
+    let entries = fs::read_dir("/sys/class/block").ok()?;
+    Some(
+        entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect(),
+    )
+}
+
+fn block_device_names_from_paths<'a>(paths: impl Iterator<Item = &'a str>) -> HashSet<String> {
+    paths
+        .filter_map(|path| {
+            path.strip_prefix(UDISKS2_BLOCK_DEVICES_PREFIX)
+                .filter(|name| !name.is_empty() && !name.contains('/'))
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+/// UDisks2 is the authority for mounted/unmounted block devices. A removable
+/// partition can remain in the collector's sysfs cache after it was unmounted
+/// and unplugged; filtering its row prevents a dead Mount button from staying
+/// on screen when the block-device object no longer exists.
+fn retain_present_block_rows(snapshot: &mut Snapshot, present: &HashSet<String>) {
+    snapshot
+        .disks
+        .retain(|row| row.kname.is_empty() || present.contains(&row.kname));
+    let active_ids = snapshot
+        .disks
+        .iter()
+        .map(|row| row.id.as_str())
+        .collect::<HashSet<_>>();
+    snapshot
+        .issues
+        .retain(|issue| issue.id.as_deref().is_none_or(|id| active_ids.contains(id)));
+    snapshot
+        .health_devices
+        .retain(|name| present.contains(name));
+    snapshot.tbw_devices.retain(|name| present.contains(name));
+    snapshot
+        .external_smart_devices
+        .retain(|name| present.contains(name));
+}
+
+fn unknown_block_mounts(mounts: &[Mount], nodes: &[BlockNode]) -> bool {
+    mounts.iter().any(|mount| {
+        mount.source.starts_with("/dev/")
+            && !nodes.iter().any(|node| {
+                node.major_minor == mount.major_minor
+                    || mount
+                        .source
+                        .strip_prefix("/dev/")
+                        .is_some_and(|name| node.name == name)
+            })
+    })
 }
 
 fn failed_mount_matches(what: &str, mount: &Mount, node: Option<&BlockNode>) -> bool {
@@ -966,7 +1079,7 @@ fn partition_name(
 ) -> String {
     if external {
         format!(
-            "{} (External)",
+            "{} (Ext)",
             label.unwrap_or_else(|| {
                 if mount_point.is_empty() {
                     device.to_string()
@@ -1155,8 +1268,9 @@ fn read_clean(path: PathBuf) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_snapshot, capacity_from_blocks, has_unrestricted_size_option, parse_mountinfo,
-        read_fstab, unescape, BlockNode, Mount, UdevInfo,
+        block_device_names_from_paths, build_snapshot, capacity_from_blocks,
+        has_unrestricted_size_option, parse_mountinfo, read_fstab, retain_present_block_rows,
+        unescape, unknown_block_mounts, BlockNode, Mount, UdevInfo,
     };
     use std::collections::{HashMap, HashSet};
 
@@ -1258,7 +1372,7 @@ mod tests {
         assert!(row.external);
         assert_eq!(row.total, 1_000_000);
         assert_eq!(row.available, 1_000_000);
-        assert_eq!(row.name, "Backup (External)");
+        assert_eq!(row.name, "Backup (Ext)");
         assert_eq!(row.id, "partuuid:abcd");
         assert_eq!(row.smart_kname, "sdb");
         assert_eq!(snapshot.tbw_devices, Vec::<String>::new());
@@ -1462,5 +1576,231 @@ mod tests {
         assert_eq!(sata_info.transport, "ata");
         assert!(!is_external(&sata_info));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mountinfo_keeps_external_drives_and_block_backed_fuse_mounts() {
+        let input = "\
+40 25 8:17 / /run/media/sample-user/TEST_VOLUME rw,relatime shared:10 - ext4 /dev/sdb1 rw\n\
+41 25 8:33 / /run/media/sample-user/FUSE_VOLUME rw,relatime - fuse.exfat-fuse /dev/sdc1 rw\n\
+42 25 0:50 / /run/user/1000/doc rw,nosuid,nodev,relatime shared:20 - fuse.portal portal rw\n\
+43 25 0:51 / /run/user/1000/gvfs rw,nosuid,nodev,relatime - fuse.gvfsd-fuse gvfsd-fuse rw\n";
+        let mounts = parse_mountinfo(input, &HashSet::new());
+        assert_eq!(mounts.len(), 2);
+        assert_eq!(mounts[0].mount_point, "/run/media/sample-user/TEST_VOLUME");
+        assert_eq!(mounts[0].source, "/dev/sdb1");
+        assert_eq!(mounts[0].fs_type, "ext4");
+        assert_eq!(mounts[1].mount_point, "/run/media/sample-user/FUSE_VOLUME");
+        assert_eq!(mounts[1].source, "/dev/sdc1");
+        assert_eq!(mounts[1].fs_type, "fuse.exfat-fuse");
+    }
+
+    #[test]
+    fn discovers_mounted_external_partition_using_its_filesystem_label() {
+        let disk = BlockNode {
+            name: "sdb".into(),
+            device: "/dev/sdb".into(),
+            parent: None,
+            slaves: Vec::new(),
+            major_minor: "8:16".into(),
+            size: 2_000_000,
+            state: "running".into(),
+            info: UdevInfo {
+                model: "USB Disk".into(),
+                transport: "usb".into(),
+                ..UdevInfo::default()
+            },
+        };
+        let partition = BlockNode {
+            name: "sdb1".into(),
+            device: "/dev/sdb1".into(),
+            parent: Some("sdb".into()),
+            slaves: Vec::new(),
+            major_minor: "8:17".into(),
+            size: 1_000_000,
+            state: String::new(),
+            info: UdevInfo {
+                fs_type: "ext4".into(),
+                label: "TEST_VOLUME".into(),
+                uuid: "test-filesystem-id".into(),
+                ..UdevInfo::default()
+            },
+        };
+        let mount_dir = std::env::temp_dir().join(format!(
+            "watchers-diskusage-mount-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&mount_dir).unwrap();
+        let mount_point = mount_dir.to_string_lossy().into_owned();
+        let mount = Mount {
+            fs_root: "/".into(),
+            mount_point: mount_point.clone(),
+            major_minor: "8:17".into(),
+            fs_type: "ext4".into(),
+            source: "/dev/sdb1".into(),
+        };
+        let snapshot = build_snapshot(
+            &[mount],
+            &HashMap::new(),
+            &[disk, partition],
+            &[],
+            &HashSet::new(),
+        );
+        let row = snapshot
+            .disks
+            .iter()
+            .find(|row| row.device == "/dev/sdb1")
+            .unwrap();
+        assert!(row.mounted);
+        assert!(row.external);
+        assert!(row.auto_external);
+        assert_eq!(row.name, "TEST_VOLUME (Ext)");
+        assert_eq!(row.mounts, vec![mount_point]);
+        assert_eq!(row.fstype, "ext4");
+        assert_eq!(row.id, "uuid:test-filesystem-id");
+        assert!(!row.failed);
+        assert!(snapshot.tbw_devices.is_empty());
+        assert_eq!(snapshot.external_smart_devices, vec!["sdb"]);
+        let _ = std::fs::remove_dir_all(&mount_dir);
+    }
+
+    #[test]
+    fn drops_unmounted_external_row_when_udisks2_block_object_disappeared() {
+        let disk = BlockNode {
+            name: "sdb".into(),
+            device: "/dev/sdb".into(),
+            parent: None,
+            slaves: Vec::new(),
+            major_minor: "8:16".into(),
+            size: 2_000_000,
+            state: "running".into(),
+            info: UdevInfo {
+                model: "USB Disk".into(),
+                transport: "usb".into(),
+                ..UdevInfo::default()
+            },
+        };
+        let partition = BlockNode {
+            name: "sdb1".into(),
+            device: "/dev/sdb1".into(),
+            parent: Some("sdb".into()),
+            slaves: Vec::new(),
+            major_minor: "8:17".into(),
+            size: 1_000_000,
+            state: String::new(),
+            info: UdevInfo {
+                fs_type: "ext4".into(),
+                label: "REMOVABLE".into(),
+                partuuid: "removable-partition".into(),
+                ..UdevInfo::default()
+            },
+        };
+        let mut snapshot = build_snapshot(
+            &[],
+            &HashMap::new(),
+            &[disk, partition.clone()],
+            &[],
+            &HashSet::new(),
+        );
+        assert!(snapshot.disks.iter().any(|row| row.device == "/dev/sdb1"));
+
+        // Present in UDisks2: an unmounted removable disk stays mountable.
+        let connected = HashSet::from(["sdb".to_string(), partition.name.clone()]);
+        retain_present_block_rows(&mut snapshot, &connected);
+        assert!(snapshot.disks.iter().any(|row| row.device == "/dev/sdb1"));
+        assert_eq!(snapshot.external_smart_devices, vec!["sdb"]);
+
+        // Its UDisks2 object is gone after unplugging: the stale row must not
+        // leave an unmounted card with a Mount button that cannot work.
+        retain_present_block_rows(&mut snapshot, &HashSet::from(["sda".to_string()]));
+        assert!(snapshot.disks.is_empty());
+        assert!(snapshot.external_smart_devices.is_empty());
+        assert!(snapshot.issues.iter().all(|issue| issue.id.is_none()));
+    }
+
+    #[test]
+    fn extracts_only_udisks2_block_device_object_names() {
+        let names = block_device_names_from_paths(
+            [
+                "/org/freedesktop/UDisks2/block_devices/sdb1",
+                "/org/freedesktop/UDisks2/block_devices/nvme0n1p2",
+                "/org/freedesktop/UDisks2/drives/USB_Disk_123",
+                "/org/freedesktop/UDisks2/block_devices/",
+                "/org/freedesktop/UDisks2/block_devices/nested/path",
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            names,
+            HashSet::from(["sdb1".to_string(), "nvme0n1p2".to_string()])
+        );
+    }
+
+    #[test]
+    fn detects_mounts_for_block_devices_missing_from_cached_nodes() {
+        let internal = BlockNode {
+            name: "sda".into(),
+            device: "/dev/sda".into(),
+            parent: None,
+            slaves: Vec::new(),
+            major_minor: "8:0".into(),
+            size: 4_000_000,
+            state: "running".into(),
+            info: UdevInfo::default(),
+        };
+        let external = BlockNode {
+            name: "sdb1".into(),
+            device: "/dev/sdb1".into(),
+            parent: Some("sdb".into()),
+            slaves: Vec::new(),
+            major_minor: "8:17".into(),
+            size: 1_000_000,
+            state: String::new(),
+            info: UdevInfo {
+                fs_type: "ext4".into(),
+                label: "TEST_VOLUME".into(),
+                ..UdevInfo::default()
+            },
+        };
+        let external_mount = Mount {
+            fs_root: "/".into(),
+            mount_point: "/run/media/sample-user/TEST_VOLUME".into(),
+            major_minor: "8:17".into(),
+            fs_type: "ext4".into(),
+            source: "/dev/sdb1".into(),
+        };
+        assert!(unknown_block_mounts(
+            std::slice::from_ref(&external_mount),
+            std::slice::from_ref(&internal)
+        ));
+        assert!(!unknown_block_mounts(
+            std::slice::from_ref(&external_mount),
+            &[internal.clone(), external.clone()]
+        ));
+
+        // Matching by source is enough when the kernel reports an anonymous device.
+        let by_source = Mount {
+            major_minor: "0:99".into(),
+            ..external_mount.clone()
+        };
+        let named_node = BlockNode {
+            name: "sdb1".into(),
+            ..external.clone()
+        };
+        assert!(!unknown_block_mounts(&[by_source], &[named_node]));
+
+        // Network mounts are not block devices and must not trigger block rescans.
+        let network = Mount {
+            fs_root: "/".into(),
+            mount_point: "/mnt/share".into(),
+            major_minor: "0:50".into(),
+            fs_type: "nfs4".into(),
+            source: "server:/export".into(),
+        };
+        assert!(!unknown_block_mounts(&[network], &[internal]));
     }
 }

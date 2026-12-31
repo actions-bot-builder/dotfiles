@@ -86,7 +86,7 @@ TestCase {
     function test_mergeDiscoveredDisksRetainsDisconnectedAndUpdatesLiveMetadata() {
         const discovered = DiskUsageUtils.mergeDiscoveredDisks([], [
             { id: "partuuid:internal", name: "/", device: "/dev/sda1", fstype: "btrfs", model: "NVMe", total: 1000, auto_external: false },
-            { id: "partuuid:usb", name: "Backup (External)", device: "/dev/sdb1", fstype: "ext4", model: "Dock", total: 2000, auto_external: false },
+            { id: "partuuid:usb", name: "Backup (Ext)", device: "/dev/sdb1", fstype: "ext4", model: "Dock", total: 2000, auto_external: false },
             { id: "", name: "Ignored" }
         ])
         compare(discovered.length, 2)
@@ -102,7 +102,7 @@ TestCase {
 
         const reconnected = DiskUsageUtils.mergeDiscoveredDisks(whileDisconnected, [
             { id: "partuuid:internal", name: "/", device: "/dev/sda1", fstype: "btrfs", model: "NVMe", total: 1000, auto_external: false },
-            { id: "partuuid:usb", name: "Backup (External)", device: "/dev/sdc1", fstype: "ext4", model: "Dock", total: 2000, auto_external: true }
+            { id: "partuuid:usb", name: "Backup (Ext)", device: "/dev/sdc1", fstype: "ext4", model: "Dock", total: 2000, auto_external: true }
         ])
         compare(reconnected.length, 2)
         compare(reconnected[1].device, "/dev/sdc1")
@@ -113,11 +113,11 @@ TestCase {
         const known = [
             { id: "partuuid:internal", name: "/", device: "/dev/sda1", fstype: "btrfs", model: "SSD", total: 500, autoExternal: false },
             { id: "partuuid:dock", name: "/mnt/dock", device: "/dev/sdb1", fstype: "ext4", model: "SATA Dock", total: 2000, autoExternal: false },
-            { id: "partuuid:usb", name: "Thumb (External)", device: "/dev/sdc1", fstype: "vfat", model: "USB", total: 64, autoExternal: true }
+            { id: "partuuid:usb", name: "Thumb (Ext)", device: "/dev/sdc1", fstype: "vfat", model: "USB", total: 64, autoExternal: true }
         ]
         const live = [
             { id: "partuuid:internal", name: "/", device: "/dev/sda1", fstype: "btrfs", model: "SSD", total: 500, mounted: true, external: false, auto_external: false },
-            { id: "partuuid:usb", name: "Thumb (External)", device: "/dev/sdc1", fstype: "vfat", model: "USB", total: 64, mounted: false, external: true, auto_external: true }
+            { id: "partuuid:usb", name: "Thumb (Ext)", device: "/dev/sdc1", fstype: "vfat", model: "USB", total: 64, mounted: false, external: true, auto_external: true }
         ]
         const entries = DiskUsageUtils.buildConfigDisks(known, live, ["partuuid:dock"])
         compare(entries.length, 3)
