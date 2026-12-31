@@ -26,6 +26,12 @@ class ColumnPersistence;
 /// Translucent highlight band over the row under the mouse.
 void paintRowHoverOverlay(QTableView *view, int row);
 
+/// Enables an immediate, temporary expanded-row preview while hovering a row
+/// whose cell text is cut off. The preview lays the visible cells out wider so
+/// the full text fits and disappears as soon as the row is left. Called by
+/// TableWidget automatically; custom QTableView subclasses can opt in.
+void enableRowHoverTextExpansion(QTableView *view);
+
 /// Starts the cell's in-place editor on a single click and, when that editor is
 /// a combo box, opens its dropdown too, so a dropdown cell behaves like a menu
 /// button. `columns` empty means every editable column. Disables Qt's built-in

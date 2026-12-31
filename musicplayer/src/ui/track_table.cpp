@@ -34,6 +34,7 @@ TrackTable::TrackTable(QWidget *parent) : QTableView(parent) {
   setMouseTracking(true);
   viewport()->setMouseTracking(true);
   setShowGrid(false);
+  CommonUi::enableRowHoverTextExpansion(this);
 
   m_coverThumbs = new CoverThumbs::Store(this);
   m_artistStore = new CoverThumbs::ArtistStore(this);

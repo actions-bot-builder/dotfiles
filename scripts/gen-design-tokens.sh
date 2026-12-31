@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Validate DTCG 2025.10 design tokens & contracts against the JSON schemas,
-# resolve references, and generate C++, QML, Python, Rust, Slint, web, Zed, KDE, and Chrome outputs.
+# resolve references, and generate C++, QML, Python, Rust, Slint, web, Zed, Winc, KDE, and Chrome outputs.
 #
 #   gen-design-tokens.sh           validate and write updated outputs
 #   gen-design-tokens.sh --check   validate and fail if any output is stale

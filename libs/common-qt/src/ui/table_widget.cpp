@@ -13,10 +13,15 @@
 #include <QGuiApplication>
 #include <QHoverEvent>
 #include <QDrag>
+#include <QHeaderView>
 #include <QLinearGradient>
 #include <QMouseEvent>
+#include <QPainterPath>
+#include <QScrollBar>
+#include <QStyledItemDelegate>
 #include <QTimer>
 
+#include <algorithm>
 #include <utility>
 
 namespace CommonUi {
@@ -142,7 +147,329 @@ bool hasEditableCellCursorFilter(const QTableWidget *table) {
   return findEditableCellCursorFilter(table) != nullptr;
 }
 
+struct HoverPreviewColumn {
+  int column = -1;
+  QRect rect;
+};
+
+int textHorizontalInset(const QTableView *view, const QRect &cellRect, const QString &text,
+                        const QFont &font, Qt::Alignment alignment) {
+  QStyle *style = view->style() ? view->style() : QApplication::style();
+  QStyleOptionViewItem option;
+  option.initFrom(view);
+  option.widget = view;
+  option.rect = cellRect;
+  option.font = font;
+  option.features = QStyleOptionViewItem::HasDisplay;
+  option.text = text;
+  option.displayAlignment = alignment;
+  const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &option, view);
+  const int width = textRect.width() >= 0 ? textRect.width() : cellRect.width();
+  return qMax(0, cellRect.width() - width);
+}
+
+class RowHoverPreview final : public QWidget {
+public:
+  explicit RowHoverPreview(QTableView *view)
+      : QWidget(view, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus),
+        m_view(view) {
+    setObjectName(QStringLiteral("commonUiRowHoverPreview"));
+    setAttribute(Qt::WA_TranslucentBackground);
+    setAttribute(Qt::WA_NoSystemBackground);
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+  }
+
+  void setContent(int row, const QList<HoverPreviewColumn> &columns, const QSize &size) {
+    m_row = row;
+    m_columns = columns;
+    resize(size);
+    update();
+  }
+
+  int row() const { return m_row; }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    QTableView *view = m_view;
+    if (!view || !view->model() || m_row < 0 || m_row >= view->model()->rowCount()) {
+      return;
+    }
+    QPainter painter(this);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.fillRect(rect(), Qt::transparent);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    const qreal radius = scalePx(4);
+    paintInsetSurface(&painter, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                      themeColor(ColorRole::Surface), radius);
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+    painter.save();
+    painter.setClipPath(clip, Qt::IntersectClip);
+    for (const HoverPreviewColumn &column : std::as_const(m_columns)) {
+      const QModelIndex index = view->model()->index(m_row, column.column);
+      if (!index.isValid()) {
+        continue;
+      }
+      QStyleOptionViewItem option;
+      option.initFrom(view);
+      option.widget = view;
+      option.rect = column.rect;
+      const QVariant fontValue = index.data(Qt::FontRole);
+      if (fontValue.canConvert<QFont>()) {
+        option.font = fontValue.value<QFont>();
+      }
+      if (option.font.family().isEmpty()) {
+        option.font = view->font();
+      }
+      option.text = index.data(Qt::DisplayRole).toString();
+      option.textElideMode = Qt::ElideNone;
+      const QVariant alignValue = index.data(Qt::TextAlignmentRole);
+      option.displayAlignment = alignValue.isValid()
+          ? static_cast<Qt::Alignment>(alignValue.toInt())
+          : (Qt::AlignLeft | Qt::AlignVCenter);
+      option.features = QStyleOptionViewItem::HasDisplay;
+      if (index.data(Qt::DecorationRole).isValid()) {
+        option.features |= QStyleOptionViewItem::HasDecoration;
+      }
+      option.state = QStyle::State_Enabled | QStyle::State_Active;
+      const QVariant foreground = index.data(Qt::ForegroundRole);
+      if (foreground.canConvert<QBrush>()) {
+        const QBrush brush = foreground.value<QBrush>();
+        option.palette.setBrush(QPalette::Text, brush);
+        option.palette.setBrush(QPalette::WindowText, brush);
+        option.palette.setBrush(QPalette::HighlightedText, brush);
+      }
+      if (view->selectionModel() && view->selectionModel()->isSelected(index)) {
+        option.state |= QStyle::State_Selected;
+      }
+      QAbstractItemDelegate *delegate = view->itemDelegateForColumn(column.column);
+      if (!delegate) {
+        delegate = view->itemDelegate();
+      }
+      if (delegate) {
+        delegate->paint(&painter, option, index);
+      }
+    }
+    painter.restore();
+  }
+
+private:
+  QPointer<QTableView> m_view;
+  int m_row = -1;
+  QList<HoverPreviewColumn> m_columns;
+};
+
+class RowHoverExpansionFilter final : public QObject {
+public:
+  explicit RowHoverExpansionFilter(QTableView *view)
+      : QObject(view), m_view(view), m_preview(new RowHoverPreview(view)) {
+    setObjectName(QStringLiteral("commonUiRowHoverTextExpansion"));
+    view->setMouseTracking(true);
+    if (QWidget *viewport = view->viewport()) {
+      viewport->setMouseTracking(true);
+      viewport->installEventFilter(this);
+    }
+    view->installEventFilter(this);
+    for (QScrollBar *bar : {view->verticalScrollBar(), view->horizontalScrollBar()}) {
+      if (bar) {
+        connect(bar, &QScrollBar::valueChanged, this, [this](int) { hidePreview(); });
+      }
+    }
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState state) {
+              if (state != Qt::ApplicationActive) {
+                hidePreview();
+              }
+            });
+  }
+
+  bool previewVisible() const { return m_preview && m_preview->isVisible(); }
+  int previewRow() const { return m_preview && m_preview->isVisible() ? m_preview->row() : -1; }
+  QWidget *previewWidget() const { return m_preview; }
+
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    QTableView *view = m_view;
+    if (!view) {
+      return false;
+    }
+    if (watched == view) {
+      switch (event->type()) {
+      case QEvent::Hide:
+      case QEvent::Close:
+      case QEvent::Move:
+      case QEvent::Wheel:
+        hidePreview();
+        break;
+      default:
+        break;
+      }
+      return false;
+    }
+    if (watched != view->viewport()) {
+      return false;
+    }
+    switch (event->type()) {
+    case QEvent::MouseMove: {
+      const QPoint position = static_cast<const QMouseEvent *>(event)->position().toPoint();
+      updateForPosition(position);
+      break;
+    }
+    case QEvent::HoverMove: {
+      const QPoint position = static_cast<const QHoverEvent *>(event)->position().toPoint();
+      updateForPosition(position);
+      break;
+    }
+    case QEvent::Leave:
+    case QEvent::HoverLeave:
+    case QEvent::MouseButtonPress:
+    case QEvent::Wheel:
+    case QEvent::Hide:
+    case QEvent::Resize:
+      hidePreview();
+      break;
+    default:
+      break;
+    }
+    return false;
+  }
+
+private:
+  void updateForPosition(const QPoint &position) {
+    QTableView *view = m_view;
+    if (!view || !view->model()) {
+      hidePreview();
+      return;
+    }
+    const QModelIndex hovered = view->indexAt(position);
+    const int row = hovered.isValid() ? hovered.row() : -1;
+    if (row < 0) {
+      hidePreview();
+      return;
+    }
+    if (row == m_currentRow && m_preview && m_preview->isVisible()) {
+      return;
+    }
+    QList<HoverPreviewColumn> columns;
+    QSize previewSize;
+    if (!buildLayout(row, &columns, &previewSize)) {
+      hidePreview();
+      return;
+    }
+    m_currentRow = row;
+    m_preview->setContent(row, columns, previewSize);
+    const int top = view->rowViewportPosition(row);
+    const QPoint globalTopLeft = view->viewport()->mapToGlobal(QPoint(0, top));
+    m_preview->move(globalTopLeft);
+    if (!m_preview->isVisible()) {
+      m_preview->show();
+    }
+    m_preview->raise();
+  }
+
+  bool buildLayout(int row, QList<HoverPreviewColumn> *columns, QSize *size) const {
+    QTableView *view = m_view;
+    if (!view || !view->model()) {
+      return false;
+    }
+    const QAbstractItemModel *model = view->model();
+    if (row < 0 || row >= model->rowCount()) {
+      return false;
+    }
+    const QHeaderView *header = view->horizontalHeader();
+    const int columnCount = model->columnCount();
+    bool anyCutOff = false;
+    int totalWidth = 0;
+    for (int visual = 0; visual < header->count(); ++visual) {
+      const int column = header->logicalIndex(visual);
+      if (column < 0 || column >= columnCount || view->isColumnHidden(column)) {
+        continue;
+      }
+      const QModelIndex index = model->index(row, column);
+      if (!index.isValid()) {
+        continue;
+      }
+      const QRect cellRect = view->visualRect(index);
+      if (cellRect.isEmpty() || cellRect.right() < 0 || cellRect.left() >= view->viewport()->width()) {
+        continue;
+      }
+      const QString text = index.data(Qt::DisplayRole).toString();
+      QFont font = view->font();
+      const QVariant fontValue = index.data(Qt::FontRole);
+      if (fontValue.canConvert<QFont>()) {
+        const QFont itemFont = fontValue.value<QFont>();
+        if (!itemFont.family().isEmpty()) {
+          font = itemFont;
+        }
+      }
+      Qt::Alignment alignment = Qt::AlignLeft | Qt::AlignVCenter;
+      const QVariant alignValue = index.data(Qt::TextAlignmentRole);
+      if (alignValue.isValid()) {
+        alignment = static_cast<Qt::Alignment>(alignValue.toInt());
+      }
+      int expandedWidth = cellRect.width();
+      if (!text.isEmpty()) {
+        const QStyle *style = view->style() ? view->style() : QApplication::style();
+        QStyleOptionViewItem option;
+        option.initFrom(view);
+        option.widget = view;
+        option.rect = cellRect;
+        option.font = font;
+        option.features = QStyleOptionViewItem::HasDisplay;
+        option.text = text;
+        option.displayAlignment = alignment;
+        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &option, view);
+        const int available = textRect.width() >= 0 ? textRect.width() : cellRect.width();
+        const int needed = QFontMetrics(font).horizontalAdvance(text);
+        if (needed > available) {
+          anyCutOff = true;
+          const int inset = textHorizontalInset(view, cellRect, text, font, alignment);
+          expandedWidth = std::max(expandedWidth, needed + inset + scalePx(4));
+        }
+      }
+      HoverPreviewColumn entry;
+      entry.column = column;
+      entry.rect = QRect(totalWidth, 0, expandedWidth, view->rowHeight(row));
+      columns->append(entry);
+      totalWidth += expandedWidth;
+    }
+    if (!anyCutOff || totalWidth <= 0) {
+      return false;
+    }
+    const int height = view->rowHeight(row);
+    *size = QSize(std::max(totalWidth, view->viewport()->width()), height);
+    return true;
+  }
+
+  void hidePreview() {
+    m_currentRow = -1;
+    if (m_preview && m_preview->isVisible()) {
+      m_preview->hide();
+    }
+  }
+
+  QPointer<QTableView> m_view;
+  QPointer<RowHoverPreview> m_preview;
+  int m_currentRow = -1;
+};
+
+RowHoverExpansionFilter *findRowHoverExpansion(const QTableView *view) {
+  if (!view) {
+    return nullptr;
+  }
+  return dynamic_cast<RowHoverExpansionFilter *>(view->findChild<QObject *>(
+      QStringLiteral("commonUiRowHoverTextExpansion"), Qt::FindDirectChildrenOnly));
+}
+
 } // namespace
+
+void enableRowHoverTextExpansion(QTableView *view) {
+  if (!view || findRowHoverExpansion(view)) {
+    return;
+  }
+  new RowHoverExpansionFilter(view);
+}
 
 void openCellEditorOnClick(QTableWidget *table, const QList<int> &columns) {
   if (!table) {
@@ -204,6 +531,7 @@ void TableWidget::setup() {
   header->setSectionsClickable(true);
   header->setStretchLastSection(false);
   header->setMinimumSectionSize(DesignTokens::Table::MinSectionSize);
+  enableRowHoverTextExpansion(this);
 }
 
 void TableWidget::setResizableColumns(int flexColumn) {
@@ -243,7 +571,8 @@ void TableWidget::setHoverRowHighlight(bool enabled) {
     return;
   }
   m_hoverHighlight = enabled;
-  const bool keepTracking = enabled || hasEditableCellCursorFilter(this);
+  const bool keepTracking =
+      enabled || hasEditableCellCursorFilter(this) || findRowHoverExpansion(this) != nullptr;
   setMouseTracking(keepTracking);
   viewport()->setMouseTracking(keepTracking);
   if (enabled) {

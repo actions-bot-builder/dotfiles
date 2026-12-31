@@ -186,12 +186,9 @@ void NativeMediaHub::focusPlayer(const QString &playerId) {
 }
 
 void NativeMediaHub::syncFromClient() {
-    if (!m_updatesEnabled) {
-        m_pendingSync = true;
-        return;
-    }
-    m_pendingSync = false;
-
+    // Connection state must stay live even while row and preview updates are
+    // frozen; otherwise a desktop widget that freezes its card list shows a
+    // stale "daemon offline" badge after startup.
     const bool nextDaemon = m_client.isDaemonConnected();
     const bool nextBridge = m_client.isBridgeConnected();
     const bool daemonReconnected = !m_daemonConnected && nextDaemon;
@@ -205,6 +202,12 @@ void NativeMediaHub::syncFromClient() {
     if (daemonReconnected && m_streaming) {
         m_client.sendCommand(QString(), QStringLiteral("start_stream"));
     }
+
+    if (!m_updatesEnabled) {
+        m_pendingSync = true;
+        return;
+    }
+    m_pendingSync = false;
 
     const QList<BrowserMediaPlayer> &players = m_client.players();
     QList<QVariantMap> nextRows;

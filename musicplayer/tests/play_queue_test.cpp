@@ -165,6 +165,7 @@ private slots:
   void testSearchBarShowsTheFilterGrammarAndHelp();
   void testShufflePlaysEveryTrackOnce();
   void testArtistColumnContextMenuAndAddPopover();
+  void testSingleArtistTextColumnUsesTrackContextMenu();
   void testArtistAliasDialogUsesLibraryArtistsAndFilters();
   void testArtistLinkClickFiltersByAuthor();
   void testSpotifyPreviewStopsMainPlayback();
@@ -1092,6 +1093,68 @@ void PlayQueueTest::testArtistColumnContextMenuAndAddPopover() {
   QVERIFY(!table->isArtistHintVisible());
   QVERIFY(popover->isVisible());
   popover->close();
+}
+
+void PlayQueueTest::testSingleArtistTextColumnUsesTrackContextMenu() {
+  resetMachineConfig();
+  QVERIFY(TagReader::writeMetadata(m_songA, QStringLiteral("Song A"),
+                                   QStringLiteral("Example Artist"), QStringLiteral("Album"),
+                                   QString(), 2024, 1));
+
+  MainWindow window;
+  window.resize(1200, 750);
+  window.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+  auto *table = window.findChild<TrackTable *>(QStringLiteral("trackTable"));
+  QVERIFY(table);
+  int rowA = -1;
+  for (int r = 0; r < table->model()->rowCount(); ++r) {
+    if (table->model()->index(r, TrackModel::ColPath).data(TrackModel::FilePathRole).toString() ==
+        m_songA) {
+      rowA = r;
+      break;
+    }
+  }
+  QVERIFY(rowA >= 0);
+  table->scrollTo(table->model()->index(rowA, TrackModel::ColArtist));
+  QApplication::processEvents();
+
+  const auto captureMenu = [&](int column) {
+    QStringList actions;
+    QTimer::singleShot(0, &window, [&]() {
+      auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+      if (!menu) {
+        menu = window.findChild<QMenu *>();
+      }
+      if (!menu) {
+        return;
+      }
+      for (QAction *action : menu->actions()) {
+        if (!action->isSeparator()) {
+          actions.append(action->text());
+        }
+      }
+      menu->close();
+    });
+    const QModelIndex index = table->model()->index(rowA, column);
+    const bool invoked = QMetaObject::invokeMethod(&window, "onTrackContextMenu",
+                                                   Qt::DirectConnection,
+                                                   Q_ARG(QPoint, table->visualRect(index).center()));
+    if (!invoked) {
+      return QStringList();
+    }
+    return actions;
+  };
+
+  const QStringList titleMenu = captureMenu(TrackModel::ColTitle);
+  const QStringList artistMenu = captureMenu(TrackModel::ColArtist);
+  QVERIFY(titleMenu.contains(QStringLiteral("Play")));
+  QVERIFY(titleMenu.contains(QStringLiteral("Edit Tags...")));
+  QVERIFY(titleMenu.contains(QStringLiteral("Alias for...")));
+  QCOMPARE(artistMenu, titleMenu);
+  QVERIFY(!artistMenu.contains(
+      QStringLiteral("Change Example Artist spotify artist URL")));
 }
 
 void PlayQueueTest::testArtistAliasDialogUsesLibraryArtistsAndFilters() {

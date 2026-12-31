@@ -56,9 +56,9 @@ QJsonObject browserPlayer(const QString &id, const QString &frameDataUrl) {
             {QStringLiteral("last_played_at_ms"), QDateTime::currentMSecsSinceEpoch()}};
 }
 
-void sendState(QLocalSocket *socket, const QJsonArray &players) {
+void sendState(QLocalSocket *socket, const QJsonArray &players, bool bridgeConnected = true) {
     const QJsonObject state{{QStringLiteral("type"), QStringLiteral("state")},
-                            {QStringLiteral("bridge_connected"), true},
+                            {QStringLiteral("bridge_connected"), bridgeConnected},
                             {QStringLiteral("players"), players}};
     socket->write(QJsonDocument(state).toJson(QJsonDocument::Compact) + '\n');
     socket->flush();
@@ -86,6 +86,7 @@ private slots:
     void paintsRapidlyUpdatedFramesWithoutBlankIntervals();
     void staticPreviewKeepsFirstCapturedFrame();
     void frozenHubDefersItemsAndFramesUntilResumed();
+    void frozenHubReportsConnectionLossUntilResumed();
     void squareArtworkUsesBlurredBackdropWithoutCropping();
 };
 
@@ -258,6 +259,8 @@ void NativeMediaPreviewTest::frozenHubDefersItemsAndFramesUntilResumed() {
     QLocalSocket *socket = server.nextPendingConnection();
     QVERIFY(socket);
 
+    QTRY_VERIFY_WITH_TIMEOUT(hub.daemonConnected(), 3000);
+
     NativeMediaPreview preview;
     preview.setWidth(64);
     preview.setHeight(36);
@@ -273,12 +276,15 @@ void NativeMediaPreviewTest::frozenHubDefersItemsAndFramesUntilResumed() {
     preview.setLivePreview(false);
 
     sendState(socket, {browserPlayer(QStringLiteral("video"), frameDataUrl(QColor(Qt::red)))});
+    QTRY_COMPARE_WITH_TIMEOUT(connectionSpy.count(), 1, 3000);
+    QVERIFY(hub.daemonConnected());
+    QVERIFY(hub.bridgeConnected());
     QTest::qWait(150);
     QCOMPARE(hub.rowCount(), 0);
     QVERIFY(!preview.hasImage());
     QCOMPARE(countSpy.count(), 0);
     QCOMPARE(previewSpy.count(), 0);
-    QCOMPARE(connectionSpy.count(), 0);
+    QCOMPARE(connectionSpy.count(), 1);
     QCOMPARE(playbackSpy.count(), 0);
 
     hub.setUpdatesEnabled(true);
@@ -322,6 +328,49 @@ void NativeMediaPreviewTest::frozenHubDefersItemsAndFramesUntilResumed() {
              QStringLiteral("Updated title"));
     QTRY_VERIFY_WITH_TIMEOUT(paintedCenterColor(preview).green() > 150, 3000);
     QVERIFY(paintedCenterColor(preview).red() < 100);
+}
+
+void NativeMediaPreviewTest::frozenHubReportsConnectionLossUntilResumed() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    EnvironmentGuard socketGuard("WATCHERS_MEDIA_SOCK");
+    EnvironmentGuard dbusGuard("DBUS_SESSION_BUS_ADDRESS");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/commonui-preview-test-no-dbus");
+
+    QLocalServer server;
+    QVERIFY(server.listen(directory.filePath(QStringLiteral("frozen-connection.sock"))));
+    qputenv("WATCHERS_MEDIA_SOCK", server.fullServerName().toUtf8());
+
+    NativeMediaHub hub;
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 3000);
+    QLocalSocket *socket = server.nextPendingConnection();
+    QVERIFY(socket);
+    QTRY_VERIFY_WITH_TIMEOUT(hub.daemonConnected(), 3000);
+
+    sendState(socket, {browserPlayer(QStringLiteral("video"), frameDataUrl(QColor(Qt::red)))});
+    QTRY_COMPARE_WITH_TIMEOUT(hub.rowCount(), 1, 3000);
+    QVERIFY(hub.bridgeConnected());
+
+    QSignalSpy connectionSpy(&hub, &NativeMediaHub::connectionChanged);
+    QSignalSpy countSpy(&hub, &NativeMediaHub::countChanged);
+    hub.setUpdatesEnabled(false);
+
+    sendState(socket, {}, false);
+    QTRY_VERIFY_WITH_TIMEOUT(!hub.bridgeConnected(), 3000);
+    QVERIFY(hub.daemonConnected());
+    QCOMPARE(hub.rowCount(), 1);
+    QCOMPARE(connectionSpy.count(), 1);
+    QCOMPARE(countSpy.count(), 0);
+
+    socket->close();
+    QTRY_VERIFY_WITH_TIMEOUT(!hub.daemonConnected(), 3000);
+    QVERIFY(!hub.bridgeConnected());
+    QCOMPARE(hub.rowCount(), 1);
+    QCOMPARE(countSpy.count(), 0);
+
+    hub.setUpdatesEnabled(true);
+    QTRY_COMPARE_WITH_TIMEOUT(hub.rowCount(), 0, 3000);
+    QCOMPARE(countSpy.count(), 1);
 }
 
 QTEST_MAIN(NativeMediaPreviewTest)

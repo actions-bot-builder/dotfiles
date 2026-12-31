@@ -252,7 +252,7 @@ jobs:
       - name: Install release contract test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes jq
+          sudo apt-get install --yes jq ripgrep
           python3 -m venv "$RUNNER_TEMP/release-contract-python"
           "$RUNNER_TEMP/release-contract-python/bin/python" -m pip install --disable-pip-version-check \
             pytest pyyaml
@@ -1178,10 +1178,10 @@ jobs:
           prerelease=""
           target_commitish=""
           view_err=$(mktemp)
-          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish,body,prerelease 2>"$view_err"); then
+          if release_json=$(gh release view "$tag" --json isDraft,targetCommitish,body,isPrerelease 2>"$view_err"); then
             rm -f "$view_err"
             draft=$(jq -r '.isDraft' <<< "$release_json")
-            prerelease=$(jq -r '.prerelease // false' <<< "$release_json")
+            prerelease=$(jq -r '.isPrerelease // false' <<< "$release_json")
             target_commitish=$(jq -r '.targetCommitish' <<< "$release_json")
             release_body=$(jq -r '.body // ""' <<< "$release_json")
             if [[ "$draft" == false && "$prerelease" == true ]]; then

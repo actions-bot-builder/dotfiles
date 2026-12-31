@@ -6,6 +6,7 @@
 #include "common-qt/icons.h"
 
 #include <QPainterPath>
+#include "common-qt/panel.h"
 #include "common-qt/path_completer.h"
 #include "common-qt/path_utils.h"
 #include "common-qt/theme.h"
@@ -114,10 +115,12 @@ void PathListEditor::initUi(const QString &title, const QString &hint) {
   listContainerLayout->setContentsMargins(0, 0, 0, 0);
   listContainerLayout->setSpacing(0);
 
-  m_scroll = new QScrollArea(m_listContainer);
+  m_rowsPanel = new Panel(m_listContainer);
+  m_rowsPanel->setObjectName(QStringLiteral("pathListRowsPanel"));
+  m_scroll = new QScrollArea(m_rowsPanel);
   m_scroll->setWidgetResizable(true);
   m_scroll->setMinimumHeight(rowsViewMinimumHeight());
-  setStyleVariant(m_scroll, StyleVariant::Panel);
+  makeFlat(m_scroll);
 
   m_rowsContainer = new QWidget(m_scroll);
   m_rowsContainer->setObjectName(QStringLiteral("pathListRows"));
@@ -126,12 +129,17 @@ void PathListEditor::initUi(const QString &title, const QString &hint) {
   m_rowsLayout->setSpacing(rowsSpacing());
   m_rowsLayout->addStretch(1);
   m_scroll->setWidget(m_rowsContainer);
-  listContainerLayout->addWidget(m_scroll);
+  makeFlat(m_rowsContainer);
+  m_rowsPanel->contentLayout()->addWidget(m_scroll);
+  listContainerLayout->addWidget(m_rowsPanel);
 
-  m_list = new QListWidget(m_listContainer);
+  m_listPanel = new Panel(m_listContainer);
+  m_listPanel->setObjectName(QStringLiteral("pathListItemsPanel"));
+  m_list = new QListWidget(m_listPanel);
   m_list->setMinimumHeight(rowsViewMinimumHeight());
-  setStyleVariant(m_list, StyleVariant::Panel);
-  listContainerLayout->addWidget(m_list);
+  makeFlat(m_list);
+  m_listPanel->contentLayout()->addWidget(m_list);
+  listContainerLayout->addWidget(m_listPanel);
 
   // Splitter between the list area and the add row. The list area gets
   // the stretch so it expands by default; the add row stays compact. It is a
@@ -276,8 +284,8 @@ void PathListEditor::rebuildView() {
   m_list->clear();
 
   const bool rowsMode = m_mode == DisplayMode::Rows;
-  m_scroll->setVisible(rowsMode);
-  m_list->setVisible(!rowsMode);
+  m_rowsPanel->setVisible(rowsMode);
+  m_listPanel->setVisible(!rowsMode);
   m_removeBtn->setVisible(!rowsMode);
 }
 

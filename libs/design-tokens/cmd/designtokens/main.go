@@ -39,6 +39,7 @@ func main() {
 		fluidUIThemeOut    = flag.String("fluidui-theme-out", filepath.Join("..", "..", "style-debugger-wails-fluidui", "views", "themes", "kanagawa-wave.theme.json"), "Output FluidUI/Constructor theme JSON path")
 		fluidUIGoOut       = flag.String("fluidui-go-out", filepath.Join("..", "..", "style-debugger-wails-fluidui", "internal", "tokens", "design_tokens.go"), "Output FluidUI Go token module path")
 		zedOut             = flag.String("zed-out", filepath.Join("generated", "zed", "commonui-kanagawa-wave.json"), "Output Zed theme JSON path")
+		wincOut            = flag.String("winc-out", filepath.Join("generated", "winc", "commonui-kanagawa-wave.json"), "Output Winc theme JSON path")
 		kdeOutDir          = flag.String("kde-out-dir", filepath.Join("generated", "kde"), "Output directory for the KDE color scheme, Plasma desktop theme, and Konsole scheme")
 		chromeOut          = flag.String("chrome-out", filepath.Join("generated", "chrome", "manifest.json"), "Output Chrome theme manifest path")
 		vscodeOutDir       = flag.String("vscode-out-dir", filepath.Join("generated", "vscode"), "Output directory for the VS Code color theme extension package")
@@ -84,6 +85,7 @@ func main() {
 		FluidUIThemeOut:    *fluidUIThemeOut,
 		FluidUIGoOut:       *fluidUIGoOut,
 		ZedOut:             *zedOut,
+		WincOut:            *wincOut,
 		KdeOutDir:          *kdeOutDir,
 		ChromeOut:          *chromeOut,
 		VSCodeOutDir:       *vscodeOutDir,
@@ -116,6 +118,7 @@ type Config struct {
 	FluidUIThemeOut    string
 	FluidUIGoOut       string
 	ZedOut             string
+	WincOut            string
 	KdeOutDir          string
 	ChromeOut          string
 	VSCodeOutDir       string
@@ -182,6 +185,18 @@ func run(cfg Config) error {
 		return err
 	}
 
+	wincTheme, err := RenderWincTheme(resolved)
+	if err != nil {
+		return err
+	}
+	wincLabel := cfg.WincOut
+	if wincLabel == "" {
+		wincLabel = "commonui-kanagawa-wave.json"
+	}
+	if err := ValidateWincThemeBytes(wincLabel, []byte(wincTheme)); err != nil {
+		return err
+	}
+
 	var chromeTheme string
 	if cfg.ChromeOut != "" {
 		chromeTheme, err = RenderChromeTheme(resolved)
@@ -241,6 +256,9 @@ func run(cfg Config) error {
 	}
 	if cfg.ZedOut != "" {
 		outputs = append(outputs, OutputTarget{Path: cfg.ZedOut, Content: zedTheme})
+	}
+	if cfg.WincOut != "" {
+		outputs = append(outputs, OutputTarget{Path: cfg.WincOut, Content: wincTheme})
 	}
 	if cfg.KdeOutDir != "" {
 		// These land inside the repository rather than in an external configuration checkout, so

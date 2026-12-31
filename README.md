@@ -409,12 +409,12 @@ environment.
 ## Design tokens
 
 `libs/design-tokens` is the source for CommonUI's generated C++, Python, QML,
-Rust, Slint, web, Zed, Chrome, and KDE theme outputs. Run
+Rust, Slint, web, Zed, Winc, Chrome, and KDE theme outputs. Run
 `make generate-tokens` to regenerate them and `make install-design-tokens` to
-link the generated Zed theme into `~/.config/zed/themes/` and the generated KDE
-schemes into `XDG_DATA_HOME`. The installer replaces the existing Zed file only
-when its contents match the generated output. It does not activate a desktop
-theme. `make install-plasmoids` links checkout widgets to the shared `CommonUi`
+link the generated Zed theme into `~/.config/zed/themes/`, the generated Winc
+theme into `~/.config/winc/themes/`, and the generated KDE schemes into
+`XDG_DATA_HOME`. The installer replaces an existing Zed or Winc file only when
+its contents match the generated output. It does not activate a desktop theme. `make install-plasmoids` links checkout widgets to the shared `CommonUi`
 QML module, replacing installer-managed widget links with the working-tree
 sources. Pass `SETUP_SYMLINKS_ARGS=--replace-foreign-links` if a widget link
 points to a custom location instead. Downloaded app widget bundles carry a minimum SDK version marker,

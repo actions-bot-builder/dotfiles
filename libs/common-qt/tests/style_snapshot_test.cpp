@@ -1161,6 +1161,7 @@ void StyleSnapshotTest::pathListEditor() {
   editor->setPaths({QStringLiteral("/usr/share"), QStringLiteral("/tmp")});
   gallery.column()->addWidget(editor);
 
+
   const QImage image = gallery.render();
   compareSnapshot(QStringLiteral("path-list-editor"), image);
   const auto *rows = editor->findChild<QWidget *>(QStringLiteral("pathListRows"));

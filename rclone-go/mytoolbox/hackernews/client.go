@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/actions-bot-builder/dotfiles/libs/go-common/httputil"
@@ -111,6 +112,7 @@ func (c *Client) Details(ctx context.Context, ids []int) ([]Story, error) {
 
 	stories := make([]Story, len(ids))
 	found := make([]bool, len(ids))
+	var failed atomic.Int32
 	sem := make(chan struct{}, itemFetchConcurrency)
 	var wg sync.WaitGroup
 	for index, id := range ids {
@@ -125,6 +127,7 @@ func (c *Client) Details(ctx context.Context, ids []int) ([]Story, error) {
 			}
 			story, ok, err := c.fetchItem(ctx, base, id)
 			if err != nil {
+				failed.Add(1)
 				if ctx.Err() == nil {
 					slog.Warn("Hacker News: failed to fetch item", "id", id, "error", err)
 				}
@@ -147,6 +150,9 @@ func (c *Client) Details(ctx context.Context, ids []int) ([]Story, error) {
 		if found[index] {
 			result = append(result, story)
 		}
+	}
+	if len(result) == 0 && failed.Load() > 0 {
+		return nil, fmt.Errorf("fetch story details: %d of %d requests failed", failed.Load(), len(ids))
 	}
 	return result, nil
 }

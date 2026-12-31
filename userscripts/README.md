@@ -37,12 +37,14 @@ The cache lives under `$XDG_CACHE_HOME/watchers/userscripts` (defaulting to
 `~/.cache/watchers/userscripts`) and is not part of `DOTFILES_SYNC_REPO`.
 
 The daemon serves that verified cache first, then checks
-`WATCHERS_USERSCRIPTS_DIR`, `$DOTFILES_SYNC_REPO/userscripts`, and
+`WATCHERS_USERSCRIPTS_DIR` and
 `$XDG_DATA_HOME/watchers/userscripts` (defaulting to
-`~/.local/share/watchers/userscripts`). If a remote refresh fails, it logs the
-failure and keeps serving the last verified cache; before the first successful
-refresh, it can still serve the configured local bundles. The installer points
-`WATCHERS_USERSCRIPTS_DIR` at installed release bundles for that fallback.
+`~/.local/share/watchers/userscripts`). It never reads the shared
+`DOTFILES_SYNC_REPO` checkout, so serving scripts cannot race an unsynchronized
+checkout. If a remote refresh fails, it logs the failure and keeps serving the
+last verified cache; before the first successful refresh, it can still serve
+the configured local bundles. The installer points `WATCHERS_USERSCRIPTS_DIR`
+at installed release bundles for that fallback.
 
 There is no local script-name allowlist or per-host userscript config. The
 published release manifest is authoritative: the updater validates its asset

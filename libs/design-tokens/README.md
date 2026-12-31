@@ -2,7 +2,7 @@
 
 Framework-independent DTCG 2025.10 design tokens, component contracts, and the
 code generator for CommonUI across Qt Widgets (C++ / PySide6), Qt Quick (QML),
-Rust / Slint, web (CSS/TypeScript), Zed, and KDE Plasma 6.
+Rust / Slint, web (CSS/TypeScript), Zed, Winc, and KDE Plasma 6.
 
 ## Structure
 
@@ -55,6 +55,16 @@ generated and checked with the other outputs. Run `make install-design-tokens`
 to link it into `~/.config/zed/themes/commonui-kanagawa-wave.json`; the setup
 command refuses to replace a different custom file and upgrades an identical
 generated copy to a symlink.
+
+## Winc theme
+
+`--winc-out` defaults to `generated/winc/commonui-kanagawa-wave.json`. It is a
+Winc v0.4.0 custom theme file using the `winc-night` base, generated and
+checked with the other outputs. Run `make install-design-tokens` to link it into
+`~/.config/winc/themes/commonui-kanagawa-wave.json`; the setup command refuses
+to replace a different custom file and upgrades an identical generated copy to
+a symlink. In Winc, choose **CommonUI Kanagawa Wave** as the theme (or set
+`"darkTheme": "commonui-kanagawa-wave"` in `~/.config/winc/config.json`).
 
 The generated C++ theme role table and QML `ThemePalette.qml` use the same
 `theme-roles.json` role list. QML controls read the same role values, component

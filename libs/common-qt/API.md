@@ -113,10 +113,11 @@
 | [`navigation_history.h`](api/navigation_history.md) | ui | 188 | Installs a back/forward mouse-button filter over `target` and everything inside it. The filter is owned by `target`. |
 | [`network_image_cache.h`](api/network_image_cache.md) | ui | 174 | Asynchronous image fetcher with memory and disk caching plus thumbnail generation. Callback handlers keep the template header independent of moc. |
 | [`overlay_panel.h`](api/overlay_panel.md) | ui | 54 | Full-window dimmed overlay with a centered panel. Clicking outside or pressing Escape closes it; resizing the parent resizes the overlay. |
+| [`panel.h`](api/panel.md) | ui | 26 | A general content panel: the shared dark recessed surface with an inset shadow, wrapping a single-column layout for list panes, editors and other content … |
 | [`panel_focus_controller.h`](api/panel_focus_controller.md) | ui | 66 | Keyboard focus controller for search and list panels. |
 | [`path_completer.h`](api/path_completer.md) | ui | 51 | Path completer that reads the filesystem synchronously. |
 | [`path_input_row.h`](api/path_input_row.md) | ui | 57 | A path line edit with a Browse... button. The dialog is a folder picker by default; give it a name filter (for example `"JSON files (*.json)"`) to pick a file … |
-| [`path_list_editor.h`](api/path_list_editor.md) | ui | 131 | Editor for a list of directory paths. |
+| [`path_list_editor.h`](api/path_list_editor.md) | ui | 134 | Editor for a list of directory paths. |
 | [`path_utils.h`](api/path_utils.md) | core | 30 | Expands a leading/bare `~` to home; nothing else is touched, so `$VAR` survives while path completion is still being typed. |
 | [`pending_network_tracker.h`](api/pending_network_tracker.md) | core | 71 | Awaits in-flight QNetworkAccessManager requests on shutdown. Register every manager a window owns; waitForCompletion() then drains the event loop until their … |
 | [`perf_timer.h`](api/perf_timer.md) | other | 40 | Scoped instrumentation for hot paths. When enabled, the destructor logs `<label>: <ms>ms key=value ...` to the `commonui.perf` category. Each caller chooses … |
@@ -161,7 +162,7 @@
 | [`syntax_highlighter.h`](api/syntax_highlighter.md) | code | 50 | Wrapper over KSyntaxHighlighting that owns its Repository and picks a definition. |
 | [`tab_widget.h`](api/tab_widget.md) | ui | 110 | Pane tabs join their page without a selected-tab accent stripe. The bar also supports optional close buttons inset from each tab's edge and a new-tab button … |
 | [`table_action_column.h`](api/table_action_column.md) | ui | 47 | One button in a table's action column. |
-| [`table_widget.h`](api/table_widget.md) | ui | 164 | Translucent highlight band over the row under the mouse. |
+| [`table_widget.h`](api/table_widget.md) | ui | 170 | Translucent highlight band over the row under the mouse. |
 | [`tag_chip_editor.h`](api/tag_chip_editor.md) | ui | 94 | Row of removable tag chips with an optional "add" affordance. Suggestions mode: fixed list, the add button opens TagPopupBox (watchlist/ add-show/bookmark … |
 | [`tag_names.h`](api/tag_names.md) | core | 14 | Shared tag normalization and stable case-insensitive sorting for media labels. |
 | [`tag_popup.h`](api/tag_popup.md) | ui | 73 | Lets subclasses replace the default selected-first item order. Called from the base constructor, so only base-initialised state is visible. |
@@ -172,7 +173,7 @@
 | [`theme.h`](api/theme.md) | ui | 606 | The shared theme: a soft, azure-leaning Kanagawa Wave variant. This struct is backed by the DTCG-generated DesignTokens constants as the compile-time defaults … |
 | [`thumbnail_manager.h`](api/thumbnail_manager.md) | media | 73 | RAM the decoded thumbnails may occupy, least recently used evicted first. A non-positive budget keeps the cache unbounded. |
 | [`tree_utils.h`](api/tree_utils.md) | core | 36 | One entry of a directory listing, for a file explorer. |
-| [`ui.h`](api/ui.md) | ui | 103 | — |
+| [`ui.h`](api/ui.md) | ui | 104 | — |
 | [`undo_controller.h`](api/undo_controller.md) | ui | 61 | Coordinates the application-data undo stacks of one window. |
 | [`undo_toast.h`](api/undo_toast.md) | ui | 29 | Bottom-of-window notification offering to undo a destructive action. |
 | [`unsaved_changes.h`](api/unsaved_changes.md) | ui | 30 | What the user chose when asked about unsaved edits. |

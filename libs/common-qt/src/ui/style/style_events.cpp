@@ -267,9 +267,15 @@ void makeViewportTransparent(QWidget *widget) {
       }
     }
   }
+  // A flat scroll/list placed on a Panel surface lets the panel's fill and
+  // inset shade show through instead of painting an opaque viewport over it.
+  const QWidget *surfaceParent = widget->parentWidget();
+  const bool onPanelSurface = surfaceParent
+      && styleVariant(surfaceParent) == StyleVariant::Panel;
   // A panel fills its own frame, so the viewport must not; a pane with no
   // panel keeps the fill because there is nothing behind it to show through.
-  const bool fillViewport = !panel && !onPopoverSurface && !isItemViewPopup(area);
+  const bool fillViewport = !panel && !onPopoverSurface && !isItemViewPopup(area)
+      && !onPanelSurface;
   if (viewport->autoFillBackground() != fillViewport) {
     viewport->setAutoFillBackground(fillViewport);
   }

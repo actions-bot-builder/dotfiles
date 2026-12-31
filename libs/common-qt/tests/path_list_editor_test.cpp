@@ -1,3 +1,4 @@
+#include <common-qt/panel.h>
 #include <common-qt/path_list_editor.h>
 #include <common-qt/theme.h>
 
@@ -66,6 +67,7 @@ private slots:
   void splitterResizeAdjustsContainingWindow();
   void splitterResizeGrowsADialogWithSiblingEditors();
   void listReservesTwoRowsWhateverItHolds();
+  void rowsAndListSitInsidePanel();
 };
 
 void PathListEditorTest::initTestCase() {
@@ -559,6 +561,42 @@ void PathListEditorTest::splitterResizeGrowsADialogWithSiblingEditors() {
   QMouseEvent release(QEvent::MouseButtonRelease, handle->mapFromGlobal(growGlobal).toPointF(),
                       growGlobal.toPointF(), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
   QApplication::sendEvent(handle, &release);
+}
+
+void PathListEditorTest::rowsAndListSitInsidePanel() {
+  CommonUi::PathListEditor editor;
+  editor.setPaths({QStringLiteral("/a")});
+  editor.resize(480, 320);
+  editor.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&editor));
+  QApplication::processEvents();
+
+  const auto panels = editor.findChildren<CommonUi::Panel *>();
+  QCOMPARE(panels.size(), 2);
+  auto *rowsPanel = qobject_cast<CommonUi::Panel *>(
+      editor.findChild<QWidget *>(QStringLiteral("pathListRowsPanel")));
+  auto *listPanel = qobject_cast<CommonUi::Panel *>(
+      editor.findChild<QWidget *>(QStringLiteral("pathListItemsPanel")));
+  QVERIFY(rowsPanel);
+  QVERIFY(listPanel);
+  QCOMPARE(CommonUi::styleVariant(rowsPanel), CommonUi::StyleVariant::Panel);
+  QCOMPARE(CommonUi::styleVariant(listPanel), CommonUi::StyleVariant::Panel);
+  QVERIFY(rowsPanel->isVisible());
+  QVERIFY(!listPanel->isVisible());
+
+  auto *scroll = rowsPanel->findChild<QScrollArea *>();
+  QVERIFY(scroll);
+  auto *rows = rowsPanel->findChild<QWidget *>(QStringLiteral("pathListRows"));
+  QVERIFY(rows);
+  QVERIFY(!rows->autoFillBackground());
+  QCOMPARE(rowsPanel->contentLayout()->count(), 1);
+  QCOMPARE(rowsPanel->contentLayout()->itemAt(0)->widget(), scroll);
+
+  editor.setDisplayMode(CommonUi::PathListEditor::DisplayMode::List);
+  QApplication::processEvents();
+  QVERIFY(!rowsPanel->isVisible());
+  QVERIFY(listPanel->isVisible());
+  QVERIFY(listPanel->findChild<QListWidget *>());
 }
 
 QTEST_MAIN(PathListEditorTest)

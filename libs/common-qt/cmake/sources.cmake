@@ -92,6 +92,7 @@ set(COMMON_QT_LIB_UI_SOURCES
     src/ui/network_image_cache.cpp
     src/ui/notification_payload.h
     src/ui/overlay_panel.cpp
+    src/ui/panel.cpp
     src/ui/panel_focus_controller.cpp
     src/ui/path_completer.cpp
     src/ui/path_input_row.cpp
@@ -294,6 +295,7 @@ set(COMMON_QT_LIB_UI_HEADERS
     include/common-qt/navigation_history.h
     include/common-qt/network_image_cache.h
     include/common-qt/overlay_panel.h
+    include/common-qt/panel.h
     include/common-qt/panel_focus_controller.h
     include/common-qt/path_completer.h
     include/common-qt/path_input_row.h
@@ -499,6 +501,7 @@ set(COMMON_QT_SOURCES
     src/ui/network_image_cache.cpp
     src/ui/notification_payload.h
     src/ui/overlay_panel.cpp
+    src/ui/panel.cpp
     src/ui/panel_focus_controller.cpp
     src/ui/path_completer.cpp
     src/ui/path_input_row.cpp
@@ -662,6 +665,7 @@ set(COMMON_QT_HEADERS
     include/common-qt/navigation_history.h
     include/common-qt/network_image_cache.h
     include/common-qt/overlay_panel.h
+    include/common-qt/panel.h
     include/common-qt/panel_focus_controller.h
     include/common-qt/path_completer.h
     include/common-qt/path_input_row.h
@@ -769,6 +773,7 @@ set(COMMON_QT_TEST_SUITES
     network_image_cache_test.cpp
     new_components_test.cpp
     notification_test.cpp
+    panel_test.cpp
     path_completer_test.cpp
     path_input_row_test.cpp
     path_list_editor_test.cpp

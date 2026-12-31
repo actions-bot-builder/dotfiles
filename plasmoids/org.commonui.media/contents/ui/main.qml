@@ -20,11 +20,13 @@ PlasmoidItem {
     property string selectedPlayerId: ""
     property string volumeSliderPlayerId: ""
 
-    // On the desktop, only update items and video previews while the user is
-    // showing the desktop (Peek at Desktop / Meta+D); freeze the card list and
-    // frames once windows are visible again.
+    // On the desktop, stream live video previews only while the user is showing
+    // the desktop (Peek at Desktop / Meta+D), while the card list itself stays
+    // current. In a panel, refresh everything while expanded.
     readonly property bool livePreviewActive: Plasmoid.formFactor === PlasmaCore.Types.Planar
         ? Boolean(KWindowSystem.showingDesktop) : root.expanded
+    readonly property bool itemUpdatesActive: Plasmoid.formFactor === PlasmaCore.Types.Planar
+        || root.expanded
 
     function mix(base, tint, amount) {
         return Qt.rgba(base.r + amount * (tint.r - base.r),
@@ -74,7 +76,7 @@ PlasmoidItem {
     Binding {
         target: hub
         property: "updatesEnabled"
-        value: root.livePreviewActive
+        value: root.itemUpdatesActive
         when: "updatesEnabled" in hub
     }
 

@@ -86,7 +86,16 @@ def create_theme_outputs(apps: Path) -> dict[str, Path]:
     zed = generated / "zed" / "commonui-kanagawa-wave.json"
     zed.parent.mkdir(parents=True)
     zed.write_text('{"name":"CommonUI Kanagawa Wave"}\n', encoding="utf-8")
-    return {"color": color_scheme, "desktop": desktop_theme, "konsole": konsole, "zed": zed}
+    winc = generated / "winc" / "commonui-kanagawa-wave.json"
+    winc.parent.mkdir(parents=True)
+    winc.write_text('{"name":"CommonUI Kanagawa Wave"}\n', encoding="utf-8")
+    return {
+        "color": color_scheme,
+        "desktop": desktop_theme,
+        "konsole": konsole,
+        "zed": zed,
+        "winc": winc,
+    }
 
 def test_setup_links_all_kinds_and_is_idempotent(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
@@ -1039,7 +1048,7 @@ def test_setup_lock_is_exclusive_and_rejects_symlinks_table_driven(
     assert errors == []
     assert result and (data / "plasma/plasmoids/com.example.widget").is_symlink()
 
-def test_generated_kde_and_zed_themes_link_into_xdg_locations(tmp_path: Path) -> None:
+def test_generated_kde_zed_and_winc_themes_link_into_xdg_locations(tmp_path: Path) -> None:
     apps = create_checkout(tmp_path)
     outputs = create_theme_outputs(apps)
     data = tmp_path / "data"
@@ -1047,6 +1056,9 @@ def test_generated_kde_and_zed_themes_link_into_xdg_locations(tmp_path: Path) ->
     existing_zed_copy = config / "zed" / "themes" / outputs["zed"].name
     existing_zed_copy.parent.mkdir(parents=True)
     existing_zed_copy.write_bytes(outputs["zed"].read_bytes())
+    existing_winc_copy = config / "winc" / "themes" / outputs["winc"].name
+    existing_winc_copy.parent.mkdir(parents=True)
+    existing_winc_copy.write_bytes(outputs["winc"].read_bytes())
 
     report = setup.setup_symlinks(
         apps, data_home=data, config_home=config, kinds=("themes",)
@@ -1060,11 +1072,14 @@ def test_generated_kde_and_zed_themes_link_into_xdg_locations(tmp_path: Path) ->
         ),
         (outputs["konsole"], data / "konsole" / outputs["konsole"].name),
         (outputs["zed"], existing_zed_copy),
+        (outputs["winc"], existing_winc_copy),
     )
     for source, destination in expected:
         assert destination.is_symlink()
         assert destination.resolve() == source.resolve()
-    assert any(outcome.status == "relinked-identical-copy" for outcome in report.outcomes)
+    assert sum(
+        outcome.status == "relinked-identical-copy" for outcome in report.outcomes
+    ) == 2
 
     second = setup.setup_symlinks(
         apps, data_home=data, config_home=config, kinds=("themes",)
@@ -1077,6 +1092,21 @@ def test_different_zed_theme_prevents_all_generated_theme_links(tmp_path: Path) 
     data = tmp_path / "data"
     config = tmp_path / "config"
     custom = config / "zed" / "themes" / "commonui-kanagawa-wave.json"
+    custom.parent.mkdir(parents=True)
+    custom.write_text('{"name":"my custom theme"}\n', encoding="utf-8")
+
+    with pytest.raises(setup.SetupSymlinkError, match="refusing to change runtime links"):
+        setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("themes",))
+    assert custom.read_text(encoding="utf-8") == '{"name":"my custom theme"}\n'
+    assert not (data / "color-schemes" / "CommonUiKanagawaWave.colors").exists()
+
+
+def test_different_winc_theme_prevents_all_generated_theme_links(tmp_path: Path) -> None:
+    apps = create_checkout(tmp_path)
+    create_theme_outputs(apps)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    custom = config / "winc" / "themes" / "commonui-kanagawa-wave.json"
     custom.parent.mkdir(parents=True)
     custom.write_text('{"name":"my custom theme"}\n', encoding="utf-8")
 

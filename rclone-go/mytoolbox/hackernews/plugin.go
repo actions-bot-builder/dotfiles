@@ -49,6 +49,9 @@ type Plugin struct {
 	mu            sync.Mutex
 	state         DigestState
 	stateReadOnly atomic.Bool
+	// A failed top-stories fetch must not look like an intentionally empty
+	// digest; the digest stays due and retries instead of advancing silently.
+	lastTopFetchFailed atomic.Bool
 }
 
 func NewPlugin(cfg *config.AppConfig) *Plugin {
@@ -184,7 +187,7 @@ func (p *Plugin) fetchLoop(ctx context.Context) {
 	}
 }
 
-func (p *Plugin) fetchOnce(ctx context.Context) {
+func (p *Plugin) fetchOnce(ctx context.Context) bool {
 	var (
 		ids []int
 		err error
@@ -195,10 +198,11 @@ func (p *Plugin) fetchOnce(ctx context.Context) {
 		ids, err = p.client.TopStoryIDs(ctx)
 	}
 	if err != nil {
+		p.lastTopFetchFailed.Store(true)
 		if ctx.Err() == nil {
 			slog.Warn("Hacker News: top-stories fetch failed", "error", err)
 		}
-		return
+		return false
 	}
 	now := p.now().UTC()
 	cutoff := now.Add(-digestWindow)
@@ -237,7 +241,9 @@ func (p *Plugin) fetchOnce(ctx context.Context) {
 		}
 	}
 	p.mu.Unlock()
+	p.lastTopFetchFailed.Store(false)
 	p.persistState()
+	return true
 }
 
 func (p *Plugin) persistState() {
@@ -286,6 +292,12 @@ func (p *Plugin) digestLoop(ctx context.Context) {
 			}
 			return
 		case <-timer.C:
+			now := p.now()
+			// A missed digest whose startup fetch failed should retry promptly
+			// rather than waiting for the next 30-minute fetch tick.
+			if p.digestDue(now) && p.lastTopFetchFailed.Load() {
+				p.fetchOnce(ctx)
+			}
 			p.runDigestIfDue(ctx, p.now())
 		}
 	}
@@ -385,9 +397,10 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		if detailErr != nil {
-			// Keep the counted stories so the next fetch poll or startup can
-			// retry the digest instead of losing the day's list.
+		if detailErr != nil || p.lastTopFetchFailed.Load() {
+			// Keep the counted stories (or the empty due state) so the next
+			// fetch retry or startup can show the digest instead of losing the
+			// day's list to a transient offline fetch.
 			return
 		}
 		slog.Info("Hacker News: no stories collected for digest")

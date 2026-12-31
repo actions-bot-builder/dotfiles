@@ -76,22 +76,9 @@ void MainWindow::onTrackContextMenu(const QPoint &pos) {
       return;
     }
   }
-  if (clicked.column() == TrackModel::ColArtist) {
-    const QStringList artists =
-        spotifyArtistNames(clicked.data(Qt::DisplayRole).toString());
-    if (artists.size() == 1) {
-      const QString &author = artists.first();
-      const TrackTable::ArtistLinkInfo info = artistLinkInfoFor(author);
-      TrackTable::ArtistCircleTarget target;
-      target.authorName = author;
-      target.spotifyUrl = info.url;
-      target.avatarKey = spotifyArtistKey(author);
-      target.isFollowing = info.isFollowing;
-      showArtistContextMenu(target, trackTitle, globalPos);
-      return;
-    }
-  }
 
+  // The artist text column always opens the track context menu, even for a
+  // single artist: only the avatar circle has its own artist-link menu.
   showTrackContextMenuForItems(selectedTracks(clicked), globalPos, true);
 }
 

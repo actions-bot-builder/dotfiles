@@ -168,6 +168,33 @@ TestCase {
         compare(rowField.height, newField.height)
     }
 
+    function test_listEditorShowsRowsInsideAPanel() {
+        const editor = listEditorComponent.createObject(host, {
+            width: 440,
+            height: 240,
+            paths: ["/tmp"],
+            editable: true
+        })
+        verify(editor !== null)
+
+        let panel = null
+        let rowEditor = null
+        let newField = null
+        tryVerify(() => {
+            panel = namedChild(editor, "pathListPanel")
+            rowEditor = namedChild(editor, "pathListRowEditor")
+            const newPath = namedChild(editor, "pathListNewPath")
+            if (newPath)
+                newField = namedChild(newPath, "pathInputField")
+            return panel !== null && rowEditor !== null && newField !== null
+                    && panel.height > 0
+        })
+
+        compare(panel.color, Theme.surface)
+        verify(panel.height >= rowEditor.height)
+        verify(newField.mapToItem(editor, 0, 0).y >= panel.y + panel.height)
+    }
+
     function test_listEditorMutatesAndUndoesWithoutDuplicates() {
         const editor = listEditorComponent.createObject(host, { paths: ["a"] })
         const seen = []

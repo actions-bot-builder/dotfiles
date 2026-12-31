@@ -181,102 +181,112 @@ Item {
             }
         }
 
-        ListView {
-            id: list
+        Panel {
+            id: listPanel
+            objectName: "pathListPanel"
 
             width: parent.width
-            height: Math.min(contentHeight, control.maximumListHeight)
-            implicitHeight: height
-            model: control.paths
-            clip: true
-            spacing: Tokens.space4
-            boundsBehavior: Flickable.StopAtBounds
-            visible: count > 0
-            ScrollBar.vertical: ScrollBar { }
+            height: list.height + 2 * listPadding
+            visible: list.count > 0
+            readonly property int listPadding: Tokens.space4
 
-            delegate: Item {
-                id: rowDelegate
+            ListView {
+                id: list
 
-                required property string modelData
-                required property int index
-                objectName: String(index)
+                x: listPanel.listPadding
+                y: listPanel.listPadding
+                width: parent.width - 2 * listPanel.listPadding
+                height: Math.min(contentHeight, control.maximumListHeight)
+                model: control.paths
+                clip: true
+                spacing: Tokens.space4
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { }
 
-                width: list.width
-                height: rowEditor.implicitHeight
+                delegate: Item {
+                    id: rowDelegate
 
-                Row {
-                    anchors.fill: parent
-                    spacing: Tokens.space4
+                    required property string modelData
+                    required property int index
+                    objectName: String(index)
 
-                    Item {
-                        id: dragHandle
+                    width: list.width
+                    height: rowEditor.implicitHeight
 
-                        width: Tokens.listActionButtonSize
-                        height: parent.height
-                        Drag.active: dragArea.drag.active
-                        Drag.source: rowDelegate
-                        Drag.hotSpot.x: width / 2
-                        Drag.hotSpot.y: height / 2
+                    Row {
+                        anchors.fill: parent
+                        spacing: Tokens.space4
 
-                        Text {
-                            renderType: Text.NativeRendering
-                            anchors.centerIn: parent
-                            text: "⠿"
-                            color: dragArea.containsMouse ? Theme.accent : Theme.muted
-                            font.pixelSize: Theme.fontSize
-                            Accessible.ignored: true
+                        Item {
+                            id: dragHandle
+
+                            width: Tokens.listActionButtonSize
+                            height: parent.height
+                            Drag.active: dragArea.drag.active
+                            Drag.source: rowDelegate
+                            Drag.hotSpot.x: width / 2
+                            Drag.hotSpot.y: height / 2
+
+                            Text {
+                                renderType: Text.NativeRendering
+                                anchors.centerIn: parent
+                                text: "⠿"
+                                color: dragArea.containsMouse ? Theme.accent : Theme.muted
+                                font.pixelSize: Theme.fontSize
+                                Accessible.ignored: true
+                            }
+
+                            MouseArea {
+                                id: dragArea
+
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton
+                                hoverEnabled: true
+                                cursorShape: Qt.SizeVerCursor
+                                drag.target: dragHandle
+                                drag.axis: Drag.YAxis
+                            }
                         }
 
-                        MouseArea {
-                            id: dragArea
+                        PathInputRow {
+                            id: rowEditor
+                            objectName: "pathListRowEditor"
 
-                            anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton
-                            hoverEnabled: true
-                            cursorShape: Qt.SizeVerCursor
-                            drag.target: dragHandle
-                            drag.axis: Drag.YAxis
+                            width: Math.max(0, parent.width - dragHandle.width - removeButton.width - 2 * parent.spacing)
+                            height: implicitHeight
+                            path: control.paths[rowDelegate.index]
+                            pickerMode: "directory"
+                            compact: true
+                            Accessible.name: qsTr("Folder %1").arg(rowDelegate.index + 1)
+                            enabled: control.editable
+                            onEditingFinished: control.replacePath(rowDelegate.index, path)
+                        }
+
+                        Button {
+                            id: removeButton
+                            objectName: "pathListRemoveButton"
+
+                            width: Tokens.listActionButtonSize
+                            height: rowEditor.textField.height
+                            compact: true
+                            variant: "flat"
+                            icon.name: "list-remove"
+                            visible: control.editable
+                            enabled: control.editable
+                            Accessible.name: qsTr("Remove folder %1").arg(rowDelegate.index + 1)
+                            onClicked: control.removePath(rowDelegate.index)
                         }
                     }
 
-                    PathInputRow {
-                        id: rowEditor
-                        objectName: "pathListRowEditor"
-
-                        width: Math.max(0, parent.width - dragHandle.width - removeButton.width - 2 * parent.spacing)
-                        height: implicitHeight
-                        path: control.paths[rowDelegate.index]
-                        pickerMode: "directory"
-                        compact: true
-                        Accessible.name: qsTr("Folder %1").arg(rowDelegate.index + 1)
-                        enabled: control.editable
-                        onEditingFinished: control.replacePath(rowDelegate.index, path)
+                    DropArea {
+                        anchors.fill: parent
+                        onDropped: drop => {
+                            const sourceIndex = drop.source ? Number(drop.source.objectName) : -1
+                            if (sourceIndex >= 0 && sourceIndex !== rowDelegate.index)
+                                control.movePath(sourceIndex, rowDelegate.index)
+                        }
+                        Accessible.ignored: true
                     }
-
-                    Button {
-                        id: removeButton
-                        objectName: "pathListRemoveButton"
-
-                        width: Tokens.listActionButtonSize
-                        height: rowEditor.textField.height
-                        compact: true
-                        variant: "flat"
-                        icon.name: "list-remove"
-                        visible: control.editable
-                        enabled: control.editable
-                        Accessible.name: qsTr("Remove folder %1").arg(rowDelegate.index + 1)
-                        onClicked: control.removePath(rowDelegate.index)
-                    }
-                }
-
-                DropArea {
-                    anchors.fill: parent
-                    onDropped: drop => {
-                        const sourceIndex = drop.source ? Number(drop.source.objectName) : -1
-                        if (sourceIndex >= 0 && sourceIndex !== rowDelegate.index)
-                            control.movePath(sourceIndex, rowDelegate.index)
-                    }
-                    Accessible.ignored: true
                 }
             }
         }

@@ -189,6 +189,23 @@ func TestClientDetailsFetchesOnlyRequestedIDsAndSkipsUnusableItems(t *testing.T)
 	}
 }
 
+func TestClientDetailsReportsErrorWhenEveryRequestFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.Client())
+	client.apiBaseURL = server.URL
+	stories, err := client.Details(context.Background(), []int{1, 2, 3})
+	if err == nil {
+		t.Fatalf("Details() error = nil, want error when all item requests fail (stories=%v)", stories)
+	}
+	if len(stories) != 0 {
+		t.Fatalf("Details() stories = %v, want none", stories)
+	}
+}
+
 func TestClientDetailsEmptyListMakesNoRequests(t *testing.T) {
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

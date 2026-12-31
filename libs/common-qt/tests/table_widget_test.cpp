@@ -118,6 +118,7 @@ class TableWidgetTest : public QObject {
 
 private slots:
   void hoverTracksTheMouseAndClearsOnLeave();
+  void hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly();
   void cellWidgetHoverTracksItsRow();
   void realMouseMoveOntoCellWidgetTracksItsRow();
   void realMouseLeaveFromCellWidgetClearsHover();
@@ -172,6 +173,60 @@ void TableWidgetTest::hoverTracksTheMouseAndClearsOnLeave() {
   fx.table.setHoverRowHighlight(false);
   QTest::mouseMove(window, fx.table.viewport()->mapTo(fx.table.window(), fx.rowCenter(2)));
   QCOMPARE(fx.table.hoveredRow(), -1);
+}
+
+void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly() {
+  TableFixture fx;
+  fx.table.setHoverRowHighlight(false);
+  fx.table.horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+  fx.table.setColumnWidth(0, 60);
+  fx.table.setColumnWidth(1, 80);
+  fx.table.resize(420, 200);
+  const QString longText = QStringLiteral("a very long track title that cannot possibly fit");
+  fx.table.item(0, 0)->setText(longText);
+  fx.table.item(1, 0)->setText(longText);
+  fx.table.item(1, 1)->setText(QStringLiteral("second long cell value that is cut"));
+  fx.table.item(3, 0)->setText(QStringLiteral("a"));
+  fx.table.item(3, 1)->setText(QStringLiteral("b"));
+  QApplication::processEvents();
+
+  auto *preview = fx.table.findChild<QWidget *>(QStringLiteral("commonUiRowHoverPreview"));
+  QVERIFY(preview);
+  QVERIFY(!preview->isVisible());
+
+  const auto moveAtRow = [&fx](int row) {
+    const QPoint pos = fx.table.visualRect(fx.table.model()->index(row, 0)).center();
+    QMouseEvent move(QEvent::MouseMove, pos, fx.table.viewport()->mapToGlobal(pos),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(fx.table.viewport(), &move);
+    QApplication::processEvents();
+  };
+
+  moveAtRow(0);
+  QVERIFY(preview->isVisible());
+  QCOMPARE(preview->height(), fx.table.rowHeight(0));
+  QVERIFY(preview->width() > QFontMetrics(fx.table.font()).horizontalAdvance(longText));
+  const int firstRowY = preview->mapToGlobal(QPoint(0, 0)).y();
+
+  // Switching to another cut-off row moves the same preview immediately.
+  moveAtRow(1);
+  QVERIFY(preview->isVisible());
+  QVERIFY(preview->mapToGlobal(QPoint(0, 0)).y() > firstRowY);
+
+  // A row whose text fits shows no preview and hides the previous one.
+  moveAtRow(3);
+  QVERIFY(!preview->isVisible());
+
+  moveAtRow(0);
+  QVERIFY(preview->isVisible());
+  QEvent leave(QEvent::Leave);
+  QCoreApplication::sendEvent(fx.table.viewport(), &leave);
+  QVERIFY(!preview->isVisible());
+
+  // Turning off the hover band must not turn off text expansion.
+  fx.table.setHoverRowHighlight(false);
+  moveAtRow(0);
+  QVERIFY(preview->isVisible());
 }
 
 void TableWidgetTest::cellWidgetHoverTracksItsRow() {

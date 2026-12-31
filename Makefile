@@ -244,8 +244,8 @@ install-release:
 generate-tokens:
 	@$(MAKE) -C libs/design-tokens all
 
-# Install the generated Zed theme by link. Existing identical generated copies
-# are upgraded safely; customized themes are left untouched.
+# Install the generated Zed and Winc themes by link. Existing identical
+# generated copies are upgraded safely; customized themes are left untouched.
 install-design-tokens: generate-tokens
 	@$(PYTHON) scripts/setup_symlinks.py --themes $(SETUP_SYMLINKS_ARGS)
 

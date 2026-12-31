@@ -1,6 +1,6 @@
 # CommonQt → CommonUi parity matrix
 
-> Generated from `libs/common-qt/API.md` (173 headers) against the current
+> Generated from `libs/common-qt/API.md` (174 headers) against the current
 > `libs/common-qt-qml` tree. Regenerate after adding a bridge or a component.
 
 Statuses: **native** = a `Watchers.Native` type carries the contract; **QML + native** =
@@ -16,10 +16,10 @@ not claim line-by-line identity with the C++ implementation.
 |---|---|
 | QML + native bridge | 14 |
 | Native bridge | 25 |
-| QML component | 106 |
+| QML component | 107 |
 | QML helper module | 3 |
 | C++/widget only | 25 |
-| **Total** | 173 |
+| **Total** | 174 |
 
 ## QML components with native bridges (14)
 
@@ -70,7 +70,7 @@ not claim line-by-line identity with the C++ implementation.
 | `syntax_highlighter.h` | `NativeHighlighter` | tst_native_highlighter.cpp | KSyntaxHighlighting wrapper for `CodeEditor`. |
 | `thumbnail_manager.h` | `NativeAssetCache` | tst_native_asset_cache.cpp | Bounded thumbnails with byte budget; video frames via `NativeVideoFrameExtractor`. |
 
-## QML components (106)
+## QML components (107)
 
 | Header | Surface | Tests | Notes |
 |---|---|---|---|
@@ -137,6 +137,7 @@ not claim line-by-line identity with the C++ implementation.
 | `multi_token_filter_proxy_model.h` | `MultiTokenFilterModel` | tst_multi_token_filter_model.qml | Every token must match a role value. |
 | `navigation_history.h` | `NavigationHistory` | tst_navigationhistory.qml | — |
 | `overlay_panel.h` | `OverlayPanel` | tst_additionalcomponents.qml | — |
+| `panel.h` | `Panel` | — | — |
 | `panel_focus_controller.h` | `PanelFocusController` | tst_focuscontrollers.qml | — |
 | `path_completer.h` | `PathCompleter` | tst_pathcontrols.qml | — |
 | `path_input_row.h` | `PathInputRow` | tst_pathcontrols.qml | — |

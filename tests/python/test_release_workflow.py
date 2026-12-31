@@ -253,6 +253,13 @@ if tool == "git":
     raise SystemExit(f"unexpected git command: {args}")
 
 if args[:2] == ["release", "view"]:
+    if "--json" in args:
+        requested = args[args.index("--json") + 1].split(",")
+        allowed = {"isDraft", "targetCommitish", "body", "isPrerelease", "assets"}
+        unknown = [field for field in requested if field not in allowed]
+        if unknown:
+            print(f'Unknown JSON field: "{unknown[0]}"', file=sys.stderr)
+            raise SystemExit(1)
     if not state["release_exists"]:
         print("release not found", file=sys.stderr)
         raise SystemExit(1)
@@ -268,7 +275,7 @@ if args[:2] == ["release", "view"]:
         if any("targetCommitish" in arg for arg in args):
             print(json.dumps({
                 "isDraft": state["release_draft"],
-                "prerelease": state.get("release_prerelease", False),
+                "isPrerelease": state.get("release_prerelease", False),
                 "targetCommitish": state["release_target"],
                 "body": state["release_body"],
             }))
@@ -460,6 +467,7 @@ def test_release_contracts_job_blocks_and_runs_shell_and_release_contracts():
     ):
         assert test_file in combined
     assert "jq" in combined
+    assert "ripgrep" in combined
 
 
 def test_release_checks_cover_symlink_setup_and_plasmoid_contracts():
@@ -2034,6 +2042,13 @@ if args[:1] == ["api"]:
 
 if args[:2] == ["release", "view"]:
     target = args[2] if len(args) > 2 else ""
+    if "--json" in args:
+        requested = args[args.index("--json") + 1].split(",")
+        allowed = {"isDraft", "targetCommitish", "body", "isPrerelease", "assets"}
+        unknown = [field for field in requested if field not in allowed]
+        if unknown:
+            print(f'Unknown JSON field: "{unknown[0]}"', file=sys.stderr)
+            raise SystemExit(1)
     if target == "commonui-installer-latest":
         if state.get("latest_release_view_error"):
             print(state["latest_release_view_error"], file=sys.stderr)
@@ -2057,7 +2072,7 @@ if args[:2] == ["release", "view"]:
     else:
         print(json.dumps({
             "isDraft": state["release_draft"],
-            "prerelease": state.get("release_prerelease", False),
+            "isPrerelease": state.get("release_prerelease", False),
             "targetCommitish": state["release_target"],
             "body": state["release_body"],
         }))
@@ -2208,6 +2223,13 @@ if tool == "git":
 if tool == "gh":
     if args[:2] == ["release", "view"]:
         tag = args[2]
+        if "--json" in args:
+            requested = args[args.index("--json") + 1].split(",")
+            allowed = {"isDraft", "targetCommitish", "body", "isPrerelease", "assets"}
+            unknown = [field for field in requested if field not in allowed]
+            if unknown:
+                print(f'Unknown JSON field: "{unknown[0]}"', file=sys.stderr)
+                raise SystemExit(1)
         if tag != state["tag"] or not state["release_exists"]:
             print("release not found", file=sys.stderr)
             raise SystemExit(1)

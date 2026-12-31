@@ -15,6 +15,7 @@ class QVBoxLayout;
 namespace CommonUi {
 
 class GripSplitter;
+class Panel;
 
 /// Editor for a list of directory paths.
 class PathListEditor : public QWidget {
@@ -104,6 +105,8 @@ private:
   QLabel *m_titleLabel = nullptr;
   QLabel *m_hintLabel = nullptr;
   QWidget *m_listContainer = nullptr;
+  Panel *m_rowsPanel = nullptr;
+  Panel *m_listPanel = nullptr;
   QScrollArea *m_scroll = nullptr;
   QWidget *m_rowsContainer = nullptr;
   QVBoxLayout *m_rowsLayout = nullptr;

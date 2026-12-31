@@ -147,6 +147,7 @@ void MediaHubClient::onDisconnected() {
     if (!m_reconnectTimer.isActive()) {
         m_reconnectTimer.start(1000);
     }
+    emit stateUpdated();
 }
 
 void MediaHubClient::onReadyRead() {

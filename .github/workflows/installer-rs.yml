@@ -576,10 +576,10 @@ jobs:
           draft=""
           prerelease=""
           view_err=$(mktemp)
-          if release_json=$(gh release view "$TAG" --json isDraft,targetCommitish,body,prerelease 2>"$view_err"); then
+          if release_json=$(gh release view "$TAG" --json isDraft,targetCommitish,body,isPrerelease 2>"$view_err"); then
             rm -f "$view_err"
             draft=$(jq -r '.isDraft' <<< "$release_json")
-            prerelease=$(jq -r '.prerelease // false' <<< "$release_json")
+            prerelease=$(jq -r '.isPrerelease // false' <<< "$release_json")
             release_body=$(jq -r '.body // ""' <<< "$release_json")
             if [[ "$draft" == false && "$prerelease" == true ]]; then
               echo "Recovering prerelease $TAG by finishing and promoting it as a stable release" >&2

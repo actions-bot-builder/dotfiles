@@ -894,7 +894,73 @@ func TestRunCatchesUpAfterWakingPastDigestHourHeadless(t *testing.T) {
 	})
 }
 
-func TestNotifyDigestAvailableUsesNormalUrgencyAndOpenActionHeadless(t *testing.T) {
+func TestRunRetriesMissedStartupDigestAfterOfflineFetchFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newSynctestHarness(t)
+		p := h.plugin
+		lastDigest := p.now().Add(-25 * time.Hour)
+		p.state = DigestState{LastDigestAt: lastDigest}
+		var fetches atomic.Int32
+		p.fetchTopStories = func(context.Context) ([]int, error) {
+			if fetches.Add(1) == 1 {
+				return nil, errors.New("network not ready after boot")
+			}
+			return []int{7}, nil
+		}
+		p.fetchStoryDetails = func(_ context.Context, ids []int) ([]Story, error) {
+			return []Story{{ID: ids[0], Title: "Boot catch-up story"}}, nil
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			p.Run(ctx, func() {})
+		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
+		synctest.Wait()
+
+		if got := h.notificationCount(); got != 0 {
+			t.Fatalf("digest notified during failed startup fetch: %d", got)
+		}
+		p.mu.Lock()
+		startupLastDigest := p.state.LastDigestAt
+		p.mu.Unlock()
+		if !startupLastDigest.Equal(lastDigest) {
+			t.Fatalf("failed startup fetch consumed digest: LastDigestAt = %v, want %v",
+				startupLastDigest, lastDigest)
+		}
+
+		// The digest loop retries a failed startup fetch within a minute,
+		// instead of waiting for the next 30-minute poll.
+		time.Sleep(time.Minute + time.Second)
+		synctest.Wait()
+		if got := fetches.Load(); got != 2 {
+			t.Fatalf("fetches after digest retry = %d, want 2", got)
+		}
+		if got := h.notificationCount(); got != 1 {
+			t.Fatalf("digest notifications after retry = %d, want 1", got)
+		}
+		p.mu.Lock()
+		retriedLastDigest := p.state.LastDigestAt
+		p.mu.Unlock()
+		if !retriedLastDigest.After(lastDigest) {
+			t.Fatalf("LastDigestAt not advanced after retry: %v", retriedLastDigest)
+		}
+		h.clickOpen(t, 0)
+		data, err := os.ReadFile(p.digestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), ">Boot catch-up story</a>") {
+			t.Fatalf("retried digest missing story:\n%s", data)
+		}
+	})
+}
+
+func TestNotifyDigestAvailableUsesCriticalUrgencyAndOpenActionHeadless(t *testing.T) {
 	isolateTestEnvironment(t)
 	dir := t.TempDir()
 	argsPath := filepath.Join(dir, "args")
@@ -924,13 +990,14 @@ func TestNotifyDigestAvailableUsesNormalUrgencyAndOpenActionHeadless(t *testing.
 	}
 	args := strings.Split(strings.TrimSpace(string(argsBytes)), "\n")
 	want := []string{
-		"--urgency=normal",
+		"--urgency=critical",
 		"--app-name=MyToolbox",
 		"--icon=dialog-information",
 		"--hint=boolean:resident:true",
 		"--action=Open=Open",
 		"--wait",
 		"HackerNews digest available",
+		"Today's digest is ready — click Open to view it.",
 	}
 	if len(args) != len(want) {
 		t.Fatalf("notify-send args = %q, want %q", args, want)

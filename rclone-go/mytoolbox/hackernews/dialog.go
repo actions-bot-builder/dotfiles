@@ -19,14 +19,18 @@ import (
 const (
 	digestTitle        = "Hacker News Daily Digest"
 	digestNotifyTitle  = "HackerNews digest available"
+	digestNotifyBody   = "Today's digest is ready — click Open to view it."
 	digestNotifyAction = "Open"
 	digestNotifyApp    = "MyToolbox"
 )
 
-// notifyDigestAvailable starts a normal-urgency notification with an Open
-// action and returns immediately. When the user selects Open, onOpen runs in a
-// goroutine after notify-send reports the selected action. The caller owns the
-// context deadline; cancellation terminates the waiting notify-send process.
+// notifyDigestAvailable starts a critical-urgency notification with an Open
+// action and returns immediately. A catch-up digest often runs during session
+// startup, so critical urgency keeps the toast visible until the user acts
+// instead of letting a normal toast expire unseen. When the user selects Open,
+// onOpen runs in a goroutine after notify-send reports the selected action. The
+// caller owns the context deadline; cancellation terminates the waiting
+// notify-send process.
 func notifyDigestAvailable(ctx context.Context, onOpen func()) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -35,7 +39,7 @@ func notifyDigestAvailable(ctx context.Context, onOpen func()) error {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, "notify-send",
-		"--urgency=normal",
+		"--urgency=critical",
 		"--app-name="+digestNotifyApp,
 		"--icon=dialog-information",
 		// Keep the Open action available after Plasma moves the toast to history.
@@ -43,6 +47,7 @@ func notifyDigestAvailable(ctx context.Context, onOpen func()) error {
 		"--action="+digestNotifyAction+"="+digestNotifyAction,
 		"--wait",
 		digestNotifyTitle,
+		digestNotifyBody,
 	)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

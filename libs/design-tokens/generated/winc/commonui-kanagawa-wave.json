@@ -1,0 +1,97 @@
+{
+  "name": "CommonUI Kanagawa Wave",
+  "base": "winc-night",
+  "dark": true,
+  "tintedTab": true,
+  "tintedRows": true,
+  "colors": {
+    "frame": "#1c212b",
+    "card": "#161a22",
+    "popup": "#1c2026",
+    "text": "#e4dfc8",
+    "textMuted": "#c4c5b0",
+    "textDim": "#8a897d",
+    "accent": "#94b4ea",
+    "accentFill": "#3e5481",
+    "selection": "#3e5481",
+    "error": "#e08086",
+    "warning": "#f0d8a0",
+    "gutter": {
+      "normal": "#8a897d",
+      "current": "#e4dfc8"
+    },
+    "git": {
+      "modified": "#94b4ea",
+      "added": "#9cc488",
+      "deleted": "#e08086",
+      "conflict": "#b4a8e0",
+      "untracked": "#e0a4b8"
+    },
+    "diff": {
+      "modified": "#94b4ea",
+      "added": "#9cc488",
+      "deleted": "#e08086"
+    },
+    "syntax": {
+      "text": "#e4dfc8",
+      "keyword": "#f0d8a0",
+      "type": "#9cc488",
+      "string": "#e08086",
+      "number": "#f8b888",
+      "comment": "#8a897d",
+      "function": "#f8b888",
+      "decorator": "#f0d8a0",
+      "property": "#b8d4f0",
+      "interpolation": "#a8d4e0",
+      "variable": "#b8d4f0",
+      "parameter": "#b4a8e0",
+      "constant": "#f8b888",
+      "namespace": "#9cc488",
+      "builtin": "#9cc488",
+      "operator": "#e4dfc8",
+      "tag": "#94c0b4",
+      "attribute": "#94c0b4",
+      "escape": "#a8d4e0",
+      "macro": "#f0d8a0"
+    },
+    "ansi": {
+      "black": "#12151c",
+      "red": "#e08086",
+      "green": "#9cc488",
+      "yellow": "#f0d8a0",
+      "blue": "#94b4ea",
+      "magenta": "#b4a8e0",
+      "cyan": "#94c0b4",
+      "white": "#c4c5b0",
+      "brightBlack": "#8a897d",
+      "brightRed": "#f0a0a4",
+      "brightGreen": "#b4e09c",
+      "brightYellow": "#fae8b8",
+      "brightBlue": "#b8d4f0",
+      "brightMagenta": "#e0a4b8",
+      "brightCyan": "#a8d4e0",
+      "brightWhite": "#e4dfc8"
+    },
+    "find": {
+      "match": "#f0d8a02e",
+      "current": "#f8b88880",
+      "ruler": "#f0d8a0e0"
+    },
+    "terminal": {
+      "foreground": "#e4dfc8",
+      "background": "#161a22",
+      "cursor": "#94b4ea",
+      "cursorText": "#161a22",
+      "selection": "#3e5481"
+    },
+    "editor": {
+      "caret": "#94b4ea",
+      "currentLine": "#1e2430",
+      "selectionInactive": "#3a4f7a",
+      "occurrence": "#2c3c59",
+      "matchBrace": "#2c3c59",
+      "indentGuide": "#283142",
+      "indentGuideActive": "#94b4ea"
+    }
+  }
+}

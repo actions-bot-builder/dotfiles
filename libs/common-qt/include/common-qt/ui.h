@@ -58,6 +58,7 @@
 #include <common-qt/navigation_history.h>
 #include <common-qt/network_image_cache.h>
 #include <common-qt/overlay_panel.h>
+#include <common-qt/panel.h>
 #include <common-qt/panel_focus_controller.h>
 #include <common-qt/path_completer.h>
 #include <common-qt/path_input_row.h>

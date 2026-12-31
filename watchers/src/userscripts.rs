@@ -74,28 +74,21 @@ fn bundle_dirs(home: &Path) -> Vec<PathBuf> {
     let installed = env::var_os("WATCHERS_USERSCRIPTS_DIR")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
-    let sync_root = env::var_os("DOTFILES_SYNC_REPO")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from);
     let data_home = env::var_os("XDG_DATA_HOME")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
-    bundle_dirs_from(home, &cache_dir, installed, sync_root, data_home)
+    bundle_dirs_from(home, &cache_dir, installed, data_home)
 }
 
 fn bundle_dirs_from(
     home: &Path,
     cache_dir: &Path,
     installed: Option<PathBuf>,
-    sync_root: Option<PathBuf>,
     data_home: Option<PathBuf>,
 ) -> Vec<PathBuf> {
     let mut paths = vec![cache_dir.join("current")];
     if let Some(path) = installed {
         paths.push(path);
-    }
-    if let Some(path) = sync_root {
-        paths.push(path.join("userscripts"));
     }
     paths.push(
         data_home
@@ -481,16 +474,16 @@ mod tests {
     }
 
     #[test]
-    fn missing_sync_bundle_falls_back_to_the_installed_release_bundle() {
+    fn missing_bundle_falls_back_to_the_installed_release_bundle() {
         let dir = test_dir("watchers-userscripts-fallback");
-        let sync = dir.0.join("sync/userscripts");
+        let first = dir.0.join("first/userscripts");
         let installed = dir.0.join("installed/userscripts");
-        fs::create_dir_all(&sync).unwrap();
+        fs::create_dir_all(&first).unwrap();
         fs::create_dir_all(&installed).unwrap();
-        fs::write(sync.join("music-stream-saver.user.js"), "private override").unwrap();
+        fs::write(first.join("music-stream-saver.user.js"), "local override").unwrap();
         fs::write(installed.join("watchers-status.user.js"), "bundled release").unwrap();
 
-        let directories = [sync.clone(), installed.clone()];
+        let directories = [first.clone(), installed.clone()];
         let mut file = open_bundle_from_dirs("watchers-status.user.js", &directories).unwrap();
         let mut contents = String::new();
         file.read_to_string(&mut contents).unwrap();
@@ -499,22 +492,20 @@ mod tests {
         let mut file = open_bundle_from_dirs("music-stream-saver.user.js", &directories).unwrap();
         contents.clear();
         file.read_to_string(&mut contents).unwrap();
-        assert_eq!(contents, "private override");
+        assert_eq!(contents, "local override");
     }
 
     #[test]
-    fn verified_remote_cache_precedes_installed_and_synced_bundles() {
+    fn verified_remote_cache_precedes_installed_and_data_bundles() {
         let home = Path::new("/home/test-user");
         let cache = Path::new("/cache/watchers/userscripts");
         let installed = PathBuf::from("/installed/userscripts");
-        let sync = PathBuf::from("/synced/repo");
         let data_home = PathBuf::from("/data");
 
         let directories = bundle_dirs_from(
             home,
             cache,
             Some(installed.clone()),
-            Some(sync.clone()),
             Some(data_home.clone()),
         );
 
@@ -523,7 +514,6 @@ mod tests {
             vec![
                 cache.join("current"),
                 installed,
-                sync.join("userscripts"),
                 data_home.join("watchers/userscripts"),
             ]
         );

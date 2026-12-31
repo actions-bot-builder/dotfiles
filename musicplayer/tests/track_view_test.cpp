@@ -124,6 +124,7 @@ private slots:
   void artistCirclesRenderAndDispatchClicks();
   void artistAvatarsDoNotChangeChromeWithFollowState();
   void hoverBandTracksTheRowAcrossColumnsAndClearsOnLeave();
+  void hoveringCutOffTextShowsExpandedRowPreviewAndHidesInstantly();
   void selectedRowKeepsOneHighlightWhenHovered();
   void artistHintStaysWhileThePointerDoes();
   void artistHintShowsTheLinkedAvatar();
@@ -641,6 +642,46 @@ void TrackViewTest::hoverBandTracksTheRowAcrossColumnsAndClearsOnLeave() {
   // And it comes back on the next move rather than staying cleared.
   moveAt(fx.proxy.index(2, TrackModel::ColTitle));
   QCOMPARE(fx.table.hoveredRow(), 2);
+}
+
+void TrackViewTest::hoveringCutOffTextShowsExpandedRowPreviewAndHidesInstantly() {
+  TableViewFixture fx;
+  const QString longTitle = QStringLiteral("A very long title that is cut off in the column");
+  fx.model.setTracks({makeTrack(QStringLiteral("/music/long.mp3"), longTitle, 60000),
+                      makeTrack(QStringLiteral("/music/short.mp3"), QStringLiteral("Short"),
+                                60000)});
+  fx.showStoredOrder();
+  fx.table.resize(520, 220);
+  fx.table.horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+  fx.table.setColumnWidth(TrackModel::ColTitle, 70);
+  fx.table.setColumnWidth(TrackModel::ColArtist, 60);
+  QApplication::processEvents();
+
+  auto *preview = fx.table.findChild<QWidget *>(QStringLiteral("commonUiRowHoverPreview"));
+  QVERIFY(preview);
+  QVERIFY(!preview->isVisible());
+
+  const auto moveAt = [&fx](int row, int column) {
+    const QPoint pos = fx.table.visualRect(fx.proxy.index(row, column)).center();
+    QMouseEvent move(QEvent::MouseMove, pos, fx.table.viewport()->mapToGlobal(pos),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+  QApplication::sendEvent(fx.table.viewport(), &move);
+    QApplication::processEvents();
+  };
+
+  moveAt(0, TrackModel::ColTitle);
+  QVERIFY(preview->isVisible());
+  QVERIFY(preview->width() > fx.table.columnWidth(TrackModel::ColTitle));
+  QCOMPARE(preview->height(), fx.table.rowHeight(0));
+
+  moveAt(1, TrackModel::ColTitle);
+  QVERIFY(!preview->isVisible());
+
+  moveAt(0, TrackModel::ColTitle);
+  QVERIFY(preview->isVisible());
+  QEvent leave(QEvent::Leave);
+  QCoreApplication::sendEvent(fx.table.viewport(), &leave);
+  QVERIFY(!preview->isVisible());
 }
 
 void TrackViewTest::selectedRowKeepsOneHighlightWhenHovered() {

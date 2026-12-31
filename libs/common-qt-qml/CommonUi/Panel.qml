@@ -1,8 +1,18 @@
 import QtQuick
 
+// The shared recessed content panel: the dark surface and inset shade used by
+// list panes and editors, matching QWidget CommonUi::Panel.
 Rectangle {
-    color: Theme.window
+    id: root
+
+    color: Theme.surface
     radius: Theme.radius
-    border.width: 1
-    border.color: Theme.border
+    clip: true
+
+    InsetShadow {
+        anchors.fill: parent
+        topOpacity: 0.09
+        bottomOpacity: 0.11
+        sideOpacity: 0.04
+    }
 }

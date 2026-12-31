@@ -9,8 +9,8 @@ This standalone app-tree helper performs these actions:
 * link metadata-only Plasma widgets into
   ``$XDG_DATA_HOME/plasma/plasmoids/<package>`` and repair writable
   ``plasmoids/common-ui`` links to ``libs/common-qt-qml/CommonUi``;
-* link generated CommonUI KDE schemes and Zed theme into their XDG data/config
-  directories without changing which desktop theme is active;
+* link generated CommonUI KDE schemes, Zed theme, and Winc theme into their
+  XDG data/config directories without changing which desktop theme is active;
 * migrate legacy Musicplayer widget IDs in Plasma's applet config;
 * remove dead symlinks in the managed runtime directories that pointed into
   this checkout.
@@ -20,8 +20,8 @@ Guards:
 * installation is planned before anything is changed, so a conflict leaves all
   managed links untouched;
 * existing custom regular files and directories are never overwritten or
-  deleted; the generated Zed theme may replace a regular file only when its
-  contents already match the generated theme exactly;
+  deleted; the generated Zed and Winc themes may replace a regular file only
+  when its contents already match the generated theme exactly;
 * symlinks pointing outside this checkout are treated as conflicts unless
   they are matching plasmoid links from a CommonUI checkout or links owned by
   the installer, or ``--replace-foreign-links`` is passed;
@@ -464,6 +464,17 @@ def build_link_specs(
                     kind="zed-theme",
                     source=zed_theme,
                     destination=config_home / "zed" / "themes" / zed_theme.name,
+                    replace_identical_file=True,
+                ),
+            )
+        winc_theme = generated / "winc" / "commonui-kanagawa-wave.json"
+        if winc_theme.is_file():
+            _add_spec(
+                specs,
+                LinkSpec(
+                    kind="winc-theme",
+                    source=winc_theme,
+                    destination=config_home / "winc" / "themes" / winc_theme.name,
                     replace_identical_file=True,
                 ),
             )
@@ -1388,7 +1399,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--themes",
         action="store_true",
-        help="only install generated CommonUI KDE and Zed themes",
+        help="only install generated CommonUI KDE, Zed, and Winc themes",
     )
     parser.add_argument(
         "--run-package-installers",
