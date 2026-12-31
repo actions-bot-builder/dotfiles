@@ -58,6 +58,7 @@ def test_rolling_release_requires_userscript_and_library_tests_before_publish():
     assert "-C watchers test-extension" in test_target
     assert "-C watchers test-userscripts" in test_target
     assert "test_bundle_userscripts.py" in test_target
+    assert "test_userscripts_release_workflow.py" in test_target
 
     publish = jobs["publish"]
     assert publish["needs"] == ["test_build"]
@@ -74,15 +75,28 @@ def test_rolling_release_requires_userscript_and_library_tests_before_publish():
     assert 'tag="userscripts-latest"' in publish_script
     assert "gh release upload" in publish_script
     assert "userscripts-manifest.json" in publish_script
-    assert publish_script.index("userscripts.zip") < publish_script.index(
-        "userscripts-manifest.json"
-    )
+    uploads = [
+        line.strip()
+        for line in publish_script.splitlines()
+        if line.strip().startswith("gh release upload")
+    ]
+    assert len(uploads) == 2, uploads
+    assert "*.user.js" in uploads[0]
+    assert "userscripts.zip" in uploads[0]
+    assert "userscripts-manifest.json" in uploads[1]
+    assert publish_script.index(uploads[0]) < publish_script.index(uploads[1])
     build_script = next(
         step["run"]
         for step in test_build["steps"]
         if step.get("name") == "Build standalone userscripts"
     )
     assert "--manifest-output" in build_script
+    dependency_step = next(
+        step["run"]
+        for step in test_build["steps"]
+        if step.get("name") == "Install userscript Python test dependencies"
+    )
+    assert "pytest pyyaml" in dependency_step
 
 
 def test_versioned_userscripts_release_is_blocked_by_the_same_required_tests():
@@ -96,6 +110,11 @@ def test_versioned_userscripts_release_is_blocked_by_the_same_required_tests():
     )
     assert any(
         step.get("run") == "make test-userscripts"
+        for step in gate["steps"]
+        if isinstance(step, dict)
+    )
+    assert any(
+        "pytest pyyaml" in step.get("run", "")
         for step in gate["steps"]
         if isinstance(step, dict)
     )
@@ -129,6 +148,7 @@ def test_release_packaging_does_not_pin_a_script_count_or_name_registry():
     assert "--extract-archive" in workflow
     assert "EXPECTED =" not in bundler
     assert "SCRIPT_NAMES" not in updater
+    assert (ROOT / "watchers/tests/userscripts_delivery.rs").is_file()
 
 
 def test_versioned_userscript_release_uses_a_dynamic_archive_artifact():

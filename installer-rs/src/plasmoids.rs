@@ -616,7 +616,31 @@ pub fn setup_plasmoids(
     } else {
         unlink_broken_plasmoid_links(&roots, data_home)
     };
-    let res = run_setup_symlinks_json(apps_root, &roots, data_home, config_home, replace_foreign_roots, dry_run, false, !dry_run)?;
+    let mut res = run_setup_symlinks_json(apps_root, &roots, data_home, config_home, replace_foreign_roots, dry_run, false, !dry_run)?;
+    let mut shadow_healed = Vec::new();
+    if res.get("ok").and_then(Value::as_bool) != Some(true) && !dry_run {
+        let err = res
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("plasmoid setup failed")
+            .to_owned();
+        if err.contains("earlier QML import paths shadow the installed SDK") {
+            shadow_healed = crate::self_update::quarantine_sdk_shadowing(&err, data_home)
+                .map_err(|quarantine_err| {
+                    format!("{err}; could not repair conflicting QML modules: {quarantine_err}")
+                })?;
+            res = run_setup_symlinks_json(
+                apps_root,
+                &roots,
+                data_home,
+                config_home,
+                replace_foreign_roots,
+                dry_run,
+                false,
+                !dry_run,
+            )?;
+        }
+    }
     if res.get("ok").and_then(Value::as_bool) != Some(true) {
         let err = res.get("error").and_then(Value::as_str).unwrap_or("plasmoid setup failed");
         if err.starts_with("refusing to change runtime links:") {
@@ -713,9 +737,15 @@ pub fn setup_plasmoids(
     if !broken_healed.is_empty() {
         message.push_str(&format!(" Repaired broken links: {}.", broken_healed.join(", ")));
     }
+    if !shadow_healed.is_empty() {
+        message.push_str(&format!(
+            " Moved conflicting QML modules to backup: {}.",
+            shadow_healed.join(", ")
+        ));
+    }
     Ok(PlasmoidSetupResult {
         message,
-        updated: (changed_count > 0 || !broken_healed.is_empty()) && !dry_run,
+        updated: (changed_count > 0 || !broken_healed.is_empty() || !shadow_healed.is_empty()) && !dry_run,
         migration_needs_plasmashell_stop: needs_stop,
     })
 }

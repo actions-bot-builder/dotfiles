@@ -33,7 +33,7 @@ use crate::self_update::{
     apply_systemd_reconcile, check_for_self_update_with_api_root,
     decode_latest_sdk_release_with_base, decode_revision_response, github_api_base_https_only,
     install_sdk_release, installed_payload_issue, installed_sdk_version, is_cargo_target_binary,
-    perform_self_update_with_api_root, reconcile_payload_assets, reexec_self,
+    perform_self_update_with_api_root, quarantine_sdk_shadowing, reconcile_payload_assets, reexec_self,
     required_sdk_version_for_roots, resolve_sdk_release, resolve_self_binary_path,
     sdk_health_issue_for_requirement, sdk_health_issue_is_repairable, sdk_runtime_present,
     sdk_version_is_older, sdk_version_meets_requirement,
@@ -798,12 +798,16 @@ fn ensure_sdk_healthy(
             latest.version_str
         ));
     }
-    let Some(issue) = issue else {
+    let Some(mut issue) = issue else {
         let recovered = state.sdk_repair_error.is_some();
         state.verified_sdk_key = Some(sdk_key);
         state.sdk_verified_at = Some(Instant::now());
         state.sdk_repair_retry_at = None;
         state.sdk_repair_error = None;
+        if recovered {
+            state.failed_backoff.clear();
+            state.self_heal_backoff.clear();
+        }
         return if recovered {
             SdkCheckOutcome::Repaired
         } else {
@@ -819,6 +823,42 @@ fn ensure_sdk_healthy(
         return SdkCheckOutcome::Failed;
     }
     log.write("WARNING", &format!("CommonUI SDK health issue: {issue}"));
+    if issue.contains("earlier QML import paths shadow the installed SDK") {
+        match quarantine_sdk_shadowing(&issue, &opts.data_home) {
+            Ok(moved) => {
+                for note in &moved {
+                    log.write(
+                        "WARNING",
+                        &format!("CommonUI SDK self-heal: moved conflicting QML module {note}"),
+                    );
+                }
+                match sdk_health_issue_for_requirement(
+                    &opts.apps_root,
+                    None,
+                    required.as_deref(),
+                ) {
+                    None => {
+                        log.write("INFO", "Repaired CommonUI SDK QML import shadowing");
+                        state.verified_sdk_key = Some(sdk_key);
+                        state.sdk_verified_at = Some(Instant::now());
+                        state.sdk_repair_retry_at = None;
+                        state.sdk_repair_error = None;
+                        state.failed_backoff.clear();
+                        state.self_heal_backoff.clear();
+                        return SdkCheckOutcome::Repaired;
+                    }
+                    Some(remaining) => issue = remaining,
+                }
+            }
+            Err(err) => {
+                let message = format!("could not quarantine conflicting QML modules: {err}");
+                state.sdk_repair_retry_at =
+                    Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
+                state.sdk_repair_error = Some(message);
+                return SdkCheckOutcome::Failed;
+            }
+        }
+    }
     if !sdk_health_issue_is_repairable(&issue) {
         state.sdk_repair_retry_at =
             Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
@@ -843,9 +883,29 @@ fn ensure_sdk_healthy(
             ),
         );
         install_sdk_release(client, &release, &opts.data_home)?;
-        if let Some(post_issue) =
+        if let Some(mut post_issue) =
             sdk_health_issue_for_requirement(&opts.apps_root, None, required.as_deref())
         {
+            if post_issue.contains("earlier QML import paths shadow the installed SDK") {
+                let moved = quarantine_sdk_shadowing(&post_issue, &opts.data_home)?;
+                if !moved.is_empty() {
+                    log.write(
+                        "WARNING",
+                        &format!(
+                            "CommonUI SDK self-heal: moved conflicting QML modules: {}",
+                            moved.join(", ")
+                        ),
+                    );
+                }
+                match sdk_health_issue_for_requirement(
+                    &opts.apps_root,
+                    None,
+                    required.as_deref(),
+                ) {
+                    None => return Ok(release),
+                    Some(remaining) => post_issue = remaining,
+                }
+            }
             return Err(format!(
                 "CommonUI SDK {} was installed but its health check still fails: {post_issue}",
                 release.version_str
@@ -864,6 +924,8 @@ fn ensure_sdk_healthy(
             state.latest_sdk_release = Some(release);
             state.sdk_repair_retry_at = None;
             state.sdk_repair_error = None;
+            state.failed_backoff.clear();
+            state.self_heal_backoff.clear();
             SdkCheckOutcome::Repaired
         }
         Err(err) => {

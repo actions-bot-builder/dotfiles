@@ -111,6 +111,78 @@ fn revision_and_release_decoding_and_hints() {
 }
 
 #[test]
+fn sdk_shadowing_quarantines_conflicting_user_qml_modules() {
+    let tmp = TempDir::new("sdk-shadow");
+    let data = tmp.0.join("data");
+    let qml = tmp.0.join("home/.local/lib/qt6/qml");
+    let modules = [
+        "CommonUi/Helpers",
+        "CommonUi/ThemeBridge",
+        "Watchers/Native",
+    ];
+    for module in modules {
+        let dir = qml.join(module);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("qmldir"), format!("module {}\n", module.replace('/', "."))).unwrap();
+    }
+    let issue = format!(
+        "earlier QML import paths shadow the installed SDK: {}; move the conflicting module directories out of earlier QML import paths or put the SDK path first, then retry; this check changed no files",
+        modules
+            .iter()
+            .map(|module| qml.join(module).to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    assert!(sdk_health_issue_is_repairable(&issue));
+    let moved = commonui_installer::self_update::quarantine_sdk_shadowing(&issue, &data).unwrap();
+    assert_eq!(moved.len(), modules.len(), "{moved:?}");
+    for module in modules {
+        assert!(
+            fs::symlink_metadata(qml.join(module)).is_err(),
+            "shadowing module must be moved out of the QML import path: {module}"
+        );
+    }
+    let backup_root = data.join("commonui-apps-launcher/backups/sdk-qml-shadow");
+    assert_eq!(fs::read_dir(&backup_root).unwrap().count(), modules.len());
+    let backup_files: Vec<_> = fs::read_dir(&backup_root)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path().join("qmldir"))
+        .collect();
+    assert!(backup_files.iter().all(|path| path.is_file()));
+
+    // Re-running after the conflicting modules are gone is a no-op.
+    assert!(commonui_installer::self_update::quarantine_sdk_shadowing(&issue, &data).unwrap().is_empty());
+
+    for unsafe_path in [
+        "/usr/lib/qt6/qml/CommonUi/Helpers",
+        "/home/user/.local/lib/qt6/qml/../../etc/CommonUi/Helpers",
+        "/home/user/.local/lib/qt6/qml/Other/Thing",
+    ] {
+        let unsafe_issue = format!(
+            "earlier QML import paths shadow the installed SDK: {unsafe_path}; move the conflicting module directories"
+        );
+        assert!(!sdk_health_issue_is_repairable(&unsafe_issue), "{unsafe_path}");
+        assert!(commonui_installer::self_update::quarantine_sdk_shadowing(&unsafe_issue, &data).is_err());
+    }
+
+    let linked_target = tmp.0.join("checkout/CommonUi/Helpers");
+    fs::create_dir_all(&linked_target).unwrap();
+    fs::write(linked_target.join("qmldir"), "module Checkout.Helpers\n").unwrap();
+    let linked_qml = tmp.0.join("linked/.local/lib/qt6/qml/CommonUi");
+    fs::create_dir_all(linked_qml.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(linked_target.parent().unwrap(), &linked_qml).unwrap();
+    let linked_issue = format!(
+        "earlier QML import paths shadow the installed SDK: {}; move the conflicting module directories",
+        linked_qml.join("Helpers").display()
+    );
+    let err = commonui_installer::self_update::quarantine_sdk_shadowing(&linked_issue, &data)
+        .unwrap_err();
+    assert!(err.contains("symlinked or non-directory parent"), "{err}");
+    assert!(linked_target.join("qmldir").is_file());
+}
+
+#[test]
 fn commonui_sdk_requirement_aggregates_roots_and_selects_latest_release() {
     let tmp = TempDir::new("sdk-agg");
     let payload = tmp.0.join("payload");

@@ -15,7 +15,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_GITHUB_API_ROOT: &str = "https://api.github.com";
 
@@ -61,6 +62,14 @@ pub const DEFAULT_PAYLOAD_ASSET_NAME: &str = "commonui-installer-payload.tar.gz"
 pub const SDK_RELEASE_TAG_PREFIX: &str = "commonui-sdk-v";
 pub const EMBEDDED_SERVICE_UNIT: &str = include_str!("../systemd/commonui-installer.service");
 pub const SDK_QML_ROOT: &str = "/usr/lib/qt6/qml";
+const SDK_SHADOW_MESSAGE: &str = "earlier QML import paths shadow the installed SDK: ";
+const SDK_SHADOW_MODULES: [&str; 4] = [
+    "CommonUi",
+    "CommonUi/ThemeBridge",
+    "CommonUi/Helpers",
+    "Watchers/Native",
+];
+static SDK_SHADOW_BACKUP_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub const SDK_QML_FILES: [&str; 15] = [
     "CommonUi/qmldir",
     "CommonUi/Theme.qml",
@@ -866,7 +875,210 @@ pub fn sdk_version_meets_requirement(
         .is_some_and(|installed| installed >= required)
 }
 
+fn safe_sdk_shadow_path(raw: &str) -> Option<PathBuf> {
+    if raw.is_empty() || raw.contains('\0') {
+        return None;
+    }
+    let path = Path::new(raw);
+    if !path.is_absolute()
+        || path.starts_with(SDK_QML_ROOT)
+        || path.starts_with("/usr")
+        || path.starts_with("/lib")
+        || path.starts_with("/lib64")
+    {
+        return None;
+    }
+    let components: Vec<_> = path.components().collect();
+    if !components.iter().all(|component| {
+        matches!(
+            component,
+            std::path::Component::RootDir | std::path::Component::Normal(_)
+        )
+    }) {
+        return None;
+    }
+    let mut qml_end = None;
+    for index in 0..components.len().saturating_sub(1) {
+        if components[index].as_os_str() == "qt6"
+            && components[index + 1].as_os_str() == "qml"
+        {
+            qml_end = Some(index + 1);
+        }
+    }
+    let qml_end = qml_end?;
+    let mut relative = PathBuf::new();
+    for component in &components[qml_end + 1..] {
+        relative.push(component.as_os_str());
+    }
+    if SDK_SHADOW_MODULES
+        .iter()
+        .any(|module| Path::new(module) == relative)
+    {
+        Some(path.to_path_buf())
+    } else {
+        None
+    }
+}
+
+pub fn sdk_shadowed_module_paths(issue: &str) -> Vec<PathBuf> {
+    let Some(index) = issue.find(SDK_SHADOW_MESSAGE) else {
+        return Vec::new();
+    };
+    let rest = &issue[index + SDK_SHADOW_MESSAGE.len()..];
+    let list = rest.split(';').next().unwrap_or(rest);
+    let mut paths = Vec::new();
+    for raw in list.split(',') {
+        if let Some(path) = safe_sdk_shadow_path(raw.trim())
+            && !paths.contains(&path)
+        {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn sdk_shadow_backup_root(data_home: &Path) -> Result<PathBuf, String> {
+    let launcher_dir = data_home.join(CONFIG_DIRECTORY);
+    let backups = launcher_dir.join("backups");
+    let backup_root = backups.join("sdk-qml-shadow");
+    let safe_directory = |path: &Path| match fs::symlink_metadata(path) {
+        Ok(meta) => !meta.file_type().is_symlink() && meta.is_dir(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => true,
+        Err(_) => false,
+    };
+    for path in [&launcher_dir, &backups, &backup_root] {
+        if !safe_directory(path) {
+            return Err(format!(
+                "CommonUI SDK backup path is not a real directory: {}",
+                path.display()
+            ));
+        }
+    }
+    fs::create_dir_all(&backup_root)
+        .map_err(|err| format!("could not create SDK shadow backup dir: {err}"))?;
+    let _ = fs::set_permissions(&backup_root, fs::Permissions::from_mode(0o700));
+    Ok(backup_root)
+}
+
+/// Move user-level QML module directories that shadow the installed SDK into
+/// the installer's recovery directory, returning human-readable move notes.
+pub fn quarantine_sdk_shadowing(issue: &str, data_home: &Path) -> Result<Vec<String>, String> {
+    if !issue.contains("earlier QML import paths shadow the installed SDK") {
+        return Ok(Vec::new());
+    }
+    let paths = sdk_shadowed_module_paths(issue);
+    if paths.is_empty() {
+        return Err("could not identify a safe conflicting QML module path".to_owned());
+    }
+    let backup_root = sdk_shadow_backup_root(data_home)?;
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let mut moved = Vec::new();
+    for path in paths {
+        match fs::symlink_metadata(&path) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(format!("could not inspect {}: {err}", path.display())),
+            Ok(_) => {}
+        }
+        let components: Vec<_> = path.components().collect();
+        let mut qml_end = None;
+        for index in 0..components.len().saturating_sub(1) {
+            if components[index].as_os_str() == "qt6"
+                && components[index + 1].as_os_str() == "qml"
+            {
+                qml_end = Some(index + 1);
+            }
+        }
+        let qml_end = qml_end.ok_or_else(|| {
+            format!("{} is not under a qt6/qml import path", path.display())
+        })?;
+        let mut ancestor = PathBuf::new();
+        for component in &components[..=qml_end] {
+            ancestor.push(component.as_os_str());
+        }
+        if fs::symlink_metadata(&ancestor)
+            .is_ok_and(|meta| meta.file_type().is_symlink() || !meta.is_dir())
+        {
+            return Err(format!(
+                "refusing to move {} through non-directory QML import root {}",
+                path.display(),
+                ancestor.display()
+            ));
+        }
+        for component in &components[qml_end + 1..components.len().saturating_sub(1)] {
+            ancestor.push(component.as_os_str());
+            match fs::symlink_metadata(&ancestor) {
+                Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+                    return Err(format!(
+                        "refusing to move {} through symlinked or non-directory parent {}",
+                        path.display(),
+                        ancestor.display()
+                    ));
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    return Err(format!(
+                        "could not inspect {}: {err}",
+                        ancestor.display()
+                    ));
+                }
+            }
+        }
+        let parts: Vec<String> = path
+            .components()
+            .filter_map(|component| match component {
+                std::path::Component::Normal(name) => name.to_str().map(str::to_owned),
+                _ => None,
+            })
+            .collect();
+        let label = parts
+            .iter()
+            .rev()
+            .take(2)
+            .rev()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("-");
+        let label = if label.is_empty() {
+            "qml-module".to_owned()
+        } else {
+            label
+        };
+        let mut backup = None;
+        for _ in 0..64 {
+            let seq = SDK_SHADOW_BACKUP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let candidate = backup_root.join(format!("{label}-{pid}-{nanos}-{seq}"));
+            if fs::symlink_metadata(&candidate).is_ok() {
+                continue;
+            }
+            match fs::rename(&path, &candidate) {
+                Ok(()) => {
+                    backup = Some(candidate);
+                    break;
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => return Err(format!("could not move {}: {err}", path.display())),
+            }
+        }
+        let Some(backup) = backup else {
+            return Err(format!(
+                "could not allocate a backup path for {}",
+                path.display()
+            ));
+        };
+        let _ = crate::sync_dir(&backup_root);
+        moved.push(format!("{} -> {}", path.display(), backup.display()));
+    }
+    Ok(moved)
+}
+
 pub fn sdk_health_issue_is_repairable(issue: &str) -> bool {
+    if issue.contains("earlier QML import paths shadow the installed SDK") {
+        return !sdk_shadowed_module_paths(issue).is_empty();
+    }
     let lower = issue.to_ascii_lowercase();
     !lower.contains("shadow") && !lower.contains("move the conflicting")
 }

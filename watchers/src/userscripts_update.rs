@@ -16,7 +16,9 @@ use std::time::Duration;
 
 const RELEASE_BASE_URL: &str =
     "https://github.com/actions-bot-builder/dotfiles/releases/download/userscripts-latest";
+const RELEASE_BASE_URL_ENV: &str = "WATCHERS_USERSCRIPTS_RELEASE_URL";
 const UPDATE_INTERVAL: Duration = Duration::from_secs(60);
+const UPDATE_INTERVAL_ENV: &str = "WATCHERS_USERSCRIPTS_UPDATE_INTERVAL_MS";
 const MANIFEST_NAME: &str = "userscripts-manifest.json";
 const MANIFEST_SCHEMA_VERSION: u64 = 1;
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
@@ -37,14 +39,33 @@ pub fn cache_dir(home: &Path) -> PathBuf {
         .join("watchers/userscripts")
 }
 
+fn release_base_url() -> String {
+    env::var(RELEASE_BASE_URL_ENV)
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| RELEASE_BASE_URL.to_owned())
+}
+
+fn update_interval() -> Duration {
+    env::var(UPDATE_INTERVAL_ENV)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|millis| *millis > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(UPDATE_INTERVAL)
+}
+
 pub fn start(cache_root: PathBuf) -> io::Result<()> {
+    let base_url = release_base_url();
+    let interval = update_interval();
     thread::Builder::new()
         .name("watchers-userscripts-update".to_owned())
         .spawn(move || loop {
-            if let Err(error) = sync_latest_at(&cache_root, RELEASE_BASE_URL) {
+            if let Err(error) = sync_latest_at(&cache_root, &base_url) {
                 eprintln!("watchers userscripts: latest bundle sync failed: {error}");
             }
-            thread::sleep(UPDATE_INTERVAL);
+            thread::sleep(interval);
         })
         .map_err(io::Error::other)?;
     Ok(())

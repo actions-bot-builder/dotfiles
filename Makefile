@@ -173,6 +173,7 @@ test-userscripts:
 	@$(MAKE) --no-print-directory -C watchers test-extension
 	@$(MAKE) --no-print-directory -C watchers test-userscripts
 	@$(PYTHON) tests/python/test_bundle_userscripts.py
+	@$(PYTHON) -m pytest -q tests/python/test_userscripts_release_workflow.py
 
 version:
 	@set -eu; \

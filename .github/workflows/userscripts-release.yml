@@ -82,6 +82,12 @@ jobs:
             libudev-dev pkg-config
       - name: Verify the vendored tracker library
         run: make check-youtube-tracker-lib
+      - name: Install userscript Python test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/userscript-python"
+          "$RUNNER_TEMP/userscript-python/bin/python" -m pip install --disable-pip-version-check \
+            pytest pyyaml
+          echo "$RUNNER_TEMP/userscript-python/bin" >> "$GITHUB_PATH"
       - name: Test userscripts and browser libraries
         run: make test-userscripts
       - name: Build standalone userscripts
@@ -146,8 +152,8 @@ jobs:
               --title "$title" --notes-file "$RUNNER_TEMP/userscripts-release-notes.md"
           fi
 
-          gh release upload "$tag" "$ASSET_DIR"/*.user.js "$ASSET_DIR/userscripts.zip" \
-            "$ASSET_DIR/userscripts-manifest.json" --clobber
+          gh release upload "$tag" "$ASSET_DIR"/*.user.js "$ASSET_DIR/userscripts.zip" --clobber
+          gh release upload "$tag" "$ASSET_DIR/userscripts-manifest.json" --clobber
 
           expected="$(find "$ASSET_DIR" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)"
           existing="$(gh release view "$tag" --json assets --jq '.assets[].name')"

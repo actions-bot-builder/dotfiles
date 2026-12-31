@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const ADDRESS: &str = "127.0.0.1:8788";
+const ADDRESS_ENV: &str = "WATCHERS_USERSCRIPTS_ADDRESS";
 const MUSIC_API_PATH: &str = "/api/music";
 // The Spotify desktop client renders the extension under xpui.app.spotify.com;
 // the open.spotify.com web player uses the same Spicetify sources.
@@ -44,22 +45,32 @@ pub fn run() -> i32 {
         }
     });
     crate::music::spawn_recorder(Arc::clone(&music_store));
-    let server = match Server::http(ADDRESS) {
+    let listen_address = env::var(ADDRESS_ENV)
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| ADDRESS.to_owned());
+    let server = match Server::http(&listen_address) {
         Ok(server) => server,
         Err(err) => {
-            eprintln!("watchers userscripts: could not bind {ADDRESS}: {err}");
+            eprintln!("watchers userscripts: could not bind {listen_address}: {err}");
             return 1;
         }
     };
+    let host = server
+        .server_addr()
+        .to_ip()
+        .map(|address| address.to_string())
+        .unwrap_or(listen_address);
     eprintln!(
-        "watchers userscripts: serving {:?} and Spotify music API at http://{ADDRESS}/",
+        "watchers userscripts: serving {:?} and Spotify music API at http://{host}/",
         bundles
     );
     loop {
         match server.recv() {
             Ok(request) => {
                 // Browsers may close their connection before reading the response.
-                let _ = respond_with_music(request, &bundles, ADDRESS, music_store.as_ref());
+                let _ = respond_with_music(request, &bundles, &host, music_store.as_ref());
             }
             Err(err) => {
                 eprintln!("watchers userscripts: could not receive request: {err}");

@@ -1056,6 +1056,12 @@ jobs:
             libfontconfig1-dev libpulse-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libx11-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev \
             libudev-dev pkg-config
+      - name: Install userscript Python test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/userscript-python"
+          "$RUNNER_TEMP/userscript-python/bin/python" -m pip install --disable-pip-version-check \
+            pytest pyyaml
+          echo "$RUNNER_TEMP/userscript-python/bin" >> "$GITHUB_PATH"
       - name: Test userscripts and browser libraries
         run: make test-userscripts
 

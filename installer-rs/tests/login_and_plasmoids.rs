@@ -428,3 +428,48 @@ fn plasmoids_inspect_and_setup_detect_missing_broken_stale_and_foreign_links() {
     assert!(fs::symlink_metadata(&link).is_err());
     assert!(inspect_plasmoids(&apps, &data, &cfg, &[], None).unwrap().healthy);
 }
+
+#[test]
+fn setup_plasmoids_auto_heals_qml_shadowing_once() {
+    let tmp = TempDir::new("plasmoid-shadow");
+    let apps = tmp.0.join("apps");
+    let data = tmp.0.join("data");
+    let cfg = tmp.0.join("config");
+    let shadow = tmp.0.join("home/.local/lib/qt6/qml/CommonUi/Helpers");
+    fs::create_dir_all(apps.join("scripts")).unwrap();
+    fs::create_dir_all(&shadow).unwrap();
+    fs::write(shadow.join("qmldir"), "module CommonUi.Helpers\n").unwrap();
+    let script = format!(
+        r#"
+from pathlib import Path
+from types import SimpleNamespace
+
+class SetupSymlinkError(ValueError):
+    pass
+
+def discover_plasmoid_packages(root):
+    return []
+
+def setup_symlinks_for_roots(roots, **kwargs):
+    shadow = Path(r"{}")
+    if shadow.exists():
+        raise SetupSymlinkError(
+            f"earlier QML import paths shadow the installed SDK: {{shadow}}; move the conflicting module directories out of earlier QML import paths or put the SDK path first, then retry; this check changed no files"
+        )
+    return SimpleNamespace(warnings=[], outcomes=[])
+"#,
+        shadow.display()
+    );
+    fs::write(apps.join("scripts/setup_symlinks.py"), script).unwrap();
+
+    let result = setup_plasmoids(&apps, &data, &cfg, false, &[], None).unwrap();
+    assert!(result.updated);
+    assert!(result.message.contains("Moved conflicting QML modules to backup"), "{}", result.message);
+    assert!(fs::symlink_metadata(&shadow).is_err());
+    let backups = data.join("commonui-apps-launcher/backups/sdk-qml-shadow");
+    assert!(fs::read_dir(&backups).unwrap().next().is_some());
+
+    let second = setup_plasmoids(&apps, &data, &cfg, false, &[], None).unwrap();
+    assert!(!second.updated);
+    assert!(!second.message.contains("Moved conflicting QML modules"));
+}

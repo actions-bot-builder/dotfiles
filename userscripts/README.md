@@ -32,7 +32,11 @@ daemon serves files over loopback at `http://127.0.0.1:8788/`; this is a static 
 WebDAV. At startup and at the configured interval it fetches the published
 `userscripts-manifest.json`, verifies the SHA-256 hashes of every script listed
 in the manifest, and atomically switches its host-local cache to the complete
-verified bundle.
+verified bundle. The release download base URL, poll interval, and loopback
+address can be overridden with `WATCHERS_USERSCRIPTS_RELEASE_URL`,
+`WATCHERS_USERSCRIPTS_UPDATE_INTERVAL_MS`, and `WATCHERS_USERSCRIPTS_ADDRESS`
+(the defaults are the rolling GitHub release URL, 60 seconds, and
+`127.0.0.1:8788`).
 The cache lives under `$XDG_CACHE_HOME/watchers/userscripts` (defaulting to
 `~/.cache/watchers/userscripts`) and is not part of `DOTFILES_SYNC_REPO`.
 

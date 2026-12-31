@@ -57,7 +57,8 @@ test-extension: youtube-tracker-lib
 	@node --test --test-reporter=dot ../userscripts/tests/*.test.mjs
 
 test-userscripts:
-	cargo test --locked userscripts
+	cargo test --locked --bins userscripts
+	cargo test --locked --test userscripts_delivery
 
 build: build-userscripts
 	cargo build --release $(RUST_FEATURES) --bin $(BIN)
