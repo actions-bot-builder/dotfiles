@@ -8,6 +8,7 @@
 #include <common-qt/filter_pill_bar.h>
 #include <common-qt/footer_panel.h>
 #include <common-qt/inset_panel.h>
+#include <common-qt/panel.h>
 #include <common-qt/path_list_editor.h>
 #include <common-qt/persisted_splitter.h>
 #include <common-qt/persistent_menu.h>
@@ -378,6 +379,13 @@ QVector<ComponentGroup> componentCatalog() {
   }});
 
   groups.append({QStringLiteral("Panels and popovers"), {
+    row("panel/content", "Panel", "Panel · recessed content surface",
+        "General content surface for list panes, editors, and other single-column layouts.",
+        [](QWidget *parent) {
+          auto *panel = new CommonUi::Panel(parent);
+          panel->contentLayout()->addWidget(new QLabel(QStringLiteral("Panel content"), panel));
+          return panel;
+        }),
     row("footer-panel/groups", "FooterPanel", "FooterPanel · left and right groups",
         "Compact footer with controls separated into left and right groups.",
         [](QWidget *parent) {
