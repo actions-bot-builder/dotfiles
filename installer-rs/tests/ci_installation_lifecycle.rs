@@ -1310,3 +1310,79 @@ fn health_inspection_checks_digests_and_quarantines_conflicts() {
         None
     );
 }
+
+#[test]
+fn source_build_plugin_checks_kwin_abi_without_ci_digest_mismatch() {
+    assert_eq!(
+        commonui_installer::health::parse_kwin_effect_factory_version(
+            b"\x00\x01org.kde.kwin.EffectPluginFactory6.8.4\x00rest"
+        ),
+        Some("6.8.4".to_owned())
+    );
+    assert_eq!(
+        commonui_installer::health::parse_kwin_version_output("kwin 6.8.3\n"),
+        Some("6.8.3".to_owned())
+    );
+    assert_eq!(
+        commonui_installer::health::parse_kwin_version_output("kwin 6.8.3-3.1\n"),
+        Some("6.8.3".to_owned())
+    );
+
+    let root = temp_dir("source-build-abi");
+    let prefix = root.join("prefix");
+    let install_dir = prefix.join("bin");
+    let plugin_path = prefix.join("lib/qt6/plugins/kwin/effects/plugins/thumbnailasidefork.so");
+    write_mode(&plugin_path, b"elf\x00org.kde.kwin.EffectPluginFactory6.8.4\x00", 0o755);
+
+    let component = json!({
+        "id": "kwin-thumbnailaside",
+        "version": "v0.0.45",
+        "release": true,
+        "install": "plugin",
+        "source_build": {
+            "roots": ["kwin-plugins/thumbnailaside"],
+            "source_dir": "kwin-plugins/thumbnailaside",
+            "abi_check": {
+                "plugin": "lib/qt6/plugins/kwin/effects/plugins/thumbnailasidefork.so",
+                "kind": "kwin-effect-plugin-factory"
+            }
+        },
+        "artifacts": ["{build}/bin/kwin/effects/plugins/thumbnailasidefork.so"],
+        "plugin_files": [
+            {
+                "artifact": "thumbnailasidefork.so",
+                "install": "lib/qt6/plugins/kwin/effects/plugins/thumbnailasidefork.so"
+            }
+        ]
+    });
+
+    let mut mismatch = Vec::new();
+    commonui_installer::health::check_source_build_abi(
+        &component,
+        &install_dir,
+        Some("6.8.3"),
+        &mut mismatch,
+    );
+    assert_eq!(mismatch.len(), 1);
+    assert!(mismatch[0].contains("6.8.4"), "{mismatch:?}");
+    assert!(mismatch[0].contains("6.8.3"), "{mismatch:?}");
+
+    let mut matching = Vec::new();
+    commonui_installer::health::check_source_build_abi(
+        &component,
+        &install_dir,
+        Some("6.8.4"),
+        &mut matching,
+    );
+    assert!(matching.is_empty(), "{matching:?}");
+
+    // Unknown host KWin version does not invent a false mismatch.
+    let mut unknown = Vec::new();
+    commonui_installer::health::check_source_build_abi(
+        &component,
+        &install_dir,
+        None,
+        &mut unknown,
+    );
+    assert!(unknown.is_empty(), "{unknown:?}");
+}

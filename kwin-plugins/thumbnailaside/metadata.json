@@ -12,5 +12,5 @@
       }
     ]
   },
-  "X-KDE-ConfigModule": "kwin_thumbnailaside_config"
+  "X-KDE-ConfigModule": "kwin_thumbnailasidefork_config"
 }

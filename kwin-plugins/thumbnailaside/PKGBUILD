@@ -1,0 +1,88 @@
+# Maintainer: actions-bot-builder <358771438+actions-bot-builder@users.noreply.github.com>
+pkgname=kwin-thumbnailaside
+pkgver=0.0.45
+pkgrel=1
+pkgdesc='KWin 6 effect that pins window thumbnails across outputs with a window picker'
+arch=('x86_64')
+url='https://github.com/actions-bot-builder/dotfiles'
+license=('GPL-3.0-or-later')
+
+# KWin effect plugins encode an exact major.minor.patch plugin-factory IID
+# (org.kde.kwin.EffectPluginFactoryX.Y.Z). Pin dependencies to the installed
+# KWin major.minor.patch so pacman blocks silent ABI drift on upgrade.
+_kwin_patch_range() {
+  local installed_version epoch="" version_body major minor patch
+  installed_version="$(pacman -Q kwin 2>/dev/null | awk 'NR == 1 {print $2}')"
+  if [[ -z "$installed_version" ]]; then
+    error "could not read the installed kwin version"
+    return 1
+  fi
+  version_body="${installed_version%-*}"
+  if [[ "$version_body" =~ ^([0-9]+:)?([0-9]+)\.([0-9]+)\.([0-9]+)([^0-9]|$) ]]; then
+    epoch="${BASH_REMATCH[1]}"
+    major="${BASH_REMATCH[2]}"
+    minor="${BASH_REMATCH[3]}"
+    patch="${BASH_REMATCH[4]}"
+  else
+    error "could not parse kwin version '${installed_version}'"
+    return 1
+  fi
+  printf 'kwin>=%s%s.%s.%s\nkwin<%s%s.%s.%s\n' \
+    "$epoch" "$major" "$minor" "$patch" \
+    "$epoch" "$major" "$minor" "$((patch + 1))"
+}
+
+depends=(
+  'kconfig'
+  'kcoreaddons'
+  'kglobalaccel'
+  'ki18n'
+  'kcmutils'
+  'kxmlgui'
+  'qt6-base'
+)
+_kwin_range_raw="$(_kwin_patch_range)" || return 1
+mapfile -t _kwin_range_deps <<< "$_kwin_range_raw"
+(( ${#_kwin_range_deps[@]} == 2 )) || return 1
+depends+=("${_kwin_range_deps[@]}")
+
+makedepends=(
+  'cmake'
+  'extra-cmake-modules'
+  'git'
+  'ninja'
+)
+
+source=("dotfiles::git+https://github.com/actions-bot-builder/dotfiles.git#branch=main")
+sha256sums=('SKIP')
+
+prepare() {
+  local source_root="${srcdir}/dotfiles"
+  local revision="${KWIN_THUMBNAILASIDE_REVISION:-}"
+  local component_tag="${pkgname}-v${pkgver}"
+
+  if [[ -n "${revision}" ]]; then
+    [[ "${revision}" =~ ^[0-9a-f]{40}$ ]] || {
+      printf 'kwin-thumbnailaside: KWIN_THUMBNAILASIDE_REVISION must be a full Git commit hash\n' >&2
+      return 1
+    }
+    git -C "${source_root}" fetch --depth=1 origin "${revision}"
+    git -C "${source_root}" checkout --detach FETCH_HEAD
+  elif git -C "${source_root}" ls-remote --exit-code origin "refs/tags/${component_tag}" >/dev/null 2>&1; then
+    git -C "${source_root}" fetch --depth=1 origin "refs/tags/${component_tag}"
+    git -C "${source_root}" checkout --detach FETCH_HEAD
+  fi
+}
+
+build() {
+  cmake -S "${srcdir}/dotfiles/kwin-plugins/thumbnailaside" -B "${srcdir}/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DKDE_INSTALL_LIBDIR=lib \
+    -DBUILD_TESTING=OFF
+  cmake --build "${srcdir}/build"
+}
+
+package() {
+  DESTDIR="${pkgdir}" cmake --install "${srcdir}/build"
+}

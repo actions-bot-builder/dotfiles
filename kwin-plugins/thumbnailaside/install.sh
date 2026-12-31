@@ -22,6 +22,10 @@ sudo rm -rf "/usr/share/kwin/effects/$EFFECT_ID/"
 rm -rf "$HOME/.local/share/kwin/effects/$EFFECT_ID/"
 sudo rm -f "/usr/lib/qt6/plugins/kwin/effects/$EFFECT_ID.so"
 sudo rm -f "/usr/lib/qt6/plugins/kwin/effects/plugins/$EFFECT_ID.so"
+sudo rm -f "/usr/lib/qt6/plugins/kwin/effects/configs/kwin_thumbnailasidefork_config.so"
+rm -f "$HOME/.local/lib/qt6/plugins/kwin/effects/plugins/$EFFECT_ID.so"
+rm -f "$HOME/.local/lib/qt6/plugins/kwin/effects/configs/kwin_thumbnailaside_config.so"
+rm -f "$HOME/.local/lib/qt6/plugins/kwin/effects/configs/kwin_thumbnailasidefork_config.so"
 
 echo "==> Removing stale shortcut entries from kglobalshortcutsrc..."
 # Remove ALL entries related to this plugin (stale and current) so we start clean.

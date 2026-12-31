@@ -294,6 +294,11 @@ def _download_release_locked(
     backup = destination.parent / f".{identifier}-previous-{os.getpid()}"
     try:
         expected_assets = APP_BUILD.expected_public_assets(component, (cpu,))
+        download_pattern = (
+            APP_BUILD.source_bundle_asset_name(identifier)
+            if component.get("source_build")
+            else f"{identifier}-{cpu}-*"
+        )
         gh_downloaded = False
         if shutil.which("gh") is not None:
             try:
@@ -306,7 +311,7 @@ def _download_release_locked(
                         "--repo",
                         repo,
                         "--pattern",
-                        f"{identifier}-{cpu}-*",
+                        download_pattern,
                         "--dir",
                         str(staging),
                     ],
@@ -911,6 +916,73 @@ def _remove_install_snapshot(snapshot: tuple[str, str | Path | None]) -> None:
         saved.unlink(missing_ok=True)
 
 
+def _build_source_plugin(
+    component: dict[str, Any],
+    source_archive: Path,
+    install_dir: Path,
+    workspace: Path,
+) -> tuple[dict[str, Path], list[tuple[dict[str, Any], Path]]]:
+    """Extract a verified source bundle and build plugin outputs against host libraries."""
+    component_id = component["id"]
+    spec = component["source_build"]
+    source_root = workspace / "src"
+    build_root = workspace / "build"
+    for relative, content in APP_BUILD.read_runtime_archive(source_archive):
+        target = source_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        target.chmod(0o644)
+
+    source_dir = source_root / spec["source_dir"]
+    if not source_dir.is_dir():
+        raise ValueError(f"{component_id} source archive is missing {spec['source_dir']}")
+
+    cmake = shutil.which("cmake")
+    if cmake is None:
+        raise ValueError(
+            f"{component_id} must be built locally, but cmake is not installed"
+        )
+    configure_cmd = [cmake, "-S", str(source_dir), "-B", str(build_root)]
+    if shutil.which("ninja") is not None:
+        configure_cmd.extend(["-G", "Ninja"])
+    configure_cmd.extend([
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_TESTING=OFF",
+        f"-DCMAKE_INSTALL_PREFIX={install_dir.parent}",
+        "-DKDE_INSTALL_LIBDIR=lib",
+    ])
+    try:
+        subprocess.run(configure_cmd, check=True)
+        subprocess.run(
+            [cmake, "--build", str(build_root), "--parallel", str(os.cpu_count() or 2)],
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ValueError(f"local build failed for {component_id}: {error}") from error
+
+    built_artifacts: dict[str, Path] = {}
+    for raw_artifact in component.get("artifacts") or [component.get("artifact")]:
+        if not isinstance(raw_artifact, str) or not raw_artifact:
+            continue
+        expanded = raw_artifact.replace("{build}", str(build_root))
+        artifact_path = Path(expanded)
+        if artifact_path.is_symlink() or not artifact_path.is_file():
+            raise ValueError(
+                f"local build for {component_id} did not produce expected file: {artifact_path}"
+            )
+        built_artifacts[artifact_path.name] = artifact_path
+
+    runtime_sources: list[tuple[dict[str, Any], Path]] = []
+    for asset in component.get("runtime_assets", []):
+        source_path = source_dir / asset["source"]
+        if source_path.is_symlink() or not source_path.is_file():
+            raise ValueError(
+                f"{component_id} source archive is missing runtime asset: {asset['source']}"
+            )
+        runtime_sources.append((asset, source_path))
+    return built_artifacts, runtime_sources
+
+
 def _install_app_locked(
     identifier: str,
     cpu: str,
@@ -928,6 +1000,7 @@ def _install_app_locked(
         tuple[
             dict[str, Any],
             Path,
+            Path | None,
             list[str],
             list[tuple[dict[str, Any], str, list[tuple[Path, bytes]] | None]],
             list[tuple[Path, bytes]] | None,
@@ -936,40 +1009,51 @@ def _install_app_locked(
     for component_id in order:
         component = require_release_target(component_id, cpu, manifest)
         source_dir = download_release(component, cpu, manifest, repo, downloads_root)
-        asset_names = binary_asset_names(component, cpu)
-        for asset_name in asset_names:
-            source = source_dir / asset_name
-            if source.is_symlink() or not source.is_file():
-                raise ValueError(f"release asset is missing or not a regular file: {source}")
+        source_archive: Path | None = None
+        asset_names: list[str] = []
         runtime_assets: list[
             tuple[dict[str, Any], str, list[tuple[Path, bytes]] | None]
         ] = []
-        for asset in component.get("runtime_assets", []):
-            asset_name = APP_BUILD.runtime_asset_name(component_id, cpu, asset)
-            source = source_dir / asset_name
-            if source.is_symlink() or not source.is_file():
-                raise ValueError(f"release asset is missing or not a regular file: {source}")
-            archive_entries = APP_BUILD.read_runtime_archive(source) if asset.get("archive") else None
-            runtime_assets.append((asset, asset_name, archive_entries))
         bundle_entries: list[tuple[Path, bytes]] | None = None
-        if component.get("plasmoid_bundle"):
-            candidate = source_dir / APP_BUILD.plasmoid_bundle_asset_name(component_id, cpu)
+        if component.get("source_build"):
+            candidate = source_dir / APP_BUILD.source_bundle_asset_name(component_id)
             if candidate.is_symlink() or not candidate.is_file():
-                raise ValueError(
-                    f"release asset is missing or not a regular file: {candidate}"
-                )
-            bundle_entries = APP_BUILD.read_runtime_archive(candidate)
-            bundle_entries = _include_installer_common_ui(bundle_entries)
-        prepared.append((component, source_dir, asset_names, runtime_assets, bundle_entries))
+                raise ValueError(f"release asset is missing or not a regular file: {candidate}")
+            source_archive = candidate
+        else:
+            asset_names = binary_asset_names(component, cpu)
+            for asset_name in asset_names:
+                source = source_dir / asset_name
+                if source.is_symlink() or not source.is_file():
+                    raise ValueError(f"release asset is missing or not a regular file: {source}")
+            for asset in component.get("runtime_assets", []):
+                asset_name = APP_BUILD.runtime_asset_name(component_id, cpu, asset)
+                source = source_dir / asset_name
+                if source.is_symlink() or not source.is_file():
+                    raise ValueError(f"release asset is missing or not a regular file: {source}")
+                archive_entries = APP_BUILD.read_runtime_archive(source) if asset.get("archive") else None
+                runtime_assets.append((asset, asset_name, archive_entries))
+            if component.get("plasmoid_bundle"):
+                candidate = source_dir / APP_BUILD.plasmoid_bundle_asset_name(component_id, cpu)
+                if candidate.is_symlink() or not candidate.is_file():
+                    raise ValueError(
+                        f"release asset is missing or not a regular file: {candidate}"
+                    )
+                bundle_entries = APP_BUILD.read_runtime_archive(candidate)
+                bundle_entries = _include_installer_common_ui(bundle_entries)
+        prepared.append((component, source_dir, source_archive, asset_names, runtime_assets, bundle_entries))
 
-    for component, source_dir, asset_names, runtime_assets, bundle_entries in prepared:
+    for component, source_dir, source_archive, asset_names, runtime_assets, bundle_entries in prepared:
         component_id = component["id"]
         artifact_targets = _artifact_install_targets(component, cpu, install_dir)
         artifact_base_dir = (
             install_dir.parent if component.get("install") == "plugin" else install_dir
         )
         targets = list(artifact_targets.values())
-        targets.extend(data_dir / asset["install"] for asset, _name, _entries in runtime_assets)
+        if source_archive is not None:
+            targets.extend(data_dir / asset["install"] for asset in component.get("runtime_assets", []))
+        else:
+            targets.extend(data_dir / asset["install"] for asset, _name, _entries in runtime_assets)
         if bundle_entries is not None:
             targets.append(data_dir / component["plasmoid_bundle"]["install"])
         build_info_path = (
@@ -998,28 +1082,47 @@ def _install_app_locked(
                     snapshot = _snapshot_install_path(target)
                     snapshots.append((target, snapshot))
                     snapped_targets.add(target)
-            for asset_name in asset_names:
-                source = source_dir / asset_name
-                target = artifact_targets[asset_name]
-                if install_file(source, target, base_dir=artifact_base_dir):
-                    print(f"{component_id}: installed {target}")
-                else:
-                    print(f"{component_id}: {target.name} unchanged")
-            for asset, asset_name, archive_entries in runtime_assets:
-                source = source_dir / asset_name
-                if archive_entries is not None:
-                    target_dir = data_dir / asset["install"]
-                    changed = install_runtime_tree(
-                        archive_entries, target_dir, base_dir=data_dir
+            if source_archive is not None:
+                with tempfile.TemporaryDirectory(prefix=f".{component_id}-build-") as tmp_build:
+                    built_artifacts, built_runtime = _build_source_plugin(
+                        component, source_archive, install_dir, Path(tmp_build)
                     )
-                    message = "installed" if changed else "unchanged"
-                    print(f"{component_id}: runtime archive {message} under {target_dir}")
-                else:
-                    target = data_dir / asset["install"]
-                    if install_file(source, target, mode=0o644, base_dir=data_dir):
-                        print(f"{component_id}: installed runtime asset {target}")
+                    for asset_name, target in artifact_targets.items():
+                        artifact_key = asset_name.removeprefix(f"{component_id}-{cpu}-")
+                        built_source = built_artifacts[artifact_key]
+                        if install_file(built_source, target, base_dir=artifact_base_dir):
+                            print(f"{component_id}: built and installed {target}")
+                        else:
+                            print(f"{component_id}: {target.name} unchanged")
+                    for asset, built_source in built_runtime:
+                        target = data_dir / asset["install"]
+                        if install_file(built_source, target, mode=0o644, base_dir=data_dir):
+                            print(f"{component_id}: installed runtime asset {target}")
+                        else:
+                            print(f"{component_id}: runtime asset {target.name} unchanged")
+            else:
+                for asset_name in asset_names:
+                    source = source_dir / asset_name
+                    target = artifact_targets[asset_name]
+                    if install_file(source, target, base_dir=artifact_base_dir):
+                        print(f"{component_id}: installed {target}")
                     else:
-                        print(f"{component_id}: runtime asset {target.name} unchanged")
+                        print(f"{component_id}: {target.name} unchanged")
+                for asset, asset_name, archive_entries in runtime_assets:
+                    source = source_dir / asset_name
+                    if archive_entries is not None:
+                        target_dir = data_dir / asset["install"]
+                        changed = install_runtime_tree(
+                            archive_entries, target_dir, base_dir=data_dir
+                        )
+                        message = "installed" if changed else "unchanged"
+                        print(f"{component_id}: runtime archive {message} under {target_dir}")
+                    else:
+                        target = data_dir / asset["install"]
+                        if install_file(source, target, mode=0o644, base_dir=data_dir):
+                            print(f"{component_id}: installed runtime asset {target}")
+                        else:
+                            print(f"{component_id}: runtime asset {target.name} unchanged")
             if bundle_entries is not None:
                 target_dir = data_dir / component["plasmoid_bundle"]["install"]
                 changed = install_runtime_tree(

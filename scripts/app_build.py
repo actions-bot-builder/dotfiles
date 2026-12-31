@@ -451,6 +451,61 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
             register_install_path(
                 PurePosixPath(install).as_posix(), identifier, "plasmoid bundle"
             )
+        source_build = component.get("source_build")
+        if source_build is not None:
+            if not (component.get("release") and component.get("install") == "plugin"):
+                raise ValueError(
+                    f"{identifier} source_build requires an installable plugin release"
+                )
+            if component.get("plasmoid_bundle"):
+                raise ValueError(
+                    f"{identifier} source_build cannot be combined with plasmoid_bundle"
+                )
+            if not isinstance(source_build, dict):
+                raise ValueError(f"{identifier} source_build must be an object")
+            roots = source_build.get("roots")
+            if (
+                not isinstance(roots, list)
+                or not roots
+                or not all(
+                    isinstance(value, str)
+                    and value
+                    and "\\" not in value
+                    and not Path(value).is_absolute()
+                    and all(part not in {"", ".", ".."} for part in value.split("/"))
+                    for value in roots
+                )
+            ):
+                raise ValueError(f"{identifier} source_build roots must be safe relative paths")
+            source_dir = source_build.get("source_dir")
+            if (
+                not isinstance(source_dir, str)
+                or not source_dir
+                or "\\" in source_dir
+                or Path(source_dir).is_absolute()
+                or any(part in {"", ".", ".."} for part in source_dir.split("/"))
+            ):
+                raise ValueError(f"{identifier} source_build source_dir must be a safe relative path")
+            abi_check = source_build.get("abi_check")
+            if abi_check is not None:
+                if not isinstance(abi_check, dict):
+                    raise ValueError(f"{identifier} source_build abi_check must be an object")
+                abi_plugin = abi_check.get("plugin")
+                abi_kind = abi_check.get("kind")
+                if (
+                    not isinstance(abi_plugin, str)
+                    or not abi_plugin
+                    or "\\" in abi_plugin
+                    or Path(abi_plugin).is_absolute()
+                    or any(part in {"", ".", ".."} for part in abi_plugin.split("/"))
+                ):
+                    raise ValueError(
+                        f"{identifier} source_build abi_check plugin must be a safe relative path"
+                    )
+                if abi_kind != "kwin-effect-plugin-factory":
+                    raise ValueError(
+                        f"{identifier} source_build abi_check kind is unsupported: {abi_kind!r}"
+                    )
         if component.get("install") == "binary" and not (
             component.get("release") and (component.get("artifact") or component.get("artifacts"))
         ):
@@ -475,21 +530,26 @@ def validate_manifest(manifest: dict[str, Any], *, require_complete_notices: boo
                 )
             staged_asset_sources[name] = source
 
-        artifact_values = component.get("artifacts") or [component.get("artifact")]
-        for artifact_value in artifact_values:
-            if artifact_value:
+        if component.get("source_build"):
+            register_staged_asset(
+                source_bundle_asset_name(identifier), "source bundle"
+            )
+        else:
+            artifact_values = component.get("artifacts") or [component.get("artifact")]
+            for artifact_value in artifact_values:
+                if artifact_value:
+                    register_staged_asset(
+                        staged_artifact_name(identifier, "cpu", Path(artifact_value)),
+                        "artifact",
+                    )
+            for runtime_asset in runtime_assets or []:
                 register_staged_asset(
-                    staged_artifact_name(identifier, "cpu", Path(artifact_value)),
-                    "artifact",
+                    runtime_asset_name(identifier, "cpu", runtime_asset), "runtime asset"
                 )
-        for runtime_asset in runtime_assets or []:
-            register_staged_asset(
-                runtime_asset_name(identifier, "cpu", runtime_asset), "runtime asset"
-            )
-        if component.get("plasmoid_bundle"):
-            register_staged_asset(
-                plasmoid_bundle_asset_name(identifier, "cpu"), "plasmoid bundle"
-            )
+            if component.get("plasmoid_bundle"):
+                register_staged_asset(
+                    plasmoid_bundle_asset_name(identifier, "cpu"), "plasmoid bundle"
+                )
         by_id[identifier] = component
 
     for identifier, component in by_id.items():
@@ -718,6 +778,7 @@ def release_plan(base: dict[str, Any] | None, head: dict[str, Any]) -> dict[str,
         "pkgver_file",
         "runtime_assets",
         "plasmoid_bundle",
+        "source_build",
         "env_requirements",
         "test_target",
         "experimental",
@@ -1326,6 +1387,10 @@ def plasmoid_bundle_asset_name(identifier: str, cpu: str) -> str:
     return f"{identifier}-{cpu}-runtime-plasmoids.zip"
 
 
+def source_bundle_asset_name(identifier: str) -> str:
+    return f"{identifier}-source.zip"
+
+
 def release_tag(component: dict[str, Any], manifest: dict[str, Any]) -> str:
     version = component["version"]
     return manifest["tag_format"].format(
@@ -1338,6 +1403,8 @@ def release_tag(component: dict[str, Any], manifest: dict[str, Any]) -> str:
 def expected_public_assets(component: dict[str, Any], cpus: Iterable[str]) -> set[str]:
     """Return all public filenames for the selected release manifest."""
     identifier = component["id"]
+    if component.get("source_build"):
+        return {source_bundle_asset_name(identifier)}
     names = []
     for cpu in cpus:
         names.extend(staged_artifact_name(identifier, cpu, Path(source))
@@ -1349,6 +1416,56 @@ def expected_public_assets(component: dict[str, Any], cpus: Iterable[str]) -> se
     if len(set(names)) != len(names):
         raise ValueError(f"{identifier} has colliding public asset names")
     return set(names)
+
+
+def stage_source_bundle(
+    identifier: str,
+    component: dict[str, Any],
+    staged_directory: Path,
+) -> list[Path]:
+    """Stage a deterministic source archive for components built on the host."""
+    spec = component.get("source_build")
+    if not isinstance(spec, dict):
+        return []
+    apps_root = APPS_ROOT.resolve()
+    entries: dict[str, Path] = {}
+    ignored_dirs = {"build", "tests", "__pycache__", ".git"}
+    for relative_root in spec["roots"]:
+        raw_source = APPS_ROOT / relative_root
+        if raw_source.is_symlink():
+            raise ValueError(f"source bundle entry must not be a symlink: {raw_source}")
+        resolved = raw_source.resolve()
+        if not resolved.is_relative_to(apps_root) or not resolved.exists():
+            raise FileNotFoundError(
+                f"missing source bundle path for {identifier}: {raw_source}"
+            )
+        if resolved.is_file():
+            entries[PurePosixPath(relative_root).as_posix()] = resolved
+            continue
+        if not resolved.is_dir():
+            raise ValueError(f"source bundle entry is not a file or directory: {raw_source}")
+        for path in sorted(resolved.rglob("*")):
+            rel_inside = path.relative_to(resolved)
+            if any(part in ignored_dirs for part in rel_inside.parts):
+                continue
+            if path.is_symlink():
+                raise ValueError(f"source bundle contains a symlink: {path}")
+            if not path.is_file():
+                continue
+            relative = (PurePosixPath(relative_root) / rel_inside.as_posix()).as_posix()
+            entries[relative] = path
+    if not entries:
+        raise FileNotFoundError(f"source bundle for {identifier} contains no files")
+    destination = staged_directory / source_bundle_asset_name(identifier)
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(entries):
+            file_path = entries[name]
+            mode = 0o755 if file_path.stat().st_mode & 0o111 else 0o644
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = (mode & 0xFFFF) << 16
+            archive.writestr(info, file_path.read_bytes())
+    return [destination]
 
 
 def stage_plasmoid_bundle(
@@ -1775,6 +1892,7 @@ def build_component(
         "build": build_root / component.get("build_dir", identifier),
     }
     try:
+        is_source_build = bool(component.get("source_build"))
         for artifact in artifact_values:
             if not artifact:
                 continue
@@ -1786,10 +1904,11 @@ def build_component(
                 source = (artifact_root or REPO_ROOT) / source
             if not source.is_file():
                 raise FileNotFoundError(f"expected build artifact for {identifier}: {source}")
-            assert staged_directory is not None
-            destination = staged_directory / staged_artifact_name(identifier, cpu, source)
-            shutil.copy2(source, destination)
-            staged.append(destination)
+            if not is_source_build:
+                assert staged_directory is not None
+                destination = staged_directory / staged_artifact_name(identifier, cpu, source)
+                shutil.copy2(source, destination)
+                staged.append(destination)
     except BaseException:
         if staged_directory is not None and staged_directory.exists():
             shutil.rmtree(staged_directory, ignore_errors=True)
@@ -1803,7 +1922,11 @@ def build_component(
                 staged.extend(stage_rust_license_notices(identifier, cpu, component, staged_directory))
                 staged.extend(stage_go_license_notices(identifier, cpu, component, staged_directory))
                 staged.extend(stage_node_license_notices(identifier, cpu, component, staged_directory))
-            staged.extend(stage_runtime_assets(identifier, cpu, component, staged_directory, candidates))
+            if not is_source_build:
+                staged.extend(stage_runtime_assets(identifier, cpu, component, staged_directory, candidates))
+        if is_source_build:
+            assert staged_directory is not None
+            staged.extend(stage_source_bundle(identifier, component, staged_directory))
         if component.get("plasmoid_bundle"):
             assert staged_directory is not None
             staged.extend(stage_plasmoid_bundle(identifier, cpu, component, staged_directory))

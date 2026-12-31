@@ -257,12 +257,53 @@ def test_install_release_installs_plugin_files_and_emblems(tmp_path, monkeypatch
     assert state[identifier]["cpu"] == cpu
 
 
-def test_install_thumbnailaside_release_installs_user_kwin_files(tmp_path, monkeypatch):
+def test_install_thumbnailaside_release_builds_from_source_bundle(tmp_path, monkeypatch):
     manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
     cpu = "intel13"
     identifier = "kwin-thumbnailaside"
     component = app_release.APP_BUILD._index(manifest)[identifier]
-    install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target=identifier)
+    assert component.get("source_build")
+    gh_log, _python = install_fake_gh(tmp_path, monkeypatch, manifest, cpu, target=identifier)
+
+    # Replace the release dir with a deterministic source bundle zip (no prebuilt .so files).
+    tag = app_release.release_tag(component, manifest)
+    release_dir = tmp_path / "assets" / tag
+    for existing in list(release_dir.iterdir()):
+        existing.unlink()
+    bundle_name = app_release.APP_BUILD.source_bundle_asset_name(identifier)
+    with zipfile.ZipFile(release_dir / bundle_name, "w") as archive:
+        archive.writestr("kwin-plugins/thumbnailaside/CMakeLists.txt", "# fake cmake\n")
+        archive.writestr(
+            "kwin-plugins/thumbnailaside/qml/PickerOverlay.qml",
+            "import QtQuick\nItem {}\n",
+        )
+        archive.writestr(
+            "libs/common-qt/include/common-qt/design_tokens.h",
+            "#pragma once\n",
+        )
+
+    # Provide a fake cmake that simulates configuring and compiling the two KWin .so outputs.
+    fake_bin = tmp_path / "bin"
+    fake_cmake = fake_bin / "cmake"
+    fake_cmake.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "if '-B' in args:\n"
+        "    build_dir = Path(args[args.index('-B') + 1])\n"
+        "    (build_dir / 'bin/kwin/effects/plugins').mkdir(parents=True, exist_ok=True)\n"
+        "    (build_dir / 'bin/kwin/effects/configs').mkdir(parents=True, exist_ok=True)\n"
+        "elif args[:1] == ['--build']:\n"
+        "    build_dir = Path(args[1])\n"
+        "    (build_dir / 'bin/kwin/effects/plugins/thumbnailasidefork.so').write_bytes(b'built:effect')\n"
+        "    (build_dir / 'bin/kwin/effects/configs/kwin_thumbnailasidefork_config.so').write_bytes(b'built:config')\n"
+        "else:\n"
+        "    raise SystemExit(f'unexpected cmake args: {args}')\n",
+        encoding="utf-8",
+    )
+    fake_cmake.chmod(0o755)
+
     downloads = tmp_path / "downloads"
     install_dir = tmp_path / "prefix" / "bin"
     data_dir = tmp_path / "prefix" / "share"
@@ -283,24 +324,51 @@ def test_install_thumbnailaside_release_installs_user_kwin_files(tmp_path, monke
     )
     config = (
         install_dir.parent
-        / "lib/qt6/plugins/kwin/effects/configs/kwin_thumbnailaside_config.so"
+        / "lib/qt6/plugins/kwin/effects/configs/kwin_thumbnailasidefork_config.so"
     )
     picker = (
         data_dir
         / "kwin/effects/thumbnailasidefork/qml/PickerOverlay.qml"
     )
-    assert effect.read_bytes() == f"binary:{identifier}".encode()
-    assert config.read_bytes() == f"binary:{identifier}".encode()
-    assert picker.read_bytes().startswith(f"runtime:{identifier}:".encode())
+    assert effect.read_bytes() == b"built:effect"
+    assert config.read_bytes() == b"built:config"
+    assert picker.read_bytes() == b"import QtQuick\nItem {}\n"
     assert stat.S_IMODE(effect.stat().st_mode) == 0o755
     assert stat.S_IMODE(config.stat().st_mode) == 0o755
     assert stat.S_IMODE(picker.stat().st_mode) == 0o644
+    assert tag in gh_log.read_text(encoding="utf-8")
 
     state = json.loads(
         app_release.install_state_path(data_dir).read_text(encoding="utf-8")
     )
     assert state[identifier]["version"] == component["version"]
     assert state[identifier]["cpu"] == cpu
+
+
+def test_source_bundle_staging_is_deterministic_and_cpu_independent(tmp_path):
+    manifest = app_release.load_manifest(APPS_ROOT / "release-components.json")
+    component = app_release.APP_BUILD._index(manifest)["kwin-thumbnailaside"]
+    assert app_release.APP_BUILD.expected_public_assets(
+        component, ("native", "intel13", "amd5700u")
+    ) == {"kwin-thumbnailaside-source.zip"}
+
+    staged_a = tmp_path / "a"
+    staged_b = tmp_path / "b"
+    staged_a.mkdir()
+    staged_b.mkdir()
+    out_a = app_release.APP_BUILD.stage_source_bundle("kwin-thumbnailaside", component, staged_a)
+    out_b = app_release.APP_BUILD.stage_source_bundle("kwin-thumbnailaside", component, staged_b)
+    assert len(out_a) == 1
+    assert out_a[0].name == "kwin-thumbnailaside-source.zip"
+    assert out_a[0].read_bytes() == out_b[0].read_bytes()
+
+    with zipfile.ZipFile(out_a[0]) as archive:
+        names = set(archive.namelist())
+    assert "kwin-plugins/thumbnailaside/CMakeLists.txt" in names
+    assert "kwin-plugins/thumbnailaside/PKGBUILD" in names
+    assert "kwin-plugins/thumbnailaside/qml/PickerOverlay.qml" in names
+    assert "libs/common-qt/include/common-qt/design_tokens.h" in names
+    assert not any("/tests/" in name or "/build/" in name for name in names)
 
 
 def test_install_release_installs_versioned_plasmoid_bundle(tmp_path, monkeypatch):

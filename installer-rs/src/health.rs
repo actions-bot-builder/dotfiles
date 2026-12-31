@@ -209,13 +209,14 @@ fn expected_targets(
         .get("id")
         .and_then(Value::as_str)
         .ok_or_else(|| "release manifest component missing id".to_owned())?;
+    let is_source_build = component.get("source_build").is_some_and(Value::is_object);
     let mut targets = Vec::new();
     for (asset_name, base, path) in artifact_install_targets(component, cpu, install_dir)? {
         targets.push(ExpectedTarget {
             path,
             kind: ExpectedKind::File { executable: true, mode: 0o755 },
             label: format!("binary {base}"),
-            asset_name: Some(asset_name),
+            asset_name: (!is_source_build).then_some(asset_name),
         });
     }
     for asset in runtime_assets_for_version(component, id, installed_version)? {
@@ -224,7 +225,11 @@ fn expected_targets(
         };
         let relative = safe_relative_path(install, "runtime asset")?;
         let archive = asset.get("archive").and_then(Value::as_bool) == Some(true);
-        let asset_name = runtime_asset_name(id, cpu, asset);
+        let asset_name = if is_source_build {
+            None
+        } else {
+            runtime_asset_name(id, cpu, asset)
+        };
         if archive {
             targets.push(ExpectedTarget {
                 path: data_home.join(&relative),
@@ -528,6 +533,142 @@ fn inspect_bundle_roots(
     }
 }
 
+const KWIN_FACTORY_PREFIX: &[u8] = b"org.kde.kwin.EffectPluginFactory";
+
+fn parse_dotted_triplet(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut parts = [0usize; 3];
+    for (part_idx, part_len) in parts.iter_mut().enumerate() {
+        let start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == start {
+            return None;
+        }
+        *part_len = i - start;
+        if part_idx < 2 {
+            if i >= bytes.len() || bytes[i] != b'.' {
+                return None;
+            }
+            i += 1;
+        }
+    }
+    if i < bytes.len() && bytes[i].is_ascii_digit() {
+        return None;
+    }
+    let _ = parts;
+    Some(text[..i].to_owned())
+}
+
+pub fn parse_kwin_effect_factory_version(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < KWIN_FACTORY_PREFIX.len() {
+        return None;
+    }
+    let mut pos = 0;
+    while pos + KWIN_FACTORY_PREFIX.len() <= bytes.len() {
+        if &bytes[pos..pos + KWIN_FACTORY_PREFIX.len()] == KWIN_FACTORY_PREFIX {
+            let tail = &bytes[pos + KWIN_FACTORY_PREFIX.len()..];
+            let max_len = tail.len().min(32);
+            if let Ok(text) = std::str::from_utf8(&tail[..max_len]) {
+                if let Some(ver) = parse_dotted_triplet(text) {
+                    return Some(ver);
+                }
+            } else {
+                let ascii_len = tail
+                    .iter()
+                    .take(max_len)
+                    .take_while(|b| b.is_ascii_digit() || **b == b'.')
+                    .count();
+                if let Ok(text) = std::str::from_utf8(&tail[..ascii_len])
+                    && let Some(ver) = parse_dotted_triplet(text)
+                {
+                    return Some(ver);
+                }
+            }
+        }
+        pos += 1;
+    }
+    None
+}
+
+pub fn parse_kwin_version_output(output: &str) -> Option<String> {
+    for line in output.lines() {
+        for token in line.split_whitespace() {
+            let trimmed = token.trim_matches(|c: char| !c.is_ascii_digit() && c != '.');
+            if let Some(ver) = parse_dotted_triplet(trimmed) {
+                return Some(ver);
+            }
+        }
+    }
+    None
+}
+
+fn detect_host_kwin_version() -> Option<String> {
+    let output = std::process::Command::new("kwin_wayland")
+        .arg("--version")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_kwin_version_output(&stdout)
+}
+
+pub fn check_source_build_abi(
+    component: &Value,
+    install_dir: &Path,
+    host_kwin_version: Option<&str>,
+    problems: &mut Vec<String>,
+) {
+    let Some(abi_check) = component
+        .get("source_build")
+        .and_then(|sb| sb.get("abi_check"))
+        .and_then(Value::as_object)
+    else {
+        return;
+    };
+    if abi_check.get("kind").and_then(Value::as_str) != Some("kwin-effect-plugin-factory") {
+        return;
+    }
+    let Some(plugin_rel) = abi_check.get("plugin").and_then(Value::as_str) else {
+        return;
+    };
+    let Ok(relative) = safe_relative_path(plugin_rel, "ABI plugin") else {
+        return;
+    };
+    let Some(parent) = install_dir.parent() else {
+        return;
+    };
+    let plugin_path = parent.join(relative);
+    let Ok(meta) = fs::symlink_metadata(&plugin_path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return;
+    }
+    let Some(host_version) = host_kwin_version else {
+        return;
+    };
+    let Ok(bytes) = fs::read(&plugin_path) else {
+        return;
+    };
+    let Some(built_version) = parse_kwin_effect_factory_version(&bytes) else {
+        return;
+    };
+    if built_version != host_version {
+        let label = plugin_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(plugin_rel);
+        problems.push(format!(
+            "KWin ABI mismatch for binary {label}: built for {built_version}, installed KWin is {host_version}"
+        ));
+    }
+}
+
 pub fn inspect_installed_app_cached(
     component: &Value,
     cpu: &str,
@@ -624,6 +765,14 @@ pub fn inspect_installed_app_cached(
                 }
             }
         }
+    }
+    if selected
+        .get("source_build")
+        .and_then(|sb| sb.get("abi_check"))
+        .is_some()
+    {
+        let host_kwin = detect_host_kwin_version();
+        check_source_build_abi(&selected, install_dir, host_kwin.as_deref(), &mut problems);
     }
     Ok(InstalledAppHealth {
         app_id: id,

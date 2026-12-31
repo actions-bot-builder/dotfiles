@@ -60,16 +60,16 @@ set(PINNED_THUMBNAIL_QML_DIR "${KDE_INSTALL_DATADIR}/kwin/effects/thumbnailaside
 install(FILES qml/PickerOverlay.qml DESTINATION "${PINNED_THUMBNAIL_QML_DIR}")
 
 # --- Configuration UI ---
-set(kwin_thumbnailaside_config_SRCS thumbnailaside_config.cpp)
-ki18n_wrap_ui(kwin_thumbnailaside_config_SRCS thumbnailaside_config.ui)
-kconfig_add_kcfg_files(kwin_thumbnailaside_config_SRCS thumbnailasideconfig.kcfgc)
+set(kwin_thumbnailasidefork_config_SRCS thumbnailaside_config.cpp)
+ki18n_wrap_ui(kwin_thumbnailasidefork_config_SRCS thumbnailaside_config.ui)
+kconfig_add_kcfg_files(kwin_thumbnailasidefork_config_SRCS thumbnailasideconfig.kcfgc)
 
-kcoreaddons_add_plugin(kwin_thumbnailaside_config
-    SOURCES ${kwin_thumbnailaside_config_SRCS}
+kcoreaddons_add_plugin(kwin_thumbnailasidefork_config
+    SOURCES ${kwin_thumbnailasidefork_config_SRCS}
     INSTALL_NAMESPACE "kwin/effects/configs"
 )
 
-target_link_libraries(kwin_thumbnailaside_config PRIVATE
+target_link_libraries(kwin_thumbnailasidefork_config PRIVATE
     KF6::KCMUtils
     KF6::CoreAddons
     KF6::ConfigCore
