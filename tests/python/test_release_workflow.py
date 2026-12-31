@@ -1036,9 +1036,12 @@ def test_source_only_version_changes_still_run_their_selected_tests():
     ]
     assert jobs["publish"]["strategy"]["fail-fast"] is False
     assert "!cancelled()" in jobs["publish"]["if"]
-    assert "needs.plan.outputs.sdk_package_required != 'true'" in jobs["publish"]["if"]
+    assert "needs.plan.outputs.commonui_sdk_package_required != 'true'" in jobs["publish"]["if"]
     assert "needs.publish_commonui_sdk_package.result == 'success'" in jobs["publish"]["if"]
     assert "needs.userscripts_release_gate.result == 'success'" in jobs["publish"]["if"]
+    assert "needs.userscripts_release_gate.result == 'skipped'" in jobs["publish"]["if"]
+    assert "needs.plan.outputs.sdk_package_required" not in jobs["publish"]["if"]
+    assert "matrix." not in jobs["publish"]["if"]
     assert "test" not in jobs["publish"]["needs"]
     assert "needs.test.result" not in jobs["publish"]["if"]
     assert "needs.checks.result" not in jobs["publish"]["if"]

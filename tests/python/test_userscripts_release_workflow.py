@@ -102,6 +102,8 @@ def test_versioned_userscripts_release_is_blocked_by_the_same_required_tests():
     publish = jobs["publish"]
     assert "userscripts_release_gate" in publish["needs"]
     assert "needs.userscripts_release_gate.result == 'success'" in publish["if"]
+    assert "needs.userscripts_release_gate.result == 'skipped'" in publish["if"]
+    assert "matrix." not in publish["if"]
 
 
 def test_all_scripts_use_the_rolling_release_for_update_and_download_urls():
