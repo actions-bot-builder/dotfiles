@@ -1,0 +1,414 @@
+name: CommonUI Themes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "libs/design-tokens/**"
+      - "libs/schemas/**"
+      - "scripts/gen-design-tokens.sh"
+      - ".github/workflows/themes-release.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "libs/design-tokens/**"
+      - "libs/schemas/**"
+      - "scripts/gen-design-tokens.sh"
+      - ".github/workflows/themes-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: themes-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Compute commonui-themes release version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      publish_required: ${{ steps.plan.outputs.publish_required }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          release_pages="$RUNNER_TEMP/themes-releases.json"
+          fetched=0
+          for delay in 1 2 4 8 0; do
+            if gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$release_pages"; then
+              fetched=1
+              break
+            fi
+            [[ "$delay" == 0 ]] || sleep "$delay"
+          done
+          if [[ "$fetched" != 1 ]]; then
+            echo "Could not query GitHub releases for theme version planning" >&2
+            exit 1
+          fi
+
+          python3 - "$GITHUB_SHA" "$EVENT_NAME" "$release_pages" >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          head_sha, event_name, pages_path = sys.argv[1:4]
+          base_tuple = (0, 0, 1)
+          tag_re = re.compile(r"^commonui-themes-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+          commit_re = re.compile(r"Built from ([0-9a-f]{40})\.")
+          theme_paths = [
+              "libs/design-tokens/generated",
+              "libs/design-tokens/tokens",
+              "scripts/gen-design-tokens.sh",
+          ]
+
+          pages = json.loads(Path(pages_path).read_text(encoding="utf-8"))
+          releases = [
+              item
+              for page in pages
+              if isinstance(page, list)
+              for item in page
+              if isinstance(item, dict) and item.get("draft") is not True and item.get("prerelease") is not True
+          ]
+
+          latest_ver = None
+          latest_sha = None
+          for release in releases:
+              tag = release.get("tag_name")
+              if not isinstance(tag, str):
+                  continue
+              match = tag_re.fullmatch(tag)
+              if not match:
+                  continue
+              ver = tuple(int(match.group(index)) for index in (1, 2, 3))
+              if latest_ver is None or ver > latest_ver:
+                  latest_ver = ver
+                  body = release.get("body") or ""
+                  sha_match = commit_re.search(body) if isinstance(body, str) else None
+                  latest_sha = sha_match.group(1) if sha_match else None
+
+          if latest_ver is None:
+              probe_start = base_tuple
+              probe_offset = 0
+          else:
+              probe_start = latest_ver
+              probe_offset = 1
+          missing = 0
+          for offset in range(probe_offset, probe_offset + 1000):
+              candidate = (probe_start[0], probe_start[1], probe_start[2] + offset)
+              candidate_tag = f"commonui-themes-v{candidate[0]}.{candidate[1]}.{candidate[2]}"
+              probe = subprocess.run(
+                  ["gh", "release", "view", candidate_tag, "--json", "isDraft,isPrerelease,body"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if probe.returncode != 0:
+                  probe_err = (probe.stderr or "").strip()
+                  if not re.search(r"not found|HTTP 404", probe_err, re.IGNORECASE):
+                      detail = probe_err or f"gh exited with status {probe.returncode}"
+                      raise SystemExit(f"Could not inspect release {candidate_tag}: {detail}")
+                  missing += 1
+                  if missing >= 2:
+                      break
+                  continue
+              missing = 0
+              probe_release = json.loads(probe.stdout)
+              if probe_release.get("isDraft") is True or probe_release.get("isPrerelease") is True:
+                  continue
+              latest_ver = candidate
+              body = probe_release.get("body") or ""
+              sha_match = commit_re.search(body) if isinstance(body, str) else None
+              latest_sha = sha_match.group(1) if sha_match else None
+
+          publish_required = event_name == "push"
+          latest_tag_exists = False
+          if latest_ver is not None:
+              latest_tag = f"commonui-themes-v{latest_ver[0]}.{latest_ver[1]}.{latest_ver[2]}"
+              tag_ref = f"refs/tags/{latest_tag}"
+              tag_check = subprocess.run(
+                  ["git", "ls-remote", "--exit-code", "origin", tag_ref, f"{tag_ref}^{{}}"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if tag_check.returncode == 0:
+                  tag_target = ""
+                  tag_lines = [line.split() for line in tag_check.stdout.splitlines() if line.strip()]
+                  for fields in tag_lines:
+                      if len(fields) >= 2 and fields[1] == f"{tag_ref}^{{}}":
+                          tag_target = fields[0]
+                          break
+                  if not tag_target:
+                      for fields in tag_lines:
+                          if len(fields) >= 2 and fields[1] == tag_ref:
+                              tag_target = fields[0]
+                              break
+                  if tag_target and (not latest_sha or tag_target == latest_sha):
+                      latest_tag_exists = True
+              elif tag_check.returncode != 2:
+                  raise SystemExit(f"Could not check whether git tag {latest_tag} exists")
+
+          if latest_ver is None:
+              next_ver = base_tuple
+          elif latest_sha == head_sha:
+              next_ver = latest_ver
+              publish_required = event_name == "push" and not latest_tag_exists
+          else:
+              changed = True
+              if latest_sha:
+                  exists = subprocess.run(
+                      ["git", "cat-file", "-e", f"{latest_sha}^{{commit}}"],
+                      capture_output=True,
+                      check=False,
+                  )
+                  if exists.returncode == 0:
+                      diff = subprocess.run(
+                          ["git", "diff", "--quiet", latest_sha, "HEAD", "--", *theme_paths],
+                          capture_output=True,
+                          check=False,
+                      )
+                      if diff.returncode == 0:
+                          changed = False
+              if not changed:
+                  next_ver = latest_ver
+                  publish_required = event_name == "push" and not latest_tag_exists
+              else:
+                  next_ver = (latest_ver[0], latest_ver[1], latest_ver[2] + 1)
+
+          version = f"{next_ver[0]}.{next_ver[1]}.{next_ver[2]}"
+          print(f"version={version}")
+          print(f"tag=commonui-themes-v{version}")
+          print(f"publish_required={'true' if publish_required else 'false'}")
+          PY
+
+  build:
+    name: Validate and bundle commonui-themes (${{ needs.plan.outputs.version }})
+    needs: [plan]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: libs/design-tokens/go.mod
+          cache: false
+      - name: Validate design tokens and generated themes
+        run: |
+          make -C libs/design-tokens test
+          ./scripts/gen-design-tokens.sh --check
+      - name: Bundle generated themes
+        env:
+          THEME_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/commonui-themes-stage"
+          out="$RUNNER_TEMP/commonui-themes-dist"
+          rm -rf "$stage" "$out"
+          mkdir -p "$stage/libs/design-tokens/generated" "$out"
+          for dir in kde zed winc vscode chrome; do
+            if [[ -d "libs/design-tokens/generated/$dir" ]]; then
+              cp -a "libs/design-tokens/generated/$dir" "$stage/libs/design-tokens/generated/$dir"
+            fi
+          done
+          if find "$stage" -type l -print -quit | grep -q .; then
+            echo "Theme bundle must not contain symlinks" >&2
+            exit 1
+          fi
+          printf '%s\n' "$GITHUB_SHA" > "$stage/BUILD_REVISION"
+          printf '%s\n' "$THEME_VERSION" > "$stage/THEME_VERSION"
+          python3 - "$stage" "$out/themes-manifest.json" "$THEME_VERSION" "$GITHUB_SHA" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          stage, out_path, version, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+          entries = []
+          for path in sorted(stage.rglob("*")):
+              if not path.is_file():
+                  continue
+              data = path.read_bytes()
+              entries.append({
+                  "path": path.relative_to(stage).as_posix(),
+                  "size": len(data),
+                  "sha256": hashlib.sha256(data).hexdigest(),
+              })
+          manifest = {
+              "schema_version": 1,
+              "version": version,
+              "commit": commit,
+              "files": entries,
+          }
+          out_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          PY
+          tar -C "$stage" -czf "$out/commonui-themes.tar.gz" .
+          (cd "$out" && sha256sum commonui-themes.tar.gz > commonui-themes.tar.gz.sha256)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: commonui-themes
+          path: ${{ runner.temp }}/commonui-themes-dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish ${{ needs.plan.outputs.tag }}
+    needs: [plan, build]
+    if: >-
+      ${{ !cancelled() &&
+          github.event_name == 'push' &&
+          needs.plan.result == 'success' &&
+          needs.build.result == 'success' &&
+          needs.plan.outputs.publish_required == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: commonui-themes
+          path: dist
+      - name: Publish the versioned theme bundle release
+        id: publish_themes_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="commonui-themes.tar.gz"
+          test -s "dist/$asset"
+          test -s "dist/$asset.sha256"
+          test -s "dist/themes-manifest.json"
+          (cd dist && sha256sum -c "$asset.sha256")
+          expected_sha256="$(awk '{print $1}' "dist/$asset.sha256")"
+
+          theme_paths=(
+            "libs/design-tokens/generated"
+            "libs/design-tokens/tokens"
+            "scripts/gen-design-tokens.sh"
+          )
+          assert_current_main() {
+            current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
+            if [[ -z "$current_main" ]]; then
+              echo "Refusing to publish theme build for $GITHUB_SHA; main is unavailable" >&2
+              exit 1
+            fi
+            if [[ "$current_main" == "$GITHUB_SHA" ]]; then
+              return 0
+            fi
+            git fetch --no-tags origin main >/dev/null
+            if git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- "${theme_paths[@]}"; then
+              echo "main moved to $current_main without changing theme outputs; skipping this stale publish" >&2
+              echo "skip_release=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Refusing to publish stale theme build for $GITHUB_SHA; main is at $current_main" >&2
+            exit 1
+          }
+          verify_asset_digest() {
+            local delay release_json
+            for delay in 1 2 4 8 0; do
+              release_json=$(gh release view "$TAG" --json assets)
+              if jq -e --arg name "$asset" --arg digest "sha256:$expected_sha256" \
+                '.assets | any(.[]; .name == $name and .digest == $digest)' \
+                <<< "$release_json" >/dev/null; then
+                return 0
+              fi
+              [[ "$delay" == 0 ]] || sleep "$delay"
+            done
+            echo "Uploaded theme bundle digest did not match expected SHA-256 digest" >&2
+            return 1
+          }
+
+          assert_current_main
+          tag_exists=false
+          if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null; then
+            tag_exists=true
+          else
+            [[ "$?" == 2 ]] || exit 1
+          fi
+          if [[ "$tag_exists" == false ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
+          fi
+          cat > "$RUNNER_TEMP/themes-release-notes.md" <<EOF
+          Built from $GITHUB_SHA.
+
+          Bundled CommonUI Kanagawa Wave themes (KDE, Konsole, Zed, Winc, VS Code, Chrome).
+
+          <!-- commonui-themes-release: {"schema_version":1,"version":"$VERSION","commit":"$GITHUB_SHA"} -->
+          EOF
+          if ! gh release view "$TAG" --json isDraft >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --draft \
+              --title "CommonUI Themes $VERSION" \
+              --notes-file "$RUNNER_TEMP/themes-release-notes.md"
+          fi
+          gh release upload "$TAG" \
+            "dist/$asset" "dist/$asset.sha256" "dist/themes-manifest.json" --clobber
+          verify_asset_digest
+          assert_current_main
+          gh release edit "$TAG" --draft=false --prerelease=false
+          echo "Published $TAG (sha256:$expected_sha256)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Update rolling themes release
+        if: steps.publish_themes_release.outputs.skip_release != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="commonui-themes.tar.gz"
+          latest_tag="commonui-themes-latest"
+          current_main=$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')
+          if [[ -z "$current_main" ]]; then
+            echo "Refusing to update rolling themes release; main is unavailable" >&2
+            exit 1
+          fi
+          if [[ "$current_main" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags origin main >/dev/null
+            if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- libs/design-tokens/generated libs/design-tokens/tokens scripts/gen-design-tokens.sh; then
+              echo "Refusing to update rolling themes release from stale build for $GITHUB_SHA" >&2
+              exit 1
+            fi
+            echo "main moved without changing theme outputs; skipping stale rolling themes update" >&2
+            exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/tags/$latest_tag" >/dev/null; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$latest_tag" \
+              -f "sha=$GITHUB_SHA" -F force=true
+          else
+            status=$?
+            [[ "$status" == 2 ]] || exit "$status"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$latest_tag" -f "sha=$GITHUB_SHA"
+          fi
+          if ! gh release view "$latest_tag" >/dev/null 2>&1; then
+            gh release create "$latest_tag" --verify-tag --latest=false \
+              --title "CommonUI Themes (latest)" \
+              --notes "Rolling bundle release for the newest commonui-themes-vX.Y.Z build. See $TAG." || true
+          fi
+          gh release upload "$latest_tag" \
+            "dist/$asset" "dist/$asset.sha256" "dist/themes-manifest.json" --clobber
+          gh release edit "$latest_tag" --target "$GITHUB_SHA" --draft=false --prerelease=false --latest=false
+          echo "Updated rolling themes release $latest_tag -> $TAG" >> "$GITHUB_STEP_SUMMARY"

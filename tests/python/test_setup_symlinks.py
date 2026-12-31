@@ -1172,3 +1172,149 @@ def test_different_winc_theme_prevents_all_generated_theme_links(tmp_path: Path)
         setup.setup_symlinks(apps, data_home=data, config_home=config, kinds=("themes",))
     assert custom.read_text(encoding="utf-8") == '{"name":"my custom theme"}\n'
     assert not (data / "color-schemes" / "CommonUiKanagawaWave.colors").exists()
+
+
+def _create_vscode_theme(apps: Path, version: str = "1.0.0") -> Path:
+    vscode = apps / "libs" / "design-tokens" / "generated" / "vscode"
+    (vscode / "themes").mkdir(parents=True, exist_ok=True)
+    (vscode / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "commonui-kanagawa-wave-theme",
+                "publisher": "commonui",
+                "version": version,
+                "contributes": {
+                    "themes": [
+                        {
+                            "label": "CommonUI Kanagawa Wave",
+                            "uiTheme": "vs-dark",
+                            "path": "./themes/commonui-kanagawa-wave-color-theme.json",
+                        }
+                    ]
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (vscode / "themes" / "commonui-kanagawa-wave-color-theme.json").write_text(
+        '{"name":"CommonUI Kanagawa Wave","type":"dark"}\n',
+        encoding="utf-8",
+    )
+    return vscode
+
+
+def test_vscode_theme_links_only_for_existing_editors_and_registers_idempotently(
+    tmp_path: Path,
+) -> None:
+    apps = create_checkout(tmp_path)
+    create_theme_outputs(apps)
+    vscode_src = _create_vscode_theme(apps)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    home = tmp_path / "user-home"
+    (home / ".vscode" / "extensions").mkdir(parents=True)
+    registry = home / ".vscode" / "extensions" / "extensions.json"
+    other_entry = {
+        "identifier": {"id": "example.other"},
+        "version": "2.0.0",
+        "location": {"$mid": 1, "path": "/other", "scheme": "file"},
+        "relativeLocation": "example.other-2.0.0",
+    }
+    registry.write_text(json.dumps([other_entry]), encoding="utf-8")
+
+    report = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, home_dir=home, kinds=("themes",)
+    )
+
+    vscode_link = home / ".vscode" / "extensions" / "commonui-kanagawa-wave-theme"
+    insiders_link = (
+        home / ".vscode-insiders" / "extensions" / "commonui-kanagawa-wave-theme"
+    )
+    assert vscode_link.is_symlink()
+    assert vscode_link.resolve() == vscode_src.resolve()
+    assert not insiders_link.exists()
+    assert not (home / ".vscode-insiders").exists()
+
+    entries = json.loads(registry.read_text(encoding="utf-8"))
+    assert len(entries) == 2
+    assert entries[0] == other_entry
+    assert entries[1]["identifier"]["id"] == "commonui.commonui-kanagawa-wave-theme"
+    assert entries[1]["version"] == "1.0.0"
+    assert entries[1]["location"]["path"] == str(vscode_link)
+    assert any(o.kind == "vscode-theme" and o.status == "linked" for o in report.outcomes)
+
+    # Second run is strictly idempotent.
+    inode_before = registry.stat().st_ino
+    second = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, home_dir=home, kinds=("themes",)
+    )
+    assert all(o.status == "unchanged" for o in second.outcomes)
+    assert registry.stat().st_ino == inode_before
+
+    # When Insiders is installed later, both receive symlinks.
+    (home / ".vscode-insiders").mkdir()
+    third = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, home_dir=home, kinds=("themes",)
+    )
+    assert insiders_link.is_symlink()
+    assert insiders_link.resolve() == vscode_src.resolve()
+    assert any(
+        o.destination == insiders_link and o.status == "linked" for o in third.outcomes
+    )
+
+
+def test_vscode_theme_relinks_from_checkout_to_release_bundle(tmp_path: Path) -> None:
+    checkout = create_checkout(tmp_path / "checkout")
+    (checkout / ".git").mkdir()
+    checkout_vscode = _create_vscode_theme(checkout)
+
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    home = tmp_path / "user-home"
+    ext_dir = home / ".vscode" / "extensions"
+    ext_dir.mkdir(parents=True)
+    link = ext_dir / "commonui-kanagawa-wave-theme"
+    link.symlink_to(checkout_vscode)
+
+    bundle = data / "commonui-themes"
+    bundle_vscode = _create_vscode_theme(bundle, version="1.1.0")
+    setup.setup_symlinks(
+        bundle, data_home=data, config_home=config, home_dir=home, kinds=("themes",)
+    )
+
+    assert link.is_symlink()
+    assert link.resolve() == bundle_vscode.resolve()
+    entries = json.loads((ext_dir / "extensions.json").read_text(encoding="utf-8"))
+    assert entries[0]["version"] == "1.1.0"
+
+
+def test_vscode_registry_refuses_corrupt_or_symlinked_extensions_json(
+    tmp_path: Path,
+) -> None:
+    apps = create_checkout(tmp_path)
+    _create_vscode_theme(apps)
+    data = tmp_path / "data"
+    config = tmp_path / "config"
+    home = tmp_path / "user-home"
+    ext_dir = home / ".vscode" / "extensions"
+    ext_dir.mkdir(parents=True)
+    registry = ext_dir / "extensions.json"
+    registry.write_text("{corrupt", encoding="utf-8")
+
+    report = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, home_dir=home, kinds=("themes",)
+    )
+    assert registry.read_text(encoding="utf-8") == "{corrupt"
+    assert any("could not parse VS Code extensions registry" in w for w in report.warnings)
+
+    outside = tmp_path / "outside.json"
+    outside.write_text("[]", encoding="utf-8")
+    registry.unlink()
+    registry.symlink_to(outside)
+    report2 = setup.setup_symlinks(
+        apps, data_home=data, config_home=config, home_dir=home, kinds=("themes",)
+    )
+    assert registry.is_symlink()
+    assert outside.read_text(encoding="utf-8") == "[]"
+    assert any("symlinked VS Code extensions registry" in w for w in report2.warnings)

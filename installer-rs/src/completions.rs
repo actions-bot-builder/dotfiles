@@ -47,7 +47,7 @@ pub fn bash_completion() -> &'static str {
   done
 
   if [[ -z "$cmd" ]]; then
-    local commands="install-self daemon sync install check-updates reinstall-all update self-update updates available-updates status refresh stop list-apps logs save-paths set-login-check add-missing-env setup-plasmoids sync-desktop sudo-password completion launch-app version help"
+    local commands="install-self daemon sync install check-updates reinstall-all update self-update updates available-updates status refresh stop list-apps logs save-paths set-login-check add-missing-env setup-plasmoids setup-themes sync-desktop sudo-password completion launch-app version help"
     if [[ "$cur" == -* ]]; then
       COMPREPLY=( $(compgen -W "${global_flags[*]}" -- "$cur") )
     else
@@ -78,6 +78,9 @@ pub fn bash_completion() -> &'static str {
       ;;
     setup-plasmoids)
       COMPREPLY=( $(compgen -W "--dry-run --repair" -- "$cur") )
+      ;;
+    setup-themes)
+      COMPREPLY=( $(compgen -W "--dry-run --replace-foreign-links" -- "$cur") )
       ;;
     logs)
       COMPREPLY=( $(compgen -W "--hours --all" -- "$cur") )

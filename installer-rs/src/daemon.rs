@@ -45,6 +45,10 @@ use crate::self_update::{
 use crate::systemd::{
     reconcile_user_services, repair_failed_user_services, restart_services_for_installs,
 };
+use crate::themes::{
+    ThemesRelease, decode_latest_themes_release_with_base, install_themes_release, setup_themes,
+    themes_bundle_needs_update, themes_source_roots,
+};
 use crate::{BUILD_REVISION, BUILD_VERSION, parse_semver, parse_v00_sequence, trim_process_heap};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -198,11 +202,13 @@ struct DaemonState {
     self_heal_backoff: BTreeMap<String, Instant>,
     asset_digests: BTreeMap<String, ReleaseAssetDigestSet>,
     latest_sdk_release: Option<SdkRelease>,
+    latest_themes_release: Option<ThemesRelease>,
     latest_self_update: Option<SelfUpdateRelease>,
     verified_sdk_key: Option<(Option<String>, Option<String>)>,
     sdk_verified_at: Option<Instant>,
     file_digest_cache: BTreeMap<PathBuf, FileStatDigest>,
     sdk_repair_retry_at: Option<Instant>,
+    themes_repair_retry_at: Option<Instant>,
     sdk_repair_error: Option<String>,
     last_not_writable_version: String,
 }
@@ -963,6 +969,75 @@ fn ensure_sdk_healthy(
     }
 }
 
+fn ensure_themes_updated(
+    client: &GitHubClient,
+    opts: &DaemonOptions,
+    state: &mut DaemonState,
+    log: &InstallerLog,
+) -> bool {
+    if opts.isolated_data_home || opts.skip_release_check || opts.repo != DEFAULT_REPO {
+        return false;
+    }
+    let Some(release) = state.latest_themes_release.clone() else {
+        return false;
+    };
+    if !themes_bundle_needs_update(&opts.data_home, &release) {
+        return false;
+    }
+    if state
+        .themes_repair_retry_at
+        .is_some_and(|retry_at| Instant::now() < retry_at)
+    {
+        return false;
+    }
+    log.write(
+        "INFO",
+        &format!("Installing CommonUI themes bundle {}", release.version_str),
+    );
+    match install_themes_release(client, &release, &opts.data_home) {
+        Ok(()) => {
+            log.write(
+                "INFO",
+                &format!("Installed CommonUI themes bundle {}", release.version_str),
+            );
+            state.themes_repair_retry_at = None;
+            true
+        }
+        Err(err) => {
+            log.write(
+                "WARNING",
+                &format!("CommonUI themes bundle update failed: {err}"),
+            );
+            state.themes_repair_retry_at =
+                Some(Instant::now() + Duration::from_secs(FAILED_RETRY_COOLDOWN_SECS));
+            false
+        }
+    }
+}
+
+fn heal_themes(opts: &DaemonOptions, log: &InstallerLog) -> Option<String> {
+    if themes_source_roots(&opts.apps_root, &opts.data_home).is_empty() {
+        return None;
+    }
+    let cfg_home = config_home_for(opts);
+    match setup_themes(&opts.apps_root, &opts.data_home, &cfg_home, false, false) {
+        Ok(res) if res.updated => {
+            log.write("INFO", &res.message);
+            Some(res.message)
+        }
+        Ok(res) if res.message.starts_with("CommonUI themes blocked:") => {
+            log.write("WARNING", &res.message);
+            Some(res.message)
+        }
+        Ok(_) => None,
+        Err(err) => {
+            let message = format!("CommonUI themes setup failed: {err}");
+            log.write("WARNING", &message);
+            Some(message)
+        }
+    }
+}
+
 fn local_self_heal(
     client: Option<&GitHubClient>,
     opts: &DaemonOptions,
@@ -1164,6 +1239,9 @@ fn local_self_heal(
             parts.push(widget_msg);
         }
     }
+    if let Some(theme_msg) = heal_themes(opts, log) {
+        parts.push(theme_msg);
+    }
     if let Some(message) = sdk_repair_failure_message(state)
         && !parts.iter().any(|part| part.contains(&message))
     {
@@ -1344,6 +1422,7 @@ fn poll_releases(
     if head_changed {
         state.failed_backoff.clear();
         state.sdk_repair_retry_at = None;
+        state.themes_repair_retry_at = None;
         state.verified_sdk_key = None;
         state.sdk_verified_at = None;
     }
@@ -1429,6 +1508,29 @@ fn poll_releases(
                     );
                 }
             }
+            match decode_latest_themes_release_with_base(
+                &pages_bytes,
+                DEFAULT_REPO,
+                &opts.github_api_base,
+            ) {
+                Ok(Some(release)) => {
+                    let advanced = state
+                        .latest_themes_release
+                        .as_ref()
+                        .is_none_or(|prev| release.version > prev.version);
+                    state.latest_themes_release = Some(release);
+                    if advanced {
+                        state.themes_repair_retry_at = None;
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    log.write(
+                        "WARNING",
+                        &format!("Could not decode published CommonUI themes releases: {err}"),
+                    );
+                }
+            }
         }
         match decode_github_release_versions(&pages_bytes, &state.manifest) {
             Ok(versions) => {
@@ -1495,6 +1597,9 @@ fn poll_releases(
 
     let sdk_repaired =
         ensure_sdk_healthy(client, opts, state, log, force_full) == SdkCheckOutcome::Repaired;
+    if ensure_themes_updated(client, opts, state, log) {
+        let _ = heal_themes(opts, log);
+    }
     if !has_any_available_version(&state.available_versions) || !state.last_error.is_empty() {
         if sdk_repaired {
             heal_plasmoids(opts, &state.manifest, log, false, true);
@@ -1621,11 +1726,13 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         self_heal_backoff: BTreeMap::new(),
         asset_digests: BTreeMap::new(),
         latest_sdk_release: None,
+        latest_themes_release: None,
         latest_self_update: None,
         verified_sdk_key: None,
         sdk_verified_at: None,
         file_digest_cache: BTreeMap::new(),
         sdk_repair_retry_at: None,
+        themes_repair_retry_at: None,
         sdk_repair_error: None,
         last_not_writable_version: String::new(),
     };
@@ -1834,6 +1941,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                     state.verified_sdk_key = None;
                     state.sdk_verified_at = None;
                     state.sdk_repair_retry_at = None;
+                    state.themes_repair_retry_at = None;
                     force_poll = true;
                     force_self_update = true;
                     force_local_heal = true;

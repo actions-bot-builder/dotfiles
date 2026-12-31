@@ -26,6 +26,7 @@ use commonui_installer::self_update::{
     normalize_github_api_base, perform_self_update_with_api_root, resolve_self_binary_path,
 };
 use commonui_installer::systemd::reconcile_user_services;
+use commonui_installer::themes::setup_themes;
 use commonui_installer::{BUILD_VERSION, default_apps_root, expanduser, is_valid_repo};
 use serde_json::Value;
 use std::io::Read;
@@ -55,6 +56,7 @@ Usage:
   commonui-installer set-login-check <on|off>
   commonui-installer add-missing-env
   commonui-installer setup-plasmoids [--dry-run] [--repair]
+  commonui-installer setup-themes [--dry-run] [--replace-foreign-links]
   commonui-installer sync-desktop
   commonui-installer sudo-password <set|status|clear>
   commonui-installer launch-app [OPTIONS] -- [ARGS...]
@@ -563,6 +565,24 @@ fn main() {
                         Err(e) => { eprintln!("commonui-installer: {e}"); 1 }
                     }
                 }
+            }
+        }
+        "setup-themes" => {
+            reject_unknown_flags(&command_flags, &["--dry-run", "--replace-foreign-links"], cmd);
+            let dry_run = command_flags.iter().any(|f| f == "--dry-run");
+            let replace_foreign = command_flags.iter().any(|f| f == "--replace-foreign-links");
+            let apps_root = apps_root_opt.or_else(|| default_apps_root().ok()).unwrap_or_else(|| {
+                eprintln!("commonui-installer: could not locate release-components.json");
+                std::process::exit(2);
+            });
+            let cfg_home = if isolated_data_home {
+                data_home.join("isolated-config-home")
+            } else {
+                xdg_config_home().unwrap_or_else(|_| data_home.join("config"))
+            };
+            match setup_themes(&apps_root, &data_home, &cfg_home, dry_run, replace_foreign) {
+                Ok(res) => { println!("{}", res.message); 0 }
+                Err(e) => { eprintln!("commonui-installer: {e}"); 1 }
             }
         }
         "sync-desktop" => {

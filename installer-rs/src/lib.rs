@@ -13,6 +13,7 @@ pub mod notify;
 pub mod plasmoids;
 pub mod self_update;
 pub mod systemd;
+pub mod themes;
 
 #[allow(unused_imports)]
 use serde as _;

@@ -353,6 +353,7 @@ def build_link_specs(
     kinds: Sequence[str],
     common_ui_module: Path | None = None,
     include_plasmoid_packages: bool = True,
+    home_dir: Path | None = None,
 ) -> list[LinkSpec]:
     apps_root = Path(apps_root)
     data_home = Path(data_home)
@@ -482,6 +483,20 @@ def build_link_specs(
                     copy_file=True,
                 ),
             )
+        vscode_theme = generated / "vscode"
+        if vscode_theme.is_dir() and (vscode_theme / "package.json").is_file():
+            resolved_home = Path.home() if home_dir is None else Path(home_dir)
+            for editor_dir in (".vscode", ".vscode-insiders"):
+                editor_root = resolved_home / editor_dir
+                if editor_root.is_dir():
+                    _add_spec(
+                        specs,
+                        LinkSpec(
+                            kind="vscode-theme",
+                            source=vscode_theme,
+                            destination=editor_root / "extensions" / "commonui-kanagawa-wave-theme",
+                        ),
+                    )
 
     return list(specs.values())
 
@@ -545,6 +560,127 @@ def _is_managed_plasmoid_link(
         and _plasmoid_metadata_id(target) == destination.name
         and _plasmoid_metadata_id(Path(spec.source)) == destination.name
     )
+
+
+def _is_managed_theme_link(
+    spec: LinkSpec,
+    destination: Path,
+    current_target: Path,
+    *,
+    data_home: Path | None = None,
+) -> bool:
+    if spec.kind not in {"design-theme", "zed-theme", "winc-theme", "vscode-theme"}:
+        return False
+    target = current_target.resolve(strict=False)
+    marker = ("libs", "design-tokens", "generated")
+    target_parts = target.parts
+    source_parts = Path(spec.source).resolve(strict=False).parts
+
+    def relative_under_generated(parts: tuple[str, ...]) -> tuple[str, ...] | None:
+        for idx in range(len(parts) - len(marker)):
+            if parts[idx : idx + len(marker)] == marker:
+                return parts[idx + len(marker) :]
+        return None
+
+    target_rel = relative_under_generated(target_parts)
+    source_rel = relative_under_generated(source_parts)
+    if not target_rel or target_rel != source_rel:
+        return False
+    if data_home is not None and _is_within(target, Path(data_home) / "commonui-themes"):
+        return True
+    for parent in target.parents:
+        if (
+            (parent / "libs" / "design-tokens" / "generated").is_dir()
+            and (parent / "release-components.json").is_file()
+            and (parent / ".git").exists()
+        ):
+            return True
+    return False
+
+
+def register_vscode_theme_extension(
+    spec: LinkSpec,
+    *,
+    dry_run: bool = False,
+) -> tuple[LinkOutcome | None, str | None]:
+    package_path = Path(spec.source) / "package.json"
+    try:
+        manifest = json.loads(package_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, f"could not read VS Code theme manifest: {package_path}"
+    publisher = manifest.get("publisher")
+    name = manifest.get("name")
+    version = manifest.get("version")
+    if not all(isinstance(v, str) and v for v in (publisher, name, version)):
+        return None, f"invalid VS Code theme manifest: {package_path}"
+    ext_id = f"{publisher}.{name}"
+    registry = spec.destination.parent / "extensions.json"
+    if registry.is_symlink():
+        return None, f"refusing to modify symlinked VS Code extensions registry: {registry}"
+    if os.path.lexists(registry) and not registry.is_file():
+        return None, f"refusing to modify non-regular VS Code extensions registry: {registry}"
+
+    entries: list[object] = []
+    if registry.is_file():
+        try:
+            parsed = json.loads(registry.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None, f"could not parse VS Code extensions registry: {registry}"
+        if not isinstance(parsed, list):
+            return None, f"unexpected VS Code extensions registry format: {registry}"
+        entries = parsed
+
+    desired_path = os.path.abspath(spec.destination)
+    desired_rel = spec.destination.name
+    updated = False
+    found = False
+    new_entries: list[object] = []
+    for item in entries:
+        ident = item.get("identifier") if isinstance(item, dict) else None
+        if isinstance(ident, dict) and ident.get("id") == ext_id:
+            found = True
+            loc = item.get("location")
+            if (
+                item.get("version") == version
+                and isinstance(loc, dict)
+                and loc.get("$mid") == 1
+                and loc.get("path") == desired_path
+                and loc.get("scheme") == "file"
+                and item.get("relativeLocation") == desired_rel
+            ):
+                new_entries.append(item)
+            else:
+                merged = dict(item)
+                merged["identifier"] = {"id": ext_id}
+                merged["version"] = version
+                merged["location"] = {"$mid": 1, "path": desired_path, "scheme": "file"}
+                merged["relativeLocation"] = desired_rel
+                new_entries.append(merged)
+                updated = True
+        else:
+            new_entries.append(item)
+    if not found:
+        new_entries.append(
+            {
+                "identifier": {"id": ext_id},
+                "version": version,
+                "location": {"$mid": 1, "path": desired_path, "scheme": "file"},
+                "relativeLocation": desired_rel,
+            }
+        )
+        updated = True
+
+    if not updated:
+        return LinkOutcome("vscode-extensions-registry", spec.source, registry, "unchanged"), None
+    if dry_run:
+        return LinkOutcome("vscode-extensions-registry", spec.source, registry, "would-update-generated-copy"), None
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_bytes(
+        registry,
+        (json.dumps(new_entries, separators=(",", ":")) + "\n").encode("utf-8"),
+        0o644,
+    )
+    return LinkOutcome("vscode-extensions-registry", spec.source, registry, "updated-generated-copy"), None
 
 
 def _is_matching_installed_plasmoid(source: Path, destination: Path) -> bool:
@@ -675,6 +811,7 @@ def apply_link_specs(
     replace_foreign_roots: Sequence[Path] = (),
     dry_run: bool = False,
     report_conflicts: bool = False,
+    data_home: Path | None = None,
 ) -> list[LinkOutcome]:
     """Validate every link first, then apply them atomically.
 
@@ -720,6 +857,7 @@ def apply_link_specs(
                 if (
                     destination.resolve(strict=False) == source.resolve()
                     or any(_is_within(current_target, root) for root in allowed_roots)
+                    or _is_managed_theme_link(spec, destination, current_target, data_home=data_home)
                     or replace_foreign
                     or any(_is_within(destination, root) for root in legacy_roots)
                 ):
@@ -783,6 +921,7 @@ def apply_link_specs(
                 )
                 or any(_is_within(current_target, root) for root in allowed_roots)
                 or _is_managed_plasmoid_link(spec, destination, current_target)
+                or _is_managed_theme_link(spec, destination, current_target, data_home=data_home)
                 or replace_foreign
                 or any(_is_within(destination, root) for root in legacy_roots)
             ):
@@ -1087,6 +1226,7 @@ def retire_stale_links(
     kinds: Sequence[str],
     dry_run: bool = False,
     bin_home: Path | None = None,
+    home_dir: Path | None = None,
 ) -> list[LinkOutcome]:
     directories: list[Path] = []
     if "plasmoids" in kinds:
@@ -1105,12 +1245,15 @@ def retire_stale_links(
         if bin_home is not None:
             directories.append(Path(bin_home))
     if "themes" in kinds:
+        resolved_home = Path.home() if home_dir is None else Path(home_dir)
         directories.extend(
             (
                 Path(data_home) / "color-schemes",
                 Path(data_home) / "plasma" / "desktoptheme",
                 Path(data_home) / "konsole",
                 Path(config_home) / "zed" / "themes",
+                resolved_home / ".vscode" / "extensions",
+                resolved_home / ".vscode-insiders" / "extensions",
             )
         )
 
@@ -1190,6 +1333,7 @@ def setup_symlinks_for_roots(
     replace_foreign_roots: Sequence[Path | str] = (),
     run_package_installers: bool = False,
     bin_home: Path | str | None = None,
+    home_dir: Path | str | None = None,
     report_conflicts: bool = False,
     check_sdk: bool = True,
 ) -> SetupReport:
@@ -1208,6 +1352,7 @@ def setup_symlinks_for_roots(
             replace_foreign_roots=replace_foreign_roots,
             run_package_installers=run_package_installers,
             bin_home=bin_home,
+            home_dir=home_dir,
             report_conflicts=report_conflicts,
             check_sdk=check_sdk,
         )
@@ -1229,6 +1374,7 @@ def setup_symlinks_for_roots(
             replace_foreign_roots=replace_foreign_roots,
             run_package_installers=run_package_installers,
             bin_home=bin_home,
+            home_dir=home_dir,
             report_conflicts=report_conflicts,
             check_sdk=check_sdk,
         )
@@ -1247,6 +1393,7 @@ def _setup_symlinks_for_roots_locked(
     replace_foreign_roots: Sequence[Path | str] = (),
     run_package_installers: bool = False,
     bin_home: Path | str | None = None,
+    home_dir: Path | str | None = None,
     report_conflicts: bool = False,
     check_sdk: bool = True,
 ) -> SetupReport:
@@ -1264,6 +1411,7 @@ def _setup_symlinks_for_roots_locked(
     data_home = default_data_home() if data_home is None else Path(data_home)
     config_home = default_config_home() if config_home is None else Path(config_home)
     bin_home = Path.home() / ".local" / "bin" if bin_home is None else Path(bin_home)
+    resolved_home = Path.home() if home_dir is None else Path(home_dir)
     for label, path in (
         ("data_home", data_home),
         ("config_home", config_home),
@@ -1326,6 +1474,7 @@ def _setup_symlinks_for_roots_locked(
             kinds=selected,
             common_ui_module=common_ui_module,
             include_plasmoid_packages=False,
+            home_dir=resolved_home,
         ):
             _add_spec(specs_by_destination, spec)
         if "services" in selected:
@@ -1389,8 +1538,21 @@ def _setup_symlinks_for_roots_locked(
             replace_foreign_roots=tuple(Path(root) for root in replace_foreign_roots),
             dry_run=dry_run,
             report_conflicts=report_conflicts,
+            data_home=data_home,
         )
     )
+    if "themes" in selected:
+        conflicted_dests = {
+            outcome.destination for outcome in report.outcomes if outcome.status == "conflict"
+        }
+        for spec in specs_by_destination.values():
+            if spec.kind != "vscode-theme" or spec.destination in conflicted_dests:
+                continue
+            reg_outcome, reg_warning = register_vscode_theme_extension(spec, dry_run=dry_run)
+            if reg_outcome is not None:
+                report.outcomes.append(reg_outcome)
+            if reg_warning:
+                report.warnings.append(reg_warning)
 
     if "plasmoids" in selected:
         for package in packages:
@@ -1427,6 +1589,7 @@ def _setup_symlinks_for_roots_locked(
                 kinds=selected,
                 dry_run=dry_run,
                 bin_home=bin_home,
+                home_dir=resolved_home,
             )
         )
     return report
@@ -1443,6 +1606,7 @@ def setup_symlinks(
     replace_foreign_roots: Sequence[Path | str] = (),
     run_package_installers: bool = False,
     bin_home: Path | str | None = None,
+    home_dir: Path | str | None = None,
 ) -> SetupReport:
     """Plan and install the app-owned runtime links. Raises SetupSymlinkError."""
     return setup_symlinks_for_roots(
@@ -1450,6 +1614,7 @@ def setup_symlinks(
         data_home=data_home,
         config_home=config_home,
         bin_home=bin_home,
+        home_dir=home_dir,
         kinds=kinds,
         dry_run=dry_run,
         replace_foreign=replace_foreign,
@@ -1517,7 +1682,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--themes",
         action="store_true",
-        help="only install generated CommonUI KDE, Zed, and Winc themes",
+        help="only install generated CommonUI KDE, Zed, Winc, and VS Code themes",
     )
     parser.add_argument(
         "--run-package-installers",
