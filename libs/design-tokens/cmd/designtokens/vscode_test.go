@@ -41,13 +41,19 @@ func TestVSCodeThemeMapsSemanticTokens(t *testing.T) {
 		t.Fatal("expected semanticHighlighting to be false")
 	}
 	for key, want := range map[string]string{
-		"sideBar.background":         "#1c212b",
-		"editor.background":          "#161a22",
-		"editor.foreground":          "#e4dfc8",
-		"tab.activeBackground":       "#3e5481",
-		"tab.inactiveBackground":     "#161a22",
-		"focusBorder":                "#94b4ea",
-		"scrollbarSlider.background": "#3f4d6880",
+		"activityBar.background":          "#12151c",
+		"sideBar.background":              "#181d26",
+		"sideBarSectionHeader.background": "#2c3c59",
+		"editor.background":               "#161a22",
+		"editor.foreground":               "#e4dfc8",
+		"tab.activeBackground":            "#20252e",
+		"breadcrumb.background":           "#20252e",
+		"tab.inactiveBackground":          "#161a22",
+		"terminal.background":             "#24242c",
+		"panel.background":                "#12151c",
+		"list.activeSelectionBackground":  "#2a3444",
+		"focusBorder":                     "#94b4ea",
+		"scrollbarSlider.background":      "#3f4d6880",
 	} {
 		if got := parsed.Colors[key]; got != want {
 			t.Errorf("colors[%q] = %q, want %q", key, got, want)
@@ -100,9 +106,9 @@ func TestVSCodeThemeReflectsTokenChangesAndRejectsMissingTokens(t *testing.T) {
 	}
 
 	resolved := resolveRepositoryTokens(t)
-	orig := resolved.Tokens["semantic.color.surface.window"]
-	resolved.Tokens["semantic.color.surface.window"] = &ResolvedToken{
-		Path: "semantic.color.surface.window",
+	orig := resolved.Tokens["semantic.color.surface.sidebar"]
+	resolved.Tokens["semantic.color.surface.sidebar"] = &ResolvedToken{
+		Path: "semantic.color.surface.sidebar",
 		Type: "color",
 		Value: map[string]any{
 			"colorSpace": "srgb",
@@ -117,9 +123,9 @@ func TestVSCodeThemeReflectsTokenChangesAndRejectsMissingTokens(t *testing.T) {
 	if !strings.Contains(updated, `"sideBar.background": "#010203"`) {
 		t.Fatal("expected overridden color #010203 in generated VS Code theme")
 	}
-	resolved.Tokens["semantic.color.surface.window"] = orig
+	resolved.Tokens["semantic.color.surface.sidebar"] = orig
 
-	delete(resolved.Tokens, "semantic.color.surface.window")
+	delete(resolved.Tokens, "semantic.color.surface.sidebar")
 	if _, err := RenderVSCodeTheme(resolved); err == nil {
 		t.Fatal("expected an error for a missing VS Code theme color token")
 	}

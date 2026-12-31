@@ -48,6 +48,18 @@ func RenderVSCodeTheme(resolved *ResolvedDocument) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	surfaceSidebar, err := colorFor("semantic.color.surface.sidebar")
+	if err != nil {
+		return "", err
+	}
+	surfaceTabActive, err := colorFor("semantic.color.surface.tab-active")
+	if err != nil {
+		return "", err
+	}
+	surfaceTerminal, err := colorFor("semantic.color.surface.terminal")
+	if err != nil {
+		return "", err
+	}
 	surfaceDefault, err := colorFor("semantic.color.surface.default")
 	if err != nil {
 		return "", err
@@ -197,6 +209,9 @@ func RenderVSCodeTheme(resolved *ResolvedDocument) (string, error) {
 	}
 
 	win := zedColor(surfaceWindow)
+	sidebar := zedColor(surfaceSidebar)
+	tabActive := zedColor(surfaceTabActive)
+	terminalBg := zedColor(surfaceTerminal)
 	bg := zedColor(surfaceDefault)
 	raised := zedColor(surfaceRaised)
 	altRow := zedColor(surfaceAltRow)
@@ -254,39 +269,41 @@ func RenderVSCodeTheme(resolved *ResolvedDocument) (string, error) {
 			"window.activeBorder":   bdrSubtle,
 			"window.inactiveBorder": win,
 
-			"titleBar.activeBackground":   win,
+			"titleBar.activeBackground":   pressed,
 			"titleBar.activeForeground":   ink,
-			"titleBar.inactiveBackground": altRow,
+			"titleBar.inactiveBackground": bg,
 			"titleBar.inactiveForeground": inkDim,
 			"titleBar.border":             bdrSubtle,
 
-			"activityBar.background":         win,
+			"activityBar.background":         pressed,
+			"activityBar.activeBackground":   altRow,
 			"activityBar.foreground":         ink,
 			"activityBar.inactiveForeground": inkDim,
-			"activityBar.border":             bdrSubtle,
+			"activityBar.border":             bdr,
 			"activityBar.activeBorder":       primary,
 			"activityBarBadge.background":    primary,
 			"activityBarBadge.foreground":    inkOnAccent,
 
-			"sideBar.background":              win,
+			"sideBar.background":              sidebar,
 			"sideBar.foreground":              ink,
-			"sideBar.border":                  bdrSubtle,
+			"sideBar.border":                  bdr,
 			"sideBarTitle.foreground":         ink,
-			"sideBarSectionHeader.background": elevated,
+			"sideBarSectionHeader.background": focused,
 			"sideBarSectionHeader.foreground": ink,
-			"sideBarSectionHeader.border":     bdrSubtle,
+			"sideBarSectionHeader.border":     bdr,
+			"sideBarStickyScroll.background":  button,
 
-			"statusBar.background":          win,
+			"statusBar.background":          pressed,
 			"statusBar.foreground":          inkMuted,
-			"statusBar.border":              bdrSubtle,
-			"statusBar.noFolderBackground":  win,
+			"statusBar.border":              bdr,
+			"statusBar.noFolderBackground":  pressed,
 			"statusBar.debuggingBackground": warningBg,
 			"statusBar.debuggingForeground": warning,
 
-			"editorGroupHeader.tabsBackground": win,
+			"editorGroupHeader.tabsBackground": pressed,
 			"editorGroupHeader.tabsBorder":     bdrSubtle,
-			"editorGroup.border":               bdrSubtle,
-			"tab.activeBackground":             selection,
+			"editorGroup.border":               bdr,
+			"tab.activeBackground":             tabActive,
 			"tab.activeForeground":             ink,
 			"tab.activeBorderTop":              primary,
 			"tab.inactiveBackground":           bg,
@@ -294,7 +311,7 @@ func RenderVSCodeTheme(resolved *ResolvedDocument) (string, error) {
 			"tab.hoverBackground":              elevated,
 			"tab.border":                       bdrSubtle,
 
-			"breadcrumb.background":      win,
+			"breadcrumb.background":      tabActive,
 			"breadcrumb.foreground":      inkMuted,
 			"breadcrumb.focusForeground": ink,
 
@@ -328,14 +345,15 @@ func RenderVSCodeTheme(resolved *ResolvedDocument) (string, error) {
 			"editorSuggestWidget.border":             bdr,
 			"editorSuggestWidget.selectedBackground": selection,
 
-			"list.activeSelectionBackground":   selection,
+			"list.activeSelectionBackground":   elevated,
 			"list.activeSelectionForeground":   ink,
-			"list.inactiveSelectionBackground": selInactive,
+			"list.focusBackground":             elevated,
+			"list.inactiveSelectionBackground": altRow,
 			"list.inactiveSelectionForeground": inkMuted,
-			"list.hoverBackground":             elevated,
+			"list.hoverBackground":             button,
 			"list.focusOutline":                bdrActive,
 			"list.highlightForeground":         primary,
-			"tree.indentGuidesStroke":          bdrSubtle,
+			"tree.indentGuidesStroke":          bdr,
 
 			"input.background":            input,
 			"input.foreground":            ink,
@@ -356,13 +374,13 @@ func RenderVSCodeTheme(resolved *ResolvedDocument) (string, error) {
 			"scrollbarSlider.hoverBackground":  zedColorAlpha(borderHover, 0x99),
 			"scrollbarSlider.activeBackground": zedColorAlpha(borderActive, 0xcc),
 
-			"panel.background":              win,
-			"panel.border":                  bdrSubtle,
+			"panel.background":              pressed,
+			"panel.border":                  bdr,
 			"panelTitle.activeForeground":   ink,
 			"panelTitle.activeBorder":       primary,
 			"panelTitle.inactiveForeground": inkDim,
 
-			"terminal.background":          win,
+			"terminal.background":          terminalBg,
 			"terminal.foreground":          ink,
 			"terminalCursor.foreground":    primary,
 			"terminal.selectionBackground": bdr,

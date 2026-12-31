@@ -24,6 +24,15 @@
       "bg-button": {
         "$value": { "colorSpace": "srgb", "components": [0.149020, 0.184314, 0.243137], "hex": "#262f3e" }
       },
+      "bg-sidebar": {
+        "$value": { "colorSpace": "srgb", "components": [0.094118, 0.113725, 0.149020], "hex": "#181d26" }
+      },
+      "bg-tab-active": {
+        "$value": { "colorSpace": "srgb", "components": [0.125490, 0.145098, 0.180392], "hex": "#20252e" }
+      },
+      "bg-terminal": {
+        "$value": { "colorSpace": "srgb", "components": [0.141176, 0.141176, 0.172549], "hex": "#24242c" }
+      },
       "bg-window": {
         "$value": { "colorSpace": "srgb", "components": [0.109804, 0.129412, 0.168627], "hex": "#1c212b" }
       },

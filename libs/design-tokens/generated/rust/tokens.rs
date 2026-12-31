@@ -37,6 +37,9 @@ pub mod palette {
     pub const BG_SELECTED_HOVER: &str = "#456091";
     pub const BG_SELECTED_INACTIVE: &str = "#3a4f7a";
     pub const BG_SELECTED_TOGGLE_HOVER: &str = "#456091";
+    pub const BG_SIDEBAR: &str = "#181d26";
+    pub const BG_TAB_ACTIVE: &str = "#20252e";
+    pub const BG_TERMINAL: &str = "#24242c";
     pub const BG_WINDOW: &str = "#1c212b";
     pub const BORDER_ACTIVE: &str = "#94b4ea";
     pub const BORDER_HOVER: &str = "#a8cfe0";
@@ -194,8 +197,14 @@ pub mod color {
     pub const SURFACE_SELECTION_INACTIVE_RGBA: (u8, u8, u8, u8) = (58, 79, 122, 255);
     pub const SURFACE_SELECTION_TOGGLED_HOVER: &str = "#456091";
     pub const SURFACE_SELECTION_TOGGLED_HOVER_RGBA: (u8, u8, u8, u8) = (69, 96, 145, 255);
+    pub const SURFACE_SIDEBAR: &str = "#181d26";
+    pub const SURFACE_SIDEBAR_RGBA: (u8, u8, u8, u8) = (24, 29, 38, 255);
     pub const SURFACE_SUCCESS: &str = "#303b3a";
     pub const SURFACE_SUCCESS_RGBA: (u8, u8, u8, u8) = (48, 59, 58, 255);
+    pub const SURFACE_TAB_ACTIVE: &str = "#20252e";
+    pub const SURFACE_TAB_ACTIVE_RGBA: (u8, u8, u8, u8) = (32, 37, 46, 255);
+    pub const SURFACE_TERMINAL: &str = "#24242c";
+    pub const SURFACE_TERMINAL_RGBA: (u8, u8, u8, u8) = (36, 36, 44, 255);
     pub const SURFACE_WARNING: &str = "#3c3a34";
     pub const SURFACE_WARNING_RGBA: (u8, u8, u8, u8) = (60, 58, 52, 255);
     pub const SURFACE_WINDOW: &str = "#1c212b";

@@ -146,6 +146,18 @@ const PaletteBgSelectedToggleHoverHex = "#456091"
 
 var PaletteBgSelectedToggleHover = color.NRGBA{R: 69, G: 96, B: 145, A: 255}
 
+const PaletteBgSidebarHex = "#181d26"
+
+var PaletteBgSidebar = color.NRGBA{R: 24, G: 29, B: 38, A: 255}
+
+const PaletteBgTabActiveHex = "#20252e"
+
+var PaletteBgTabActive = color.NRGBA{R: 32, G: 37, B: 46, A: 255}
+
+const PaletteBgTerminalHex = "#24242c"
+
+var PaletteBgTerminal = color.NRGBA{R: 36, G: 36, B: 44, A: 255}
+
 const PaletteBgWindowHex = "#1c212b"
 
 var PaletteBgWindow = color.NRGBA{R: 28, G: 33, B: 43, A: 255}
@@ -519,9 +531,21 @@ const ColorSurfaceSelectionToggledHoverHex = "#456091"
 
 var ColorSurfaceSelectionToggledHover = color.NRGBA{R: 69, G: 96, B: 145, A: 255}
 
+const ColorSurfaceSidebarHex = "#181d26"
+
+var ColorSurfaceSidebar = color.NRGBA{R: 24, G: 29, B: 38, A: 255}
+
 const ColorSurfaceSuccessHex = "#303b3a"
 
 var ColorSurfaceSuccess = color.NRGBA{R: 48, G: 59, B: 58, A: 255}
+
+const ColorSurfaceTabActiveHex = "#20252e"
+
+var ColorSurfaceTabActive = color.NRGBA{R: 32, G: 37, B: 46, A: 255}
+
+const ColorSurfaceTerminalHex = "#24242c"
+
+var ColorSurfaceTerminal = color.NRGBA{R: 36, G: 36, B: 44, A: 255}
 
 const ColorSurfaceWarningHex = "#3c3a34"
 

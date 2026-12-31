@@ -4,6 +4,9 @@
     "color": {
       "$type": "color",
       "surface": {
+        "sidebar": { "$value": "{primitive.color.bg-sidebar}" },
+        "tab-active": { "$value": "{primitive.color.bg-tab-active}" },
+        "terminal": { "$value": "{primitive.color.bg-terminal}" },
         "window": { "$value": "{primitive.color.bg-window}" },
         "default": { "$value": "{primitive.color.bg-dark}" },
         "elevated": { "$value": "{primitive.color.bg-hover}" },
