@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import stat
 import zipfile
@@ -30,21 +31,36 @@ def validate_files(files: list[Path]) -> None:
         raise ValueError("userscript bundle sources must not be symlinks: " + ", ".join(map(str, symlinks)))
 
 
-def create_manifest(files: list[Path], source_commit: str) -> dict:
+def create_manifest_from_contents(
+    files: list[Path], contents: list[bytes], source_commit: str
+) -> dict:
     validate_files(files)
+    if len(files) != len(contents):
+        raise ValueError("manifest file contents must match the source file list")
     if not re.fullmatch(r"[0-9a-fA-F]{40,64}", source_commit):
         raise ValueError("source_commit must be a full Git commit hash")
     return {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "source_commit": source_commit,
         "assets": {
-            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-            for path in files
+            path.name: hashlib.sha256(data).hexdigest()
+            for path, data in zip(files, contents)
         },
     }
 
 
+def create_manifest(files: list[Path], source_commit: str) -> dict:
+    validate_files(files)
+    return create_manifest_from_contents(
+        files, [path.read_bytes() for path in files], source_commit
+    )
+
+
 def extract_archive(archive_path: Path, destination: Path) -> list[Path]:
+    if destination.is_symlink():
+        raise ValueError("userscript extraction destination must not be a symlink")
+    if destination.exists() and not destination.is_dir():
+        raise ValueError("userscript extraction destination must be a directory")
     destination.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive_path) as archive:
         members = [item for item in archive.infolist() if not item.is_dir()]
@@ -59,7 +75,16 @@ def extract_archive(archive_path: Path, destination: Path) -> list[Path]:
         extracted = []
         for member in members:
             path = destination / member.filename
-            path.write_bytes(archive.read(member))
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ValueError(f"refusing to overwrite non-regular extraction target: {path}")
+            data = archive.read(member)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                descriptor = os.open(path, flags, 0o644)
+            except OSError as error:
+                raise ValueError(f"could not extract {member.filename}: {error}") from error
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(data)
             extracted.append(path)
     return extracted
 
@@ -87,16 +112,21 @@ def main() -> None:
 
     files = sorted(path for path in args.source.glob("*.user.js") if path.is_file())
     validate_files(files)
+    contents = [path.read_bytes() for path in files]
+    if args.output.is_symlink():
+        raise ValueError("userscript archive output must not be a symlink")
+    if args.manifest_output and args.manifest_output.is_symlink():
+        raise ValueError("userscript manifest output must not be a symlink")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(args.output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in files:
+        for path, data in zip(files, contents):
             info = zipfile.ZipInfo(path.name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = (0o644 & 0xFFFF) << 16
-            archive.writestr(info, path.read_bytes())
+            archive.writestr(info, data)
     if args.manifest_output:
-        manifest = create_manifest(files, args.source_commit)
+        manifest = create_manifest_from_contents(files, contents, args.source_commit)
         args.manifest_output.parent.mkdir(parents=True, exist_ok=True)
         args.manifest_output.write_text(
             json.dumps(manifest, indent=2, sort_keys=True) + "\n",

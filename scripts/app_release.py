@@ -318,6 +318,10 @@ def _download_release_locked(
                 # Retry through the public Releases API below when gh has no usable auth.
                 gh_downloaded = False
         if not gh_downloaded:
+            # A failed or timed-out gh invocation may leave partial files in the
+            # staging directory; clear them before the exclusive public fallback.
+            shutil.rmtree(staging)
+            staging.mkdir(mode=0o700)
             release = _public_release_metadata(repo, release_tag(component, manifest))
             assets_by_name = {
                 asset.get("name"): asset

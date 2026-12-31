@@ -84,6 +84,41 @@ class BundleUserscriptsTests(unittest.TestCase):
                         hashlib.sha256(bundled.read(name)).hexdigest(),
                     )
 
+    def test_archive_extraction_and_outputs_refuse_symlink_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            (source / "alpha.user.js").write_text("// alpha\n", encoding="utf-8")
+            archive = root / "userscripts.zip"
+            app_build.package_userscripts_artifact(source, archive)
+
+            destination = root / "extracted"
+            destination.mkdir()
+            outside = root / "outside.user.js"
+            outside.write_text("do not overwrite", encoding="utf-8")
+            (destination / "alpha.user.js").symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, "non-regular extraction target"):
+                bundle_userscripts.extract_archive(archive, destination)
+            self.assertEqual(outside.read_text(encoding="utf-8"), "do not overwrite")
+
+            linked_output = root / "linked.zip"
+            linked_output.symlink_to(outside)
+            original_argv = sys.argv
+            try:
+                sys.argv = [
+                    "bundle_userscripts.py",
+                    "--source",
+                    str(source),
+                    "--output",
+                    str(linked_output),
+                ]
+                with self.assertRaisesRegex(ValueError, "output must not be a symlink"):
+                    bundle_userscripts.main()
+            finally:
+                sys.argv = original_argv
+            self.assertEqual(outside.read_text(encoding="utf-8"), "do not overwrite")
+
     def test_empty_or_invalid_dynamic_script_sets_fail(self):
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary)

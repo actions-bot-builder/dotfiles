@@ -441,7 +441,7 @@ pub fn check_for_self_update_with_api_root(
         }
         url = next_url;
     }
-    Ok(best.filter(|rel| force || rel.version > cur))
+    Ok(best.filter(|rel| if force { rel.version >= cur } else { rel.version > cur }))
 }
 
 fn extract_any_next_link(link_header: &str) -> Option<String> {
@@ -474,7 +474,7 @@ pub fn check_for_self_update(
         let cur = parse_semver(current_version).ok_or_else(|| format!("invalid current version: {current_version}"))?;
         let (body, _) = client.get_json(raw)?;
         let best = decode_latest_installer_release(&body, repo, asset_name)?;
-        return Ok(best.filter(|rel| force || rel.version > cur));
+        return Ok(best.filter(|rel| if force { rel.version >= cur } else { rel.version > cur }));
     }
     check_for_self_update_with_api_root(client, repo, DEFAULT_GITHUB_API_ROOT, false, asset_name, current_version, force)
 }

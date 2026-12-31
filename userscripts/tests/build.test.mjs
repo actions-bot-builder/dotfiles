@@ -58,6 +58,35 @@ test("the builder emits independent bundles in declared dependency order", async
   assert.equal((await readdir(outputDirectory)).some(name => name.endsWith(".tmp")), false);
 });
 
+test("rebuild removes stale and deleted bundles while preserving unrelated files", async t => {
+  const temporary = await mkdtemp(join(tmpdir(), "apps-userscripts-stale-"));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const sourceDirectory = join(temporary, "source");
+  const outputDirectory = join(temporary, "output");
+  await mkdir(join(sourceDirectory, "src"), { recursive: true });
+  const script = name => `// ==UserScript==\n// @name ${name}\n// @version 1.0.0\n// ==/UserScript==\nconsole.log("${name}");\n`;
+  await writeFile(join(sourceDirectory, "src", "keep.user.js"), script("keep"));
+  await writeFile(join(sourceDirectory, "src", "removed.user.js"), script("removed"));
+
+  await build({ sourceDirectory, outputDirectory });
+  await mkdir(join(outputDirectory, "standalone"), { recursive: true });
+  await writeFile(join(outputDirectory, "stale.user.js"), "stale");
+  await writeFile(join(outputDirectory, "standalone", "stale.user.js"), "stale");
+  await writeFile(join(outputDirectory, "keep.txt"), "keep");
+  await writeFile(join(outputDirectory, "standalone", "keep.txt"), "keep");
+  await rm(join(sourceDirectory, "src", "removed.user.js"));
+
+  const outputs = await build({ sourceDirectory, outputDirectory });
+  assert.deepEqual(outputs.map(path => path.split("/").at(-1)), ["keep.user.js"]);
+  for (const directory of [outputDirectory, join(outputDirectory, "standalone")]) {
+    const names = (await readdir(directory)).sort();
+    assert.ok(names.includes("keep.user.js"), `${directory}: ${names}`);
+    assert.ok(names.includes("keep.txt"), `${directory}: ${names}`);
+    assert.ok(!names.includes("removed.user.js"), `${directory}: ${names}`);
+    assert.ok(!names.includes("stale.user.js"), `${directory}: ${names}`);
+  }
+});
+
 test("the shared bundler keeps declared dependencies ahead of the entry source", async t => {
   const temporary = await mkdtemp(join(tmpdir(), "apps-userscripts-order-"));
   t.after(() => rm(temporary, { recursive: true, force: true }));

@@ -91,9 +91,20 @@ install: test build install-completion
 	$(call install_symlink,$(BIN).desktop,$(HOME)/.local/share/applications/$(BIN).desktop)
 	$(call install_symlink,$(BIN).notifyrc,$(APP_DATA_DIR)/knotifications6/$(BIN).notifyrc)
 	$(call install_symlink,water-bottle.svg,$(APP_DATA_DIR)/watchers/water-bottle.svg)
-	@for bundle in "$(USERSCRIPTS_BUILD_DIR)"/*.user.js; do \
-		install -Dm644 "$$bundle" "$(APP_DATA_DIR)/watchers/userscripts/$$(basename "$$bundle")"; \
-	done
+	@set -eu; \
+		dest="$(APP_DATA_DIR)/watchers/userscripts"; \
+		mkdir -p "$$dest"; \
+		for bundle in "$(USERSCRIPTS_BUILD_DIR)"/*.user.js; do \
+			[ -e "$$bundle" ] || continue; \
+			install -Dm644 "$$bundle" "$$dest/$$(basename "$$bundle")"; \
+		done; \
+		for installed in "$$dest"/*.user.js; do \
+			[ -e "$$installed" ] || [ -L "$$installed" ] || continue; \
+			name="$$(basename "$$installed")"; \
+			if [ ! -e "$(USERSCRIPTS_BUILD_DIR)/$$name" ]; then \
+				rm -f -- "$$installed"; \
+			fi; \
+		done
 	$(call reconcile_user_unit,$(BIN).service)
 	$(call refresh_desktop_database)
 	@echo "Installed $(BIN) to $(INSTALL_DIR)/$(BIN)"

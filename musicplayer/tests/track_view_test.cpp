@@ -688,6 +688,8 @@ void TrackViewTest::hoveringCutOffTextShowsExpandedRowPreviewAndHidesInstantly()
 
   moveAt(0, TrackModel::ColTitle);
   QVERIFY(preview->isVisible());
+  QCOMPARE(fx.table.viewport()->mapFromParent(preview->pos()).x(),
+           fx.table.visualRect(fx.proxy.index(0, TrackModel::ColTitle)).left());
   QVERIFY(preview->width() > fx.table.columnWidth(TrackModel::ColTitle));
   QCOMPARE(preview->height(), fx.table.rowHeight(0));
   QCOMPARE(fx.table.hoveredRow(), 0);
@@ -715,6 +717,17 @@ void TrackViewTest::hoveringCutOffTextShowsExpandedRowPreviewAndHidesInstantly()
   QVERIFY2(hoveredPixels > previewImage.width() * 4,
            "the expanded track row lost the hovered row background");
 
+  // Hovering other cells in the same row hides the title preview so buttons
+  // and neighboring columns stay visible and clickable.
+  moveAt(0, TrackModel::ColArtistCircles);
+  QVERIFY(!preview->isVisible());
+  moveAt(0, TrackModel::ColDuration);
+  QVERIFY(!preview->isVisible());
+  moveAt(0, TrackModel::ColArtist);
+  QVERIFY(!preview->isVisible());
+
+  moveAt(0, TrackModel::ColTitle);
+  QVERIFY(preview->isVisible());
   moveAt(1, TrackModel::ColTitle);
   QVERIFY(!preview->isVisible());
 
@@ -789,6 +802,7 @@ void TrackViewTest::selectedRowHoverPreviewKeepsOneBackgroundUnderExpandedCell()
   auto *preview = fx.table.findChild<QWidget *>(QStringLiteral("commonUiRowHoverPreview"));
   QVERIFY(preview);
   QVERIFY(preview->isVisible());
+  QCOMPARE(fx.table.viewport()->mapFromParent(preview->pos()).x(), titleCell.left());
   QVERIFY(preview->width() > fx.table.columnWidth(TrackModel::ColTitle));
   auto *artistDelegate = new RecordingRectDelegate(&fx.table);
   fx.table.setItemDelegateForColumn(TrackModel::ColArtist, artistDelegate);
@@ -796,12 +810,9 @@ void TrackViewTest::selectedRowHoverPreviewKeepsOneBackgroundUnderExpandedCell()
   artistDelegate->rects.clear();
   const QImage image = preview->grab().toImage();
   const QColor selection = CommonUi::themeColor(CommonUi::ColorRole::Selection);
-  const QRect artistCell = fx.table.visualRect(fx.proxy.index(0, TrackModel::ColArtist));
-  QVERIFY(!artistDelegate->rects.isEmpty());
-  QCOMPARE(artistDelegate->rects.last().left(), artistCell.left());
-  // The expanded title covers the cut-off artist cell; the artist cell must
-  // not expand over it and break the title's text and background.
-  QCOMPARE(artistDelegate->rects.last().width(), artistCell.width());
+  // Only the hovered title cell is in the preview; the artist cell must not be
+  // painted inside the title's expanded overlay.
+  QVERIFY(artistDelegate->rects.isEmpty());
   const QColor selectionPixel = image.pixelColor(5, 2);
   QVERIFY2(selectionPixel == selection,
            qPrintable(QStringLiteral("preview background at left is %1, expected selection %2")
@@ -812,6 +823,21 @@ void TrackViewTest::selectedRowHoverPreviewKeepsOneBackgroundUnderExpandedCell()
                             .arg(x)
                             .arg(image.pixelColor(x, 2).name())));
   }
+
+  // Moving onto the truncated artist cell switches the preview to that cell.
+  const QRect artistCell = fx.table.visualRect(fx.proxy.index(0, TrackModel::ColArtist));
+  const QPoint artistPos = artistCell.center();
+  QMouseEvent moveArtist(QEvent::MouseMove, artistPos,
+                         fx.table.viewport()->mapToGlobal(artistPos), Qt::NoButton,
+                         Qt::NoButton, Qt::NoModifier);
+  QApplication::sendEvent(fx.table.viewport(), &moveArtist);
+  QApplication::processEvents();
+  QVERIFY(preview->isVisible());
+  QCOMPARE(fx.table.viewport()->mapFromParent(preview->pos()).x(), artistCell.left());
+  artistDelegate->rects.clear();
+  preview->grab();
+  QVERIFY(!artistDelegate->rects.isEmpty());
+  QCOMPARE(artistDelegate->rects.last().width(), preview->width());
 }
 
 void TrackViewTest::artistHintStaysWhileThePointerDoes() {

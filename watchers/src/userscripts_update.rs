@@ -111,16 +111,25 @@ fn sync_latest_at(cache_root: &Path, base_url: &str) -> Result<(), String> {
     sync_directory(&staging.path)?;
 
     let snapshot = releases_dir.join(&snapshot_name);
-    if snapshot.exists() {
-        let (_, cached_manifest) = read_snapshot(&snapshot)?;
-        if cached_manifest != manifest {
-            return Err(format!(
-                "existing userscript cache snapshot {} does not match its name",
-                snapshot.display()
-            ));
+    let snapshot_exists = fs::symlink_metadata(&snapshot).is_ok();
+    let reusable = if snapshot_exists {
+        match read_snapshot(&snapshot) {
+            Ok((cached_bytes, cached_manifest)) => {
+                cached_bytes == manifest_bytes
+                    && cached_manifest == manifest
+                    && validate_snapshot(&snapshot, &cached_manifest).is_ok()
+            }
+            Err(_) => false,
         }
+    } else {
+        false
+    };
+    if reusable {
         staging.remove()?;
     } else {
+        if snapshot_exists {
+            let _ = quarantine_damaged_cache_path(&snapshot)?;
+        }
         fs::rename(&staging.path, &snapshot)
             .map_err(|error| format!("could not publish {}: {error}", snapshot.display()))?;
         staging.disarm();
@@ -163,23 +172,25 @@ fn current_snapshot(cache_root: &Path) -> Result<Option<(PathBuf, ReleaseManifes
         Err(error) => return Err(format!("could not inspect userscript cache: {error}")),
     };
     if !metadata.file_type().is_symlink() {
-        return Err(format!(
-            "refusing to replace non-symlink userscript cache pointer {}",
-            current.display()
-        ));
+        return Ok(None);
     }
-    let target = fs::read_link(&current)
-        .map_err(|error| format!("could not read userscript cache pointer: {error}"))?;
+    let Ok(target) = fs::read_link(&current) else {
+        return Ok(None);
+    };
     let mut components = target.components();
     if !matches!(components.next(), Some(Component::Normal(name)) if name == "releases")
         || !matches!(components.next(), Some(Component::Normal(_)))
         || components.next().is_some()
     {
-        return Err("userscript cache pointer has an invalid target".to_owned());
+        return Ok(None);
     }
     let snapshot = cache_root.join(target);
-    let (_, manifest) = read_snapshot(&snapshot)?;
-    validate_snapshot(&snapshot, &manifest)?;
+    let Ok((_, manifest)) = read_snapshot(&snapshot) else {
+        return Ok(None);
+    };
+    if validate_snapshot(&snapshot, &manifest).is_err() {
+        return Ok(None);
+    }
     Ok(Some((snapshot, manifest)))
 }
 
@@ -345,10 +356,7 @@ fn switch_current(cache_root: &Path, snapshot_name: &str) -> Result<(), String> 
     match fs::symlink_metadata(&current) {
         Ok(metadata) if metadata.file_type().is_symlink() => {}
         Ok(_) => {
-            return Err(format!(
-                "refusing to replace non-symlink userscript cache pointer {}",
-                current.display()
-            ));
+            let _ = quarantine_damaged_cache_path(&current)?;
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => {
@@ -381,6 +389,58 @@ fn sync_directory(path: &Path) -> Result<(), String> {
     File::open(path)
         .and_then(|directory| directory.sync_all())
         .map_err(|error| format!("could not sync directory {}: {error}", path.display()))
+}
+
+fn quarantine_damaged_cache_path(path: &Path) -> Result<Option<PathBuf>, String> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(format!(
+                "could not inspect damaged userscript cache path {}: {error}",
+                path.display()
+            ));
+        }
+        Ok(_) => {}
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("userscript cache path has no parent: {}", path.display()))?;
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("cache-entry");
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    static REPAIR_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+    for _ in 0..64 {
+        let seq = REPAIR_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{name}.damaged-{pid}-{nanos}-{seq}"));
+        if fs::symlink_metadata(&candidate).is_ok() {
+            continue;
+        }
+        match fs::rename(path, &candidate) {
+            Ok(()) => {
+                let _ = sync_directory(parent);
+                return Ok(Some(candidate));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "could not quarantine damaged userscript cache path {}: {error}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    Err(format!(
+        "could not allocate a quarantine path for {}",
+        path.display()
+    ))
 }
 
 fn is_sha256(value: &str) -> bool {
@@ -486,6 +546,37 @@ mod tests {
         let bytes = serde_json::to_vec(&manifest).unwrap();
         assert!(parse_manifest(&bytes).unwrap_err().contains("unsupported"));
         assert!(parse_manifest(br#"{"schema_version":true}"#).is_err());
+        assert!(current_snapshot(&root).unwrap().is_none());
+    }
+
+    #[test]
+    fn replaces_a_non_symlink_current_pointer_and_tolerates_a_broken_target() {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = env::temp_dir().join(format!(
+            "watchers-userscript-pointer-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(root.join("releases/snap")).unwrap();
+        let _cleanup = TestDir(root.clone());
+        let current = root.join("current");
+        fs::create_dir(&current).unwrap();
+        fs::write(current.join("junk"), b"not a snapshot").unwrap();
+        assert!(current_snapshot(&root).unwrap().is_none());
+
+        switch_current(&root, "snap").unwrap();
+        assert!(fs::symlink_metadata(&current).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_link(&current).unwrap(), Path::new("releases/snap"));
+        assert!(
+            fs::read_dir(&root).unwrap().flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .contains(".current.damaged-")
+            })
+        );
+        // A valid-shaped pointer to a snapshot without a manifest is unusable,
+        // not fatal, so the next sync can publish a replacement.
         assert!(current_snapshot(&root).unwrap().is_none());
     }
 

@@ -1784,6 +1784,81 @@ def test_download_release_uses_public_api_when_gh_is_unavailable(tmp_path, monke
     assert (destination / asset_name).read_bytes() == asset_bytes
 
 
+def test_download_release_clears_partial_gh_files_before_public_fallback(tmp_path, monkeypatch):
+    component = release_component("sample-app")
+    manifest_value = release_manifest(component)
+    asset_name = app_release.binary_asset_names(component, "intel13")[0]
+    asset_bytes = b"public fallback binary"
+    digest = hashlib.sha256(asset_bytes).hexdigest()
+    metadata = {
+        "assets": [{
+            "name": asset_name,
+            "digest": f"sha256:{digest}",
+            "browser_download_url": (
+                f"https://github.com/example/apps/releases/download/"
+                f"{app_release.release_tag(component, manifest_value)}/{asset_name}"
+            ),
+        }]
+    }
+
+    class Response:
+        def __init__(self, data: bytes) -> None:
+            self.data = data
+            self.offset = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, size: int = -1) -> bytes:
+            if size < 0:
+                result, self.offset = self.data[self.offset:], len(self.data)
+                return result
+            result = self.data[self.offset:self.offset + size]
+            self.offset += len(result)
+            return result
+
+    def open_url(request, **_kwargs):
+        url = request.full_url
+        if "/releases/tags/" in url:
+            return Response(json.dumps(metadata).encode())
+        assert url == metadata["assets"][0]["browser_download_url"]
+        return Response(asset_bytes)
+
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    gh.chmod(0o755)
+    monkeypatch.setattr(app_release.shutil, "which", lambda _name: str(gh))
+    downloads = tmp_path / "downloads"
+    destination = downloads / "intel13" / "sample-app"
+
+    def failing_gh(command, **kwargs):
+        if "api" in command:
+            raise subprocess.CalledProcessError(1, command)
+        assert kwargs["check"] is True
+        stage = Path(command[command.index("--dir") + 1])
+        (stage / asset_name).write_bytes(b"partial gh download")
+        (stage / "leftover.tmp").write_bytes(b"partial")
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(app_release.subprocess, "run", failing_gh)
+    monkeypatch.setattr(app_release.urllib.request, "urlopen", open_url)
+    result = app_release.download_release(
+        component, "intel13", manifest_value, "example/apps", downloads
+    )
+
+    assert result == destination
+    assert (destination / asset_name).read_bytes() == asset_bytes
+    assert not (destination / "leftover.tmp").exists()
+    assert sorted(
+        path.name
+        for path in destination.parent.iterdir()
+        if path.name != ".sample-app.download.lock"
+    ) == ["sample-app"]
+
+
 def test_download_release_rejects_symlinked_asset_and_cleans_staging(tmp_path, monkeypatch):
     component = release_component("sample-app")
     manifest_value = release_manifest(component)

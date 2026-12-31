@@ -88,6 +88,19 @@ async function replaceBundle(path, contents) {
   }
 }
 
+async function removeStaleBundles(directory, keep) {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  await Promise.all(entries
+    .filter(entry => entry.name.endsWith(".user.js") && !keep.has(entry.name) && !entry.isDirectory())
+    .map(entry => rm(join(directory, entry.name), { force: true })));
+}
+
 export async function buildEntries({
   entries,
   sourceDirectory,
@@ -169,6 +182,9 @@ export async function build({
     outputDirectory,
     standaloneDirectory
   });
+  const builtNames = new Set(outputs.map(output => basename(output)));
+  await removeStaleBundles(outputDirectory, builtNames);
+  await removeStaleBundles(standaloneDirectory, builtNames);
   console.log(`Built ${outputs.length} app userscript bundles in ${outputDirectory}.`);
   return outputs;
 }

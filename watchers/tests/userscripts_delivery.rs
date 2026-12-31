@@ -462,6 +462,33 @@ fn userscripts_release_delivery_serves_dynamic_set_for_same_binary() {
         "missing fallback local script in root index:\n{index_body}"
     );
     assert!(!index_body.contains("missing.user.js"), "{index_body}");
+
+    // A corrupt verified snapshot plus a missing current pointer must be
+    // quarantined and rebuilt from the release instead of wedging the updater.
+    let cache_root = cache_home.join("watchers/userscripts");
+    let current = cache_root.join("current");
+    let snapshot = cache_root.join(fs::read_link(&current).unwrap());
+    fs::write(
+        snapshot.join("alpha.user.js"),
+        b"corrupt cached snapshot",
+    )
+    .unwrap();
+    fs::remove_file(&current).unwrap();
+    wait_for_body(
+        server_address,
+        "/alpha.user.js",
+        &initial.assets["alpha.user.js"],
+        Duration::from_secs(15),
+        &log_path,
+    );
+    assert!(fs::symlink_metadata(&current).unwrap().file_type().is_symlink());
+    assert!(
+        fs::read_dir(cache_root.join("releases"))
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().contains(".damaged-")),
+        "corrupt snapshot was not quarantined"
+    );
     assert!(
         child.child.try_wait().unwrap().is_none(),
         "watchers exited early:\n{}",

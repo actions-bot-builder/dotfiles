@@ -591,7 +591,7 @@ fn check_for_self_update_paginates_and_respects_force() {
     let reqs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let reqs_srv = std::sync::Arc::clone(&reqs);
     let srv = thread::spawn(move || {
-        for i in 0..4 {
+        for i in 0..5 {
             let Ok((mut stream, _)) = listener.accept() else { break };
             let mut buf = [0u8; 4096];
             let n = stream.read(&mut buf).unwrap_or(0);
@@ -626,12 +626,16 @@ fn check_for_self_update_paginates_and_respects_force() {
     let same_force = check_for_self_update_with_api_root(&client, "owner/apps", &base, true, DEFAULT_ASSET_NAME, "0.1.5", true).unwrap().unwrap();
     assert_eq!(same_force.version, (0, 1, 5));
 
+    let older_force = check_for_self_update_with_api_root(&client, "owner/apps", &base, true, DEFAULT_ASSET_NAME, "0.1.6", true).unwrap();
+    assert!(older_force.is_none());
+
     srv.join().unwrap();
     assert_eq!(
         reqs.lock().unwrap().as_slice(),
         [
             "/repos/owner/apps/releases?per_page=100&page=1",
             "/repos/owner/apps/releases?per_page=100&page=2",
+            "/repos/owner/apps/releases?per_page=100&page=1",
             "/repos/owner/apps/releases?per_page=100&page=1",
             "/repos/owner/apps/releases?per_page=100&page=1",
         ]

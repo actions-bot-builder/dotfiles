@@ -209,9 +209,11 @@ void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly
   auto *delegate = new RecordingItemDelegate(&fx.table);
   fx.table.setItemDelegate(delegate);
   const QString longText = QStringLiteral("a very long track title that cannot possibly fit");
+  const QString secondLongText = QStringLiteral("second long cell value that is cut");
   fx.table.item(0, 0)->setText(longText);
+  fx.table.item(0, 1)->setText(QStringLiteral("ok"));
   fx.table.item(1, 0)->setText(longText);
-  fx.table.item(1, 1)->setText(QStringLiteral("second long cell value that is cut"));
+  fx.table.item(1, 1)->setText(secondLongText);
   fx.table.item(3, 0)->setText(QStringLiteral("a"));
   fx.table.item(3, 1)->setText(QStringLiteral("b"));
   QApplication::processEvents();
@@ -220,42 +222,81 @@ void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly
   QVERIFY(preview);
   QVERIFY(!preview->isVisible());
 
-  const auto moveAtRow = [&fx](int row) {
-    const QPoint pos = fx.table.visualRect(fx.table.model()->index(row, 0)).center();
+  const auto moveAtCell = [&fx](int row, int column) {
+    const QPoint pos = fx.table.visualRect(fx.table.model()->index(row, column)).center();
     QMouseEvent move(QEvent::MouseMove, pos, fx.table.viewport()->mapToGlobal(pos),
                      Qt::NoButton, Qt::NoButton, Qt::NoModifier);
     QCoreApplication::sendEvent(fx.table.viewport(), &move);
     QApplication::processEvents();
   };
 
-  moveAtRow(0);
+  const auto previewLeftInViewport = [&fx, preview] {
+    return fx.table.viewport()->mapFromParent(preview->pos()).x();
+  };
+
+  moveAtCell(0, 0);
   QVERIFY(preview->isVisible());
   QCOMPARE(preview->height(), fx.table.rowHeight(0));
   QVERIFY(preview->width() > QFontMetrics(fx.table.font()).horizontalAdvance(longText));
+  QCOMPARE(previewLeftInViewport(),
+           fx.table.visualRect(fx.table.model()->index(0, 0)).left());
   delegate->recordedRect = {};
   delegate->paintedColumns.clear();
   preview->grab();
-  QCOMPARE(delegate->recordedRect.left(),
-           fx.table.visualRect(fx.table.model()->index(0, 1)).left());
-  QVERIFY(!delegate->paintedColumns.isEmpty());
-  QCOMPARE(delegate->paintedColumns.last(), 0);
+  // Only the single hovered cell is painted inside the preview; neighboring
+  // columns are never drawn or covered when they are not hovered.
+  QCOMPARE(delegate->paintedColumns, (QList<int>{0}));
+  QVERIFY(delegate->recordedRect.isNull());
   const int firstRowY = preview->mapToGlobal(QPoint(0, 0)).y();
 
-  // Switching to another cut-off row moves the same preview immediately.
-  moveAtRow(1);
-  QVERIFY(preview->isVisible());
-  QVERIFY(preview->mapToGlobal(QPoint(0, 0)).y() > firstRowY);
-  // Both cells are cut off. The first expands over the second, so the second
-  // must keep its normal width instead of expanding on top of the first.
-  delegate->recordedRow1Rect = {};
-  preview->grab();
-  QCOMPARE(delegate->recordedRow1Rect.width(), fx.table.columnWidth(1));
-
-  // A row whose text fits shows no preview and hides the previous one.
-  moveAtRow(3);
+  // Hovering a fitting cell in the same row hides the preview immediately so
+  // other columns and buttons stay visible and clickable.
+  moveAtCell(0, 1);
   QVERIFY(!preview->isVisible());
 
-  moveAtRow(0);
+  // On row 1 both cells are cut off: hovering column 0 expands only column 0.
+  moveAtCell(1, 0);
+  QVERIFY(preview->isVisible());
+  QVERIFY(preview->mapToGlobal(QPoint(0, 0)).y() > firstRowY);
+  delegate->recordedRow1Rect = {};
+  preview->grab();
+  QVERIFY(delegate->recordedRow1Rect.isNull());
+
+  // Switching to column 1 on the same row moves the preview to column 1 alone.
+  moveAtCell(1, 1);
+  QVERIFY(preview->isVisible());
+  const QRect row1Col1 = fx.table.visualRect(fx.table.model()->index(1, 1));
+  QCOMPARE(previewLeftInViewport(), row1Col1.left());
+  QVERIFY(preview->width() > QFontMetrics(fx.table.font()).horizontalAdvance(secondLongText));
+  delegate->recordedRow1Rect = {};
+  preview->grab();
+  QCOMPARE(delegate->recordedRow1Rect.left(), 0);
+  QCOMPARE(delegate->recordedRow1Rect.width(), preview->width());
+
+  // Moving onto a cell widget hides the preview even without a viewport Leave.
+  auto *button = new QWidget;
+  fx.table.setCellWidget(1, 0, button);
+  QEvent widgetEnter(QEvent::Enter);
+  QCoreApplication::sendEvent(button, &widgetEnter);
+  QVERIFY(!preview->isVisible());
+
+  // A cut-off cell near the right edge stays inside the viewport width.
+  fx.table.setColumnWidth(0, fx.table.viewport()->width() - 80);
+  QApplication::processEvents();
+  moveAtCell(1, 1);
+  QVERIFY(preview->isVisible());
+  QVERIFY(previewLeftInViewport() + preview->width() <=
+          fx.table.viewport()->width());
+  QVERIFY(preview->width() > QFontMetrics(fx.table.font()).horizontalAdvance(secondLongText));
+  fx.table.setColumnWidth(0, 60);
+  fx.table.setColumnWidth(1, 80);
+  QApplication::processEvents();
+
+  // A row whose text fits shows no preview and hides the previous one.
+  moveAtCell(3, 0);
+  QVERIFY(!preview->isVisible());
+
+  moveAtCell(0, 0);
   QVERIFY(preview->isVisible());
   QEvent leave(QEvent::Leave);
   QCoreApplication::sendEvent(fx.table.viewport(), &leave);
@@ -263,7 +304,7 @@ void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly
 
   // Turning off the hover band must not turn off text expansion.
   fx.table.setHoverRowHighlight(false);
-  moveAtRow(0);
+  moveAtCell(0, 0);
   QVERIFY(preview->isVisible());
 
   // The preview must be an internal overlay rather than a tooltip window:
@@ -276,7 +317,7 @@ void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly
   // With hover highlighting enabled the overlay keeps the row's hover band,
   // instead of covering it with the plain surface colour.
   fx.table.setHoverRowHighlight(true);
-  moveAtRow(0);
+  moveAtCell(0, 0);
   QVERIFY(preview->isVisible());
   QImage expected(1, 1, QImage::Format_ARGB32_Premultiplied);
   expected.fill(Qt::transparent);
