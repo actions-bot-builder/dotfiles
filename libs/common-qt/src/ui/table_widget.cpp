@@ -22,6 +22,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace CommonUi {
@@ -150,7 +151,9 @@ bool hasEditableCellCursorFilter(const QTableWidget *table) {
 struct HoverPreviewColumn {
   int column = -1;
   QRect rect;
+  int naturalWidth = 0;
   bool expanded = false;
+  bool skipPaint = false;
 };
 
 int textHorizontalInset(const QTableView *view, const QRect &cellRect, const QString &text,
@@ -215,66 +218,89 @@ protected:
     painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
     const qreal radius = scalePx(4);
     const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    paintInsetSurface(&painter, bounds, themeColor(ColorRole::Surface), radius);
+    const QColor surface = themeColor(ColorRole::Surface);
+    paintInsetSurface(&painter, bounds, surface, radius);
     QPainterPath clip;
     clip.addRoundedRect(bounds, radius, radius);
     painter.save();
     painter.setClipPath(clip, Qt::IntersectClip);
-    if (rowHasHoverHighlight(view, m_row)) {
+    const bool rowSelected =
+        view->selectionModel() && view->selectionModel()->isRowSelected(m_row, QModelIndex());
+    const bool hoverHighlight = !rowSelected && rowHasHoverHighlight(view, m_row);
+    const QColor selection = themeColor(ColorRole::Selection);
+    if (rowSelected) {
+      painter.fillRect(rect(), selection);
+    } else if (hoverHighlight) {
       painter.fillRect(rect(), rowHoverColor());
     }
-    for (const bool expanded : {false, true}) {
-      for (const HoverPreviewColumn &column : std::as_const(m_columns)) {
-        if (column.expanded != expanded) {
-          continue;
-        }
-        const QModelIndex index = view->model()->index(m_row, column.column);
-        if (!index.isValid()) {
-          continue;
-        }
-        QStyleOptionViewItem option;
-        option.initFrom(view);
-        option.widget = view;
-        option.rect = column.rect;
-        const QVariant fontValue = index.data(Qt::FontRole);
-        if (fontValue.canConvert<QFont>()) {
-          option.font = fontValue.value<QFont>();
-        }
-        if (option.font.family().isEmpty()) {
-          option.font = view->font();
-        }
-        option.text = index.data(Qt::DisplayRole).toString();
-        option.textElideMode = Qt::ElideNone;
-        const QVariant alignValue = index.data(Qt::TextAlignmentRole);
-        option.displayAlignment =
-            alignValue.isValid()
-                ? static_cast<Qt::Alignment>(alignValue.toInt())
-                : (Qt::AlignLeft | Qt::AlignVCenter);
-        option.features = QStyleOptionViewItem::HasDisplay;
-        if (index.data(Qt::DecorationRole).isValid()) {
-          option.features |= QStyleOptionViewItem::HasDecoration;
-        }
-        option.state = QStyle::State_Enabled | QStyle::State_Active;
-        const QVariant foreground = index.data(Qt::ForegroundRole);
-        if (foreground.canConvert<QBrush>()) {
-          const QBrush brush = foreground.value<QBrush>();
-          option.palette.setBrush(QPalette::Text, brush);
-          option.palette.setBrush(QPalette::WindowText, brush);
-          option.palette.setBrush(QPalette::HighlightedText, brush);
-        }
-        if (view->selectionModel() &&
-            view->selectionModel()->isSelected(index)) {
-          option.state |= QStyle::State_Selected;
-        }
-        QAbstractItemDelegate *delegate =
-            view->itemDelegateForColumn(column.column);
-        if (!delegate) {
-          delegate = view->itemDelegate();
-        }
-        if (delegate) {
-          delegate->paint(&painter, option, index);
+    const auto paintColumn = [&](const HoverPreviewColumn &column) {
+      const QModelIndex index = view->model()->index(m_row, column.column);
+      if (!index.isValid()) {
+        return;
+      }
+      QStyleOptionViewItem option;
+      option.initFrom(view);
+      option.widget = view;
+      option.rect = column.rect;
+      const QVariant fontValue = index.data(Qt::FontRole);
+      if (fontValue.canConvert<QFont>()) {
+        option.font = fontValue.value<QFont>();
+      }
+      if (option.font.family().isEmpty()) {
+        option.font = view->font();
+      }
+      option.text = index.data(Qt::DisplayRole).toString();
+      option.textElideMode = Qt::ElideNone;
+      const QVariant alignValue = index.data(Qt::TextAlignmentRole);
+      option.displayAlignment =
+          alignValue.isValid()
+              ? static_cast<Qt::Alignment>(alignValue.toInt())
+              : (Qt::AlignLeft | Qt::AlignVCenter);
+      option.features = QStyleOptionViewItem::HasDisplay;
+      if (index.data(Qt::DecorationRole).isValid()) {
+        option.features |= QStyleOptionViewItem::HasDecoration;
+      }
+      option.state = QStyle::State_Enabled | QStyle::State_Active;
+      const QVariant foreground = index.data(Qt::ForegroundRole);
+      if (foreground.canConvert<QBrush>()) {
+        const QBrush brush = foreground.value<QBrush>();
+        option.palette.setBrush(QPalette::Text, brush);
+        option.palette.setBrush(QPalette::WindowText, brush);
+        option.palette.setBrush(QPalette::HighlightedText, brush);
+      }
+      if (view->selectionModel() && view->selectionModel()->isSelected(index)) {
+        option.state |= QStyle::State_Selected;
+      }
+      QAbstractItemDelegate *delegate = view->itemDelegateForColumn(column.column);
+      if (!delegate) {
+        delegate = view->itemDelegate();
+      }
+      if (delegate) {
+        delegate->paint(&painter, option, index);
+      }
+    };
+    for (const HoverPreviewColumn &column : std::as_const(m_columns)) {
+      if (column.expanded || column.skipPaint) {
+        continue;
+      }
+      paintColumn(column);
+    }
+    for (const HoverPreviewColumn &column : std::as_const(m_columns)) {
+      if (!column.expanded || column.skipPaint) {
+        continue;
+      }
+      // Paint the expanded cell's own opaque row background before its
+      // delegate: on an unselected row the delegate paints text only, so
+      // otherwise text and icons from the columns it covers would show through.
+      if (rowSelected) {
+        painter.fillRect(column.rect, selection);
+      } else {
+        painter.fillRect(column.rect, surface);
+        if (hoverHighlight) {
+          painter.fillRect(column.rect, rowHoverColor());
         }
       }
+      paintColumn(column);
     }
     painter.restore();
   }
@@ -457,11 +483,29 @@ private:
       }
       HoverPreviewColumn entry;
       entry.column = column;
-      entry.rect =
-          QRect(cellRect.left(), 0, expandedWidth, view->rowHeight(row));
+      entry.naturalWidth = cellRect.width();
+      entry.rect = QRect(cellRect.left(), 0, expandedWidth, view->rowHeight(row));
       entry.expanded = expandedWidth > cellRect.width();
       columns->append(entry);
-      rightmost = std::max(rightmost, cellRect.left() + expandedWidth);
+    }
+    // A long cell may cover following cells, but a covered cell must not expand
+    // on top of it or paint a tail fragment beyond it.
+    int coverRight = std::numeric_limits<int>::min();
+    for (HoverPreviewColumn &entry : *columns) {
+      if (entry.rect.left() < coverRight) {
+        entry.skipPaint = entry.rect.left() + entry.naturalWidth > coverRight;
+        entry.expanded = false;
+        entry.rect.setWidth(entry.naturalWidth);
+        continue;
+      }
+      if (entry.expanded) {
+        coverRight = entry.rect.left() + entry.rect.width();
+      }
+    }
+    for (const HoverPreviewColumn &entry : std::as_const(*columns)) {
+      if (!entry.skipPaint) {
+        rightmost = std::max(rightmost, entry.rect.left() + entry.rect.width());
+      }
     }
     if (!anyCutOff || rightmost <= 0) {
       return false;

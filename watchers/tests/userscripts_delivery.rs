@@ -448,6 +448,20 @@ fn userscripts_release_delivery_serves_dynamic_set_for_same_binary() {
     );
     let (missing_status, _) = http_get(server_address, "/missing.user.js").unwrap();
     assert_eq!(missing_status, 404);
+    let (index_status, index_body) = http_get(server_address, "/").unwrap();
+    assert_eq!(index_status, 200, "{index_body}");
+    assert!(index_body.contains("userscripts:\n"), "{index_body}");
+    for name in initial.assets.keys() {
+        assert!(
+            index_body.contains(&format!("    path: /{name}\n")),
+            "missing {name} in root index:\n{index_body}"
+        );
+    }
+    assert!(
+        index_body.contains("    path: /fallback-local.user.js\n"),
+        "missing fallback local script in root index:\n{index_body}"
+    );
+    assert!(!index_body.contains("missing.user.js"), "{index_body}");
     assert!(
         child.child.try_wait().unwrap().is_none(),
         "watchers exited early:\n{}",
@@ -471,6 +485,19 @@ fn userscripts_release_delivery_serves_dynamic_set_for_same_binary() {
     );
     let (removed_status, _) = http_get(server_address, "/nested-future.user.js").unwrap();
     assert_eq!(removed_status, 404);
+    let (index_status, index_body) = http_get(server_address, "/").unwrap();
+    assert_eq!(index_status, 200, "{index_body}");
+    for name in updated.assets.keys() {
+        assert!(
+            index_body.contains(&format!("    path: /{name}\n")),
+            "missing {name} in updated root index:\n{index_body}"
+        );
+    }
+    assert!(
+        index_body.contains("    path: /fallback-local.user.js\n"),
+        "missing fallback local script in updated root index:\n{index_body}"
+    );
+    assert!(!index_body.contains("nested-future.user.js"), "{index_body}");
     wait_for_body(
         server_address,
         "/fallback-local.user.js",

@@ -1,8 +1,9 @@
 //! Loopback delivery for userscript bundles and the Spotify music API.
 
 use crate::music::Store;
+use std::collections::BTreeSet;
 use std::env;
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -168,6 +169,14 @@ fn respond_with_music(
 
     if !matches!(request.method(), Method::Get | Method::Head) {
         return request.respond(Response::empty(405).with_header(header("Allow", "GET, HEAD")));
+    }
+    if request.url().split('?').next() == Some("/") {
+        return request.respond(
+            Response::from_string(render_index_yaml(host, bundles))
+                .with_header(header("Content-Type", "application/yaml; charset=utf-8"))
+                .with_header(header("Cache-Control", "no-store"))
+                .with_header(header("Cross-Origin-Resource-Policy", "same-origin")),
+        );
     }
     let Some(name) = bundle_name(request.url()) else {
         return request.respond(Response::empty(404));
@@ -357,6 +366,50 @@ fn bundle_name(url: &str) -> Option<&str> {
     Some(path)
 }
 
+fn available_bundle_names(directories: &[PathBuf]) -> Vec<String> {
+    let mut names = BTreeSet::new();
+    for directory in directories {
+        let Ok(entries) = fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if names.contains(&name) || bundle_name(&format!("/{name}")).is_none() {
+                continue;
+            }
+            if open_bundle(&directory.join(&name)).is_ok() {
+                names.insert(name);
+            }
+        }
+    }
+    names.into_iter().collect()
+}
+
+fn render_index_yaml(host: &str, directories: &[PathBuf]) -> String {
+    let mut out = String::from(
+        "# Generated index of the userscripts currently served by Watchers.\n",
+    );
+    out.push_str("service: watchers-userscripts\n");
+    out.push_str(&format!("base_url: http://{host}\n"));
+    let names = available_bundle_names(directories);
+    if names.is_empty() {
+        out.push_str("userscripts: []\n");
+    } else {
+        out.push_str("userscripts:\n");
+        for name in names {
+            out.push_str(&format!(
+                "  - name: {name}\n    path: /{name}\n    url: http://{host}/{name}\n"
+            ));
+        }
+    }
+    out.push_str(&format!(
+        "music_api:\n  path: {MUSIC_API_PATH}\n  url: http://{host}{MUSIC_API_PATH}\n"
+    ));
+    out
+}
+
 fn open_bundle(path: &Path) -> io::Result<File> {
     // The repository itself may be symlinked. Its served entries must be regular files.
     let file = match OpenOptions::new()
@@ -482,6 +535,67 @@ mod tests {
         }
         assert!(exchange("POST", "/title.user.js", &host).starts_with("HTTP/1.1 405"));
         assert!(exchange("GET", "/title.user.js", "external.test:8788").starts_with("HTTP/1.1 400"));
+    }
+
+    #[test]
+    fn root_index_lists_currently_served_userscripts_as_yaml() {
+        let dir = test_dir("watchers-userscripts-index");
+        fs::write(dir.0.join("alpha.user.js"), "// @version 1.0.0\n").unwrap();
+        fs::write(dir.0.join("beta.user.js"), "// @version 1.0.0\n").unwrap();
+        fs::write(dir.0.join("secret.txt"), "local data").unwrap();
+        symlink("secret.txt", dir.0.join("linked.user.js")).unwrap();
+
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let host = addr.to_string();
+        let exchange = |method: &str, url: &str| {
+            let mut client = TcpStream::connect(addr).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            write!(
+                client,
+                "{method} {url} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            let request = server
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .unwrap();
+            respond(request, &dir.0, &host).unwrap();
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            response
+        };
+
+        let index = exchange("GET", "/");
+        assert!(index.starts_with("HTTP/1.1 200"), "{index}");
+        assert!(index.contains("Content-Type: application/yaml; charset=utf-8"));
+        assert!(index.contains("Cache-Control: no-store"));
+        let body = index.split_once("\r\n\r\n").unwrap().1;
+        assert!(body.contains("userscripts:\n"), "{body}");
+        assert!(body.contains("  - name: alpha.user.js\n"), "{body}");
+        assert!(body.contains("    path: /alpha.user.js\n"), "{body}");
+        assert!(
+            body.contains(&format!("    url: http://{host}/alpha.user.js\n")),
+            "{body}"
+        );
+        assert!(body.contains("  - name: beta.user.js\n"), "{body}");
+        assert!(!body.contains("secret.txt"), "{body}");
+        assert!(!body.contains("linked.user.js"), "{body}");
+
+        let head = exchange("HEAD", "/");
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        assert_eq!(head.split_once("\r\n\r\n").unwrap().1, "");
+
+        fs::write(dir.0.join("gamma.user.js"), "// @version 1.0.0\n").unwrap();
+        fs::remove_file(dir.0.join("beta.user.js")).unwrap();
+        let refreshed = exchange("GET", "/");
+        let body = refreshed.split_once("\r\n\r\n").unwrap().1;
+        assert!(body.contains("  - name: alpha.user.js\n"), "{body}");
+        assert!(body.contains("  - name: gamma.user.js\n"), "{body}");
+        assert!(!body.contains("beta.user.js"), "{body}");
+        assert!(exchange("POST", "/").starts_with("HTTP/1.1 405"));
     }
 
     #[test]

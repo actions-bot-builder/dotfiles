@@ -117,6 +117,7 @@ public:
   using QStyledItemDelegate::QStyledItemDelegate;
 
   mutable QRect recordedRect;
+  mutable QRect recordedRow1Rect;
   mutable QList<int> paintedColumns;
 
   void paint(QPainter *painter, const QStyleOptionViewItem &option,
@@ -126,6 +127,9 @@ public:
     }
     if (index.row() == 0 && index.column() == 1) {
       recordedRect = option.rect;
+    }
+    if (index.row() == 1 && index.column() == 1) {
+      recordedRow1Rect = option.rect;
     }
     QStyledItemDelegate::paint(painter, option, index);
   }
@@ -241,6 +245,11 @@ void TableWidgetTest::hoverShowsExpandedRowPreviewForCutOffTextAndHidesInstantly
   moveAtRow(1);
   QVERIFY(preview->isVisible());
   QVERIFY(preview->mapToGlobal(QPoint(0, 0)).y() > firstRowY);
+  // Both cells are cut off. The first expands over the second, so the second
+  // must keep its normal width instead of expanding on top of the first.
+  delegate->recordedRow1Rect = {};
+  preview->grab();
+  QCOMPARE(delegate->recordedRow1Rect.width(), fx.table.columnWidth(1));
 
   // A row whose text fits shows no preview and hides the previous one.
   moveAtRow(3);

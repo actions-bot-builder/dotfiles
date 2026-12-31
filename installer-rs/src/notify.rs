@@ -1,10 +1,15 @@
-use crate::config::{DEFAULT_REPO, xdg_data_home};
+use crate::config::{
+    CONFIG_DIRECTORY, DEFAULT_REPO, read_versioned_registry, write_versioned_registry,
+    xdg_cache_home, xdg_data_home,
+};
 use crate::{FileLock, atomic_write, sync_dir, which};
+use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 pub const AUTOSTART_FILENAME: &str = "commonui-installer-update-check.desktop";
 pub const AUTOSTART_MARKER_KEY: &str = "X-CommonUI-Installer-Autostart";
@@ -257,6 +262,14 @@ pub fn send_login_update_notification(body: &str, launch_command: Option<&[Strin
 pub const PLASMASHELL_RESTART_ACTION: &str = "Restart";
 pub const PLASMASHELL_RESTART_BODY: &str = "Plasmashell restart required to update widgets";
 
+const PLASMASHELL_RESTART_STATE_FIELD: &str = "pending_restart";
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PlasmashellRestartNotification {
+    Sent,
+    AlreadyPending,
+}
+
 static PLASMASHELL_RESTART_NOTIFY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub fn plasmashell_restart_notify_argv(notify_send: &str, body: &str) -> Vec<String> {
@@ -289,20 +302,77 @@ impl Drop for ResetPlasmashellNotifyOnDrop {
 }
 
 fn plasmashell_restart_notify_lock_path() -> PathBuf {
-    crate::config::xdg_cache_home()
+    xdg_cache_home()
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join(crate::config::CONFIG_DIRECTORY)
+        .join(CONFIG_DIRECTORY)
         .join("plasmashell-restart-notify.lock")
 }
 
-pub fn spawn_plasmashell_restart_notification() -> bool {
-    let (Some(notify_send), Some(systemctl)) = (which("notify-send"), which("systemctl")) else {
+fn plasmashell_restart_notify_state_path() -> PathBuf {
+    xdg_cache_home()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join(CONFIG_DIRECTORY)
+        .join("plasmashell-restart-notify.json")
+}
+
+fn plasmashell_invocation_id(systemctl: &Path) -> Result<String, String> {
+    let program = systemctl.to_string_lossy();
+    let output = crate::systemd::run_command_with_timeout(
+        program.as_ref(),
+        &[
+            "--user",
+            "show",
+            "--property=InvocationID",
+            "--value",
+            "plasma-plasmashell.service",
+        ],
+        Duration::from_secs(5),
+    );
+    if output.code != 0 {
+        return Err(format!(
+            "could not read Plasma Shell service invocation ID: {}",
+            output.stderr.trim()
+        ));
+    }
+    let id = output.stdout.trim();
+    if id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Plasma Shell service returned an invalid invocation ID".to_owned());
+    }
+    Ok(id.to_ascii_lowercase())
+}
+
+fn restart_notification_is_pending(state_path: &Path, invocation_id: &str) -> bool {
+    let (_, pending, _) = read_versioned_registry(state_path, PLASMASHELL_RESTART_STATE_FIELD);
+    let Some(Value::Object(pending)) = pending else {
         return false;
+    };
+    pending.get("invocation_id").and_then(Value::as_str) == Some(invocation_id)
+        && pending.get("notified").and_then(Value::as_bool) == Some(true)
+}
+
+fn write_restart_notification_state(
+    state_path: &Path,
+    invocation_id: &str,
+    notified: bool,
+) -> Result<(), String> {
+    let state = json!({"invocation_id": invocation_id, "notified": notified});
+    if write_versioned_registry(state_path, PLASMASHELL_RESTART_STATE_FIELD, state, 0o600) {
+        Ok(())
+    } else {
+        Err("could not write Plasma Shell restart notification state".to_owned())
+    }
+}
+
+pub fn spawn_plasmashell_restart_notification(
+) -> Result<PlasmashellRestartNotification, String> {
+    let (Some(notify_send), Some(systemctl)) = (which("notify-send"), which("systemctl")) else {
+        return Err("notify-send or systemctl is unavailable".to_owned());
     };
     spawn_plasmashell_restart_notification_with(
         &notify_send,
         &systemctl,
         &plasmashell_restart_notify_lock_path(),
+        &plasmashell_restart_notify_state_path(),
     )
 }
 
@@ -310,25 +380,38 @@ fn spawn_plasmashell_restart_notification_with(
     notify_send: &Path,
     systemctl: &Path,
     lock_path: &Path,
-) -> bool {
+    state_path: &Path,
+) -> Result<PlasmashellRestartNotification, String> {
     if PLASMASHELL_RESTART_NOTIFY_ACTIVE
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
-        return true;
+        return Ok(PlasmashellRestartNotification::AlreadyPending);
     }
     let lock =
         match FileLock::try_acquire_exclusive(lock_path, "plasmashell restart notification lock") {
             Ok(Some(lock)) => lock,
             Ok(None) => {
                 PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
-                return true;
+                return Ok(PlasmashellRestartNotification::AlreadyPending);
             }
-            Err(_) => {
+            Err(err) => {
                 PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
-                return false;
+                return Err(err);
             }
         };
+    let invocation_id = plasmashell_invocation_id(systemctl).ok();
+    if let Some(invocation_id) = invocation_id.as_deref() {
+        if restart_notification_is_pending(state_path, invocation_id) {
+            PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+            return Ok(PlasmashellRestartNotification::AlreadyPending);
+        }
+        // Persist before spawning so repeated or concurrent heals cannot emit
+        // another toast until Plasma Shell actually restarts. A corrupt or
+        // future-version state file is left untouched and still falls back to
+        // sending the notification.
+        let _ = write_restart_notification_state(state_path, invocation_id, true);
+    }
     let argv =
         plasmashell_restart_notify_argv(&notify_send.to_string_lossy(), PLASMASHELL_RESTART_BODY);
     let script = r#"ctl="$1"; key="$2"; shift 2; action="$("$@")" || exit $?; if [ "$action" = "$key" ]; then exec "$ctl" --user restart plasma-plasmashell.service; fi"#;
@@ -342,21 +425,28 @@ fn spawn_plasmashell_restart_notification_with(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
-    let Ok(mut child) = command.spawn() else {
-        PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
-        return false;
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            if let Some(invocation_id) = invocation_id.as_deref() {
+                let _ = write_restart_notification_state(state_path, invocation_id, false);
+            }
+            PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+            return Err(format!("could not start Plasma Shell restart notification: {err}"));
+        }
     };
     let waiter = std::thread::Builder::new()
         .name("plasmashell-restart-notify".to_owned())
         .spawn(move || {
-            let _reset = ResetPlasmashellNotifyOnDrop;
+            // Drop the in-process guard before releasing the cross-process lock.
             let _lock = lock;
+            let _reset = ResetPlasmashellNotifyOnDrop;
             let _ = child.wait();
         });
     if waiter.is_err() {
         PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
     }
-    true
+    Ok(PlasmashellRestartNotification::Sent)
 }
 
 #[cfg(test)]
@@ -371,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn plasmashell_restart_notification_is_deduplicated_across_processes() {
+    fn restart_notification_stays_pending_until_plasmashell_restarts() {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -385,6 +475,10 @@ mod tests {
         let restart_log = dir.join("restart.log");
         let notify = dir.join("notify-send");
         let systemctl = dir.join("systemctl");
+        let invocation_id_path = dir.join("invocation-id");
+        let state_path = dir.join("plasmashell-restart-notify.json");
+        let lock_path = dir.join("plasmashell-restart-notify.lock");
+        fs::write(&invocation_id_path, "0123456789abcdef0123456789abcdef\n").unwrap();
         write_executable(
             &notify,
             &format!(
@@ -395,27 +489,39 @@ mod tests {
         write_executable(
             &systemctl,
             &format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
-                restart_log.display()
+                "#!/bin/sh\nif [ \"$2\" = \"show\" ]; then cat '{}'; exit 0; fi\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
+                invocation_id_path.display(),
+                restart_log.display(),
             ),
         );
-        let lock_path = dir.join("plasmashell-restart-notify.lock");
 
         let held = FileLock::try_acquire_exclusive(&lock_path, "test lock")
             .unwrap()
             .expect("held lock");
-        assert!(spawn_plasmashell_restart_notification_with(
-            &notify, &systemctl, &lock_path
-        ));
+        assert_eq!(
+            spawn_plasmashell_restart_notification_with(
+                &notify,
+                &systemctl,
+                &lock_path,
+                &state_path,
+            ),
+            Ok(PlasmashellRestartNotification::AlreadyPending)
+        );
         assert!(
             !notify_log.exists(),
             "deduplicated notification must not spawn notify-send"
         );
         drop(held);
 
-        assert!(spawn_plasmashell_restart_notification_with(
-            &notify, &systemctl, &lock_path
-        ));
+        assert_eq!(
+            spawn_plasmashell_restart_notification_with(
+                &notify,
+                &systemctl,
+                &lock_path,
+                &state_path,
+            ),
+            Ok(PlasmashellRestartNotification::Sent)
+        );
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let notified = fs::read_to_string(&notify_log)
@@ -439,6 +545,127 @@ mod tests {
         {
             std::thread::sleep(Duration::from_millis(20));
         }
+        assert_eq!(
+            spawn_plasmashell_restart_notification_with(
+                &notify,
+                &systemctl,
+                &lock_path,
+                &state_path,
+            ),
+            Ok(PlasmashellRestartNotification::AlreadyPending)
+        );
+        assert_eq!(
+            fs::read_to_string(&notify_log)
+                .unwrap()
+                .matches(PLASMASHELL_RESTART_BODY)
+                .count(),
+            1
+        );
+
+        fs::write(&invocation_id_path, "fedcba9876543210fedcba9876543210\n").unwrap();
+        assert_eq!(
+            spawn_plasmashell_restart_notification_with(
+                &notify,
+                &systemctl,
+                &lock_path,
+                &state_path,
+            ),
+            Ok(PlasmashellRestartNotification::Sent)
+        );
+        let second_deadline = Instant::now() + Duration::from_secs(5);
+        while (fs::read_to_string(&notify_log)
+            .is_ok_and(|text| text.matches(PLASMASHELL_RESTART_BODY).count() < 2)
+            || fs::read_to_string(&restart_log)
+                .is_ok_and(|text| text.matches("--user restart plasma-plasmashell.service").count() < 2)
+            || FileLock::is_locked(&lock_path, "test lock").unwrap_or(false))
+            && Instant::now() < second_deadline
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            fs::read_to_string(&notify_log)
+                .unwrap()
+                .matches(PLASMASHELL_RESTART_BODY)
+                .count(),
+            2
+        );
+        assert_eq!(
+            fs::read_to_string(&restart_log)
+                .unwrap()
+                .matches("--user restart plasma-plasmashell.service")
+                .count(),
+            2
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restart_notification_state_is_versioned_and_refuses_corrupt_or_future_files() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "commonui-notify-state-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let state_path = dir.join("plasmashell-restart-notify.json");
+
+        // Legacy unversioned state: unknown top-level and nested keys survive.
+        fs::write(
+            &state_path,
+            r#"{"pending_restart":{"invocation_id":"0123456789abcdef0123456789abcdef","notified":false,"extra":"keep"},"future_top":{"nested":true}}"#,
+        )
+        .unwrap();
+        let invocation = "0123456789abcdef0123456789abcdef";
+        assert!(!restart_notification_is_pending(&state_path, invocation));
+        assert!(write_restart_notification_state(&state_path, invocation, true).is_ok());
+        let migrated: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+        assert_eq!(migrated["schema_version"], serde_json::json!(1));
+        assert_eq!(migrated["pending_restart"]["notified"], serde_json::json!(true));
+        assert_eq!(migrated["pending_restart"]["extra"], serde_json::json!("keep"));
+        assert_eq!(migrated["future_top"]["nested"], serde_json::json!(true));
+        assert!(restart_notification_is_pending(&state_path, invocation));
+        // Re-running the write is idempotent.
+        assert!(write_restart_notification_state(&state_path, invocation, true).is_ok());
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&state_path).unwrap())
+                .unwrap(),
+            migrated
+        );
+
+        // A higher revision still loads known fields but is never overwritten.
+        let future = serde_json::json!({
+            "schema_version": 2,
+            "pending_restart": {
+                "invocation_id": invocation,
+                "notified": false,
+                "future_field": 7
+            },
+            "unknown": true
+        });
+        let future_text = serde_json::to_string_pretty(&future).unwrap();
+        fs::write(&state_path, &future_text).unwrap();
+        assert!(!restart_notification_is_pending(&state_path, invocation));
+        assert!(write_restart_notification_state(&state_path, invocation, true).is_err());
+        assert_eq!(fs::read_to_string(&state_path).unwrap(), future_text);
+
+        let future_notified = serde_json::json!({
+            "schema_version": 2,
+            "pending_restart": {"invocation_id": invocation, "notified": true}
+        });
+        fs::write(&state_path, serde_json::to_string(&future_notified).unwrap()).unwrap();
+        assert!(restart_notification_is_pending(&state_path, invocation));
+
+        // Malformed state is preserved verbatim on write.
+        let corrupt = "{ not valid json";
+        fs::write(&state_path, corrupt).unwrap();
+        assert!(!restart_notification_is_pending(&state_path, invocation));
+        assert!(write_restart_notification_state(&state_path, invocation, true).is_err());
+        assert_eq!(fs::read_to_string(&state_path).unwrap(), corrupt);
+
         let _ = fs::remove_dir_all(dir);
     }
 }

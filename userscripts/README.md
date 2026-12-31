@@ -29,7 +29,8 @@ For source-only edits, run `node userscripts/build.mjs [output-dir]` and
 embeds the dependencies declared by its `@bundle-dependency` header entries,
 and packages the resulting bundles into the Watchers release ZIP. The Watchers
 daemon serves files over loopback at `http://127.0.0.1:8788/`; this is a static HTTP endpoint, not
-WebDAV. At startup and at the configured interval it fetches the published
+WebDAV. A `GET /` returns a generated YAML index of the userscripts currently served
+(`name`, `path`, and `url`), including fallback local bundles from the configured directories. At startup and at the configured interval it fetches the published
 `userscripts-manifest.json`, verifies the SHA-256 hashes of every script listed
 in the manifest, and atomically switches its host-local cache to the complete
 verified bundle. The release download base URL, poll interval, and loopback

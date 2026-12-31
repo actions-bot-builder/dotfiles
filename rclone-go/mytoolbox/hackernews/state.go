@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	digestStateRevision uint64 = 4
+	digestStateRevision uint64 = 5
 	digestStateFilename        = "digest-state.json"
 )
 
@@ -228,11 +228,29 @@ func loadDigestState(path string) (DigestState, bool, error) {
 		}
 		state.LastDigestAt = parsed.UTC()
 	}
+	fallbackSeenAt := state.LastDigestAt
+	if meta, statErr := os.Stat(path); statErr == nil {
+		if modified := meta.ModTime().UTC(); !modified.IsZero() {
+			fallbackSeenAt = modified
+		}
+	}
 	for rawID, fields := range doc.stories {
 		id, _ := strconv.Atoi(rawID)
 		story := Story{ID: id}
 		if raw, ok := fields[storyCountField]; ok {
 			_ = json.Unmarshal(raw, &story.Count)
+		}
+		// Revision 4 rewrote story objects without seen_at, so older rows have
+		// no timestamp. Use the last save time as the closest available age.
+		if raw, ok := fields[storySeenAtField]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			var seenAt time.Time
+			if err := json.Unmarshal(raw, &seenAt); err != nil {
+				return state, false, fmt.Errorf("decode story %q seen_at in %s: %w", rawID, path, err)
+			}
+			story.SeenAt = seenAt.UTC()
+		}
+		if story.SeenAt.IsZero() {
+			story.SeenAt = fallbackSeenAt
 		}
 		// Legacy revision 1 tracked story points without occurrence counts.
 		// Each retained story already appeared at least once, so migrate it to
@@ -261,8 +279,8 @@ func loadDigestState(path string) (DigestState, bool, error) {
 
 // saveDigestState writes the current revision atomically while preserving
 // unknown top-level keys and unknown fields inside retained story objects. Only
-// the story ID (map key) and count are stored; links and other metadata are
-// dropped from known fields.
+// the story ID (map key), count, and seen_at are stored; links and other story
+// metadata are dropped from known fields.
 func saveDigestState(path string, state DigestState) error {
 	if path == "" {
 		return nil
@@ -297,17 +315,26 @@ func saveDigestState(path string, state DigestState) error {
 		if fields == nil {
 			fields = make(map[string]json.RawMessage)
 		}
-		// Current revision stores occurrence counts only. Remove legacy story
-		// metadata/links while preserving unknown fields for forward compatibility.
+		// Keep seen_at so restarting does not reset the 24-hour window and make
+		// stale stories immortal. Remove legacy metadata/links while preserving
+		// unknown fields for forward compatibility.
 		delete(fields, storyPointsField)
 		delete(fields, storyTitleField)
 		delete(fields, storyURLField)
-		delete(fields, storySeenAtField)
 		count, err := json.Marshal(story.Count)
 		if err != nil {
 			return fmt.Errorf("marshal story %d count: %w", id, err)
 		}
 		fields[storyCountField] = count
+		if story.SeenAt.IsZero() {
+			delete(fields, storySeenAtField)
+		} else {
+			seenAt, err := json.Marshal(story.SeenAt.UTC())
+			if err != nil {
+				return fmt.Errorf("marshal story %d seen_at: %w", id, err)
+			}
+			fields[storySeenAtField] = seenAt
+		}
 		encoded, err := json.Marshal(fields)
 		if err != nil {
 			return fmt.Errorf("marshal story %d: %w", id, err)

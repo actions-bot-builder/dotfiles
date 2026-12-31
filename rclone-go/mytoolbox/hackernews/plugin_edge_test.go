@@ -407,12 +407,9 @@ func TestRestartPreservesStateAndDoesNotRepeatDigestHeadless(t *testing.T) {
 	if needsRewrite {
 		t.Fatal("fresh state must not request a rewrite")
 	}
-	if !saved.LastDigestAt.Equal(baselineAt) || saved.Stories[7].Count != 2 {
+	if !saved.LastDigestAt.Equal(baselineAt) || saved.Stories[7].Count != 2 ||
+		!saved.Stories[7].SeenAt.Equal(fetchAt) {
 		t.Fatalf("persisted state before restart = %+v", saved)
-	}
-	saved.Stories[7] = Story{ID: 7, Count: 2, SeenAt: fetchAt}
-	if err := saveDigestState(statePath, saved); err != nil {
-		t.Fatal(err)
 	}
 
 	p2 := NewPlugin(cfg)
@@ -420,7 +417,8 @@ func TestRestartPreservesStateAndDoesNotRepeatDigestHeadless(t *testing.T) {
 	p2.fetchStoryDetails = func(context.Context, []int) ([]Story, error) {
 		return []Story{{ID: 7, Title: "Before restart", PubDate: digestAt.Add(-2 * time.Hour)}}, nil
 	}
-	if p2.state.Stories[7].Count != 2 || p2.state.Stories[7].Title != "" {
+	if p2.state.Stories[7].Count != 2 || !p2.state.Stories[7].SeenAt.Equal(fetchAt) ||
+		p2.state.Stories[7].Title != "" {
 		t.Fatalf("restarted plugin did not load compact story state: %+v", p2.state.Stories)
 	}
 	p2.runDigestIfDue(context.Background(), digestAt)
@@ -459,6 +457,42 @@ func TestRestartPreservesStateAndDoesNotRepeatDigestHeadless(t *testing.T) {
 	p3.runDigestIfDue(context.Background(), restartAt)
 	if cb3.notifications != 0 || len(cb3.openPaths) != 0 || cb3.releaseCalls != 0 {
 		t.Fatalf("digest repeated after restart: notifications=%d opens=%v releases=%d", cb3.notifications, cb3.openPaths, cb3.releaseCalls)
+	}
+}
+
+func TestRestartKeepsSeenAtSoStaleStoriesDoNotReappearInDigestHeadless(t *testing.T) {
+	isolateTestEnvironment(t)
+	cfg := &config.AppConfig{HackerNews: config.HackerNewsConfig{Enabled: true}}
+	firstSeen := time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC)
+	digestAt := firstSeen.Add(26 * time.Hour)
+
+	p1 := NewPlugin(cfg)
+	p1.now = func() time.Time { return firstSeen }
+	p1.ensureBaseline()
+	p1.fetchTopStories = func(context.Context) ([]int, error) { return []int{7}, nil }
+	p1.fetchOnce(context.Background())
+
+	p2 := NewPlugin(cfg)
+	callbacks := attachRestartCallbacks(p2, digestAt)
+	p2.fetchStoryDetails = func(context.Context, []int) ([]Story, error) {
+		return []Story{{ID: 7, Title: "Stale after restart"}}, nil
+	}
+	loaded := p2.state.Stories[7]
+	if loaded.Count != 1 || !loaded.SeenAt.Equal(firstSeen) {
+		t.Fatalf("restarted story = %+v, want count 1 and seen_at %v", loaded, firstSeen)
+	}
+
+	p2.runDigestIfDue(context.Background(), digestAt)
+
+	if callbacks.notifications != 0 || len(callbacks.openPaths) != 0 {
+		t.Fatalf("stale story after restart notified=%d opened=%v, want none",
+			callbacks.notifications, callbacks.openPaths)
+	}
+	if len(p2.state.Stories) != 0 {
+		t.Fatalf("stale stories after restart digest = %+v, want empty", p2.state.Stories)
+	}
+	if !p2.state.LastDigestAt.Equal(digestAt) {
+		t.Fatalf("LastDigestAt = %v, want %v", p2.state.LastDigestAt, digestAt)
 	}
 }
 
@@ -545,7 +579,7 @@ func TestPluginNeverOverwritesFutureOrMalformedStateHeadless(t *testing.T) {
 		{
 			name: "future-revision",
 			original: `{
-  "data_revision": 5,
+  "data_revision": 6,
   "last_digest_at": "2026-12-27T08:00:00Z",
   "stories": {
     "42": {"title": "Future", "count": 10, "seen_at": "2026-12-27T13:00:00Z"}

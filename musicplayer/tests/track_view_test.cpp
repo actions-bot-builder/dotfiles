@@ -17,6 +17,7 @@
 #include <QPainter>
 #include <QProxyStyle>
 #include <QSignalSpy>
+#include <QStyledItemDelegate>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -66,6 +67,21 @@ public:
       }
     }
     QProxyStyle::drawControl(element, option, painter, widget);
+  }
+};
+
+class RecordingRectDelegate final : public QStyledItemDelegate {
+public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+  mutable QList<QRect> rects;
+
+  void paint(QPainter *painter, const QStyleOptionViewItem &option,
+             const QModelIndex &index) const override {
+    if (index.row() == 0) {
+      rects.append(option.rect);
+    }
+    QStyledItemDelegate::paint(painter, option, index);
   }
 };
 
@@ -126,6 +142,7 @@ private slots:
   void hoverBandTracksTheRowAcrossColumnsAndClearsOnLeave();
   void hoveringCutOffTextShowsExpandedRowPreviewAndHidesInstantly();
   void selectedRowKeepsOneHighlightWhenHovered();
+  void selectedRowHoverPreviewKeepsOneBackgroundUnderExpandedCell();
   void artistHintStaysWhileThePointerDoes();
   void artistHintShowsTheLinkedAvatar();
   void trackTableCellElidesAtTheLastFittingCharacter();
@@ -737,6 +754,64 @@ void TrackViewTest::selectedRowKeepsOneHighlightWhenHovered() {
   QApplication::sendEvent(fx.table.viewport(), &move);
   QCOMPARE(fx.table.hoveredRow(), 0);
   QVERIFY(fx.table.viewport()->grab().toImage() == image);
+}
+
+void TrackViewTest::selectedRowHoverPreviewKeepsOneBackgroundUnderExpandedCell() {
+  TableViewFixture fx;
+  const QString longTitle = QStringLiteral("A very long title that is cut off in the column");
+  TrackItem track = makeTrack(QStringLiteral("/music/long.mp3"), longTitle, 60000);
+  track.artist = QStringLiteral("Linked Author");
+  fx.model.setTracks({track});
+  fx.showStoredOrder();
+  fx.table.resize(520, 220);
+  fx.table.setColumnWidth(TrackModel::ColTitle, 70);
+  fx.table.setColumnWidth(TrackModel::ColArtist, 60);
+  fx.table.setColumnWidth(TrackModel::ColArtistCircles, 80);
+  fx.table.setArtistLookup([](const QString &name) -> TrackTable::ArtistLinkInfo {
+    if (name == QLatin1String("Linked Author")) {
+      return {QStringLiteral("https://open.spotify.com/artist/123")};
+    }
+    return {};
+  });
+  QApplication::processEvents();
+  fx.table.selectRow(0);
+  fx.table.setFocus();
+  QApplication::processEvents();
+
+  const QRect titleCell = fx.table.visualRect(fx.proxy.index(0, TrackModel::ColTitle));
+  const QPoint hoverPosition = titleCell.center();
+  QMouseEvent move(QEvent::MouseMove, hoverPosition,
+                   fx.table.viewport()->mapToGlobal(hoverPosition), Qt::NoButton,
+                   Qt::NoButton, Qt::NoModifier);
+  QApplication::sendEvent(fx.table.viewport(), &move);
+  QApplication::processEvents();
+
+  auto *preview = fx.table.findChild<QWidget *>(QStringLiteral("commonUiRowHoverPreview"));
+  QVERIFY(preview);
+  QVERIFY(preview->isVisible());
+  QVERIFY(preview->width() > fx.table.columnWidth(TrackModel::ColTitle));
+  auto *artistDelegate = new RecordingRectDelegate(&fx.table);
+  fx.table.setItemDelegateForColumn(TrackModel::ColArtist, artistDelegate);
+  QApplication::processEvents();
+  artistDelegate->rects.clear();
+  const QImage image = preview->grab().toImage();
+  const QColor selection = CommonUi::themeColor(CommonUi::ColorRole::Selection);
+  const QRect artistCell = fx.table.visualRect(fx.proxy.index(0, TrackModel::ColArtist));
+  QVERIFY(!artistDelegate->rects.isEmpty());
+  QCOMPARE(artistDelegate->rects.last().left(), artistCell.left());
+  // The expanded title covers the cut-off artist cell; the artist cell must
+  // not expand over it and break the title's text and background.
+  QCOMPARE(artistDelegate->rects.last().width(), artistCell.width());
+  const QColor selectionPixel = image.pixelColor(5, 2);
+  QVERIFY2(selectionPixel == selection,
+           qPrintable(QStringLiteral("preview background at left is %1, expected selection %2")
+                          .arg(selectionPixel.name(), selection.name())));
+  for (int x = 5; x < image.width() - 5; ++x) {
+    QVERIFY2(image.pixelColor(x, 2) == selectionPixel,
+             qPrintable(QStringLiteral("selected preview background changed at x=%1: %2")
+                            .arg(x)
+                            .arg(image.pixelColor(x, 2).name())));
+  }
 }
 
 void TrackViewTest::artistHintStaysWhileThePointerDoes() {

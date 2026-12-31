@@ -27,6 +27,7 @@ use crate::notify::{
     autostart_is_managed, default_login_update_check_command, login_update_autostart_contents,
     login_update_autostart_path, remove_login_update_autostart,
     spawn_plasmashell_restart_notification, write_login_update_autostart,
+    PlasmashellRestartNotification,
 };
 use crate::plasmoids::{
     inspect_plasmoids, plasmoid_source_roots, quarantine_plasmoid_conflicts, setup_plasmoids,
@@ -586,13 +587,22 @@ fn notify_plasmashell_restart(opts: &DaemonOptions, manifest: &Value, log: &Inst
         );
         return;
     }
-    if spawn_plasmashell_restart_notification() {
-        log.write("INFO", "Sent notification requesting Plasma Shell restart");
-    } else {
-        log.write(
-            "WARNING",
-            "Plasma Shell restart required, but could not send notification",
-        );
+    match spawn_plasmashell_restart_notification() {
+        Ok(PlasmashellRestartNotification::Sent) => {
+            log.write("INFO", "Sent notification requesting Plasma Shell restart");
+        }
+        Ok(PlasmashellRestartNotification::AlreadyPending) => {
+            log.write(
+                "INFO",
+                "Plasma Shell restart notification is already pending for this service session",
+            );
+        }
+        Err(err) => {
+            log.write(
+                "WARNING",
+                &format!("Plasma Shell restart required, but could not send notification: {err}"),
+            );
+        }
     }
 }
 

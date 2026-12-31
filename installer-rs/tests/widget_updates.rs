@@ -184,6 +184,10 @@ printf 'Restart\n'
     write_executable(
         &env.fake_bin.join("systemctl"),
         r#"#!/bin/sh
+if [ "$1" = "--user" ] && [ "$2" = "show" ]; then
+    printf '0123456789abcdef0123456789abcdef\n'
+    exit 0
+fi
 if [ "$1" = "--user" ] && [ "$2" = "restart" ] && [ "$3" = "plasma-plasmashell.service" ] && [ -n "$FAKE_RESTART_LOG" ]; then
     printf '%s\n' "$*" >> "$FAKE_RESTART_LOG"
 fi
@@ -902,6 +906,10 @@ fn daemon_refresh_repairs_service_dropins_and_failed_units() {
         r#"#!/bin/sh
 base="$(dirname "$FAKE_RESTART_LOG")"
 printf '%s\n' "$*" >> "$base/systemctl.log"
+if [ "$1" = "--user" ] && [ "$2" = "show" ]; then
+    printf '0123456789abcdef0123456789abcdef\n'
+    exit 0
+fi
 if [ "$1" = "--user" ] && [ "$2" = "restart" ] && [ "$3" = "plasma-plasmashell.service" ] && [ -n "$FAKE_RESTART_LOG" ]; then
     printf '%s\n' "$*" >> "$FAKE_RESTART_LOG"
     exit 0
