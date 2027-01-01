@@ -84,6 +84,7 @@ private slots:
   void detailsExposeMediumSpecificActions();
   void detailsStreamButtonOffersSeasonsAndWatchOrderMovies();
   void persistedPremiereMarkerRendersStartedSeason();
+  void upcomingPremiereYearOnlyUsesYearEndAndInYearLabel();
   void editingItemSoItNoLongerMatchesFilterRemovesIt();
   void categoryPillsDriveTheListFilter();
   void seasonWatchedPopupSpawnsAtCursorPosition();
@@ -1496,6 +1497,44 @@ void WatchlistWidgetTest::
   QVERIFY(!streamBtn->isVisible());
   streamBtn->click();
   QCOMPARE(emitted, 2);
+}
+
+void WatchlistWidgetTest::upcomingPremiereYearOnlyUsesYearEndAndInYearLabel() {
+  const QDate today = CommonUi::Dates::today();
+  MediaItem specificShow = makeShow("tt_prem_specific", "Specific Date Show", 1, 2);
+  specificShow.nextReleaseDate = QStringLiteral("2028-04-15");
+  specificShow.nextReleaseUnit = 2;
+
+  MediaItem janFirstShow = makeShow("tt_prem_jan_first", "Jan First Show", 1, 2);
+  janFirstShow.nextReleaseDate = QStringLiteral("2028-01-01");
+  janFirstShow.nextReleaseUnit = 3;
+
+  MediaItem decThirtyFirstShow = makeShow("tt_prem_dec_end", "Dec End Show", 1, 2);
+  decThirtyFirstShow.nextReleaseDate = QStringLiteral("2028-12-31");
+  decThirtyFirstShow.nextReleaseUnit = 4;
+
+  const QList<PremiereEntry> entries = relatedPremiereEntries({janFirstShow, specificShow, decThirtyFirstShow}, today);
+  QCOMPARE(entries.size(), 3);
+  QCOMPARE(entries.at(0).id, specificShow.id);
+  QCOMPARE(entries.at(0).date, QDate(2028, 4, 15));
+  QCOMPARE(entries.at(1).date, QDate(2028, 12, 31));
+  QCOMPARE(entries.at(2).date, QDate(2028, 12, 31));
+
+  RelatedItemsModel model;
+  model.setMode(RelatedItemsModel::Premieres);
+  model.setPremieres(entries);
+
+  const int specificDays = today.daysTo(QDate(2028, 4, 15));
+  QCOMPARE(model.index(0, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
+           QStringLiteral("S02 · in %1d").arg(specificDays));
+  QCOMPARE(model.index(1, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
+           QStringLiteral("S04 · In 2028"));
+  QCOMPARE(model.index(2, 0).data(RelatedItemsModel::PremiereLabelRole).toString(),
+           QStringLiteral("S03 · In 2028"));
+  QCOMPARE(model.index(1, 0).data(Qt::ToolTipRole).toString(),
+           QStringLiteral("Dec End Show · Premiere S04 In 2028"));
+  QCOMPARE(model.index(2, 0).data(Qt::ToolTipRole).toString(),
+           QStringLiteral("Jan First Show · Premiere S03 In 2028"));
 }
 
 void WatchlistWidgetTest::persistedPremiereMarkerRendersStartedSeason() {
@@ -4249,6 +4288,7 @@ void WatchlistWidgetTest::addingGameOnVideoTabSwitchesToGamesCategory() {
         break;
       }
     }
+    dialog->accept();
   });
 
   QTest::keyClick(&h.widget, Qt::Key_N, Qt::ControlModifier);

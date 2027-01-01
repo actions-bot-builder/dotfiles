@@ -59,7 +59,11 @@ QList<PremiereEntry> relatedPremiereEntries(const QList<MediaItem> &shows, const
                                   premiereSeasonLabel(item, true)});
     }
     if (next.isValid() && next > today) {
-      entries.append(PremiereEntry{item.id, item.title, item.type, next, false,
+      QDate premiereDate = next;
+      if (premiereDate.month() == 1 && premiereDate.day() == 1) {
+        premiereDate = QDate(premiereDate.year(), 12, 31);
+      }
+      entries.append(PremiereEntry{item.id, item.title, item.type, premiereDate, false,
                                   premiereSeasonLabel(item, false)});
     }
   }
@@ -126,6 +130,9 @@ QVariant RelatedItemsModel::data(const QModelIndex &index, int role) const {
       if (!entry.date.isValid()) {
         return entry.aired ? QStringLiteral("Aired %1").arg(season) : season;
       }
+      if (!entry.aired && entry.date.month() == 12 && entry.date.day() == 31) {
+        return QStringLiteral("%1 · In %2").arg(season).arg(entry.date.year());
+      }
       const int days = QDate::currentDate().daysTo(entry.date);
       QString when;
       if (days == 0) {
@@ -141,12 +148,16 @@ QVariant RelatedItemsModel::data(const QModelIndex &index, int role) const {
                          : QStringLiteral("%1 · %2").arg(season, when);
     }
     case Qt::ToolTipRole: {
-      QString label =
-          QStringLiteral("%1 S%2")
-              .arg(entry.aired ? QStringLiteral("Aired") : QStringLiteral("Premiere"),
-                   entry.season);
-      if (entry.date.isValid()) {
-        label += QStringLiteral(" ") + entry.date.toString(QStringLiteral("dd/MM/yyyy"));
+      QString label;
+      if (!entry.aired && entry.date.isValid() && entry.date.month() == 12 && entry.date.day() == 31) {
+        label = QStringLiteral("Premiere S%1 In %2").arg(entry.season).arg(entry.date.year());
+      } else {
+        label = QStringLiteral("%1 S%2")
+                    .arg(entry.aired ? QStringLiteral("Aired") : QStringLiteral("Premiere"),
+                         entry.season);
+        if (entry.date.isValid()) {
+          label += QStringLiteral(" ") + entry.date.toString(QStringLiteral("dd/MM/yyyy"));
+        }
       }
       return entry.title.isEmpty() ? label : QStringLiteral("%1 · %2").arg(entry.title, label);
     }

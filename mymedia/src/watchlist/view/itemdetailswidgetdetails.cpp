@@ -340,9 +340,17 @@ void ItemDetailsWidget::updateDetails() {
                                     .arg(s->premiereStartedSeason.value_or(0))
                                     .arg(watched));
       } else if (!s->nextReleaseDate.isEmpty()) {
-        m_seasonsLabel->setText(QString("Upcoming Premiere: %1 (Watched up to: S%2)")
-                                    .arg(s->nextReleaseDate)
-                                    .arg(watched));
+        const QDate nextDate = CommonUi::Dates::day(s->nextReleaseDate);
+        if (nextDate.isValid() && ((nextDate.month() == 12 && nextDate.day() == 31) ||
+                                   (nextDate.month() == 1 && nextDate.day() == 1))) {
+          m_seasonsLabel->setText(QString("Upcoming Premiere: In %1 (Watched up to: S%2)")
+                                      .arg(nextDate.year())
+                                      .arg(watched));
+        } else {
+          m_seasonsLabel->setText(QString("Upcoming Premiere: %1 (Watched up to: S%2)")
+                                      .arg(s->nextReleaseDate)
+                                      .arg(watched));
+        }
       } else if (latest > watched + 1) {
         m_seasonsLabel->setText(
             QString("Season %1 available (Watched up to: S%2)").arg(latest).arg(watched));

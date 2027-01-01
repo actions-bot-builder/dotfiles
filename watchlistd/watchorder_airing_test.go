@@ -13,6 +13,16 @@ import (
 // premiere date. The row already on the list has to keep winning: the pick names
 // the AniList id whose episodes get polled, so switching to a row a later refresh
 // appended would silently move the poll to a different id.
+func TestFormatFuzzyDateYearOnlyNormalizesToYearEnd(t *testing.T) {
+	require.Equal(t, "2028-12-31", watchorder.FormatFuzzyDate(2028, 0, 0))
+	require.Equal(t, "2028-12-31", watchorder.FormatFuzzyDate(2028, 1, 1))
+	require.Equal(t, "2028-12-31", watchorder.FormatFuzzyDate(2028, 1, 0))
+	require.Equal(t, "2028-01-15", watchorder.FormatFuzzyDate(2028, 1, 15))
+	require.Equal(t, "2028-04-01", watchorder.FormatFuzzyDate(2028, 4, 0))
+	require.Equal(t, "2028-10-12", watchorder.FormatFuzzyDate(2028, 10, 12))
+	require.Equal(t, "", watchorder.FormatFuzzyDate(0, 0, 0))
+}
+
 func TestLatestAiringByFormatKeepsTheStoredRowOnADateTie(t *testing.T) {
 	record := watchorder.WatchOrderRecord{Items: []watchorder.WatchOrderStoredEntry{
 		watchorder.EntryFromNode(watchorder.WatchOrderNode{ID: 213805, TitleEnglish: "Show Season 2",

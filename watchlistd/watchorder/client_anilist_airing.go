@@ -13,12 +13,17 @@ import (
 	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 )
 
-func formatFuzzyDate(year, month, day int) string {
+func FormatFuzzyDate(year, month, day int) string {
 	if year <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("%04d-%02d-%02d", year, max(month, 1), max(day, 1))
+	if month <= 1 && day <= 1 {
+		return fmt.Sprintf("%04d-12-31", year)
+	}
+	return fmt.Sprintf("%04d-%02d-%02d", year, month, max(day, 1))
 }
+
+var formatFuzzyDate = FormatFuzzyDate
 
 // AniListAiringSchedule includes upcoming episodes and the newest aired one.
 // Episodes is zero when AniList has not announced a total, not when none exist.
