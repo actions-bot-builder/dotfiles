@@ -238,6 +238,7 @@ PlasmoidItem {
     fullRepresentation: UI.Panel {
         id: panel
         showInsetShadow: false
+        border.color: "transparent"
         Layout.minimumWidth: 320
         Layout.minimumHeight: 180
         Layout.preferredWidth: 500

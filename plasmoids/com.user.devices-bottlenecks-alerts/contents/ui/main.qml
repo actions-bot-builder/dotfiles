@@ -176,7 +176,7 @@ PlasmoidItem {
         Layout.minimumHeight: 100
         Layout.preferredWidth: 300
         Layout.preferredHeight: 190
-        border.color: root.hasVisibleAlerts || root.errorMessage.length > 0 ? UI.Theme.danger : UI.Theme.border
+        border.color: root.hasVisibleAlerts || root.errorMessage.length > 0 ? UI.Theme.danger : "transparent"
 
         // A tap on the panel background refreshes; it is not a link, so the
         // panel keeps the arrow cursor.

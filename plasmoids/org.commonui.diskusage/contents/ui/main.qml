@@ -193,7 +193,7 @@ PlasmoidItem {
         Layout.minimumHeight: 110
         Layout.preferredWidth: 380
         Layout.preferredHeight: 220
-        border.color: root.hasError ? UI.Theme.danger : UI.Theme.border
+        border.color: root.hasError ? UI.Theme.danger : "transparent"
 
         ColumnLayout {
             anchors.fill: parent

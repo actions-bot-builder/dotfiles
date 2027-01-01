@@ -22,7 +22,7 @@ MouseArea {
 		color: plasmoid.configuration.showBackground ? UI.Theme.window : "transparent"
 		radius: UI.Theme.cardRadius
 		border.width: UI.Theme.borderWidth
-		border.color: UI.Theme.border
+		border.color: "transparent"
 	}
 
 	property int padding: Kirigami.Units.largeSpacing // Assigned in main.qml
