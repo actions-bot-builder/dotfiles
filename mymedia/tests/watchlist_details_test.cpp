@@ -24,6 +24,7 @@
 #include "watchorder/watchordertable.h"
 #include <QAction>
 #include <QCheckBox>
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -45,6 +46,7 @@
 #include <common-qt/resizable_text_edit.h>
 #include <common-qt/standard_list_item_delegate.h>
 #include <common-qt/style_contract.h>
+#include <common-qt/tag_chip_editor.h>
 #include <common-qt/table_widget.h>
 #include <common-qt/text_popover.h>
 #include <common-qt/theme.h>
@@ -69,6 +71,7 @@ private slots:
   void posterUsesFixedPortraitCropAcrossItems();
   void movieOverrideShowsImdbScoreInsteadOfTheSeriesGraph();
   void notesRefreshKeepsCaretAndSelectionFlushesToPreviousItem();
+  void tagsUpdateOptimisticallyAndUnchangedSyncKeepsEditorHistory();
   void animeShowsBothProviderBadgesForItsSeason();
   void animeKeepsAniListWhenImdbHasNoScore();
   void animeKeepsImdbWhenAniListFails();
@@ -107,8 +110,44 @@ private slots:
   void synopsisHoverTooltipDisplay();
   void movieSynopsisFetchedFromOmdb();
   void detailsPanelActionColumnAndFramePreview();
+  void detailsBackgroundContextMenuUsesRowMenu();
   void frameHoverPopoverShowsThePlayedPath();
 };
+
+void WatchlistDetailsTest::tagsUpdateOptimisticallyAndUnchangedSyncKeepsEditorHistory() {
+  WidgetHarness h;
+  QVERIFY(h.ready());
+
+  const MediaItem show = makeShow("tt_tags_flicker", "Tag flicker show", 0, 1);
+  h.loadAndShowAndSelect({show}, show.id);
+
+  auto *editor = h.widget.findChild<CommonUi::TagChipEditor *>(QStringLiteral("watchlistTags"));
+  QVERIFY(editor);
+  QSignalSpy changed(editor, &CommonUi::TagChipEditor::tagsChanged);
+  QVERIFY(editor->addTag(QStringLiteral("ANIME")));
+  QCOMPARE(changed.count(), 1);
+  QVERIFY(editor->canUndo());
+
+  // The model takes the tag immediately, before any server round-trip, so a
+  // refresh cannot briefly show the old tag list.
+  const MediaItem *updated = h.model->showById(show.id);
+  QVERIFY(updated);
+  QCOMPARE(updated->tags, QStringList{QStringLiteral("ANIME")});
+
+  QPointer<QWidget> chip;
+  for (QWidget *child : editor->findChildren<QWidget *>()) {
+    if (child->objectName() == QStringLiteral("tagChip")) {
+      chip = child;
+      break;
+    }
+  }
+  QVERIFY(chip);
+  editor->setTags({QStringLiteral("ANIME")});
+  QVERIFY(chip);
+  QVERIFY(editor->canUndo());
+  QCOMPARE(changed.count(), 1);
+  QCOMPARE(editor->tags(), QStringList{QStringLiteral("ANIME")});
+}
 
 void WatchlistDetailsTest::
     notesRefreshKeepsCaretAndSelectionFlushesToPreviousItem() {
@@ -596,6 +635,11 @@ void WatchlistDetailsTest::
   seriesMovieAction->trigger();
   delete seriesMenu;
   QTRY_COMPARE_WITH_TIMEOUT(storedType(), QStringLiteral("movie"), 4000);
+  // The optimistic cache update reaches the model asynchronously after the
+  // refused PATCH triggers a cache-backed fetch; wait for the row to flip.
+  QTRY_VERIFY_WITH_TIMEOUT(h.model->showById(series.id) &&
+                               h.model->showById(series.id)->isMovie(),
+                           4000);
 
   QMenu *convertedMenu = rowMenuFor(series.id);
   QAction *convertedAction =
@@ -1589,6 +1633,46 @@ void WatchlistDetailsTest::movieSynopsisFetchedFromOmdb() {
   refreshDataBtn->click();
   QTRY_COMPARE_WITH_TIMEOUT(
       poster->toolTip(), QStringLiteral("Updated refreshed movie plot."), 3000);
+}
+
+void WatchlistDetailsTest::detailsBackgroundContextMenuUsesRowMenu() {
+  WidgetHarness h;
+  QVERIFY(h.ready());
+
+  MediaItem show = makeShow("tt_details_menu", "Details Menu Show", 1, 1);
+  h.loadAndShowAndSelect({show}, show.id);
+  auto *details = h.widget.findChild<ItemDetailsWidget *>();
+  QVERIFY(details);
+  QCOMPARE(details->currentImdbId(), show.id);
+
+  const QModelIndex index =
+      h.list->model()->index(TestSupport::rowOf(*h.list->model(), show.id), 0);
+  QMenu *listMenu = h.widget.buildRowMenu(h.list, index, true);
+  QMenu *detailsMenu = h.widget.buildRowMenuForItem(show.id, true);
+  QStringList listActions;
+  QStringList detailActions;
+  for (QAction *action : listMenu->actions()) {
+    listActions.append(action->text());
+  }
+  for (QAction *action : detailsMenu->actions()) {
+    detailActions.append(action->text());
+  }
+  QCOMPARE(detailActions, listActions);
+  delete listMenu;
+  delete detailsMenu;
+
+  // Right-clicking the empty area of the details pane asks for the row menu
+  // of the title on display. Disconnect the real menu popup so the test does
+  // not enter its nested event loop.
+  QObject::disconnect(details, &ItemDetailsWidget::itemContextMenuRequested, nullptr,
+                      nullptr);
+  QSignalSpy requested(details, &ItemDetailsWidget::itemContextMenuRequested);
+  auto *blankArea = h.control<QWidget>("watchlistActionColumn");
+  QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(4, 4), QPoint(500, 600));
+  QApplication::sendEvent(blankArea, &event);
+  QCOMPARE(requested.count(), 1);
+  QCOMPARE(requested.first().at(0).toString(), show.id);
+  QCOMPARE(requested.first().at(1).toPoint(), QPoint(500, 600));
 }
 
 void WatchlistDetailsTest::detailsPanelActionColumnAndFramePreview() {

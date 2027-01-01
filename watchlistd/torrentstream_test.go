@@ -255,6 +255,19 @@ func newTorrentUploadRequest(t *testing.T, target string, torrentFile []byte, ti
 	return request
 }
 
+func TestTorrentStreamStatusReportsActiveReader(t *testing.T) {
+	service := newTestTorrentService(t, 1<<20)
+	stream, err := service.AddSource(strings.Repeat("ab", 20), "Reader release")
+	require.NoError(t, err)
+	require.Equal(t, 0, stream.Status().Readers)
+	require.True(t, stream.BeginRead())
+	t.Cleanup(stream.EndRead)
+	status := stream.Status()
+	assert.Equal(t, 1, status.Readers)
+	assert.Zero(t, status.TorrentSize)
+	assert.Zero(t, status.BytesCompleted)
+}
+
 func TestTorrentServiceMergesPublicTrackers(t *testing.T) {
 	trackers := &streaming.TrackerList{Trackers: []string{"udp://public.example.test:1337/announce"}}
 	service := streaming.NewTorrentService(streaming.TorrentServiceConfig{

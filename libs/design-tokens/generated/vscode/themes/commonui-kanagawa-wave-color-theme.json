@@ -132,7 +132,7 @@
     "terminal.ansiRed": "#e08086",
     "terminal.ansiWhite": "#c4c5b0",
     "terminal.ansiYellow": "#f0d8a0",
-    "terminal.background": "#24242c",
+    "terminal.background": "#161a22",
     "terminal.foreground": "#e4dfc8",
     "terminal.selectionBackground": "#3f4d68",
     "terminalCursor.foreground": "#94b4ea",

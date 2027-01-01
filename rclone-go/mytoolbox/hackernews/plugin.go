@@ -389,8 +389,12 @@ func (p *Plugin) runDigestIfDue(ctx context.Context, now time.Time) {
 	}
 	top = filtered
 	sortDigestStories(top)
+	top, duplicateIDs := dedupeStoriesByTitle(top)
 	if len(top) > maxDigestStories {
 		top = top[:maxDigestStories]
+	}
+	for _, id := range duplicateIDs {
+		history[id] = digestAt.UTC()
 	}
 
 	if len(top) == 0 {

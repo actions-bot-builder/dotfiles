@@ -126,6 +126,17 @@ bool containsTag(const QStringList &tags, const QString &tag) {
   return false;
 }
 
+QStringList normalizedTags(const QStringList &tags) {
+  QStringList cleaned;
+  for (const QString &tag : tags) {
+    const QString value = cleanTag(tag);
+    if (!value.isEmpty() && !containsTag(cleaned, value)) {
+      cleaned.append(value);
+    }
+  }
+  return cleaned;
+}
+
 int chipRowHeight() {
   return smallControlHeight();
 }
@@ -288,20 +299,21 @@ void TagChipEditor::rebuild() {
 }
 
 void TagChipEditor::setTags(const QStringList &tags) {
+  const QStringList cleaned = normalizedTags(tags);
+  // A model refresh that carries the tags already on screen is not a new edit
+  // context: leave the chips and history alone so it cannot flicker.
+  if (cleaned == m_tags) {
+    return;
+  }
   // An external sync (a different item's tags) starts a new edit history: an
   // undo must never restore the tags of whatever the editor showed before.
   m_history.clear();
-  applyTags(tags);
+  m_tags = cleaned;
+  rebuild();
 }
 
 void TagChipEditor::applyTags(const QStringList &tags) {
-  QStringList cleaned;
-  for (const QString &tag : tags) {
-    const QString value = cleanTag(tag);
-    if (!value.isEmpty() && !containsTag(cleaned, value)) {
-      cleaned.append(value);
-    }
-  }
+  const QStringList cleaned = normalizedTags(tags);
   if (cleaned == m_tags) {
     return;
   }

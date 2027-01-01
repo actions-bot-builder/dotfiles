@@ -74,20 +74,43 @@ void WatchlistRowMenu::show(QListView *view, const QPoint &pos, bool allowReorde
   menu->deleteLater();
 }
 
+void WatchlistRowMenu::showForItem(const QString &imdbId, const QPoint &globalPos) {
+  QMenu *menu = buildForItem(imdbId, true);
+  if (!menu->isEmpty()) {
+    menu->exec(globalPos);
+  }
+  menu->deleteLater();
+}
+
 QMenu *WatchlistRowMenu::build(QListView *view, const QModelIndex &index, bool allowReorder) {
-  auto *menu = new QMenu(m_host);
   if (!view || !index.isValid()) {
-    return menu;
+    return new QMenu(m_host);
   }
   const QString imdbId = index.data(WatchlistModel::ImdbIdRole).toString();
   const QString localPath = index.data(WatchlistModel::LocalFolderRole).toString();
   const bool isItemDeleted = index.data(WatchlistModel::IsDeletedRole).toBool();
+  const QStringList targetIds = collectionTargets(view, index, allowReorder);
+  return buildMenu(imdbId, localPath, isItemDeleted, targetIds, allowReorder, true);
+}
+
+QMenu *WatchlistRowMenu::buildForItem(const QString &imdbId, bool allowReorder) {
+  const MediaItem *found = m_model ? m_model->showById(imdbId) : nullptr;
+  if (!found) {
+    return new QMenu(m_host);
+  }
+  const bool isItemDeleted = found->isDeleted || m_model->isSessionDeleted(found->id);
+  return buildMenu(found->id, m_model->localFolderFor(*found), isItemDeleted,
+                   QStringList{found->id}, allowReorder, false);
+}
+
+QMenu *WatchlistRowMenu::buildMenu(const QString &imdbId, const QString &localPath,
+                                   bool isItemDeleted, const QStringList &targetIds,
+                                   bool allowReorder, bool useViewSelection) {
+  auto *menu = new QMenu(m_host);
   // The fixed panel's proxy maps to a different source row, so resolve by id.
   const MediaItem *found = m_model ? m_model->showById(imdbId) : nullptr;
   const bool hasItem = found != nullptr;
   const MediaItem item = hasItem ? *found : MediaItem();
-
-  const QStringList targetIds = collectionTargets(view, index, allowReorder);
   const bool collectionTargetsReading = [this, &targetIds]() {
     for (const QString &id : targetIds) {
       const MediaItem *candidate = m_model ? m_model->showById(id) : nullptr;
@@ -100,8 +123,8 @@ QMenu *WatchlistRowMenu::build(QListView *view, const QModelIndex &index, bool a
 
   const QString provider = hasItem ? item.providerDisplayName() : QStringLiteral("IMDb");
   QAction *copyTitlesAction = menu->addAction(CommonUi::Icons::themeIcon({QStringLiteral("edit-copy")}), "Copy titles");
-  connect(copyTitlesAction, &QAction::triggered, menu, [this, allowReorder, hasItem, item]() {
-    if (allowReorder && m_actions.copySelection) {
+  connect(copyTitlesAction, &QAction::triggered, menu, [this, useViewSelection, hasItem, item]() {
+    if (useViewSelection && m_actions.copySelection) {
       m_actions.copySelection();
     } else if (hasItem) {
       CommonUi::Clipboard::copyText(item.title);
@@ -280,6 +303,16 @@ QMenu *WatchlistRowMenu::build(QListView *view, const QModelIndex &index, bool a
     }
     connect(movieAction, &QAction::triggered, menu,
             [this, imdbId, movie = item.isMovie()]() { m_actions.setMovie(imdbId, !movie); });
+  }
+
+  if (hasItem && !isItemDeleted && item.isTV() && m_actions.setSeriesGraphDisabled) {
+    const bool disabled =
+        m_actions.isSeriesGraphDisabled && m_actions.isSeriesGraphDisabled(item.id);
+    QAction *graphAction = menu->addAction(disabled ? QStringLiteral("Enable SeriesGraph")
+                                                    : QStringLiteral("Disable SeriesGraph"));
+    graphAction->setToolTip(QStringLiteral("Skip fetching SeriesGraph episode ratings for this title"));
+    connect(graphAction, &QAction::triggered, menu,
+            [this, imdbId, disabled]() { m_actions.setSeriesGraphDisabled(imdbId, !disabled); });
   }
 
   // A title kept only on a peer has no folder here; its recorded path is the

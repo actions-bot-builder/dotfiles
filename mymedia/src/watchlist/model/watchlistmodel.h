@@ -62,7 +62,9 @@ public:
     /// The rule engine evaluated the item as "Up to date": nothing is pending.
     UpToDateRole = Qt::UserRole + 33,
     /// Theme ink for the remote availability text painted on a card.
-    RemoteAvailabilityColorRole = Qt::UserRole + 34
+    RemoteAvailabilityColorRole = Qt::UserRole + 34,
+    /// The item's personal tags.
+    TagsRole = Qt::UserRole + 35
   };
 
   explicit WatchlistModel(QObject *parent = nullptr);
@@ -71,6 +73,7 @@ public:
   void setShows(QList<MediaItem> shows);
   void updateNotes(const QString &imdbId, const QString &notes);
   void updateSynopsis(const QString &imdbId, const QString &synopsis);
+  void updateTags(const QString &imdbId, const QStringList &tags);
   void setBacklog(const QString &imdbId, bool backlog);
   void setIgnored(const QString &imdbId, bool ignored);
   void setTrackNextSeason(const QString &imdbId, bool track);

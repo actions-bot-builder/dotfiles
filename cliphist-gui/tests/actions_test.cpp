@@ -34,7 +34,7 @@ private slots:
   void deletionFailureKeepsEntry();
   void filePathEntriesPreviewContentsBelowClipboardText();
   void directoryEntryShowsNavigableTree();
-  void previewEditsAreTransientAndCopied();
+  void previewEditsAreTransientAndCopyOriginal();
 
 private:
   void replaceBrowserWithDecodedText(const QString &text);
@@ -753,11 +753,12 @@ void ActionsTest::directoryEntryShowsNavigableTree() {
           names.indexOf(QStringLiteral("visible.txt")));
 }
 
-void ActionsTest::previewEditsAreTransientAndCopied() {
+void ActionsTest::previewEditsAreTransientAndCopyOriginal() {
   QTemporaryDir markerDir;
   QVERIFY(markerDir.isValid());
   const QString copyMarker = markerDir.filePath("wl-copy");
   qputenv("CLIPHIST_MOCK_WLCOPY_MARKER", copyMarker.toUtf8());
+  qputenv("CLIPHIST_GUI_PASTE_DELAY_MS", "10000");
 
   auto *clipboardPane = m_browser->findChild<CommonUi::FilePreviewPane *>(
       QStringLiteral("clipboardEntryPreviewPane"));
@@ -794,9 +795,31 @@ void ActionsTest::previewEditsAreTransientAndCopied() {
   copyButton->click();
 
   QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(copyMarker + ".content"), 5000);
-  QFile content(copyMarker + ".content");
-  QVERIFY(content.open(QIODevice::ReadOnly));
-  QCOMPARE(content.readAll(), QByteArray("First clip entry more"));
+  {
+    QFile content(copyMarker + ".content");
+    QVERIFY(content.open(QIODevice::ReadOnly));
+    QCOMPARE(content.readAll(), QByteArray("First clip entry"));
+  }
+  QCOMPARE(model->entryAt(0)->displayText, QStringLiteral("First clip entry"));
+
+  // Double-clicking the edited item also copies the original entry; the scratch
+  // edit remains preview-only.
+  QFile::remove(copyMarker + ".content");
+  QTest::qWait(50);
+  QVERIFY(!QFile::exists(copyMarker + ".content"));
+  const QRect rowRect = list->visualRect(model->index(0, 0));
+  // A real double-click is press/release followed by the double-click event;
+  // QAbstractItemView needs the press to record the clicked index.
+  QTest::mousePress(list->viewport(), Qt::LeftButton, Qt::NoModifier, rowRect.center());
+  QTest::mouseRelease(list->viewport(), Qt::LeftButton, Qt::NoModifier, rowRect.center());
+  QTest::mouseDClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, rowRect.center());
+  QTest::mouseRelease(list->viewport(), Qt::LeftButton, Qt::NoModifier, rowRect.center());
+  QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(copyMarker + ".content"), 5000);
+  {
+    QFile content(copyMarker + ".content");
+    QVERIFY(content.open(QIODevice::ReadOnly));
+    QCOMPARE(content.readAll(), QByteArray("First clip entry"));
+  }
   QCOMPARE(model->entryAt(0)->displayText, QStringLiteral("First clip entry"));
 }
 

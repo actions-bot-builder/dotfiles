@@ -27,6 +27,8 @@ public:
   /// Loads the ratings for `show` unless that title is already on screen. A
   /// null item clears the panel; its owner hides it.
   void setShow(const MediaItem *show);
+  /// Clears any loaded graph and shows why fetching is skipped.
+  void setBlockedMessage(const QString &message);
   void resumeLoading();
 
   /// How long a selection must settle before the ratings are fetched. Three

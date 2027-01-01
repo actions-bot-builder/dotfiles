@@ -13,6 +13,7 @@ private slots:
   void pinnedEntriesShowMostRecentFirst();
   void pinFailureLeavesMemoryAndDiskUnchanged();
   void undoRedoPinsAndUnpinsOnDisk();
+  void ctrlZAndCtrlShiftZUndoRedoPin();
   void deletingPinnedEntryRemovesItsPinFile();
 
 private:
@@ -127,6 +128,32 @@ void PinTest::undoRedoPinsAndUnpinsOnDisk() {
   const int depth = m_browser->undoStack()->count();
   pinnedFilterButton()->setChecked(true);
   QCOMPARE(m_browser->undoStack()->count(), depth);
+}
+
+void PinTest::ctrlZAndCtrlShiftZUndoRedoPin() {
+  auto *model = listModel();
+  auto *list = listView();
+  QVERIFY(model->entryAt(0));
+  const QString id = model->entryAt(0)->entryId;
+  const QString pinFile = m_browser->pinDir() + "/" +
+                          QString::fromUtf8(QUrl::toPercentEncoding(id)) +
+                          ".json";
+  QVERIFY(!QFile::exists(pinFile));
+
+  list->setFocus();
+  QApplication::processEvents();
+  QTest::keyClick(list, Qt::Key_P, Qt::ControlModifier);
+  QVERIFY(m_browser->isPinned(id));
+  QVERIFY(QFile::exists(pinFile));
+
+  QTest::keyClick(list, Qt::Key_Z, Qt::ControlModifier);
+  QVERIFY(!m_browser->isPinned(id));
+  QVERIFY(!QFile::exists(pinFile));
+  QVERIFY(!model->index(0, 0).data(ClipListModel::IsPinnedRole).toBool());
+
+  QTest::keyClick(list, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+  QVERIFY(m_browser->isPinned(id));
+  QVERIFY(QFile::exists(pinFile));
 }
 
 void PinTest::deletingPinnedEntryRemovesItsPinFile() {

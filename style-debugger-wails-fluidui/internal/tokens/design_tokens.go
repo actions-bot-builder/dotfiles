@@ -154,9 +154,9 @@ const PaletteBgTabActiveHex = "#20252e"
 
 var PaletteBgTabActive = color.NRGBA{R: 32, G: 37, B: 46, A: 255}
 
-const PaletteBgTerminalHex = "#24242c"
+const PaletteBgTerminalHex = "#161a22"
 
-var PaletteBgTerminal = color.NRGBA{R: 36, G: 36, B: 44, A: 255}
+var PaletteBgTerminal = color.NRGBA{R: 22, G: 26, B: 34, A: 255}
 
 const PaletteBgWindowHex = "#1c212b"
 
@@ -543,9 +543,9 @@ const ColorSurfaceTabActiveHex = "#20252e"
 
 var ColorSurfaceTabActive = color.NRGBA{R: 32, G: 37, B: 46, A: 255}
 
-const ColorSurfaceTerminalHex = "#24242c"
+const ColorSurfaceTerminalHex = "#161a22"
 
-var ColorSurfaceTerminal = color.NRGBA{R: 36, G: 36, B: 44, A: 255}
+var ColorSurfaceTerminal = color.NRGBA{R: 22, G: 26, B: 34, A: 255}
 
 const ColorSurfaceWarningHex = "#3c3a34"
 

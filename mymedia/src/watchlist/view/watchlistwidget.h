@@ -166,6 +166,9 @@ public:
   /// Builds the row menu for `index` without showing it; collection creation
   /// asks m_collectionNamePrompt, which tests replace with a canned answer.
   QMenu *buildRowMenu(QListView *view, const QModelIndex &index, bool allowReorder);
+  QMenu *buildRowMenuForItem(const QString &imdbId, bool allowReorder = true);
+  bool isSeriesGraphDisabledFor(const MediaItem &item) const;
+  void setSeriesGraphDisabledFor(const QString &imdbId, bool disabled);
   void setCollectionNamePrompt(std::function<QString()> prompt);
   /// Lists the books whose automatic cover match was uncertain, so each can be
   /// searched and fixed by hand.
@@ -268,6 +271,7 @@ private:
   void clearLatestWatchedIfMatching(const QString &id);
   bool showAddDialog(const QString &query = QString(), const QString &preferredImdbId = QString(),
                      const QString &format = QString());
+  void addItemFromDialog(const MediaItem &item, bool alreadyWatched);
   void updateIssueIndicator();
   void refreshTagFilterOptions();
   void refreshPlaylistFilterOptions();
@@ -290,6 +294,7 @@ private:
   /// panel. `allowReorder` is false for the latter: its order is derived from
   /// history, so the reorder action is shown disabled instead of acting on it.
   void showContextMenu(QListView *view, const QPoint &pos, bool allowReorder);
+  void showItemContextMenu(const QString &imdbId, const QPoint &globalPos);
   WatchlistRowMenu *rowMenu();
   void reorderToFirstInCategory(const QString &imdbId);
   /// Same actions as the selected-row slots below, but targeting `imdbId`. The

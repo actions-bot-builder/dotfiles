@@ -266,6 +266,16 @@ struct MediaItem {
     return !date.isEmpty() && CommonUi::Dates::day(date).isValid();
   }
 
+  /// True while the title's release date is still in the future (or an
+  /// unstarted series only has a future next-release date).
+  bool isUnreleased(const QDate &today = CommonUi::Dates::today()) const {
+    if (hasUsableReleaseDate(releaseDate) && CommonUi::Dates::day(releaseDate) > today) {
+      return true;
+    }
+    return !hasUsableReleaseDate(releaseDate) && hasUsableReleaseDate(nextReleaseDate) &&
+           CommonUi::Dates::day(nextReleaseDate) > today && !hasUnitCount();
+  }
+
   bool hasSeasonAiredAfterMark() const {
     const QDate aired = CommonUi::Dates::day(lastAirDate);
     if (!aired.isValid()) {

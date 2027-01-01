@@ -101,6 +101,9 @@ public:
   /// wait for the fetch shorten it.
   void setSeriesGraphLoadDelay(int msec);
   void resumeSeriesGraphPanelLoading();
+  /// Titles whose SeriesGraph fetching is turned off from the row menu.
+  void setSeriesGraphDisabledIds(const QStringList &ids);
+  bool isSeriesGraphDisabled(const QString &imdbId) const;
   void setItem(const QModelIndex &index);
   /// Selects the title by id; the index may come from another view over the
   /// same watchlist data (the latest-watched panel).
@@ -181,6 +184,8 @@ signals:
   void posterClicked();
   void synopsisHovered();
   void synopsisHoverLeft();
+  /// A right-click on details-pane background asks for the current title's row menu.
+  void itemContextMenuRequested(const QString &imdbId, const QPoint &globalPos);
 
   void titleEditStarted();
   void titleEditFinished();
@@ -188,6 +193,7 @@ signals:
 
 protected:
   bool eventFilter(QObject *obj, QEvent *event) override;
+  void contextMenuEvent(QContextMenuEvent *event) override;
 
 private slots:
   void queueNotesSave();
@@ -290,6 +296,7 @@ private:
   /// wait ("in 6 days") and uses a plain dash, unlike the other summaries.
   bool m_airingSuffixRelative = false;
   QStringList m_markedFolders;
+  QStringList m_seriesGraphDisabledIds;
   QString m_historyRevealTarget;
   /// Recorded-or-relocated path of the last watched file; what the frame
   /// panel's context menu copies and reveals.

@@ -91,6 +91,76 @@ inline bool sameEpisodeFile(const QString &left, const QString &right) {
   return !left.isEmpty() && !right.isEmpty() && baseName(left) == baseName(right);
 }
 
+/// Snapshot shown in the dialog while mpv plays a torrent stream.
+struct PlaybackFeedback {
+  QString title;
+  QString resumeAt;
+  bool statusKnown = false;
+  bool progressSupported = false;
+  qint64 bytesCompleted = 0;
+  qint64 bytesTotal = 0;
+  qint64 activePeers = 0;
+  qint64 totalPeers = 0;
+  int readers = 0;
+  double bytesPerSecond = 0;
+};
+
+inline QString playbackFeedbackText(const PlaybackFeedback &feedback) {
+  const QString title = feedback.title.trimmed().isEmpty() ? QStringLiteral("video")
+                                                          : feedback.title.trimmed();
+  QString text = feedback.resumeAt.isEmpty()
+                     ? QStringLiteral("Playing “%1” in mpv").arg(title)
+                     : QStringLiteral("Resuming “%1” at %2 in mpv").arg(title, feedback.resumeAt);
+  if (!feedback.statusKnown) {
+    return text + QStringLiteral(" — waiting for torrent status…");
+  }
+  if (!feedback.progressSupported) {
+    return text + QStringLiteral(
+                      " — streaming torrent (watchlistd does not report download progress)");
+  }
+  QStringList parts;
+  const qint64 total = feedback.bytesTotal > 0 ? feedback.bytesTotal : 0;
+  const qint64 completed = qBound<qint64>(0, feedback.bytesCompleted, total > 0 ? total : feedback.bytesCompleted);
+  if (total > 0) {
+    const double percent = 100.0 * static_cast<double>(completed) / static_cast<double>(total);
+    parts << QStringLiteral("%1 of %2 downloaded (%3%)")
+                 .arg(CommonUi::PathUtils::formatBytes(static_cast<quint64>(completed)))
+                 .arg(CommonUi::PathUtils::formatBytes(static_cast<quint64>(total)))
+                 .arg(percent, 0, 'f', 1);
+  } else if (completed > 0) {
+    parts << QStringLiteral("%1 downloaded")
+                 .arg(CommonUi::PathUtils::formatBytes(static_cast<quint64>(completed)));
+  }
+  if (feedback.readers > 0) {
+    parts << (completed == 0 ? QStringLiteral("mpv connected, buffering…")
+                             : QStringLiteral("mpv connected to stream"));
+  } else {
+    parts << (completed == 0 ? QStringLiteral("waiting for mpv to connect and buffer…")
+                             : QStringLiteral("waiting for mpv to connect to stream…"));
+  }
+  if (feedback.activePeers > 0) {
+    parts << QStringLiteral("%1 active peers").arg(feedback.activePeers);
+  } else if (feedback.totalPeers > 0) {
+    parts << QStringLiteral("%1 peers known").arg(feedback.totalPeers);
+  } else {
+    parts << QStringLiteral("no peers yet");
+  }
+  if (feedback.bytesPerSecond > 0.0) {
+    parts << QStringLiteral("%1/s")
+                 .arg(CommonUi::PathUtils::formatBytes(
+                     static_cast<quint64>(feedback.bytesPerSecond)));
+  }
+  return text + QStringLiteral(" — ") + parts.join(QStringLiteral(" · "));
+}
+
+inline qint64 playbackStatusInt(const QJsonObject &status, const QString &key) {
+  const QJsonValue value = status.value(key);
+  if (value.isDouble()) {
+    return value.toInteger();
+  }
+  return 0;
+}
+
 constexpr int kTargetKeyRole = Qt::UserRole;
 constexpr int kFileIDRole = Qt::UserRole;
 constexpr int kFilePathRole = Qt::UserRole + 1;

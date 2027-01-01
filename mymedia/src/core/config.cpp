@@ -367,6 +367,7 @@ void Config::afterLoad() {
   cleanList(ignoredBookmarkIds, true);
   cleanList(untrackedIgnoredFolders, true);
   cleanList(ignoredAnilistShows, true);
+  cleanList(disabledSeriesGraphIds, true);
   watchlistApiUrl = watchlistApiUrl.trimmed();
   watchlistDir = watchlistDir.trimmed();
   omdbApiKey = omdbApiKey.trimmed();

@@ -425,7 +425,7 @@ void WatchlistClient::updateTags(const QString &imdbId, const QStringList &tags)
   const QJsonObject fields{{QStringLiteral("tags"), QJsonArray::fromStringList(normalizedTags)}};
   patchItem(imdbId, fields,
             [normalizedTags](MediaItem &show) { show.tags = normalizedTags; },
-            RefreshPolicy::Always, false);
+            RefreshPolicy::Never, true);
 }
 
 void WatchlistClient::fullyIgnoreShow(const QString &imdbId) {

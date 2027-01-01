@@ -25,22 +25,28 @@ bool WatchlistWidget::showAddDialog(const QString &query, const QString &preferr
   if (!query.isEmpty() || !preferredImdbId.isEmpty() || !format.isEmpty()) {
     dlg.setPredefinedQuery(query.isEmpty() ? preferredImdbId : query, preferredImdbId, format);
   }
-  if (dlg.exec() != QDialog::Accepted) {
-    return false;
-  }
+  bool addedAny = false;
+  dlg.setKeepOpenAfterAdd(true);
+  connect(&dlg, &AddShowDialog::itemAdded, this,
+          [this, &addedAny](const MediaItem &item, bool alreadyWatched) {
+            addedAny = true;
+            addItemFromDialog(item, alreadyWatched);
+          });
+  dlg.exec();
+  return addedAny;
+}
 
-  m_pendingAddedImdbId = dlg.selectedImdbId();
+void WatchlistWidget::addItemFromDialog(const MediaItem &item, bool alreadyWatched) {
+  m_pendingAddedImdbId = item.id;
   m_search->clear();
   applyFilter();
 
-  const MediaItem item = dlg.selectedItem();
   if (!WatchlistModel::matchesCategory(item, m_model->categoryFilter())) {
     const int targetCategory =
         (item.isTV() || item.isMovie()) ? 1 : (item.isReading() ? 2 : 3);
     setCategoryFilter(targetCategory);
   }
-  m_client->addCatalogueItem(item, dlg.isAlreadyWatched());
-  return true;
+  m_client->addCatalogueItem(item, alreadyWatched);
 }
 
 void WatchlistWidget::openBookmarkImportDialog() {

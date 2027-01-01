@@ -16,11 +16,14 @@
 #include "watchlist/view/watchlistwidget.h"
 #include <common-qt/button_group.h>
 #include <common-qt/small_button.h>
+#include <common-qt/tag_chip_editor.h>
 #include <common-qt/theme.h>
 #include <common-qt/undo_toast.h>
 #include <common-qt/widgets.h>
 #include <QSignalSpy>
 #include <QDialog>
+#include <QListWidget>
+#include <QSpinBox>
 #include <QPushButton>
 #include <QtTest>
 
@@ -58,6 +61,7 @@ void installAddDialogAutoConfirm(ImdbApi &api, const QString &imdbId, const QStr
         break;
       }
     }
+    dialog->reject();
   });
 }
 
@@ -115,7 +119,145 @@ private slots:
   void restoreReportsOutcomeInStatusBar();
   void addShowWithIgnoredFlagGoesToBottom();
   void addShowWithIgnoredFlagRegistersIgnoredId();
+  void ctrlNAddDialogStaysOpenResetsFieldsAndKeepsQuery();
 };
+
+void WatchlistMutationsTest::ctrlNAddDialogStaysOpenResetsFieldsAndKeepsQuery() {
+  WidgetHarness h;
+  auto &api = h.api;
+  auto &widget = h.widget;
+  QVERIFY(h.ready());
+  QVERIFY(seedPosterCache("tt_dune_one"));
+  QVERIFY(seedPosterCache("tt_dune_two"));
+
+  h.loadAndShow({}, -1);
+  auto *client = h.client;
+
+  struct Observed {
+    bool found = false;
+    bool stayedOpenAfterFirst = false;
+    bool queryKept = false;
+    bool fieldsReset = false;
+    bool stayedOpenAfterSecond = false;
+  } observed;
+
+  QTimer::singleShot(0, [&]() {
+    AddShowDialog *dialog = nullptr;
+    for (QWidget *topLevel : QApplication::topLevelWidgets()) {
+      if ((dialog = qobject_cast<AddShowDialog *>(topLevel))) {
+        break;
+      }
+    }
+    if (!dialog) {
+      return;
+    }
+    observed.found = true;
+    auto *search = dialog->findChild<QLineEdit *>(QStringLiteral("addMediaSearchVideo"));
+    auto *results = dialog->findChild<QListWidget *>();
+    auto *notes = dialog->findChild<QLineEdit *>();
+    for (QLineEdit *edit : dialog->findChildren<QLineEdit *>()) {
+      if (edit->placeholderText().startsWith(QStringLiteral("Optional personal note"))) {
+        notes = edit;
+        break;
+      }
+    }
+    auto *spin = dialog->findChild<QSpinBox *>();
+    auto *tags = dialog->findChild<CommonUi::TagChipEditor *>();
+    auto checkBox = [dialog](const QString &prefix) -> QCheckBox * {
+      for (QCheckBox *box : dialog->findChildren<QCheckBox *>()) {
+        if (box->text().startsWith(prefix)) {
+          return box;
+        }
+      }
+      return nullptr;
+    };
+    QCheckBox *watched = checkBox(QStringLiteral("Watched"));
+    QCheckBox *backlog = checkBox(QStringLiteral("Backlog"));
+    QCheckBox *ignore = checkBox(QStringLiteral("Ignore"));
+    QCheckBox *movie = checkBox(QStringLiteral("Movie"));
+    QPushButton *add = nullptr;
+    for (QPushButton *button : dialog->findChildren<QPushButton *>()) {
+      if (button->text() == QStringLiteral("Add to Watchlist")) {
+        add = button;
+        break;
+      }
+    }
+    const bool controlsReady = search && results && notes && spin && tags && watched &&
+                               backlog && ignore && movie && add;
+    if (!controlsReady) {
+      dialog->reject();
+      return;
+    }
+
+    search->setText(QStringLiteral("Dune"));
+    ImdbSearchResult duneOne;
+    duneOne.imdbId = QStringLiteral("tt_dune_one");
+    duneOne.title = QStringLiteral("Dune");
+    duneOne.type = QStringLiteral("TV series");
+    duneOne.isMovie = false;
+    ImdbSearchResult duneTwo;
+    duneTwo.imdbId = QStringLiteral("tt_dune_two");
+    duneTwo.title = QStringLiteral("Dune: Part Two");
+    duneTwo.type = QStringLiteral("movie");
+    duneTwo.isMovie = true;
+    emit api.searchCompleted({duneOne, duneTwo});
+    QApplication::processEvents();
+
+    watched->setChecked(true);
+    backlog->setChecked(true);
+    ignore->setChecked(true);
+    spin->setValue(3);
+    notes->setText(QStringLiteral("first note"));
+    tags->addTag(QStringLiteral("FAV"));
+    add->click();
+    observed.stayedOpenAfterFirst = dialog->isVisible();
+    observed.queryKept = search->text() == QStringLiteral("Dune");
+    observed.fieldsReset = !watched->isChecked() && !backlog->isChecked() &&
+                           !ignore->isChecked() && !movie->isChecked() &&
+                           spin->value() == 0 && notes->text().isEmpty() &&
+                           tags->tags().isEmpty();
+
+    if (results->count() >= 2) {
+      results->setCurrentRow(1);
+      QApplication::processEvents();
+      add->click();
+    }
+    observed.stayedOpenAfterSecond = dialog->isVisible();
+    dialog->reject();
+  });
+
+  QTest::keyClick(&widget, Qt::Key_N, Qt::ControlModifier);
+  QVERIFY(observed.found);
+  QVERIFY(observed.stayedOpenAfterFirst);
+  QVERIFY(observed.queryKept);
+  QVERIFY(observed.fieldsReset);
+  QVERIFY(observed.stayedOpenAfterSecond);
+
+  const auto readItem = [client](const QString &id) {
+    QJsonObject obj;
+    if (!readShowFromClient(client, id, obj)) {
+      return QJsonObject();
+    }
+    return obj;
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(!readItem(QStringLiteral("tt_dune_one")).isEmpty(), 5000);
+  QTRY_VERIFY_WITH_TIMEOUT(!readItem(QStringLiteral("tt_dune_two")).isEmpty(), 5000);
+  const QJsonObject first = readItem(QStringLiteral("tt_dune_one"));
+  QCOMPARE(first.value(QStringLiteral("notes")).toString(), QStringLiteral("first note"));
+  QCOMPARE(first.value(QStringLiteral("tags")).toArray().size(), 1);
+  QCOMPARE(first.value(QStringLiteral("is_backlog")).toBool(), true);
+  QCOMPARE(first.value(QStringLiteral("is_ignored")).toBool(), true);
+  QCOMPARE(first.value(QStringLiteral("progress")).toInt(), 3);
+  QVERIFY(first.value(QStringLiteral("completed_at")).isString());
+
+  const QJsonObject second = readItem(QStringLiteral("tt_dune_two"));
+  QVERIFY(second.value(QStringLiteral("notes")).toString().isEmpty());
+  QCOMPARE(second.value(QStringLiteral("tags")).toArray().size(), 0);
+  QCOMPARE(second.value(QStringLiteral("is_backlog")).toBool(), false);
+  QCOMPARE(second.value(QStringLiteral("is_ignored")).toBool(), false);
+  QCOMPARE(second.value(QStringLiteral("completed_at")).isString(), false);
+  QCOMPARE(second.value(QStringLiteral("type")).toString(), QStringLiteral("movie"));
+}
 
 void WatchlistMutationsTest::ctrlNAddSelectsNewShowBeforeMarkingWatched() {
   WidgetHarness h;

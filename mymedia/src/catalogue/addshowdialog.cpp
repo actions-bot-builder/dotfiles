@@ -664,13 +664,43 @@ void AddShowDialog::onAddClicked() {
   item.isBacklog = isBacklog();
   item.isIgnored = isIgnored();
 
+  const bool alreadyWatched = isAlreadyWatched();
   m_selectedItem = item;
   m_chosenId = item.id;
   m_chosenTitle = item.title;
   if (m_catalogue) {
     m_catalogue->promoteSearchPoster(item.id);
   }
+  m_hasAddedItems = true;
+  emit itemAdded(item, alreadyWatched);
+  if (m_keepOpenAfterAdd) {
+    resetFormForNextAdd();
+    return;
+  }
   accept();
+}
+
+void AddShowDialog::resetFormForNextAdd() {
+  m_watchedCheck->setChecked(false);
+  m_backlogCheck->setChecked(false);
+  m_ignoreCheck->setChecked(false);
+  m_seasonSpin->setValue(0);
+  m_notesInput->clear();
+  m_selectedTags.clear();
+  m_tagsEditor->setTags({});
+  m_chosenId.clear();
+  m_chosenTitle.clear();
+  m_selectedItem = MediaItem();
+  m_movieOverride.reset();
+  // Keep the search query and result list; re-sync the movie tick to the
+  // still-selected result without carrying over the previous per-item tick.
+  if (const Candidate *current = m_picker ? m_picker->currentItem() : nullptr) {
+    onSelectionChanged(current);
+  } else {
+    applyMovieCheck(false);
+    m_progressLabel->setEnabled(true);
+    m_seasonSpin->setEnabled(true);
+  }
 }
 
 void AddShowDialog::keyPressEvent(QKeyEvent *event) {

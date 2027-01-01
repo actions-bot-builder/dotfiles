@@ -66,7 +66,11 @@ SeriesGraphDialog::SeriesGraphDialog(const MediaItem &show, QWidget *parent,
     });
   });
   setupUi();
-  startSearch(m_show.title);
+  if (m_show.isUnreleased()) {
+    m_statusLabel->setText(QStringLiteral("SeriesGraph is unavailable for unreleased titles."));
+  } else {
+    startSearch(m_show.title);
+  }
   // Application-wide so a click anywhere outside the overlay dismisses it.
   qApp->installEventFilter(this);
 }

@@ -428,16 +428,18 @@ func TestFillReleaseDatesAsksOnlyForTitlesThatMayStillBeNews(t *testing.T) {
 func TestRefreshRelatedTitlesStoresReleaseDatesFromTheLookup(t *testing.T) {
 	baseDir := t.TempDir()
 	useTestStorage(t, baseDir)
-	storage.SaveItem(core.MediaItem{ID: "tt7100001", Title: "Current Show", Type: core.MediaTypeTV, AddedAt: time.Now().UTC()})
+	now := time.Now().UTC()
+	currentYear := now.Year()
+	storage.SaveItem(core.MediaItem{ID: "tt7100001", Title: "Current Show", Type: core.MediaTypeTV, AddedAt: now})
 	stubOMDb(t, func(*http.Request) *http.Response {
 		return jsonResponse(http.StatusOK,
-			`{"Response":"true","Released":"18 Jul 2026","imdbRating":"N/A","imdbVotes":"N/A"}`)
+			fmt.Sprintf(`{"Response":"true","Released":"18 Jul %d","imdbRating":"N/A","imdbVotes":"N/A"}`, currentYear))
 	})
 
 	updated, failures := relatedpkg.RefreshRelatedTitles(context.Background(), baseDir, false,
 		func(context.Context, core.MediaItem) ([]watchlistapi.RelatedTitle, error) {
 			return []watchlistapi.RelatedTitle{
-				{Id: "tt7100002", Title: "A Premiere", Relation: string(catalogue.WikidataRelationSpinOff), Year: ptr(2026)},
+				{Id: "tt7100002", Title: "A Premiere", Relation: string(catalogue.WikidataRelationSpinOff), Year: ptr(currentYear)},
 			}, nil
 		})
 	require.Empty(t, failures)
@@ -446,7 +448,8 @@ func TestRefreshRelatedTitlesStoresReleaseDatesFromTheLookup(t *testing.T) {
 	stored, ok := relatedpkg.LoadRelatedTitles(baseDir, "tt7100001")
 	require.True(t, ok)
 	require.Len(t, stored.Related, 1)
-	require.Equal(t, "2026-07-18", *stored.Related[0].ReleaseDate)
+	require.NotNil(t, stored.Related[0].ReleaseDate)
+	require.Equal(t, fmt.Sprintf("%d-07-18", currentYear), *stored.Related[0].ReleaseDate)
 }
 
 // A hidden relation is filtered from every answer, including rows already

@@ -49,7 +49,7 @@ func TestVSCodeThemeMapsSemanticTokens(t *testing.T) {
 		"tab.activeBackground":            "#20252e",
 		"breadcrumb.background":           "#20252e",
 		"tab.inactiveBackground":          "#161a22",
-		"terminal.background":             "#24242c",
+		"terminal.background":             "#161a22",
 		"panel.background":                "#12151c",
 		"list.activeSelectionBackground":  "#2a3444",
 		"focusBorder":                     "#94b4ea",

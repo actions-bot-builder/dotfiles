@@ -23,6 +23,7 @@ class QStandardItem;
 class QStandardItemModel;
 class QTreeWidget;
 class QTreeWidgetItem;
+class QTimer;
 class QWidget;
 class MediaTreeView;
 class StreamController;
@@ -82,6 +83,8 @@ private:
   void playSelectedFile();
   void playFile(int fileId, double startSeconds = 0);
   void stopCurrentPlayer();
+  void pollPlaybackStatus();
+  void stopPlaybackPolling();
   void rebuildFileTree(const QList<TorrentFileInfo> &files);
   int selectedFileId() const;
   void focusFile(int fileId);
@@ -194,6 +197,13 @@ private:
   QLabel *m_assignmentMessage = nullptr;
 
   QPointer<QProcess> m_player;
+  QTimer *m_playbackTimer = nullptr;
+  QString m_playbackTitle;
+  QString m_playbackResumeAt;
+  qint64 m_playbackFileSize = 0;
+  qint64 m_playbackLastBytes = 0;
+  qint64 m_playbackLastPollMs = 0;
+  double m_playbackBytesPerSecond = 0;
   int m_pollAttempts = 0;
   quint64 m_loadGeneration = 0;
 };

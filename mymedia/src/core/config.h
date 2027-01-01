@@ -26,6 +26,7 @@ public:
         field("untracked_ignored_folders", &Config::untrackedIgnoredFolders,
               false),
         field("ignored_anilist_shows", &Config::ignoredAnilistShows, false),
+        field("disabled_series_graph_ids", &Config::disabledSeriesGraphIds, false),
         field("watchlist_api_url", &Config::watchlistApiUrl, false),
         field("watchlist_dir", &Config::watchlistDir, false),
         field("omdb_api_key", &Config::omdbApiKey, false),
@@ -61,6 +62,7 @@ public:
   QStringList ignoredBookmarkIds;
   QStringList untrackedIgnoredFolders;
   QStringList ignoredAnilistShows;
+  QStringList disabledSeriesGraphIds;
 
   QString watchlistApiUrl;
   QString watchlistDir;

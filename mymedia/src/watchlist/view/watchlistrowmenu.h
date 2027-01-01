@@ -49,6 +49,8 @@ public:
     std::function<void(const QString &imdbId)> streamTorrent;
     std::function<void(const QString &imdbId)> setBacklog;
     std::function<void(const QString &imdbId, bool movie)> setMovie;
+    std::function<bool(const QString &imdbId)> isSeriesGraphDisabled;
+    std::function<void(const QString &imdbId, bool disabled)> setSeriesGraphDisabled;
     std::function<void(const QString &imdbId)> setIgnored;
     std::function<void(const QString &imdbId)> fullyIgnore;
     std::function<void(const QString &imdbId)> reorderToFirst;
@@ -65,9 +67,16 @@ public:
   /// for the latest-watched panel, whose order comes from history.
   QMenu *build(QListView *view, const QModelIndex &index, bool allowReorder);
 
+  /// Builds the same menu for a title id, used by details-pane background
+  /// right-clicks where there is no row under the cursor.
+  QMenu *buildForItem(const QString &imdbId, bool allowReorder = true);
+
   void show(QListView *view, const QPoint &pos, bool allowReorder);
+  void showForItem(const QString &imdbId, const QPoint &globalPos);
 
 private:
+  QMenu *buildMenu(const QString &imdbId, const QString &localPath, bool isItemDeleted,
+                   const QStringList &targetIds, bool allowReorder, bool useViewSelection);
   /// The rows a collection acts on: the clicked row, or the whole multi-row
   /// selection when it contains the clicked row.
   QStringList collectionTargets(QListView *view, const QModelIndex &index, bool allowReorder) const;

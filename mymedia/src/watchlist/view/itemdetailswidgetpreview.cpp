@@ -14,6 +14,7 @@
 #include "watchlist/model/watchlistmodel.h"
 #include <common-qt/async_video_frame_extractor.h>
 
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QStyle>
 #include <common-qt/hover_action_controller.h>
@@ -455,6 +456,13 @@ void ItemDetailsWidget::applyPosterPixmap() {
 }
 
 bool ItemDetailsWidget::eventFilter(QObject *obj, QEvent *event) {
+  if (event->type() == QEvent::ContextMenu && obj->isWidgetType() &&
+      obj->property("detailsForwardContextMenu").toBool() && !m_activeImdbId.isEmpty()) {
+    auto *contextEvent = static_cast<QContextMenuEvent *>(event);
+    emit itemContextMenuRequested(m_activeImdbId, contextEvent->globalPos());
+    event->accept();
+    return true;
+  }
   if (m_notesEdit && obj == m_notesEdit->editor() && event->type() == QEvent::FocusOut) {
     saveCurrentNotes();
   }
@@ -529,4 +537,13 @@ bool ItemDetailsWidget::eventFilter(QObject *obj, QEvent *event) {
   }
 
   return QWidget::eventFilter(obj, event);
+}
+
+void ItemDetailsWidget::contextMenuEvent(QContextMenuEvent *event) {
+  if (m_activeImdbId.isEmpty()) {
+    QWidget::contextMenuEvent(event);
+    return;
+  }
+  emit itemContextMenuRequested(m_activeImdbId, event->globalPos());
+  event->accept();
 }

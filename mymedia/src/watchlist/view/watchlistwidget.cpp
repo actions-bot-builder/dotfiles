@@ -361,6 +361,9 @@ void WatchlistWidget::updateConfig(const Config &config) {
   if (m_poller) {
     m_poller->setApiRoot(QUrl(m_config.resolvedWatchlistApiUrl()));
   }
+  if (m_detailsWidget) {
+    m_detailsWidget->setSeriesGraphDisabledIds(m_config.disabledSeriesGraphIds);
+  }
   refreshTagFilterOptions();
   refreshPlaylistFilterOptions();
   applyFilter();

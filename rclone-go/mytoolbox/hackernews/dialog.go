@@ -131,9 +131,40 @@ func formatRelativeTime(at, now time.Time) string {
 	return fmt.Sprintf("%dh ago", int(age/time.Hour))
 }
 
+// dedupeStoriesByTitle drops later stories whose normalized titles match an
+// earlier story case-insensitively, preserving priority order. Story IDs from
+// dropped duplicates are returned so digest history can suppress them too.
+func dedupeStoriesByTitle(stories []Story) ([]Story, []int) {
+	unique := make([]Story, 0, len(stories))
+	seenTitles := make([]string, 0, len(stories))
+	var duplicateIDs []int
+	for _, story := range stories {
+		title := strings.Join(strings.Fields(story.Title), " ")
+		if title != "" {
+			duplicate := false
+			for _, seen := range seenTitles {
+				if strings.EqualFold(title, seen) {
+					duplicate = true
+					break
+				}
+			}
+			if duplicate {
+				if story.ID > 0 {
+					duplicateIDs = append(duplicateIDs, story.ID)
+				}
+				continue
+			}
+			seenTitles = append(seenTitles, title)
+		}
+		unique = append(unique, story)
+	}
+	return unique, duplicateIDs
+}
+
 func renderDigestHTML(stories []Story, digestAt time.Time) string {
 	stories = append([]Story(nil), stories...)
 	sortDigestStories(stories)
+	stories, _ = dedupeStoriesByTitle(stories)
 	var b strings.Builder
 	b.WriteString("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
 	b.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")

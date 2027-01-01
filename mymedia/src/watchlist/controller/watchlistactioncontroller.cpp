@@ -106,10 +106,22 @@ void WatchlistActionController::updateTitle(const QString &itemId, const QString
 }
 
 void WatchlistActionController::updateTags(const QString &itemId, const QStringList &tags) {
-  if (!m_client || itemId.isEmpty()) {
+  if (!m_model || !m_client || itemId.isEmpty()) {
     return;
   }
-  m_client->updateTags(itemId, tags);
+  const MediaItem *show = m_model->showById(itemId);
+  if (!show || show->isDeleted) {
+    return;
+  }
+  const QStringList normalized = normalizeTags(tags);
+  if (show->tags == normalized) {
+    return;
+  }
+  // Update the model optimistically before the patch settles: the details
+  // editor already shows the new chip, and a stale model snapshot must never
+  // make it remove and re-add the tag while the request is in flight.
+  m_model->updateTags(itemId, normalized);
+  m_client->updateTags(itemId, normalized);
 }
 
 void WatchlistActionController::setItemType(const QString &itemId, const QString &type) {

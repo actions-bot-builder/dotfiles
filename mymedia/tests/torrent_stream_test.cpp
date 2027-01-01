@@ -168,6 +168,7 @@ private slots:
   void streamDialogStaysCompactWithoutFiles();
   void streamDialogUsesEightyFivePercentOfHostHeight();
   void streamDialogShowsTorrentFilesAsTree();
+  void playbackFeedbackShowsTorrentProgressAndPlayerState();
   void streamDialogAssignmentPageKeepsRowsCompact();
   void historyStoreRoundTripsMetadata();
   void historyStoreReplacesByHash();
@@ -1464,6 +1465,58 @@ void TorrentStreamTest::streamDialogShowsTorrentFilesAsTree() {
            QStringLiteral("Kizu II.mkv"));
   QVERIFY(tree->isExpanded(show));
   QVERIFY(tree->isExpanded(movies));
+}
+
+void TorrentStreamTest::playbackFeedbackShowsTorrentProgressAndPlayerState() {
+  streamdialog_detail::PlaybackFeedback waiting;
+  waiting.title = QStringLiteral("28 Days Later 2002 2160p");
+  waiting.resumeAt = QStringLiteral("12:34");
+  QVERIFY(streamdialog_detail::playbackFeedbackText(waiting).contains(
+      QStringLiteral("Resuming “28 Days Later 2002 2160p” at 12:34 in mpv")));
+  QVERIFY(streamdialog_detail::playbackFeedbackText(waiting).contains(
+      QStringLiteral("waiting for torrent status")));
+
+  streamdialog_detail::PlaybackFeedback downloading;
+  downloading.title = QStringLiteral("28 Days Later 2002 2160p");
+  downloading.statusKnown = true;
+  downloading.progressSupported = true;
+  downloading.bytesTotal = 20LL * 1024 * 1024 * 1024;
+  downloading.bytesCompleted = 2LL * 1024 * 1024 * 1024;
+  downloading.activePeers = 3;
+  downloading.totalPeers = 9;
+  downloading.readers = 1;
+  downloading.bytesPerSecond = 5.0 * 1024 * 1024;
+  const QString text = streamdialog_detail::playbackFeedbackText(downloading);
+  QVERIFY(text.contains(QStringLiteral("10.0%")));
+  QVERIFY(text.contains(QStringLiteral("mpv connected to stream")));
+  QVERIFY(text.contains(QStringLiteral("3 active peers")));
+  QVERIFY(text.contains(QStringLiteral("/s")));
+
+  streamdialog_detail::PlaybackFeedback waitingForPlayer = downloading;
+  waitingForPlayer.bytesCompleted = 0;
+  waitingForPlayer.readers = 0;
+  waitingForPlayer.activePeers = 0;
+  waitingForPlayer.totalPeers = 0;
+  waitingForPlayer.bytesPerSecond = 0.0;
+  const QString waitingText = streamdialog_detail::playbackFeedbackText(waitingForPlayer);
+  QVERIFY(waitingText.contains(QStringLiteral("0.0%")));
+  QVERIFY(waitingText.contains(QStringLiteral("waiting for mpv")));
+  QVERIFY(waitingText.contains(QStringLiteral("no peers yet")));
+
+  streamdialog_detail::PlaybackFeedback legacy;
+  legacy.title = QStringLiteral("Old daemon release");
+  legacy.statusKnown = true;
+  legacy.progressSupported = false;
+  QVERIFY(streamdialog_detail::playbackFeedbackText(legacy).contains(
+      QStringLiteral("does not report download progress")));
+
+  const QJsonObject status = QJsonDocument::fromJson(
+      R"({"bytes_completed": 2147483648, "active_peers": 3, "readers": 1})")
+                                 .object();
+  QCOMPARE(streamdialog_detail::playbackStatusInt(status, QStringLiteral("bytes_completed")),
+           qint64(2147483648LL));
+  QCOMPARE(streamdialog_detail::playbackStatusInt(status, QStringLiteral("readers")), qint64(1));
+  QCOMPARE(streamdialog_detail::playbackStatusInt(status, QStringLiteral("missing")), qint64(0));
 }
 
 void TorrentStreamTest::streamDialogAssignmentPageKeepsRowsCompact() {

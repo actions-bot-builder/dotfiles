@@ -147,9 +147,16 @@ func ApiTorrentStatus(status streaming.TorrentStatus) watchlistapi.TorrentStatus
 		}
 		fileStats = &files
 	}
+	bytesCompleted := status.BytesCompleted
+	bytesMissing := status.BytesMissing
+	activePeers := status.ActivePeers
+	totalPeers := status.TotalPeers
+	readers := status.Readers
 	return watchlistapi.TorrentStatus{
 		Hash: status.Hash, Name: name, Title: title,
 		TorrentSize: status.TorrentSize, FileStats: fileStats,
+		BytesCompleted: &bytesCompleted, BytesMissing: &bytesMissing,
+		ActivePeers: &activePeers, TotalPeers: &totalPeers, Readers: &readers,
 	}
 }
 

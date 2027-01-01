@@ -51,6 +51,8 @@ private slots:
   void seriesGraphAiringWaitsForWatchOrdersAndUsesResolvedId();
   void seriesGraphHeatmapTooltipIncludesReviewCount();
   void seriesGraphPanelShowsHeatmapForSeriesWithoutWatchOrder();
+  void seriesGraphUnreleasedTitlesSkipFetching();
+  void seriesGraphCanBeDisabledFromRowMenuAndPersists();
   void seriesGraphPanelScrollsWhenTheShowOutgrowsIt();
   void seriesGraphDialogTakesOverInlinePanelLoad();
   void inlineSeriesGraphPanelTakesOverDialogLoad();
@@ -571,6 +573,151 @@ void SeriesGraphTest::seriesGraphPanelShowsHeatmapForSeriesWithoutWatchOrder() {
   QVERIFY(panel->isVisible());
   QTRY_COMPARE_WITH_TIMEOUT(graphRequests(), 2, 5000);
   QTRY_VERIFY_WITH_TIMEOUT(graph->isVisible(), 5000);
+}
+
+void SeriesGraphTest::seriesGraphUnreleasedTitlesSkipFetching() {
+  MockHttpServer daemon;
+  QVERIFY(daemon.listen(QHostAddress::LocalHost, 0));
+  daemon.responseHandler = [](const MockHttpServer::Request &request) {
+    if (request.path.startsWith(QStringLiteral("/api/shows/graph"))) {
+      return CommonQtTest::jsonResponse(seriesGraphAnswer(
+          1399, QStringLiteral("Released Show"),
+          QJsonArray{seriesGraphSeasonObject(
+              1, QJsonArray{seriesGraphEpisodeObject(1, 1, 8.0)})},
+          1, {}, QStringLiteral("2020")));
+    }
+    return httpResponse(404, "Not Found", QByteArray());
+  };
+
+  WidgetHarness h(
+      [&daemon](Config &config) { config.watchlistApiUrl = daemon.apiUrl(); });
+  QVERIFY(h.ready());
+  shortenSeriesGraphLoad(h.widget);
+  const auto graphRequests = [&daemon]() {
+    return requestsWithPrefix(daemon, QStringLiteral("/api/shows/graph"));
+  };
+
+  const QString unreleasedDate =
+      QDate::currentDate().addYears(100).toString(Qt::ISODate);
+  MediaItem released = makeShow("tt_released_show", "Released Show", 0, 1);
+  MediaItem futureShow = makeShow("tt_future_show", "Future Show", 0, 1);
+  futureShow.releaseDate = unreleasedDate;
+  MediaItem futureMovie = makeMovie("tt_future_movie", "Future Movie");
+  futureMovie.releaseDate = unreleasedDate;
+  h.loadAndShowAndSelect({released, futureShow, futureMovie}, futureShow.id);
+
+  auto *panel = h.control<QWidget>("watchlistSeriesGraphPanel");
+  auto *graph = h.control<QWidget>("watchlistSeriesGraphView");
+  auto *status = h.control<QLabel>("watchlistSeriesGraphStatus");
+  auto *button = h.control<QPushButton>("watchlistSeriesGraph");
+  QVERIFY(panel->isVisible());
+  QVERIFY(status->text().contains(QStringLiteral("unavailable for unreleased")));
+  QVERIFY(!graph->isVisible());
+  QVERIFY(!button->isEnabled());
+
+  h.selectId(futureMovie.id);
+  QVERIFY(!panel->isVisible());
+  QTest::qWait(150);
+  QCOMPARE(graphRequests(), 0);
+
+  // A released series still fetches normally.
+  h.selectId(released.id);
+  QTRY_COMPARE_WITH_TIMEOUT(graphRequests(), 1, 3000);
+  QTRY_VERIFY_WITH_TIMEOUT(graph->isVisible(), 3000);
+
+  // The dialog must not start a SeriesGraph lookup for an unreleased title.
+  SeriesGraphDaemonClient client(daemon.apiUrl());
+  WatchlistClient &controller = client.client;
+  SeriesGraphDialog dialog(futureShow, nullptr, &controller);
+  QTest::qWait(150);
+  QCOMPARE(graphRequests(), 1);
+  QCOMPARE(requestsWithPrefix(daemon, QStringLiteral("/api/shows/search")), 0);
+  bool showedBlockedStatus = false;
+  for (QLabel *label : dialog.findChildren<QLabel *>()) {
+    if (label->text().contains(QStringLiteral("unavailable for unreleased"))) {
+      showedBlockedStatus = true;
+      break;
+    }
+  }
+  QVERIFY(showedBlockedStatus);
+}
+
+void SeriesGraphTest::seriesGraphCanBeDisabledFromRowMenuAndPersists() {
+  MockHttpServer daemon;
+  QVERIFY(daemon.listen(QHostAddress::LocalHost, 0));
+  daemon.responseHandler = [](const MockHttpServer::Request &request) {
+    if (request.path.startsWith(QStringLiteral("/api/shows/graph"))) {
+      return CommonQtTest::jsonResponse(seriesGraphAnswer(
+          1399, QStringLiteral("Disable Show"),
+          QJsonArray{seriesGraphSeasonObject(
+              1, QJsonArray{seriesGraphEpisodeObject(1, 1, 8.0)})},
+          1, {}, QStringLiteral("2020")));
+    }
+    return httpResponse(404, "Not Found", QByteArray());
+  };
+
+  WidgetHarness h(
+      [&daemon](Config &config) { config.watchlistApiUrl = daemon.apiUrl(); });
+  QVERIFY(h.ready());
+  shortenSeriesGraphLoad(h.widget);
+  const auto graphRequests = [&daemon]() {
+    return requestsWithPrefix(daemon, QStringLiteral("/api/shows/graph"));
+  };
+  const auto rowMenuFor = [&h](const QString &id) {
+    const QModelIndex index =
+        h.list->model()->index(TestSupport::rowOf(*h.list->model(), id), 0);
+    return h.widget.buildRowMenu(h.list, index, true);
+  };
+  const auto actionWithText = [](QMenu *menu, const QString &text) -> QAction * {
+    for (QAction *candidate : menu->actions()) {
+      if (candidate->text() == text) {
+        return candidate;
+      }
+    }
+    return nullptr;
+  };
+
+  MediaItem show = makeShow("tt_disable_show", "Disable Show", 0, 1);
+  h.loadAndShowAndSelect({show}, show.id);
+  auto *panel = h.control<QWidget>("watchlistSeriesGraphPanel");
+  auto *graph = h.control<QWidget>("watchlistSeriesGraphView");
+  auto *status = h.control<QLabel>("watchlistSeriesGraphStatus");
+  auto *button = h.control<QPushButton>("watchlistSeriesGraph");
+  QTRY_COMPARE_WITH_TIMEOUT(graphRequests(), 1, 3000);
+  QTRY_VERIFY_WITH_TIMEOUT(graph->isVisible(), 3000);
+
+  QMenu *menu = rowMenuFor(show.id);
+  QAction *disable = actionWithText(menu, QStringLiteral("Disable SeriesGraph"));
+  QVERIFY(disable);
+  disable->trigger();
+  delete menu;
+
+  const QJsonObject savedAfterDisable =
+      CommonUi::JsonStore::readObject(Config::configFilePath());
+  QVERIFY(savedAfterDisable.value(QStringLiteral("disabled_series_graph_ids"))
+              .toArray()
+              .contains(QJsonValue(show.id)));
+  QVERIFY(panel->isVisible());
+  QVERIFY(status->text().contains(QStringLiteral("disabled for this title")));
+  QVERIFY(!graph->isVisible());
+  QVERIFY(!button->isEnabled());
+  QTest::qWait(150);
+  QCOMPARE(graphRequests(), 1);
+
+  QMenu *enableMenu = rowMenuFor(show.id);
+  QAction *enable = actionWithText(enableMenu, QStringLiteral("Enable SeriesGraph"));
+  QVERIFY(enable);
+  enable->trigger();
+  delete enableMenu;
+
+  const QJsonObject savedAfterEnable =
+      CommonUi::JsonStore::readObject(Config::configFilePath());
+  QVERIFY(!savedAfterEnable.value(QStringLiteral("disabled_series_graph_ids"))
+               .toArray()
+               .contains(QJsonValue(show.id)));
+  QTRY_COMPARE_WITH_TIMEOUT(graphRequests(), 2, 3000);
+  QTRY_VERIFY_WITH_TIMEOUT(graph->isVisible(), 3000);
+  QVERIFY(button->isEnabled());
 }
 
 // A long show must scroll inside the panel instead of being cut off.

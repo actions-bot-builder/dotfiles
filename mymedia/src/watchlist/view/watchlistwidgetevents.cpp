@@ -1,4 +1,5 @@
 #include "watchlist/view/watchlistwidget.h"
+#include "watchlist/view/itemdetailswidget.h"
 #include "kindle/kindlecontroller.h"
 #include "watchlist/view/watchlistrowmenu.h"
 #include "watchlist/controller/watchlistactioncontroller.h"
@@ -106,6 +107,12 @@ WatchlistRowMenu *WatchlistWidget::rowMenu() {
   actions.setMovie = [this](const QString &imdbId, bool movie) {
     m_actions->setItemType(imdbId, movie ? QStringLiteral("movie") : QStringLiteral("tv"));
   };
+  actions.isSeriesGraphDisabled = [this](const QString &imdbId) {
+    return m_config.disabledSeriesGraphIds.contains(imdbId, Qt::CaseInsensitive);
+  };
+  actions.setSeriesGraphDisabled = [this](const QString &imdbId, bool disabled) {
+    setSeriesGraphDisabledFor(imdbId, disabled);
+  };
   actions.setIgnored = [this](const QString &imdbId) { setIgnoredFor(imdbId); };
   actions.fullyIgnore = [this](const QString &imdbId) { fullyIgnoreShowFor(imdbId); };
   actions.reorderToFirst = [this](const QString &imdbId) { reorderToFirstInCategory(imdbId); };
@@ -121,6 +128,54 @@ WatchlistRowMenu *WatchlistWidget::rowMenu() {
 
 QMenu *WatchlistWidget::buildRowMenu(QListView *view, const QModelIndex &index, bool allowReorder) {
   return rowMenu()->build(view, index, allowReorder);
+}
+
+QMenu *WatchlistWidget::buildRowMenuForItem(const QString &imdbId, bool allowReorder) {
+  return rowMenu()->buildForItem(imdbId, allowReorder);
+}
+
+bool WatchlistWidget::isSeriesGraphDisabledFor(const MediaItem &item) const {
+  return item.isUnreleased() ||
+         m_config.disabledSeriesGraphIds.contains(item.id, Qt::CaseInsensitive);
+}
+
+void WatchlistWidget::setSeriesGraphDisabledFor(const QString &imdbId, bool disabled) {
+  const QString cleanId = imdbId.trimmed();
+  if (cleanId.isEmpty()) {
+    return;
+  }
+  bool changed = false;
+  for (int i = m_config.disabledSeriesGraphIds.size() - 1; i >= 0; --i) {
+    if (m_config.disabledSeriesGraphIds.at(i).compare(cleanId, Qt::CaseInsensitive) == 0) {
+      if (!disabled) {
+        m_config.disabledSeriesGraphIds.removeAt(i);
+        changed = true;
+      } else if (m_config.disabledSeriesGraphIds.at(i) != cleanId) {
+        m_config.disabledSeriesGraphIds[i] = cleanId;
+        changed = true;
+      }
+    }
+  }
+  if (disabled && !m_config.disabledSeriesGraphIds.contains(cleanId, Qt::CaseInsensitive)) {
+    m_config.disabledSeriesGraphIds.append(cleanId);
+    changed = true;
+  }
+  if (!changed) {
+    return;
+  }
+  m_config.save();
+  if (m_detailsWidget) {
+    m_detailsWidget->setSeriesGraphDisabledIds(m_config.disabledSeriesGraphIds);
+  }
+}
+
+void WatchlistWidget::showItemContextMenu(const QString &imdbId, const QPoint &globalPos) {
+  if (!m_model || !m_model->showById(imdbId)) {
+    return;
+  }
+  m_contextMenuOriginWidget = m_detailsWidget;
+  rowMenu()->showForItem(imdbId, globalPos);
+  m_contextMenuOriginWidget = nullptr;
 }
 
 void WatchlistWidget::reorderToFirstInCategory(const QString &imdbId) {

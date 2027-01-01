@@ -111,6 +111,25 @@ void ItemDetailsWidget::resumeSeriesGraphPanelLoading() {
   }
 }
 
+void ItemDetailsWidget::setSeriesGraphDisabledIds(const QStringList &ids) {
+  if (ids == m_seriesGraphDisabledIds) {
+    return;
+  }
+  m_seriesGraphDisabledIds = ids;
+  if (!m_activeImdbId.isEmpty()) {
+    updateDetails();
+  }
+}
+
+bool ItemDetailsWidget::isSeriesGraphDisabled(const QString &imdbId) const {
+  for (const QString &id : m_seriesGraphDisabledIds) {
+    if (id.compare(imdbId, Qt::CaseInsensitive) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void ItemDetailsWidget::setMarkedFolders(const QStringList &folders) {
   if (m_markedFolders == folders) {
     return;

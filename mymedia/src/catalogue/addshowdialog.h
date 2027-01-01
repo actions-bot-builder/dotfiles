@@ -43,6 +43,12 @@ public:
   /// caller's to act on rather than something to add.
   void setPurpose(const QString &title, const QString &acceptLabel);
 
+  /// Keeps the dialog open after a successful add and clears the per-item
+  /// options, so several titles can be added from one search session.
+  void setKeepOpenAfterAdd(bool keepOpen) { m_keepOpenAfterAdd = keepOpen; }
+  bool keepOpenAfterAdd() const { return m_keepOpenAfterAdd; }
+  bool hasAddedItems() const { return m_hasAddedItems; }
+
   QString selectedImdbId() const { return m_chosenId; }
   QString selectedTitle() const { return m_chosenTitle; }
   MediaItem selectedItem() const { return m_selectedItem; }
@@ -53,6 +59,9 @@ public:
   bool isIgnored() const;
   QString initialNotes() const;
   QStringList initialTags() const { return m_selectedTags; }
+
+signals:
+  void itemAdded(const MediaItem &item, bool alreadyWatched);
 
 protected:
   bool eventFilter(QObject *obj, QEvent *event) override;
@@ -83,6 +92,7 @@ private:
   QList<Candidate> candidatesFromImdbResults(const QList<ImdbSearchResult> &results) const;
   QString preferredImdbKey() const;
   void onSelectionChanged(const Candidate *candidate);
+  void resetFormForNextAdd();
   void reloadActiveTab();
   /// Moves the Movie tick to `movie` without recording it as a user override.
   void applyMovieCheck(bool movie);
@@ -120,4 +130,6 @@ private:
   /// a series on add.
   std::optional<bool> m_movieOverride;
   bool m_syncingMovieCheck = false;
+  bool m_keepOpenAfterAdd = false;
+  bool m_hasAddedItems = false;
 };

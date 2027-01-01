@@ -31,16 +31,33 @@ type TorrentFileStatus struct {
 }
 
 type TorrentStatus struct {
-	Hash        string              `json:"hash"`
-	Name        string              `json:"name,omitempty"`
-	Title       string              `json:"title,omitempty"`
-	TorrentSize int64               `json:"torrent_size"`
-	Files       []TorrentFileStatus `json:"file_stats"`
+	Hash           string              `json:"hash"`
+	Name           string              `json:"name,omitempty"`
+	Title          string              `json:"title,omitempty"`
+	TorrentSize    int64               `json:"torrent_size"`
+	Files          []TorrentFileStatus `json:"file_stats"`
+	BytesCompleted int64               `json:"bytes_completed"`
+	BytesMissing   int64               `json:"bytes_missing"`
+	ActivePeers    int                 `json:"active_peers"`
+	TotalPeers     int                 `json:"total_peers"`
+	Readers        int                 `json:"readers"`
+}
+
+func (s *TorrentStream) readerCount() int {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.Readers
 }
 
 func (s *TorrentStream) Status() TorrentStatus {
 	title := s.DisplayTitle()
-	status := TorrentStatus{Hash: s.Hash, Title: title, Name: title}
+	status := TorrentStatus{Hash: s.Hash, Title: title, Name: title, Readers: s.readerCount()}
+	if s.Handle == nil {
+		return status
+	}
+	gauges := s.Handle.Stats()
+	status.ActivePeers = gauges.ActivePeers
+	status.TotalPeers = gauges.TotalPeers
 	info := s.Handle.Info()
 	if info == nil {
 		return status
@@ -57,6 +74,12 @@ func (s *TorrentStream) Status() TorrentStatus {
 			Length: file.Length(),
 		})
 		status.TorrentSize += file.Length()
+	}
+	if completed := s.Handle.BytesCompleted(); completed > 0 {
+		status.BytesCompleted = completed
+	}
+	if status.TorrentSize > status.BytesCompleted {
+		status.BytesMissing = status.TorrentSize - status.BytesCompleted
 	}
 	return status
 }

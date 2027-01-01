@@ -129,6 +129,10 @@ void SeriesGraphPanel::setWatchedEpisode(int seasonNumber, int episodeNumber, bo
 }
 
 void SeriesGraphPanel::setShow(const MediaItem *show) {
+  if (show && show->isUnreleased()) {
+    setBlockedMessage(QStringLiteral("SeriesGraph is unavailable for unreleased titles."));
+    return;
+  }
   const QString id = show ? show->id : QString();
   const quint32 watchedSeasons = show && show->isTV() ? show->progress.value_or(0) : 0;
   if (id == m_showId) {
@@ -180,6 +184,12 @@ void SeriesGraphPanel::setShow(const MediaItem *show) {
   m_imdbId = seriesGraphImdbId(show->id);
   m_statusLabel->setText(QStringLiteral("Loading SeriesGraph ratings…"));
   m_loadTimer->start();
+}
+
+void SeriesGraphPanel::setBlockedMessage(const QString &message) {
+  setShow(nullptr);
+  m_statusLabel->setText(message);
+  m_statusLabel->show();
 }
 
 void SeriesGraphPanel::resumeLoading() {

@@ -9,6 +9,7 @@
 #include <common-qt/media_filename_parser.h>
 #include <common-qt/widgets.h>
 
+#include <QDateTime>
 #include <QLayout>
 #include <QTimer>
 #include <QSizePolicy>
@@ -391,6 +392,12 @@ void StreamDialog::playFile(int fileId, double startSeconds) {
   refreshTargets(false);
 
   stopCurrentPlayer();
+  m_playbackTitle = displayTitle;
+  m_playbackResumeAt = humanPosition(startSeconds);
+  m_playbackFileSize = file->length;
+  m_playbackLastBytes = 0;
+  m_playbackLastPollMs = 0;
+  m_playbackBytesPerSecond = 0;
   QProcess *player =
       m_controller
           ? m_controller->openStreamInMpv(url.toString(), displayTitle, m_itemID, startSeconds,
@@ -402,20 +409,119 @@ void StreamDialog::playFile(int fileId, double startSeconds) {
     setStatus(QStringLiteral("mpv could not be started. Is it installed and on PATH?"), true);
     return;
   }
-  connect(player, &QProcess::finished, player, &QObject::deleteLater);
   m_player = player;
+  connect(player, &QProcess::finished, player, &QObject::deleteLater);
+  connect(player, &QProcess::finished, this,
+          [this, player, displayTitle](int exitCode, QProcess::ExitStatus exitStatus) {
+            if (m_player != player) {
+              return;
+            }
+            stopPlaybackPolling();
+            m_player = nullptr;
+            if (exitStatus == QProcess::CrashExit || exitCode != 0) {
+              setStatus(QStringLiteral("mpv exited (%1) for “%2”.").arg(exitCode).arg(displayTitle),
+                        true);
+            } else {
+              setStatus(QStringLiteral("mpv closed for “%1”.").arg(displayTitle));
+            }
+          });
+  connect(player, &QProcess::errorOccurred, this,
+          [this, player, displayTitle](QProcess::ProcessError error) {
+            if (m_player != player || error == QProcess::Crashed) {
+              return;
+            }
+            stopPlaybackPolling();
+            setStatus(QStringLiteral("mpv stopped while playing “%1” (%2).")
+                          .arg(displayTitle, QString::number(static_cast<int>(error))),
+                      true);
+          });
   const bool historySaved = rememberCurrentTorrent(fileId, startSeconds);
   setBusy(false);
-  const QString resume = humanPosition(startSeconds);
-  const QString playbackStatus =
-      resume.isEmpty() ? QStringLiteral("Playing “%1” in mpv.").arg(displayTitle)
-                       : QStringLiteral("Resuming “%1” at %2 in mpv.").arg(displayTitle, resume);
-  setStatus(historySaved ? playbackStatus
-                         : playbackStatus + QStringLiteral(" The torrent history could not be saved."),
-            !historySaved);
+  if (player->state() == QProcess::NotRunning) {
+    const int code = player->exitCode();
+    m_player = nullptr;
+    player->deleteLater();
+    setStatus(QStringLiteral("mpv exited (%1) for “%2”.").arg(code).arg(displayTitle), true);
+    return;
+  }
+  PlaybackFeedback initial;
+  initial.title = m_playbackTitle;
+  initial.resumeAt = m_playbackResumeAt;
+  QString statusText = playbackFeedbackText(initial);
+  if (!historySaved) {
+    statusText += QStringLiteral(" The torrent history could not be saved.");
+  }
+  setStatus(statusText, !historySaved);
+  if (!m_playbackTimer) {
+    m_playbackTimer = new QTimer(this);
+    m_playbackTimer->setInterval(1000);
+    connect(m_playbackTimer, &QTimer::timeout, this, &StreamDialog::pollPlaybackStatus);
+  }
+  m_playbackTimer->start();
+  QTimer::singleShot(0, this, [this]() { pollPlaybackStatus(); });
+}
+
+void StreamDialog::pollPlaybackStatus() {
+  if (!m_player || !m_controller || m_hash.isEmpty()) {
+    return;
+  }
+  const QString hash = m_hash;
+  QPointer<StreamDialog> self(this);
+  m_controller->fetchTorrent(
+      hash, [this, self, hash](bool ok, const QJsonObject &status, const QString &error) {
+        if (!self || !m_player || hash.compare(m_hash, Qt::CaseInsensitive) != 0) {
+          return;
+        }
+        PlaybackFeedback feedback;
+        feedback.title = m_playbackTitle;
+        feedback.resumeAt = m_playbackResumeAt;
+        if (!ok) {
+          setStatus(playbackFeedbackText(feedback) + QStringLiteral(" (%1)").arg(error),
+                    true);
+          return;
+        }
+        feedback.statusKnown = true;
+        feedback.progressSupported = status.contains(QStringLiteral("bytes_completed")) ||
+                                     status.contains(QStringLiteral("active_peers")) ||
+                                     status.contains(QStringLiteral("readers"));
+        feedback.bytesCompleted = playbackStatusInt(status, QStringLiteral("bytes_completed"));
+        feedback.bytesTotal = playbackStatusInt(status, QStringLiteral("torrent_size"));
+        if (feedback.bytesTotal <= 0) {
+          feedback.bytesTotal = m_playbackFileSize;
+        }
+        feedback.activePeers = playbackStatusInt(status, QStringLiteral("active_peers"));
+        feedback.totalPeers = playbackStatusInt(status, QStringLiteral("total_peers"));
+        feedback.readers = static_cast<int>(playbackStatusInt(status, QStringLiteral("readers")));
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (m_playbackLastPollMs > 0 && nowMs > m_playbackLastPollMs &&
+            feedback.bytesCompleted >= m_playbackLastBytes) {
+          const double instant =
+              static_cast<double>(feedback.bytesCompleted - m_playbackLastBytes) * 1000.0 /
+              static_cast<double>(nowMs - m_playbackLastPollMs);
+          m_playbackBytesPerSecond = m_playbackBytesPerSecond > 0.0
+                                         ? m_playbackBytesPerSecond * 0.6 + instant * 0.4
+                                         : instant;
+        } else if (feedback.bytesCompleted == 0 && m_playbackLastBytes == 0) {
+          m_playbackBytesPerSecond = 0.0;
+        }
+        m_playbackLastPollMs = nowMs;
+        m_playbackLastBytes = feedback.bytesCompleted;
+        feedback.bytesPerSecond = feedback.progressSupported ? m_playbackBytesPerSecond : 0.0;
+        setStatus(playbackFeedbackText(feedback));
+      });
+}
+
+void StreamDialog::stopPlaybackPolling() {
+  if (m_playbackTimer) {
+    m_playbackTimer->stop();
+  }
+  m_playbackLastPollMs = 0;
+  m_playbackLastBytes = 0;
+  m_playbackBytesPerSecond = 0;
 }
 
 void StreamDialog::stopCurrentPlayer() {
+  stopPlaybackPolling();
   if (!m_player) {
     return;
   }

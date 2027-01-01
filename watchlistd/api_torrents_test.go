@@ -13,7 +13,8 @@ import (
 func TestAPITorrentStatusMapsFilesAndOptionalText(t *testing.T) {
 	status := app.ApiTorrentStatus(streaming.TorrentStatus{
 		Hash: "abc123", Name: "Release", Title: "Display title", TorrentSize: 64,
-		Files: []streaming.TorrentFileStatus{{ID: 1, Path: "movie.mkv", Length: 64}},
+		Files:          []streaming.TorrentFileStatus{{ID: 1, Path: "movie.mkv", Length: 64}},
+		BytesCompleted: 16, BytesMissing: 48, ActivePeers: 3, TotalPeers: 9, Readers: 1,
 	})
 
 	require.Equal(t, "abc123", status.Hash)
@@ -22,11 +23,19 @@ func TestAPITorrentStatusMapsFilesAndOptionalText(t *testing.T) {
 	require.Equal(t, int64(64), status.TorrentSize)
 	require.NotNil(t, status.FileStats)
 	require.Equal(t, []watchlistapi.TorrentFileStatus{{Id: 1, Path: "movie.mkv", Length: 64}}, *status.FileStats)
+	require.NotNil(t, status.BytesCompleted)
+	require.Equal(t, int64(16), *status.BytesCompleted)
+	require.Equal(t, int64(48), *status.BytesMissing)
+	require.Equal(t, 3, *status.ActivePeers)
+	require.Equal(t, 9, *status.TotalPeers)
+	require.Equal(t, 1, *status.Readers)
 
 	empty := app.ApiTorrentStatus(streaming.TorrentStatus{Hash: "abc123"})
 	require.Nil(t, empty.Name)
 	require.Nil(t, empty.Title)
 	require.Nil(t, empty.FileStats)
+	require.Equal(t, int64(0), *empty.BytesCompleted)
+	require.Equal(t, 0, *empty.Readers)
 }
 
 func TestAPITorrentSearchResponseKeepsEngineAndEmptyArrays(t *testing.T) {

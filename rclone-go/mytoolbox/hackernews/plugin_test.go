@@ -1090,6 +1090,87 @@ func TestRenderDigestHTMLSortsByCountThenNewestPubDate(t *testing.T) {
 	}
 }
 
+func TestRenderDigestHTMLDeduplicatesTitlesCaseInsensitively(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	stories := []Story{
+		{ID: 1, Title: "WhatsApp's Metadata Collection Undermines End-to-End Encryption", Count: 1, PubDate: now.Add(-24 * time.Hour)},
+		{ID: 2, Title: "WhatsApp's metadata collection undermines end-to-end encryption", Count: 1, PubDate: now.Add(-26 * time.Hour)},
+		{ID: 3, Title: "  whatsapp's   Metadata Collection Undermines End-to-End Encryption ", Count: 5, PubDate: now.Add(-30 * time.Hour)},
+		{ID: 4, Title: "Different Story", Count: 1, PubDate: now.Add(-time.Hour)},
+	}
+	output := renderDigestHTML(stories, now)
+	if count := strings.Count(output, "<li><a href="); count != 2 {
+		t.Fatalf("digest story links = %d, want 2:\n%s", count, output)
+	}
+	if !strings.Contains(output, `href="https://news.ycombinator.com/item?id=3"`) ||
+		!strings.Contains(output, `href="https://news.ycombinator.com/item?id=4"`) {
+		t.Fatalf("digest did not keep the highest-ranked unique stories:\n%s", output)
+	}
+	for _, dropped := range []string{"item?id=1", "item?id=2"} {
+		if strings.Contains(output, dropped) {
+			t.Fatalf("digest repeated a case-insensitive duplicate (%s):\n%s", dropped, output)
+		}
+	}
+}
+
+func TestDigestDeduplicatesCaseInsensitiveTitlesAndRecordsHistory(t *testing.T) {
+	now := time.Date(2026, 12, 28, 15, 0, 0, 0, time.Local)
+	h := newTestHarness(t, now)
+	p := h.plugin
+	p.fetchStoryDetails = func(_ context.Context, ids []int) ([]Story, error) {
+		return []Story{
+			{ID: 1, Title: "Shared Story", PubDate: now.Add(-2 * time.Hour)},
+			{ID: 2, Title: "shared story", PubDate: now.Add(-4 * time.Hour)},
+			{ID: 3, Title: "Unique Story", PubDate: now.Add(-3 * time.Hour)},
+		}, nil
+	}
+	p.state = DigestState{
+		LastDigestAt: time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local),
+		Stories: map[int]Story{
+			1: {ID: 1, Count: 5, SeenAt: now.Add(-time.Hour)},
+			2: {ID: 2, Count: 3, SeenAt: now.Add(-time.Hour)},
+			3: {ID: 3, Count: 2, SeenAt: now.Add(-time.Hour)},
+		},
+	}
+
+	p.runDigestIfDue(context.Background(), now)
+	if got := h.notificationCount(); got != 1 {
+		t.Fatalf("notification calls = %d, want 1", got)
+	}
+	h.clickOpen(t, 0)
+	data, err := os.ReadFile(p.digestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(data)
+	if count := strings.Count(html, "<li><a href="); count != 2 {
+		t.Fatalf("digest story links = %d, want 2:\n%s", count, html)
+	}
+	if !strings.Contains(html, ">Shared Story</a>") || !strings.Contains(html, ">Unique Story</a>") {
+		t.Fatalf("digest missing expected stories:\n%s", html)
+	}
+	if strings.Contains(html, ">shared story</a>") || strings.Contains(html, "item?id=2") {
+		t.Fatalf("digest included case-insensitive duplicate:\n%s", html)
+	}
+
+	historyData, err := os.ReadFile(p.digestHistoryPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(historyData); got != "1\n2\n3\n" {
+		t.Fatalf("digest history = %q, want duplicate ID recorded too", got)
+	}
+	persisted, needsRewrite, err := loadDigestState(p.statePath)
+	if err != nil || needsRewrite {
+		t.Fatalf("loadDigestState() = (%+v, %v, %v)", persisted, needsRewrite, err)
+	}
+	for _, id := range []int{1, 2, 3} {
+		if !persisted.DigestHistory[id].Equal(now) {
+			t.Fatalf("persisted digest history %d = %v, want %v", id, persisted.DigestHistory[id], now)
+		}
+	}
+}
+
 func TestFormatRelativeTime(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	cases := []struct {

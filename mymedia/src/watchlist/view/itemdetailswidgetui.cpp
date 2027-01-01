@@ -39,16 +39,24 @@ void ItemDetailsWidget::setupUi() {
   auto *layout = new QVBoxLayout(this);
   layout->setContentsMargins(12, 0, 0, 0);
   layout->setSpacing(0);
+  const auto forwardContextMenu = [this](QWidget *widget) {
+    widget->setContextMenuPolicy(Qt::NoContextMenu);
+    widget->setProperty("detailsForwardContextMenu", true);
+    widget->installEventFilter(this);
+  };
   auto *splitter = new CommonUi::GripSplitter(Qt::Vertical, this);
   splitter->setObjectName(QStringLiteral("watchlistDetailsSplitter"));
+  forwardContextMenu(splitter);
 
   auto *upper = new QWidget(splitter);
+  forwardContextMenu(upper);
   auto *upperLayout = new QVBoxLayout(upper);
   upperLayout->setContentsMargins(0, 0, 0, 6);
   upperLayout->setSpacing(6);
   setupPosterRow(upperLayout);
 
   auto *lower = new QWidget(splitter);
+  forwardContextMenu(lower);
   auto *lowerLayout = new QVBoxLayout(lower);
   lowerLayout->setContentsMargins(0, 6, 0, 0);
   lowerLayout->setSpacing(6);
@@ -66,6 +74,9 @@ void ItemDetailsWidget::setupUi() {
 
 void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
   auto *posterActionsWidget = new QWidget(this);
+  posterActionsWidget->setContextMenuPolicy(Qt::NoContextMenu);
+  posterActionsWidget->setProperty("detailsForwardContextMenu", true);
+  posterActionsWidget->installEventFilter(this);
   posterActionsWidget->setObjectName(QStringLiteral("watchlistPosterActionsRow"));
   auto *posterActionsRow = new QHBoxLayout(posterActionsWidget);
   posterActionsRow->setContentsMargins(0, 0, 0, 0);
@@ -89,6 +100,9 @@ void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
   // stack sits between it and the poster.
   auto *actionColumnWidget = new QWidget(posterActionsWidget);
   actionColumnWidget->setObjectName(QStringLiteral("watchlistActionColumn"));
+  actionColumnWidget->setContextMenuPolicy(Qt::NoContextMenu);
+  actionColumnWidget->setProperty("detailsForwardContextMenu", true);
+  actionColumnWidget->installEventFilter(this);
   actionColumnWidget->setFixedWidth(kActionColumnWidth);
   auto *actionColumn = new QVBoxLayout(actionColumnWidget);
   actionColumn->setContentsMargins(0, 0, 0, 0);
@@ -97,6 +111,9 @@ void ItemDetailsWidget::setupPosterRow(QVBoxLayout *detailsLayout) {
   // Keep the frame/notes column at least kFrameColumnWidth wide and let it
   // absorb any extra details-pane width instead of leaving a gap.
   auto *frameAndNotesWidget = new QWidget(posterActionsWidget);
+  frameAndNotesWidget->setContextMenuPolicy(Qt::NoContextMenu);
+  frameAndNotesWidget->setProperty("detailsForwardContextMenu", true);
+  frameAndNotesWidget->installEventFilter(this);
   frameAndNotesWidget->setObjectName("watchlistFrameAndNotes");
   frameAndNotesWidget->setMinimumWidth(kFrameColumnWidth);
   auto *frameAndNotes = new QVBoxLayout(frameAndNotesWidget);
@@ -311,6 +328,9 @@ void ItemDetailsWidget::setupSeasonsRow(QVBoxLayout *detailsLayout) {
                          {CommonUi::ColorRole::PrimaryText, CommonUi::FontScale::Sm, true});
 
   m_seasonsRow = new QWidget(this);
+  m_seasonsRow->setContextMenuPolicy(Qt::NoContextMenu);
+  m_seasonsRow->setProperty("detailsForwardContextMenu", true);
+  m_seasonsRow->installEventFilter(this);
   auto *seasonsRowLayout = new QHBoxLayout(m_seasonsRow);
   seasonsRowLayout->setContentsMargins(0, 0, 0, 0);
   seasonsRowLayout->setSpacing(8);

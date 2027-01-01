@@ -468,16 +468,32 @@ void ItemDetailsWidget::updateDetails() {
   // same space; a series without a watch order already shows it there, under
   // the "Force new season tracking" row.
   const bool showsRatings = hasWatchOrder && m_inlineWatchOrder->showsRatings();
-  const bool showsSeriesGraph = !isItemDeleted && (showsRatings || (s->isTV() && !hasWatchOrder));
+  const bool wantsSeriesGraph = !isItemDeleted && (showsRatings || (s->isTV() && !hasWatchOrder));
+  const QString seriesGraphBlockedReason =
+      s->isUnreleased()
+          ? QStringLiteral("SeriesGraph is unavailable for unreleased titles.")
+          : isSeriesGraphDisabled(s->id)
+                ? QStringLiteral("SeriesGraph is disabled for this title.")
+                : QString();
+  const bool showsSeriesGraph = wantsSeriesGraph && seriesGraphBlockedReason.isEmpty();
   // The dialog button stays usable for any series: the inline panel hides
   // itself when the watch order owns the space, and a hidden button would
   // otherwise take the only route to the dialog with it. Trashed titles do not
   // present the control as actionable.
-  m_seriesGraphBtn->setEnabled(!isItemDeleted && s->isTV());
+  m_seriesGraphBtn->setEnabled(!isItemDeleted && s->isTV() && seriesGraphBlockedReason.isEmpty());
+  m_seriesGraphBtn->setToolTip(seriesGraphBlockedReason.isEmpty()
+                                   ? QStringLiteral("Open SeriesGraph in a dialog")
+                                   : seriesGraphBlockedReason);
   const bool panelActivated = showsSeriesGraph && !m_seriesGraphPanelActive;
   m_seriesGraphPanelActive = showsSeriesGraph;
-  m_seriesGraphPanel->setShow(showsSeriesGraph ? s : nullptr);
-  m_seriesGraphPanel->setVisible(showsSeriesGraph);
+  if (showsSeriesGraph) {
+    m_seriesGraphPanel->setShow(s);
+  } else if (wantsSeriesGraph) {
+    m_seriesGraphPanel->setBlockedMessage(seriesGraphBlockedReason);
+  } else {
+    m_seriesGraphPanel->setShow(nullptr);
+  }
+  m_seriesGraphPanel->setVisible(wantsSeriesGraph);
   if (panelActivated) {
     emit seriesGraphPanelActivated();
   }
@@ -486,7 +502,7 @@ void ItemDetailsWidget::updateDetails() {
                              alignContentTop ? QSizePolicy::Expanding : QSizePolicy::Minimum);
   if (auto *box = qobject_cast<QBoxLayout *>(m_inlineWatchOrder->parentWidget()->layout())) {
     box->setStretchFactor(m_inlineWatchOrder, hasWatchOrder && !showsRatings ? 1 : 0);
-    box->setStretchFactor(m_seriesGraphPanel, showsSeriesGraph ? 1 : 0);
+    box->setStretchFactor(m_seriesGraphPanel, wantsSeriesGraph ? 1 : 0);
     box->setStretch(box->count() - 1, alignContentTop ? 1 : 0);
     box->invalidate();
   }

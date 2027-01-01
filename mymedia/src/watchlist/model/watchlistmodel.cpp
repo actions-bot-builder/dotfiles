@@ -541,6 +541,19 @@ void WatchlistModel::updateSynopsis(const QString &imdbId, const QString &synops
   updateVisibleRows({imdbId.trimmed().toLower()}, {SynopsisRole});
 }
 
+void WatchlistModel::updateTags(const QString &imdbId, const QStringList &tags) {
+  if (MediaItem *s = mutableShowById(imdbId)) {
+    s->tags = tags;
+    s->clearDerivedEvaluation();
+  }
+  invalidateEvaluationCache();
+  if (!m_tagFilters.isEmpty() || m_filterNoTags) {
+    applyFilter();
+    return;
+  }
+  updateVisibleRows({imdbId.trimmed().toLower()}, {TagsRole});
+}
+
 const MediaItem *WatchlistModel::showAt(int row) const {
   if (row < 0 || row >= rowCount()) {
     return nullptr;
@@ -697,6 +710,8 @@ QVariant WatchlistModel::roleData(const MediaItem &item, int role) const {
     return recentlyWatchedTime(*s, m_lastWatchedCache);
   case SynopsisRole:
     return s->synopsis;
+  case TagsRole:
+    return s->tags;
   case IsDeletedRole:
     return s->isDeleted || isSessionDeleted(s->id);
   case CollectionRole:

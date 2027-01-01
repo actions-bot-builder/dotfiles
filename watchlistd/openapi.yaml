@@ -1908,6 +1908,23 @@ components:
           type: array
           nullable: true
           items: { $ref: '#/components/schemas/TorrentFileStatus' }
+        bytes_completed:
+          type: integer
+          format: int64
+          description: Torrent bytes downloaded so far
+        bytes_missing:
+          type: integer
+          format: int64
+          description: Torrent bytes still missing
+        active_peers:
+          type: integer
+          description: Peers currently exchanging pieces
+        total_peers:
+          type: integer
+          description: Peers known for this torrent
+        readers:
+          type: integer
+          description: Open streaming HTTP readers (for example mpv)
 
     TorrentStatusList:
       type: object

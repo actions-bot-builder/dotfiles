@@ -32,6 +32,7 @@ void WatchlistWidget::setupDetailsPane() {
       m_model, this, m_actions, m_client, m_catalogue, m_seriesGraphLoader,
       m_services->streamAssignments());
   m_detailsWidget->setAvailableTags(m_config.availableTags);
+  m_detailsWidget->setSeriesGraphDisabledIds(m_config.disabledSeriesGraphIds);
   m_detailsWidget->setHistoryProvider(
       [this](const QString &imdbId) { return historyMenuItems(imdbId); });
 
@@ -87,6 +88,8 @@ void WatchlistWidget::setupDetailsPane() {
           [](const QString &url) { CommonUi::openUrlInBrowser(url); });
   connect(m_detailsWidget, &ItemDetailsWidget::seriesGraphClicked, this,
           &WatchlistWidget::openSeriesGraph);
+  connect(m_detailsWidget, &ItemDetailsWidget::itemContextMenuRequested, this,
+          &WatchlistWidget::showItemContextMenu);
   connect(m_detailsWidget, &ItemDetailsWidget::seriesGraphPanelActivated, this, [this]() {
     m_seriesGraphLoader->cancel();
     if (m_seriesGraphDialog) {

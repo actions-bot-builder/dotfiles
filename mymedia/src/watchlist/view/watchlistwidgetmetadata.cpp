@@ -190,7 +190,8 @@ void WatchlistWidget::openSeriesGraph() {
     qWarning().noquote() << "[SeriesGraph] cannot open dialog: no title is selected";
     return;
   }
-  if (s->isMovie() || s->isDeleted || m_model->isSessionDeleted(s->id)) {
+  if (s->isMovie() || s->isDeleted || m_model->isSessionDeleted(s->id) ||
+      isSeriesGraphDisabledFor(*s)) {
     return;
   }
   if (m_seriesGraphDialog) {

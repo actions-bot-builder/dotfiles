@@ -68,7 +68,7 @@ QtObject {
     readonly property color colorSurfaceSidebar: "#181d26"
     readonly property color colorSurfaceSuccess: "#303b3a"
     readonly property color colorSurfaceTabActive: "#20252e"
-    readonly property color colorSurfaceTerminal: "#24242c"
+    readonly property color colorSurfaceTerminal: "#161a22"
     readonly property color colorSurfaceWarning: "#3c3a34"
     readonly property color colorSurfaceWindow: "#1c212b"
     readonly property color colorTextAccent: "#b8d4f0"
