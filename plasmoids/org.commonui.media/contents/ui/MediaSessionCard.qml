@@ -81,10 +81,13 @@ Rectangle {
         cursorShape: Qt.PointingHandCursor
     }
 
-    TapHandler {
+    MouseArea {
+        anchors.fill: parent
+        z: 0
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-        onTapped: (eventPoint, button) => {
-            if (button === Qt.LeftButton)
+        cursorShape: Qt.PointingHandCursor
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.LeftButton)
                 root.playPauseRequested()
             else
                 root.focusRequested()
@@ -384,9 +387,12 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                 }
 
-                TapHandler {
+                MouseArea {
+                    anchors.fill: parent
                     acceptedButtons: Qt.LeftButton
-                    onTapped: root.volumeToggleRequested()
+                    cursorShape: Qt.PointingHandCursor
+                    preventStealing: true
+                    onClicked: root.volumeToggleRequested()
                 }
             }
 
@@ -438,9 +444,12 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                 }
 
-                TapHandler {
+                MouseArea {
+                    anchors.fill: parent
                     acceptedButtons: Qt.LeftButton
-                    onTapped: root.pipToggleRequested()
+                    cursorShape: Qt.PointingHandCursor
+                    preventStealing: true
+                    onClicked: root.pipToggleRequested()
                 }
 
                 QQC.ToolTip.visible: pipHover.hovered

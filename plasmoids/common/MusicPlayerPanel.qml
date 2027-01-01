@@ -19,6 +19,7 @@ import "PlayerUtils.js" as PlayerUtils
 UI.Panel {
     id: root
     showInsetShadow: false
+    border.color: "transparent"
 
     /// Sharing.PlayerBridge instance owned by the host plasmoid.
     required property var player

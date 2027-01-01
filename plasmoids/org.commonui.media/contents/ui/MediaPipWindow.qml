@@ -66,7 +66,7 @@ PlasmaCore.Dialog {
 
     location: PlasmaCore.Types.Floating
     type: PlasmaCore.Dialog.Normal
-    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     hideOnWindowDeactivate: false
     backgroundHints: PlasmaCore.Dialog.NoBackground
     color: "transparent"
@@ -435,6 +435,8 @@ PlasmaCore.Dialog {
             hoverEnabled: true
             cursorShape: root.draggingWindow ? Qt.ClosedHandCursor : Qt.PointingHandCursor
 
+            property real pressLocalX: 0
+            property real pressLocalY: 0
             property real pressGlobalX: 0
             property real pressGlobalY: 0
             property int pressWindowX: 0
@@ -443,11 +445,26 @@ PlasmaCore.Dialog {
             property bool moved: false
             property bool systemMoveActive: false
             property bool doubleClickHandled: false
-            readonly property int dragThreshold: Math.max(6, Number(Qt.styleHints.startDragDistance) || 10)
+            readonly property int dragThreshold: 6
+
+            function beginSystemMoveIfSupported() {
+                root.hasCustomPosition = true
+                if (typeof root.startSystemMove === "function" && root.startSystemMove()) {
+                    // Hand the move to the compositor so Wayland/KWin keeps the
+                    // surface visible without a local-coordinate feedback loop.
+                    systemMoveActive = true
+                    pressButton = Qt.NoButton
+                    root.draggingWindow = false
+                    return true
+                }
+                return false
+            }
 
             onPressed: (mouse) => {
                 singleClickTimer.stop()
                 const globalPos = dragArea.mapToGlobal(mouse.x, mouse.y)
+                pressLocalX = mouse.x
+                pressLocalY = mouse.y
                 pressGlobalX = globalPos.x
                 pressGlobalY = globalPos.y
                 pressWindowX = root.x
@@ -457,29 +474,32 @@ PlasmaCore.Dialog {
                 systemMoveActive = false
                 doubleClickHandled = false
                 frame.forceActiveFocus()
+                mouse.accepted = true
+                if (MediaUtils.shouldStartImmediateMove(
+                        mouse.button === Qt.LeftButton,
+                        (mouse.modifiers & Qt.MetaModifier) !== 0)) {
+                    moved = true
+                    if (!beginSystemMoveIfSupported())
+                        root.draggingWindow = true
+                }
             }
 
             onPositionChanged: (mouse) => {
                 if (systemMoveActive || !(mouse.buttons & Qt.LeftButton) || pressButton !== Qt.LeftButton)
                     return
-                const globalPos = dragArea.mapToGlobal(mouse.x, mouse.y)
-                const dx = globalPos.x - pressGlobalX
-                const dy = globalPos.y - pressGlobalY
-                if (!moved && MediaUtils.exceedsDragThreshold(dx, dy, dragThreshold)) {
+                const localDx = mouse.x - pressLocalX
+                const localDy = mouse.y - pressLocalY
+                if (!moved && MediaUtils.exceedsDragThreshold(localDx, localDy, dragThreshold)) {
                     moved = true
                     singleClickTimer.stop()
-                    root.hasCustomPosition = true
-                    if (typeof root.startSystemMove === "function" && root.startSystemMove()) {
-                        // Hand the move to the compositor so Wayland/KWin keeps the
-                        // surface visible without a local-coordinate feedback loop.
-                        systemMoveActive = true
-                        pressButton = Qt.NoButton
-                        root.draggingWindow = false
+                    if (beginSystemMoveIfSupported())
                         return
-                    }
                     root.draggingWindow = true
                 }
                 if (moved) {
+                    const globalPos = dragArea.mapToGlobal(mouse.x, mouse.y)
+                    const dx = globalPos.x - pressGlobalX
+                    const dy = globalPos.y - pressGlobalY
                     const bounds = root.screenBounds()
                     const next = MediaUtils.clampPipGeometry(
                         pressWindowX + dx, pressWindowY + dy, root.pipWidth, root.pipHeight,
@@ -567,6 +587,7 @@ PlasmaCore.Dialog {
 
             Item {
                 id: topBar
+                z: 10
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -657,10 +678,16 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
-                        onClicked: {
+                        onPressed: (mouse) => {
+                            if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.MetaModifier))
+                                mouse.accepted = false
+                        }
+                        onClicked: (mouse) => {
+                            if (mouse.button !== Qt.LeftButton)
+                                return
                             singleClickTimer.stop()
                             root.focusRequested()
                         }
@@ -712,10 +739,16 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
-                        onClicked: {
+                        onPressed: (mouse) => {
+                            if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.MetaModifier))
+                                mouse.accepted = false
+                        }
+                        onClicked: (mouse) => {
+                            if (mouse.button !== Qt.LeftButton)
+                                return
                             singleClickTimer.stop()
                             root.closePipRequested()
                         }
@@ -793,10 +826,16 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
-                        onClicked: {
+                        onPressed: (mouse) => {
+                            if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.MetaModifier))
+                                mouse.accepted = false
+                        }
+                        onClicked: (mouse) => {
+                            if (mouse.button !== Qt.LeftButton)
+                                return
                             singleClickTimer.stop()
                             if (root.isMpris && root.canGoPrevious)
                                 root.previousRequested()
@@ -860,10 +899,16 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
-                        onClicked: {
+                        onPressed: (mouse) => {
+                            if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.MetaModifier))
+                                mouse.accepted = false
+                        }
+                        onClicked: (mouse) => {
+                            if (mouse.button !== Qt.LeftButton)
+                                return
                             singleClickTimer.stop()
                             root.playPauseRequested()
                         }
@@ -936,10 +981,16 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
-                        onClicked: {
+                        onPressed: (mouse) => {
+                            if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.MetaModifier))
+                                mouse.accepted = false
+                        }
+                        onClicked: (mouse) => {
+                            if (mouse.button !== Qt.LeftButton)
+                                return
                             singleClickTimer.stop()
                             if (root.isMpris && root.canGoNext)
                                 root.nextRequested()
@@ -1091,10 +1142,16 @@ PlasmaCore.Dialog {
 
                         MouseArea {
                             anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                             cursorShape: Qt.PointingHandCursor
                             preventStealing: true
-                            onClicked: {
+                            onPressed: (mouse) => {
+                                if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.MetaModifier))
+                                    mouse.accepted = false
+                            }
+                            onClicked: (mouse) => {
+                                if (mouse.button !== Qt.LeftButton)
+                                    return
                                 singleClickTimer.stop()
                                 root.volumeToggleRequested()
                             }
@@ -1208,8 +1265,8 @@ PlasmaCore.Dialog {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.topMargin: 12
-            anchors.bottomMargin: 12
+            anchors.topMargin: 8
+            anchors.bottomMargin: 8
             width: 5
             cursorShape: Qt.SizeHorCursor
         }
@@ -1218,8 +1275,8 @@ PlasmaCore.Dialog {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.topMargin: 12
-            anchors.bottomMargin: 12
+            anchors.topMargin: 8
+            anchors.bottomMargin: 8
             width: 5
             cursorShape: Qt.SizeHorCursor
         }
@@ -1228,8 +1285,8 @@ PlasmaCore.Dialog {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
             height: 5
             cursorShape: Qt.SizeVerCursor
         }
@@ -1238,8 +1295,8 @@ PlasmaCore.Dialog {
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
             height: 5
             cursorShape: Qt.SizeVerCursor
         }
@@ -1247,32 +1304,32 @@ PlasmaCore.Dialog {
             edges: Qt.LeftEdge | Qt.TopEdge
             anchors.left: parent.left
             anchors.top: parent.top
-            width: 12
-            height: 12
+            width: 8
+            height: 8
             cursorShape: Qt.SizeFDiagCursor
         }
         ResizeHandle {
             edges: Qt.RightEdge | Qt.TopEdge
             anchors.right: parent.right
             anchors.top: parent.top
-            width: 12
-            height: 12
+            width: 8
+            height: 8
             cursorShape: Qt.SizeBDiagCursor
         }
         ResizeHandle {
             edges: Qt.LeftEdge | Qt.BottomEdge
             anchors.left: parent.left
             anchors.bottom: parent.bottom
-            width: 12
-            height: 12
+            width: 8
+            height: 8
             cursorShape: Qt.SizeBDiagCursor
         }
         ResizeHandle {
             edges: Qt.RightEdge | Qt.BottomEdge
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            width: 12
-            height: 12
+            width: 8
+            height: 8
             cursorShape: Qt.SizeFDiagCursor
         }
     }

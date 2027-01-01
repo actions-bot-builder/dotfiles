@@ -480,8 +480,7 @@ PlasmoidItem {
         showInsetShadow: false
         Layout.preferredWidth: 420
         Layout.preferredHeight: 900
-        border.color: root.hasCriticalAlerts ? UI.Theme.danger
-            : (root.warningStatus ? UI.Theme.warning : "transparent")
+        border.color: root.hasCriticalAlerts ? UI.Theme.danger : "transparent"
 
         // A tap on the panel background refreshes; it is not a link, so the
         // panel keeps the arrow cursor.

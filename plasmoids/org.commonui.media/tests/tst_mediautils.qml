@@ -182,11 +182,16 @@ TestCase {
     }
 
     function test_dragThresholdAndReleaseActionPreventRandomPlayPause() {
-        verify(!MediaUtils.exceedsDragThreshold(0, 0, 10))
-        verify(!MediaUtils.exceedsDragThreshold(6, 8, 10))
-        verify(MediaUtils.exceedsDragThreshold(8, 8, 10))
+        verify(MediaUtils.shouldStartImmediateMove(true, true))
+        verify(!MediaUtils.shouldStartImmediateMove(true, false))
+        verify(!MediaUtils.shouldStartImmediateMove(false, true))
+        verify(!MediaUtils.shouldStartImmediateMove(false, false))
+
+        verify(!MediaUtils.exceedsDragThreshold(0, 0, 6))
+        verify(!MediaUtils.exceedsDragThreshold(3, 4, 6))
+        verify(MediaUtils.exceedsDragThreshold(5, 5, 6))
         verify(!MediaUtils.exceedsDragThreshold(NaN, 20, 10))
-        verify(MediaUtils.exceedsDragThreshold(11, 0, 0))
+        verify(MediaUtils.exceedsDragThreshold(7, 0, 0))
 
         compare(MediaUtils.pipReleaseAction(true, false, false, false, false), "play_pause")
         compare(MediaUtils.pipReleaseAction(false, true, false, false, false), "focus")

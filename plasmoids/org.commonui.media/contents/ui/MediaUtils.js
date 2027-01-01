@@ -176,12 +176,16 @@ function resolveScreenBounds(virtualX, virtualY, screenWidth, screenHeight, desk
     return { x: sx, y: sy, width: width, height: height }
 }
 
+function shouldStartImmediateMove(isLeftButton, hasMetaModifier) {
+    return Boolean(isLeftButton && hasMetaModifier)
+}
+
 function exceedsDragThreshold(dx, dy, threshold) {
     const x = Number(dx)
     const y = Number(dy)
     if (!isFinite(x) || !isFinite(y))
         return false
-    const t = isFinite(Number(threshold)) && Number(threshold) > 0 ? Number(threshold) : 10
+    const t = isFinite(Number(threshold)) && Number(threshold) > 0 ? Number(threshold) : 6
     return (x * x + y * y) > (t * t)
 }
 
