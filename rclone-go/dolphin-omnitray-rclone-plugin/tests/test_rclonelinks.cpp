@@ -33,6 +33,7 @@
 #include <KFileItem>
 #include <KFileItemListProperties>
 
+#include "../protectedfolders.h"
 #include "../rclonehistory.h"
 #include "../rcloneignore.h"
 #include "../rclonelinkactionplugin.h"
@@ -203,6 +204,25 @@ class TestRcloneLinks : public QObject {
     return m_plugin.actions(properties, nullptr);
   }
 
+  static QAction *actionWithText(const QList<QAction *> &actions,
+                                 const QString &text) {
+    for (QAction *action : actions) {
+      if (action->text() == text) {
+        return action;
+      }
+    }
+    return nullptr;
+  }
+
+  static QStringList readLogLines(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      return {};
+    }
+    return QString::fromUtf8(file.readAll())
+        .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  }
+
   static void triggerAcceptingMessageBoxes(QAction *action) {
     QTimer closer;
     closer.setInterval(10);
@@ -227,6 +247,9 @@ private Q_SLOTS:
   void initTestCase() {
     qunsetenv("DOTFILES_SYNC_REPO");
     qputenv("OMNITRAY_KDIALOG_BIN", "/bin/false");
+    // Existing tests must not depend on a running protection service or on a
+    // real omnitray-protectctl installation.
+    qputenv("OMNITRAY_PROTECTCTL_BIN", "/bin/false");
   }
 
   void loadsRootsConfigIncludingUnsupportedRoots() {
@@ -2177,6 +2200,119 @@ private Q_SLOTS:
 
     QVERIFY(actionsFor({childFile}).isEmpty());
     QVERIFY(actionsFor({outsideDir}).isEmpty());
+  }
+
+  void protectionActionsWorkWithoutRcloneRoots() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(!QFile::exists(rootsConfigPath()) ||
+            QFile::remove(rootsConfigPath()));
+
+    const QString protectedDir = dir.filePath(QStringLiteral("Protected"));
+    const QString unprotectedDir = dir.filePath(QStringLiteral("Plain"));
+    QVERIFY(QDir().mkpath(protectedDir));
+    QVERIFY(QDir().mkpath(unprotectedDir));
+    const QString movie = protectedDir + QStringLiteral("/Movie.mkv");
+    writeTextFile(movie, "movie");
+    const QString outside = unprotectedDir + QStringLiteral("/other.mkv");
+    writeTextFile(outside, "outside");
+
+    const QString logPath = dir.filePath(QStringLiteral("args.log"));
+    const QString scriptPath = dir.filePath(QStringLiteral("fake-protectctl.sh"));
+    const QByteArray statusJson =
+        QJsonDocument(QJsonObject{
+            {QStringLiteral("available"), true},
+            {QStringLiteral("temp_suffix"), QStringLiteral(".!qB")},
+            {QStringLiteral("protected_count"), 1},
+            {QStringLiteral("degraded"), false},
+            {QStringLiteral("folders"),
+             QJsonArray{QJsonObject{
+                 {QStringLiteral("path"), protectedDir},
+                 {QStringLiteral("canonical_path"), protectedDir},
+                 {QStringLiteral("state"), QStringLiteral("PROTECTED")},
+                 {QStringLiteral("protected"), true},
+             }}},
+        }).toJson(QJsonDocument::Compact);
+    writeTextFile(
+        scriptPath,
+        QStringLiteral("#!/bin/sh\n"
+                       "printf '%s\\n' \"$@\" >> '%1'\n"
+                       "if [ \"$1\" = '--json' ] && [ \"$2\" = 'status' ]; then\n"
+                       "  cat <<'EOF'\n%2\nEOF\n"
+                       "  exit 0\n"
+                       "fi\n"
+                       "exit 0\n")
+            .arg(logPath, QString::fromUtf8(statusJson))
+            .toUtf8());
+    QVERIFY(QFile::setPermissions(
+        scriptPath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    qputenv("OMNITRAY_PROTECTCTL_BIN", scriptPath.toUtf8());
+    const auto restoreBinary =
+        qScopeGuard([] { qputenv("OMNITRAY_PROTECTCTL_BIN", "/bin/false"); });
+
+    QList<QAction *> actions = actionsFor({movie});
+    QAction *status = actionWithText(actions, QStringLiteral("Protection status"));
+    QAction *deleteAction =
+        actionWithText(actions, QStringLiteral("Delete protected file/folder…"));
+    QVERIFY(status != nullptr);
+    QVERIFY(deleteAction != nullptr);
+    QCOMPARE(actionWithText(actions, QStringLiteral("Protect folder")), nullptr);
+
+    QString clickedButtonText;
+    QTimer closer;
+    closer.setInterval(10);
+    QObject::connect(&closer, &QTimer::timeout, &closer,
+                     [&closer, &clickedButtonText]() {
+                       auto *dialog = qobject_cast<QMessageBox *>(
+                           QApplication::activeModalWidget());
+                       if (dialog == nullptr) {
+                         return;
+                       }
+                       for (QAbstractButton *button : dialog->buttons()) {
+                         if (button->text() ==
+                             QStringLiteral("Delete permanently")) {
+                           clickedButtonText = button->text();
+                           button->click();
+                           closer.stop();
+                           return;
+                         }
+                       }
+                     });
+    closer.start();
+    deleteAction->trigger();
+    QCOMPARE(clickedButtonText, QStringLiteral("Delete permanently"));
+    QStringList lines = readLogLines(logPath);
+    QVERIFY(lines.contains(QStringLiteral("delete")));
+    QVERIFY(lines.contains(QStringLiteral("--confirm")));
+    QVERIFY(lines.contains(movie));
+    qDeleteAll(actions);
+
+    actions = actionsFor({movie, outside});
+    QCOMPARE(actionWithText(actions, QStringLiteral("Delete protected file/folder…")),
+             nullptr);
+    qDeleteAll(actions);
+
+    actions = actionsFor({protectedDir});
+    QVERIFY(actionWithText(actions, QStringLiteral("Protection status")) != nullptr);
+    QCOMPARE(actionWithText(actions, QStringLiteral("Delete protected file/folder…")),
+             nullptr);
+    QAction *unprotect = actionWithText(actions, QStringLiteral("Unprotect folder"));
+    QVERIFY(unprotect != nullptr);
+    unprotect->trigger();
+    lines = readLogLines(logPath);
+    QVERIFY(lines.contains(QStringLiteral("unprotect")));
+    QVERIFY(lines.contains(protectedDir));
+    qDeleteAll(actions);
+
+    actions = actionsFor({unprotectedDir});
+    QAction *protect = actionWithText(actions, QStringLiteral("Protect folder"));
+    QVERIFY(protect != nullptr);
+    QCOMPARE(actionWithText(actions, QStringLiteral("Protection status")), nullptr);
+    protect->trigger();
+    lines = readLogLines(logPath);
+    QVERIFY(lines.contains(QStringLiteral("protect")));
+    QVERIFY(lines.contains(unprotectedDir));
+    qDeleteAll(actions);
   }
 };
 

@@ -87,6 +87,96 @@ built from that source tree.
 The orphaned-journal maintenance command now lives at
 `watchlistd prune-journal --node <node>`.
 
+## Protected media folders
+
+`watchlistd` can protect media folders with a FUSE pass-through filesystem so
+ordinary deletion, recursive deletion, directory renames and hard-link creation
+return `EPERM` regardless of which application attempts them. Protection is
+enabled for folders listed in the same MPV marker files the Dolphin overlay
+reads (`~/.config/mymedia/marked_folders.json`,
+`~/.local/share/mpv-browser/marked_folders.json`, and
+`~/.local/share/mymedia/marked_folders.json`), and folders can also be protected
+manually.
+
+```yaml
+protection:
+  # Case-sensitive suffix of qBittorrent incomplete files. Defaults to ".!qB".
+  temp_suffix: ".!qB"
+```
+
+qBittorrent can delete incomplete files ending in the configured suffix and
+rename them to a non-existent completion name. Ordinary media files, subtitle
+files and directories remain deletion-protected. Rename exchanges and renames
+over an existing destination are denied. Markers are sticky: removing or
+rewriting a marker does not unprotect a folder; use the Unprotect action or
+`omnitray-protectctl unprotect <folder>`. Nested marker folders inherit an
+ancestor's protection and become their own mount when the ancestor is
+unprotected.
+
+Marker entries that do not currently exist as ordinary directories are ignored
+for FUSE protection; a later reconciliation protects them once they appear.
+Folders that are Btrfs subvolumes are supported while they are not separate
+mountpoints; their subvolume identity and contents are preserved across
+protect/unprotect. If an existing protection record's drive is missing during
+reconciliation, it reports `FAILED` and the daemon is degraded until the drive
+and hidden backing return, then recovers on reconciliation.
+
+The daemon stores protection state in a versioned registry under
+`$XDG_STATE_HOME/watchlistd/protected-folders.json` (`data_revision: 1`) and
+keeps each backing tree in a hidden `0700` sibling directory
+`.omnitray-protected/<uuid>/backing` on the same filesystem. The original path
+is a FUSE mountpoint while protected. This is a fail-closed unprivileged user
+service design: stopping or crashing the daemon unmounts FUSE and leaves the
+data out of view under the hidden backing directory instead of exposing it; a
+restart or reboot verifies the mount and restores protection. Active processes
+with open handles inside a folder defer live activation until the folder is
+quiescent (`RECOVERY_PENDING`). The service runs as the desktop user because
+it mounts without root; unlike a root system service, the same UID can still
+reach the hidden backing directory and root can unmount FUSE. It needs
+`fusermount3` (`fuse3` on Arch/CachyOS) and `/dev/fuse`. A degraded or failed
+mount never silently reports the folder as protected.
+
+Use `omnitray-protectctl` (installed beside `watchlistd`) or the loopback-only
+`/api/protection/*` routes for control and recovery:
+
+```sh
+omnitray-protectctl status
+omnitray-protectctl list
+omnitray-protectctl check /mount/linux-data/torrents
+omnitray-protectctl protect /path/to/media
+omnitray-protectctl unprotect /path/to/media
+omnitray-protectctl recover
+omnitray-protectctl delete --confirm /path/to/protected/file
+```
+
+Confirmed deletion validates every selected path against verified protected
+folders before deleting anything, removes only those backing entries, and
+never disables protection for the folder. It runs directly inside the daemon
+from the native CLI/context-menu confirmation rather than through a per-process
+FUSE deletion grant; like the daemon's other loopback maintenance routes, the
+`/api/protection/*` endpoints have no additional user authentication. The HTTP
+routes are
+`GET /api/protection/status`, `GET /api/protection/folders`,
+`GET /api/protection/check?path=`, and `POST /api/protection/{protect,unprotect,recover,delete}`.
+The Dolphin context-menu plugin uses `omnitray-protectctl` for status and
+operations.
+
+Because protected media remains readable, an application-initiated
+cross-filesystem move (for example qBittorrent moving a completed torrent) can
+write a copy outside the protected folder; the protected source remains in
+place because deletion and ordinary rename stay denied. To run the isolated
+real-qBittorrent lifecycle integration test (requires `qbittorrent`, `Xvfb`,
+`python3-libtorrent`, `python3-requests`, and `ip`/`tc` from iproute2):
+
+```sh
+make -C watchlistd build
+python3 watchlistd/protection/integration/qbittorrent_lifecycle.py
+```
+
+The Btrfs subvolume test runs when `TMPDIR` is on Btrfs and `btrfs` is
+installed; the external-drive outage/recovery test runs on any filesystem and
+can be exercised on ext4 with a `TMPDIR` on that drive.
+
 ## Hidden titles
 
 The IMDb userscript hides titles through `POST /api/hidden/{id}`, unhides

@@ -1,6 +1,7 @@
 include ../make/ram-build.mk
 
 BINARY := $(CURDIR)/build/watchlistd
+PROTECTCTL := $(CURDIR)/build/omnitray-protectctl
 USERSCRIPT_API_GENERATOR := $(CURDIR)/build/gen-userscript-api
 USERSCRIPT_API_SOURCES := $(filter-out %_test.go,$(wildcard cmd/gen-userscript-api/*.go))
 USERSCRIPT_API_OUTPUT ?= ../userscripts/libs/watchlist-api.js
@@ -41,13 +42,13 @@ VERSION_LDFLAGS = -X $(VERSION_PKG).GitCommit=$(GIT_COMMIT)$(GIT_DIRTY) \
 	-X $(VERSION_PKG).BuildChannel=$(APP_BUILD_CHANNEL) \
 	-X '$(VERSION_PKG).CheckoutDir=$(CHECKOUT_ROOT)'
 
-.PHONY: build install test test-race test-race-stress test-deadlock test-fuzz test-fuzz-smoke \
+.PHONY: build build-protectctl install test test-race test-race-stress test-deadlock test-fuzz test-fuzz-smoke \
 	lint vulncheck precheck precheck-advisory precheck-nil test-verbose fmt \
 	check-test-time-sleep deadcode oasdiff-breaking verify-codegen \
 	generate-watchlist-api generate-watchlist-userscript-api
 DEV_TAGS := $(if $(filter 1 true yes on,$(DEV)),-tags dev,)
 
-build: api/gen.go
+build: api/gen.go build-protectctl
 	@mkdir -p "$(dir $(BINARY))"
 	@set -eu; \
 	revision="$$(bash ../scripts/contract-revision.sh)"; \
@@ -56,9 +57,14 @@ build: api/gen.go
 		-X $(VERSION_PKG).ContractRevision=$$revision" \
 		-o "$(BINARY)" ./cmd/watchlistd
 
+build-protectctl:
+	@mkdir -p "$(dir $(PROTECTCTL))"
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$(PROTECTCTL)" ./cmd/omnitray-protectctl
+
 install: build
 	$(call install_sync_gate)
 	$(call install_binary,$(BINARY),$(INSTALLDIR)/watchlistd,,$(call mark_user_unit_changed,$(UNIT)))
+	$(call install_binary,$(PROTECTCTL),$(INSTALLDIR)/omnitray-protectctl)
 	$(call install_symlink,$(UNIT),$(UNIT_DEST))
 	python3 ../scripts/write_build_info.py --app-id watchlistd --install-dir "$(INSTALLDIR)"
 	$(call reconcile_user_unit,$(UNIT))

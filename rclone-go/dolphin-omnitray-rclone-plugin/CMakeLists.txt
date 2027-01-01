@@ -48,6 +48,7 @@ install(TARGETS ${OVERLAY_PLUGIN}
 set(LINK_ACTION_PLUGIN rclonelinkactionplugin)
 add_library(${LINK_ACTION_PLUGIN} MODULE
     rclonelinkactionplugin.cpp
+    protectedfolders.cpp
     rclonelinks.cpp
     rcloneignore.cpp
     rootsconfig.cpp
@@ -136,6 +137,7 @@ if(BUILD_TESTING)
   add_executable(test_rclonelinks
       tests/test_rclonelinks.cpp
       rclonelinkactionplugin.cpp
+      protectedfolders.cpp
       rclonelinks.cpp
       rcloneignore.cpp
       rootsconfig.cpp

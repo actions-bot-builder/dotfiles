@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "rclonelinkactionplugin.h"
 
+#include "protectedfolders.h"
 #include "rclonehistory.h"
 #include "rcloneignore.h"
 #include "rclonetrash.h"
@@ -24,6 +25,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
+#include <QPushButton>
 #include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
@@ -100,12 +102,12 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
     }
   }
 
+  QList<QAction *> result = protectionActions(urls, parentWidget);
   const RootsConfig config = SyncRoots::load(rootsConfigPath());
   if (!config.hasRoots()) {
-    return {};
+    return result;
   }
 
-  QList<QAction *> result;
   const QString editConfigPath = RcloneIgnore::configPath(config);
   QMap<int, RcloneExcludeEdit> ignoreByRemote;
   QMap<int, RcloneExcludeEdit> unignoreByRemote;
@@ -389,6 +391,163 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
                     parentWidget);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->open();
+              });
+      result.append(action);
+    }
+  }
+  return result;
+}
+
+QList<QAction *> RcloneLinkActionPlugin::protectionActions(
+    const QList<QUrl> &urls, QWidget *parentWidget) const {
+  const ProtectionStatus status = ProtectedFolders::loadStatus();
+  if (!status.available) {
+    return {};
+  }
+
+  QList<QAction *> result;
+  QStringList selectedPaths;
+  bool allProtected = true;
+  bool includesProtectedRoot = false;
+  ProtectedFolderInfo owner;
+  bool haveOwner = false;
+  for (const QUrl &url : urls) {
+    const QString localPath = url.toLocalFile();
+    selectedPaths.append(localPath);
+    ProtectedFolderInfo pathOwner;
+    if (!ProtectedFolders::isProtectedPath(status, localPath, &pathOwner)) {
+      allProtected = false;
+      continue;
+    }
+    if (!haveOwner) {
+      owner = pathOwner;
+      haveOwner = true;
+    }
+    if (ProtectedFolders::isProtectedRoot(pathOwner, localPath)) {
+      includesProtectedRoot = true;
+    }
+  }
+
+  if (allProtected && haveOwner) {
+    auto *statusAction =
+        new QAction(QStringLiteral("Protection status"), parentWidget);
+    statusAction->setIcon(QIcon::fromTheme(QStringLiteral("security-high")));
+    connect(statusAction, &QAction::triggered, this,
+            [owner, parentWidget]() {
+              QMessageBox::information(
+                  parentWidget, QStringLiteral("Protected folder"),
+                  QStringLiteral("%1 is deletion-protected.\n\nState: %2")
+                      .arg(owner.path, owner.state));
+            });
+    result.append(statusAction);
+
+    // Deleting a protected root itself is not allowed; the user must select
+    // items inside it, or explicitly unprotect the folder.
+    if (!includesProtectedRoot) {
+      auto *deleteAction = new QAction(
+          QStringLiteral("Delete protected file/folder…"), parentWidget);
+      deleteAction->setIcon(QIcon::fromTheme(QStringLiteral("edit-delete")));
+      const QStringList paths = selectedPaths;
+      connect(deleteAction, &QAction::triggered, this,
+              [paths, parentWidget]() {
+                QStringList listed;
+                for (const QString &path : paths) {
+                  listed.append(QStringLiteral("• ") +
+                                QDir::toNativeSeparators(path));
+                }
+                QMessageBox box(parentWidget);
+                box.setIcon(QMessageBox::Warning);
+                box.setWindowTitle(QStringLiteral("Delete protected media?"));
+                box.setText(QStringLiteral(
+                    "You are about to permanently delete the following "
+                    "selection:"));
+                box.setInformativeText(
+                    listed.join(QLatin1Char('\n')) +
+                    QStringLiteral("\n\nThis operation bypasses the normal "
+                                   "media-folder deletion protection.\nThis "
+                                   "cannot be undone through the protected-folder "
+                                   "system."));
+                box.setStandardButtons(QMessageBox::Cancel);
+                QPushButton *deleteButton = box.addButton(
+                    QStringLiteral("Delete permanently"),
+                    QMessageBox::DestructiveRole);
+                box.setDefaultButton(QMessageBox::Cancel);
+                box.exec();
+                if (box.clickedButton() != deleteButton) {
+                  return;
+                }
+                QStringList arguments{QStringLiteral("delete"),
+                                      QStringLiteral("--confirm")};
+                arguments.append(paths);
+                QString error;
+                if (!ProtectedFolders::runCommand(arguments, &error)) {
+                  QMessageBox::warning(
+                      parentWidget, QStringLiteral("Delete failed"),
+                      error.isEmpty()
+                          ? QStringLiteral(
+                                "Could not delete the protected selection.")
+                          : error);
+                }
+              });
+      result.append(deleteAction);
+    }
+
+    if (urls.size() == 1) {
+      const QString selectedPath = selectedPaths.first();
+      const QFileInfo info(selectedPath);
+      if (info.isDir() && !info.isSymLink()) {
+        QString protectedRoot;
+        for (const ProtectedFolderInfo &folder : status.folders) {
+          if (!folder.protectedFlag ||
+              folder.state != QStringLiteral("PROTECTED")) {
+            continue;
+          }
+          if (ProtectedFolders::isProtectedRoot(folder, selectedPath)) {
+            protectedRoot = folder.canonicalPath.isEmpty()
+                                ? folder.path
+                                : folder.canonicalPath;
+            break;
+          }
+        }
+        if (!protectedRoot.isEmpty()) {
+          auto *action =
+              new QAction(QStringLiteral("Unprotect folder"), parentWidget);
+          action->setIcon(QIcon::fromTheme(QStringLiteral("security-low")));
+          const QString path = selectedPath;
+          connect(action, &QAction::triggered, this,
+                  [path, parentWidget]() {
+                    QString error;
+                    if (!ProtectedFolders::runCommand(
+                            {QStringLiteral("unprotect"), path}, &error)) {
+                      QMessageBox::warning(
+                          parentWidget, QStringLiteral("Unprotect failed"),
+                          error);
+                    }
+                  });
+          result.append(action);
+        }
+      }
+    }
+    return result;
+  }
+
+  if (urls.size() == 1) {
+    const QString selectedPath = selectedPaths.first();
+    const QFileInfo info(selectedPath);
+    if (info.isDir() && !info.isSymLink()) {
+      auto *action =
+          new QAction(QStringLiteral("Protect folder"), parentWidget);
+      action->setIcon(QIcon::fromTheme(QStringLiteral("security-high")));
+      const QString path = selectedPath;
+      connect(action, &QAction::triggered, this,
+              [path, parentWidget]() {
+                QString error;
+                if (!ProtectedFolders::runCommand(
+                        {QStringLiteral("protect"), path}, &error)) {
+                  QMessageBox::warning(parentWidget,
+                                       QStringLiteral("Protect failed"),
+                                       error);
+                }
               });
       result.append(action);
     }

@@ -5,6 +5,7 @@
 #include <KAbstractFileItemActionPlugin>
 #include <QList>
 #include <QString>
+#include <QUrl>
 #include <QVariantList>
 #include <QVector>
 
@@ -31,6 +32,8 @@ public:
                            QWidget *parentWidget) override;
 
 private:
+  QList<QAction *> protectionActions(const QList<QUrl> &urls,
+                                       QWidget *parentWidget) const;
   QString rootsConfigPath() const;
   void updateExcludes(const QString &configPath,
                       const QVector<RcloneExcludeEdit> &edits, bool add,

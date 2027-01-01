@@ -86,6 +86,26 @@ it with a stub). The context-menu plugin installs as
 `rclonelinkactionplugin.so` in `kf6/kfileitemaction`, alongside the overlay
 plugin in `kf6/overlayicon`.
 
+## Protected media folders
+
+Inside a folder protected by `watchlistd` (from an MPV marker or manual
+protection), the context menu offers **Protection status**,
+**Delete protected file/folder…** and, on the protected folder root,
+**Unprotect folder**. An unprotected folder offers **Protect folder**. These
+actions are built before rclone root configuration is checked, so they work
+with no sync roots configured. Mixed selections that include both protected and
+unprotected paths hide the delete action, and the protected root itself hides
+it because the folder must be unprotected first.
+
+Deleting one or more protected selections opens one confirmation dialog listing
+the selection; confirming runs `omnitray-protectctl delete --confirm` for
+exactly those paths. Standard Dolphin deletion and Shift+Delete are not
+intercepted by the plugin and remain blocked by FUSE with an error. The plugin
+looks for `omnitray-protectctl` on `PATH`, then in `~/.local/bin`;
+`OMNITRAY_PROTECTCTL_BIN` overrides it (tests use a stub). Protection actions
+are hidden when `watchlistd` is not running or the helper is unavailable; the
+rest of the plugin's rclone actions continue to work.
+
 ## Cloud trash viewer
 
 Right-clicking anywhere inside a configured sync root (the root itself or a
@@ -133,6 +153,7 @@ pCloud password for this API, so they must use the pCloud web client.
 - KDE Frameworks 6 (KIO and KBookmarks)
 - ECM (Extra CMake Modules)
 - rclone on `PATH` for share links and trash listing
+- `omnitray-protectctl` (from `watchlistd`) on `PATH` or in `~/.local/bin` for protected-folder actions
 - Papirus icon theme for Places badges
 
 On Arch Linux:

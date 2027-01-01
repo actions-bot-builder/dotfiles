@@ -29,6 +29,10 @@ type Settings struct {
 		ClientID     string `yaml:"client_id"`
 		ClientSecret string `yaml:"client_secret"`
 	} `yaml:"twitch_notifier"`
+	Protection struct {
+		// TempSuffix is the case-sensitive suffix of qBittorrent incomplete files.
+		TempSuffix string `yaml:"temp_suffix"`
+	} `yaml:"protection"`
 }
 
 func Load(path string) (*Settings, error) {

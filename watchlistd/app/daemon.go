@@ -23,6 +23,7 @@ import (
 	"github.com/actions-bot-builder/dotfiles/watchlistd/internal/config"
 	history "github.com/actions-bot-builder/dotfiles/watchlistd/media/history"
 	lanpkg "github.com/actions-bot-builder/dotfiles/watchlistd/media/lan"
+	"github.com/actions-bot-builder/dotfiles/watchlistd/protection"
 	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	streaming "github.com/actions-bot-builder/dotfiles/watchlistd/streaming"
 	relatedpkg "github.com/actions-bot-builder/dotfiles/watchlistd/watchlist/related"
@@ -30,14 +31,15 @@ import (
 )
 
 type Daemon struct {
-	cfg      *config.Settings
-	Mu       core.WatchlistRWMutex
-	Status   core.DaemonStatus
-	Addr     string
-	lan      *lanpkg.LANService
-	IsMaster atomic.Bool
-	Health   core.BackgroundHealth
-	actions  sync.Map
+	cfg        *config.Settings
+	Mu         core.WatchlistRWMutex
+	Status     core.DaemonStatus
+	Addr       string
+	lan        *lanpkg.LANService
+	Protection *protection.Manager
+	IsMaster   atomic.Bool
+	Health     core.BackgroundHealth
+	actions    sync.Map
 	// Prevent overlapping passes from fetching the same stale title twice.
 	relatedRefreshMu core.WatchlistMutex
 	// Built by the API server so the startup pass and the daemon action share
@@ -105,6 +107,19 @@ func (p *Daemon) Serve(ctx context.Context, listener net.Listener) error {
 		return fmt.Errorf("initialize watchlist event storage: %w", err)
 	}
 
+	// Protected media folders reconcile independently of the watchlist API and
+	// keep running through ordinary daemon restarts via the persistent registry.
+	p.Protection = protection.NewManager(protection.Options{TempSuffix: p.cfg.Protection.TempSuffix})
+	protectionDone := make(chan struct{})
+	go func() {
+		defer close(protectionDone)
+		p.Protection.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-protectionDone
+	}()
+
 	// Peer discovery is always on; the media server stays off until another
 	// watchlistd host on the LAN asks this one to serve.
 	p.lan = lanpkg.NewLANService(core.GetBaseDir())
@@ -123,6 +138,7 @@ func (p *Daemon) Serve(ctx context.Context, listener net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("initialize watchlist API: %w", err)
 	}
+	api.Protection = p.Protection
 	api.Maintenance = func(action MaintenanceAction) (int, core.ApiErrorCode, string) {
 		return p.RunMaintenance(ctx, action)
 	}
@@ -141,6 +157,8 @@ func (p *Daemon) Serve(ctx context.Context, listener net.Listener) error {
 
 	mux := http.NewServeMux()
 	torrents.RegisterStreamRoutes(mux)
+	protectionHandler := protection.NewHTTPHandler(p.Protection)
+	mux.HandleFunc("/api/protection/", localIntent(protectionHandler.ServeHTTP))
 	mux.Handle("POST /internal/dotfiles-synced", localIntent(p.dotfilesSynced))
 	mux.Handle("/", validatedHandler)
 	handler := CorsMiddleware(mux)

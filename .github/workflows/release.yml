@@ -710,8 +710,8 @@ jobs:
             rust qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami syntax-highlighting kwindowsystem kio \
             knotifications kwin kcmutils dolphin libplasma layer-shell-qt mpv luajit taglib rubberband libzip alsa-lib \
             libpulse sqlite python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator webkitgtk-6.0 gtk4 \
-            libxkbcommon nodejs npm pnpm chromium xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep fd yq \
-            wl-clipboard dbus glib2 ca-certificates qt6-svg qt6-wayland pkgconf wayland wayland-protocols
+            libxkbcommon nodejs npm pnpm chromium fuse3 xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep \
+            fd yq wl-clipboard dbus glib2 ca-certificates qt6-svg qt6-wayland pkgconf wayland wayland-protocols
           # END GENERATED: build-packages
       - name: Record installed runtime package versions
         run: |
@@ -869,8 +869,8 @@ jobs:
             rust qt6-base qt6-tools qt6-declarative qt6-multimedia kirigami syntax-highlighting kwindowsystem kio \
             knotifications kwin kcmutils dolphin libplasma layer-shell-qt mpv luajit taglib rubberband libzip alsa-lib \
             libpulse sqlite python python-pytest python-yaml pyside6 shiboken6 shiboken6-generator webkitgtk-6.0 gtk4 \
-            libxkbcommon nodejs npm pnpm chromium xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep fd yq \
-            wl-clipboard dbus glib2 ca-certificates qt6-svg qt6-wayland pkgconf wayland wayland-protocols \
+            libxkbcommon nodejs npm pnpm chromium fuse3 xorg-server-xvfb desktop-file-utils systemd shellcheck ripgrep \
+            fd yq wl-clipboard dbus glib2 ca-certificates qt6-svg qt6-wayland pkgconf wayland wayland-protocols \
             qt6-webengine plasma-workspace plasma5support noto-fonts ttf-dejavu ttf-liberation
           # END GENERATED: test-packages
       - name: Record installed runtime package versions

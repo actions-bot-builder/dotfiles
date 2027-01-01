@@ -4,10 +4,10 @@ go 1.27.5
 
 require (
 	github.com/Khan/genqlient v0.8.1
-	github.com/anacrolix/generics v0.2.0
-	github.com/anacrolix/torrent v1.63.0
 	github.com/actions-bot-builder/dotfiles/libs/go-common v0.0.0
 	github.com/actions-bot-builder/dotfiles/rclone-go/omnitray v0.0.0
+	github.com/anacrolix/generics v0.2.0
+	github.com/anacrolix/torrent v1.63.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/getkin/kin-openapi v0.151.0
 	github.com/oapi-codegen/runtime v1.7.0
@@ -22,6 +22,7 @@ require (
 
 require (
 	github.com/RoaringBitmap/roaring/v2 v2.16.0 // indirect
+	github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-plugin-api v0.0.0 // indirect
 	github.com/agnivade/levenshtein v1.1.1 // indirect
 	github.com/alecthomas/atomic v0.1.0-alpha2 // indirect
 	github.com/alexflint/go-arg v1.5.1 // indirect
@@ -49,7 +50,6 @@ require (
 	github.com/bradfitz/iter v0.0.0-20191230175014-e8f45d346db8 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
-	github.com/actions-bot-builder/dotfiles/rclone-go/omnitray-plugin-api v0.0.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dustin/go-humanize v1.0.0 // indirect
 	github.com/edsrzf/mmap-go v1.1.0 // indirect
@@ -64,6 +64,7 @@ require (
 	github.com/google/btree v1.1.2 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/hanwen/go-fuse/v2 v2.12.1 // indirect
 	github.com/huandu/xstrings v1.3.2 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.7 // indirect
 	github.com/knightpp/sni v0.0.0-20230328175052-ecb45ff3479b // indirect

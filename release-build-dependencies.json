@@ -97,6 +97,11 @@
       "purpose": "Userscript builds/tests and Wails frontend assets/tests"
     },
     {
+      "name": "fuse",
+      "packages": ["fuse3"],
+      "purpose": "FUSE mounts and fusermount3 for protected media folders"
+    },
+    {
       "name": "integration",
       "packages": [
         "xorg-server-xvfb",
@@ -265,8 +270,8 @@
       "runtime": "GTK native renderer; no WebKitGTK"
     },
     "watchlistd": {
-      "groups": ["go", "python", "integration"],
-      "runtime": "Go service; `mymedia` consumes its API; README"
+      "groups": ["go", "python", "fuse", "integration"],
+      "runtime": "Go service; `mymedia` consumes its API; protected folders need `fuse3` (`fusermount3`) and `/dev/fuse`; README"
     },
     "watchers": {
       "groups": ["rust", "web", "integration"],

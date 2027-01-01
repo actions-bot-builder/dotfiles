@@ -16,6 +16,7 @@ import (
 	catalogue "github.com/actions-bot-builder/dotfiles/watchlistd/catalogue"
 	core "github.com/actions-bot-builder/dotfiles/watchlistd/core"
 	lanpkg "github.com/actions-bot-builder/dotfiles/watchlistd/media/lan"
+	"github.com/actions-bot-builder/dotfiles/watchlistd/protection"
 	seriesgraph "github.com/actions-bot-builder/dotfiles/watchlistd/seriesgraph"
 	storage "github.com/actions-bot-builder/dotfiles/watchlistd/storage"
 	streaming "github.com/actions-bot-builder/dotfiles/watchlistd/streaming"
@@ -37,6 +38,7 @@ type WatchlistServer struct {
 	ItemRatings   *catalogue.ItemRatingsCache
 	Torrents      *streaming.TorrentService
 	TorrentSearch *streaming.TorrentSearchService
+	Protection    *protection.Manager
 	// Injected by serve(): the election flags and action registry are daemon state.
 	Maintenance func(action MaintenanceAction) (status int, code core.ApiErrorCode, message string)
 
