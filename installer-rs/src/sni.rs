@@ -1294,7 +1294,14 @@ mod tests {
             });
         });
 
-        let reg = watcher.next_message().expect("RegisterStatusNotifierItem call");
+        let reg = loop {
+            let msg = watcher
+                .next_message()
+                .expect("RegisterStatusNotifierItem call");
+            if msg.msg_type == MSG_METHOD_CALL {
+                break msg;
+            }
+        };
         assert_eq!(reg.member.as_deref(), Some("RegisterStatusNotifierItem"));
         let service = decode_string(&reg.body, reg.little_endian).expect("service name");
         watcher
