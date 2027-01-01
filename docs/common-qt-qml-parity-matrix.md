@@ -137,7 +137,7 @@ not claim line-by-line identity with the C++ implementation.
 | `multi_token_filter_proxy_model.h` | `MultiTokenFilterModel` | tst_multi_token_filter_model.qml | Every token must match a role value. |
 | `navigation_history.h` | `NavigationHistory` | tst_navigationhistory.qml | — |
 | `overlay_panel.h` | `OverlayPanel` | tst_additionalcomponents.qml | — |
-| `panel.h` | `Panel` | — | — |
+| `panel.h` | `Panel` | tst_insetpanel.qml | — |
 | `panel_focus_controller.h` | `PanelFocusController` | tst_focuscontrollers.qml | — |
 | `path_completer.h` | `PathCompleter` | tst_pathcontrols.qml | — |
 | `path_input_row.h` | `PathInputRow` | tst_pathcontrols.qml | — |

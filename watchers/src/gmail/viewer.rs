@@ -9,6 +9,7 @@ use super::calendar::{self, CalendarDate};
 use super::config::GmailConfig;
 use super::imap::{self, ImapClient, MailboxInfo, Transport, COMMAND_TIMEOUT};
 use super::store::{Mail, MailStore};
+use super::viewer_instance::{Activation, ViewerInstanceGuard};
 use super::{debug_log, MAX_FETCH_BYTES};
 use slint::{StyledText, VecModel};
 use std::cell::RefCell;
@@ -23,6 +24,16 @@ slint::include_modules!();
 
 pub const PAGE_SIZE: usize = 10;
 const DOUBLE_ESCAPE_WINDOW: Duration = Duration::from_secs(1);
+// The account's position in the JSON `accounts` array selects its stable stripe.
+const ACCOUNT_ACCENT_PALETTE: [[u8; 3]; 7] = [
+    [0x8c, 0xb9, 0xf2],
+    [0x8f, 0xd4, 0xb4],
+    [0xc5, 0xa5, 0xe8],
+    [0xf0, 0xbc, 0x8c],
+    [0xe8, 0x94, 0xa7],
+    [0x82, 0xc9, 0xd2],
+    [0xd2, 0xd0, 0x8b],
+];
 
 #[derive(Default)]
 struct EscapeTracker {
@@ -85,6 +96,12 @@ fn account_entries(configs: &[GmailConfig]) -> Vec<AccountEntry> {
         .collect()
 }
 
+fn account_accent_color(account_index: usize) -> slint::Color {
+    let [red, green, blue] =
+        ACCOUNT_ACCENT_PALETTE[account_index % ACCOUNT_ACCENT_PALETTE.len()];
+    slint::Color::from_rgb_u8(red, green, blue)
+}
+
 fn fallback<'a>(value: &'a str, default: &'a str) -> &'a str {
     if value.is_empty() {
         default
@@ -114,19 +131,61 @@ pub fn format_mail_date_utc(epoch_ms: u64) -> String {
     if epoch_ms == 0 {
         return String::new();
     }
-    let days = ((epoch_ms / 1000) / 86_400) as i64;
+    let days = i64::try_from((epoch_ms / 1000) / 86_400).unwrap_or(i64::MAX);
     let (year, month, day) = rust_common::time::civil_from_days(days);
-    format!("{day:02}:{month:02}:{year:04}")
+    format!("{day:02}/{month:02}/{year:04}")
 }
 
-pub fn format_mail_date(epoch_ms: u64) -> String {
+fn local_mail_datetime(epoch_ms: u64) -> Option<rust_common::time::LocalDateTime> {
+    let seconds = i64::try_from(epoch_ms / 1_000).ok()?;
+    rust_common::time::local_datetime(seconds)
+}
+
+fn format_mail_datetime_utc(epoch_ms: u64) -> String {
+    let seconds = epoch_ms / 1_000;
+    let days = i64::try_from(seconds / 86_400).unwrap_or(i64::MAX);
+    let (year, month, day) = rust_common::time::civil_from_days(days);
+    let time_of_day = seconds % 86_400;
+    format!(
+        "{day:02}/{month:02}/{year:04} {:02}:{:02}",
+        time_of_day / 3_600,
+        (time_of_day % 3_600) / 60
+    )
+}
+
+fn format_mail_datetime(epoch_ms: u64) -> String {
     if epoch_ms == 0 {
         return String::new();
     }
-    let Some(local) = rust_common::time::local_datetime((epoch_ms / 1_000) as i64) else {
+    local_mail_datetime(epoch_ms)
+        .map(|local| {
+            format!(
+                "{:02}/{:02}/{:04} {:02}:{:02}",
+                local.day, local.month, local.year, local.hour, local.minute
+            )
+        })
+        .unwrap_or_else(|| format_mail_datetime_utc(epoch_ms))
+}
+
+fn format_mail_list_date_at(epoch_ms: u64, now_epoch_ms: u64) -> String {
+    if epoch_ms == 0 {
+        return String::new();
+    }
+    let Some(received) = local_mail_datetime(epoch_ms) else {
         return format_mail_date_utc(epoch_ms);
     };
-    format!("{:02}:{:02}:{:04}", local.day, local.month, local.year)
+    let Some(today) = local_mail_datetime(now_epoch_ms) else {
+        return format_mail_date_utc(epoch_ms);
+    };
+    if (received.year, received.month, received.day) == (today.year, today.month, today.day) {
+        format!("{:02}:{:02}", received.hour, received.minute)
+    } else {
+        format!("{:02}/{:02}/{:04}", received.day, received.month, received.year)
+    }
+}
+
+fn format_mail_list_date(epoch_ms: u64) -> String {
+    format_mail_list_date_at(epoch_ms, rust_common::time::now_epoch_ms())
 }
 
 pub fn format_recipient(account: &str, email: &str) -> String {
@@ -283,7 +342,12 @@ fn mail_matches_query(mail: &Mail, query: &str) -> bool {
     })
 }
 
-pub fn mail_entry(mail: &Mail) -> MailEntry {
+#[cfg(test)]
+fn mail_entry(mail: &Mail) -> MailEntry {
+    mail_entry_for_account(mail, 0)
+}
+
+fn mail_entry_for_account(mail: &Mail, account_index: usize) -> MailEntry {
     let sender = fallback(mail.from.trim(), "(unknown sender)").to_string();
     let subject = fallback(mail.subject.trim(), "(no subject)").to_string();
     let snippet = mail
@@ -303,7 +367,8 @@ pub fn mail_entry(mail: &Mail) -> MailEntry {
         sender: sender.into(),
         preview: snippet.into(),
         body: body.into(),
-        date: format_mail_date(mail.received_at).into(),
+        date: format_mail_list_date(mail.received_at).into(),
+        accent: account_accent_color(account_index),
         has_event: mail_event_date(mail).is_some(),
     }
 }
@@ -336,7 +401,7 @@ fn next_page_entries(mails: &[ViewerMail], loaded: usize) -> (Vec<MailEntry>, us
     let (start, end) = page_bounds(mails.len(), loaded);
     let entries = mails[start..end]
         .iter()
-        .map(|item| mail_entry(&item.mail))
+        .map(|item| mail_entry_for_account(&item.mail, item.account_index))
         .collect();
     (entries, end)
 }
@@ -347,6 +412,7 @@ struct SelectedMail {
     sender: String,
     to: String,
     date: String,
+    gmail_thread_id: Option<u64>,
     body: String,
     rich_body: Option<String>,
     event_date: Option<CalendarDate>,
@@ -360,7 +426,16 @@ fn selected_mail(mails: &[ViewerMail], index: i32) -> Option<SelectedMail> {
     let subject = fallback(mail.subject.trim(), "(no subject)").to_string();
     let sender = fallback(mail.from.trim(), "(unknown sender)").to_string();
     let to = format_recipient(&item.account, &item.email);
-    let date = format_mail_date(mail.received_at);
+    let date = format_mail_datetime(mail.received_at);
+    let gmail_thread_id = mail
+        .extra
+        .get("gmail_thread_id")
+        .and_then(|value| {
+            value
+                .as_str()
+                .and_then(|value| value.parse::<u64>().ok())
+                .or_else(|| value.as_u64())
+        });
     let body = if mail.body.trim().is_empty() {
         "(no text content)".to_string()
     } else {
@@ -378,6 +453,7 @@ fn selected_mail(mails: &[ViewerMail], index: i32) -> Option<SelectedMail> {
         sender,
         to,
         date,
+        gmail_thread_id,
         body,
         rich_body,
         event_date,
@@ -415,7 +491,20 @@ fn calendar_event_url_for_label(label: &str) -> Option<String> {
     calendar::find_dd_mm_yyyy(label).map(calendar::google_calendar_event_url)
 }
 
-fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) {
+fn gmail_message_url(prefix: &str, thread_id: Option<u64>) -> Option<String> {
+    if !super::config::valid_web_url_prefix(prefix) {
+        return None;
+    }
+    let thread_id = thread_id?;
+    Some(format!("{prefix}{thread_id:x}"))
+}
+
+fn apply_selection(
+    window: &MailViewerWindow,
+    mails: &[ViewerMail],
+    index: i32,
+    configs: &[GmailConfig],
+) {
     match selected_mail(mails, index) {
         Some(selected) => {
             let sender_parts = parse_sender_parts(&selected.sender);
@@ -437,6 +526,14 @@ fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) 
                 .event_date
                 .map(CalendarDate::label)
                 .unwrap_or_default();
+            let selected_web_url = usize::try_from(index)
+                .ok()
+                .and_then(|index| mails.get(index))
+                .and_then(|item| configs.get(item.account_index))
+                .and_then(|config| {
+                    gmail_message_url(&config.web_url_prefix, selected.gmail_thread_id)
+                })
+                .unwrap_or_default();
             window.set_selected_index(index);
             window.set_selected_subject(selected.subject.into());
             window.set_selected_sender(selected.sender.into());
@@ -444,6 +541,7 @@ fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) 
             window.set_selected_sender_parts(Rc::new(VecModel::from(part_entries)).into());
             window.set_selected_to(selected.to.into());
             window.set_selected_date(selected.date.into());
+            window.set_selected_web_url(selected_web_url.into());
             window.set_selected_body(selected.body.into());
             window.set_selected_body_styled(styled_body);
             window.set_can_create_event(can_create_event);
@@ -458,6 +556,7 @@ fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) 
             window.set_selected_sender_parts(Rc::new(VecModel::<SenderPart>::default()).into());
             window.set_selected_to("".into());
             window.set_selected_date("".into());
+            window.set_selected_web_url("".into());
             window.set_selected_body("".into());
             window.set_selected_body_styled(StyledText::from_plain_text(""));
             window.set_can_create_event(false);
@@ -465,6 +564,58 @@ fn apply_selection(window: &MailViewerWindow, mails: &[ViewerMail], index: i32) 
             window.set_copied_email("".into());
         }
     }
+}
+
+fn handle_viewer_activation(
+    window: &MailViewerWindow,
+    state: &Rc<RefCell<ViewerState>>,
+    model: &Rc<VecModel<MailEntry>>,
+    sender: &Sender<FetchOutcome>,
+    cache_root: &Path,
+    activation: Activation,
+    debug: bool,
+) {
+    window.window().set_minimized(false);
+    if let Err(error) = window.window().show() {
+        eprintln!("watchers mail: could not show existing mail viewer: {error}");
+    }
+    window.invoke_activate_window();
+
+    let account_index = state
+        .borrow()
+        .accounts
+        .iter()
+        .position(|config| config.account == activation.account);
+    let Some(account_index) = account_index else {
+        eprintln!(
+            "watchers mail: existing viewer does not have configured account '{}'",
+            activation.account
+        );
+        return;
+    };
+    {
+        let mut borrowed = state.borrow_mut();
+        borrowed.current_account_index = account_index;
+        borrowed.target_mail_id = activation.mail_id;
+        borrowed.selected_key = None;
+    }
+    window.set_all_inboxes(true);
+    window.set_selected_account_index(account_index as i32);
+    window.set_selected_folder_index(Folder::Inbox.index() as i32);
+    window.set_current_folder(Folder::Inbox.label().into());
+    request_view(
+        window,
+        state,
+        model,
+        sender,
+        ViewTarget {
+            all_inboxes: true,
+            account_index,
+            folder: Folder::Inbox,
+        },
+        cache_root,
+        debug,
+    );
 }
 
 fn select_folder_with_name<T: Transport>(
@@ -531,22 +682,29 @@ fn fetch_uids_with<T: Transport>(
     if uids.is_empty() {
         return Ok(Vec::new());
     }
-    let mut raw_by_uid: HashMap<u64, Vec<u8>> = client
+    let mut fetched_by_uid: HashMap<u64, imap::FetchedMessage> = client
         .fetch_messages(uids, MAX_FETCH_BYTES)?
         .into_iter()
+        .map(|message| (message.uid, message))
         .collect();
     let mut mails = Vec::with_capacity(uids.len());
     for &uid in uids {
-        let Some(raw) = raw_by_uid.remove(&uid) else {
+        let Some(fetched) = fetched_by_uid.remove(&uid) else {
             continue;
         };
-        let parsed = super::mime::parse_mail(&raw, config.max_body_bytes);
-        drop(raw);
+        let parsed = super::mime::parse_mail(&fetched.raw, config.max_body_bytes);
+        drop(fetched.raw);
         let mut extra = std::collections::BTreeMap::new();
         if let Some(markdown) = parsed.body_markdown {
             extra.insert(
                 "body_markdown".to_string(),
                 serde_json::Value::String(markdown),
+            );
+        }
+        if let Some(thread_id) = fetched.gmail_thread_id {
+            extra.insert(
+                "gmail_thread_id".to_string(),
+                serde_json::Value::String(thread_id.to_string()),
             );
         }
         mails.push(Mail {
@@ -1130,7 +1288,7 @@ fn refresh_view(
     let is_search = !search_query.is_empty();
     let entries: Vec<MailEntry> = mails[..end]
         .iter()
-        .map(|item| mail_entry(&item.mail))
+        .map(|item| mail_entry_for_account(&item.mail, item.account_index))
         .collect();
     model.set_vec(entries);
     window.set_all_inboxes(all_inboxes);
@@ -1185,7 +1343,7 @@ fn refresh_view(
         status_text(end, total)
     };
     window.set_status_text(status.into());
-    apply_selection(window, &mails, selected_idx);
+    apply_selection(window, &mails, selected_idx, &state.borrow().accounts);
 }
 
 #[derive(Clone, Copy)]
@@ -1781,6 +1939,16 @@ pub fn run(
     let initial_config = configs
         .get(initial_index)
         .ok_or_else(|| "no Gmail accounts are configured".to_string())?;
+    let (activation_sender, activation_receiver) = mpsc::channel();
+    let activation = Activation {
+        account: initial_config.account.clone(),
+        mail_id: target_mail_id.map(str::to_string),
+    };
+    let Some(_instance_guard) =
+        ViewerInstanceGuard::start_or_activate(cache_root, activation, activation_sender)?
+    else {
+        return Ok(());
+    };
     debug_log(
         debug,
         format_args!(
@@ -1910,7 +2078,8 @@ pub fn run(
                     .map(|item| (item.account_index, item.mail.id.clone()));
                 borrowed.visible.clone()
             };
-            apply_selection(&window, &mails, index);
+            let configs = state_rc.borrow().accounts.clone();
+            apply_selection(&window, &mails, index, &configs);
         }
     });
 
@@ -2042,12 +2211,24 @@ pub fn run(
     let state_rc = Rc::clone(&state);
     let model_rc = Rc::clone(&model);
     let tick_cache_root = cache_root_owned.clone();
+    let tick_sender = sender.clone();
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(50),
         move || {
             if let Some(window) = weak.upgrade() {
+                while let Ok(activation) = activation_receiver.try_recv() {
+                    handle_viewer_activation(
+                        &window,
+                        &state_rc,
+                        &model_rc,
+                        &tick_sender,
+                        &tick_cache_root,
+                        activation,
+                        debug,
+                    );
+                }
                 apply_fetch_results(
                     &window,
                     &state_rc,
@@ -2087,8 +2268,10 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::{
-        account_entries, calendar_event_url_for_label, fetch_folder_page_with, fetch_folder_with,
-        fetch_search_page_with, folder_entries, format_mail_date_utc, format_recipient,
+        account_accent_color, account_entries, calendar_event_url_for_label,
+        fetch_folder_page_with, fetch_folder_with, fetch_search_page_with, folder_entries,
+        format_mail_date_utc, format_mail_datetime, format_mail_list_date_at, format_recipient,
+        gmail_message_url,
         initial_selection_and_end, initial_view, mail_entry, mail_matches_query,
         next_page_entries, page_bounds, parse_sender_parts, search_folder_uids,
         search_status_text, selected_mail, selected_styled_body, sort_merged_mails, status_text,
@@ -2216,7 +2399,7 @@ mod tests {
         assert!(commands.contains("A0001 SELECT \"INBOX\"\r\n"));
         assert!(commands.contains("A0002 UID SEARCH ALL\r\n"));
         assert!(!commands.contains("X-GM-RAW"));
-        assert!(commands.contains("A0003 UID FETCH 12,9 (UID BODY.PEEK[])\r\n"));
+        assert!(commands.contains("A0003 UID FETCH 12,9 (UID X-GM-THRID BODY.PEEK[])\r\n"));
     }
 
     #[test]
@@ -2309,7 +2492,7 @@ mod tests {
         assert!(commands.contains("A0001 SELECT \"[Gmail]/Spam\"\r\n"));
         assert!(commands.contains("A0002 SELECT \"[GoogleMail]/Spam\"\r\n"));
         assert!(commands.contains("A0003 UID SEARCH ALL\r\n"));
-        assert!(commands.contains("A0004 UID FETCH 8 (UID BODY.PEEK[])\r\n"));
+        assert!(commands.contains("A0004 UID FETCH 8 (UID X-GM-THRID BODY.PEEK[])\r\n"));
     }
 
     #[test]
@@ -2335,6 +2518,13 @@ mod tests {
         assert_eq!(truncated.preview.chars().count(), 120);
         assert!(truncated.preview.ends_with('…'));
         assert!(!empty.has_event);
+    }
+
+    #[test]
+    fn account_accent_palette_is_stable_and_cycles_after_its_last_color() {
+        assert_ne!(account_accent_color(0), account_accent_color(1));
+        assert_ne!(account_accent_color(1), account_accent_color(2));
+        assert_eq!(account_accent_color(0), account_accent_color(7));
     }
 
     #[test]
@@ -2442,7 +2632,7 @@ mod tests {
         assert_eq!(selected.subject, "Hello");
         assert_eq!(selected.sender, "Alice <alice@example.com>");
         assert_eq!(selected.to, "bob <bob@example.com>");
-        assert_eq!(selected.date, "28:12:2026");
+        assert_eq!(selected.date, format_mail_datetime(utc_ms(2026, 12, 28, 12)));
         assert_eq!(selected.body, "Body");
         assert!(selected_mail(&mails, -1).is_none());
         assert!(selected_mail(&mails, 2).is_none());
@@ -2514,7 +2704,7 @@ mod tests {
         assert!(viewer.contains("\"All inboxes\""));
         assert!(viewer.contains("select-all-inboxes()"));
         assert!(viewer.contains("To: "));
-        assert!(viewer.contains("Date: "));
+        assert!(viewer.contains("text: \"Date:\";"));
         assert!(viewer.contains("copy-email("));
         assert!(viewer.contains("search-submitted("));
         assert!(viewer.contains("clear-search()"));
@@ -2596,7 +2786,8 @@ mod tests {
                 sender: "Alice <alice@example.com>".into(),
                 preview: "First line of the message".into(),
                 body: "First line of the message\nSecond line".into(),
-                date: "28:12:2026".into(),
+                date: "28/12/2026".into(),
+                accent: account_accent_color(0),
                 has_event: true,
             },
             MailEntry {
@@ -2604,7 +2795,8 @@ mod tests {
                 sender: "Bob".into(),
                 preview: "Short preview".into(),
                 body: "Short preview".into(),
-                date: "05:01:2026".into(),
+                date: "05/01/2026".into(),
+                accent: account_accent_color(1),
                 has_event: false,
             },
         ];
@@ -2915,14 +3107,54 @@ mod tests {
     #[test]
     fn formats_dates_as_dd_mm_yyyy_and_empty_when_missing() {
         assert_eq!(format_mail_date_utc(0), "");
-        assert_eq!(format_mail_date_utc(utc_ms(2026, 12, 28, 12)), "28:12:2026");
-        assert_eq!(format_mail_date_utc(utc_ms(2026, 1, 5, 12)), "05:01:2026");
-        assert_eq!(format_mail_date_utc(utc_ms(2024, 2, 29, 12)), "29:02:2024");
+        assert_eq!(format_mail_date_utc(utc_ms(2026, 12, 28, 12)), "28/12/2026");
+        assert_eq!(format_mail_date_utc(utc_ms(2026, 1, 5, 12)), "05/01/2026");
+        assert_eq!(format_mail_date_utc(utc_ms(2024, 2, 29, 12)), "29/02/2024");
 
         let mut dated = mail("Subject", "Alice <alice@example.com>", "Body");
         dated.received_at = utc_ms(2026, 12, 28, 12);
-        assert_eq!(mail_entry(&dated).date.as_str(), "28:12:2026");
+        assert_eq!(mail_entry(&dated).date.as_str(), "28/12/2026");
         assert_eq!(mail_entry(&mail("No date", "Alice", "Body")).date.as_str(), "");
+    }
+
+    #[test]
+    fn shows_local_time_for_today_and_date_time_in_the_reading_pane() {
+        let received_at = utc_ms(2026, 12, 28, 12);
+        let now = received_at + 5 * 60 * 1000;
+        let local = rust_common::time::local_datetime((received_at / 1000) as i64).unwrap();
+        assert_eq!(
+            format_mail_list_date_at(received_at, now),
+            format!("{:02}:{:02}", local.hour, local.minute)
+        );
+        assert_eq!(
+            format_mail_datetime(received_at),
+            format!(
+                "{:02}/{:02}/{:04} {:02}:{:02}",
+                local.day, local.month, local.year, local.hour, local.minute
+            )
+        );
+
+        let next_day = now + 86_400 * 1000;
+        assert_eq!(
+            format_mail_list_date_at(received_at, next_day),
+            format!("{:02}/{:02}/{:04}", local.day, local.month, local.year)
+        );
+    }
+
+    #[test]
+    fn builds_a_gmail_thread_url_from_the_configured_prefix_and_imap_id() {
+        assert_eq!(
+            gmail_message_url(
+                "https://mail.google.com/mail/u/1/#inbox/",
+                Some(1_278_455_344_230_334_865)
+            ),
+            Some("https://mail.google.com/mail/u/1/#inbox/11bdfc5cae0c8191".to_string())
+        );
+        assert_eq!(
+            gmail_message_url("https://mail.google.com/mail/u/0/#inbox/", None),
+            None
+        );
+        assert_eq!(gmail_message_url("", Some(1)), None);
     }
 
     #[test]
@@ -3095,7 +3327,7 @@ mod tests {
         assert!(commands.contains("A0001 LIST \"\" \"*\"\r\n"));
         assert!(commands.contains("A0002 SELECT \"[Gmail]/Todos\"\r\n"));
         assert!(commands.contains("A0003 UID SEARCH ALL\r\n"));
-        assert!(commands.contains("A0004 UID FETCH 30,20,10 (UID BODY.PEEK[])\r\n"));
+        assert!(commands.contains("A0004 UID FETCH 30,20,10 (UID X-GM-THRID BODY.PEEK[])\r\n"));
         assert!(!commands.contains("X-GM-RAW"));
     }
 

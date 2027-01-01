@@ -47,6 +47,20 @@ pub struct MailboxInfo {
     pub uidnext: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FetchedMessage {
+    pub uid: u64,
+    pub gmail_thread_id: Option<u64>,
+    pub raw: Vec<u8>,
+}
+
+#[derive(Default)]
+struct FetchResponse {
+    uid: Option<u64>,
+    gmail_thread_id: Option<u64>,
+    raw: Option<Vec<u8>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdleEvent {
     NewMail,
@@ -159,34 +173,17 @@ impl<T: Transport> ImapClient<T> {
         }
     }
 
-    /// Fetch the complete raw message. Responses are limited to `retain_limit`
-    /// bytes; larger literals are still drained so the connection stays usable.
-    pub fn fetch_message(&mut self, uid: u64, retain_limit: usize) -> Result<Vec<u8>, String> {
-        let tag = self.next_tag();
-        self.send_line(&format!("{tag} UID FETCH {uid} (BODY.PEEK[])"))
-            .map_err(|error| format!("IMAP FETCH {uid}: {error}"))?;
-        let mut message: Option<Vec<u8>> = None;
-        loop {
-            let line = self
-                .read_line()
-                .map_err(|error| format!("IMAP FETCH {uid}: {error}"))?;
-            if let Some(status) = tagged_status(&line, &tag) {
-                status?;
-                break;
-            }
-            if is_bye(&line) {
-                return Err(format!("IMAP server closed connection during FETCH: {line}"));
-            }
-            if let Some(size) = literal_size(&line) {
-                let data = self
-                    .read_literal(size, retain_limit)
-                    .map_err(|error| format!("IMAP FETCH {uid} literal: {error}"))?;
-                if line.to_ascii_uppercase().contains("FETCH") && message.is_none() {
-                    message = Some(data);
-                }
-            }
-        }
-        message.ok_or_else(|| format!("IMAP FETCH {uid} returned no message literal"))
+    /// Fetch the raw message and Gmail thread ID. Responses are limited to
+    /// `retain_limit` bytes; larger literals are still drained to keep IMAP in sync.
+    pub fn fetch_message(
+        &mut self,
+        uid: u64,
+        retain_limit: usize,
+    ) -> Result<FetchedMessage, String> {
+        self.fetch_messages(&[uid], retain_limit)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| format!("IMAP FETCH {uid} returned no message literal"))
     }
 
     /// Fetch multiple messages in one round trip. Responses are limited to
@@ -196,7 +193,7 @@ impl<T: Transport> ImapClient<T> {
         &mut self,
         uids: &[u64],
         retain_limit: usize,
-    ) -> Result<Vec<(u64, Vec<u8>)>, String> {
+    ) -> Result<Vec<FetchedMessage>, String> {
         if uids.is_empty() {
             return Ok(Vec::new());
         }
@@ -206,42 +203,39 @@ impl<T: Transport> ImapClient<T> {
             .collect::<Vec<_>>()
             .join(",");
         let tag = self.next_tag();
-        self.send_line(&format!("{tag} UID FETCH {uid_set} (UID BODY.PEEK[])"))
+        self.send_line(&format!(
+            "{tag} UID FETCH {uid_set} (UID X-GM-THRID BODY.PEEK[])"
+        ))
             .map_err(|error| format!("IMAP FETCH {uid_set}: {error}"))?;
 
-        let mut results: Vec<(u64, Vec<u8>)> = Vec::with_capacity(uids.len());
-        let mut current: Option<(Option<u64>, Vec<u8>)> = None;
+        let mut results = Vec::with_capacity(uids.len());
+        let mut current: Option<FetchResponse> = None;
         loop {
             let line = self
                 .read_line()
                 .map_err(|error| format!("IMAP FETCH {uid_set}: {error}"))?;
             if let Some(status) = tagged_status(&line, &tag) {
-                if let Some((uid, data)) = current.take() {
-                    if let Some(uid) = uid.or_else(|| (uids.len() == 1).then_some(uids[0])) {
-                        results.push((uid, data));
-                    }
-                }
+                push_fetch_response(&mut results, current.take(), uids);
                 status?;
                 break;
             }
             if is_bye(&line) {
                 return Err(format!("IMAP server closed connection during FETCH: {line}"));
             }
-            if let Some(size) = literal_size(&line) {
-                let data = self
-                    .read_literal(size, retain_limit)
-                    .map_err(|error| format!("IMAP FETCH literal: {error}"))?;
-                if line.to_ascii_uppercase().contains("FETCH") {
-                    if let Some((uid, prev)) = current.take() {
-                        if let Some(uid) = uid.or_else(|| (uids.len() == 1).then_some(uids[0])) {
-                            results.push((uid, prev));
-                        }
-                    }
-                    current = Some((parse_fetch_uid(&line), data));
-                }
-            } else if let Some((ref mut uid_slot, _)) = current {
-                if uid_slot.is_none() {
-                    *uid_slot = parse_fetch_uid(&line);
+            if line.to_ascii_uppercase().contains(" FETCH ") {
+                push_fetch_response(&mut results, current.take(), uids);
+                current = Some(FetchResponse::default());
+            }
+            if let Some(response) = current.as_mut() {
+                response.uid = response.uid.or_else(|| parse_fetch_attribute(&line, "UID"));
+                response.gmail_thread_id = response
+                    .gmail_thread_id
+                    .or_else(|| parse_fetch_attribute(&line, "X-GM-THRID"));
+                if let Some(size) = literal_size(&line) {
+                    response.raw = Some(
+                        self.read_literal(size, retain_limit)
+                            .map_err(|error| format!("IMAP FETCH literal: {error}"))?,
+                    );
                 }
             }
         }
@@ -561,20 +555,41 @@ fn bracket_u64(upper_line: &str, key: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-fn parse_fetch_uid(line: &str) -> Option<u64> {
+fn parse_fetch_attribute(line: &str, attribute: &str) -> Option<u64> {
     let mut iter = line
         .split(|c: char| c.is_ascii_whitespace() || c == '(' || c == ')')
         .filter(|part| !part.is_empty());
     while let Some(token) = iter.next() {
-        if token.eq_ignore_ascii_case("UID") {
+        if token.eq_ignore_ascii_case(attribute) {
             if let Some(value) = iter.next() {
-                if let Ok(uid) = value.parse::<u64>() {
-                    return Some(uid);
-                }
+                return value.parse::<u64>().ok();
             }
         }
     }
     None
+}
+
+fn push_fetch_response(
+    results: &mut Vec<FetchedMessage>,
+    response: Option<FetchResponse>,
+    requested_uids: &[u64],
+) {
+    let Some(response) = response else {
+        return;
+    };
+    let Some(raw) = response.raw else {
+        return;
+    };
+    let uid = response
+        .uid
+        .or_else(|| (requested_uids.len() == 1).then_some(requested_uids[0]));
+    if let Some(uid) = uid {
+        results.push(FetchedMessage {
+            uid,
+            gmail_thread_id: response.gmail_thread_id,
+            raw,
+        });
+    }
 }
 
 fn skip_imap_astring(input: &str) -> Option<&str> {
@@ -770,7 +785,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::testing::{Chunk, MockTransport};
-    use super::{IdleEvent, ImapClient, MailboxInfo};
+    use super::{FetchedMessage, IdleEvent, ImapClient, MailboxInfo};
     use std::time::Duration;
 
     #[test]
@@ -853,7 +868,7 @@ mod tests {
     #[test]
     fn fetch_reads_literal_and_drains_oversized_messages() {
         let script = concat!(
-            "* 1 FETCH (BODY[] {14}\r\nHello,\r\nworld!)\r\n",
+            "* 1 FETCH (UID 5 X-GM-THRID 1278455344230334865 BODY[] {14}\r\nHello,\r\nworld!)\r\n",
             "A0001 OK FETCH completed\r\n",
             "* 1 FETCH (BODY[] {10}\r\n0123456789)\r\n",
             "A0002 OK FETCH completed\r\n",
@@ -864,13 +879,24 @@ mod tests {
         let mut client = ImapClient::new(transport);
         assert_eq!(
             client.fetch_message(5, 1024).unwrap(),
-            b"Hello,\r\nworld!".to_vec()
+            FetchedMessage {
+                uid: 5,
+                gmail_thread_id: Some(1_278_455_344_230_334_865),
+                raw: b"Hello,\r\nworld!".to_vec(),
+            }
         );
-        assert_eq!(client.fetch_message(6, 4).unwrap(), b"0123".to_vec());
+        assert_eq!(
+            client.fetch_message(6, 4).unwrap(),
+            FetchedMessage {
+                uid: 6,
+                gmail_thread_id: None,
+                raw: b"0123".to_vec(),
+            }
+        );
         // A tiny protocol command proves the oversized literal was drained.
         assert_eq!(client.search_all_uids().unwrap(), Vec::<u64>::new());
         let commands = written.lock().unwrap().clone();
-        assert!(commands.contains("A0001 UID FETCH 5 (BODY.PEEK[])\r\n"));
+        assert!(commands.contains("A0001 UID FETCH 5 (UID X-GM-THRID BODY.PEEK[])\r\n"));
         assert!(commands.contains("A0003 UID SEARCH ALL\r\n"));
     }
 
@@ -929,8 +955,8 @@ mod tests {
     #[test]
     fn fetch_messages_batches_uids_and_handles_uid_before_or_after_literal() {
         let script = concat!(
-            "* 1 FETCH (UID 12 BODY[] {5}\r\nfirst)\r\n",
-            "* 2 FETCH (BODY[] {6}\r\nsecond\r\n UID 9)\r\n",
+            "* 1 FETCH (UID 12 X-GM-THRID 1278455344230334865 BODY[] {5}\r\nfirst)\r\n",
+            "* 2 FETCH (BODY[] {6}\r\nsecond\r\n UID 9 X-GM-THRID 1266894439832287888)\r\n",
             "A0001 OK FETCH completed\r\n",
         );
         let transport = MockTransport::from_text(script);
@@ -939,12 +965,23 @@ mod tests {
         let messages = client.fetch_messages(&[12, 9], 1024).unwrap();
         assert_eq!(
             messages,
-            vec![(12, b"first".to_vec()), (9, b"second".to_vec())]
+            vec![
+                FetchedMessage {
+                    uid: 12,
+                    gmail_thread_id: Some(1_278_455_344_230_334_865),
+                    raw: b"first".to_vec(),
+                },
+                FetchedMessage {
+                    uid: 9,
+                    gmail_thread_id: Some(1_266_894_439_832_287_888),
+                    raw: b"second".to_vec(),
+                },
+            ]
         );
         assert!(written
             .lock()
             .unwrap()
-            .contains("A0001 UID FETCH 12,9 (UID BODY.PEEK[])\r\n"));
+            .contains("A0001 UID FETCH 12,9 (UID X-GM-THRID BODY.PEEK[])\r\n"));
         client.shrink_buffer();
         assert!(client.fetch_messages(&[], 1024).unwrap().is_empty());
     }

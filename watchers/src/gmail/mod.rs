@@ -17,6 +17,7 @@ mod mime;
 mod notify;
 mod store;
 mod viewer;
+mod viewer_instance;
 
 use config::GmailConfig;
 use imap::{IdleEvent, ImapClient, MailboxInfo, Transport, COMMAND_TIMEOUT};
@@ -167,11 +168,12 @@ Commands:
   accounts           print configured Gmail account names (one per line)
 
 Config: $XDG_CONFIG_HOME/watchers/gmail-watcher.json (or WATCHERS_GMAIL_CONFIG)
-        \"accounts\": [ {{ \"email\": \"you@gmail.com\", \"app_password\": \"...\", \"toast_notification\": true }} ]
+        \"accounts\": [ {{ \"email\": \"you@gmail.com\", \"app_password\": \"...\", \"toast_notification\": true, \"web_url_prefix\": \"https://mail.google.com/mail/u/0/#inbox/\" }} ]
         App passwords require 2-Step Verification and IMAP enabled on each account.
         Legacy single-account top-level fields are also supported; single-account
         WATCHERS_GMAIL_EMAIL / WATCHERS_GMAIL_APP_PASSWORD override file values.
         toast_notification defaults to true; false keeps caching without toasts.
+        web_url_prefix is optional and enables the viewer's Open in Gmail button.
 Cache:  $XDG_CACHE_HOME/watchers/gmail/accounts/<account>/{{state.json,mails.json}}"
         .to_string()
 }
@@ -551,14 +553,20 @@ fn sync_new_mail<T: Transport, F: FnMut(Mail)>(
     let fetched_any = !uids.is_empty();
     for uid in uids {
         debug_log(debug, format_args!("mail[{}]: fetching UID {}", config.account, uid));
-        let raw = client.fetch_message(uid, MAX_FETCH_BYTES)?;
-        let parsed = mime::parse_mail(&raw, config.max_body_bytes);
-        drop(raw);
+        let fetched = client.fetch_message(uid, MAX_FETCH_BYTES)?;
+        let parsed = mime::parse_mail(&fetched.raw, config.max_body_bytes);
+        drop(fetched.raw);
         let mut extra = BTreeMap::new();
         if let Some(markdown) = parsed.body_markdown {
             extra.insert(
                 "body_markdown".to_string(),
                 serde_json::Value::String(markdown),
+            );
+        }
+        if let Some(thread_id) = fetched.gmail_thread_id {
+            extra.insert(
+                "gmail_thread_id".to_string(),
+                serde_json::Value::String(thread_id.to_string()),
             );
         }
         let mail = Mail {
@@ -806,6 +814,7 @@ mod tests {
         assert!(usage.contains("accounts"));
         assert!(usage.contains("app_password"));
         assert!(usage.contains("toast_notification"));
+        assert!(usage.contains("web_url_prefix"));
         assert!(usage.contains("state.json,mails.json"));
         assert!(!usage.contains("mail auth"));
     }
@@ -1096,8 +1105,8 @@ mod tests {
         assert_eq!(store.load_sync_state().last_uid, 106);
         let written = written.lock().unwrap().clone();
         assert!(written.contains("A0001 UID SEARCH UID 105:*\r\n"));
-        assert!(written.contains("A0002 UID FETCH 105 (BODY.PEEK[])\r\n"));
-        assert!(written.contains("A0003 UID FETCH 106 (BODY.PEEK[])\r\n"));
+        assert!(written.contains("A0002 UID FETCH 105 (UID X-GM-THRID BODY.PEEK[])\r\n"));
+        assert!(written.contains("A0003 UID FETCH 106 (UID X-GM-THRID BODY.PEEK[])\r\n"));
     }
 
     #[test]

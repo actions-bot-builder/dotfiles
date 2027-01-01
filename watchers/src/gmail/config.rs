@@ -6,6 +6,8 @@
 //! `"accounts"` or uses the legacy single-account top-level fields. Every
 //! account authenticates with a Gmail app password (`app_password`) and may set
 //! `toast_notification: false` to keep caching mail without showing a toast.
+//! Each account may set `web_url_prefix` to its Gmail inbox URL prefix to enable
+//! direct links from the viewer.
 //!
 //! The account name is the email local part (everything before `@`, lowercased)
 //! for `watchers mail view <account>`. `WATCHERS_GMAIL_CONFIG` selects another
@@ -48,6 +50,7 @@ pub struct GmailConfig {
     pub reconnect_delay_secs: u64,
     #[serde(default = "default_true")]
     pub toast_notification: bool,
+    pub web_url_prefix: String,
     /// Derived from the email local part; never read from the config file.
     #[serde(skip)]
     pub account: String,
@@ -66,6 +69,7 @@ impl Default for GmailConfig {
             idle_timeout_secs: DEFAULT_IDLE_TIMEOUT_SECS,
             reconnect_delay_secs: DEFAULT_RECONNECT_DELAY_SECS,
             toast_notification: true,
+            web_url_prefix: String::new(),
             account: String::new(),
         }
     }
@@ -231,6 +235,7 @@ fn validate_account(
     config.app_password = config.app_password.trim().to_string();
     config.host = config.host.trim().to_string();
     config.mailbox = config.mailbox.trim().to_string();
+    config.web_url_prefix = config.web_url_prefix.trim().to_string();
 
     if config.email.is_empty() {
         return Err(match index {
@@ -287,6 +292,11 @@ fn validate_account(
             "Gmail mailbox must not be empty".to_string(),
         ));
     }
+    if !config.web_url_prefix.is_empty() && !valid_web_url_prefix(&config.web_url_prefix) {
+        return Err(ConfigError::Invalid(format!(
+            "{label}: web_url_prefix must look like https://mail.google.com/mail/u/0/#inbox/"
+        )));
+    }
 
     config.keep_mails = config.keep_mails.clamp(1, 500);
     config.max_body_bytes = config.max_body_bytes.clamp(1024, 1_048_576);
@@ -295,6 +305,15 @@ fn validate_account(
     config.idle_timeout_secs = config.idle_timeout_secs.clamp(30, 1740);
     config.reconnect_delay_secs = config.reconnect_delay_secs.clamp(1, 3600);
     Ok(config)
+}
+
+pub(super) fn valid_web_url_prefix(prefix: &str) -> bool {
+    prefix
+        .strip_prefix("https://mail.google.com/mail/u/")
+        .and_then(|rest| rest.strip_suffix("/#inbox/"))
+        .is_some_and(|account| {
+            !account.is_empty() && account.bytes().all(|byte| byte.is_ascii_digit())
+        })
 }
 
 fn read_config_file(path: &Path) -> Result<GmailConfigFile, ConfigError> {
@@ -327,7 +346,7 @@ fn clean_override(value: Option<String>) -> Option<String> {
 
 fn not_configured_message(path: &Path) -> String {
     format!(
-        "Gmail watcher is not configured in {}.\nAdd one or more accounts under \"accounts\": [ {{ \"email\": \"you@gmail.com\", \"app_password\": \"...\" }} ], or use a single legacy top-level account.\nApp passwords require 2-Step Verification and IMAP enabled on each Gmail account; set email and app_password, or WATCHERS_GMAIL_EMAIL / WATCHERS_GMAIL_APP_PASSWORD.",
+        "Gmail watcher is not configured in {}.\nAdd one or more accounts under \"accounts\": [ {{ \"email\": \"you@gmail.com\", \"app_password\": \"...\", \"web_url_prefix\": \"https://mail.google.com/mail/u/0/#inbox/\" }} ], or use a single legacy top-level account.\nApp passwords require 2-Step Verification and IMAP enabled on each Gmail account; set email and app_password, or WATCHERS_GMAIL_EMAIL / WATCHERS_GMAIL_APP_PASSWORD.",
         path.display()
     )
 }
@@ -441,6 +460,7 @@ mod tests {
                         "email": "PushkaFlow@gmail.com",
                         "app_password": "pushka-password",
                         "toast_notification": true,
+                        "web_url_prefix": "https://mail.google.com/mail/u/0/#inbox/",
                         "future_account_key": "keep",
                     },
                     {
@@ -469,6 +489,10 @@ mod tests {
         assert_eq!(configs[0].email, "PushkaFlow@gmail.com");
         assert_eq!(configs[0].app_password, "pushka-password");
         assert!(configs[0].toast_notification);
+        assert_eq!(
+            configs[0].web_url_prefix,
+            "https://mail.google.com/mail/u/0/#inbox/"
+        );
         assert_eq!(configs[1].account, "quiet");
         assert_eq!(configs[1].email, "quiet@gmail.com");
         assert_eq!(configs[1].app_password, "quiet-password");
@@ -484,6 +508,25 @@ mod tests {
                 .all(|config| config.email != "env@gmail.com"
                     && config.app_password != "env-password")
         );
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn web_url_prefix_must_be_a_gmail_inbox_prefix() {
+        let path = temp_path();
+        fs::write(
+            &path,
+            r#"{
+                "email": "user@gmail.com",
+                "app_password": "password",
+                "web_url_prefix": "https://example.com/"
+            }"#,
+        )
+        .expect("write config");
+
+        let error = resolve_configs_at(&path, ConfigOverrides::default())
+            .expect_err("non-Gmail URL prefix should be rejected");
+        assert!(error.to_string().contains("web_url_prefix"));
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 

@@ -332,11 +332,14 @@ export component ListRow inherits Rectangle {
     in property <string> subtitle: "";
     in property <string> preview: "";
     in property <string> meta: "";
+    in property <length> meta-font-size: DesignTokens.fontSize2xs;
+    in property <int> meta-font-weight: DesignTokens.fontWeightNormal;
     /// Optional badge at the bottom-right of the row; empty draws nothing.
     in property <string> tag: "";
     // neutral | success | warning | danger
     in property <string> tag-variant: "neutral";
     in property <bool> selected: false;
+    in property <bool> always-show-accent: false;
     in property <bool> alternate: false;
     in property <length> row-height: DesignTokens.listRowHeightDefault;
     in property <color> accent: DesignTokens.colorAccentPrimary;
@@ -354,7 +357,8 @@ export component ListRow inherits Rectangle {
     Rectangle {
         x: 0px;
         y: 0px;
-        width: root.selected ? DesignTokens.listSelectedStripeWidth : 0px;
+        width: root.selected || root.always-show-accent
+            ? DesignTokens.listSelectedStripeWidth : 0px;
         height: parent.height;
         background: root.accent;
     }
@@ -389,7 +393,8 @@ export component ListRow inherits Rectangle {
             if root.meta != "" : Text {
                 text: root.meta;
                 color: root.selected ? DesignTokens.colorTextSecondary : DesignTokens.colorTextDim;
-                font-size: DesignTokens.fontSize2xs;
+                font-size: root.meta-font-size;
+                font-weight: root.meta-font-weight;
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 overflow: elide;

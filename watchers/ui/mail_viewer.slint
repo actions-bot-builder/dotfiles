@@ -23,6 +23,7 @@ export struct MailEntry {
     preview: string,
     body: string,
     date: string,
+    accent: color,
     has_event: bool,
 }
 
@@ -61,6 +62,7 @@ export component MailViewerWindow inherits Window {
     in property <[SenderPart]> selected-sender-parts: [];
     in property <string> selected-to: "";
     in property <string> selected-date: "";
+    in property <string> selected-web-url: "";
     in property <string> selected-body: "";
     in property <styled-text> selected-body-styled;
     in property <bool> can-create-event: false;
@@ -80,6 +82,7 @@ export component MailViewerWindow inherits Window {
     callback escape-pressed();
     callback create-event();
     callback open-link(string);
+    callback activate-window();
 
     title: "Watchers Mail — " + (root.all-inboxes ? "All inboxes" : root.account);
     width: 960px;
@@ -88,6 +91,8 @@ export component MailViewerWindow inherits Window {
     default-font-family: DesignTokens.fontFamilySans;
     default-font-size: DesignTokens.fontSizeBase;
     forward-focus: key-handler;
+
+    activate-window => { search-input.focus(); }
 
     property <bool> has-selection: root.selected-index >= 0
         && root.selected-index < root.mails.length;
@@ -140,7 +145,7 @@ export component MailViewerWindow inherits Window {
                 width: 100%;
                 height: 100%;
                 padding-left: DesignTokens.space16;
-                padding-right: DesignTokens.space16;
+                padding-right: DesignTokens.space12;
                 padding-top: DesignTokens.space8;
                 padding-bottom: DesignTokens.space8;
                 spacing: DesignTokens.space8;
@@ -327,6 +332,10 @@ export component MailViewerWindow inherits Window {
                                         subtitle: mail.subject;
                                         preview: mail.preview;
                                         meta: mail.date;
+                                        meta-font-size: DesignTokens.fontSizeXs;
+                                        meta-font-weight: DesignTokens.fontWeightSemibold;
+                                        accent: mail.accent;
+                                        always-show-accent: true;
                                         tag: mail.has_event ? "EVENT" : "";
                                         tag-variant: "warning";
                                         row-height: DesignTokens.listRowHeightThumbnail + DesignTokens.space8;
@@ -523,11 +532,25 @@ export component MailViewerWindow inherits Window {
                             overflow: elide;
                         }
 
-                        if root.selected-date != "" : Caption {
+                        if root.selected-date != "" : HorizontalLayout {
                             width: 100%;
-                            text: "Date: " + root.selected-date;
-                            font-size: DesignTokens.fontSizeSm;
-                            overflow: elide;
+                            spacing: DesignTokens.space8;
+
+                            Caption {
+                                text: "Date:";
+                                font-size: DesignTokens.fontSizeSm;
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.selected-date;
+                                color: DesignTokens.colorTextPrimary;
+                                font-size: DesignTokens.fontSizeSm;
+                                font-weight: DesignTokens.fontWeightSemibold;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
                         }
 
                         if root.can-create-event : HorizontalLayout {
@@ -591,6 +614,18 @@ export component MailViewerWindow inherits Window {
                                             selection-foreground-color: DesignTokens.colorTextPrimary;
                                             selection-background-color: DesignTokens.colorSurfaceSelection;
                                             link-clicked(link) => { root.open-link(link); }
+                                        }
+                                    }
+
+                                    if root.selected-web-url != "" : HorizontalLayout {
+                                        width: 100%;
+                                        alignment: end;
+
+                                        Button {
+                                            text: "Open in Gmail";
+                                            compact: true;
+                                            variant: "accent";
+                                            clicked => { root.open-link(root.selected-web-url); }
                                         }
                                     }
                                 }
