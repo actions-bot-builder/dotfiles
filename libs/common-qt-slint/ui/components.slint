@@ -271,6 +271,8 @@ export component Tab inherits Rectangle {
     in property <string> text: "";
     in property <bool> selected: false;
     in property <bool> vertical: false;
+    in property <color> accent-color: DesignTokens.colorAccentPrimary;
+    in property <bool> always-show-underline: false;
     callback clicked();
 
     property <bool> hovered: touch.has-hover;
@@ -289,7 +291,7 @@ export component Tab inherits Rectangle {
         y: 0px;
         width: DesignTokens.listSelectedStripeWidth;
         height: parent.height;
-        background: DesignTokens.colorAccentPrimary;
+        background: root.accent-color;
         visible: root.selected;
     }
 
@@ -315,8 +317,9 @@ export component Tab inherits Rectangle {
         y: parent.height - DesignTokens.geometryFocusUnderlineActive;
         width: parent.width;
         height: DesignTokens.geometryFocusUnderlineActive;
-        background: DesignTokens.colorAccentPrimary;
-        visible: root.selected;
+        background: root.selected
+            ? root.accent-color : root.accent-color.darker(0.45);
+        visible: root.selected || root.always-show-underline;
     }
 
     touch := TouchArea {
@@ -391,6 +394,7 @@ export component ListRow inherits Rectangle {
             }
 
             if root.meta != "" : Text {
+                width: 104px;
                 text: root.meta;
                 color: root.selected ? DesignTokens.colorTextSecondary : DesignTokens.colorTextDim;
                 font-size: root.meta-font-size;

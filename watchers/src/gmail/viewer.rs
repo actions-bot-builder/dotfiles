@@ -90,8 +90,10 @@ fn folder_entries() -> Vec<FolderEntry> {
 fn account_entries(configs: &[GmailConfig]) -> Vec<AccountEntry> {
     configs
         .iter()
-        .map(|config| AccountEntry {
+        .enumerate()
+        .map(|(index, config)| AccountEntry {
             label: config.account.as_str().into(),
+            accent: account_accent_color(index),
         })
         .collect()
 }
@@ -2352,13 +2354,16 @@ mod tests {
         let mut second = test_config();
         second.account = "bob".to_string();
         second.email = "bob@gmail.com".to_string();
+        let entries = account_entries(&[first, second]);
         assert_eq!(
-            account_entries(&[first, second])
-                .into_iter()
+            entries
+                .iter()
                 .map(|entry| entry.label.to_string())
                 .collect::<Vec<_>>(),
             ["alice", "bob"]
         );
+        assert_eq!(entries[0].accent, account_accent_color(0));
+        assert_eq!(entries[1].accent, account_accent_color(1));
     }
 
     #[test]
@@ -2682,6 +2687,9 @@ mod tests {
         assert!(components.contains("import { DesignTokens } from \"DesignTokens.slint\";"));
         assert!(components.contains("in property <string> preview:"));
         assert!(components.contains("in property <string> meta:"));
+        assert!(components.contains("width: 104px;"));
+        assert!(components.contains("in property <color> accent-color:"));
+        assert!(components.contains("root.accent-color.darker(0.45)"));
         assert!(components.contains("in property <string> tag:"));
         assert!(components.contains("in property <string> tag-variant:"));
         assert!(components.contains("padding-bottom: DesignTokens.space8;"));
@@ -2697,6 +2705,8 @@ mod tests {
         assert!(viewer.contains("vertical: true;"));
         assert!(viewer.contains("select-account(index)"));
         assert!(viewer.contains("for acc[index] in root.accounts : Tab"));
+        assert!(viewer.contains("accent-color: acc.accent;"));
+        assert!(viewer.contains("always-show-underline: true;"));
         assert!(viewer.contains("TabBar {"));
         assert!(!viewer.contains("for acc[index] in root.accounts : Button"));
         assert!(!viewer.contains("for folder[index] in root.folders : Button"));
@@ -2766,9 +2776,11 @@ mod tests {
             std::rc::Rc::new(slint::VecModel::from(vec![
                 AccountEntry {
                     label: "pushkaflow".into(),
+                    accent: account_accent_color(0),
                 },
                 AccountEntry {
                     label: "work".into(),
+                    accent: account_accent_color(1),
                 },
             ]))
             .into(),

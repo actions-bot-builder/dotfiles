@@ -38,6 +38,7 @@ export struct FolderEntry {
 
 export struct AccountEntry {
     label: string,
+    accent: color,
 }
 
 export component MailViewerWindow inherits Window {
@@ -225,6 +226,8 @@ export component MailViewerWindow inherits Window {
                 for acc[index] in root.accounts : Tab {
                     text: acc.label;
                     selected: !root.all-inboxes && index == root.selected-account-index;
+                    accent-color: acc.accent;
+                    always-show-underline: true;
                     clicked => { root.select-account(index); }
                 }
             }
