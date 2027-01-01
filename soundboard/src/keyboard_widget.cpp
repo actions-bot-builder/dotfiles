@@ -12,9 +12,12 @@ const QSet<int> kBlackSemitones{1, 3, 6, 8, 10};
 
 /// Pad/knob fill for a MIDI control. Every state is a shared palette role, so
 /// the instrument drawing follows the app theme instead of a local table.
-QColor mappedColour(bool playing, bool toggle, bool mapped, bool dark = false) {
+QColor mappedColour(bool playing, bool toggle, bool mapped, bool hovered = false,
+                    bool dark = false) {
   QColor colour;
-  if (playing) {
+  if (hovered) {
+    colour = CommonUi::themeColor(CommonUi::ColorRole::Error);
+  } else if (playing) {
     colour = CommonUi::themeColor(CommonUi::ColorRole::Warning);
     colour.setAlpha(220);
   } else if (toggle) {
@@ -51,6 +54,17 @@ void KeyboardMapWidget::setMappings(const QMap<QString, SoundMapping> &mappings,
 void KeyboardMapWidget::setPlaying(const QSet<QString> &playingKeys) {
   playingKeys_ = playingKeys;
   update();
+}
+
+void KeyboardMapWidget::setHoveredKey(const QString &key) {
+  if (hoveredKey_ == key)
+    return;
+  hoveredKey_ = key;
+  update();
+}
+
+QString KeyboardMapWidget::hoveredKey() const {
+  return hoveredKey_;
 }
 
 QString KeyboardMapWidget::padMappingKey(int note) const {
@@ -94,7 +108,15 @@ bool KeyboardMapWidget::isMapped(const QString &key) const {
 }
 
 bool KeyboardMapWidget::isToggleKey(const QString &key) const {
-  return key == toggleMidiKey_ || key == destinationMidiKey_;
+  return !key.isEmpty() && (key == toggleMidiKey_ || key == destinationMidiKey_);
+}
+
+QString KeyboardMapWidget::toggleLabel(const QString &key) const {
+  if (!destinationMidiKey_.isEmpty() && key == destinationMidiKey_)
+    return QStringLiteral("ROUTING");
+  if (!toggleMidiKey_.isEmpty() && key == toggleMidiKey_)
+    return QStringLiteral("PLAYBACK");
+  return {};
 }
 
 QString KeyboardMapWidget::mappingLabel(const QString &key) const {
@@ -234,7 +256,8 @@ void KeyboardMapWidget::drawControl(QPainter &painter, const QRectF &rect, const
                                     bool knob) const {
   const bool toggle = isToggleKey(key);
   const bool playing = playingKeys_.contains(key);
-  const QColor colour = mappedColour(playing, toggle, isMapped(key));
+  const bool hovered = !key.isEmpty() && key == hoveredKey_;
+  const QColor colour = mappedColour(playing, toggle, isMapped(key), hovered);
   QRectF labelRect;
   if (knob) {
     const qreal diameter = std::min(rect.width(), rect.height()) * 0.68;
@@ -257,7 +280,7 @@ void KeyboardMapWidget::drawControl(QPainter &painter, const QRectF &rect, const
     painter.drawRoundedRect(thumb, 3, 3);
     labelRect = {rect.left(), slot.bottom(), rect.width(), 18};
   }
-  drawLabel(painter, labelRect, toggle ? QStringLiteral("DISABLED") : mappingLabel(key),
+  drawLabel(painter, labelRect, toggle ? toggleLabel(key) : mappingLabel(key),
             toggle ? CommonUi::themeColor(CommonUi::ColorRole::SecondaryText)
                    : CommonUi::themeColor(CommonUi::ColorRole::PrimaryText));
 }
@@ -306,39 +329,54 @@ void KeyboardMapWidget::paintEvent(QPaintEvent *) {
   const qreal padWidth = (pads.width() - gap * (kPadNotes.size() - 1)) / kPadNotes.size();
   for (int index = 0; index < kPadNotes.size(); ++index) {
     const QString key = padMappingKey(kPadNotes.at(index));
+    const bool toggle = isToggleKey(key);
+    const bool hovered = !key.isEmpty() && key == hoveredKey_;
+    const QColor fill = mappedColour(playingKeys_.contains(key), toggle, isMapped(key), hovered);
     const QRectF pad(pads.left() + index * (padWidth + gap), pads.top() + 8, padWidth, 39);
     painter.setPen(CommonUi::themeColor(CommonUi::ColorRole::BorderSubtle));
-    painter.setBrush(mappedColour(playingKeys_.contains(key), isToggleKey(key), isMapped(key)));
+    painter.setBrush(fill);
     painter.drawRoundedRect(pad, 5, 5);
-    drawLabel(painter, pad, isToggleKey(key) ? QStringLiteral("DISABLED") : mappingLabel(key),
-              isToggleKey(key) ? CommonUi::themeColor(CommonUi::ColorRole::SecondaryText)
-                               : CommonUi::themeColor(CommonUi::ColorRole::PrimaryText));
+    drawLabel(painter, pad, toggle ? toggleLabel(key) : mappingLabel(key),
+              hovered ? CommonUi::contrastTextColor(fill)
+                      : (toggle ? CommonUi::themeColor(CommonUi::ColorRole::SecondaryText)
+                                : CommonUi::themeColor(CommonUi::ColorRole::PrimaryText)));
   }
 
   const auto whiteRects = whiteKeyRects();
   for (auto it = whiteRects.cbegin(); it != whiteRects.cend(); ++it) {
     const QString key = QStringLiteral("0_%1").arg(it.key());
+    const bool toggle = isToggleKey(key);
+    const bool mapped = isMapped(key);
+    const bool playing = playingKeys_.contains(key);
+    const bool hovered = !key.isEmpty() && key == hoveredKey_;
+    const QColor fill = mapped || toggle || playing || hovered
+                            ? mappedColour(playing, toggle, mapped, hovered)
+                            : CommonUi::themeColor(CommonUi::ColorRole::PrimaryText);
     painter.setPen(CommonUi::themeColor(CommonUi::ColorRole::BorderSubtle));
     // An unmapped white key stays light like the physical key, in the
     // theme's warm off-white instead of a grey that fights the palette.
-    painter.setBrush(isMapped(key) || isToggleKey(key) || playingKeys_.contains(key)
-                         ? mappedColour(playingKeys_.contains(key), isToggleKey(key), isMapped(key))
-                         : CommonUi::themeColor(CommonUi::ColorRole::PrimaryText));
+    painter.setBrush(fill);
     painter.drawRect(it.value());
     drawLabel(painter, it.value(),
-              isToggleKey(key) ? QStringLiteral("DISABLED") : mappingLabel(key),
-              isMapped(key) ? CommonUi::themeColor(CommonUi::ColorRole::PrimaryText)
-                            : CommonUi::themeColor(CommonUi::ColorRole::TextOnAccent));
+              toggle ? toggleLabel(key) : mappingLabel(key),
+              hovered ? CommonUi::contrastTextColor(fill)
+                      : (toggle ? CommonUi::themeColor(CommonUi::ColorRole::SecondaryText)
+                                : (mapped ? CommonUi::themeColor(CommonUi::ColorRole::PrimaryText)
+                                          : CommonUi::themeColor(CommonUi::ColorRole::TextOnAccent))));
   }
   const auto blackRects = blackKeyRects(whiteRects);
   for (auto it = blackRects.cbegin(); it != blackRects.cend(); ++it) {
     const QString key = QStringLiteral("0_%1").arg(it.key());
+    const bool toggle = isToggleKey(key);
+    const bool hovered = !key.isEmpty() && key == hoveredKey_;
+    const QColor fill =
+        mappedColour(playingKeys_.contains(key), toggle, isMapped(key), hovered, true);
     painter.setPen(CommonUi::themeColor(CommonUi::ColorRole::PressedSurface));
-    painter.setBrush(
-        mappedColour(playingKeys_.contains(key), isToggleKey(key), isMapped(key), true));
+    painter.setBrush(fill);
     painter.drawRoundedRect(it.value(), 2, 2);
     drawLabel(painter, it.value(),
-              isToggleKey(key) ? QStringLiteral("DISABLED") : mappingLabel(key),
-              CommonUi::themeColor(CommonUi::ColorRole::PrimaryText));
+              toggle ? toggleLabel(key) : mappingLabel(key),
+              hovered ? CommonUi::contrastTextColor(fill)
+                      : CommonUi::themeColor(CommonUi::ColorRole::PrimaryText));
   }
 }

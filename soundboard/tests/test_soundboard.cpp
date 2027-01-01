@@ -4,6 +4,7 @@
 #include "midi_listener.hpp"
 #include "soundboard_core.hpp"
 
+#include <common-qt/theme.h>
 #include <common-qt/widgets.h>
 #include <QtTest>
 #include <alsa/asoundlib.h>
@@ -24,6 +25,8 @@ private slots:
   void routesSoundboardOnlyToGameAndVoiceOnlyToDiscord();
   void switchesRoutesAndReportsCompletion();
   void mappingTableShowsMappingsInUserOrder();
+  void filtersMappingTableWithSearchBar();
+  void hoveringTableRowHighlightsKeyboardKey();
   void miniLabControlClick();
   void miniLabMappingPresentation();
   void loadedDestinationApplied();
@@ -328,13 +331,112 @@ void SoundboardCoreTest::mappingTableShowsMappingsInUserOrder() {
 
   auto *table = window.findChild<QTableWidget *>(QStringLiteral("mappingTable"));
   QVERIFY(table);
+  QCOMPARE(table->columnCount(), 4);
+  QCOMPARE(table->horizontalHeaderItem(0)->text(), QStringLiteral("Audio File"));
+  QCOMPARE(table->horizontalHeaderItem(3)->text(), QStringLiteral("Alias"));
   QCOMPARE(table->rowCount(), 3);
-  QCOMPARE(table->item(0, 1)->text(), QStringLiteral("first.mp3"));
-  QCOMPARE(table->item(0, 4)->text(), QStringLiteral("First"));
-  QCOMPARE(table->item(1, 1)->text(), QStringLiteral("second.mp3"));
-  QCOMPARE(table->item(1, 4)->text(), QStringLiteral("Second"));
-  QCOMPARE(table->item(2, 1)->text(), QStringLiteral("third.mp3"));
-  QCOMPARE(table->item(2, 4)->text(), QStringLiteral("Third"));
+  QCOMPARE(table->item(0, 0)->text(), QStringLiteral("first.mp3"));
+  QCOMPARE(table->item(0, 3)->text(), QStringLiteral("First"));
+  QCOMPARE(table->item(1, 0)->text(), QStringLiteral("second.mp3"));
+  QCOMPARE(table->item(1, 3)->text(), QStringLiteral("Second"));
+  QCOMPARE(table->item(2, 0)->text(), QStringLiteral("third.mp3"));
+  QCOMPARE(table->item(2, 3)->text(), QStringLiteral("Third"));
+  QWidget *actions = table->cellWidget(0, 2);
+  QVERIFY(actions);
+  QVERIFY(table->columnWidth(2) >= actions->layout()->sizeHint().width());
+}
+
+void SoundboardCoreTest::filtersMappingTableWithSearchBar() {
+  QTemporaryDir directory;
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  Profile profile;
+  profile.mappings.insert(
+      QStringLiteral("CC_0_86"),
+      {QStringLiteral("/sounds/airhorn.mp3"), 50, QStringLiteral("LOUD"), 0});
+  profile.mappings.insert(
+      QStringLiteral("CC_0_87"),
+      {QStringLiteral("/sounds/violin.mp3"), 50, QStringLiteral("SAD"), 1});
+  window.setProfilesForTest({{QStringLiteral("Default"), profile}},
+                            QStringLiteral("Default"));
+
+  auto *search = window.findChild<QLineEdit *>(QStringLiteral("mappingSearchBar"));
+  auto *table = window.findChild<QTableWidget *>(QStringLiteral("mappingTable"));
+  QVERIFY(search);
+  QVERIFY(table);
+
+  search->setText(QStringLiteral("violin"));
+  QVERIFY(table->isRowHidden(0));
+  QVERIFY(!table->isRowHidden(1));
+
+  search->setText(QStringLiteral("loud"));
+  QVERIFY(!table->isRowHidden(0));
+  QVERIFY(table->isRowHidden(1));
+
+  search->clear();
+  QVERIFY(!table->isRowHidden(0));
+  QVERIFY(!table->isRowHidden(1));
+}
+
+void SoundboardCoreTest::hoveringTableRowHighlightsKeyboardKey() {
+  QTemporaryDir directory;
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  Profile profile;
+  profile.mappings.insert(
+      QStringLiteral("0_48"),
+      {QStringLiteral("/sounds/key.mp3"), 50, QStringLiteral("KEY"), 0});
+  profile.mappings.insert(
+      QStringLiteral("CC_0_86"),
+      {QStringLiteral("/sounds/knob.mp3"), 50, QStringLiteral("KNOB"), 1});
+  window.setProfilesForTest({{QStringLiteral("Default"), profile}},
+                            QStringLiteral("Default"));
+  window.resize(1120, 860);
+  window.show();
+  QCoreApplication::processEvents();
+
+  auto *table = window.findChild<QTableWidget *>(QStringLiteral("mappingTable"));
+  auto *search = window.findChild<QLineEdit *>(QStringLiteral("mappingSearchBar"));
+  auto *keyboard = window.findChild<KeyboardMapWidget *>();
+  QVERIFY(table);
+  QVERIFY(search);
+  QVERIFY(keyboard);
+
+  // Hovering the first row highlights MIDI note 48 in accentRed (ColorRole::Error).
+  const QPoint rowZeroPos = table->visualItemRect(table->item(0, 0)).center();
+  QTest::mouseMove(table->viewport(), rowZeroPos);
+  QCOMPARE(keyboard->hoveredKey(), QStringLiteral("0_48"));
+  const QColor accentRed = CommonUi::themeColor(CommonUi::ColorRole::Error);
+  const QImage hoveredImg = keyboard->grab().toImage();
+  const qreal dpr = hoveredImg.devicePixelRatio();
+  const QPoint keySample(qRound(22 * dpr), qRound((keyboard->height() - 25) * dpr));
+  QCOMPARE(hoveredImg.pixelColor(keySample), accentRed);
+
+  // Hovering a cell widget (volume) or its nested slider tracks that row's control.
+  QWidget *volumeWidget = table->cellWidget(1, 1);
+  QVERIFY(volumeWidget);
+  QTest::mouseMove(volumeWidget, volumeWidget->rect().center());
+  QCOMPARE(keyboard->hoveredKey(), QStringLiteral("CC_0_86"));
+  auto *slider = volumeWidget->findChild<QSlider *>();
+  QVERIFY(slider);
+  QTest::mouseMove(slider, slider->rect().center());
+  QCOMPARE(keyboard->hoveredKey(), QStringLiteral("CC_0_86"));
+  // Leaving a nested child back to its cell container must not clear the highlight.
+  QEvent childLeave(QEvent::Leave);
+  QCoreApplication::sendEvent(slider, &childLeave);
+  QCOMPARE(keyboard->hoveredKey(), QStringLiteral("CC_0_86"));
+
+  // Filtering out the currently hovered row clears the keyboard highlight.
+  search->setText(QStringLiteral("key"));
+  QVERIFY(keyboard->hoveredKey().isEmpty());
+
+  // Leaving the table viewport clears the keyboard highlight.
+  search->clear();
+  QTest::mouseMove(table->viewport(), table->visualItemRect(table->item(0, 0)).center());
+  QCOMPARE(keyboard->hoveredKey(), QStringLiteral("0_48"));
+  QEvent leaveEvent(QEvent::Leave);
+  QCoreApplication::sendEvent(table->viewport(), &leaveEvent);
+  QVERIFY(keyboard->hoveredKey().isEmpty());
+  const QImage clearedImg = keyboard->grab().toImage();
+  QVERIFY(clearedImg.pixelColor(keySample) != accentRed);
 }
 
 void SoundboardCoreTest::miniLabControlClick() {
@@ -362,6 +464,9 @@ void SoundboardCoreTest::miniLabMappingPresentation() {
            QStringLiteral("AIRHORN"));
   QVERIFY(widget.isToggleKey(QStringLiteral("9_42")));
   QVERIFY(widget.isToggleKey(widget.padMappingKey(43)));
+  QCOMPARE(widget.toggleLabel(QStringLiteral("9_42")), QStringLiteral("ROUTING"));
+  QCOMPARE(widget.toggleLabel(widget.padMappingKey(43)), QStringLiteral("PLAYBACK"));
+  QVERIFY(widget.toggleLabel(QStringLiteral("CC_0_86")).isEmpty());
 }
 
 void SoundboardCoreTest::loadedDestinationApplied() {

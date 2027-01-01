@@ -10,6 +10,8 @@
 #include <common-qt/widgets.h>
 #include <dotfiles-qt/update_notice.h>
 #include <QAudioOutput>
+#include <QEnterEvent>
+#include <QHoverEvent>
 #include <QMediaPlayer>
 
 
@@ -76,6 +78,7 @@ MainWindow::MainWindow(bool startServices, QString configPath, QWidget *parent)
 }
 
 MainWindow::~MainWindow() {
+  shuttingDown_ = true;
   stopServices();
 }
 
@@ -239,29 +242,37 @@ void MainWindow::setupStatusAndKeyboard(QVBoxLayout *layout, QWidget *central) {
           &MainWindow::onMidiControlReceived);
 }
 
-/// The mapping table, including the two edits it allows in place: the alias cell
-/// and the row context menu.
+/// The mapping table, including the search bar above it and the two edits it
+/// allows in place: the alias cell and the row context menu.
 void MainWindow::setupMappingTable(QVBoxLayout *layout, QWidget *central) {
-  table_ = new QTableWidget(0, 5, central);
+  searchBar_ = new CommonUi::SearchBar(central);
+  searchBar_->setObjectName(QStringLiteral("mappingSearchBar"));
+  searchBar_->setPlaceholderText(QStringLiteral("Search sounds..."));
+  layout->addWidget(searchBar_);
+  connect(searchBar_, &QLineEdit::textChanged, this, &MainWindow::filterTable);
+
+  table_ = new QTableWidget(0, 4, central);
   table_->setObjectName(QStringLiteral("mappingTable"));
-  table_->setHorizontalHeaderLabels({QStringLiteral("MIDI Input"), QStringLiteral("Audio File"),
-                                     QStringLiteral("Volume"), QStringLiteral("Actions"),
-                                     QStringLiteral("Alias")});
-  table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-  table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-  table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-  table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-  table_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Interactive);
+  table_->setHorizontalHeaderLabels({QStringLiteral("Audio File"), QStringLiteral("Volume"),
+                                     QStringLiteral("Actions"), QStringLiteral("Alias")});
+  table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+  table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+  table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
+  table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Interactive);
   table_->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
   table_->verticalHeader()->setMinimumSectionSize(30);
   table_->setWordWrap(false);
   table_->verticalHeader()->hide();
   table_->setAlternatingRowColors(true);
   table_->setContextMenuPolicy(Qt::CustomContextMenu);
+  table_->setMouseTracking(true);
+  table_->viewport()->setMouseTracking(true);
+  table_->installEventFilter(this);
+  table_->viewport()->installEventFilter(this);
   layout->addWidget(table_, 1);
 
   connect(table_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
-    if (restoringUndo_ || loading_ || !item || item->column() != 4)
+    if (restoringUndo_ || loading_ || !item || item->column() != 3)
       return;
     const QString key = item->data(Qt::UserRole).toString();
     if (!mappings_.contains(key) || mappings_.value(key).alias == item->text())
@@ -692,6 +703,100 @@ void MainWindow::removeMapping(const QString &key) {
   pushMappingChange(QStringLiteral("Delete sound mapping"), [this, key] { mappings_.remove(key); });
 }
 
+void MainWindow::setHoveredTableRow(int row) {
+  if (!keyboardMap_)
+    return;
+  if (!table_ || row < 0 || row >= table_->rowCount() || table_->isRowHidden(row)) {
+    keyboardMap_->setHoveredKey({});
+    return;
+  }
+  const QTableWidgetItem *item = table_->item(row, 0);
+  keyboardMap_->setHoveredKey(item ? item->data(Qt::UserRole).toString() : QString{});
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+  const QEvent::Type type = event->type();
+  if (type != QEvent::MouseMove && type != QEvent::HoverMove &&
+      type != QEvent::Enter && type != QEvent::Leave &&
+      type != QEvent::HoverLeave && type != QEvent::Hide) {
+    return QMainWindow::eventFilter(watched, event);
+  }
+  if (shuttingDown_ || !table_ || !keyboardMap_)
+    return QMainWindow::eventFilter(watched, event);
+  QWidget *viewport = table_->viewport();
+  if (!viewport)
+    return QMainWindow::eventFilter(watched, event);
+
+  if (watched == table_) {
+    if (type == QEvent::Leave || type == QEvent::HoverLeave || type == QEvent::Hide)
+      keyboardMap_->setHoveredKey({});
+    return QMainWindow::eventFilter(watched, event);
+  }
+  if (watched == viewport) {
+    if (type == QEvent::Leave || type == QEvent::HoverLeave || type == QEvent::Hide) {
+      keyboardMap_->setHoveredKey({});
+    } else if (type == QEvent::MouseMove) {
+      setHoveredTableRow(
+          table_->indexAt(static_cast<QMouseEvent *>(event)->position().toPoint()).row());
+    } else if (type == QEvent::HoverMove) {
+      setHoveredTableRow(
+          table_->indexAt(static_cast<QHoverEvent *>(event)->position().toPoint()).row());
+    } else if (type == QEvent::Enter) {
+      setHoveredTableRow(
+          table_->indexAt(static_cast<QEnterEvent *>(event)->position().toPoint()).row());
+    }
+    return QMainWindow::eventFilter(watched, event);
+  }
+
+  auto *widget = qobject_cast<QWidget *>(watched);
+  if (widget && viewport->isAncestorOf(widget)) {
+    // Only update on enter/move; leaving a child back to its cell container
+    // or sibling is still inside the viewport, and viewport/table Leave clears.
+    if (type == QEvent::MouseMove || type == QEvent::HoverMove || type == QEvent::Enter) {
+      QPoint pos = widget->rect().center();
+      if (type == QEvent::MouseMove)
+        pos = static_cast<QMouseEvent *>(event)->position().toPoint();
+      else if (type == QEvent::HoverMove)
+        pos = static_cast<QHoverEvent *>(event)->position().toPoint();
+      else if (type == QEvent::Enter)
+        pos = static_cast<QEnterEvent *>(event)->position().toPoint();
+      setHoveredTableRow(table_->indexAt(widget->mapTo(viewport, pos)).row());
+    }
+  }
+  return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::filterTable() {
+  const QString query = searchBar_ ? searchBar_->text() : QString{};
+  const QStringList tokens = CommonUi::ModelUtils::searchTokens(query);
+  const QString hovered = keyboardMap_ ? keyboardMap_->hoveredKey() : QString{};
+  bool hoveredVisible = false;
+  for (int row = 0; row < table_->rowCount(); ++row) {
+    bool matches = tokens.isEmpty();
+    if (!matches) {
+      const QTableWidgetItem *fileItem = table_->item(row, 0);
+      const QTableWidgetItem *aliasItem = table_->item(row, 3);
+      const QString haystack =
+          ((fileItem ? fileItem->text() : QString{}) + QLatin1Char(' ') +
+           (fileItem ? fileItem->toolTip() : QString{}) + QLatin1Char(' ') +
+           (aliasItem ? aliasItem->text() : QString{}))
+              .toCaseFolded();
+      matches = std::all_of(tokens.cbegin(), tokens.cend(),
+                            [&haystack](const QString &token) {
+                              return haystack.contains(token);
+                            });
+    }
+    table_->setRowHidden(row, !matches);
+    if (matches && !hovered.isEmpty()) {
+      const QTableWidgetItem *fileItem = table_->item(row, 0);
+      if (fileItem && fileItem->data(Qt::UserRole).toString() == hovered)
+        hoveredVisible = true;
+    }
+  }
+  if (keyboardMap_ && !hovered.isEmpty() && !hoveredVisible)
+    keyboardMap_->setHoveredKey({});
+}
+
 void MainWindow::populateTable() {
   const QSignalBlocker blocker(table_);
   table_->setRowCount(0);
@@ -701,17 +806,15 @@ void MainWindow::populateTable() {
     entries.append({it.key(), it.value()});
   std::sort(entries.begin(), entries.end(), mappingLessThan);
 
+  int actionsWidth = 0;
   for (const auto &[key, mapping] : entries) {
     const int row = table_->rowCount();
     table_->insertRow(row);
-    auto *midiItem = new QTableWidgetItem(displayMidiKey(key));
-    midiItem->setData(Qt::UserRole, key);
-    midiItem->setFlags(midiItem->flags() & ~Qt::ItemIsEditable);
-    table_->setItem(row, 0, midiItem);
     auto *fileItem = new QTableWidgetItem(QFileInfo(mapping.filePath).fileName());
+    fileItem->setData(Qt::UserRole, key);
     fileItem->setToolTip(mapping.filePath);
     fileItem->setFlags(fileItem->flags() & ~Qt::ItemIsEditable);
-    table_->setItem(row, 1, fileItem);
+    table_->setItem(row, 0, fileItem);
 
     auto *volumeWidget = new QWidget(table_);
     auto *volumeLayout = new QHBoxLayout(volumeWidget);
@@ -731,14 +834,28 @@ void MainWindow::populateTable() {
         saveConfig();
       }
     });
-    table_->setCellWidget(row, 2, volumeWidget);
+    for (QWidget *w : {volumeWidget, static_cast<QWidget *>(slider),
+                       static_cast<QWidget *>(valueLabel)}) {
+      w->setMouseTracking(true);
+      w->installEventFilter(this);
+    }
+    table_->setCellWidget(row, 1, volumeWidget);
 
     auto *actions = new QWidget(table_);
     auto *actionLayout = new QHBoxLayout(actions);
-    actionLayout->setContentsMargins(2, 1, 2, 1);
+    actionLayout->setContentsMargins(4, 1, 4, 1);
     actionLayout->setSpacing(4);
     auto *play = smallButton(QStringLiteral("Play"), actions);
     auto *bind = smallButton(QStringLiteral("Bind"), actions);
+    actions->ensurePolished();
+    play->ensurePolished();
+    bind->ensurePolished();
+    const int playHintWidth = play->sizeHint().width();
+    play->setText(QStringLiteral("Stop"));
+    const int stopHintWidth = play->sizeHint().width();
+    play->setText(QStringLiteral("Play"));
+    play->setMinimumWidth(std::max(playHintWidth, stopHintWidth));
+    bind->setMinimumWidth(bind->sizeHint().width());
     play->setProperty("mappingKey", key);
     connect(play, &QPushButton::clicked, this, [this, key] {
       if (mappings_.contains(key)) {
@@ -752,12 +869,27 @@ void MainWindow::populateTable() {
     });
     actionLayout->addWidget(play);
     actionLayout->addWidget(bind);
-    table_->setCellWidget(row, 3, actions);
+    for (QWidget *w : {actions, static_cast<QWidget *>(play),
+                       static_cast<QWidget *>(bind)}) {
+      w->setMouseTracking(true);
+      w->installEventFilter(this);
+    }
+    table_->setCellWidget(row, 2, actions);
+
+    const QMargins margins = actionLayout->contentsMargins();
+    const int rowActionsWidth = play->minimumWidth() + bind->minimumWidth() +
+                                actionLayout->spacing() + margins.left() + margins.right();
+    actionsWidth = std::max(actionsWidth, rowActionsWidth);
 
     auto *alias = new QTableWidgetItem(mapping.alias);
     alias->setData(Qt::UserRole, key);
-    table_->setItem(row, 4, alias);
+    table_->setItem(row, 3, alias);
   }
+  if (auto *header = table_->horizontalHeader()) {
+    const int headerWidth = header->sectionSizeHint(2);
+    header->resizeSection(2, std::max(headerWidth, actionsWidth));
+  }
+  filterTable();
   updateKeyboardMap();
   updatePlayingState();
 }
@@ -775,7 +907,7 @@ void MainWindow::updatePlayingState() {
   keyboardMap_->setPlaying(playing);
   for (int row = 0; row < table_->rowCount(); ++row) {
     const QString key = table_->item(row, 0)->data(Qt::UserRole).toString();
-    if (auto *actions = table_->cellWidget(row, 3)) {
+    if (auto *actions = table_->cellWidget(row, 2)) {
       if (auto *button = qobject_cast<QPushButton *>(actions->layout()->itemAt(0)->widget()))
         button->setText(playing.contains(key) && singleInstanceCheck_->isChecked()
                             ? QStringLiteral("Stop")

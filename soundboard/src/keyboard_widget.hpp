@@ -20,10 +20,13 @@ public:
                      const QString &destinationMidiKey = {},
                      const QString &activeProfile = {});
     void setPlaying(const QSet<QString> &playingKeys);
+    void setHoveredKey(const QString &key);
+    QString hoveredKey() const;
     QString padMappingKey(int note) const;
     QString controlMappingKey(int control) const;
     bool isMapped(const QString &key) const;
     bool isToggleKey(const QString &key) const;
+    QString toggleLabel(const QString &key) const;
     QString mappingLabel(const QString &key) const;
 
 signals:
@@ -56,4 +59,5 @@ private:
     QString destinationMidiKey_;
     QString activeProfile_ = QStringLiteral("Default");
     QSet<QString> playingKeys_;
+    QString hoveredKey_;
 };

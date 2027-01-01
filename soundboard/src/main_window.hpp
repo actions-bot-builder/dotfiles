@@ -11,6 +11,10 @@
 
 // Midi Soundboard main window and mapping snapshot.
 
+namespace CommonUi {
+class SearchBar;
+}
+
 class AudioRouter;
 class KeyboardMapWidget;
 class MidiListener;
@@ -58,6 +62,7 @@ public slots:
     void cycleProfile(int direction = 1);
 
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
 
@@ -82,6 +87,8 @@ private:
     void storeCurrentProfile();
     void loadCurrentProfile();
     void updateProfileCombo();
+    void setHoveredTableRow(int row);
+    void filterTable();
     void populateTable();
     void updateKeyboardMap();
     void updatePlayingState();
@@ -123,6 +130,7 @@ private:
     bool loading_ = false;
     bool restoringUndo_ = false;
     bool audioReady_ = false;
+    bool shuttingDown_ = false;
 
     QString pendingLearnFile_;
     bool pendingLearnToggle_ = false;
@@ -149,6 +157,7 @@ private:
     QPushButton *toggleMidiButton_ = nullptr;
     QPushButton *destinationMidiButton_ = nullptr;
     KeyboardMapWidget *keyboardMap_ = nullptr;
+    CommonUi::SearchBar *searchBar_ = nullptr;
     QTableWidget *table_ = nullptr;
     QShortcut *singleShortcut_ = nullptr;
     QShortcut *destinationShortcut_ = nullptr;
