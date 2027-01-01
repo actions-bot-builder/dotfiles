@@ -29,6 +29,7 @@ def test_themes_release_workflow_bundles_all_themes_and_updates_rolling_tag() ->
     )
     assert "./scripts/gen-design-tokens.sh --check" in build_run
     assert "commonui-themes.tar.gz" in build_run
+    assert "sha256sum commonui-themes.tar.gz > commonui-themes.tar.gz.sha256" in build_run
     assert "themes-manifest.json" in build_run
     for target in ("kde", "zed", "winc", "vscode", "chrome"):
         assert target in build_run
@@ -37,5 +38,6 @@ def test_themes_release_workflow_bundles_all_themes_and_updates_rolling_tag() ->
         step.get("run", "") for step in jobs["publish"]["steps"] if isinstance(step, dict)
     )
     assert "commonui-themes-latest" in publish_run
-    assert "commonui-themes.tar.gz.sha256" in publish_run
+    assert 'test -s "dist/$asset.sha256"' in publish_run
+    assert '(cd dist && sha256sum -c "$asset.sha256")' in publish_run
     assert "github.event_name == 'push'" in jobs["publish"]["if"]

@@ -14,7 +14,7 @@ namespace DotfilesQt {
 /// and stays hidden unless the checkout or published app release is newer.
 ///
 /// A source build updates through its checkout script. An installed release
-/// opens the Python release manager, which owns CPU selection and installation.
+/// asks the CommonUI Apps Installer to sync the app component.
 class UpdateNotice : public CommonUi::SmallButton {
   Q_OBJECT
 public:
@@ -59,7 +59,7 @@ protected:
 private:
   void activate();
   void persistDismissal();
-  void openReleaseManager();
+  void installReleaseUpdate();
   void beginUpdate();
   void replayPendingUpdate();
 

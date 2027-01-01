@@ -4,6 +4,7 @@
 #include "midi_listener.hpp"
 #include "soundboard_core.hpp"
 
+#include <common-qt/json_store.h>
 #include <common-qt/theme.h>
 #include <common-qt/widgets.h>
 #include <QtTest>
@@ -17,7 +18,10 @@ private slots:
   void persistsLegacyMigration();
   void loadsBackupWhenPrimaryConfigIsCorrupt();
   void savesTheActiveProfile();
-  void scopesWindowGeometryPerHost();
+  void migratesLegacyGeometryToLocalStorage();
+  void localGeometryRevisionAndUnknownKeysArePreserved();
+  void localGeometryRejectsFutureAndCorruptData();
+  void configSaveRefusesNewerRevision();
   void saveKeepsKeysFromNewerBuilds();
   void parsesPipeWireLinks();
   void removesDiscordRoutesInGameMode();
@@ -76,6 +80,11 @@ void SoundboardCoreTest::persistsLegacyMigration() {
   QVERIFY(saved.contains(QStringLiteral("profiles")));
   QCOMPARE(saved.value(QStringLiteral("destination_sink")).toString(),
            QStringLiteral("BOTH_FULL"));
+  QCOMPARE(CommonUi::JsonStore::dataRevision(saved), ConfigStore::kDataRevision);
+
+  AppConfig loadedAgain;
+  QVERIFY(ConfigStore::load(path, loadedAgain, &error));
+  QCOMPARE(CommonUi::JsonStore::readObject(path), saved);
 }
 
 void SoundboardCoreTest::loadsBackupWhenPrimaryConfigIsCorrupt() {
@@ -132,44 +141,185 @@ void SoundboardCoreTest::savesTheActiveProfile() {
            QStringLiteral("profile-2.mp3"));
 }
 
-void SoundboardCoreTest::scopesWindowGeometryPerHost() {
+void SoundboardCoreTest::migratesLegacyGeometryToLocalStorage() {
   QTemporaryDir directory;
+  QVERIFY(directory.isValid());
   const QString path = directory.filePath(QStringLiteral("config.json"));
+  const QString geometryPath =
+      directory.filePath(QStringLiteral("local/geometry.json"));
+  const QString host = CommonUi::JsonStore::hostName();
+  const QByteArray legacyGeometry = QByteArrayLiteral("legacy-host-geometry");
 
-  AppConfig first;
-  first.windowGeometry = QByteArrayLiteral("host-geometry");
-  QVERIFY(ConfigStore::save(path, first));
-
-  QFile file(path);
-  QVERIFY(file.open(QIODevice::ReadOnly));
-  QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
-  file.close();
-  QVERIFY(saved.value(QStringLiteral("window_geometry")).isObject());
-  QJsonObject geometry = saved.value(QStringLiteral("window_geometry")).toObject();
-  QCOMPARE(geometry.size(), 1);
-  const QString host = geometry.keys().value(0);
-
-  // Another machine's entry must survive a save from this one.
-  geometry.insert(QStringLiteral("other-machine"), QStringLiteral("other"));
-  saved.insert(QStringLiteral("window_geometry"), geometry);
-  QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-  file.write(QJsonDocument(saved).toJson());
-  file.close();
+  AppConfig initial;
+  QVERIFY(ConfigStore::save(path, initial));
+  QJsonObject shared = CommonUi::JsonStore::readObject(path);
+  shared.insert(QStringLiteral("window_geometry"),
+                QJsonObject{{host, QString::fromLatin1(legacyGeometry.toBase64())},
+                            {QStringLiteral("other-machine"), QStringLiteral("other")}});
+  QVERIFY(CommonUi::JsonStore::write(path, shared));
 
   AppConfig loaded;
   QVERIFY(ConfigStore::load(path, loaded));
-  QCOMPARE(loaded.windowGeometry, QByteArrayLiteral("host-geometry"));
+  QCOMPARE(loaded.windowGeometry, legacyGeometry);
 
-  loaded.windowGeometry = QByteArrayLiteral("updated");
+  QByteArray localGeometry;
+  bool storedLocally = false;
+  QString error;
+  QVERIFY2(GeometryStore::load(geometryPath, loaded.windowGeometry,
+                               localGeometry, &storedLocally, &error),
+           qPrintable(error));
+  QCOMPARE(localGeometry, legacyGeometry);
+  QVERIFY(storedLocally);
+  loaded.windowGeometry = localGeometry;
+  loaded.geometryStoredLocally = storedLocally;
   QVERIFY(ConfigStore::save(path, loaded));
-  QVERIFY(file.open(QIODevice::ReadOnly));
-  saved = QJsonDocument::fromJson(file.readAll()).object();
-  file.close();
-  geometry = saved.value(QStringLiteral("window_geometry")).toObject();
-  QCOMPARE(geometry.value(host).toString(),
-           QString::fromLatin1(QByteArrayLiteral("updated").toBase64()));
-  QCOMPARE(geometry.value(QStringLiteral("other-machine")).toString(),
+
+  shared = CommonUi::JsonStore::readObject(path);
+  const QJsonObject remainingLegacy =
+      shared.value(QStringLiteral("window_geometry")).toObject();
+  QVERIFY(!remainingLegacy.contains(host));
+  QCOMPARE(remainingLegacy.value(QStringLiteral("other-machine")).toString(),
            QStringLiteral("other"));
+  QVERIFY(!ConfigStore::toJson(loaded).contains(QStringLiteral("window_geometry")));
+  const QJsonObject local = CommonUi::JsonStore::readObject(geometryPath);
+  QCOMPARE(CommonUi::JsonStore::dataRevision(local), 1);
+  QCOMPARE(local.value(QStringLiteral("geometry")).toString(),
+           QString::fromLatin1(legacyGeometry.toBase64()));
+}
+
+void SoundboardCoreTest::localGeometryRevisionAndUnknownKeysArePreserved() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("geometry.json"));
+  const QByteArray initialGeometry = QByteArrayLiteral("old geometry");
+  const QByteArray updatedGeometry = QByteArrayLiteral("new geometry");
+  const QJsonObject unknown{{QStringLiteral("nested"),
+                             QJsonObject{{QStringLiteral("future"), true}}}};
+  QVERIFY(CommonUi::JsonStore::write(
+      path, {{QStringLiteral("geometry"),
+              QString::fromLatin1(initialGeometry.toBase64())},
+             {QStringLiteral("unknown_key"), unknown}}));
+
+  QByteArray loaded;
+  bool storedLocally = false;
+  QString error;
+  QVERIFY2(GeometryStore::load(path, {}, loaded, &storedLocally, &error),
+           qPrintable(error));
+  QCOMPARE(loaded, initialGeometry);
+  QVERIFY(storedLocally);
+  QCOMPARE(CommonUi::JsonStore::dataRevision(
+               CommonUi::JsonStore::readObject(path)),
+           1);
+  const QJsonObject migrated = CommonUi::JsonStore::readObject(path);
+  QByteArray loadedAgain;
+  QVERIFY2(GeometryStore::load(path, {}, loadedAgain, &storedLocally, &error),
+           qPrintable(error));
+  QCOMPARE(loadedAgain, initialGeometry);
+  QCOMPARE(CommonUi::JsonStore::readObject(path), migrated);
+
+  QVERIFY2(GeometryStore::save(path, updatedGeometry, &error), qPrintable(error));
+  const QJsonObject saved = CommonUi::JsonStore::readObject(path);
+  QCOMPARE(saved.value(QStringLiteral("geometry")).toString(),
+           QString::fromLatin1(updatedGeometry.toBase64()));
+  QCOMPARE(saved.value(QStringLiteral("unknown_key")).toObject(), unknown);
+  QCOMPARE(CommonUi::JsonStore::dataRevision(saved), 1);
+}
+
+void SoundboardCoreTest::localGeometryRejectsFutureAndCorruptData() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+
+  const QString futurePath = directory.filePath(QStringLiteral("future.json"));
+  const QByteArray futureGeometry = QByteArrayLiteral("future geometry");
+  const QJsonObject future{{QStringLiteral("data_revision"), 2},
+                           {QStringLiteral("geometry"),
+                            QString::fromLatin1(futureGeometry.toBase64())},
+                           {QStringLiteral("future_key"), true}};
+  QVERIFY(CommonUi::JsonStore::write(futurePath, future));
+  QString error;
+  QVERIFY(!GeometryStore::save(futurePath, QByteArrayLiteral("replacement"), &error));
+  QVERIFY(!error.isEmpty());
+  QCOMPARE(CommonUi::JsonStore::readObject(futurePath), future);
+  QByteArray loadedGeometry;
+  bool storedLocally = true;
+  error.clear();
+  QVERIFY(GeometryStore::load(futurePath, {}, loadedGeometry, &storedLocally, &error));
+  QCOMPARE(loadedGeometry, futureGeometry);
+  QVERIFY(!storedLocally);
+  QVERIFY(!error.isEmpty());
+  QCOMPARE(CommonUi::JsonStore::readObject(futurePath), future);
+
+  const QString corruptPath = directory.filePath(QStringLiteral("corrupt.json"));
+  const QByteArray corruptGeometry = QByteArrayLiteral("corrupt-revision geometry");
+  const QJsonObject corrupt{{QStringLiteral("data_revision"), QStringLiteral("broken")},
+                            {QStringLiteral("geometry"),
+                             QString::fromLatin1(corruptGeometry.toBase64())}};
+  QVERIFY(CommonUi::JsonStore::write(corruptPath, corrupt));
+  error.clear();
+  QVERIFY(!GeometryStore::save(corruptPath, QByteArrayLiteral("replacement"), &error));
+  QVERIFY(!error.isEmpty());
+  QCOMPARE(CommonUi::JsonStore::readObject(corruptPath), corrupt);
+  error.clear();
+  QVERIFY(GeometryStore::load(corruptPath, {}, loadedGeometry, &storedLocally, &error));
+  QCOMPARE(loadedGeometry, corruptGeometry);
+  QVERIFY(!storedLocally);
+  QVERIFY(!error.isEmpty());
+  QCOMPARE(CommonUi::JsonStore::readObject(corruptPath), corrupt);
+
+  const QString invalidPath = directory.filePath(QStringLiteral("invalid.json"));
+  QFile invalid(invalidPath);
+  QVERIFY(invalid.open(QIODevice::WriteOnly));
+  const QByteArray invalidJson = QByteArrayLiteral("{ invalid");
+  QCOMPARE(invalid.write(invalidJson), invalidJson.size());
+  invalid.close();
+  error.clear();
+  QVERIFY(!GeometryStore::save(invalidPath, QByteArrayLiteral("replacement"), &error));
+  QVERIFY(!error.isEmpty());
+  QVERIFY(invalid.open(QIODevice::ReadOnly));
+  QCOMPARE(invalid.readAll(), invalidJson);
+}
+
+void SoundboardCoreTest::configSaveRefusesNewerRevision() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("config.json"));
+  AppConfig config;
+  QVERIFY(ConfigStore::save(path, config));
+
+  QJsonObject newer = CommonUi::JsonStore::readObject(path);
+  newer.insert(QStringLiteral("data_revision"), 2);
+  newer.insert(QStringLiteral("newer_key"), true);
+  QVERIFY(CommonUi::JsonStore::write(path, newer));
+  AppConfig loaded;
+  QString error;
+  QVERIFY2(ConfigStore::load(path, loaded, &error), qPrintable(error));
+  QCOMPARE(loaded.selectedKeyboard, config.selectedKeyboard);
+
+  config.selectedKeyboard = QStringLiteral("Must not overwrite");
+  QVERIFY(!ConfigStore::save(path, config, &error));
+  QVERIFY(!error.isEmpty());
+  QCOMPARE(CommonUi::JsonStore::readObject(path), newer);
+
+  const QString corruptPath = directory.filePath(QStringLiteral("corrupt-config.json"));
+  const QJsonObject corrupt{{QStringLiteral("data_revision"), QStringLiteral("bad")},
+                            {QStringLiteral("setting"), true}};
+  QVERIFY(CommonUi::JsonStore::write(corruptPath, corrupt));
+  error.clear();
+  QVERIFY(!ConfigStore::save(corruptPath, config, &error));
+  QVERIFY(!error.isEmpty());
+  QCOMPARE(CommonUi::JsonStore::readObject(corruptPath), corrupt);
+
+  const QString invalidPath = directory.filePath(QStringLiteral("invalid-config.json"));
+  QFile invalid(invalidPath);
+  QVERIFY(invalid.open(QIODevice::WriteOnly));
+  const QByteArray invalidJson = QByteArrayLiteral("{ invalid");
+  QCOMPARE(invalid.write(invalidJson), static_cast<qint64>(invalidJson.size()));
+  invalid.close();
+  error.clear();
+  QVERIFY(!ConfigStore::save(invalidPath, config, &error));
+  QVERIFY(!error.isEmpty());
+  QVERIFY(invalid.open(QIODevice::ReadOnly));
+  QCOMPARE(invalid.readAll(), invalidJson);
 }
 
 void SoundboardCoreTest::saveKeepsKeysFromNewerBuilds() {
@@ -179,6 +329,9 @@ void SoundboardCoreTest::saveKeepsKeysFromNewerBuilds() {
 
   AppConfig config;
   config.selectedKeyboard = QStringLiteral("Launchpad");
+  config.profiles[config.activeProfile].mappings.insert(
+      QStringLiteral("0_48"),
+      {QStringLiteral("tone.mp3"), 80, QStringLiteral("Tone"), 0});
   QVERIFY(ConfigStore::save(path, config));
 
   // A newer build added this key; the config is synced between machines.
@@ -188,6 +341,19 @@ void SoundboardCoreTest::saveKeepsKeysFromNewerBuilds() {
   file.close();
   saved.insert(QStringLiteral("a_setting_from_a_newer_build"),
                QJsonObject{{QStringLiteral("nested"), true}});
+  QJsonObject profiles = saved.value(QStringLiteral("profiles")).toObject();
+  QJsonObject profile =
+      profiles.value(QStringLiteral("Default")).toObject();
+  profile.insert(QStringLiteral("profile_future_field"),
+                 QJsonObject{{QStringLiteral("nested"), true}});
+  QJsonObject mappings = profile.value(QStringLiteral("mappings")).toObject();
+  QJsonObject mapping = mappings.value(QStringLiteral("0_48")).toObject();
+  mapping.insert(QStringLiteral("mapping_future_field"),
+                 QJsonObject{{QStringLiteral("nested"), true}});
+  mappings.insert(QStringLiteral("0_48"), mapping);
+  profile.insert(QStringLiteral("mappings"), mappings);
+  profiles.insert(QStringLiteral("Default"), profile);
+  saved.insert(QStringLiteral("profiles"), profiles);
   QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
   file.write(QJsonDocument(saved).toJson());
   file.close();
@@ -201,6 +367,17 @@ void SoundboardCoreTest::saveKeepsKeysFromNewerBuilds() {
   QCOMPARE(saved.value(QStringLiteral("selected_keyboard")).toString(),
            QStringLiteral("MPK mini"));
   QVERIFY(saved.value(QStringLiteral("a_setting_from_a_newer_build")).isObject());
+  profile = saved.value(QStringLiteral("profiles"))
+                .toObject()
+                .value(QStringLiteral("Default"))
+                .toObject();
+  QVERIFY(profile.value(QStringLiteral("profile_future_field")).isObject());
+  QVERIFY(profile.value(QStringLiteral("mappings"))
+              .toObject()
+              .value(QStringLiteral("0_48"))
+              .toObject()
+              .value(QStringLiteral("mapping_future_field"))
+              .isObject());
 }
 
 void SoundboardCoreTest::parsesPipeWireLinks() {
@@ -315,7 +492,8 @@ void SoundboardCoreTest::switchesRoutesAndReportsCompletion() {
 
 void SoundboardCoreTest::mappingTableShowsMappingsInUserOrder() {
   QTemporaryDir directory;
-  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")), nullptr,
+                    directory.filePath(QStringLiteral("geometry.json")));
   Profile profile;
   profile.mappings.insert(
     QStringLiteral("CC_0_87"),
@@ -348,7 +526,8 @@ void SoundboardCoreTest::mappingTableShowsMappingsInUserOrder() {
 
 void SoundboardCoreTest::filtersMappingTableWithSearchBar() {
   QTemporaryDir directory;
-  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")), nullptr,
+                    directory.filePath(QStringLiteral("geometry.json")));
   Profile profile;
   profile.mappings.insert(
       QStringLiteral("CC_0_86"),
@@ -379,7 +558,8 @@ void SoundboardCoreTest::filtersMappingTableWithSearchBar() {
 
 void SoundboardCoreTest::hoveringTableRowHighlightsKeyboardKey() {
   QTemporaryDir directory;
-  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")), nullptr,
+                    directory.filePath(QStringLiteral("geometry.json")));
   Profile profile;
   profile.mappings.insert(
       QStringLiteral("0_48"),
@@ -475,7 +655,8 @@ void SoundboardCoreTest::loadedDestinationApplied() {
   config.destinationSink = QStringLiteral("GAME_SB_ONLY_VOICE_DISCORD");
   const QString path = directory.filePath(QStringLiteral("config.json"));
   QVERIFY(ConfigStore::save(path, config));
-  MainWindow window(false, path);
+  MainWindow window(false, path, nullptr,
+                    directory.filePath(QStringLiteral("geometry.json")));
   QCOMPARE(window.routingDestinationForTest(),
            QStringLiteral("GAME_SB_ONLY_VOICE_DISCORD"));
 }
@@ -531,7 +712,8 @@ void SoundboardCoreTest::receivesAlsaSequencerEvents() {
 
 void SoundboardCoreTest::ccProfileChangeIgnoresZero() {
   QTemporaryDir directory;
-  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")), nullptr,
+                    directory.filePath(QStringLiteral("geometry.json")));
   window.setProfilesForTest({{QStringLiteral("Profile A"), Profile{}},
                              {QStringLiteral("Profile B"), Profile{}}},
                             QStringLiteral("Profile A"));
@@ -543,7 +725,8 @@ void SoundboardCoreTest::ccProfileChangeIgnoresZero() {
 
 void SoundboardCoreTest::ccUsesLeadingEdgeDebounce() {
   QTemporaryDir directory;
-  MainWindow window(false, directory.filePath(QStringLiteral("config.json")));
+  MainWindow window(false, directory.filePath(QStringLiteral("config.json")), nullptr,
+                    directory.filePath(QStringLiteral("geometry.json")));
   window.setPendingLearnFileForTest(QStringLiteral("/fake/sound.mp3"));
   window.onMidiControlReceived(0, 86, 65);
   QVERIFY(window.mappingsForTest().contains(QStringLiteral("CC_0_86")));

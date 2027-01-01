@@ -58,6 +58,10 @@ PlasmaCore.Dialog {
     readonly property string subtitleText: MediaUtils.subtitleText(artist, site, isMpris)
     readonly property bool controlsVisible: pipHover.hovered || draggingWindow || resizingWindow
 
+    function colorWithOpacity(color, opacity) {
+        return Qt.rgba(color.r, color.g, color.b, opacity)
+    }
+
     location: PlasmaCore.Types.Floating
     type: PlasmaCore.Dialog.Normal
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -199,6 +203,16 @@ PlasmaCore.Dialog {
         property real pressY: 0
 
         acceptedButtons: Qt.LeftButton
+        cursorShape: {
+            const horizontal = (edges & (Qt.LeftEdge | Qt.RightEdge)) !== 0
+            const vertical = (edges & (Qt.TopEdge | Qt.BottomEdge)) !== 0
+            if (horizontal && vertical) {
+                const left = (edges & Qt.LeftEdge) !== 0
+                const top = (edges & Qt.TopEdge) !== 0
+                return left === top ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
+            }
+            return horizontal ? Qt.SizeHorCursor : Qt.SizeVerCursor
+        }
         hoverEnabled: true
         z: 20
 
@@ -223,9 +237,10 @@ PlasmaCore.Dialog {
         implicitWidth: root.pipWidth
         implicitHeight: root.pipHeight
         radius: 10
-        color: "#0b0d12"
+        color: UI.Theme.window
         border.width: 1
-        border.color: root.controlsVisible ? UI.Theme.accent : Qt.rgba(1, 1, 1, 0.16)
+        border.color: root.controlsVisible
+            ? UI.Theme.accent : root.colorWithOpacity(UI.Theme.text, 0.16)
         clip: true
         focus: true
 
@@ -342,7 +357,7 @@ PlasmaCore.Dialog {
             width: idleBadgeText.implicitWidth + 10
             radius: 4
             visible: root.paused && !root.controlsVisible
-            color: Qt.rgba(0, 0, 0, 0.72)
+            color: root.colorWithOpacity(UI.Theme.window, 0.72)
 
             Text {
                 id: idleBadgeText
@@ -363,7 +378,7 @@ PlasmaCore.Dialog {
             anchors.margins: 1
             height: 2
             visible: !root.controlsVisible && root.canSeek && root.duration > 0
-            color: Qt.rgba(1, 1, 1, 0.2)
+            color: root.colorWithOpacity(UI.Theme.text, 0.2)
 
             Rectangle {
                 width: parent.width * Math.max(0, Math.min(1, root.duration > 0 ? root.position / root.duration : 0))
@@ -471,7 +486,7 @@ PlasmaCore.Dialog {
                 anchors.right: parent.right
                 height: 48
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.80) }
+                    GradientStop { position: 0.0; color: root.colorWithOpacity(UI.Theme.window, 0.80) }
                     GradientStop { position: 1.0; color: "transparent" }
                 }
             }
@@ -483,7 +498,7 @@ PlasmaCore.Dialog {
                 height: 60
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.86) }
+                    GradientStop { position: 1.0; color: root.colorWithOpacity(UI.Theme.window, 0.86) }
                 }
             }
 
@@ -528,7 +543,7 @@ PlasmaCore.Dialog {
                     text: root.displayTitle
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    color: "#f1f1f1"
+                    color: UI.Theme.text
                     font.family: UI.Theme.fontFamily
                     font.pixelSize: UI.Theme.xsFontSize
                     font.weight: Font.Bold
@@ -542,7 +557,9 @@ PlasmaCore.Dialog {
                     width: 26
                     height: 26
                     radius: 6
-                    color: backTabHover.hovered ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.45)
+                    color: backTabHover.hovered
+                        ? root.colorWithOpacity(UI.Theme.text, 0.22)
+                        : root.colorWithOpacity(UI.Theme.window, 0.45)
 
                     Canvas {
                         anchors.fill: parent
@@ -554,7 +571,7 @@ PlasmaCore.Dialog {
                             ctx.translate(width / 2, height / 2)
                             ctx.scale(s, s)
                             ctx.translate(-12, -12)
-                            ctx.strokeStyle = "#ffffff"
+                            ctx.strokeStyle = UI.Theme.text.toString()
                             ctx.lineWidth = 2.0
                             ctx.lineCap = "round"
                             ctx.lineJoin = "round"
@@ -594,7 +611,7 @@ PlasmaCore.Dialog {
                     radius: 6
                     color: closePipHover.hovered
                         ? Qt.rgba(UI.Theme.danger.r, UI.Theme.danger.g, UI.Theme.danger.b, 0.85)
-                        : Qt.rgba(0, 0, 0, 0.45)
+                        : root.colorWithOpacity(UI.Theme.window, 0.45)
 
                     Canvas {
                         anchors.fill: parent
@@ -606,7 +623,7 @@ PlasmaCore.Dialog {
                             ctx.translate(width / 2, height / 2)
                             ctx.scale(s, s)
                             ctx.translate(-12, -12)
-                            ctx.strokeStyle = "#ffffff"
+                            ctx.strokeStyle = UI.Theme.text.toString()
                             ctx.lineWidth = 2.2
                             ctx.lineCap = "round"
                             ctx.beginPath()
@@ -646,9 +663,12 @@ PlasmaCore.Dialog {
                     height: 34
                     radius: 17
                     visible: root.canGoPrevious || root.canSeek
-                    color: prevHover.hovered ? Qt.rgba(0, 0, 0, 0.78) : Qt.rgba(0, 0, 0, 0.54)
+                    color: prevHover.hovered
+                        ? root.colorWithOpacity(UI.Theme.window, 0.78)
+                        : root.colorWithOpacity(UI.Theme.window, 0.54)
                     border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, prevHover.hovered ? 0.4 : 0.16)
+                    border.color: root.colorWithOpacity(
+                        UI.Theme.text, prevHover.hovered ? 0.4 : 0.16)
 
                     Canvas {
                         id: prevCanvas
@@ -664,8 +684,8 @@ PlasmaCore.Dialog {
                             ctx.translate(width / 2, height / 2)
                             ctx.scale(s, s)
                             ctx.translate(-12, -12)
-                            ctx.fillStyle = "#ffffff"
-                            ctx.strokeStyle = "#ffffff"
+                            ctx.fillStyle = UI.Theme.text.toString()
+                            ctx.strokeStyle = UI.Theme.text.toString()
                             ctx.lineWidth = 2.0
                             ctx.lineCap = "round"
                             ctx.lineJoin = "round"
@@ -717,9 +737,12 @@ PlasmaCore.Dialog {
                     width: 46
                     height: 46
                     radius: 23
-                    color: playPauseHover.hovered ? Qt.rgba(0, 0, 0, 0.82) : Qt.rgba(0, 0, 0, 0.60)
+                    color: playPauseHover.hovered
+                        ? root.colorWithOpacity(UI.Theme.window, 0.82)
+                        : root.colorWithOpacity(UI.Theme.window, 0.60)
                     border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, playPauseHover.hovered ? 0.5 : 0.22)
+                    border.color: root.colorWithOpacity(
+                        UI.Theme.text, playPauseHover.hovered ? 0.5 : 0.22)
 
                     Canvas {
                         id: playPauseCanvas
@@ -735,7 +758,7 @@ PlasmaCore.Dialog {
                             ctx.translate(width / 2, height / 2)
                             ctx.scale(s, s)
                             ctx.translate(-12, -12)
-                            ctx.fillStyle = "#ffffff"
+                            ctx.fillStyle = UI.Theme.text.toString()
                             if (playPauseCanvas.isPlaying) {
                                 ctx.fillRect(6.5, 5, 4, 14)
                                 ctx.fillRect(13.5, 5, 4, 14)
@@ -773,9 +796,12 @@ PlasmaCore.Dialog {
                     height: 34
                     radius: 17
                     visible: root.canGoNext || root.canSeek
-                    color: nextHover.hovered ? Qt.rgba(0, 0, 0, 0.78) : Qt.rgba(0, 0, 0, 0.54)
+                    color: nextHover.hovered
+                        ? root.colorWithOpacity(UI.Theme.window, 0.78)
+                        : root.colorWithOpacity(UI.Theme.window, 0.54)
                     border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, nextHover.hovered ? 0.4 : 0.16)
+                    border.color: root.colorWithOpacity(
+                        UI.Theme.text, nextHover.hovered ? 0.4 : 0.16)
 
                     Canvas {
                         id: nextCanvas
@@ -791,8 +817,8 @@ PlasmaCore.Dialog {
                             ctx.translate(width / 2, height / 2)
                             ctx.scale(s, s)
                             ctx.translate(-12, -12)
-                            ctx.fillStyle = "#ffffff"
-                            ctx.strokeStyle = "#ffffff"
+                            ctx.fillStyle = UI.Theme.text.toString()
+                            ctx.strokeStyle = UI.Theme.text.toString()
                             ctx.lineWidth = 2.0
                             ctx.lineCap = "round"
                             ctx.lineJoin = "round"
@@ -864,7 +890,7 @@ PlasmaCore.Dialog {
                         anchors.verticalCenter: parent.verticalCenter
                         height: seekArea.containsMouse || seekArea.pressed ? 6 : 4
                         radius: height / 2
-                        color: Qt.rgba(1, 1, 1, 0.28)
+                        color: root.colorWithOpacity(UI.Theme.text, 0.28)
 
                         Rectangle {
                             width: parent.width * seekWrap.progress
@@ -879,7 +905,7 @@ PlasmaCore.Dialog {
                             width: seekArea.containsMouse || seekArea.pressed ? 11 : 8
                             height: width
                             radius: width / 2
-                            color: "#ffffff"
+                            color: UI.Theme.text
                         }
                     }
 
@@ -919,7 +945,9 @@ PlasmaCore.Dialog {
                         width: 24
                         height: 24
                         radius: 6
-                        color: muteHover.hovered ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.45)
+                        color: muteHover.hovered
+                            ? root.colorWithOpacity(UI.Theme.text, 0.22)
+                            : root.colorWithOpacity(UI.Theme.window, 0.45)
 
                         Canvas {
                             id: pipSpeakerIcon
@@ -935,7 +963,7 @@ PlasmaCore.Dialog {
                                 ctx.translate(width / 2, height / 2)
                                 ctx.scale(s, s)
                                 ctx.translate(-12, -12)
-                                ctx.fillStyle = "#ffffff"
+                                ctx.fillStyle = UI.Theme.text.toString()
                                 ctx.beginPath()
                                 ctx.moveTo(3, 9)
                                 ctx.lineTo(7, 9)
@@ -945,7 +973,7 @@ PlasmaCore.Dialog {
                                 ctx.lineTo(3, 15)
                                 ctx.closePath()
                                 ctx.fill()
-                                ctx.strokeStyle = "#ffffff"
+                                ctx.strokeStyle = UI.Theme.text.toString()
                                 ctx.lineWidth = 1.6
                                 ctx.lineCap = "round"
                                 if (pipSpeakerIcon.isMuted) {
@@ -1000,13 +1028,13 @@ PlasmaCore.Dialog {
                             anchors.verticalCenter: parent.verticalCenter
                             height: 4
                             radius: 2
-                            color: Qt.rgba(1, 1, 1, 0.28)
+                            color: root.colorWithOpacity(UI.Theme.text, 0.28)
 
                             Rectangle {
                                 width: parent.width * volControl.frac
                                 height: parent.height
                                 radius: parent.radius
-                                color: "#ffffff"
+                                color: UI.Theme.text
                             }
 
                             Rectangle {
@@ -1015,7 +1043,7 @@ PlasmaCore.Dialog {
                                 width: 9
                                 height: 9
                                 radius: 4.5
-                                color: "#ffffff"
+                                color: UI.Theme.text
                             }
                         }
 
@@ -1050,7 +1078,7 @@ PlasmaCore.Dialog {
                             : (root.live ? "Live" : "")
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        color: Qt.rgba(1, 1, 1, 0.85)
+                        color: root.colorWithOpacity(UI.Theme.text, 0.85)
                         font.family: UI.Theme.fontFamily
                         font.pixelSize: UI.Theme.xxsFontSize
                     }
@@ -1064,7 +1092,8 @@ PlasmaCore.Dialog {
                         onPaint: {
                             const ctx = getContext("2d")
                             ctx.reset()
-                            ctx.strokeStyle = "rgba(255,255,255,0.45)"
+                            ctx.strokeStyle =
+                                root.colorWithOpacity(UI.Theme.text, 0.45).toString()
                             ctx.lineWidth = 1.3
                             ctx.lineCap = "round"
                             ctx.beginPath()

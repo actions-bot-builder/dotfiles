@@ -7,12 +7,15 @@
 #include <common-qt/theme.h>
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QHostAddress>
 #include <QIcon>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTemporaryDir>
 #include <QWidget>
 #include <QtTest>
 
@@ -139,6 +142,26 @@ QStringList compareRequests(const MockHttpServer &server) {
 
 constexpr const char *kHeadCommit = "0123456789abcdef0123456789abcdef01234567";
 
+class ScopedEnvironmentVariable {
+public:
+  explicit ScopedEnvironmentVariable(const char *name)
+      : m_name(name), m_wasSet(qEnvironmentVariableIsSet(name)),
+        m_previous(qgetenv(name)) {}
+
+  ~ScopedEnvironmentVariable() {
+    if (m_wasSet) {
+      qputenv(m_name.constData(), m_previous);
+    } else {
+      qunsetenv(m_name.constData());
+    }
+  }
+
+private:
+  QByteArray m_name;
+  bool m_wasSet;
+  QByteArray m_previous;
+};
+
 } // namespace
 
 /// The update chip must only appear when origin holds something the build does
@@ -188,6 +211,7 @@ private slots:
   void updateNoticeAnchorsToHostOnResize();
   void updateNoticeIconUsesContrastInk();
   void updateNoticeActivationDismissesRevision();
+  void updateNoticeRequestsInstallerForItsComponent();
   void attachToCreatesChildAndChecksOnLaunch();
 };
 
@@ -900,6 +924,47 @@ void UpdateCheckerTest::updateNoticeActivationDismissesRevision() {
   QVERIFY(!notice.isVisible());
   QCOMPARE(DotfilesQt::UpdateNotice::dismissedRevisionFor(appName),
            QStringLiteral("v0.0.2"));
+}
+
+void UpdateCheckerTest::updateNoticeRequestsInstallerForItsComponent() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString installerPath =
+      directory.filePath(QStringLiteral("commonui-installer"));
+  const QString capturedArguments =
+      directory.filePath(QStringLiteral("installer-arguments.txt"));
+  QFile installer(installerPath);
+  QVERIFY(installer.open(QIODevice::WriteOnly));
+  const QByteArray script =
+      "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$UPDATE_NOTICE_CAPTURE\"\n";
+  QCOMPARE(installer.write(script), static_cast<qint64>(script.size()));
+  QVERIFY(installer.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                   QFileDevice::ExeOwner));
+  installer.close();
+
+  ScopedEnvironmentVariable pathVariable("PATH");
+  ScopedEnvironmentVariable captureVariable("UPDATE_NOTICE_CAPTURE");
+  QByteArray path = directory.path().toLocal8Bit();
+  path += QDir::listSeparator().toLatin1();
+  path += qgetenv("PATH");
+  qputenv("PATH", path);
+  qputenv("UPDATE_NOTICE_CAPTURE", capturedArguments.toLocal8Bit());
+  DotfilesQt::setBuildRelease("soundboard", "v0.0.2");
+
+  QWidget host;
+  DotfilesQt::UpdateNotice notice(QStringLiteral("soundboard"), &host);
+  notice.setUpdateDetail(QStringLiteral("v0.0.1"), QStringLiteral("v0.0.2"),
+                         true);
+  notice.show();
+  notice.click();
+
+  QTRY_VERIFY(QFile::exists(capturedArguments));
+  QFile output(capturedArguments);
+  QVERIFY(output.open(QIODevice::ReadOnly));
+  const QStringList arguments =
+      QString::fromUtf8(output.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  const QStringList expected{QStringLiteral("sync"), QStringLiteral("soundboard")};
+  QCOMPARE(arguments, expected);
 }
 
 void UpdateCheckerTest::attachToCreatesChildAndChecksOnLaunch() {

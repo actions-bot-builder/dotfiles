@@ -31,6 +31,7 @@ struct AppConfig {
     QString activeProfile = QStringLiteral("Default");
     QMap<QString, Profile> profiles{{QStringLiteral("Default"), Profile{}}};
     QByteArray windowGeometry;
+    bool geometryStoredLocally = false;
     QString lastDirectory;
     bool singleInstance = true;
     QString destinationSink = QStringLiteral("GAME_SB_VOICE_DISCORD");
@@ -50,10 +51,22 @@ bool mappingLessThan(const QPair<QString, SoundMapping> &left,
 
 class ConfigStore {
 public:
+    static constexpr int kDataRevision = 1;
     static QString defaultPath();
     static bool migrate(QJsonObject &data);
     static AppConfig fromJson(QJsonObject data);
     static QJsonObject toJson(const AppConfig &config);
     static bool load(const QString &path, AppConfig &config, QString *error = nullptr);
     static bool save(const QString &path, const AppConfig &config, QString *error = nullptr);
+};
+
+class GeometryStore {
+public:
+    static constexpr int kDataRevision = 1;
+    static QString defaultPath();
+    static bool load(const QString &path, const QByteArray &legacyGeometry,
+                     QByteArray &geometry, bool *storedLocally = nullptr,
+                     QString *error = nullptr);
+    static bool save(const QString &path, const QByteArray &geometry,
+                     QString *error = nullptr);
 };

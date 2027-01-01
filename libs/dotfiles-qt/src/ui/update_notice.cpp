@@ -115,10 +115,11 @@ void UpdateNotice::setUpdateDetail(const QString &localRevision,
                                    const QString &remoteRevision,
                                    bool releaseVersionCheck) {
   m_remoteRevision = remoteRevision;
+  m_releaseVersionCheck = releaseVersionCheck;
   if (releaseVersionCheck) {
     setToolTip(tr("A published update is available for this app.\n\n"
                   "  installed: %1\n  latest:    %2\n\n"
-                  "Click to open the CommonUI Apps Installer.")
+                  "Click to update this app with the CommonUI Apps Installer.")
                    .arg(localRevision, remoteRevision));
     return;
   }
@@ -182,7 +183,7 @@ void UpdateNotice::activate() {
 
 void UpdateNotice::beginUpdate() {
   if (m_releaseVersionCheck) {
-    openReleaseManager();
+    installReleaseUpdate();
     return;
   }
   AppUpdateRequest request;
@@ -203,7 +204,7 @@ void UpdateNotice::beginUpdate() {
   dialog->show();
 }
 
-void UpdateNotice::openReleaseManager() {
+void UpdateNotice::installReleaseUpdate() {
   const QString installer =
       QStandardPaths::findExecutable(QStringLiteral("commonui-installer"));
   if (installer.isEmpty()) {
@@ -213,14 +214,37 @@ void UpdateNotice::openReleaseManager() {
     return;
   }
   const QString component = buildReleaseComponent();
-  QStringList arguments;
-  if (!component.isEmpty()) {
-    arguments << QStringLiteral("--app") << component;
+  if (component.isEmpty()) {
+    QMessageBox::warning(parentWidget(), tr("Update %1").arg(m_appName),
+                         tr("This app has no release component configured."));
+    return;
   }
-  if (!QProcess::startDetached(installer, arguments)) {
-    QMessageBox::warning(this, tr("Update %1").arg(m_appName),
-                         tr("Could not start the CommonUI Apps Installer."));
-  }
+
+  auto *process = new QProcess(this);
+  connect(process, &QProcess::errorOccurred, this,
+          [this, process](QProcess::ProcessError error) {
+            if (error != QProcess::FailedToStart) {
+              return;
+            }
+            QMessageBox::warning(parentWidget(), tr("Update %1").arg(m_appName),
+                                 tr("Could not start the CommonUI Apps Installer."));
+            process->deleteLater();
+          });
+  connect(process,
+          qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+          [this, process](int exitCode, QProcess::ExitStatus exitStatus) {
+            const QString output =
+                QString::fromLocal8Bit(process->readAllStandardError()).trimmed();
+            if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+              QMessageBox::warning(
+                  parentWidget(), tr("Update %1").arg(m_appName),
+                  output.isEmpty()
+                      ? tr("The CommonUI Apps Installer could not start this update.")
+                      : output);
+            }
+            process->deleteLater();
+          });
+  process->start(installer, {QStringLiteral("sync"), component});
 }
 
 void UpdateNotice::replayPendingUpdate() {

@@ -4,6 +4,13 @@
 #include <common-qt/prelude.h>
 
 namespace {
+const QString kGeometryAppName = QStringLiteral("midi_soundboard");
+const QString kGeometryFileName = QStringLiteral("geometry.json");
+const QString kLegacyGeometryKey = QStringLiteral("window_geometry");
+const QString kGeometryKey = QStringLiteral("geometry");
+const QString kDataRevisionKey =
+    QString::fromLatin1(CommonUi::JsonStore::kDataRevisionKey);
+
 const QString kEasyEffectsSink = QStringLiteral("easyeffects_sink");
 const QString kEasyEffectsSource = QStringLiteral("easyeffects_source");
 const QString kSoundboardSink = QStringLiteral("Soundboard_Sink");
@@ -61,6 +68,31 @@ QJsonObject profileToJson(const Profile &profile)
             {QStringLiteral("destination_midi_key"),
              profile.destinationMidiKey.isEmpty() ? QJsonValue(QJsonValue::Null)
                                                   : QJsonValue(profile.destinationMidiKey)}};
+}
+
+QJsonObject mergeProfileUnknownFields(const QJsonObject &previous,
+                                     const QJsonObject &mapped)
+{
+    QJsonObject merged = previous;
+    for (auto it = mapped.constBegin(); it != mapped.constEnd(); ++it) {
+        if (it.key() != QStringLiteral("mappings"))
+            merged.insert(it.key(), it.value());
+    }
+
+    QJsonObject mappings;
+    const QJsonObject previousMappings =
+        previous.value(QStringLiteral("mappings")).toObject();
+    const QJsonObject mappedMappings =
+        mapped.value(QStringLiteral("mappings")).toObject();
+    for (auto it = mappedMappings.constBegin(); it != mappedMappings.constEnd(); ++it) {
+        QJsonObject mapping = previousMappings.value(it.key()).toObject();
+        const QJsonObject knownFields = it.value().toObject();
+        for (auto field = knownFields.constBegin(); field != knownFields.constEnd(); ++field)
+            mapping.insert(field.key(), field.value());
+        mappings.insert(it.key(), mapping);
+    }
+    merged.insert(QStringLiteral("mappings"), mappings);
+    return merged;
 }
 
 QVector<AudioLink> stereoLinks(const QString &sourceNode, const QString &sourcePrefix,
@@ -181,24 +213,9 @@ bool mappingLessThan(const QPair<QString, SoundMapping> &left,
 }
 
 namespace {
-// The config file lives in the synced dotfiles, so machine-specific entries
-// (window geometry) are keyed by host name.
 QString currentHostName()
 {
-    QString raw = QSysInfo::machineHostName().trimmed();
-    if (raw.isEmpty())
-        raw = qEnvironmentVariable("HOSTNAME").trimmed();
-    if (raw.isEmpty())
-        return QStringLiteral("unknown-host");
-
-    QString sanitized;
-    sanitized.reserve(raw.size());
-    for (const QChar character : raw) {
-        const bool safe = character.isLetterOrNumber() || character == '-'
-                          || character == '_' || character == '.';
-        sanitized.append(safe ? character : QLatin1Char('_'));
-    }
-    return sanitized;
+    return CommonUi::JsonStore::hostName();
 }
 
 QByteArray geometryForHost(const QJsonValue &stored, const QString &host)
@@ -295,22 +312,27 @@ QJsonObject ConfigStore::toJson(const AppConfig &config)
             {QStringLiteral("selected_keyboard"), config.selectedKeyboard},
             {QStringLiteral("active_profile"), config.activeProfile},
             {QStringLiteral("profiles"), profiles},
-            {QStringLiteral("window_geometry"),
-             QJsonObject{{currentHostName(),
-                          QString::fromLatin1(config.windowGeometry.toBase64())}}},
             {QStringLiteral("last_dir"), config.lastDirectory},
             {QStringLiteral("single_instance"), config.singleInstance},
             {QStringLiteral("destination_sink"), config.destinationSink},
             {QStringLiteral("single_instance_key"), config.singleInstanceKey},
             {QStringLiteral("destination_key"), config.destinationKey},
-            {QStringLiteral("profile_key"), config.profileKey}};
+            {QStringLiteral("profile_key"), config.profileKey},
+            {kDataRevisionKey, kDataRevision}};
 }
 
 bool ConfigStore::load(const QString &path, AppConfig &config, QString *error)
 {
+    if (error)
+        error->clear();
     QString source = path;
     if (!QFileInfo::exists(source) && QFileInfo::exists(path + QStringLiteral(".bak")))
         source += QStringLiteral(".bak");
+    if (!QFileInfo::exists(source)) {
+        config = AppConfig{};
+        config.lastDirectory = QDir::homePath();
+        return true;
+    }
     QString message;
     QJsonObject data = CommonUi::JsonStore::readObject(source, &message);
     if (!message.isEmpty()) {
@@ -328,46 +350,170 @@ bool ConfigStore::load(const QString &path, AppConfig &config, QString *error)
     }
     const bool migrated = migrate(data);
     config = fromJson(data);
-    if (migrated && !save(path, config, error))
-        return false;
+    if (migrated && CommonUi::JsonStore::dataRevision(data) > kDataRevision) {
+        if (error) {
+            *error = QStringLiteral(
+                "Config was written by a newer app version; migration was not saved");
+        }
+    } else if (migrated) {
+        QString saveError;
+        if (!save(path, config, &saveError) && error)
+            *error = saveError;
+    }
     return true;
 }
 
 bool ConfigStore::save(const QString &path, const AppConfig &config, QString *error)
 {
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QJsonObject previous;
+    if (error)
+        error->clear();
+
     if (QFileInfo::exists(path)) {
-        QFile current(path);
-        if (current.open(QIODevice::ReadOnly)) {
-            QJsonParseError parseError;
-            const QJsonDocument document = QJsonDocument::fromJson(current.readAll(), &parseError);
-            if (parseError.error == QJsonParseError::NoError && document.isObject()) {
-                previous = document.object();
-                QFile::remove(path + QStringLiteral(".bak"));
-                QFile::copy(path, path + QStringLiteral(".bak"));
-            }
+        QString readError;
+        const QJsonObject previous = CommonUi::JsonStore::readObject(path, &readError);
+        if (!readError.isEmpty()) {
+            if (error)
+                *error = readError;
+            return false;
         }
+        if (CommonUi::JsonStore::dataRevision(previous) > kDataRevision) {
+            if (error)
+                *error = QStringLiteral("Config was written by a newer app version");
+            return false;
+        }
+        QFile::remove(path + QStringLiteral(".bak"));
+        QFile::copy(path, path + QStringLiteral(".bak"));
     }
 
-    // Overlay, don't replace: the file is synced, so an older build must not
-    // drop keys it does not know.
-    QJsonObject object = previous;
     const QJsonObject mapped = toJson(config);
-    for (auto it = mapped.constBegin(); it != mapped.constEnd(); ++it) {
-        object.insert(it.key(), it.value());
-    }
-    // Keep the geometry the other machines sharing this config recorded.
-    const QJsonValue previousGeometry =
-        previous.value(QStringLiteral("window_geometry"));
-    if (previousGeometry.isObject()) {
-        QJsonObject geometry = previousGeometry.toObject();
-        geometry.insert(currentHostName(),
-                        object.value(QStringLiteral("window_geometry"))
-                            .toObject()
-                            .value(currentHostName()));
-        object.insert(QStringLiteral("window_geometry"), geometry);
+    const bool saved = CommonUi::JsonStore::updateIf(
+        path, [&config, &mapped, error](QJsonObject &object) {
+            if (CommonUi::JsonStore::dataRevision(object) > kDataRevision) {
+                if (error)
+                    *error = QStringLiteral("Config was written by a newer app version");
+                return false;
+            }
+            const QJsonObject previousProfiles =
+                object.value(QStringLiteral("profiles")).toObject();
+            QJsonObject profiles =
+                mapped.value(QStringLiteral("profiles")).toObject();
+            for (auto it = profiles.begin(); it != profiles.end(); ++it)
+                it.value() = mergeProfileUnknownFields(
+                    previousProfiles.value(it.key()).toObject(), it.value().toObject());
+            for (auto it = mapped.constBegin(); it != mapped.constEnd(); ++it) {
+                if (it.key() != QStringLiteral("profiles"))
+                    object.insert(it.key(), it.value());
+            }
+            object.insert(QStringLiteral("profiles"), profiles);
+
+            if (config.geometryStoredLocally) {
+                const QJsonValue legacyGeometry = object.value(kLegacyGeometryKey);
+                if (legacyGeometry.isObject()) {
+                    QJsonObject perHostGeometry = legacyGeometry.toObject();
+                    perHostGeometry.remove(currentHostName());
+                    if (perHostGeometry.isEmpty())
+                        object.remove(kLegacyGeometryKey);
+                    else
+                        object.insert(kLegacyGeometryKey, perHostGeometry);
+                } else {
+                    object.remove(kLegacyGeometryKey);
+                }
+            }
+            return true;
+        });
+    if (!saved && error && error->isEmpty())
+        *error = QStringLiteral("Could not save config to %1").arg(path);
+    return saved;
+}
+
+QString GeometryStore::defaultPath()
+{
+    return CommonUi::JsonStore::dataPath(kGeometryAppName, kGeometryFileName);
+}
+
+bool GeometryStore::load(const QString &path, const QByteArray &legacyGeometry,
+                         QByteArray &geometry, bool *storedLocally, QString *error)
+{
+    if (error)
+        error->clear();
+    if (storedLocally)
+        *storedLocally = false;
+    geometry = legacyGeometry;
+
+    if (!QFileInfo::exists(path)) {
+        if (legacyGeometry.isEmpty()) {
+            if (storedLocally)
+                *storedLocally = true;
+            return true;
+        }
+        if (!save(path, legacyGeometry, error))
+            return false;
+        if (storedLocally)
+            *storedLocally = true;
+        return true;
     }
 
-    return CommonUi::JsonStore::write(path, object, error);
+    QString readError;
+    const QJsonObject data = CommonUi::JsonStore::readObject(path, &readError);
+    if (!readError.isEmpty()) {
+        if (error)
+            *error = readError;
+        return false;
+    }
+    const bool canWrite =
+        CommonUi::JsonStore::dataRevision(data) <= kDataRevision;
+
+    const QJsonValue storedGeometry = data.value(kGeometryKey);
+    if (!storedGeometry.isUndefined() && !storedGeometry.isString()) {
+        if (error)
+            *error = QStringLiteral("Local geometry has an invalid format");
+        return false;
+    }
+    if (storedGeometry.isString()) {
+        const QByteArray decoded =
+            QByteArray::fromBase64(storedGeometry.toString().toLatin1());
+        if (!storedGeometry.toString().isEmpty() && decoded.isEmpty()) {
+            if (error)
+                *error = QStringLiteral("Local geometry is not valid base64 data");
+            return false;
+        }
+        if (!decoded.isEmpty())
+            geometry = decoded;
+    }
+
+    if (!canWrite) {
+        if (error)
+            *error = QStringLiteral(
+                "Local geometry was written by a newer app version; it was not modified");
+        return true;
+    }
+
+    if (CommonUi::JsonStore::dataRevision(data) < kDataRevision ||
+        !storedGeometry.isString() || storedGeometry.toString().isEmpty()) {
+        if (!geometry.isEmpty() && !save(path, geometry, error))
+            return true;
+    }
+    if (storedLocally)
+        *storedLocally = true;
+    return true;
+}
+
+bool GeometryStore::save(const QString &path, const QByteArray &geometry,
+                         QString *error)
+{
+    if (error)
+        error->clear();
+    if (geometry.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("Cannot save empty window geometry");
+        return false;
+    }
+
+    const QJsonObject mapped{
+        {kGeometryKey, QString::fromLatin1(geometry.toBase64())}};
+    if (CommonUi::JsonStore::saveShared(path, mapped, kDataRevision))
+        return true;
+    if (error)
+        *error = QStringLiteral("Could not save local window geometry to %1").arg(path);
+    return false;
 }

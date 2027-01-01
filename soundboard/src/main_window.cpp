@@ -11,6 +11,7 @@
 #include <dotfiles-qt/update_notice.h>
 #include <QAudioOutput>
 #include <QEnterEvent>
+#include <QFileInfo>
 #include <QHoverEvent>
 #include <QMediaPlayer>
 
@@ -34,8 +35,10 @@ QPushButton *smallButton(const QString &text, QWidget *parent) {
 }
 } // namespace
 
-MainWindow::MainWindow(bool startServices, QString configPath, QWidget *parent)
-    : QMainWindow(parent), configPath_(std::move(configPath)), servicesEnabled_(startServices),
+MainWindow::MainWindow(bool startServices, QString configPath, QWidget *parent,
+                       QString geometryPath)
+    : QMainWindow(parent), configPath_(std::move(configPath)),
+      geometryPath_(std::move(geometryPath)), servicesEnabled_(startServices),
       audioReady_(!startServices) {
   setupUi();
   loading_ = true;
@@ -348,7 +351,35 @@ void MainWindow::loadConfig() {
   if (!ConfigStore::load(configPath_, config_, &error)) {
     config_ = AppConfig{};
     config_.lastDirectory = QDir::homePath();
+    statusLabel_->setText(QStringLiteral("Could not load config: %1").arg(error));
+  } else if (!error.isEmpty()) {
+    statusLabel_->setText(QStringLiteral("Config migration was not saved: %1").arg(error));
   }
+
+  const QByteArray legacyGeometry = config_.windowGeometry;
+  QByteArray geometry;
+  bool storedLocally = false;
+  error.clear();
+  if (GeometryStore::load(geometryPath_, config_.windowGeometry, geometry,
+                          &storedLocally, &error)) {
+    if (!geometry.isEmpty())
+      config_.windowGeometry = geometry;
+    if (!error.isEmpty())
+      statusLabel_->setText(error);
+    config_.geometryStoredLocally = storedLocally;
+    if (storedLocally && !legacyGeometry.isEmpty() &&
+        QFileInfo::exists(configPath_)) {
+      QString cleanupError;
+      if (!ConfigStore::save(configPath_, config_, &cleanupError))
+        statusLabel_->setText(
+            QStringLiteral("Could not remove migrated geometry from config: %1")
+                .arg(cleanupError));
+    }
+  } else {
+    statusLabel_->setText(
+        QStringLiteral("Could not load local window geometry: %1").arg(error));
+  }
+  config_.geometryStoredLocally = storedLocally;
   loadCurrentProfile();
 }
 
@@ -386,14 +417,25 @@ void MainWindow::saveConfig() {
   config_.selectedPort = portCombo_->currentData().toString();
   config_.activeProfile =
       profileCombo_->currentText().isEmpty() ? config_.activeProfile : profileCombo_->currentText();
+  QStringList errors;
   if (!isFullScreen()) {
     config_.windowGeometry = saveGeometry();
+    QString geometryError;
+    if (GeometryStore::save(geometryPath_, config_.windowGeometry, &geometryError)) {
+      config_.geometryStoredLocally = true;
+    } else {
+      config_.geometryStoredLocally = false;
+      errors.append(QStringLiteral("Could not save local window geometry: %1")
+                        .arg(geometryError));
+    }
   }
   config_.singleInstance = singleInstanceCheck_->isChecked();
   config_.destinationSink = destinationCombo_->currentData().toString();
   QString error;
   if (!ConfigStore::save(configPath_, config_, &error))
-    statusLabel_->setText(QStringLiteral("Could not save config: %1").arg(error));
+    errors.append(QStringLiteral("Could not save config: %1").arg(error));
+  if (!errors.isEmpty())
+    statusLabel_->setText(errors.join(QStringLiteral("; ")));
 }
 
 void MainWindow::updateProfileCombo() {

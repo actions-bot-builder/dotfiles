@@ -19,7 +19,7 @@ import setup_symlinks as setup
 
 def create_checkout(tmp_path: Path) -> Path:
     apps = tmp_path / "apps"
-    apps.mkdir()
+    apps.mkdir(parents=True)
     (apps / "release-components.json").write_text("{}", encoding="utf-8")
 
     module = apps / "libs" / "common-qt-qml" / "CommonUi"

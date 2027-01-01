@@ -43,7 +43,8 @@ class MainWindow final : public QMainWindow {
 public:
     explicit MainWindow(bool startServices = true,
                         QString configPath = ConfigStore::defaultPath(),
-                        QWidget *parent = nullptr);
+                        QWidget *parent = nullptr,
+                        QString geometryPath = GeometryStore::defaultPath());
     ~MainWindow() override;
 
     void setProfilesForTest(const QMap<QString, Profile> &profiles,
@@ -122,6 +123,7 @@ private:
     void pushMappingChange(const QString &text, const std::function<void()> &mutation);
 
     QString configPath_;
+    QString geometryPath_;
     AppConfig config_;
     QMap<QString, SoundMapping> mappings_;
     QString toggleMidiKey_;
