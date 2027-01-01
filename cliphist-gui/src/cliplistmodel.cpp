@@ -6,6 +6,24 @@
 
 
 namespace {
+bool isValidColorEntry(const QString &text) {
+  const QString trimmed = text.trimmed();
+  if (trimmed.isEmpty() || trimmed.size() > 64) {
+    return false;
+  }
+  static const QRegularExpression issueRefRegex(
+      R"((?i)\b(?:pr|issue|bug|ticket|task|commit|patch)\s*#\d|\w+#\d)",
+      QRegularExpression::CaseInsensitiveOption);
+  if (issueRefRegex.match(trimmed).hasMatch()) {
+    return false;
+  }
+  static const QRegularExpression attachedHashRegex(R"(\w#)");
+  if (attachedHashRegex.match(trimmed).hasMatch()) {
+    return false;
+  }
+  return true;
+}
+
 struct RawSearchToken {
   QString value;
   bool quoted = false;
@@ -90,8 +108,10 @@ void ClipListModel::appendEntries(const QList<ClipEntry> &entries) {
     }
     if (!entry.isBinary && !entry.isColor && !entry.isSongUrl) {
       if (const auto color = CommonUi::ColorUtils::parseHexColor(entry.displayText)) {
-        entry.isColor = true;
-        entry.color = *color;
+        if (isValidColorEntry(entry.displayText)) {
+          entry.isColor = true;
+          entry.color = *color;
+        }
       }
     }
     m_entries.append(std::move(entry));
@@ -262,8 +282,10 @@ void ClipListModel::setPinnedEntries(const QList<ClipEntry> &pinnedEntries) {
     }
     if (!entry.isBinary && !entry.isColor && !entry.isSongUrl) {
       if (const auto color = CommonUi::ColorUtils::parseHexColor(entry.displayText)) {
-        entry.isColor = true;
-        entry.color = *color;
+        if (isValidColorEntry(entry.displayText)) {
+          entry.isColor = true;
+          entry.color = *color;
+        }
       }
     }
   }

@@ -128,6 +128,8 @@ void ClipListModelTest::detectsHexColors() {
       {QStringLiteral("#FFF"), true},      {QStringLiteral("#ff00aacc"), true},
       {QStringLiteral("0x12ab34"), true},  {QStringLiteral("not a color"), false},
       {QStringLiteral("254A5E"), false},   {QStringLiteral("254a5e"), false},
+      {QStringLiteral("redhat-developer/yaml-language-server#927"), false},
+      {QStringLiteral("PR #1425"), false},
   };
 
   for (const auto &entry : cases) {
