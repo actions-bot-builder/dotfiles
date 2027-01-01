@@ -12,6 +12,7 @@ pub mod manifest;
 pub mod notify;
 pub mod plasmoids;
 pub mod self_update;
+pub mod sni;
 pub mod systemd;
 pub mod themes;
 

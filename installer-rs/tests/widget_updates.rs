@@ -7,7 +7,11 @@ use commonui_installer::config::{
 };
 use commonui_installer::desktop::shell_quote;
 use commonui_installer::github::GitHubClient;
-use commonui_installer::notify::PLASMASHELL_RESTART_BODY;
+use commonui_installer::notify::{INSTALLER_ICON_NAME, INSTALLER_ICON_SVG, PLASMASHELL_RESTART_BODY};
+use commonui_installer::sni::{
+    DbusConnection, MSG_METHOD_CALL, PROPERTIES_IFACE, SNI_IFACE, SNI_PATH, SniValue,
+    WATCHER_DEST, decode_properties_dict, decode_string, encode_i32_pair, encode_string,
+};
 use commonui_installer::plasmoids::{inspect_plasmoids, setup_plasmoids};
 use commonui_installer::self_update::{
     DEFAULT_ASSET_NAME, DEFAULT_PAYLOAD_ASSET_NAME, UpdateOutcome,
@@ -254,40 +258,157 @@ fn restart_requested(env: &TestEnv) -> bool {
         .is_ok_and(|text| text.lines().any(|line| line == RESTART_COMMAND))
 }
 
-fn assert_restart_notification(env: &TestEnv) {
+struct MockSniBus {
+    child: Child,
+    address: String,
+    registrations: Arc<Mutex<Vec<std::collections::BTreeMap<String, SniValue>>>>,
+}
+
+impl MockSniBus {
+    fn start_and_auto_activate() -> Option<Self> {
+        use std::io::BufReader;
+        let mut child = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let stdout = child.stdout.take()?;
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut BufReader::new(stdout), &mut line).ok()?;
+        let address = line.trim().to_owned();
+        if address.is_empty() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        let mut watcher = DbusConnection::connect(Some(&address)).ok()?;
+        watcher.hello().ok()?;
+        if !matches!(watcher.request_name(WATCHER_DEST), Ok(1 | 4)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        let registrations = Arc::new(Mutex::new(Vec::new()));
+        let regs_srv = Arc::clone(&registrations);
+        thread::spawn(move || {
+            while let Ok(msg) = watcher.next_message() {
+                if msg.msg_type != MSG_METHOD_CALL
+                    || msg.member.as_deref() != Some("RegisterStatusNotifierItem")
+                {
+                    continue;
+                }
+                let Some(service) = decode_string(&msg.body, msg.little_endian) else {
+                    continue;
+                };
+                let _ = watcher.send_method_return(msg.sender.as_deref(), msg.serial, None, &[]);
+                if let Ok(reply) = watcher.call_method(
+                    &service,
+                    SNI_PATH,
+                    PROPERTIES_IFACE,
+                    "GetAll",
+                    Some("s"),
+                    &encode_string(SNI_IFACE),
+                ) && let Some(props) = decode_properties_dict(&reply.body, reply.little_endian)
+                {
+                    regs_srv.lock().unwrap().push(props);
+                }
+                // Simulate left click on the taskbar tray icon.
+                let _ = watcher.call_method(
+                    &service,
+                    SNI_PATH,
+                    SNI_IFACE,
+                    "Activate",
+                    Some("ii"),
+                    &encode_i32_pair(0, 0),
+                );
+            }
+        });
+        Some(Self {
+            child,
+            address,
+            registrations,
+        })
+    }
+
+    fn registration_count(&self) -> usize {
+        self.registrations.lock().unwrap().len()
+    }
+}
+
+impl Drop for MockSniBus {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn spawn_daemon_with_bus(
+    env: &TestEnv,
+    exe: &Path,
+    apps: &Path,
+    install_dir: &Path,
+    bus_address: &str,
+) -> DaemonGuard {
+    let apps_arg = apps.to_string_lossy().into_owned();
+    let install_arg = install_dir.to_string_lossy().into_owned();
+    let mut command = Command::new(exe);
+    command.args([
+        "daemon",
+        "--repo",
+        REPO,
+        "--apps-root",
+        &apps_arg,
+        "--install-dir",
+        &install_arg,
+        "--skip-release-check",
+    ]);
+    env.apply(&mut command);
+    command.env("DBUS_SESSION_BUS_ADDRESS", bus_address);
+    let child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn installer daemon");
+    DaemonGuard { child }
+}
+
+fn assert_restart_tray_icon(env: &TestEnv, bus: &MockSniBus) {
     let restart_text = fs::read_to_string(&env.restart_log).expect("restart log");
     assert!(
         restart_text.lines().any(|line| line == RESTART_COMMAND),
         "restart action was not invoked:\n{restart_text}"
     );
-    let notify_text = fs::read_to_string(&env.notify_log).expect("notification arguments");
-    let notify_args: Vec<&str> = notify_text.lines().collect();
-    assert_eq!(
-        notify_args
-            .iter()
-            .filter(|arg| **arg == PLASMASHELL_RESTART_BODY)
-            .count(),
-        1,
-        "expected one restart toast, got:\n{notify_text}"
+    assert!(
+        !env.notify_log.exists(),
+        "restart prompt must use a tray icon instead of notify-send"
     );
-    for expected in [
-        "normal",
-        "commonui-installer",
-        "string:desktop-entry:commonui-installer",
-        "boolean:resident:true",
-        "CommonUI Apps",
-        PLASMASHELL_RESTART_BODY,
-        "Restart=Restart",
-        "--wait",
-    ] {
-        assert!(
-            notify_args.contains(&expected),
-            "notification missing {expected:?}:\n{notify_text}"
-        );
-    }
+    let regs = bus.registrations.lock().unwrap();
+    assert_eq!(regs.len(), 1, "expected one restart tray icon, got {regs:?}");
+    let props = &regs[0];
+    assert_eq!(props.get("Status"), Some(&SniValue::Str("Active".to_owned())));
+    assert_eq!(props.get("ItemIsMenu"), Some(&SniValue::Bool(false)));
+    assert_eq!(props.get("Menu"), Some(&SniValue::Str("/".to_owned())));
     assert_eq!(
-        PLASMASHELL_RESTART_BODY,
-        "Plasmashell restart required to update widgets"
+        props.get("IconName"),
+        Some(&SniValue::Str(INSTALLER_ICON_NAME.to_owned()))
+    );
+    let Some(SniValue::Str(icon_theme_path)) = props.get("IconThemePath") else {
+        panic!("missing IconThemePath property: {props:?}");
+    };
+    let icon_path = Path::new(icon_theme_path).join(format!("{INSTALLER_ICON_NAME}.svg"));
+    assert_eq!(
+        fs::read(&icon_path).expect("tray icon SVG file"),
+        INSTALLER_ICON_SVG
+    );
+    assert_eq!(
+        props.get("ToolTip"),
+        Some(&SniValue::ToolTip {
+            icon: INSTALLER_ICON_NAME.to_owned(),
+            title: "CommonUI Apps".to_owned(),
+            body: PLASMASHELL_RESTART_BODY.to_owned(),
+        })
     );
 }
 
@@ -361,6 +482,10 @@ fn create_payload_tarball(
 
 #[test]
 fn changed_widget_source_is_updated_and_requests_plasmashell_restart() {
+    let Some(sni_bus) = MockSniBus::start_and_auto_activate() else {
+        eprintln!("skipping widget tray restart test: dbus-daemon unavailable");
+        return;
+    };
     let roots = TempTree::new("update");
     let TestPaths {
         env,
@@ -400,7 +525,7 @@ fn changed_widget_source_is_updated_and_requests_plasmashell_restart() {
         .data_home
         .join("commonui-apps-launcher")
         .join("installer.log");
-    let mut daemon = spawn_daemon(&env, exe, &apps, &install_dir);
+    let mut daemon = spawn_daemon_with_bus(&env, exe, &apps, &install_dir, &sni_bus.address);
 
     let status_json = || -> Option<Value> {
         let output = env.cli(exe, &["status"]);
@@ -422,7 +547,7 @@ fn changed_widget_source_is_updated_and_requests_plasmashell_restart() {
         &[&log_path],
     );
     assert!(
-        !env.notify_log.exists(),
+        !env.notify_log.exists() && sni_bus.registration_count() == 0,
         "unchanged widgets must not request a restart"
     );
 
@@ -434,12 +559,12 @@ fn changed_widget_source_is_updated_and_requests_plasmashell_restart() {
         String::from_utf8_lossy(&refresh.stderr)
     );
     wait_until(
-        "widget update restart notification and action",
+        "widget update restart tray icon and action",
         Duration::from_secs(20),
         || restart_requested(&env),
         &[&log_path, &env.notify_log, &env.restart_log],
     );
-    assert_restart_notification(&env);
+    assert_restart_tray_icon(&env, &sni_bus);
     assert_eq!(
         fs::canonicalize(&widget_link).unwrap(),
         fs::canonicalize(&package).unwrap()
@@ -452,6 +577,10 @@ fn changed_widget_source_is_updated_and_requests_plasmashell_restart() {
 
 #[test]
 fn self_update_payload_replacement_updates_changed_widget_and_notifies() {
+    let Some(sni_bus) = MockSniBus::start_and_auto_activate() else {
+        eprintln!("skipping self-update tray restart test: dbus-daemon unavailable");
+        return;
+    };
     let roots = TempTree::new("self-update");
     let TestPaths {
         env,
@@ -599,14 +728,14 @@ fn self_update_payload_replacement_updates_changed_widget_and_notifies() {
         .data_home
         .join("commonui-apps-launcher")
         .join("installer.log");
-    let mut daemon = spawn_daemon(&env, &target_exe, &payload_dir, &install_dir);
+    let mut daemon = spawn_daemon_with_bus(&env, &target_exe, &payload_dir, &install_dir, &sni_bus.address);
     wait_until(
-        "self-updated widget restart notification and action",
+        "self-updated widget restart tray icon and action",
         Duration::from_secs(20),
         || restart_requested(&env),
         &[&log_path, &env.notify_log, &env.restart_log],
     );
-    assert_restart_notification(&env);
+    assert_restart_tray_icon(&env, &sni_bus);
     assert_eq!(
         fs::canonicalize(&widget_link).unwrap(),
         fs::canonicalize(payload_dir.join("plasmoids/org.example.widget")).unwrap()
@@ -619,6 +748,10 @@ fn self_update_payload_replacement_updates_changed_widget_and_notifies() {
 
 #[test]
 fn daemon_polls_configured_github_api_and_self_updates_end_to_end() {
+    let Some(sni_bus) = MockSniBus::start_and_auto_activate() else {
+        eprintln!("skipping auto self-update tray restart test: dbus-daemon unavailable");
+        return;
+    };
     let roots = TempTree::new("daemon-auto-self-update");
     let TestPaths {
         env,
@@ -780,6 +913,7 @@ fn daemon_polls_configured_github_api_and_self_updates_end_to_end() {
         &install_arg,
     ]);
     env.apply(&mut command);
+    command.env("DBUS_SESSION_BUS_ADDRESS", &sni_bus.address);
     let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -806,7 +940,7 @@ fn daemon_polls_configured_github_api_and_self_updates_end_to_end() {
         },
         &[&log_path, &env.notify_log, &env.restart_log],
     );
-    assert_restart_notification(&env);
+    assert_restart_tray_icon(&env, &sni_bus);
     let autostart = env
         .config_home
         .join("autostart/commonui-installer-update-check.desktop");

@@ -595,18 +595,18 @@ fn notify_plasmashell_restart(opts: &DaemonOptions, manifest: &Value, log: &Inst
     }
     match spawn_plasmashell_restart_notification() {
         Ok(PlasmashellRestartNotification::Sent) => {
-            log.write("INFO", "Sent notification requesting Plasma Shell restart");
+            log.write("INFO", "Showing tray icon to restart Plasma Shell");
         }
         Ok(PlasmashellRestartNotification::AlreadyPending) => {
             log.write(
                 "INFO",
-                "Plasma Shell restart notification is already pending for this service session",
+                "Plasma Shell restart tray icon is already pending for this service session",
             );
         }
         Err(err) => {
             log.write(
                 "WARNING",
-                &format!("Plasma Shell restart required, but could not send notification: {err}"),
+                &format!("Plasma Shell restart required, but could not show tray icon: {err}"),
             );
         }
     }

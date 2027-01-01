@@ -12,9 +12,9 @@ use commonui_installer::self_update::{
     DEFAULT_GITHUB_API_ROOT, github_api_base_https_only, normalize_github_api_base,
 };
 use commonui_installer::notify::{
-    PLASMASHELL_RESTART_BODY, login_update_autostart_path, notify_send_argv,
-    plasmashell_restart_notify_argv, remove_login_update_autostart,
-    write_login_update_autostart,
+    INSTALLER_ICON_NAME, INSTALLER_ICON_SVG, PLASMASHELL_RESTART_BODY,
+    ensure_installer_tray_icon, login_update_autostart_path, notify_send_argv,
+    remove_login_update_autostart, write_login_update_autostart,
 };
 use commonui_installer::systemd::{
     CmdOutput, SERVICE_DROPIN_NAME, SYSTEMCTL_RESTART_TIMEOUT_SECS,
@@ -436,19 +436,22 @@ fn systemd_dropins_and_reconcile_and_autostart_and_notify_argv() {
 
     assert_eq!(
         PLASMASHELL_RESTART_BODY,
-        "Plasmashell restart required to update widgets"
+        "Click to restart Plasma Shell and update widgets"
     );
-    let restart_args = plasmashell_restart_notify_argv(
-        "/usr/bin/notify-send",
-        PLASMASHELL_RESTART_BODY,
-    );
-    assert!(restart_args.windows(2).any(|w| w == ["-u", "normal"]));
-    assert!(restart_args.windows(2).any(|w| w == ["-a", "commonui-installer"]));
-    assert!(restart_args.windows(2).any(|w| w == ["-h", "string:desktop-entry:commonui-installer"]));
-    assert!(restart_args.windows(2).any(|w| w == ["-h", "boolean:resident:true"]));
-    assert!(restart_args.contains(&PLASMASHELL_RESTART_BODY.to_owned()));
-    assert!(restart_args.windows(2).any(|w| w == ["-A", "Restart=Restart"]));
-    assert!(restart_args.contains(&"--wait".to_owned()));
+    let icon_dir = tmp.0.join("tray-icons");
+    let (theme_path, icon_name) = ensure_installer_tray_icon(&icon_dir).unwrap();
+    assert_eq!(theme_path, icon_dir.to_string_lossy().as_ref());
+    assert_eq!(icon_name, INSTALLER_ICON_NAME);
+    let icon_path = icon_dir.join(format!("{INSTALLER_ICON_NAME}.svg"));
+    assert_eq!(fs::read(&icon_path).unwrap(), INSTALLER_ICON_SVG);
+    assert_eq!(fs::metadata(&icon_path).unwrap().permissions().mode() & 0o777, 0o644);
+    assert_eq!(ensure_installer_tray_icon(&icon_dir).unwrap(), (theme_path, icon_name));
+    let symlink_target = tmp.0.join("outside.svg");
+    fs::write(&symlink_target, b"keep").unwrap();
+    fs::remove_file(&icon_path).unwrap();
+    std::os::unix::fs::symlink(&symlink_target, &icon_path).unwrap();
+    assert!(ensure_installer_tray_icon(&icon_dir).is_err());
+    assert_eq!(fs::read(&symlink_target).unwrap(), b"keep");
 }
 
 #[test]

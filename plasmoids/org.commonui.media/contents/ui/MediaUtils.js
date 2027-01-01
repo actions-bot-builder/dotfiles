@@ -150,3 +150,116 @@ function defaultPipPosition(width, height, boundsX, boundsY, boundsWidth, bounds
     const bh = isFinite(Number(boundsHeight)) && Number(boundsHeight) > 0 ? Math.round(Number(boundsHeight)) : 1080
     return clampPipGeometry(bx + bw - width - m, by + bh - height - m, width, height, bx, by, bw, bh, m)
 }
+
+function resolveScreenBounds(virtualX, virtualY, screenWidth, screenHeight, desktopAvailableWidth, desktopAvailableHeight) {
+    const sx = isFinite(Number(virtualX)) ? Math.round(Number(virtualX)) : 0
+    const sy = isFinite(Number(virtualY)) ? Math.round(Number(virtualY)) : 0
+    const sw = Number(screenWidth)
+    const sh = Number(screenHeight)
+    const dw = Number(desktopAvailableWidth)
+    const dh = Number(desktopAvailableHeight)
+    const hasScreenW = isFinite(sw) && sw > 0
+    const hasScreenH = isFinite(sh) && sh > 0
+    const hasDeskW = isFinite(dw) && dw > 0
+    const hasDeskH = isFinite(dh) && dh > 0
+
+    // Screen.desktopAvailableWidth/Height span the entire virtual desktop on
+    // multi-monitor setups; combining them with this screen's virtualX/Y places
+    // the PiP outside the screen. Only use them when they fit inside this screen.
+    const width = hasScreenW
+        ? Math.round(hasDeskW && dw <= sw ? dw : sw)
+        : Math.round(hasDeskW ? dw : 1920)
+    const height = hasScreenH
+        ? Math.round(hasDeskH && dh <= sh ? dh : sh)
+        : Math.round(hasDeskH ? dh : 1080)
+
+    return { x: sx, y: sy, width: width, height: height }
+}
+
+function exceedsDragThreshold(dx, dy, threshold) {
+    const x = Number(dx)
+    const y = Number(dy)
+    if (!isFinite(x) || !isFinite(y))
+        return false
+    const t = isFinite(Number(threshold)) && Number(threshold) > 0 ? Number(threshold) : 10
+    return (x * x + y * y) > (t * t)
+}
+
+function pipReleaseAction(isLeftButton, isMiddleButton, moved, systemMoveActive, doubleClickHandled) {
+    if (moved || systemMoveActive || doubleClickHandled)
+        return ""
+    if (isLeftButton)
+        return "play_pause"
+    if (isMiddleButton)
+        return "focus"
+    return ""
+}
+
+function resizePipGeometry(hasLeft, hasRight, hasTop, hasBottom, startX, startY, startW, startH, dx, dy, mediaWidth, mediaHeight, boundsX, boundsY, boundsWidth, boundsHeight, margin) {
+    const ratio = pipAspectRatio(mediaWidth, mediaHeight)
+    const bx = isFinite(Number(boundsX)) ? Math.round(Number(boundsX)) : 0
+    const by = isFinite(Number(boundsY)) ? Math.round(Number(boundsY)) : 0
+    const bw = isFinite(Number(boundsWidth)) && Number(boundsWidth) > 0 ? Math.round(Number(boundsWidth)) : 1920
+    const bh = isFinite(Number(boundsHeight)) && Number(boundsHeight) > 0 ? Math.round(Number(boundsHeight)) : 1080
+    const m = isFinite(Number(margin)) && Number(margin) >= 0 ? Math.round(Number(margin)) : 4
+    const oldX = Math.round(Number(startX) || 0)
+    const oldY = Math.round(Number(startY) || 0)
+    const oldW = Math.round(Number(startW) || 384)
+    const oldH = Math.round(Number(startH) || 216)
+    const deltaX = Number(dx) || 0
+    const deltaY = Number(dy) || 0
+
+    const minW = 240
+    const maxW = Math.min(960, Math.max(minW, bw - 2 * m))
+    const minH = 135
+    const maxH = Math.min(640, Math.max(minH, bh - 2 * m))
+
+    let newW = oldW
+    let newH = oldH
+    if (hasLeft || hasRight) {
+        newW = Math.max(minW, Math.min(maxW, Math.round(oldW + (hasLeft ? -deltaX : deltaX))))
+        newH = Math.round(newW / ratio)
+        if (newH < minH) {
+            newH = minH
+            newW = Math.max(minW, Math.min(maxW, Math.round(newH * ratio)))
+        } else if (newH > maxH) {
+            newH = maxH
+            newW = Math.max(minW, Math.min(maxW, Math.round(newH * ratio)))
+        }
+    } else if (hasTop || hasBottom) {
+        newH = Math.max(minH, Math.min(maxH, Math.round(oldH + (hasTop ? -deltaY : deltaY))))
+        newW = Math.round(newH * ratio)
+        if (newW < minW) {
+            newW = minW
+            newH = Math.max(minH, Math.min(maxH, Math.round(newW / ratio)))
+        } else if (newW > maxW) {
+            newW = maxW
+            newH = Math.max(minH, Math.min(maxH, Math.round(newW / ratio)))
+        }
+    }
+
+    let newX = hasLeft ? oldX + (oldW - newW) : oldX
+    let newY = hasTop ? oldY + (oldH - newH) : oldY
+    if (hasLeft && newX < bx + m) {
+        newX = bx + m
+        newW = Math.max(minW, oldX + oldW - newX)
+        newH = Math.max(minH, Math.min(maxH, Math.round(newW / ratio)))
+        newX = oldX + (oldW - newW)
+    }
+    if (hasTop && newY < by + m) {
+        newY = by + m
+        newH = Math.max(minH, oldY + oldH - newY)
+        newW = Math.max(minW, Math.min(maxW, Math.round(newH * ratio)))
+        newY = oldY + (oldH - newH)
+    }
+    if (!hasLeft && newX + newW > bx + bw - m) {
+        newW = Math.max(minW, bx + bw - m - newX)
+        newH = Math.max(minH, Math.min(maxH, Math.round(newW / ratio)))
+    }
+    if (!hasTop && newY + newH > by + bh - m) {
+        newH = Math.max(minH, by + bh - m - newY)
+        newW = Math.max(minW, Math.min(maxW, Math.round(newH * ratio)))
+    }
+
+    return clampPipGeometry(newX, newY, newW, newH, bx, by, bw, bh, m)
+}

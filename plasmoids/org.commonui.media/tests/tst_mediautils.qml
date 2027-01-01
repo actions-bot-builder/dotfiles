@@ -131,4 +131,95 @@ TestCase {
         compare(clamped.x, 108)
         compare(clamped.y, 50 + 1080 - 216 - 8)
     }
+
+    function test_resolveScreenBoundsAvoidsVirtualDesktopOverflow() {
+        // Single monitor with a 44px bottom panel keeps the panel exclusion.
+        const single = MediaUtils.resolveScreenBounds(0, 0, 1920, 1080, 1920, 1036)
+        compare(single.x, 0)
+        compare(single.y, 0)
+        compare(single.width, 1920)
+        compare(single.height, 1036)
+
+        // Dual side-by-side monitors: desktopAvailableWidth spans both screens
+        // and must not be added to this monitor's virtualX.
+        const rightMonitor = MediaUtils.resolveScreenBounds(1920, 0, 1920, 1080, 3840, 1036)
+        compare(rightMonitor.x, 1920)
+        compare(rightMonitor.y, 0)
+        compare(rightMonitor.width, 1920)
+        compare(rightMonitor.height, 1036)
+        const rightPos = MediaUtils.defaultPipPosition(
+            384, 216, rightMonitor.x, rightMonitor.y, rightMonitor.width, rightMonitor.height, 24)
+        verify(rightPos.x >= rightMonitor.x)
+        verify(rightPos.x + rightPos.width <= rightMonitor.x + rightMonitor.width)
+        verify(rightPos.y >= rightMonitor.y)
+        verify(rightPos.y + rightPos.height <= rightMonitor.y + rightMonitor.height)
+
+        // Unequal monitor heights: desktopAvailableHeight belongs to the taller
+        // monitor and must not place the PiP below the shorter screen.
+        const shorterPrimary = MediaUtils.resolveScreenBounds(0, 0, 1920, 1080, 4480, 1440)
+        compare(shorterPrimary.width, 1920)
+        compare(shorterPrimary.height, 1080)
+        const shorterPos = MediaUtils.defaultPipPosition(
+            384, 216, shorterPrimary.x, shorterPrimary.y, shorterPrimary.width, shorterPrimary.height, 24)
+        verify(shorterPos.x + shorterPos.width <= 1920)
+        verify(shorterPos.y + shorterPos.height <= 1080)
+
+        // Left monitor with negative virtualX stays on that monitor.
+        const leftMonitor = MediaUtils.resolveScreenBounds(-1920, 0, 1920, 1080, 4480, 1440)
+        compare(leftMonitor.x, -1920)
+        compare(leftMonitor.width, 1920)
+        compare(leftMonitor.height, 1080)
+        const leftPos = MediaUtils.defaultPipPosition(
+            384, 216, leftMonitor.x, leftMonitor.y, leftMonitor.width, leftMonitor.height, 24)
+        verify(leftPos.x >= -1920 && leftPos.x + leftPos.width <= 0)
+
+        // Missing dimensions fall back cleanly.
+        const fallback = MediaUtils.resolveScreenBounds(undefined, NaN, 0, 0, 0, undefined)
+        compare(fallback.x, 0)
+        compare(fallback.y, 0)
+        compare(fallback.width, 1920)
+        compare(fallback.height, 1080)
+    }
+
+    function test_dragThresholdAndReleaseActionPreventRandomPlayPause() {
+        verify(!MediaUtils.exceedsDragThreshold(0, 0, 10))
+        verify(!MediaUtils.exceedsDragThreshold(6, 8, 10))
+        verify(MediaUtils.exceedsDragThreshold(8, 8, 10))
+        verify(!MediaUtils.exceedsDragThreshold(NaN, 20, 10))
+        verify(MediaUtils.exceedsDragThreshold(11, 0, 0))
+
+        compare(MediaUtils.pipReleaseAction(true, false, false, false, false), "play_pause")
+        compare(MediaUtils.pipReleaseAction(false, true, false, false, false), "focus")
+        compare(MediaUtils.pipReleaseAction(true, false, true, false, false), "")
+        compare(MediaUtils.pipReleaseAction(true, false, false, true, false), "")
+        compare(MediaUtils.pipReleaseAction(true, false, false, false, true), "")
+        compare(MediaUtils.pipReleaseAction(false, false, false, false, false), "")
+    }
+
+    function test_resizePipGeometryUsesStartRectAndClampsToBounds() {
+        const widened = MediaUtils.resizePipGeometry(
+            false, true, false, false,
+            100, 100, 384, 216, 100, 0,
+            1280, 720, 0, 0, 1920, 1080, 4)
+        compare(widened.x, 100)
+        compare(widened.y, 100)
+        compare(widened.width, 484)
+        verify(Math.abs(widened.height - Math.round(484 / (16 / 9))) <= 1)
+
+        // Left-edge drag keeps the right edge anchored and clamps to screen bounds.
+        const leftClamped = MediaUtils.resizePipGeometry(
+            true, false, false, false,
+            50, 100, 384, 216, -200, 0,
+            1280, 720, 0, 0, 1920, 1080, 4)
+        verify(leftClamped.x >= 4)
+        compare(leftClamped.x + leftClamped.width, 50 + 384)
+
+        // Enforces minimum width and stays inside bounds.
+        const shrunk = MediaUtils.resizePipGeometry(
+            false, true, false, false,
+            100, 100, 384, 216, -500, 0,
+            1280, 720, 0, 0, 1920, 1080, 4)
+        compare(shrunk.width, 240)
+        compare(shrunk.height, 135)
+    }
 }

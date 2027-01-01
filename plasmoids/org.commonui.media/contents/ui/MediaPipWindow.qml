@@ -26,6 +26,8 @@ PlasmaCore.Dialog {
     property bool hasCustomSize: false
     property bool draggingWindow: false
     property bool resizingWindow: false
+    property bool syncingGeometry: false
+    property var preferredScreenBounds: null
 
     signal playPauseRequested()
     signal focusRequested()
@@ -68,116 +70,122 @@ PlasmaCore.Dialog {
     hideOnWindowDeactivate: false
     backgroundHints: PlasmaCore.Dialog.NoBackground
     color: "transparent"
+    minimumWidth: 240
+    minimumHeight: 135
+    maximumWidth: 960
+    maximumHeight: 640
     visible: active && playerId.length > 0
 
     function screenBounds() {
-        const sx = Number(frame.Screen.virtualX) || 0
-        const sy = Number(frame.Screen.virtualY) || 0
-        const sw = Number(frame.Screen.desktopAvailableWidth) || Number(frame.Screen.width) || 1920
-        const sh = Number(frame.Screen.desktopAvailableHeight) || Number(frame.Screen.height) || 1080
-        return { x: sx, y: sy, width: sw, height: sh }
+        if (!hasCustomPosition && preferredScreenBounds
+                && Number(preferredScreenBounds.width) > 0
+                && Number(preferredScreenBounds.height) > 0) {
+            return preferredScreenBounds
+        }
+        return MediaUtils.resolveScreenBounds(
+            frame.Screen.virtualX,
+            frame.Screen.virtualY,
+            frame.Screen.width,
+            frame.Screen.height,
+            frame.Screen.desktopAvailableWidth,
+            frame.Screen.desktopAvailableHeight)
     }
 
     function syncGeometry() {
-        const bounds = screenBounds()
-        const sized = MediaUtils.pipAspectSize(
-            mediaWidth, mediaHeight, hasCustomSize ? preferredWidth : 384, 240, 960, 135, 480)
-        pipWidth = sized.width
-        pipHeight = sized.height
-        if (!hasCustomPosition) {
-            const pos = MediaUtils.defaultPipPosition(
-                pipWidth, pipHeight, bounds.x, bounds.y, bounds.width, bounds.height, 24)
-            root.x = pos.x
-            root.y = pos.y
-        } else {
-            const clamped = MediaUtils.clampPipGeometry(
-                root.x, root.y, pipWidth, pipHeight, bounds.x, bounds.y, bounds.width, bounds.height, 4)
-            root.x = clamped.x
-            root.y = clamped.y
-            pipWidth = clamped.width
-            pipHeight = clamped.height
+        if (syncingGeometry)
+            return
+        syncingGeometry = true
+        try {
+            const bounds = screenBounds()
+            const sized = MediaUtils.pipAspectSize(
+                mediaWidth, mediaHeight, hasCustomSize ? preferredWidth : 384, 240, 960, 135, 480)
+            let targetW = sized.width
+            let targetH = sized.height
+            let targetX = root.x
+            let targetY = root.y
+            if (!hasCustomPosition) {
+                const pos = MediaUtils.defaultPipPosition(
+                    targetW, targetH, bounds.x, bounds.y, bounds.width, bounds.height, 24)
+                targetX = pos.x
+                targetY = pos.y
+                targetW = pos.width
+                targetH = pos.height
+            } else {
+                const clamped = MediaUtils.clampPipGeometry(
+                    root.x, root.y, targetW, targetH, bounds.x, bounds.y, bounds.width, bounds.height, 4)
+                targetX = clamped.x
+                targetY = clamped.y
+                targetW = clamped.width
+                targetH = clamped.height
+            }
+            pipWidth = targetW
+            pipHeight = targetH
+            root.width = targetW
+            root.height = targetH
+            root.x = targetX
+            root.y = targetY
+        } finally {
+            syncingGeometry = false
         }
     }
 
-    function applyResize(edges, dx, dy) {
+    function applyResizeFrom(edges, startX, startY, startW, startH, dx, dy) {
+        if (syncingGeometry)
+            return
         const bounds = screenBounds()
-        const ratio = MediaUtils.pipAspectRatio(mediaWidth, mediaHeight)
         const hasLeft = (edges & Qt.LeftEdge) !== 0
         const hasRight = (edges & Qt.RightEdge) !== 0
         const hasTop = (edges & Qt.TopEdge) !== 0
         const hasBottom = (edges & Qt.BottomEdge) !== 0
-        const oldX = root.x
-        const oldY = root.y
-        const oldW = pipWidth
-        const oldH = pipHeight
-        const minW = 240
-        const maxW = Math.min(960, Math.max(minW, bounds.width - 16))
-        const minH = 135
-        const maxH = Math.min(640, Math.max(minH, bounds.height - 16))
+        const next = MediaUtils.resizePipGeometry(
+            hasLeft, hasRight, hasTop, hasBottom,
+            startX, startY, startW, startH, dx, dy,
+            mediaWidth, mediaHeight,
+            bounds.x, bounds.y, bounds.width, bounds.height, 4)
 
-        let newW = oldW
-        let newH = oldH
-        if (hasLeft || hasRight) {
-            newW = Math.max(minW, Math.min(maxW, Math.round(oldW + (hasLeft ? -dx : dx))))
-            newH = Math.round(newW / ratio)
-            if (newH < minH) {
-                newH = minH
-                newW = Math.max(minW, Math.min(maxW, Math.round(newH * ratio)))
-            } else if (newH > maxH) {
-                newH = maxH
-                newW = Math.max(minW, Math.min(maxW, Math.round(newH * ratio)))
-            }
-        } else if (hasTop || hasBottom) {
-            newH = Math.max(minH, Math.min(maxH, Math.round(oldH + (hasTop ? -dy : dy))))
-            newW = Math.round(newH * ratio)
-            if (newW < minW) {
-                newW = minW
-                newH = Math.max(minH, Math.min(maxH, Math.round(newW / ratio)))
-            } else if (newW > maxW) {
-                newW = maxW
-                newH = Math.max(minH, Math.min(maxH, Math.round(newW / ratio)))
-            }
+        syncingGeometry = true
+        try {
+            pipWidth = next.width
+            pipHeight = next.height
+            root.width = next.width
+            root.height = next.height
+            root.x = next.x
+            root.y = next.y
+            preferredWidth = next.width
+            hasCustomSize = true
+            hasCustomPosition = true
+        } finally {
+            syncingGeometry = false
         }
-
-        let newX = hasLeft ? oldX + (oldW - newW) : oldX
-        let newY = hasTop ? oldY + (oldH - newH) : oldY
-        if (hasLeft && newX < bounds.x + 4) {
-            newX = bounds.x + 4
-            newW = Math.max(minW, oldX + oldW - newX)
-            newH = Math.max(minH, Math.min(maxH, Math.round(newW / ratio)))
-            newX = oldX + (oldW - newW)
-        }
-        if (hasTop && newY < bounds.y + 4) {
-            newY = bounds.y + 4
-            newH = Math.max(minH, oldY + oldH - newY)
-            newW = Math.max(minW, Math.min(maxW, Math.round(newH * ratio)))
-            newY = oldY + (oldH - newH)
-        }
-        if (!hasLeft && newX + newW > bounds.x + bounds.width - 4) {
-            newW = Math.max(minW, bounds.x + bounds.width - 4 - newX)
-            newH = Math.max(minH, Math.min(maxH, Math.round(newW / ratio)))
-        }
-        if (!hasTop && newY + newH > bounds.y + bounds.height - 4) {
-            newH = Math.max(minH, bounds.y + bounds.height - 4 - newY)
-            newW = Math.max(minW, Math.min(maxW, Math.round(newH * ratio)))
-        }
-
-        root.x = Math.round(newX)
-        root.y = Math.round(newY)
-        pipWidth = newW
-        pipHeight = newH
-        preferredWidth = newW
-        hasCustomSize = true
-        hasCustomPosition = true
     }
 
     onVisibleChanged: {
         if (visible) {
             syncGeometry()
             frame.forceActiveFocus()
+            Qt.callLater(function() {
+                if (root.visible && !root.hasCustomPosition && !root.draggingWindow && !root.resizingWindow)
+                    root.syncGeometry()
+            })
         } else {
+            singleClickTimer.stop()
             draggingWindow = false
             resizingWindow = false
+        }
+    }
+
+    onWidthChanged: {
+        if (!syncingGeometry && visible && width >= 240 && Math.round(width) !== pipWidth) {
+            pipWidth = Math.round(width)
+            preferredWidth = pipWidth
+            hasCustomSize = true
+        }
+    }
+
+    onHeightChanged: {
+        if (!syncingGeometry && visible && height >= 135 && Math.round(height) !== pipHeight) {
+            pipHeight = Math.round(height)
+            hasCustomSize = true
         }
     }
 
@@ -199,8 +207,12 @@ PlasmaCore.Dialog {
     component ResizeHandle: MouseArea {
         id: handle
         required property int edges
-        property real pressX: 0
-        property real pressY: 0
+        property real pressGlobalX: 0
+        property real pressGlobalY: 0
+        property int pressWinX: 0
+        property int pressWinY: 0
+        property int pressWinW: 0
+        property int pressWinH: 0
 
         acceptedButtons: Qt.LeftButton
         cursorShape: {
@@ -214,16 +226,34 @@ PlasmaCore.Dialog {
             return horizontal ? Qt.SizeHorCursor : Qt.SizeVerCursor
         }
         hoverEnabled: true
+        preventStealing: true
         z: 20
 
         onPressed: (mouse) => {
-            pressX = mouse.x
-            pressY = mouse.y
+            singleClickTimer.stop()
+            root.hasCustomSize = true
+            root.hasCustomPosition = true
+            if (typeof root.startSystemResize === "function" && root.startSystemResize(handle.edges)) {
+                root.resizingWindow = false
+                mouse.accepted = true
+                return
+            }
+            const globalPos = handle.mapToGlobal(mouse.x, mouse.y)
+            pressGlobalX = globalPos.x
+            pressGlobalY = globalPos.y
+            pressWinX = root.x
+            pressWinY = root.y
+            pressWinW = root.pipWidth
+            pressWinH = root.pipHeight
             root.resizingWindow = true
         }
         onPositionChanged: (mouse) => {
-            if (pressed)
-                root.applyResize(handle.edges, mouse.x - pressX, mouse.y - pressY)
+            if (pressed && root.resizingWindow) {
+                const globalPos = handle.mapToGlobal(mouse.x, mouse.y)
+                root.applyResizeFrom(
+                    handle.edges, pressWinX, pressWinY, pressWinW, pressWinH,
+                    globalPos.x - pressGlobalX, globalPos.y - pressGlobalY)
+            }
         }
         onReleased: root.resizingWindow = false
         onCanceled: root.resizingWindow = false
@@ -387,43 +417,72 @@ PlasmaCore.Dialog {
             }
         }
 
+        Timer {
+            id: singleClickTimer
+            interval: Math.max(180, Math.min(350, Number(Qt.styleHints.mouseDoubleClickInterval) || 250))
+            repeat: false
+            onTriggered: {
+                if (root.visible && !root.draggingWindow && !root.resizingWindow)
+                    root.playPauseRequested()
+            }
+        }
+
         MouseArea {
             id: dragArea
             anchors.fill: parent
             z: 1
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: root.draggingWindow ? Qt.ClosedHandCursor : Qt.PointingHandCursor
 
-            property real pressLocalX: 0
-            property real pressLocalY: 0
+            property real pressGlobalX: 0
+            property real pressGlobalY: 0
+            property int pressWindowX: 0
+            property int pressWindowY: 0
             property int pressButton: Qt.NoButton
             property bool moved: false
+            property bool systemMoveActive: false
             property bool doubleClickHandled: false
+            readonly property int dragThreshold: Math.max(6, Number(Qt.styleHints.startDragDistance) || 10)
 
             onPressed: (mouse) => {
-                pressLocalX = mouse.x
-                pressLocalY = mouse.y
+                singleClickTimer.stop()
+                const globalPos = dragArea.mapToGlobal(mouse.x, mouse.y)
+                pressGlobalX = globalPos.x
+                pressGlobalY = globalPos.y
+                pressWindowX = root.x
+                pressWindowY = root.y
                 pressButton = mouse.button
                 moved = false
+                systemMoveActive = false
                 doubleClickHandled = false
                 frame.forceActiveFocus()
             }
 
             onPositionChanged: (mouse) => {
-                if (!(mouse.buttons & Qt.LeftButton) || pressButton !== Qt.LeftButton)
+                if (systemMoveActive || !(mouse.buttons & Qt.LeftButton) || pressButton !== Qt.LeftButton)
                     return
-                const dx = mouse.x - pressLocalX
-                const dy = mouse.y - pressLocalY
-                if (!moved && (dx * dx + dy * dy) > 16) {
+                const globalPos = dragArea.mapToGlobal(mouse.x, mouse.y)
+                const dx = globalPos.x - pressGlobalX
+                const dy = globalPos.y - pressGlobalY
+                if (!moved && MediaUtils.exceedsDragThreshold(dx, dy, dragThreshold)) {
                     moved = true
-                    root.draggingWindow = true
+                    singleClickTimer.stop()
                     root.hasCustomPosition = true
+                    if (typeof root.startSystemMove === "function" && root.startSystemMove()) {
+                        // Hand the move to the compositor so Wayland/KWin keeps the
+                        // surface visible without a local-coordinate feedback loop.
+                        systemMoveActive = true
+                        pressButton = Qt.NoButton
+                        root.draggingWindow = false
+                        return
+                    }
+                    root.draggingWindow = true
                 }
                 if (moved) {
                     const bounds = root.screenBounds()
                     const next = MediaUtils.clampPipGeometry(
-                        root.x + dx, root.y + dy, root.pipWidth, root.pipHeight,
+                        pressWindowX + dx, pressWindowY + dy, root.pipWidth, root.pipHeight,
                         bounds.x, bounds.y, bounds.width, bounds.height, 4)
                     root.x = next.x
                     root.y = next.y
@@ -431,30 +490,34 @@ PlasmaCore.Dialog {
             }
 
             onReleased: {
-                const wasMoved = moved
-                const btn = pressButton
-                const skip = doubleClickHandled
+                const action = MediaUtils.pipReleaseAction(
+                    pressButton === Qt.LeftButton,
+                    pressButton === Qt.MiddleButton,
+                    moved,
+                    systemMoveActive,
+                    doubleClickHandled)
                 moved = false
+                systemMoveActive = false
                 pressButton = Qt.NoButton
                 doubleClickHandled = false
                 root.draggingWindow = false
-                if (!wasMoved && !skip) {
-                    if (btn === Qt.LeftButton)
-                        root.playPauseRequested()
-                    else if (btn === Qt.MiddleButton)
-                        root.focusRequested()
-                }
+                if (action === "play_pause")
+                    singleClickTimer.restart()
+                else if (action === "focus")
+                    root.focusRequested()
             }
 
             onCanceled: {
                 moved = false
+                systemMoveActive = false
                 pressButton = Qt.NoButton
                 doubleClickHandled = false
                 root.draggingWindow = false
             }
 
             onDoubleClicked: (mouse) => {
-                if (mouse.button === Qt.LeftButton && !moved) {
+                if (mouse.button === Qt.LeftButton && !moved && !systemMoveActive) {
+                    singleClickTimer.stop()
                     doubleClickHandled = true
                     root.focusRequested()
                 }
@@ -592,9 +655,15 @@ PlasmaCore.Dialog {
                         cursorShape: Qt.PointingHandCursor
                     }
 
-                    TapHandler {
+                    MouseArea {
+                        anchors.fill: parent
                         acceptedButtons: Qt.LeftButton
-                        onTapped: root.focusRequested()
+                        cursorShape: Qt.PointingHandCursor
+                        preventStealing: true
+                        onClicked: {
+                            singleClickTimer.stop()
+                            root.focusRequested()
+                        }
                     }
 
                     QQC.ToolTip.visible: backTabHover.hovered
@@ -641,9 +710,15 @@ PlasmaCore.Dialog {
                         cursorShape: Qt.PointingHandCursor
                     }
 
-                    TapHandler {
+                    MouseArea {
+                        anchors.fill: parent
                         acceptedButtons: Qt.LeftButton
-                        onTapped: root.closePipRequested()
+                        cursorShape: Qt.PointingHandCursor
+                        preventStealing: true
+                        onClicked: {
+                            singleClickTimer.stop()
+                            root.closePipRequested()
+                        }
                     }
 
                     QQC.ToolTip.visible: closePipHover.hovered
@@ -716,9 +791,13 @@ PlasmaCore.Dialog {
                         cursorShape: Qt.PointingHandCursor
                     }
 
-                    TapHandler {
+                    MouseArea {
+                        anchors.fill: parent
                         acceptedButtons: Qt.LeftButton
-                        onTapped: {
+                        cursorShape: Qt.PointingHandCursor
+                        preventStealing: true
+                        onClicked: {
+                            singleClickTimer.stop()
                             if (root.isMpris && root.canGoPrevious)
                                 root.previousRequested()
                             else
@@ -779,9 +858,15 @@ PlasmaCore.Dialog {
                         cursorShape: Qt.PointingHandCursor
                     }
 
-                    TapHandler {
+                    MouseArea {
+                        anchors.fill: parent
                         acceptedButtons: Qt.LeftButton
-                        onTapped: root.playPauseRequested()
+                        cursorShape: Qt.PointingHandCursor
+                        preventStealing: true
+                        onClicked: {
+                            singleClickTimer.stop()
+                            root.playPauseRequested()
+                        }
                     }
 
                     QQC.ToolTip.visible: playPauseHover.hovered
@@ -849,9 +934,13 @@ PlasmaCore.Dialog {
                         cursorShape: Qt.PointingHandCursor
                     }
 
-                    TapHandler {
+                    MouseArea {
+                        anchors.fill: parent
                         acceptedButtons: Qt.LeftButton
-                        onTapped: {
+                        cursorShape: Qt.PointingHandCursor
+                        preventStealing: true
+                        onClicked: {
+                            singleClickTimer.stop()
                             if (root.isMpris && root.canGoNext)
                                 root.nextRequested()
                             else
@@ -1000,9 +1089,15 @@ PlasmaCore.Dialog {
                             cursorShape: Qt.PointingHandCursor
                         }
 
-                        TapHandler {
+                        MouseArea {
+                            anchors.fill: parent
                             acceptedButtons: Qt.LeftButton
-                            onTapped: root.volumeToggleRequested()
+                            cursorShape: Qt.PointingHandCursor
+                            preventStealing: true
+                            onClicked: {
+                                singleClickTimer.stop()
+                                root.volumeToggleRequested()
+                            }
                         }
 
                         QQC.ToolTip.visible: muteHover.hovered

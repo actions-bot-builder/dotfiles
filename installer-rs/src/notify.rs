@@ -2,13 +2,13 @@ use crate::config::{
     CONFIG_DIRECTORY, DEFAULT_REPO, read_versioned_registry, write_versioned_registry,
     xdg_cache_home, xdg_data_home,
 };
-use crate::{FileLock, atomic_write, sync_dir, which};
+use crate::sni::{SniItemConfig, SniServer};
+use crate::{FileLock, atomic_write, atomic_write_if_changed, sync_dir, which};
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 pub const AUTOSTART_FILENAME: &str = "commonui-installer-update-check.desktop";
@@ -259,8 +259,9 @@ pub fn send_login_update_notification(body: &str, launch_command: Option<&[Strin
     send_notification_with_action(body, launch_command, None)
 }
 
-pub const PLASMASHELL_RESTART_ACTION: &str = "Restart";
-pub const PLASMASHELL_RESTART_BODY: &str = "Plasmashell restart required to update widgets";
+pub const INSTALLER_ICON_NAME: &str = "commonui-installer";
+pub const INSTALLER_ICON_SVG: &[u8] = include_bytes!("../assets/commonui-installer.svg");
+pub const PLASMASHELL_RESTART_BODY: &str = "Click to restart Plasma Shell and update widgets";
 
 const PLASMASHELL_RESTART_STATE_FIELD: &str = "pending_restart";
 
@@ -271,27 +272,7 @@ pub enum PlasmashellRestartNotification {
 }
 
 static PLASMASHELL_RESTART_NOTIFY_ACTIVE: AtomicBool = AtomicBool::new(false);
-
-pub fn plasmashell_restart_notify_argv(notify_send: &str, body: &str) -> Vec<String> {
-    vec![
-        notify_send.to_owned(),
-        "-u".to_owned(),
-        "normal".to_owned(),
-        "-a".to_owned(),
-        "commonui-installer".to_owned(),
-        "-i".to_owned(),
-        "commonui-installer".to_owned(),
-        "-h".to_owned(),
-        "string:desktop-entry:commonui-installer".to_owned(),
-        "-h".to_owned(),
-        "boolean:resident:true".to_owned(),
-        "CommonUI Apps".to_owned(),
-        body.to_owned(),
-        "-A".to_owned(),
-        format!("{PLASMASHELL_RESTART_ACTION}=Restart"),
-        "--wait".to_owned(),
-    ]
-}
+static TRAY_SERVICE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 struct ResetPlasmashellNotifyOnDrop;
 
@@ -313,6 +294,41 @@ fn plasmashell_restart_notify_state_path() -> PathBuf {
         .unwrap_or_else(|_| std::env::temp_dir())
         .join(CONFIG_DIRECTORY)
         .join("plasmashell-restart-notify.json")
+}
+
+fn restart_tray_icon_dir() -> PathBuf {
+    xdg_data_home()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join(CONFIG_DIRECTORY)
+        .join("icons")
+}
+
+/// Write the embedded `commonui-installer.svg` icon into `icon_dir` so KDE
+/// Plasma resolves `IconThemePath` + `IconName` even without a git checkout.
+pub fn ensure_installer_tray_icon(icon_dir: &Path) -> Result<(String, String), String> {
+    if fs::symlink_metadata(icon_dir)
+        .is_ok_and(|meta| meta.file_type().is_symlink() || !meta.is_dir())
+    {
+        return Err(format!(
+            "tray icon directory must not be a symlink: {}",
+            icon_dir.display()
+        ));
+    }
+    fs::create_dir_all(icon_dir)
+        .map_err(|err| format!("could not create tray icon dir {}: {err}", icon_dir.display()))?;
+    let icon_path = icon_dir.join(format!("{INSTALLER_ICON_NAME}.svg"));
+    if fs::symlink_metadata(&icon_path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Err(format!(
+            "tray icon path must not be a symlink: {}",
+            icon_path.display()
+        ));
+    }
+    atomic_write_if_changed(&icon_path, INSTALLER_ICON_SVG, 0o644)
+        .map_err(|err| format!("could not write tray icon {}: {err}", icon_path.display()))?;
+    Ok((
+        icon_dir.to_string_lossy().into_owned(),
+        INSTALLER_ICON_NAME.to_owned(),
+    ))
 }
 
 fn plasmashell_invocation_id(systemctl: &Path) -> Result<String, String> {
@@ -341,6 +357,25 @@ fn plasmashell_invocation_id(systemctl: &Path) -> Result<String, String> {
     Ok(id.to_ascii_lowercase())
 }
 
+fn restart_plasmashell(systemctl: &Path) -> Result<(), String> {
+    let program = systemctl.to_string_lossy();
+    let output = crate::systemd::run_command_with_timeout(
+        program.as_ref(),
+        &["--user", "restart", "plasma-plasmashell.service"],
+        Duration::from_secs(30),
+    );
+    if output.code == 0 {
+        Ok(())
+    } else {
+        let detail = output.stderr.trim();
+        if detail.is_empty() {
+            Err(format!("systemctl exited with status {}", output.code))
+        } else {
+            Err(detail.to_owned())
+        }
+    }
+}
+
 fn restart_notification_is_pending(state_path: &Path, invocation_id: &str) -> bool {
     let (_, pending, _) = read_versioned_registry(state_path, PLASMASHELL_RESTART_STATE_FIELD);
     let Some(Value::Object(pending)) = pending else {
@@ -365,22 +400,24 @@ fn write_restart_notification_state(
 
 pub fn spawn_plasmashell_restart_notification(
 ) -> Result<PlasmashellRestartNotification, String> {
-    let (Some(notify_send), Some(systemctl)) = (which("notify-send"), which("systemctl")) else {
-        return Err("notify-send or systemctl is unavailable".to_owned());
+    let Some(systemctl) = which("systemctl") else {
+        return Err("systemctl is unavailable".to_owned());
     };
     spawn_plasmashell_restart_notification_with(
-        &notify_send,
         &systemctl,
         &plasmashell_restart_notify_lock_path(),
         &plasmashell_restart_notify_state_path(),
+        &restart_tray_icon_dir(),
+        None,
     )
 }
 
 fn spawn_plasmashell_restart_notification_with(
-    notify_send: &Path,
     systemctl: &Path,
     lock_path: &Path,
     state_path: &Path,
+    icon_dir: &Path,
+    bus_address: Option<&str>,
 ) -> Result<PlasmashellRestartNotification, String> {
     if PLASMASHELL_RESTART_NOTIFY_ACTIVE
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -406,45 +443,63 @@ fn spawn_plasmashell_restart_notification_with(
             PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
             return Ok(PlasmashellRestartNotification::AlreadyPending);
         }
-        // Persist before spawning so repeated or concurrent heals cannot emit
-        // another toast until Plasma Shell actually restarts. A corrupt or
-        // future-version state file is left untouched and still falls back to
-        // sending the notification.
-        let _ = write_restart_notification_state(state_path, invocation_id, true);
     }
-    let argv =
-        plasmashell_restart_notify_argv(&notify_send.to_string_lossy(), PLASMASHELL_RESTART_BODY);
-    let script = r#"ctl="$1"; key="$2"; shift 2; action="$("$@")" || exit $?; if [ "$action" = "$key" ]; then exec "$ctl" --user restart plasma-plasmashell.service; fi"#;
-    let mut command = Command::new("/bin/sh");
-    command
-        .args(["-c", script, "sh"])
-        .arg(systemctl)
-        .arg(PLASMASHELL_RESTART_ACTION)
-        .args(&argv)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
-    let mut child = match command.spawn() {
-        Ok(child) => child,
+    let (icon_theme_path, icon_name) = match ensure_installer_tray_icon(icon_dir) {
+        Ok(icon) => icon,
         Err(err) => {
-            if let Some(invocation_id) = invocation_id.as_deref() {
-                let _ = write_restart_notification_state(state_path, invocation_id, false);
-            }
             PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
-            return Err(format!("could not start Plasma Shell restart notification: {err}"));
+            return Err(err);
         }
     };
-    let waiter = std::thread::Builder::new()
-        .name("plasmashell-restart-notify".to_owned())
+    let seq = TRAY_SERVICE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let config = SniItemConfig {
+        service_name: format!(
+            "org.kde.StatusNotifierItem-{}-{seq}-commonui-installer",
+            std::process::id()
+        ),
+        id: "commonui-installer-restart".to_owned(),
+        title: "CommonUI Apps".to_owned(),
+        icon_theme_path,
+        icon_name,
+        tooltip_title: "CommonUI Apps".to_owned(),
+        tooltip_body: PLASMASHELL_RESTART_BODY.to_owned(),
+    };
+    let server = match SniServer::connect_and_register(config, bus_address) {
+        Ok(server) => server,
+        Err(err) => {
+            PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+            return Err(err);
+        }
+    };
+    if let Some(invocation_id) = invocation_id.as_deref() {
+        // Persist once the tray icon is registered so repeated or concurrent
+        // heals cannot emit another prompt until Plasma Shell actually restarts.
+        // A corrupt or future-version state file is left untouched.
+        let _ = write_restart_notification_state(state_path, invocation_id, true);
+    }
+    let systemctl_owned = systemctl.to_path_buf();
+    let spawned = std::thread::Builder::new()
+        .name("plasmashell-restart-tray".to_owned())
         .spawn(move || {
             // Drop the in-process guard before releasing the cross-process lock.
             let _lock = lock;
             let _reset = ResetPlasmashellNotifyOnDrop;
-            let _ = child.wait();
+            server.serve(move || match restart_plasmashell(&systemctl_owned) {
+                Ok(()) => true,
+                Err(err) => {
+                    eprintln!("commonui-installer: could not restart Plasma Shell: {err}");
+                    false
+                }
+            });
         });
-    if waiter.is_err() {
+    if let Err(err) = spawned {
+        if let Some(invocation_id) = invocation_id.as_deref() {
+            let _ = write_restart_notification_state(state_path, invocation_id, false);
+        }
         PLASMASHELL_RESTART_NOTIFY_ACTIVE.store(false, Ordering::SeqCst);
+        return Err(format!(
+            "could not start Plasma Shell restart tray icon: {err}"
+        ));
     }
     Ok(PlasmashellRestartNotification::Sent)
 }

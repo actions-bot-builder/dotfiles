@@ -112,6 +112,13 @@ PlasmoidItem {
         playerId: root.pipPlayerId
         playerData: root.pipPlayerData
         active: root.pipActive
+        preferredScreenBounds: MediaUtils.resolveScreenBounds(
+            root.Screen.virtualX,
+            root.Screen.virtualY,
+            root.Screen.width,
+            root.Screen.height,
+            root.Screen.desktopAvailableWidth,
+            root.Screen.desktopAvailableHeight)
 
         onPlayPauseRequested: {
             if (root.pipPlayerId.length > 0)
