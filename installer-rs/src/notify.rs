@@ -515,32 +515,113 @@ mod tests {
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    struct MockSniBus {
+        child: std::process::Child,
+        address: String,
+        registrations: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl MockSniBus {
+        fn start_and_auto_activate() -> Option<Self> {
+            use crate::sni::{
+                DbusConnection, MSG_METHOD_CALL, SNI_IFACE, SNI_PATH, WATCHER_DEST,
+                decode_string, encode_i32_pair,
+            };
+            use std::io::{BufRead, BufReader};
+            use std::sync::{Arc, Mutex};
+
+            let mut child = Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--print-address=1"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()?;
+            let stdout = child.stdout.take()?;
+            let mut line = String::new();
+            BufReader::new(stdout).read_line(&mut line).ok()?;
+            let address = line.trim().to_owned();
+            if address.is_empty() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            let mut watcher = DbusConnection::connect(Some(&address)).ok()?;
+            watcher.hello().ok()?;
+            if !matches!(watcher.request_name(WATCHER_DEST), Ok(1 | 4)) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            let registrations = Arc::new(Mutex::new(Vec::new()));
+            let regs_srv = Arc::clone(&registrations);
+            std::thread::spawn(move || {
+                while let Ok(msg) = watcher.next_message() {
+                    if msg.msg_type != MSG_METHOD_CALL
+                        || msg.member.as_deref() != Some("RegisterStatusNotifierItem")
+                    {
+                        continue;
+                    }
+                    let Some(service) = decode_string(&msg.body, msg.little_endian) else {
+                        continue;
+                    };
+                    let _ = watcher.send_method_return(msg.sender.as_deref(), msg.serial, None, &[]);
+                    regs_srv.lock().unwrap().push(service.clone());
+                    let _ = watcher.call_method(
+                        &service,
+                        SNI_PATH,
+                        SNI_IFACE,
+                        "Activate",
+                        Some("ii"),
+                        &encode_i32_pair(0, 0),
+                    );
+                }
+            });
+            Some(Self {
+                child,
+                address,
+                registrations,
+            })
+        }
+
+        fn registration_count(&self) -> usize {
+            self.registrations.lock().unwrap().len()
+        }
+    }
+
+    impl Drop for MockSniBus {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn restart_notification_stays_pending_until_plasmashell_restarts() {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
+        let temp = TempDir(std::env::temp_dir().join(format!(
             "commonui-notify-dedup-{}-{nanos}",
             std::process::id()
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        let notify_log = dir.join("notify.log");
+        )));
+        let dir = &temp.0;
+        fs::create_dir_all(dir).unwrap();
         let restart_log = dir.join("restart.log");
-        let notify = dir.join("notify-send");
         let systemctl = dir.join("systemctl");
         let invocation_id_path = dir.join("invocation-id");
         let state_path = dir.join("plasmashell-restart-notify.json");
         let lock_path = dir.join("plasmashell-restart-notify.lock");
+        let icon_dir = dir.join("icons");
         fs::write(&invocation_id_path, "0123456789abcdef0123456789abcdef\n").unwrap();
-        write_executable(
-            &notify,
-            &format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf 'Restart\\n'\n",
-                notify_log.display()
-            ),
-        );
         write_executable(
             &systemctl,
             &format!(
@@ -555,32 +636,38 @@ mod tests {
             .expect("held lock");
         assert_eq!(
             spawn_plasmashell_restart_notification_with(
-                &notify,
                 &systemctl,
                 &lock_path,
                 &state_path,
+                &icon_dir,
+                None,
             ),
             Ok(PlasmashellRestartNotification::AlreadyPending)
         );
         assert!(
-            !notify_log.exists(),
-            "deduplicated notification must not spawn notify-send"
+            !icon_dir.exists(),
+            "deduplicated notification must not write tray icon"
         );
         drop(held);
 
+        let Some(sni_bus) = MockSniBus::start_and_auto_activate() else {
+            eprintln!("skipping restart notification D-Bus dedup test: dbus-daemon unavailable");
+            return;
+        };
+
         assert_eq!(
             spawn_plasmashell_restart_notification_with(
-                &notify,
                 &systemctl,
                 &lock_path,
                 &state_path,
+                &icon_dir,
+                Some(&sni_bus.address),
             ),
             Ok(PlasmashellRestartNotification::Sent)
         );
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let notified = fs::read_to_string(&notify_log)
-                .is_ok_and(|text| text.contains(PLASMASHELL_RESTART_BODY));
+            let notified = sni_bus.registration_count() == 1;
             let restarted = fs::read_to_string(&restart_log)
                 .is_ok_and(|text| text.contains("--user restart plasma-plasmashell.service"));
             if notified && restarted {
@@ -588,8 +675,8 @@ mod tests {
             }
             if Instant::now() >= deadline {
                 panic!(
-                    "notification/restart did not run: notify={:?} restart={:?}",
-                    fs::read_to_string(&notify_log).ok(),
+                    "notification/restart did not run: registrations={} restart={:?}",
+                    sni_bus.registration_count(),
                     fs::read_to_string(&restart_log).ok()
                 );
             }
@@ -600,36 +687,32 @@ mod tests {
         {
             std::thread::sleep(Duration::from_millis(20));
         }
+        assert!(icon_dir.join(format!("{INSTALLER_ICON_NAME}.svg")).is_file());
         assert_eq!(
             spawn_plasmashell_restart_notification_with(
-                &notify,
                 &systemctl,
                 &lock_path,
                 &state_path,
+                &icon_dir,
+                Some(&sni_bus.address),
             ),
             Ok(PlasmashellRestartNotification::AlreadyPending)
         );
-        assert_eq!(
-            fs::read_to_string(&notify_log)
-                .unwrap()
-                .matches(PLASMASHELL_RESTART_BODY)
-                .count(),
-            1
-        );
+        assert_eq!(sni_bus.registration_count(), 1);
 
         fs::write(&invocation_id_path, "fedcba9876543210fedcba9876543210\n").unwrap();
         assert_eq!(
             spawn_plasmashell_restart_notification_with(
-                &notify,
                 &systemctl,
                 &lock_path,
                 &state_path,
+                &icon_dir,
+                Some(&sni_bus.address),
             ),
             Ok(PlasmashellRestartNotification::Sent)
         );
         let second_deadline = Instant::now() + Duration::from_secs(5);
-        while (fs::read_to_string(&notify_log)
-            .is_ok_and(|text| text.matches(PLASMASHELL_RESTART_BODY).count() < 2)
+        while (sni_bus.registration_count() < 2
             || fs::read_to_string(&restart_log)
                 .is_ok_and(|text| text.matches("--user restart plasma-plasmashell.service").count() < 2)
             || FileLock::is_locked(&lock_path, "test lock").unwrap_or(false))
@@ -637,13 +720,7 @@ mod tests {
         {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(
-            fs::read_to_string(&notify_log)
-                .unwrap()
-                .matches(PLASMASHELL_RESTART_BODY)
-                .count(),
-            2
-        );
+        assert_eq!(sni_bus.registration_count(), 2);
         assert_eq!(
             fs::read_to_string(&restart_log)
                 .unwrap()
@@ -651,7 +728,6 @@ mod tests {
                 .count(),
             2
         );
-        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
