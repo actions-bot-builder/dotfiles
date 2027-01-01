@@ -134,7 +134,8 @@ QVector<AudioLink> requiredLinks(const QString &mode)
     const bool soundboardGame = mode == QStringLiteral("GAME_SB_VOICE_DISCORD")
                                 || mode == QStringLiteral("GAME_SB_ONLY_VOICE_DISCORD")
                                 || mode == QStringLiteral("GAME_ONLY")
-                                || mode == QStringLiteral("BOTH_FULL");
+                                || mode == QStringLiteral("BOTH_FULL")
+                                || mode == QStringLiteral("GAME_SOUNDBOARD_ONLY");
     const bool voiceGame = mode == QStringLiteral("GAME_ONLY")
                            || mode == QStringLiteral("BOTH_FULL");
     if (soundboardDiscord)
@@ -222,7 +223,7 @@ bool ConfigStore::migrate(QJsonObject &data)
         {QStringLiteral("Game_Voice_Mic_Sink"), QStringLiteral("GAME_ONLY")},
         {QStringLiteral("BOTH"), QStringLiteral("BOTH_FULL")},
         {QStringLiteral("GAME_SOUNDBOARD_ONLY"),
-         QStringLiteral("GAME_SB_VOICE_DISCORD")}};
+         QStringLiteral("GAME_SOUNDBOARD_ONLY")}};
     bool changed = false;
     const QString oldDestination = data.value(QStringLiteral("destination_sink")).toString();
     if (legacyDestinations.contains(oldDestination)) {

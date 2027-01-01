@@ -127,6 +127,9 @@ void MainWindow::setupDeviceRow(QVBoxLayout *layout, QWidget *central) {
   deviceRow->addWidget(new QLabel(QStringLiteral("Routing"), central));
   destinationCombo_ = new QComboBox(central);
   const QList<std::tuple<QString, QString, QString>> modes{
+      {QStringLiteral("Soundboard Only (No Microphone)"),
+       QStringLiteral("GAME_SOUNDBOARD_ONLY"),
+       QStringLiteral("Soundboard to game/virtual input only; microphone muted.")},
       {QStringLiteral("Soundboard: Game + Discord | Voice: Discord"),
        QStringLiteral("GAME_SB_VOICE_DISCORD"),
        QStringLiteral("Soundboard to game and Discord; voice to Discord only.")},

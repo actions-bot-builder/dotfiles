@@ -20,6 +20,7 @@ private slots:
   void saveKeepsKeysFromNewerBuilds();
   void parsesPipeWireLinks();
   void removesDiscordRoutesInGameMode();
+  void routesSoundboardOnlyToGameWithoutMic();
   void routesSoundboardOnlyToGameAndVoiceOnlyToDiscord();
   void switchesRoutesAndReportsCompletion();
   void mappingTableShowsMappingsInUserOrder();
@@ -221,6 +222,20 @@ void SoundboardCoreTest::removesDiscordRoutesInGameMode() {
   QVERIFY(
       required.contains({QStringLiteral("Soundboard_Sink:monitor_FL"),
                          QStringLiteral("Game_Voice_Mic_Sink:playback_FL")}));
+}
+
+void SoundboardCoreTest::routesSoundboardOnlyToGameWithoutMic() {
+  const QVector<AudioLink> required =
+      requiredLinks(QStringLiteral("GAME_SOUNDBOARD_ONLY"));
+  QVERIFY(
+      required.contains({QStringLiteral("Soundboard_Sink:monitor_FL"),
+                         QStringLiteral("Game_Voice_Mic_Sink:playback_FL")}));
+  QVERIFY(!required.contains({QStringLiteral("easyeffects_source:capture_FL"),
+                              QStringLiteral("Game_Voice_Mic_Sink:playback_FL")}));
+  QVERIFY(!required.contains({QStringLiteral("Soundboard_Sink:monitor_FL"),
+                              QStringLiteral("Virtual_Mic_Sink:playback_FL")}));
+  QVERIFY(!required.contains({QStringLiteral("easyeffects_source:capture_FL"),
+                              QStringLiteral("Virtual_Mic_Sink:playback_FL")}));
 }
 
 void SoundboardCoreTest::routesSoundboardOnlyToGameAndVoiceOnlyToDiscord() {
