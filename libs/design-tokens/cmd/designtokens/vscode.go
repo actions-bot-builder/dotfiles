@@ -366,6 +366,9 @@ func RenderVSCodeTheme(resolved *ResolvedDocument) (string, error) {
 			"dropdown.border":             bdr,
 			"dropdown.foreground":         ink,
 
+			"quickInputList.focusBackground": selection,
+			"quickInputList.focusForeground": ink,
+
 			"badge.background": selection,
 			"badge.foreground": ink,
 

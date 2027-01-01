@@ -90,6 +90,8 @@
     "panelTitle.activeBorder": "#94b4ea",
     "panelTitle.activeForeground": "#e4dfc8",
     "panelTitle.inactiveForeground": "#8a897d",
+    "quickInputList.focusBackground": "#3e5481",
+    "quickInputList.focusForeground": "#e4dfc8",
     "scrollbar.shadow": "#11141a",
     "scrollbarSlider.activeBackground": "#94b4eacc",
     "scrollbarSlider.background": "#3f4d6880",

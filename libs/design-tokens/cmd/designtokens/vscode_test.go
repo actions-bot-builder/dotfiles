@@ -54,6 +54,7 @@ func TestVSCodeThemeMapsSemanticTokens(t *testing.T) {
 		"list.activeSelectionBackground":  "#2a3444",
 		"focusBorder":                     "#94b4ea",
 		"scrollbarSlider.background":      "#3f4d6880",
+		"quickInputList.focusBackground":  "#3e5481",
 	} {
 		if got := parsed.Colors[key]; got != want {
 			t.Errorf("colors[%q] = %q, want %q", key, got, want)
