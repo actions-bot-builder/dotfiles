@@ -106,8 +106,8 @@ Rectangle {
         id: thumbSlot
         x: 8
         anchors.verticalCenter: parent.verticalCenter
-        width: 144
-        height: 81
+        width: Math.min(144, Math.max(80, (root.width - 18) * 0.4))
+        height: width * 9 / 16
 
         Rectangle {
             id: previewFrame

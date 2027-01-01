@@ -477,6 +477,7 @@ PlasmoidItem {
     fullRepresentation: UI.Panel {
         Layout.minimumWidth: 320
         Layout.minimumHeight: 240
+        showInsetShadow: false
         Layout.preferredWidth: 420
         Layout.preferredHeight: 900
         border.color: root.hasCriticalAlerts ? UI.Theme.danger

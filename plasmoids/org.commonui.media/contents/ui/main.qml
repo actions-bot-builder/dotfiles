@@ -230,6 +230,7 @@ PlasmoidItem {
 
     fullRepresentation: UI.Panel {
         id: panel
+        showInsetShadow: false
         Layout.minimumWidth: 320
         Layout.minimumHeight: 180
         Layout.preferredWidth: 500
@@ -310,14 +311,10 @@ PlasmoidItem {
                 Layout.preferredHeight: 32
                 spacing: 10
 
-                Text {
-                    text: UI.Theme.formatDevTitle("Media")
-                    textFormat: Text.PlainText
-                    color: UI.Theme.text
-                    font.family: UI.Theme.fontFamily
-                    font.pixelSize: UI.Theme.titleFontSize
-                    font.weight: Font.Bold
-                    verticalAlignment: Text.AlignVCenter
+                UI.Header {
+                    Layout.fillWidth: true
+                    title: "Media"
+                    iconSource: Qt.resolvedUrl("../images/media.svg")
                 }
 
                 Rectangle {

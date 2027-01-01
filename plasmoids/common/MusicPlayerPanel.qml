@@ -18,6 +18,7 @@ import "PlayerUtils.js" as PlayerUtils
 // waveform), and below them the playlist pane beside the track table.
 UI.Panel {
     id: root
+    showInsetShadow: false
 
     /// Sharing.PlayerBridge instance owned by the host plasmoid.
     required property var player

@@ -9,6 +9,10 @@ For checkout development, the `common-ui` link points to
 bundle's required SDK version before replacing widgets. Keep app-specific
 contract tests with the owning app.
 
+Plasma keeps loaded widget QML in memory while it is running. After editing a
+widget in the linked checkout, run `make install-plasmoids` to refresh links and
+restart the active Plasma shell so the changed QML is loaded.
+
 The Event Calendar fork follows the maintained ALikesToCode Plasma 6 fork of
 Zren's original widget. See its
 [`README.md`](org.kde.plasma.eventcalendarfork/README.md) for attribution,

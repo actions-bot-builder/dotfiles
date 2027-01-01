@@ -26,6 +26,7 @@ import CommonUi 1.0 as UI
 
 UI.Panel {
     id: fullRepresentationInTray
+    showInsetShadow: false
 
     property int imageWidth: widgetWidth
     property int imageHeight: widgetHeight

@@ -52,4 +52,14 @@ TestCase {
         compare(Math.round(divider.color.a * 100), 60)
         panel.destroy()
     }
+
+    function test_panelInsetShadowCanBeDisabled() {
+        const panel = create("Panel { width: 240; height: 120 }")
+        compare(panel.showInsetShadow, true)
+        panel.destroy()
+
+        const flatPanel = create("Panel { width: 240; height: 120; showInsetShadow: false }")
+        compare(flatPanel.showInsetShadow, false)
+        flatPanel.destroy()
+    }
 }
