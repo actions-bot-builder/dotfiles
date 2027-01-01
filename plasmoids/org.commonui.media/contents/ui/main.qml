@@ -19,19 +19,51 @@ PlasmoidItem {
     property int selectedIndex: 0
     property string selectedPlayerId: ""
     property string volumeSliderPlayerId: ""
+    property string pipPlayerId: ""
+    property var pipPlayerData: ({})
 
     // On the desktop, stream live video previews only while the user is showing
     // the desktop (Peek at Desktop / Meta+D), while the card list itself stays
-    // current. In a panel, refresh everything while expanded.
-    readonly property bool livePreviewActive: Plasmoid.formFactor === PlasmaCore.Types.Planar
-        ? Boolean(KWindowSystem.showingDesktop) : root.expanded
+    // current. In a panel, refresh everything while expanded or while PiP is open.
+    readonly property bool pipActive: pipPlayerId.length > 0
+    readonly property bool livePreviewActive: (Plasmoid.formFactor === PlasmaCore.Types.Planar
+        ? Boolean(KWindowSystem.showingDesktop) : root.expanded) || root.pipActive
     readonly property bool itemUpdatesActive: Plasmoid.formFactor === PlasmaCore.Types.Planar
-        || root.expanded
+        || root.expanded || root.pipActive
 
     function mix(base, tint, amount) {
         return Qt.rgba(base.r + amount * (tint.r - base.r),
                        base.g + amount * (tint.g - base.g),
                        base.b + amount * (tint.b - base.b), 1)
+    }
+
+    function syncPipPlayer() {
+        if (pipPlayerId.length === 0) {
+            pipPlayerData = ({})
+            return
+        }
+        for (let i = 0; i < hub.count; ++i) {
+            const row = hub.playerAt(i)
+            if (row && row.playerId === pipPlayerId) {
+                pipPlayerData = row
+                return
+            }
+        }
+        pipPlayerData = ({})
+    }
+
+    function togglePip(playerId) {
+        if (!playerId || playerId.length === 0)
+            return
+        if (pipPlayerId === playerId) {
+            pipPlayerId = ""
+            pipPlayerData = ({})
+            return
+        }
+        pipPlayerId = playerId
+        syncPipPlayer()
+        if (root.expanded)
+            root.expanded = false
     }
 
     function syncSelection() {
@@ -40,10 +72,12 @@ PlasmoidItem {
             const row = hub.playerAt(i)
             playerIds.push(row && row.playerId !== undefined ? row.playerId : "")
         }
-        const next = MediaUtils.selectionState(playerIds, selectedPlayerId, volumeSliderPlayerId)
+        const next = MediaUtils.selectionState(playerIds, selectedPlayerId, volumeSliderPlayerId, pipPlayerId)
         selectedIndex = next.selectedIndex
         selectedPlayerId = next.selectedPlayerId
         volumeSliderPlayerId = next.volumeSliderPlayerId
+        pipPlayerId = next.pipPlayerId
+        syncPipPlayer()
     }
 
     function selectIndex(idx) {
@@ -69,6 +103,63 @@ PlasmoidItem {
         onRowsMoved: root.syncSelection()
         onRowsRemoved: root.syncSelection()
         onRowsInserted: root.syncSelection()
+        onDataChanged: root.syncPipPlayer()
+    }
+
+    MediaPipWindow {
+        id: pipWindow
+        previewHub: hub
+        playerId: root.pipPlayerId
+        playerData: root.pipPlayerData
+        active: root.pipActive
+
+        onPlayPauseRequested: {
+            if (root.pipPlayerId.length > 0)
+                hub.sendCommand(root.pipPlayerId, "play_pause")
+        }
+        onFocusRequested: {
+            if (root.pipPlayerId.length > 0) {
+                const targetId = root.pipPlayerId
+                const isMpris = Boolean(root.pipPlayerData.isMpris)
+                root.pipPlayerId = ""
+                root.pipPlayerData = ({})
+                root.focusAndMaybeClose(targetId, isMpris)
+            }
+        }
+        onVolumeToggleRequested: {
+            if (root.pipPlayerId.length > 0)
+                hub.sendCommand(root.pipPlayerId, "toggle_mute")
+        }
+        onVolumeChangeRequested: (value) => {
+            if (root.pipPlayerId.length > 0)
+                hub.sendCommandWithValue(root.pipPlayerId, "set_volume", value)
+        }
+        onSeekToRequested: (positionSeconds) => {
+            if (root.pipPlayerId.length === 0)
+                return
+            if (root.pipPlayerData.isMpris) {
+                const currentPos = Number(root.pipPlayerData.position) || 0
+                hub.sendCommandWithValue(root.pipPlayerId, "seek_by", positionSeconds - currentPos)
+            } else {
+                hub.sendCommandWithValue(root.pipPlayerId, "seek", positionSeconds)
+            }
+        }
+        onSeekByRequested: (deltaSeconds) => {
+            if (root.pipPlayerId.length > 0)
+                hub.sendCommandWithValue(root.pipPlayerId, "seek_by", deltaSeconds)
+        }
+        onNextRequested: {
+            if (root.pipPlayerId.length > 0)
+                hub.sendCommand(root.pipPlayerId, "next")
+        }
+        onPreviousRequested: {
+            if (root.pipPlayerId.length > 0)
+                hub.sendCommand(root.pipPlayerId, root.pipPlayerData.isMpris ? "previous" : "prev")
+        }
+        onClosePipRequested: {
+            root.pipPlayerId = ""
+            root.pipPlayerData = ({})
+        }
     }
 
     // Older commonui-sdk builds do not expose updatesEnabled yet; guard the
@@ -198,7 +289,12 @@ PlasmoidItem {
                 break
             case Qt.Key_P:
                 if (currentId.length > 0)
-                    hub.sendCommand(currentId, "previous")
+                    hub.sendCommand(currentId, row.isMpris ? "previous" : "prev")
+                event.accepted = true
+                break
+            case Qt.Key_I:
+                if (currentId.length > 0)
+                    root.togglePip(currentId)
                 event.accepted = true
                 break
             }
@@ -309,6 +405,7 @@ PlasmoidItem {
                         previewVideo: root.livePreviewActive
                         selected: index === root.selectedIndex
                         volumeSliderOpen: root.volumeSliderPlayerId === playerId
+                        pipActive: root.pipPlayerId === playerId
 
                         onPlayPauseRequested: {
                             panel.forceActiveFocus()
@@ -337,6 +434,13 @@ PlasmoidItem {
 
                         onSeekByRequested: (deltaSeconds) => {
                             hub.sendCommandWithValue(playerId, "seek_by", deltaSeconds)
+                        }
+
+                        onPipToggleRequested: {
+                            panel.forceActiveFocus()
+                            root.selectedIndex = index
+                            root.selectedPlayerId = playerId
+                            root.togglePip(playerId)
                         }
 
                         onCloseRequested: {

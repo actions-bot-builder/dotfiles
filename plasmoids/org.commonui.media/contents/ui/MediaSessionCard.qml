@@ -36,15 +36,17 @@ Rectangle {
     property bool previewVideo: true
     property bool selected: false
     property bool volumeSliderOpen: false
+    property bool pipActive: false
 
     signal playPauseRequested()
     signal focusRequested()
     signal volumeToggleRequested()
     signal volumeChangeRequested(double value)
     signal seekByRequested(double deltaSeconds)
+    signal pipToggleRequested()
     signal closeRequested()
 
-    readonly property bool cardHovered: bodyHover.hovered || volHover.hovered || closeBtn.hovered || sliderHover.hovered
+    readonly property bool cardHovered: bodyHover.hovered || volHover.hovered || pipHover.hovered || closeBtn.hovered || sliderHover.hovered
     readonly property string stateLabel: MediaUtils.stateLabel(live, playing)
     readonly property color stateColor: live && playing
                                         ? UI.Theme.danger
@@ -388,8 +390,68 @@ Rectangle {
                 }
             }
 
-            Text {
+            Rectangle {
+                id: pipBtn
                 anchors.left: volBtn.right
+                anchors.leftMargin: 4
+                width: 22
+                height: 22
+                radius: 4
+                color: pipHover.hovered
+                    ? UI.Theme.selectionHover
+                    : (root.pipActive ? root.mix(UI.Theme.window, UI.Theme.accent, 0.28) : UI.Theme.selection)
+                border.width: pipHover.hovered || root.pipActive ? 1.2 : 0.9
+                border.color: pipHover.hovered ? UI.Theme.borderHover : (root.pipActive ? UI.Theme.accent : UI.Theme.border)
+
+                Canvas {
+                    id: pipIcon
+                    anchors.fill: parent
+                    readonly property color inkColor: root.pipActive ? UI.Theme.accentText : UI.Theme.text
+
+                    onInkColorChanged: requestPaint()
+                    Component.onCompleted: requestPaint()
+
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        const iconSize = Math.min(width, height) * 0.72
+                        const scale = iconSize / 24.0
+                        ctx.save()
+                        ctx.translate(width / 2, height / 2)
+                        ctx.scale(scale, scale)
+                        ctx.translate(-12, -12)
+
+                        const ink = pipIcon.inkColor.toString()
+                        ctx.strokeStyle = ink
+                        ctx.lineWidth = 1.6
+                        ctx.lineJoin = "round"
+                        ctx.strokeRect(3, 5, 18, 14)
+
+                        ctx.fillStyle = ink
+                        ctx.fillRect(11.5, 11, 7, 5.5)
+                        ctx.restore()
+                    }
+                }
+
+                HoverHandler {
+                    id: pipHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    onTapped: root.pipToggleRequested()
+                }
+
+                QQC.ToolTip.visible: pipHover.hovered
+                QQC.ToolTip.delay: 500
+                QQC.ToolTip.text: root.pipActive
+                    ? "Close Picture-in-Picture"
+                    : "Pop out Picture-in-Picture (I)"
+            }
+
+            Text {
+                anchors.left: pipBtn.right
                 anchors.leftMargin: 6
                 anchors.right: closeBtn.left
                 anchors.rightMargin: 6

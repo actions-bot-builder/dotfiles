@@ -67,6 +67,8 @@ constexpr MediaRoleProjection mediaRoles[] = {
     {NativeMediaHub::CanGoNextRole, "canGoNext", playerValue<&BrowserMediaPlayer::canGoNext>},
     {NativeMediaHub::CanGoPreviousRole, "canGoPrevious", playerValue<&BrowserMediaPlayer::canGoPrevious>},
     {NativeMediaHub::IsKdeConnectRole, "isKdeConnect", playerValue<&BrowserMediaPlayer::isKdeConnect>},
+    {NativeMediaHub::MediaWidthRole, "mediaWidth", playerValue<&BrowserMediaPlayer::width>},
+    {NativeMediaHub::MediaHeightRole, "mediaHeight", playerValue<&BrowserMediaPlayer::height>},
 };
 
 } // namespace

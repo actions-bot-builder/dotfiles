@@ -320,6 +320,10 @@
     if (streamingActive) return;
     streamingActive = true;
     for (const el of trackedById.values()) {
+      const info = elementMeta.get(el);
+      if (info?.tracked) {
+        sendPlayerState(el, true);
+      }
       if (!el.paused && !el.ended) {
         startElementStream(el);
       }
@@ -617,6 +621,7 @@
         }
         break;
       case "prev":
+      case "previous":
         if (pageCanPrev) {
           window.postMessage({ source: "__watchers_media_cmd", action: "previoustrack" }, "*");
         } else if (site === "youtube") {

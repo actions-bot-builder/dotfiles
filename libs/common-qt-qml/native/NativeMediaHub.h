@@ -48,6 +48,8 @@ public:
         CanGoNextRole,
         CanGoPreviousRole,
         IsKdeConnectRole,
+        MediaWidthRole,
+        MediaHeightRole,
     };
     Q_ENUM(Roles)
 

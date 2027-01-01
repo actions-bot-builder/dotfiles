@@ -91,9 +91,44 @@ TestCase {
         compare(state.selectedPlayerId, "")
         compare(state.volumeSliderPlayerId, "a")
 
-        state = MediaUtils.selectionState(null, "a", "a")
+        state = MediaUtils.selectionState(null, "a", "a", "a")
         compare(state.selectedIndex, 0)
         compare(state.selectedPlayerId, "")
         compare(state.volumeSliderPlayerId, "")
+        compare(state.pipPlayerId, "")
+
+        state = MediaUtils.selectionState(["a", "b"], "a", "", "b")
+        compare(state.pipPlayerId, "b")
+
+        state = MediaUtils.selectionState(["a"], "a", "", "b")
+        compare(state.pipPlayerId, "")
+    }
+
+    function test_pipAspectRatioAndSizing() {
+        verify(Math.abs(MediaUtils.pipAspectRatio(0, 0) - 16 / 9) < 0.001)
+        verify(Math.abs(MediaUtils.pipAspectRatio(1920, 1080) - 16 / 9) < 0.001)
+        verify(Math.abs(MediaUtils.pipAspectRatio(1080, 1920) - 9 / 16) < 0.001)
+        compare(MediaUtils.pipAspectRatio(100, 1000), 0.5)
+        compare(MediaUtils.pipAspectRatio(3000, 500), 2.5)
+
+        const landscape = MediaUtils.pipAspectSize(1280, 720, 384, 240, 960, 135, 480)
+        compare(landscape.width, 384)
+        compare(landscape.height, 216)
+
+        const portrait = MediaUtils.pipAspectSize(1080, 1920, 384, 240, 960, 135, 480)
+        compare(portrait.width, 270)
+        compare(portrait.height, 480)
+    }
+
+    function test_clampPipGeometryAndDefaultPosition() {
+        const def = MediaUtils.defaultPipPosition(384, 216, 100, 50, 1920, 1080, 24)
+        compare(def.x, 100 + 1920 - 384 - 24)
+        compare(def.y, 50 + 1080 - 216 - 24)
+        compare(def.width, 384)
+        compare(def.height, 216)
+
+        const clamped = MediaUtils.clampPipGeometry(-50, 2000, 384, 216, 100, 50, 1920, 1080, 8)
+        compare(clamped.x, 108)
+        compare(clamped.y, 50 + 1080 - 216 - 8)
     }
 }

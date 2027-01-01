@@ -52,6 +52,8 @@ QJsonObject browserPlayer(const QString &id, const QString &frameDataUrl) {
             {QStringLiteral("title"), QStringLiteral("Test video")},
             {QStringLiteral("playing"), true},
             {QStringLiteral("paused"), false},
+            {QStringLiteral("width"), 1280},
+            {QStringLiteral("height"), 720},
             {QStringLiteral("frame_data_url"), frameDataUrl},
             {QStringLiteral("last_played_at_ms"), QDateTime::currentMSecsSinceEpoch()}};
 }
@@ -124,6 +126,8 @@ void NativeMediaPreviewTest::paintsRapidlyUpdatedFramesWithoutBlankIntervals() {
 
     sendState(socket, {browserPlayer(QStringLiteral("video"), frameDataUrl(colors.at(0)))});
     QTRY_VERIFY_WITH_TIMEOUT(preview.hasImage(), 3000);
+    QCOMPARE(hub.playerAt(0).value(QStringLiteral("mediaWidth")).toInt(), 1280);
+    QCOMPARE(hub.playerAt(0).value(QStringLiteral("mediaHeight")).toInt(), 720);
     QVERIFY(isBright(paintedCenterColor(preview)));
 
     // Send every frame ahead of the next event-loop turn, mirroring the ~30fps
