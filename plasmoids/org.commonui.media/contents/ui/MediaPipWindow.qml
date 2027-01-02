@@ -4,14 +4,14 @@
 // qmllint disable import unresolved-type
 import QtQuick
 import QtQuick.Controls as QQC
-import org.kde.plasma.core as PlasmaCore
+import QtQuick.Window
 
 import CommonUi 1.0 as UI
 import Watchers.Native 1.0 as Native
 import "MediaUtils.js" as MediaUtils
 
 // Floating always-on-top Picture-in-Picture window mimicking Chrome's PiP UX.
-PlasmaCore.Dialog {
+Window {
     id: root
 
     property var previewHub: null
@@ -59,16 +59,23 @@ PlasmaCore.Dialog {
     readonly property string displayTitle: MediaUtils.displayTitle(title, url)
     readonly property string subtitleText: MediaUtils.subtitleText(artist, site, isMpris)
     readonly property bool controlsVisible: pipHover.hovered || draggingWindow || resizingWindow
+        || backTabHover.hovered || closePipHover.hovered
+        || prevHover.hovered || playPauseHover.hovered || nextHover.hovered
+        || muteHover.hovered
+        || seekArea.containsMouse || seekArea.pressed
+        || volArea.containsMouse || volArea.pressed
+        || backTabHover.hovered || closePipHover.hovered
+        || prevHover.hovered || playPauseHover.hovered || nextHover.hovered
+        || muteHover.hovered
+        || seekArea.containsMouse || seekArea.pressed
+        || volArea.containsMouse || volArea.pressed
 
     function colorWithOpacity(color, opacity) {
         return Qt.rgba(color.r, color.g, color.b, opacity)
     }
 
-    location: PlasmaCore.Types.Floating
-    type: PlasmaCore.Dialog.Normal
+    title: "Media Picture-in-Picture"
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-    hideOnWindowDeactivate: false
-    backgroundHints: PlasmaCore.Dialog.NoBackground
     color: "transparent"
     minimumWidth: 240
     minimumHeight: 135
@@ -171,6 +178,7 @@ PlasmaCore.Dialog {
             singleClickTimer.stop()
             draggingWindow = false
             resizingWindow = false
+            dragArea.systemMoveActive = false
         }
     }
 
@@ -190,17 +198,17 @@ PlasmaCore.Dialog {
     }
 
     onPlayerIdChanged: {
-        if (visible)
+        if (visible && !draggingWindow && !resizingWindow && !dragArea.systemMoveActive)
             syncGeometry()
     }
 
     onMediaWidthChanged: {
-        if (visible && !resizingWindow)
+        if (visible && !resizingWindow && !draggingWindow && !dragArea.systemMoveActive)
             syncGeometry()
     }
 
     onMediaHeightChanged: {
-        if (visible && !resizingWindow)
+        if (visible && !resizingWindow && !draggingWindow && !dragArea.systemMoveActive)
             syncGeometry()
     }
 
@@ -259,13 +267,10 @@ PlasmaCore.Dialog {
         onCanceled: root.resizingWindow = false
     }
 
-    mainItem: Rectangle {
+    Rectangle {
         id: frame
 
-        width: root.pipWidth
-        height: root.pipHeight
-        implicitWidth: root.pipWidth
-        implicitHeight: root.pipHeight
+        anchors.fill: parent
         radius: 10
         color: UI.Theme.window
         border.width: 1
@@ -678,7 +683,7 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                        acceptedButtons: Qt.LeftButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
                         onPressed: (mouse) => {
@@ -739,7 +744,7 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                        acceptedButtons: Qt.LeftButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
                         onPressed: (mouse) => {
@@ -761,15 +766,17 @@ PlasmaCore.Dialog {
             }
 
             Row {
-                anchors.centerIn: parent
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: root.canSeek && root.duration > 0 ? -6 : 0
                 spacing: 14
 
                 Rectangle {
                     id: prevBtn
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 34
-                    height: 34
-                    radius: 17
+                    width: frame.height < 165 ? 28 : 34
+                    height: width
+                    radius: width / 2
                     visible: root.canGoPrevious || root.canSeek
                     color: prevHover.hovered
                         ? root.colorWithOpacity(UI.Theme.window, 0.78)
@@ -826,7 +833,7 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                        acceptedButtons: Qt.LeftButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
                         onPressed: (mouse) => {
@@ -852,9 +859,9 @@ PlasmaCore.Dialog {
                 Rectangle {
                     id: playPauseBtn
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 46
-                    height: 46
-                    radius: 23
+                    width: frame.height < 165 ? 36 : 46
+                    height: width
+                    radius: width / 2
                     color: playPauseHover.hovered
                         ? root.colorWithOpacity(UI.Theme.window, 0.82)
                         : root.colorWithOpacity(UI.Theme.window, 0.60)
@@ -899,7 +906,7 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                        acceptedButtons: Qt.LeftButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
                         onPressed: (mouse) => {
@@ -922,9 +929,9 @@ PlasmaCore.Dialog {
                 Rectangle {
                     id: nextBtn
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 34
-                    height: 34
-                    radius: 17
+                    width: frame.height < 165 ? 28 : 34
+                    height: width
+                    radius: width / 2
                     visible: root.canGoNext || root.canSeek
                     color: nextHover.hovered
                         ? root.colorWithOpacity(UI.Theme.window, 0.78)
@@ -981,7 +988,7 @@ PlasmaCore.Dialog {
 
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                        acceptedButtons: Qt.LeftButton
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
                         onPressed: (mouse) => {
@@ -1142,7 +1149,7 @@ PlasmaCore.Dialog {
 
                         MouseArea {
                             anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                            acceptedButtons: Qt.LeftButton
                             cursorShape: Qt.PointingHandCursor
                             preventStealing: true
                             onPressed: (mouse) => {
@@ -1200,7 +1207,9 @@ PlasmaCore.Dialog {
                         }
 
                         MouseArea {
+                            id: volArea
                             anchors.fill: parent
+                            hoverEnabled: true
                             acceptedButtons: Qt.LeftButton
                             cursorShape: Qt.PointingHandCursor
                             preventStealing: true
