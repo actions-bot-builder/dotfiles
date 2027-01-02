@@ -399,7 +399,7 @@ RcloneLinkActionPlugin::actions(const KFileItemListProperties &fileItemInfos,
 }
 
 QList<QAction *> RcloneLinkActionPlugin::protectionActions(
-    const QList<QUrl> &urls, QWidget *parentWidget) const {
+    const QList<QUrl> &urls, QWidget *parentWidget) {
   const ProtectionStatus status = ProtectedFolders::loadStatus();
   if (!status.available) {
     return {};
@@ -449,7 +449,7 @@ QList<QAction *> RcloneLinkActionPlugin::protectionActions(
       deleteAction->setIcon(QIcon::fromTheme(QStringLiteral("edit-delete")));
       const QStringList paths = selectedPaths;
       connect(deleteAction, &QAction::triggered, this,
-              [paths, parentWidget]() {
+              [this, paths, parentWidget]() {
                 QStringList listed;
                 for (const QString &path : paths) {
                   listed.append(QStringLiteral("• ") +
@@ -487,6 +487,9 @@ QList<QAction *> RcloneLinkActionPlugin::protectionActions(
                           ? QStringLiteral(
                                 "Could not delete the protected selection.")
                           : error);
+                } else {
+                  ProtectedFolders::notifyFilesRemoved(paths);
+                  Q_EMIT protectedFilesRemoved(paths);
                 }
               });
       result.append(deleteAction);
@@ -535,8 +538,8 @@ QList<QAction *> RcloneLinkActionPlugin::protectionActions(
     const QString selectedPath = selectedPaths.first();
     const QFileInfo info(selectedPath);
     if (info.isDir() && !info.isSymLink()) {
-      auto *action =
-          new QAction(QStringLiteral("Protect folder"), parentWidget);
+      auto *action = new QAction(
+          QStringLiteral("Protect against accidental deletions"), parentWidget);
       action->setIcon(QIcon::fromTheme(QStringLiteral("security-high")));
       const QString path = selectedPath;
       connect(action, &QAction::triggered, this,

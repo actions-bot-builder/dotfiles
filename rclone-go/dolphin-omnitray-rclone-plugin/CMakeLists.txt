@@ -7,7 +7,7 @@ include(CTest) # Provides BUILD_TESTING option (default ON)
 set(QT_MIN_VERSION "6.5.0")
 set(KF6_MIN_VERSION "6.0.0")
 
-find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS Core Widgets Network)
+find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS Core DBus Gui Widgets Network)
 find_package(ECM ${KF6_MIN_VERSION} REQUIRED NO_MODULE)
 
 set(CMAKE_MODULE_PATH ${ECM_MODULE_PATH} ${Qt6_DIR} "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -29,6 +29,8 @@ qt_add_resources(PLACES_ICON_RESOURCES placesicons.qrc)
 add_library(${OVERLAY_PLUGIN} MODULE
     overlayiconomnitrayrcloneplugin.cpp
     overlaymatcher.cpp
+    protectedfolders.cpp
+    protectionbadge.cpp
     rclonelinks.cpp
     rootsconfig.cpp
     placesicons.cpp
@@ -40,6 +42,10 @@ target_link_libraries(${OVERLAY_PLUGIN}
     KF6::KIOCore
     KF6::KIOWidgets
     Qt6::Core
+    Qt6::DBus
+    Qt6::Gui
+    Qt6::Widgets
+    ${CMAKE_DL_LIBS}
 )
 install(TARGETS ${OVERLAY_PLUGIN}
         DESTINATION ${KDE_INSTALL_PLUGINDIR}/kf6/overlayicon)
@@ -64,6 +70,7 @@ target_link_libraries(${LINK_ACTION_PLUGIN}
     KF6::KIOCore
     KF6::KIOWidgets
     Qt6::Core
+    Qt6::DBus
     Qt6::Gui
     Qt6::Network
     Qt6::Widgets
@@ -112,6 +119,8 @@ if(BUILD_TESTING)
       tests/test_overlayplugin.cpp
       overlayiconomnitrayrcloneplugin.cpp
       overlaymatcher.cpp
+      protectedfolders.cpp
+      protectionbadge.cpp
       rclonelinks.cpp
       rootsconfig.cpp
       placesicons.cpp
@@ -127,12 +136,39 @@ if(BUILD_TESTING)
       KF6::KIOFileWidgets
       KF6::KIOWidgets
       Qt6::Core
+      Qt6::DBus
+      Qt6::Gui
       Qt6::Test
+      Qt6::Widgets
+      ${CMAKE_DL_LIBS}
   )
   target_sources(test_overlayplugin PRIVATE "${DOTFILES_TEST_SANDBOX_SOURCE}")
   target_include_directories(test_overlayplugin PRIVATE "${DOTFILES_TEST_SANDBOX_INCLUDE}")
   add_test(NAME test_overlayplugin
       COMMAND "${DOTFILES_TEST_RUNNER}" "$<TARGET_FILE:test_overlayplugin>")
+
+  add_executable(test_protectionbadge
+      tests/test_protectionbadge.cpp
+      protectedfolders.cpp
+      protectionbadge.cpp
+  )
+  target_include_directories(test_protectionbadge PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}
+  )
+  target_link_libraries(test_protectionbadge
+      KF6::CoreAddons
+      KF6::KIOCore
+      Qt6::Core
+      Qt6::DBus
+      Qt6::Gui
+      Qt6::Test
+      Qt6::Widgets
+      ${CMAKE_DL_LIBS}
+  )
+  target_sources(test_protectionbadge PRIVATE "${DOTFILES_TEST_SANDBOX_SOURCE}")
+  target_include_directories(test_protectionbadge PRIVATE "${DOTFILES_TEST_SANDBOX_INCLUDE}")
+  add_test(NAME test_protectionbadge
+      COMMAND "${DOTFILES_TEST_RUNNER}" "$<TARGET_FILE:test_protectionbadge>")
 
   add_executable(test_rclonelinks
       tests/test_rclonelinks.cpp
@@ -156,6 +192,7 @@ if(BUILD_TESTING)
       KF6::KIOCore
       KF6::KIOWidgets
       Qt6::Core
+      Qt6::DBus
       Qt6::Gui
       Qt6::Network
       Qt6::Widgets
@@ -166,7 +203,7 @@ if(BUILD_TESTING)
   add_test(NAME test_rclonelinks
       COMMAND "${DOTFILES_TEST_RUNNER}" "$<TARGET_FILE:test_rclonelinks>")
 
-  set_tests_properties(test_overlaymatcher test_overlayplugin test_rclonelinks PROPERTIES
+  set_tests_properties(test_overlaymatcher test_overlayplugin test_protectionbadge test_rclonelinks PROPERTIES
       ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 

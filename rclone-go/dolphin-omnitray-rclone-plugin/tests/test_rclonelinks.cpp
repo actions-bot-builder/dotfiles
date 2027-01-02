@@ -2256,7 +2256,13 @@ private Q_SLOTS:
         actionWithText(actions, QStringLiteral("Delete protected file/folder…"));
     QVERIFY(status != nullptr);
     QVERIFY(deleteAction != nullptr);
-    QCOMPARE(actionWithText(actions, QStringLiteral("Protect folder")), nullptr);
+    QCOMPARE(actionWithText(
+                 actions,
+                 QStringLiteral("Protect against accidental deletions")),
+             nullptr);
+
+    QSignalSpy removedSpy(&m_plugin,
+                          &RcloneLinkActionPlugin::protectedFilesRemoved);
 
     QString clickedButtonText;
     QTimer closer;
@@ -2285,6 +2291,9 @@ private Q_SLOTS:
     QVERIFY(lines.contains(QStringLiteral("delete")));
     QVERIFY(lines.contains(QStringLiteral("--confirm")));
     QVERIFY(lines.contains(movie));
+    QCOMPARE(removedSpy.count(), 1);
+    QCOMPARE(removedSpy.takeFirst().at(0).toStringList(),
+             QStringList{movie});
     qDeleteAll(actions);
 
     actions = actionsFor({movie, outside});
@@ -2305,7 +2314,8 @@ private Q_SLOTS:
     qDeleteAll(actions);
 
     actions = actionsFor({unprotectedDir});
-    QAction *protect = actionWithText(actions, QStringLiteral("Protect folder"));
+    QAction *protect = actionWithText(
+        actions, QStringLiteral("Protect against accidental deletions"));
     QVERIFY(protect != nullptr);
     QCOMPARE(actionWithText(actions, QStringLiteral("Protection status")), nullptr);
     protect->trigger();

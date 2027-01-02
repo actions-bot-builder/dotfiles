@@ -31,9 +31,12 @@ public:
   QList<QAction *> actions(const KFileItemListProperties &fileItemInfos,
                            QWidget *parentWidget) override;
 
+Q_SIGNALS:
+  void protectedFilesRemoved(const QStringList &paths);
+
 private:
   QList<QAction *> protectionActions(const QList<QUrl> &urls,
-                                       QWidget *parentWidget) const;
+                                       QWidget *parentWidget);
   QString rootsConfigPath() const;
   void updateExcludes(const QString &configPath,
                       const QVector<RcloneExcludeEdit> &edits, bool add,

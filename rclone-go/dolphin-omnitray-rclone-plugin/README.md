@@ -91,20 +91,28 @@ plugin in `kf6/overlayicon`.
 Inside a folder protected by `watchlistd` (from an MPV marker or manual
 protection), the context menu offers **Protection status**,
 **Delete protected file/folder…** and, on the protected folder root,
-**Unprotect folder**. An unprotected folder offers **Protect folder**. These
-actions are built before rclone root configuration is checked, so they work
-with no sync roots configured. Mixed selections that include both protected and
-unprotected paths hide the delete action, and the protected root itself hides
-it because the folder must be unprotected first.
+**Unprotect folder**. An unprotected folder offers **Protect against accidental
+deletions**. These actions are built before rclone root configuration is
+checked, so they work with no sync roots configured. Mixed selections that
+include both protected and unprotected paths hide the delete action, and the
+protected root itself hides it because the folder must be unprotected first.
 
 Deleting one or more protected selections opens one confirmation dialog listing
 the selection; confirming runs `omnitray-protectctl delete --confirm` for
-exactly those paths. Standard Dolphin deletion and Shift+Delete are not
-intercepted by the plugin and remain blocked by FUSE with an error. The plugin
-looks for `omnitray-protectctl` on `PATH`, then in `~/.local/bin`;
-`OMNITRAY_PROTECTCTL_BIN` overrides it (tests use a stub). Protection actions
-are hidden when `watchlistd` is not running or the helper is unavailable; the
-rest of the plugin's rclone actions continue to work.
+exactly those paths. After a successful deletion the plugin sends a KDirNotify
+removal update so the current Dolphin tab refreshes immediately. Standard
+Dolphin deletion and Shift+Delete are not intercepted by the plugin and remain
+blocked by FUSE with an error. The plugin looks for `omnitray-protectctl` on
+`PATH`, then in `~/.local/bin`; `OMNITRAY_PROTECTCTL_BIN` overrides it
+(tests use a stub). Protection actions are hidden when `watchlistd` is not
+running or the helper is unavailable; the rest of the plugin's rclone actions
+continue to work.
+
+While Dolphin is browsing a protected folder or a directory inside one, the
+main file view shows the green `security-high` protection badge in its
+bottom-right corner. The badge is 64px, stays above the file list, ignores mouse
+input, and is painted at 40% opacity. It updates after protect/unprotect/delete
+actions, on navigation, and when the window is reactivated.
 
 ## Cloud trash viewer
 

@@ -32,6 +32,11 @@ struct ProtectionStatus {
 
 namespace ProtectedFolders {
 
+// Dynamic property bumped on QCoreApplication after successful mutating
+// commands so in-process observers (the Dolphin badge) can refresh.
+inline constexpr const char *kStatusRevisionProperty =
+    "omnitrayProtectionStatusRevision";
+
 QString protectctlBinaryPath();
 ProtectionStatus loadStatus();
 QString canonicalPathFor(const QString &path);
@@ -40,6 +45,9 @@ bool isProtectedPath(const ProtectionStatus &status, const QString &path,
 bool isProtectedRoot(const ProtectedFolderInfo &folder, const QString &path);
 bool runCommand(const QStringList &arguments, QString *error = nullptr,
                 QByteArray *standardOutput = nullptr);
+
+// Tell Dolphin's directory listers that locally deleted paths are gone.
+void notifyFilesRemoved(const QStringList &paths);
 
 } // namespace ProtectedFolders
 

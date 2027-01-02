@@ -14,6 +14,7 @@
 #include "rclonelinks.h"
 
 class PlacesIcons;
+class ProtectionBadgeController;
 
 namespace OverlayIconOmniTrayRclonePluginInternals {
 QString cleanFilePath(const QString &path);
@@ -57,6 +58,7 @@ private:
   QHash<QString, QString> m_trackedFileStates;
   QHash<QUrl, QStringList> m_overlayCache;
   PlacesIcons *m_placesIcons = nullptr;
+  ProtectionBadgeController *m_protectionBadges = nullptr;
 };
 
 #endif // OVERLAYICONOMNITRAYRCLONEPLUGIN_H

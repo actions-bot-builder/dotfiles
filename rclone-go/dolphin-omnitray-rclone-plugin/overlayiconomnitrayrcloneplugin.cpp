@@ -2,6 +2,7 @@
 #include "overlayiconomnitrayrcloneplugin.h"
 
 #include "placesicons.h"
+#include "protectionbadge.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -290,6 +291,7 @@ OverlayIconOmniTrayRclonePlugin::OverlayIconOmniTrayRclonePlugin(
           &OverlayIconOmniTrayRclonePlugin::reloadConfig);
 
   reloadConfigInternal(false);
+  m_protectionBadges = new ProtectionBadgeController(this);
 
   QTimer::singleShot(
       0, this, [this]() { Q_EMIT overlaysChanged(QUrl(), QStringList()); });

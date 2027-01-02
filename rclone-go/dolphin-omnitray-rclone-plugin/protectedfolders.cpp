@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "protectedfolders.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -8,6 +9,9 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QUrl>
+
+#include <kdirnotify.h>
 
 namespace {
 
@@ -20,6 +24,16 @@ QString cleanNoTrailingSlash(const QString &path) {
     clean.chop(1);
   }
   return clean;
+}
+
+void bumpStatusRevision() {
+  auto *app = QCoreApplication::instance();
+  if (app == nullptr) {
+    return;
+  }
+  const uint revision =
+      app->property(ProtectedFolders::kStatusRevisionProperty).toUInt();
+  app->setProperty(ProtectedFolders::kStatusRevisionProperty, revision + 1);
 }
 
 bool pathWithin(const QString &root, const QString &candidate) {
@@ -204,7 +218,26 @@ bool runCommand(const QStringList &arguments, QString *error,
     }
     return false;
   }
+  const QString command = arguments.value(0);
+  if (command == QLatin1String("protect") ||
+      command == QLatin1String("unprotect") ||
+      command == QLatin1String("delete")) {
+    bumpStatusRevision();
+  }
   return true;
+}
+
+void notifyFilesRemoved(const QStringList &paths) {
+  QList<QUrl> urls;
+  urls.reserve(paths.size());
+  for (const QString &path : paths) {
+    if (!path.isEmpty()) {
+      urls.append(QUrl::fromLocalFile(path));
+    }
+  }
+  if (!urls.isEmpty()) {
+    org::kde::KDirNotify::emitFilesRemoved(urls);
+  }
 }
 
 } // namespace ProtectedFolders
